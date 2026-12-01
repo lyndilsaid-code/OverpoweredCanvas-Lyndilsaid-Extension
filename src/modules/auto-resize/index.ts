@@ -221,6 +221,17 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		/** Cards being resized by hand: fitting them now would undo the drag. */
 		const resizing = new Set<CanvasNodeLike>();
 
+		/**
+		 * "Fit text" cards: the text each card had when its width was last chosen. The width is
+		 * fitted again only when that text changes (or on the "Fit cards to their text" command):
+		 * a card that is only shown again keeps the width it has, so opening, zooming or a change
+		 * in fonts never re-flows a whole map (0.25.1 narrowed 96 cards of a real map that way).
+		 * Only its height follows its text.
+		 */
+		const fittedText = new WeakMap<CanvasNodeLike, string>();
+		/** Cards whose width the command asked to fit again. */
+		const refitWidth = new WeakSet<CanvasNodeLike>();
+
 		const fit = (node: CanvasNodeLike) => {
 			if (resizing.has(node)) return;
 			const min = node.canvas.config.minContainerDimension;
@@ -231,9 +242,23 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			// A shaped card keeps room for its text inside the outline.
 			const shapeMin = extra.kind === undefined && extra.shape ? shapeMinSize(extra.shape, node.canvas.config.defaultTextNodeDimensions) : null;
 			if (mode === "fit") {
-				// While editing the width stays; it fits again once the text is shown.
-				const target = fittedWidth(node, ctx.settings.maxWidth);
-				if (target !== null) width = Math.max(Math.min(FIT_MIN_WIDTH, ctx.settings.maxWidth), min, shapeMin?.width ?? 0, Math.round(target));
+				const text = node.text ?? "";
+				const known = fittedText.get(node);
+				if (known === undefined) fittedText.set(node, text);
+				const textChanged = known !== undefined && known !== text;
+				// Cards an earlier version shrank to the smallest width while their text was not shown yet.
+				const shrunk = node.width <= FIT_MIN_WIDTH + 4;
+				if (textChanged || refitWidth.has(node) || shrunk) {
+					// While editing the width stays; it fits again once the text is shown.
+					const target = fittedWidth(node, ctx.settings.maxWidth);
+					if (target !== null) {
+						const fitted = Math.max(Math.min(FIT_MIN_WIDTH, ctx.settings.maxWidth), min, shapeMin?.width ?? 0, Math.round(target));
+						// A shrunk card only grows back.
+						width = textChanged || refitWidth.has(node) ? fitted : Math.max(node.width, fitted);
+						fittedText.set(node, text);
+						refitWidth.delete(node);
+					}
+				}
 				if (Math.abs(width - node.width) > 1) {
 					setWidth(node, width);
 					node.render();
@@ -327,20 +352,6 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		});
 		ctx.register(() => {
 			for (const node of [...watches.keys()]) unwatch(node);
-		});
-
-		// Cards are not measured while the board is zoomed far out (see measurable): fit the
-		// cards on screen again once it zooms back in.
-		ctx.onCanvas((canvas) => {
-			let lod = canvas.wrapperEl.hasClass("opc-lod");
-			const observer = new MutationObserver(() => {
-				const now = canvas.wrapperEl.hasClass("opc-lod");
-				if (now === lod) return;
-				lod = now;
-				if (!now) for (const node of watches.keys()) if (node.canvas === canvas) schedule(node);
-			});
-			observer.observe(canvas.wrapperEl, { attributes: true, attributeFilter: ["class"] });
-			return () => observer.disconnect();
 		});
 
 		// Resizing a card by hand drops the automatic size it would snap back to: a new height
@@ -447,9 +458,11 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		const fitAll = (canvas: CanvasLike) => {
 			const chosen = [...canvas.selection].filter((i): i is CanvasNodeLike => "nodeEl" in i);
 			const nodes = (chosen.length ? chosen : [...canvas.nodes.values()]).filter((n) => nodeType(n) === "text" && isTextBox(ctx, n) && !ctx.data.node(n).get().sticky);
+			for (const node of nodes) refitWidth.add(node);
 			mutate(ctx, canvas, () => {
 				for (const node of nodes) ctx.data.node(node).set(PATCH.fit);
 			});
+			for (const node of nodes) schedule(node);
 		};
 		/**
 		 * One-off: the selected text and note cards get the height their text needs, top-left
