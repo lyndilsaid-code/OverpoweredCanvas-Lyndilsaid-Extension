@@ -77,7 +77,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 		const header = (): Record<string, string> => ({
 			date: new Date().toISOString(),
 			app: apiVersion,
-			plugin: (app as unknown as { plugins?: { plugins?: Record<string, { manifest?: { version?: string } }> } }).plugins?.plugins?.["overpoweredcanvas-lyndilsaid"]?.manifest?.version ?? "?",
+			plugin: (app as unknown as { plugins?: { plugins?: Record<string, { manifest?: { version?: string } }> } }).plugins?.plugins?.["overpoweredcanvas-lyndilsaid-extension"]?.manifest?.version ?? "?",
 			platform: `${Platform.isIosApp ? "iOS" : Platform.isAndroidApp ? "Android" : Platform.isMacOS ? "macOS" : Platform.isWin ? "Windows" : Platform.isLinux ? "Linux" : "?"}${Platform.isTablet ? " tablet" : Platform.isPhone ? " phone" : ""}`,
 			screen: `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`,
 		});

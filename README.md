@@ -267,8 +267,8 @@ npm install
 npm run build        # type-check + bundle → main.js, styles.css
 ```
 
-Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/overpoweredcanvas-lyndilsaid/`
-and enable _Overpowered Canvas Lyndilsaid_ under _Settings → Community plugins_. Requires Obsidian 1.14 or
+Copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/overpoweredcanvas-lyndilsaid-extension/`
+and enable _Overpowered Canvas Lyndilsaid Extension_ under _Settings → Community plugins_. Requires Obsidian 1.14 or
 newer; works on desktop and mobile.
 
 If Advanced Canvas or Canvas MindMap is installed, the plugin offers to switch off its own
