@@ -102,3 +102,11 @@ export function inFullBackup(path: string, extension: string, filesFolder: strin
 export function isRecent(last: number | null, now: number, hours: number): boolean {
 	return last !== null && now - last < hours * 3600_000;
 }
+
+/** A size in bytes for people: "850 KB", "12.4 MB". */
+export function formatSize(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+	const mb = bytes / (1024 * 1024);
+	return mb < 100 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupFileName, fileSlug, inFullBackup, isRecent, namesToPrune, parseBackupFileName, readFileBackup, readFullBackup } from "./logic";
+import { backupFileName, fileSlug, formatSize, inFullBackup, isRecent, namesToPrune, parseBackupFileName, readFileBackup, readFullBackup } from "./logic";
 
 describe("backup file names", () => {
 	it("round-trip time and reason, and sort by time", () => {
@@ -52,5 +52,14 @@ describe("what a full backup holds", () => {
 		expect(isRecent(null, 10, 24)).toBe(false);
 		expect(isRecent(0, 23 * 3600_000, 24)).toBe(true);
 		expect(isRecent(0, 25 * 3600_000, 24)).toBe(false);
+	});
+});
+
+describe("space used", () => {
+	it("reads in B, KB and MB", () => {
+		expect(formatSize(512)).toBe("512 B");
+		expect(formatSize(850 * 1024)).toBe("850 KB");
+		expect(formatSize(12.44 * 1024 * 1024)).toBe("12.4 MB");
+		expect(formatSize(250 * 1024 * 1024)).toBe("250 MB");
 	});
 });

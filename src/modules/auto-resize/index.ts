@@ -64,11 +64,25 @@ function sizeFor(node: CanvasNodeLike, axis: "x" | "y", shortfall: number): numb
 	return sizeForTextRoom(shape, axis, axis === "x" ? node.height : node.width, room, 1, axis === "x" ? MAX_WIDTH : MAX_HEIGHT);
 }
 
+/**
+ * Whether the card's text can be measured now. Not while the board is zoomed far out (the
+ * performance mode stops laying cards out: some browsers then report them empty), and not while
+ * the core is still rendering the text: a card with text whose reading view is still empty would
+ * measure as nothing and shrink to the smallest size (cards with long text were saved at 80 × 40).
+ * The card is measured again once its text is there (the sizer is observed).
+ */
+function measurable(node: CanvasNodeLike, preview: HTMLElement): boolean {
+	if (node.canvas.wrapperEl.hasClass("opc-lod")) return false;
+	if (nodeType(node) !== "text" || !node.text?.trim()) return true;
+	const sizer = preview.querySelector<HTMLElement>(":scope > .markdown-preview-sizer") ?? preview;
+	return !!sizer.textContent?.trim() || !!sizer.querySelector("img, svg, video, canvas, iframe, .internal-embed");
+}
+
 /** The reading-mode width the text has now, and the width its longest line needs. */
-function previewWidths(content: HTMLElement): { available: number; needed: number } | null {
+function previewWidths(node: CanvasNodeLike, content: HTMLElement): { available: number; needed: number } | null {
 	const sizer = content.querySelector<HTMLElement>(".markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer");
 	const view = sizer?.parentElement;
-	if (!sizer || !view || !sizer.isShown()) return null;
+	if (!sizer || !view || !sizer.isShown() || !measurable(node, view)) return null;
 	// In shapes the sizer (and the view around it) can be wider than the card, so the room is
 	// the card's content box less the view's padding.
 	const win = view.win;
@@ -89,6 +103,7 @@ function previewWidths(content: HTMLElement): { available: number; needed: numbe
 function neededHeight(node: CanvasNodeLike): number | null {
 	const content = node.contentEl;
 	if (!content || !content.isConnected) return null;
+	if (node.canvas.wrapperEl.hasClass("opc-lod")) return null;
 	if (node.isEditing) {
 		// Text cards edit inside an iframe.
 		const root = content.querySelector<HTMLIFrameElement>("iframe.embed-iframe")?.contentDocument ?? content;
@@ -100,7 +115,7 @@ function neededHeight(node: CanvasNodeLike): number | null {
 		return sizeFor(node, "y", inner - scroller.clientHeight);
 	}
 	const preview = content.querySelector<HTMLElement>(".markdown-embed-content > .markdown-preview-view");
-	if (!preview || !preview.isShown()) return null;
+	if (!preview || !preview.isShown() || !measurable(node, preview)) return null;
 	const available = preview.clientHeight;
 	preview.setCssStyles({ height: "1px" });
 	const needed = preview.scrollHeight;
@@ -133,7 +148,7 @@ function neededWidth(node: CanvasNodeLike): number | null {
 		// A little room for the caret.
 		return sizeFor(node, "x", Math.ceil(widest) + 4 - lineBox);
 	}
-	const w = previewWidths(content);
+	const w = previewWidths(node, content);
 	return w ? sizeFor(node, "x", w.needed - w.available + 1) : null;
 }
 
@@ -144,7 +159,7 @@ function neededWidth(node: CanvasNodeLike): number | null {
 function fittedWidth(node: CanvasNodeLike, max: number): number | null {
 	const content = node.contentEl;
 	if (!content || !content.isConnected || node.isEditing) return null;
-	const w = previewWidths(content);
+	const w = previewWidths(node, content);
 	return w ? Math.min(max, sizeFor(node, "x", w.needed - w.available + 2)) : null;
 }
 
@@ -312,6 +327,20 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		});
 		ctx.register(() => {
 			for (const node of [...watches.keys()]) unwatch(node);
+		});
+
+		// Cards are not measured while the board is zoomed far out (see measurable): fit the
+		// cards on screen again once it zooms back in.
+		ctx.onCanvas((canvas) => {
+			let lod = canvas.wrapperEl.hasClass("opc-lod");
+			const observer = new MutationObserver(() => {
+				const now = canvas.wrapperEl.hasClass("opc-lod");
+				if (now === lod) return;
+				lod = now;
+				if (!now) for (const node of watches.keys()) if (node.canvas === canvas) schedule(node);
+			});
+			observer.observe(canvas.wrapperEl, { attributes: true, attributeFilter: ["class"] });
+			return () => observer.disconnect();
 		});
 
 		// Resizing a card by hand drops the automatic size it would snap back to: a new height

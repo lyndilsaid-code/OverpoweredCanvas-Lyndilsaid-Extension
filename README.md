@@ -39,7 +39,8 @@ nothing is changed), before a restore, and once a day of every canvas and the pl
 (a full backup); or by hand. Restore any copy of the open file (also from full backups), or
 everything a full backup holds, from the commands or the file's ⋮ menu; the current version is
 backed up first. Copies are JSON files in the `Backups` folder inside the plugin's files folder
-(not indexed as notes or canvases). The extension's features have their own settings section and
+(not indexed as notes or canvases). The settings show how much space the backups take; choose how
+many copies per file and how many full backups to keep (each new one replaces the oldest). The extension's features have their own settings section and
 their own tutorials list, apart from the original ones.
 
 **Right-click menu style** — text size, spacing, width, corners, icons, shadow and colors (light and
