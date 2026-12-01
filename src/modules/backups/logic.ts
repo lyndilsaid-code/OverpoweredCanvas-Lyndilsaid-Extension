@@ -110,3 +110,8 @@ export function formatSize(bytes: number): string {
 	const mb = bytes / (1024 * 1024);
 	return mb < 100 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
 }
+
+/** The plugin's id (its folder in the vault's config folder). */
+export const PLUGIN_ID = "overpoweredcanvas-lyndilsaid-extension";
+/** The key of the plugin's own settings (data.json) in a full backup: not a vault path. */
+export const SETTINGS_ENTRY = "<plugin settings>";

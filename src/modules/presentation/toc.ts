@@ -122,6 +122,18 @@ function inkOn(doc: Document, color: string): string {
 /** A drop in the middle part of a cell (this share of its width and height) makes a sub-group. */
 const SUB_ZONE = 0.5;
 
+/** The side of a cell (fractions of its width and height) a point is closest to. */
+function nearestSide(fx: number, fy: number): Side {
+	const sides: [Side, number][] = [
+		["left", fx],
+		["right", 1 - fx],
+		["top", fy],
+		["bottom", 1 - fy],
+	];
+	sides.sort((a, b) => a[1] - b[1]);
+	return sides[0]![0];
+}
+
 interface Drag {
 	moving: TocMoving;
 	ghost: HTMLElement;
@@ -711,32 +723,80 @@ export class TocView {
 		this.showGuide(d.drop);
 	}
 
-	/** Where a drag released at (x, y) lands: beside a cell, or in a cell of the grid of its own. */
+	/**
+	 * Where a drag released at (x, y) lands. On a cell: beside it (joining its group), or, for a
+	 * cell of the grid of its own, stacked beside it (edges) or into a new group with it (middle).
+	 * In a group's or sub-group's free space (between a cell and the border): beside the nearest
+	 * cell or sub-group in there, at every level. Elsewhere: a cell of the grid of its own. Over the
+	 * moved item itself: nowhere (a tap or a short slip leaves everything where it was).
+	 */
 	private dropAt(x: number, y: number, moving: TocMoving): TocDrop | null {
 		const movedTree = moving.kind === "card" ? moving.card : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
 		const moved = new Set(movedTree ? cardsOf(movedTree) : []);
 		const hit = this.el.doc.elementFromPoint(x, y);
-		const cell = hit?.closest<HTMLElement>(".opc-toc-cell");
+		if (!hit || !this.sheet.contains(hit)) return this.slotAt(x, y);
+		const own = this.elementOf(moving);
+		if (own && (own === hit || own.contains(hit))) return null;
+		const cell = hit.closest<HTMLElement>(".opc-toc-cell");
 		const id = cell?.dataset.id;
-		if (cell && id && !moved.has(id) && this.sheet.contains(cell)) {
+		if (cell && id) {
+			if (moved.has(id)) return null;
 			const r = cell.getBoundingClientRect();
 			const fx = (x - r.left) / Math.max(1, r.width);
 			const fy = (y - r.top) / Math.max(1, r.height);
-			const sides: [Side, number][] = [
-				["left", fx],
-				["right", 1 - fx],
-				["top", fy],
-				["bottom", 1 - fy],
-			];
-			sides.sort((a, b) => a[1] - b[1]);
-			const side = sides[0]![0];
-			// The middle of a cell of the same group: the two make a sub-group there.
+			const side = nearestSide(fx, fy);
 			const block = this.blockOfCard(id);
 			const inner = (1 - SUB_ZONE) / 2;
 			const middle = fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner;
-			if (middle && moving.kind !== "block" && block && isGroup(block) && block === this.sourceBlock(moving)) return { kind: "sub", card: id, side };
+			if (block && !isGroup(block)) {
+				// A cell of its own (or of a stack): only a drop on its middle makes a group; near
+				// its edges the moved cell is placed beside or below it, without an outline.
+				if (middle && block.stack && moving.kind !== "block") return { kind: "sub", card: id, side };
+				return middle ? { kind: "cell", card: id, side } : { kind: "cell", card: id, side, stack: true };
+			}
+			// The middle of a cell of the same group: the two make a sub-group there.
+			if (middle && moving.kind !== "block" && block && block === this.sourceBlock(moving)) return { kind: "sub", card: id, side };
 			return { kind: "cell", card: id, side };
 		}
+		// The free space inside a group or sub-group: next to the nearest thing in there.
+		const container = hit.closest<HTMLElement>(".opc-toc-split, .opc-toc-block.is-group, .opc-toc-block");
+		if (container && this.sheet.contains(container)) {
+			const near = this.nearestIn(container, x, y, moved);
+			if (near) return near;
+		}
+		return this.slotAt(x, y);
+	}
+
+	/** Beside the item (cell or sub-group) of `container` nearest to (x, y), looking into plain rows and columns. */
+	private nearestIn(container: HTMLElement, x: number, y: number, moved: ReadonlySet<string>): TocDrop | null {
+		const distance = (r: DOMRect) => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+		let el: HTMLElement | null = container;
+		for (let depth = 0; el && depth < 16; depth++) {
+			const items: HTMLElement[] = Array.from(el.children).filter((c): c is HTMLElement => c instanceof HTMLElement && (c.hasClass("opc-toc-cell") || c.hasClass("opc-toc-split")) && !c.hasClass("is-dragged"));
+			let best: { item: HTMLElement; d: number } | null = null;
+			for (const candidate of items) {
+				const d = distance(candidate.getBoundingClientRect());
+				if (!best || d < best.d) best = { item: candidate, d };
+			}
+			if (!best) return null;
+			const item: HTMLElement = best.item;
+			const r = item.getBoundingClientRect();
+			const side = nearestSide((x - r.left) / Math.max(1, r.width), (y - r.top) / Math.max(1, r.height));
+			if (item.hasClass("opc-toc-cell")) {
+				const id = item.dataset.id;
+				if (!id || moved.has(id)) return null;
+				const block = this.blockOfCard(id);
+				return { kind: "cell", card: id, side, ...(block && !isGroup(block) ? { stack: true } : {}) };
+			}
+			if (item.hasClass("is-subgroup") && item.dataset.sub && best.d > 0) return { kind: "beside", sub: item.dataset.sub, side };
+			// A plain row or column, or the point is inside a sub-group: look at what it holds.
+			el = item;
+		}
+		return null;
+	}
+
+	/** A cell of the grid of its own: a new row, or between two cells or groups of a row. */
+	private slotAt(x: number, y: number): TocDrop | null {
 		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
 		if (!grid) return null;
 		const g = grid.getBoundingClientRect();
@@ -766,15 +826,16 @@ export class TocView {
 		const T = 4;
 		let box: { x: number; y: number; w: number; h: number } | null = null;
 		const moving = this.drag?.moving;
-		let what: "sub" | "join" | "group" | "move" | "row" = "move";
+		let what: "sub" | "join" | "group" | "move" | "row" | "stack" = "move";
 		g.toggleClass("is-sub", drop.kind === "sub");
 		if (drop.kind === "sub") {
 			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`)?.getBoundingClientRect();
 			if (r) box = { x: r.left - T, y: r.top - T, w: r.width + 2 * T, h: r.height + 2 * T };
 			g.toggleClass("is-join", false);
 			what = "sub";
-		} else if (drop.kind === "cell") {
-			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`);
+		} else if (drop.kind === "cell" || drop.kind === "beside") {
+			const cell =
+				drop.kind === "cell" ? this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`) : this.sheet.querySelector<HTMLElement>(`.opc-toc-split[data-sub="${CSS.escape(drop.sub)}"]`);
 			const r = cell?.getBoundingClientRect();
 			if (r) {
 				box =
@@ -787,8 +848,8 @@ export class TocView {
 								: { x: r.left, y: r.bottom, w: r.width, h: T };
 			}
 			g.toggleClass("is-join", true);
-			const block = this.blockOfCard(drop.card);
-			what = moving && block === this.sourceBlock(moving) ? "move" : block && isGroup(block) ? "join" : "group";
+			const block = drop.kind === "cell" ? this.blockOfCard(drop.card) : (findSub(this.arrangement, drop.sub)?.block ?? null);
+			what = drop.kind === "cell" && drop.stack ? "stack" : moving && block === this.sourceBlock(moving) ? "move" : block && isGroup(block) ? "join" : "group";
 		} else {
 			g.toggleClass("is-join", false);
 			const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid")!;

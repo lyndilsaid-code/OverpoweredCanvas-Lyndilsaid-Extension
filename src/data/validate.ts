@@ -220,7 +220,7 @@ function tocTree(raw: unknown, depth = 12): TocTree | undefined {
 const tocColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^(?:[1-9]|[12][0-9]|3[0-2]|#[0-9a-fA-F]{6})$/.test(raw) ? raw : undefined);
 const tocStyle = { color: tocColor, width: inRange(0.5, 12), line: oneOf(TOC_LINES), radius: inRange(0, 48) };
 const tocSubGroup = objectOf<TocSubGroup>({ id: nonEmptyStr, ...tocStyle }, { required: ["id"] });
-const tocBlock = objectOf<TocBlock>({ id: nonEmptyStr, tree: (raw) => tocTree(raw), ...tocStyle }, { required: ["id", "tree"] });
+const tocBlock = objectOf<TocBlock>({ id: nonEmptyStr, tree: (raw) => tocTree(raw), stack: bool, ...tocStyle }, { required: ["id", "tree"] });
 const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock, { min: 1 })) }, { required: ["rows"] });
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });

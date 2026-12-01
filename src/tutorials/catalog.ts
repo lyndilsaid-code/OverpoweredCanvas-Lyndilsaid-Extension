@@ -1851,7 +1851,7 @@ const toc: TutorialDefinition = {
 				if (!tocCell(rt, "t-nuc")) await tocEnter(rt, "t-cells");
 				const mem = tocCell(rt, "t-mem");
 				const nuc = tocCell(rt, "t-nuc")?.getBoundingClientRect();
-				if (mem && nuc) await tocDragTo(rt, mem, nuc.right - 4, nuc.top + nuc.height / 2);
+				if (mem && nuc) await tocDragTo(rt, mem, nuc.left + nuc.width / 2, nuc.top + nuc.height / 2);
 			},
 		},
 		{
@@ -1898,6 +1898,18 @@ const toc: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.toc.stack.title",
+			body: "tut.toc.stack.body",
+			task: "tut.toc.stack.task",
+			touch: "tut.toc.stack.touch",
+			check: (rt) => /"stack":true/.test(tocStored(rt, "t-cells")),
+			demo: async (rt) => {
+				const rib = tocCell(rt, "t-rib");
+				const cyc = tocCell(rt, "t-cyc")?.getBoundingClientRect();
+				if (rib && cyc) await tocDragTo(rt, rib, cyc.left + cyc.width / 2, cyc.bottom - 3);
+			},
+		},
+		{
 			title: "tut.toc.move.title",
 			body: "tut.toc.move.body",
 			task: "tut.toc.move.task",
@@ -1909,7 +1921,7 @@ const toc: TutorialDefinition = {
 			demo: async (rt) => {
 				const cyc = tocCell(rt, "t-cyc");
 				const grid = tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-grid")?.getBoundingClientRect();
-				if (cyc && grid) await tocDragTo(rt, cyc, grid.left + 30, grid.bottom - 2);
+				if (cyc && grid) await tocDragTo(rt, cyc, grid.left + 30, grid.bottom + 24);
 			},
 		},
 		{

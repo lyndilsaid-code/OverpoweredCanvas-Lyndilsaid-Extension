@@ -8,6 +8,7 @@ import { showPicker } from "../../ui/picker";
 import { canvasDirection, common, isTextBox, mutate, nodeType, onlyNodes, selectedNodes, textCardsIn } from "../shared";
 import { logError } from "../../core/log";
 import { shapeMinSize, sizeForTextRoom, textRoom } from "../../geometry/shapes";
+import { autoResizeHost } from "./api";
 
 interface AutoResizeSettings {
 	/** "Fit text" cards grow up to this width (canvas units), then their lines wrap. */
@@ -454,6 +455,42 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			});
 		});
 
+		/**
+		 * Draws the auto-sized cards among `nodes` (off-screen ones too, with the far-out view's
+		 * placeholders lifted for the moment) and fits them until their sizes stop changing.
+		 */
+		const settle = async (canvas: CanvasLike, nodes: readonly CanvasNodeLike[]) => {
+			const list = nodes.filter((n) => (nodeType(n) === "text" || nodeType(n) === "file") && modeOf(ctx.data.node(n).get()) !== "off" && canvas.nodes.get(n.id) === n);
+			if (!list.length) return;
+			const wrapper = canvas.wrapperEl;
+			const lifted = ["opc-lod", "opc-lod-moving"].filter((c) => wrapper.hasClass(c));
+			for (const c of lifted) wrapper.removeClass(c);
+			const win = wrapper.win;
+			const frame = () => new Promise<void>((r) => win.requestAnimationFrame(() => r()));
+			const pause = async () => {
+				await frame();
+				await frame();
+				await new Promise<void>((r) => win.setTimeout(r, 80));
+			};
+			try {
+				for (const n of list) if (!n.isAttached) n.attach();
+				for (const n of list) n.render();
+				await pause();
+				for (let pass = 0; pass < 4; pass++) {
+					const before = list.map((n) => `${n.width}x${n.height}`).join();
+					for (const n of list) fit(n);
+					await pause();
+					if (list.map((n) => `${n.width}x${n.height}`).join() === before) break;
+				}
+			} finally {
+				for (const c of lifted) if (!wrapper.hasClass(c)) wrapper.addClass(c);
+			}
+		};
+		autoResizeHost.api = { settle };
+		ctx.register(() => {
+			if (autoResizeHost.api?.settle === settle) autoResizeHost.api = null;
+		});
+
 		/** "Fit text" for the selected text cards, or all of them. */
 		const fitAll = (canvas: CanvasLike) => {
 			const chosen = [...canvas.selection].filter((i): i is CanvasNodeLike => "nodeEl" in i);
@@ -462,7 +499,8 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			mutate(ctx, canvas, () => {
 				for (const node of nodes) ctx.data.node(node).set(PATCH.fit);
 			});
-			for (const node of nodes) schedule(node);
+			// Every chosen card now, also those off screen (auto layout then sees their real size).
+			void settle(canvas, nodes);
 		};
 		/**
 		 * One-off: the selected text and note cards get the height their text needs, top-left

@@ -248,6 +248,11 @@ export interface TocSubGroup extends TocGroupStyle {
 export interface TocBlock extends TocGroupStyle {
 	id: string;
 	tree: TocTree;
+	/**
+	 * Cells placed beside or below each other without forming a group (no outline): short cells
+	 * stacked next to a tall one instead of leaving a gap in a rigid row.
+	 */
+	stack?: boolean;
 }
 
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */
