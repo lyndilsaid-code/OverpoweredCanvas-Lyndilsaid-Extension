@@ -306,7 +306,7 @@ export const backupsModule = defineModule<BackupsSettings>({
 		};
 
 		backupsHost.api = {
-			snapshot: (file, reason, content) => (ctx.settings.beforeConversion || reason === "manual" ? snapshot(file, reason, content) : Promise.resolve(true)),
+			snapshot: (file, reason, content) => (ctx.settings.beforeConversion || reason === "manual" || reason === "before-convert" ? snapshot(file, reason, content) : Promise.resolve(true)),
 			forget,
 		};
 		ctx.register(() => (backupsHost.api = null));
@@ -417,6 +417,7 @@ const REASON_KEYS = {
 	"before-note-update": "backups.reason.beforeNoteUpdate",
 	"before-export": "backups.reason.beforeExport",
 	"before-restore": "backups.reason.beforeRestore",
+	"before-convert": "backups.reason.beforeConvert",
 	daily: "backups.reason.daily",
 } as const;
 

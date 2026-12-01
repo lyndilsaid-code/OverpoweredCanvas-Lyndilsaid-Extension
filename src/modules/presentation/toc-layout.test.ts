@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, moveIn, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -182,5 +182,49 @@ describe("table of contents arrangement", () => {
 		const out = moveIn(arr, { kind: "sub", sub: "s1" }, { kind: "slot", row: 1, index: 0, newRow: true }, kids, "g2");
 		expect(styleOfGroup(out, "g2")).toEqual({ color: "#abcdef", width: 1, line: "dotted", radius: 24 });
 		expect(styleOfGroup(restyle(arr, g, { width: undefined, line: undefined }), g)).toEqual({ color: "12", radius: 0 });
+	});
+});
+
+describe("named groups", () => {
+	const kidsOf = (map: Record<string, string[]>) => (id: string) => map[id] ?? [];
+
+	it("show a name card's children as the cells of its group, at any depth", () => {
+		const named = new Map([
+			["N", "g"],
+			["M", "s"],
+		]);
+		expect(levelCells(["A", "N", "B"], named, kidsOf({ N: ["C", "M"], M: ["D", "E"] }))).toEqual(["A", "C", "D", "E", "B"]);
+	});
+
+	it("keep a named group with one cell, and its name through moves and reloads", () => {
+		const cells = ["A", "B", "C"];
+		let arr: TocArrangement = { rows: [[{ id: "g", tree: { dir: "row", items: ["A", "B"] }, card: "N" }, { id: "c", tree: "C" }]] };
+		arr = moveIn(arr, { kind: "card", card: "B" }, { kind: "slot", row: 1, index: 0, newRow: true }, cells, "x");
+		const g = arr.rows.flat().find((b) => b.id === "g")!;
+		expect(g).toMatchObject({ tree: "A", card: "N" });
+		expect(isGroup(g)).toBe(true);
+		arr = normalize(JSON.parse(JSON.stringify(arr)) as TocArrangement, cells, 3);
+		expect(namedGroups(arr)).toEqual(new Map([["N", "g"]]));
+	});
+
+	it("say where each cell belongs: under the innermost name, else the level's parent", () => {
+		const arr: TocArrangement = {
+			rows: [[{ id: "g", card: "N", tree: { dir: "row", items: ["A", { dir: "col", items: ["B", "C"], group: { id: "s", card: "M" } }] } }, { id: "d", tree: { dir: "row", items: ["D", { dir: "col", items: ["E", "F"], group: { id: "t" } }] } }]],
+		};
+		expect(Object.fromEntries(parentsIn(arr, "P"))).toEqual({ N: "P", A: "N", M: "N", B: "M", C: "M", D: "P", E: "P", F: "P" });
+	});
+
+	it("move a name card's new children into its group", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g", card: "N", tree: { dir: "row", items: ["A", "B"] } }, { id: "c", tree: "C" }]] };
+		const out = placeNamed(arr, new Map([["N", "g"]]), kidsOf({ N: ["A", "B", "C"] }));
+		expect(out.rows[0]).toEqual([{ id: "g", card: "N", tree: { dir: "row", items: ["A", "B", "C"] } }]);
+	});
+
+	it("name and unname groups and sub-groups", () => {
+		let arr: TocArrangement = { rows: [[{ id: "g", tree: { dir: "row", items: ["A", { dir: "col", items: ["B", "C"], group: { id: "s" } }] } }]] };
+		arr = setGroupName(setGroupName(arr, "g", "N"), "s", "M");
+		expect(namedGroups(arr)).toEqual(new Map([["N", "g"], ["M", "s"]]));
+		arr = setGroupName(arr, "s", undefined);
+		expect(namedGroups(arr)).toEqual(new Map([["N", "g"]]));
 	});
 });

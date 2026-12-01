@@ -905,3 +905,18 @@ body.opc-mod-presentation .opc-toc-color-input {
 	background-color: var(--opc-swatch);
 	box-shadow: none;
 }
+
+/* Named groups (Lyndilsaid Extension): the name on top, styled like the cards, as wide as the group
+   (it wraps there and never makes the group wider). */
+body.opc-mod-presentation .opc-toc-split.is-subgroup.has-name {
+	flex-wrap: wrap;
+}
+body.opc-mod-presentation .opc-toc-name {
+	flex: 0 0 100%;
+	width: 0;
+	min-width: 100%;
+	box-sizing: border-box;
+	margin-bottom: var(--size-4-2);
+	font-weight: var(--font-bold);
+	overflow-wrap: anywhere;
+}

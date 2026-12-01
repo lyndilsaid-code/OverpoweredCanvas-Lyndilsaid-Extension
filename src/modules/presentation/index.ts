@@ -125,7 +125,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
 			tocActualSize: typeof s.tocActualSize === "boolean" ? s.tocActualSize : defaults.tocActualSize,
-			tocGroupWidth: num(s.tocGroupWidth, 1, 12, defaults.tocGroupWidth),
+			tocGroupWidth: num(s.tocGroupWidth, 1, 32, defaults.tocGroupWidth),
 			tocGroupLine: (TOC_LINES as readonly string[]).includes(s.tocGroupLine) ? s.tocGroupLine : defaults.tocGroupLine,
 			tocGroupRadius: num(s.tocGroupRadius, 0, 48, defaults.tocGroupRadius),
 			tocGroupColors: Array.isArray(s.tocGroupColors) ? [...new Set(s.tocGroupColors.filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toLowerCase()))].slice(0, 24) : [],
@@ -742,7 +742,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		new Setting(el)
 			.setName(ctx.t("presentation.tocGroupWidth.name"))
 			.setDesc(ctx.t("presentation.tocGroupWidth.desc"))
-			.addSlider((s) => s.setLimits(1, 12, 1).setValue(ctx.settings.tocGroupWidth).onChange((v) => ctx.updateSettings({ tocGroupWidth: v })));
+			.addSlider((s) => s.setLimits(1, 32, 1).setValue(ctx.settings.tocGroupWidth).onChange((v) => ctx.updateSettings({ tocGroupWidth: v })));
 		new Setting(el)
 			.setName(ctx.t("presentation.tocGroupLine.name"))
 			.setDesc(ctx.t("presentation.tocGroupLine.desc"))

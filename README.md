@@ -43,6 +43,16 @@ backed up first. Copies are JSON files in the `Backups` folder inside the plugin
 many copies per file and how many full backups to keep (each new one replaces the oldest). The extension's features have their own settings section and
 their own tutorials list, apart from the original ones.
 
+**Named groups** (Lyndilsaid Extension) — a group of the table of contents can have a name, and
+the name is a level of the hierarchy: a real card of the map, with the group's cells as its
+children. It shows as the group's title (styled like the cards, wrapping at the group's width), as
+a line of the outline with the cells below it in Canvas ⇄ Markdown, and as a card in the column
+view and on the board. Name a group, edit the name, take the name out as a card of its own or
+remove it from the group's handle menu; a cell moved into or out of a named group changes its
+arrows to match. New names start as the standard name of the settings (a word or a symbol).
+Groups made before stay as they are until **Convert to named groups** is run on a canvas (command
+palette or the tab's ⋮ menu); a backup is saved first. Group outlines can be up to 32 px thick.
+
 **Right-click menu style** — text size, spacing, width, corners, icons, shadow and colors (light and
 dark mode) of the menus of canvases, with a live preview; right-click and ⋮ menus everywhere when
 Customize the bars applies them to the whole vault.
@@ -257,6 +267,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
 Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
 **Restore this file from a backup…**) or the command palette.
+Named groups have no keys: name a group from its handle in the table of contents; **Convert to
+named groups** is in the command palette and the tab's ⋮ menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the
 **Shortcuts** window (the **?** button of a canvas' side bar, the command palette, or the top of the
