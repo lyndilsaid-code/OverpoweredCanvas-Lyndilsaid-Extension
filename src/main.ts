@@ -18,7 +18,8 @@ import { moveFilesFolder } from "./settings/files-folder";
 import { OpcSettingTab } from "./settings/settings-tab";
 import { sanitizeSettings, type PluginSettings } from "./settings/settings";
 import { TUTORIALS } from "./tutorials/catalog";
-import { TutorialListModal, type TutorialListHost } from "./tutorials/list";
+import { TutorialListModal, type TutorialListHost, type TutorialSection } from "./tutorials/list";
+import { EXTENSION_TUTORIALS } from "./tutorials/extension";
 import { TutorialRunner } from "./tutorials/runner";
 import { logError } from "./core/log";
 import { fitMenu } from "./ui/menu-fit";
@@ -36,6 +37,8 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 	patcher = new Patcher();
 	hooks!: CanvasHooks;
 	private translate!: Translate;
+	/** The extension's own tutorials (listed apart from the original ones). */
+	private extensionTutorials!: TutorialListHost;
 	private readOnlyWarned = new WeakSet<CanvasLike>();
 	/** Keys of the canvas shortcuts (the Shortcuts window edits them). */
 	shortcuts!: ShortcutStore;
@@ -115,6 +118,7 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 				setDebug: (on) => configureDebug(on, this.translate),
 				openShortcuts: () => this.openShortcuts(),
 				tutorials,
+				extensionTutorials: this.extensionTutorials,
 				applyFilesFolder: async (to) => {
 					// Practice boards live in that folder: end a running tutorial first.
 					await tutorials.stop();
@@ -151,7 +155,7 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 			data,
 			history,
 			hooks,
-			catalog: TUTORIALS,
+			catalog: [...EXTENSION_TUTORIALS, ...TUTORIALS],
 			t: () => this.translate,
 			filesFolder: () => this.settings.filesFolder,
 			openList: () => open(),
@@ -170,7 +174,10 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 			start: (def) => void runner.start(def),
 			stop: () => runner.stop(),
 		};
-		open = () => new TutorialListModal(this.app, list).open();
+		const extension: TutorialSection = { host: { ...list, catalog: EXTENSION_TUTORIALS }, heading: "tutorial.extension.heading", intro: "tutorial.extension.intro" };
+		this.extensionTutorials = extension.host;
+		open = () => new TutorialListModal(this.app, list, [extension]).open();
+		this.addCommand({ id: "extension-tutorials", name: this.translate("tutorial.extension.open"), icon: "graduation-cap", callback: () => new TutorialListModal(this.app, null, [extension]).open() });
 		this.register(() => void runner.stop());
 		this.app.workspace.onLayoutReady(() => void runner.cleanUp());
 		this.addCommand({ id: "tutorials", name: this.translate("tutorial.open"), icon: "graduation-cap", callback: open });

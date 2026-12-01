@@ -100,18 +100,39 @@ export function renderTutorialList(el: HTMLElement, host: TutorialListHost, befo
 	return filter;
 }
 
+/** A list of tutorials with its own heading (the extension's tutorials are kept apart from the original ones). */
+export interface TutorialSection {
+	host: TutorialListHost;
+	heading: I18nKey;
+	intro: I18nKey;
+}
+
 export class TutorialListModal extends Modal {
+	/** Shown first, each under its own heading, before the main list (if any). */
+	private readonly sections: readonly TutorialSection[];
 	constructor(
 		app: App,
-		private readonly host: TutorialListHost,
+		private readonly host: TutorialListHost | null,
+		sections: readonly TutorialSection[] = [],
 	) {
 		super(app);
+		this.sections = sections;
 	}
 
 	override onOpen(): void {
-		const t = this.host.t();
+		const first = this.host ?? this.sections[0]?.host;
+		if (!first) return;
+		const t = first.t();
 		this.modalEl.addClass("opc-tutorials-modal");
-		this.setTitle(t("tutorial.heading"));
+		this.setTitle(t(this.host ? "tutorial.heading" : (this.sections[0]?.heading ?? "tutorial.heading")));
+		for (const section of this.sections) {
+			const box = this.contentEl.createDiv({ cls: "opc-tutorials-section" });
+			if (this.host || this.sections.length > 1) box.createEl("h3", { cls: "opc-tutorials-section-heading", text: t(section.heading) });
+			box.createDiv({ cls: "opc-tutorials-intro", text: t(section.intro) });
+			renderTutorialList(box, section.host, () => this.close(), false);
+		}
+		if (!this.host) return;
+		if (this.sections.length) this.contentEl.createEl("h3", { cls: "opc-tutorials-section-heading", text: t("tutorial.original.heading") });
 		this.contentEl.createDiv({ cls: "opc-tutorials-intro", text: t("tutorial.intro") });
 		renderTutorialList(this.contentEl, this.host, () => this.close(), true);
 	}

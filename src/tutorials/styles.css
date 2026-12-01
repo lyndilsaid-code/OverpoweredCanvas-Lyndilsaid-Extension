@@ -448,3 +448,11 @@ body.mod-rtl .opc-tutorials-card-go svg {
 	padding: var(--size-4-4) 0;
 	text-align: center;
 }
+
+/* The extension's tutorials, listed apart from the original ones. */
+.opc-tutorials-modal .opc-tutorials-section {
+	margin-bottom: var(--size-4-6);
+}
+.opc-tutorials-modal .opc-tutorials-section-heading {
+	margin: var(--size-4-4) 0 var(--size-4-2);
+}

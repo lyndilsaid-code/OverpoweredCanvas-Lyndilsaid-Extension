@@ -95,6 +95,19 @@ update the note is rewritten from the board, so new lines get their ids (switchi
 adds them twice) and the outline follows the board's order. Text typed after an id on the same
 line still belongs to that card.
 
+## Safety (Lyndilsaid Extension, 0.25.0)
+
+- Before an update rewrites a canvas, and before the canvas rewrites its note, the Backups module
+  saves a copy of the file as it is (`src/modules/backups`). If the copy can't be written the
+  update stops and nothing changes.
+- An update first waits for a canvas it had to open to finish loading its file. The view knows
+  its file before it has read it, so a large canvas on a tablet could still be empty a moment
+  later: applying the note to that empty board rebuilt it from the note alone, without the root
+  data (pages, the table of contents' groups) and without drawings. An update onto an empty board
+  whose file holds cards is now refused with a notice.
+- The table of contents no longer drops other levels' arrangements when it saves one (a card can
+  be briefly missing from the board, e.g. while it loads).
+
 ## Verification
 
 - `npm test`: 47 tests for the converters (in 340 total): parser/writer cases (multi-line text,

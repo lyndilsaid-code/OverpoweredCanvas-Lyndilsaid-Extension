@@ -843,9 +843,10 @@ export class TocView {
 		const key = tocKey(this.level);
 		const ok = mutate(this.ctx, this.canvas, () => {
 			const root = this.ctx.data.root(this.canvas);
+			// Only this level changes. Other levels' arrangements are never dropped here: a card can be
+			// missing from the board for a moment (a board still loading, a branch being moved to a
+			// page, an undo) and its arrangement must still be there when it comes back.
 			const all = { ...(root.get().tocLayouts ?? {}) };
-			// Arrangements of cards that are gone go with them.
-			for (const k of Object.keys(all)) if (!k.startsWith("page:") && !this.canvas.nodes.has(k)) delete all[k];
 			all[key] = arrangement;
 			root.set({ tocLayouts: all });
 		});

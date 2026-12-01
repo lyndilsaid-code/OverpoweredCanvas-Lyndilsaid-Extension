@@ -92,3 +92,6 @@ read-only unless you know the internals. Payloads are listed below; types are in
 | `selection-cut` | canvas, count |
 | `smart-group-changed` | canvas, change (`"group"` or `"ungroup"`), cards (how many cards were grouped or ungrouped) |
 | `canvas-updated-from-note` | canvasFile, note, added, removed, updated |
+| `backup-created` | path, reason (`manual`, `before-note-update`, `before-export`, `before-restore`, `daily`) |
+| `full-backup-created` | number of files in it |
+| `backup-restored` | path (empty after restoring a whole full backup) |

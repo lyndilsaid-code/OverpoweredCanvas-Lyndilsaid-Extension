@@ -91,6 +91,9 @@ export interface PublicEventMap {
 	"ink-embedded": [canvas: CanvasLike, card: CanvasNodeLike, strokes: number];
 	"ink-taken-out": [canvas: CanvasLike, strokes: number];
 	"paper-changed": [canvas: CanvasLike];
+	"backup-created": [path: string, reason: string];
+	"full-backup-created": [files: number];
+	"backup-restored": [path: string];
 	"paper-exported": [canvas: CanvasLike, path: string];
 	"lasso-selected": [canvas: CanvasLike, items: CanvasItemLike[]];
 	"selection-cut": [canvas: CanvasLike, count: number];

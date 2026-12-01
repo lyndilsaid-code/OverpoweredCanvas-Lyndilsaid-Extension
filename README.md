@@ -33,6 +33,15 @@ patches, listeners or styling behind.
 
 ## Features
 
+**Backups** (Lyndilsaid Extension) — copies of canvases and notes so no work is lost: made
+automatically before Canvas ⇄ Markdown rewrites a canvas or a note (if the copy can't be saved,
+nothing is changed), before a restore, and once a day of every canvas and the plugin's data files
+(a full backup); or by hand. Restore any copy of the open file (also from full backups), or
+everything a full backup holds, from the commands or the file's ⋮ menu; the current version is
+backed up first. Copies are JSON files in the `Backups` folder inside the plugin's files folder
+(not indexed as notes or canvases). The extension's features have their own settings section and
+their own tutorials list, apart from the original ones.
+
 **Right-click menu style** — text size, spacing, width, corners, icons, shadow and colors (light and
 dark mode) of the menus of canvases, with a live preview; right-click and ⋮ menus everywhere when
 Customize the bars applies them to the whole vault.
@@ -240,6 +249,9 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Alt+Shift+Arrows             | … as a decision (diamond)                                 |
 | → / Space / PageDown, ← / PageUp, Esc | Presentations (slides, frames, layer by layer)            |
 | Arrows, + / −, Home, Esc              | Walking through a map: child, parent, siblings; zoom      |
+
+Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
+**Restore this file from a backup…**) or the command palette.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the
 **Shortcuts** window (the **?** button of a canvas' side bar, the command palette, or the top of the

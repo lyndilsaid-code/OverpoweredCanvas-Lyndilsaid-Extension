@@ -68,9 +68,11 @@ import { noteFontSizeModule } from "./note-font-size";
 import { emojiPickerModule } from "./emoji-picker";
 import { menuStyleModule } from "./menu-style";
 import { flowchartReviewModule } from "./flowchart-review";
+import { backupsModule } from "./backups";
 
 /** Every feature module, in display order within its settings group. */
 export const MODULES: readonly AnyModule[] = [
+	backupsModule,
 	betterDefaultsModule,
 	directionModule,
 	performanceModule,

@@ -94,6 +94,8 @@ const WATCHED_EVENTS = [
 	"page-shown",
 	"branch-moved",
 	"page-merged",
+	"backup-created",
+	"backup-restored",
 ] as const;
 
 /** Seconds a finished step waits before moving on by itself. */
