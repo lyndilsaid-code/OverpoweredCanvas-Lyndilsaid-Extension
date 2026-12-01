@@ -20,6 +20,8 @@ export interface SettingsTabHost {
 	/** The Shortcuts window: the one place for the plugin's keys. */
 	openShortcuts(): void;
 	readonly tutorials: TutorialListHost;
+	/** The Lyndilsaid Extension's tutorials, shown in a block of their own above the original ones. */
+	readonly extensionTutorials: TutorialListHost;
 	/** Moves the plugin's files to `to` and makes it the files folder. */
 	applyFilesFolder(to: string): Promise<MoveResult>;
 }
@@ -41,7 +43,7 @@ export class OpcSettingTab extends PluginSettingTab {
 	/** Text in our search box; survives re-renders (module toggles call update()). */
 	private query = "";
 	/** Filters the tutorial cards; returns how many are shown. */
-	private filterTutorials: ((query: string) => number) | null = null;
+	private tutorialFilters: Partial<Record<"extension" | "original", (query: string) => number>> = {};
 	/** Collapsed group ids ("core", "nodes"…, "general"), remembered per vault. */
 	private readonly collapsed: Set<string>;
 
@@ -66,9 +68,15 @@ export class OpcSettingTab extends PluginSettingTab {
 		const items: SettingDefinitionItem[] = [
 			{
 				type: "group",
-				heading: t("tutorial.heading"),
+				heading: t("tutorial.extension.heading"),
 				cls: "opc-settings-tutorials",
-				items: [{ name: t("tutorial.heading"), desc: t("tutorial.intro"), searchable: false, render: (s) => this.renderTutorials(s) }],
+				items: [{ name: t("tutorial.extension.heading"), desc: t("tutorial.extension.intro"), searchable: false, render: (s) => this.renderTutorials(s, this.host.extensionTutorials, "extension") }],
+			},
+			{
+				type: "group",
+				heading: t("tutorial.original.heading"),
+				cls: "opc-settings-tutorials",
+				items: [{ name: t("tutorial.heading"), desc: t("tutorial.intro"), searchable: false, render: (s) => this.renderTutorials(s, this.host.tutorials, "original") }],
 			},
 			{
 				type: "group",
@@ -278,11 +286,16 @@ export class OpcSettingTab extends PluginSettingTab {
 	}
 
 	/** The tutorial cards; starting one closes the settings window. */
-	private renderTutorials(s: Setting): void {
+	private renderTutorials(s: Setting, host: TutorialListHost, which: "extension" | "original"): void {
 		s.settingEl.addClass("opc-settings-tutorials-row");
 		s.nameEl.remove();
 		const list = s.settingEl.createDiv({ cls: "opc-tutorials-in-settings" });
-		this.filterTutorials = renderTutorialList(list, this.host.tutorials, () => (this.app as unknown as { setting?: { close(): void } }).setting?.close());
+		this.tutorialFilters[which] = renderTutorialList(list, host, () => (this.app as unknown as { setting?: { close(): void } }).setting?.close());
+	}
+
+	/** The settings group holding the extension's tutorials (the first tutorials group). */
+	private extensionTutorialsGroup(): HTMLElement | null {
+		return this.containerEl.querySelector<HTMLElement>(".setting-group.opc-settings-tutorials");
 	}
 
 	/** Search box and collapse / expand all, below the tutorials and above everything else. */
@@ -332,7 +345,8 @@ export class OpcSettingTab extends PluginSettingTab {
 			if (groupEl.hasClass("opc-settings-search-group")) continue;
 			// The tutorial cards are found by their titles, summaries and steps.
 			if (groupEl.hasClass("opc-settings-tutorials")) {
-				const shown = this.filterTutorials?.(this.query) ?? 0;
+				const which = groupEl.querySelector(".opc-tutorials-in-settings") && groupEl === this.extensionTutorialsGroup() ? "extension" : "original";
+				const shown = this.tutorialFilters[which]?.(this.query) ?? 0;
 				groupEl.toggleClass(SEARCH_HIDDEN, words.length > 0 && shown === 0);
 				continue;
 			}

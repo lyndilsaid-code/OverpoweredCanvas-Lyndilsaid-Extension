@@ -3,7 +3,11 @@ import { checkCanvasFile, hasErrors } from "../data/validate-file";
 import { createTranslator, LOCALE_IDS } from "../i18n";
 import { en } from "../i18n/locales/en";
 import { added, addedEdges, card, count, edge, ellipsePoints, extraOf, ink, kindOf, practicePdf, strokeCount, sticky, title } from "./board";
-import { TUTORIALS } from "./catalog";
+import { TUTORIALS as ORIGINAL } from "./catalog";
+import { EXTENSION_TUTORIALS } from "./extension";
+
+/** Both lists: the extension's tutorials and the original ones share the runner. */
+const TUTORIALS = [...EXTENSION_TUTORIALS, ...ORIGINAL];
 
 describe("board builders", () => {
 	it("makes headings and plain floating text", () => {

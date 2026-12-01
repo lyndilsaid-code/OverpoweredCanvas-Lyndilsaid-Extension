@@ -11,6 +11,7 @@ import { descendants } from "../mindmap/tree";
 import { canvasDirection, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { applyNote, type ApplyOptions, type ApplyResult } from "./apply";
 import { matchOutline } from "./match";
+import { backupsHost } from "../backups/api";
 import { exportClean, exportNote, readOptions, rootMapLayouts, splitNote, type SplitNote } from "./note";
 import { countItems, isOutline, parseOutline, stripFrontmatter, writeOutline } from "./outline";
 import { DataStore } from "./store";
@@ -363,6 +364,11 @@ export const canvasMarkdownModule = defineModule<CanvasMarkdownSettings>({
 			const md = await noteText(data, file, path, previous !== null ? stripFrontmatter(previous).frontmatter : "", !flat);
 			let note: TFile;
 			if (existing instanceof TFile) {
+				// A copy of the note as it is now, before the canvas rewrites it.
+				if (md !== previous && backupsHost.api && !(await backupsHost.api.snapshot(existing, "before-export", previous ?? undefined))) {
+					new Notice(t("backups.copyFailed"), 10_000);
+					return null;
+				}
 				await app.vault.modify(existing, md);
 				note = existing;
 			} else note = await app.vault.create(path, md);
@@ -397,6 +403,16 @@ export const canvasMarkdownModule = defineModule<CanvasMarkdownSettings>({
 				}
 				const original = live ? null : await app.vault.read(target);
 				const base = live ? live.getData() : original!.trim() ? (JSON.parse(original!) as CanvasFileData) : {};
+				// Never update a board that hasn't loaded its file: the update would replace the file with the note alone.
+				if (live && !(base.nodes?.length ?? 0) && (await cardsOnDisk(target)) > 0) {
+					new Notice(t("canvasMarkdown.notLoaded"), 10_000);
+					return null;
+				}
+				// A copy of the canvas as it is now, before the note changes it.
+				if (backupsHost.api && !(await backupsHost.api.snapshot(target, "before-note-update", live ? JSON.stringify(base, null, "\t") : original!))) {
+					new Notice(t("backups.copyFailed"), 10_000);
+					return null;
+				}
 				const result = await applyNote(split.items, split.data, base, getElk(), applyOptions(live, note.path));
 				if (live) {
 					const layouts = rootMapLayouts(result.data);
@@ -492,7 +508,10 @@ export const canvasMarkdownModule = defineModule<CanvasMarkdownSettings>({
 			const before = (await loadNote(note)).data;
 			const paged = before ? !!before.paged : ctx.settings.pages === "paged";
 			const md = await noteText(data, canvasFile, note.path, stripFrontmatter(previous).frontmatter, paged);
-			if (md !== previous) await app.vault.modify(note, md);
+			if (md === previous) return;
+			// The note was the source of this update; a copy keeps its text exactly as written.
+			if (backupsHost.api && !(await backupsHost.api.snapshot(note, "before-export", previous))) return;
+			await app.vault.modify(note, md);
 		};
 
 		// Notes with pages: one page at a time, with the pages bar and index.
@@ -523,10 +542,26 @@ export const canvasMarkdownModule = defineModule<CanvasMarkdownSettings>({
 		);
 
 		/** The canvas of a file once its view has loaded (null after 3 s). */
+		/** How many cards the canvas file holds on disk (0 for an empty or unreadable file). */
+		const cardsOnDisk = async (file: TFile): Promise<number> => {
+			try {
+				const text = await app.vault.cachedRead(file);
+				const data = text.trim() ? (JSON.parse(text) as CanvasFileData) : {};
+				return data.nodes?.length ?? 0;
+			} catch {
+				return 0;
+			}
+		};
+		/**
+		 * The canvas of a file that was just opened, once it has loaded the file. The view knows its
+		 * file before it has read it: a large canvas on a tablet can still be empty a moment later,
+		 * and an update applied to that empty board would have dropped what the file holds.
+		 */
 		const waitForCanvas = async (file: TFile): Promise<CanvasLike | null> => {
-			for (let i = 0; i < 60; i++) {
+			const onDisk = await cardsOnDisk(file);
+			for (let i = 0; i < 300; i++) {
 				const canvas = openCanvasFor(file);
-				if (canvas) {
+				if (canvas && (onDisk === 0 || canvas.nodes.size > 0)) {
 					// Let modules (direction, layers…) set the canvas up.
 					await new Promise((r) => window.setTimeout(r, 100));
 					return canvas;

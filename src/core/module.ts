@@ -21,9 +21,12 @@ export type SettingsGroup =
 	| "drawing"
 	| "navigation"
 	| "data"
-	| "developer";
+	| "developer"
+	/** Features of the Lyndilsaid Extension (shown first, apart from the original ones). */
+	| "extension";
 
 export const SETTINGS_GROUP_ORDER: readonly SettingsGroup[] = [
+	"extension",
 	"core",
 	"nodes",
 	"edges",
