@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, moveIn, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, moveIn, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -54,12 +54,47 @@ describe("table of contents arrangement", () => {
 		expect(arr.rows[0]![3]!.color).toBe("#ff0000");
 	});
 
-	it("drops a group beside a cell: the two groups become one", () => {
+	it("drops a group into another group whole: its layout and outline stay, as a sub-group", () => {
 		let arr = simpleArrangement(kids, 5);
 		arr = moveIn(arr, { kind: "card", card: "C" }, { kind: "cell", card: "B", side: "right" }, kids, "n1");
-		const g = arr.rows[0]![0]!.id;
-		arr = moveIn(arr, { kind: "block", block: g }, { kind: "cell", card: "F", side: "bottom" }, kids, "n2");
-		expect(shape(arr)).toEqual([["D", "E", { dir: "col", items: ["F", { dir: "row", items: ["B", "C"] }] }]]);
+		arr = moveIn(arr, { kind: "card", card: "E" }, { kind: "cell", card: "D", side: "bottom" }, kids, "n2");
+		const g = arr.rows[0]![0]!;
+		arr = restyle(arr, g.id, { color: "#ff0000", width: 3 });
+		arr = moveIn(arr, { kind: "block", block: g.id }, { kind: "cell", card: "E", side: "bottom" }, kids, "n3");
+		const target = arr.rows.flat().find((b) => cardsOf(b.tree).includes("D"))!;
+		expect(target.tree).toEqual({ dir: "col", items: ["D", "E", { dir: "row", items: ["B", "C"], group: { id: g.id, color: "#ff0000", width: 3 } }] });
+		expect(target.color).toBeTruthy();
+		expect(styleOfGroup(arr, g.id)).toEqual({ color: "#ff0000", width: 3 });
+	});
+
+	it("stacks a cell beside or below a cell of its own without making a group", () => {
+		let arr = simpleArrangement(kids, 5);
+		arr = moveIn(arr, { kind: "card", card: "C" }, { kind: "cell", card: "B", side: "bottom", stack: true }, kids, "n1");
+		const stack = arr.rows[0]![0]!;
+		expect(stack).toEqual({ id: stack.id, tree: { dir: "col", items: ["B", "C"] }, stack: true });
+		expect(isGroup(stack)).toBe(false);
+		// More cells stack the same way, and the stack survives a reload.
+		arr = moveIn(arr, { kind: "card", card: "D" }, { kind: "cell", card: "C", side: "bottom", stack: true }, kids, "n2");
+		arr = normalize(JSON.parse(JSON.stringify(arr)) as TocArrangement, kids, 5);
+		expect(arr.rows[0]![0]).toMatchObject({ tree: { dir: "col", items: ["B", "C", "D"] }, stack: true });
+		// A cell dropped on the middle of a cell of its own still makes a group.
+		const grouped = moveIn(simpleArrangement(kids, 5), { kind: "card", card: "C" }, { kind: "cell", card: "B", side: "right" }, kids, "g");
+		expect(isGroup(grouped.rows[0]![0]!)).toBe(true);
+		// Taking a cell out of a stack of two leaves a plain cell.
+		const back = moveIn(moveIn(simpleArrangement(kids, 5), { kind: "card", card: "C" }, { kind: "cell", card: "B", side: "bottom", stack: true }, kids, "s"), { kind: "card", card: "C" }, { kind: "slot", row: 1, index: 0, newRow: true }, kids, "x");
+		expect(back.rows[0]![0]).toEqual({ id: expect.any(String), tree: "B" });
+	});
+
+	it("places a cell beside a sub-group, inside the group around it", () => {
+		let arr = simpleArrangement(kids, 5);
+		arr = moveIn(arr, { kind: "card", card: "C" }, { kind: "cell", card: "B", side: "right" }, kids, "n1");
+		arr = moveIn(arr, { kind: "card", card: "D" }, { kind: "cell", card: "C", side: "right" }, kids, "n2");
+		arr = moveIn(arr, { kind: "card", card: "D" }, { kind: "sub", card: "C", side: "bottom" }, kids, "s1");
+		arr = moveIn(arr, { kind: "card", card: "E" }, { kind: "beside", sub: "s1", side: "bottom" }, kids, "x");
+		expect(arr.rows[0]![0]!.tree).toEqual({ dir: "row", items: ["B", { dir: "col", items: [{ dir: "col", items: ["C", "D"], group: { id: "s1", color: expect.any(String) } }, "E"] }] });
+		expect(groupsAround(arr, "E")).toEqual([arr.rows[0]![0]!.id]);
+		// Not into itself.
+		expect(moveIn(arr, { kind: "card", card: "C" }, { kind: "beside", sub: "s1", side: "left" }, kids, "y")).toBe(arr);
 	});
 
 	it("ignores drops into themselves", () => {

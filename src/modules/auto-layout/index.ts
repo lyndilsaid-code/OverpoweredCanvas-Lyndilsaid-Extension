@@ -1,3 +1,4 @@
+import { autoResizeHost } from "../auto-resize/api";
 import { Modal, Notice, Setting, type App } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { I18nKey, Translate } from "../../i18n";
@@ -98,6 +99,13 @@ export function mapLayoutOf(choice: Pick<LayoutSettings, "algorithm" | "directio
 }
 
 async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike, choice: LayoutSettings): Promise<void> {
+	// Cards that size themselves to their text get their real size first (fonts and CSS classes
+	// included), so the layout places them as they will be shown and they don't overlap later.
+	try {
+		await autoResizeHost.api?.settle(canvas, [...canvas.nodes.values()].filter((n) => !n.id.includes("~") && !isOutOfView(n)));
+	} catch (error) {
+		logError("[overpowered-canvas] layout: sizing cards first failed", error);
+	}
 	const targets = layoutTargets(canvas, choice.scope);
 	// Groups move as rigid blocks: the chosen ones, and the outermost group around any target.
 	const whole = choice.scope === "canvas" || selectedNodes(canvas).length === 0;

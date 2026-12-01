@@ -35,7 +35,7 @@ patches, listeners or styling behind.
 
 **Backups** (Lyndilsaid Extension) — copies of canvases and notes so no work is lost: made
 automatically before Canvas ⇄ Markdown rewrites a canvas or a note (if the copy can't be saved,
-nothing is changed), before a restore, and once a day of every canvas and the plugin's data files
+nothing is changed), before a restore, and once a day of every canvas, the plugin's data files and its settings
 (a full backup); or by hand. Restore any copy of the open file (also from full backups), or
 everything a full backup holds, from the commands or the file's ⋮ menu; the current version is
 backed up first. Copies are JSON files in the `Backups` folder inside the plugin's files folder
@@ -54,7 +54,7 @@ the cursor, at the end of the selected card, or into a new card.
 **Cards and edges** — flowchart and basic shapes on cards, border styles, start/center/end and
 top/middle/bottom text alignment (new cards can be centered automatically), a text size per card
 (also while editing and in the column view), cards that grow sideways or downwards as you type
-or fit their text up to a maximum width (you choose the mode new cards start in; a shaped card
+or fit their text up to a maximum width (a fitted card keeps its width until its text changes; you choose the mode new cards start in; a shaped card
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
 minimum card sizes, labels and line widths that keep their size at every zoom, a group made
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
@@ -102,8 +102,11 @@ and write on cards shown at their exact board layout, resizing a card right ther
 for handwriting. The same view also runs top to bottom (the root on top, each level a row below
 it), and cards wider than the way down are cut where the next level starts. The table of contents
 shows a card's children together as cells of a grid (arrows go into a cell's own grid, a back
-button goes up): a simple grid of N cells per row, or a free arrangement where cells dragged
-beside or below each other form colored cell groups (with sub-groups inside them, your own colors,
+button goes up): a simple grid of N cells per row, or a free arrangement where a cell dropped on
+another one forms a colored cell group, and a cell dropped beside or below a cell of its own stacks
+there without a group (short cells sit beside a tall one with no gap); a group dragged into another
+one goes in whole, as a sub-group; drop guides show between cells, between a cell and a group's
+border and beside sub-groups at any depth, and a tap or a short slip never moves a cell (with sub-groups inside them, your own colors,
 thickness, line and corners per group, and a lock against moving them by accident), saved with the canvas. The pen, highlighter and text
 color work on the cells too, into the same ink and marks as on the board. Handwriting stays smooth on boards with thousands of strokes; the drawing
 bar turns pen writing into text cards (the device's own handwriting recognition), cards can show
@@ -113,7 +116,8 @@ size of its own, portrait or landscape) that grow as you write and export to PDF
 collapsible branches with child counts, and automatic layout that keeps the order the cards show
 on the board (mind map in any direction,
 collision-free radial that respects every card's size, balanced, layered flowchart, grid) as one
-animated undo step; groups move as rigid blocks (also when a dropped card re-arranges the map), a
+animated undo step (cards that size themselves to their text are measured first, fonts and CSS
+classes included, so they don't overlap afterwards); groups move as rigid blocks (also when a dropped card re-arranges the map), a
 group around the whole map grows to hold it, and every arrow gets the sides of its shortest path
 that passes under no card and crosses no other arrow (or bends around the cards when none does).
 

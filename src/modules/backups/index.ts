@@ -20,6 +20,8 @@ import { tutorialsFolder } from "../../tutorials/runner";
 import { backupsHost } from "./api";
 import {
 	BACKUPS_FOLDER,
+	PLUGIN_ID,
+	SETTINGS_ENTRY,
 	backupFileName,
 	fileSlug,
 	formatSize,
@@ -148,6 +150,17 @@ export const backupsModule = defineModule<BackupsSettings>({
 			if (await adapter.exists(folder)) await adapter.rmdir(folder, true).catch(() => undefined);
 		};
 
+		const pluginSettingsPath = () => normalizePath(`${app.vault.configDir}/plugins/${PLUGIN_ID}/data.json`);
+		/** Puts the plugin's settings back and has the plugin adopt them at once. */
+		const restoreSettings = async (text: string): Promise<boolean> => {
+			const path = pluginSettingsPath();
+			if ((await adapter.exists(path)) && (await adapter.read(path)) === text) return false;
+			await adapter.write(path, text);
+			const plugin = (app as unknown as { plugins?: { plugins?: Record<string, { onExternalSettingsChange?(): Promise<void> | void }> } }).plugins?.plugins?.[PLUGIN_ID];
+			await plugin?.onExternalSettingsChange?.();
+			return true;
+		};
+
 		/** Every canvas and data file, in one backup. Resolves to how many files it holds (0: failed). */
 		const fullBackup = async (reason: BackupReason): Promise<number> => {
 			try {
@@ -158,6 +171,9 @@ export const backupsModule = defineModule<BackupsSettings>({
 					if (!inFullBackup(file.path, file.extension, filesFolder, tutorials)) continue;
 					files[file.path] = await currentText(file);
 				}
+				// The plugin's settings too (every module's options), so a restore brings back the setup.
+				const settingsPath = pluginSettingsPath();
+				if (await adapter.exists(settingsPath)) files[SETTINGS_ENTRY] = await adapter.read(settingsPath);
 				const count = Object.keys(files).length;
 				if (!count) return 0;
 				const now = new Date();
@@ -268,6 +284,10 @@ export const backupsModule = defineModule<BackupsSettings>({
 					new ConfirmModal(app, t, t("backups.restoreAll.title"), t("backups.restoreAll.confirm", { count: paths.length, date: when(entry.time) }), async () => {
 						let done = 0;
 						for (const path of paths) {
+							if (path === SETTINGS_ENTRY) {
+								if (await restoreSettings(full.files[path]!).catch(() => false)) done++;
+								continue;
+							}
 							const current = app.vault.getAbstractFileByPath(path);
 							if (current instanceof TFile && (await currentText(current)) === full.files[path]) continue;
 							if (await writeBack(path, full.files[path]!)) done++;
