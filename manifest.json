@@ -1,10 +1,10 @@
 {
-  "id": "overpoweredcanvas",
-  "name": "Overpowered Canvas",
+  "id": "overpoweredcanvas-lyndilsaid",
+  "name": "Overpowered Canvas Lyndilsaid",
   "version": "0.24.0",
   "minAppVersion": "1.14.0",
   "description": "You're either perfect or you're not me(Perfect Cell, 2015). Includes all the features from both Advanced canvas and Canvas mindmap plugins , and far more , the perfected form of ULTRA INSTINCT.",
-  "author": "KfirG",
-  "authorUrl": "https://github.com/kfirgumay2005-hash",
+  "author": "Alessio",
+  "authorUrl": "https://github.com/lyndilsaid-code",
   "isDesktopOnly": false
 }

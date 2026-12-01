@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas`; data key
+Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas-lyndilsaid`, forked from upstream `overpoweredcanvas`; data key
 `x-opc`, CSS prefix `opc-`, events `overpowered-canvas:*`).
 
 ## Writing rules (user-facing text)
@@ -134,7 +134,7 @@ Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas`
   reproduce the label bug, the user's auto-width parallelograms did.
 - To find who breaks a core object, wrap its methods on the instance over CDP (`destroy`,
   `markMoved`, `resize`…) and record `new Error().stack`. Frames like
-  `plugin:overpoweredcanvas:2:… s` are our pass-through patch wrappers: read further down.
+  `plugin:overpoweredcanvas-lyndilsaid:2:… s` are our pass-through patch wrappers: read further down.
 - CDP gotchas: call `Runtime.discardConsoleEntries` before `Page.reload`, or old errors replay.
   Set a large viewport with `Emulation.setDeviceMetricsOverride` (in a small window the card menu
   is off-screen and clicks can hit the window's close button). After a double-click to edit,
