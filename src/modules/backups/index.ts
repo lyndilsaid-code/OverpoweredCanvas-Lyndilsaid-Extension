@@ -22,6 +22,7 @@ import {
 	BACKUPS_FOLDER,
 	backupFileName,
 	fileSlug,
+	formatSize,
 	inFullBackup,
 	isRecent,
 	namesToPrune,
@@ -359,8 +360,33 @@ export const backupsModule = defineModule<BackupsSettings>({
 			.setName(ctx.t("backups.keepFull.name"))
 			.setDesc(ctx.t("backups.keepFull.desc"))
 			.addSlider((s) => s.setLimits(1, 10, 1).setValue(ctx.settings.keepFull).setDynamicTooltip().onChange((v) => ctx.updateSettings({ keepFull: v })));
+		const space = new Setting(el).setName(ctx.t("backups.space.name")).setDesc(ctx.t("backups.space.measuring"));
+		const measure = () => {
+			space.setDesc(ctx.t("backups.space.measuring"));
+			const root = normalizePath(`${ctx.filesFolder() || "Overpowered Canvas data"}/${BACKUPS_FOLDER}`);
+			void folderSize(ctx.app, root).then(
+				(size) => space.setDesc(ctx.t("backups.space.desc", { files: formatSize(size.files), full: formatSize(size.full) })),
+				() => space.setDesc(ctx.t("backups.space.desc", { files: "?", full: "?" })),
+			);
+		};
+		space.addExtraButton((b) => b.setIcon("refresh-cw").setTooltip(ctx.t("backups.space.refresh")).onClick(measure));
+		measure();
 	},
 });
+
+/** Bytes the per-file copies and the full backups take (the adapter works on every device). */
+async function folderSize(app: App, root: string): Promise<{ files: number; full: number }> {
+	const adapter = app.vault.adapter;
+	const total = async (folder: string): Promise<number> => {
+		if (!(await adapter.exists(folder))) return 0;
+		const { files, folders } = await adapter.list(folder);
+		let sum = 0;
+		for (const f of files) sum += (await adapter.stat(f))?.size ?? 0;
+		for (const f of folders) sum += await total(f);
+		return sum;
+	};
+	return { files: await total(normalizePath(`${root}/Files`)), full: await total(normalizePath(`${root}/Full`)) };
+}
 
 function when(time: number): string {
 	return new Date(time).toLocaleString();

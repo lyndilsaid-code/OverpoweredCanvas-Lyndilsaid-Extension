@@ -1221,5 +1221,5 @@ export const tutorialsEn = {
 	"tut.backups.s4.task": "Restore the copy you made.",
 	"tut.backups.s4.touch": "No keyboard? Tap ⋮ at the top right of the tab, choose **Restore this file from a backup…**, tap the newest copy, then tap **Restore**.",
 	"tut.backups.s5.title": "Everything at once",
-	"tut.backups.s5.body": "**Back up all canvases now** saves every canvas and the plugin's data files in one copy; **Restore everything from a full backup…** puts them all back. In the settings (section **Lyndilsaid Extension → Backups**) you choose how many copies to keep and turn the daily backup on or off. The copies are in the **Backups** folder inside the plugin's files folder, so a sync service copies them to your other devices too.",
+	"tut.backups.s5.body": "**Back up all canvases now** saves every canvas and the plugin's data files in one copy; **Restore everything from a full backup…** puts them all back. In the settings (section **Lyndilsaid Extension → Backups**) you choose how many copies to keep (each new one replaces the oldest), see how much space the backups take, and turn the daily backup on or off. The copies are in the **Backups** folder inside the plugin's files folder, so a sync service copies them to your other devices too.",
 } as const;
