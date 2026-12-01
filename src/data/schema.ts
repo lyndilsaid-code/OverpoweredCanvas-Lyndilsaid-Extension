@@ -237,6 +237,12 @@ export interface TocGroupStyle {
 	line?: TocLine;
 	/** Corner radius in px. */
 	radius?: number;
+	/**
+	 * The card that names the group (Lyndilsaid Extension): a real card of the map whose children
+	 * are the group's cells, so the group is a level of the hierarchy in every view (a line of the
+	 * Markdown outline, a card in the column view and on the board).
+	 */
+	card?: string;
 }
 
 /** A sub-group's id and outline. */

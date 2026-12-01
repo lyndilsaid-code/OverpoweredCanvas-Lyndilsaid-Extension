@@ -62,15 +62,17 @@ interface OpcRoot {                       // file root "x-opc"
                                           // the Markdown export. Children it doesn't name keep their board place.
                                           // Not copied into a note's data block (the outline is the order).
   tocLayouts?: Record<string, {           // Table of contents, free arrangement: parent card id (or
-    rows: { id: string; tree: TocTree; stack?: true; color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number }[][];
+    rows: { id: string; tree: TocTree; stack?: true; color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number; card?: string }[][];
                                           // ("page:<id>", "page:" = main page's top level). Outline: color = canvas color
                                           // "1"–"6", theme slot "7"–"32" or "#rrggbb"; width / radius px (absent: settings)
   }>;                                     // → rows of cells; a block is one cell or a cell group (outline color
                                           // "1"–"6" or "#rrggbb"). TocTree = card id | { dir: "row" | "col";
-                                          // items: TocTree[]; group?: { id; color?; width?; line?; radius? } } (cells
+                                          // items: TocTree[]; group?: { id; color?; width?; line?; radius?; card? } } (cells
                                           // beside / below each other; with `group`: a sub-group, its own
                                           // outline inside the block's group, nested at any depth). stack: cells
                                           // placed beside / below a cell of its own, no group and no outline.
+                                          // card: a named group's name, a text card of the map whose
+                                          // children (edges) are the group's cells (named-groups module).
   tocLocked?: boolean;                    // table of contents: layout locked (no cell or group moves)
   inkEmbeds?: Record<string, string[]>;   // drawing embeds: SVG file path → the drawing cards it shows; the
                                           // file is written again when one of them changes (drawing module)

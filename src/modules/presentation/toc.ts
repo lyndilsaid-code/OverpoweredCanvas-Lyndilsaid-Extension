@@ -10,8 +10,9 @@ import { renderTitle, titleMarkdown } from "../../ui/card-title";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
+import { createNameCard, namedGroupsHost, syncHierarchy } from "./named-groups";
 import { TOC_LINES, type TocLine } from "../../data/schema";
-import { cardsOf, findSub, isGroup, moveIn, normalize, restyle, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
+import { cardsOf, findSub, isGroup, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
@@ -93,7 +94,7 @@ const TOOL_LABELS = { ink: "drawing.command", highlight: "textHighlight.button",
 /** Highest color slot a theme can define (see the custom-colors module). */
 const MAX_SLOT = 32;
 /** Outline thicknesses and corner radii offered in a group's menu (px). */
-const WIDTHS = [1, 2, 3, 4, 6, 8];
+const WIDTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
 const RADII = [0, 4, 8, 16, 24];
 
 /** Black or white, whichever reads better on `color` (the handle's icon on the group's color). */
@@ -364,10 +365,13 @@ export class TocView {
 		this.sheet.empty();
 		const model = this.model();
 		if (this.level.parent && !model.nodes.has(this.level.parent)) this.level = { page: this.level.page, parent: "" };
-		const children = this.level.parent ? model.kids(this.level.parent) : model.roots();
-		this.children = children;
+		const kids = this.level.parent ? model.kids(this.level.parent) : model.roots();
 		const stored = this.ctx.data.root(this.canvas).get().tocLayouts?.[tocKey(this.level)];
-		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : normalize(stored, children, opts.perRow);
+		// Named groups: the name card is the group's title, its children are the group's cells.
+		const named = opts.mode === "simple" ? new Map<string, string>() : namedGroups(stored);
+		const children = levelCells(kids, named, model.kids);
+		this.children = children;
+		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow), named, model.kids);
 		// Locked: nothing moves (a drag pans the view); reading, the tools and going in and out still work.
 		const free = opts.mode === "free" && this.editable() && !this.locked() && !this.tool;
 		this.el.toggleClass("is-free", free);
@@ -412,6 +416,7 @@ export class TocView {
 						const grip = blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } });
 						setIcon(grip, "grip-horizontal");
 					}
+					if (block.card) this.renderName(blockEl, block.card, { opts, font, canvasFont, pending });
 				}
 				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free });
 			}
@@ -427,6 +432,19 @@ export class TocView {
 		this.ctx.events.emit("toc-shown", this.canvas, this.level.parent);
 	}
 
+	/**
+	 * A named group's title: its name card's text, styled like the cards and wrapping at the
+	 * group's width. A double tap edits it (the card on the board changes too).
+	 */
+	private renderName(groupEl: HTMLElement, id: string, env: Pick<RenderEnv, "opts" | "font" | "canvasFont" | "pending">): void {
+		const node = this.canvas.nodes.get(id);
+		if (!node) return;
+		groupEl.addClass("has-name");
+		const name = groupEl.createDiv({ cls: "opc-toc-name opc-columns-card opc-toc-card", attr: { dir: "auto", "data-id": id, "data-name": id } });
+		const filled = this.faces.fill(name, node, { actual: false, font: env.font, canvasFont: env.canvasFont }, this.component);
+		if (filled) env.pending.push(filled);
+	}
+
 	private renderTree(parentEl: HTMLElement, tree: TocTree, env: RenderEnv): void {
 		const { kids, opts, font, canvasFont, pending } = env;
 		if (typeof tree !== "string") {
@@ -440,6 +458,7 @@ export class TocView {
 					const grip = split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } });
 					setIcon(grip, "grip-horizontal");
 				}
+				if (tree.group.card) this.renderName(split, tree.group.card, env);
 			}
 			for (const item of tree.items) this.renderTree(split, item, env);
 			return;
@@ -586,7 +605,9 @@ export class TocView {
 		// Under a tool's overlay the arrow into a cell and the box's back button take taps here.
 		const open = overlay ? (target.closest<HTMLElement>(".opc-toc-open")?.dataset.id ?? null) : null;
 		const up = overlay && !!target.closest(".opc-toc-back");
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up };
+		// A named group's title: a double tap edits the name (a drag moves the group).
+		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name")?.dataset.name ?? null);
+		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : (cell ?? name), grip, open, up };
 	};
 
 	private onMove = (evt: PointerEvent) => {
@@ -899,17 +920,21 @@ export class TocView {
 	}
 
 	/** Stores this level's arrangement with the canvas (one undo step). */
-	private save(arrangement: TocArrangement): void {
+	private save(next: TocArrangement | (() => TocArrangement)): void {
 		if (!this.editable()) return;
 		const key = tocKey(this.level);
 		const ok = mutate(this.ctx, this.canvas, () => {
+			const arrangement = typeof next === "function" ? next() : next;
 			const root = this.ctx.data.root(this.canvas);
 			// Only this level changes. Other levels' arrangements are never dropped here: a card can be
 			// missing from the board for a moment (a board still loading, a branch being moved to a
 			// page, an undo) and its arrangement must still be there when it comes back.
 			const all = { ...(root.get().tocLayouts ?? {}) };
+			const before = all[key];
 			all[key] = arrangement;
 			root.set({ tocLayouts: all });
+			// Named groups are levels of the hierarchy: the board's arrows follow the arrangement.
+			if (namedGroups(arrangement).size || namedGroups(before).size) syncHierarchy(this.ctx, this.canvas, arrangement, this.level.parent, this.level.page, before);
 		});
 		if (!ok) return;
 		this.ctx.events.emit("toc-arranged", this.canvas, this.level.parent);
@@ -995,6 +1020,7 @@ export class TocView {
 			for (const px of RADII) m.addItem((i) => i.setTitle(t("presentation.toc.style.radius", { px })).setIcon("square-round-corner").setChecked(style.radius === px).onClick(() => set({ radius: px })));
 		});
 		menu.addSeparator();
+		this.nameItems(menu, id, style.card);
 		menu.addItem((i) =>
 			i
 				.setTitle(t("presentation.toc.ungroup"))
@@ -1002,6 +1028,40 @@ export class TocView {
 				.onClick(() => this.save(ungroup(this.arrangement, id))),
 		);
 		menu.showAtPosition({ x: evt.clientX, y: evt.clientY }, this.el.doc);
+	}
+
+	/**
+	 * Named groups (Lyndilsaid Extension): give the group a name (a card of the map with the
+	 * standard name, edited right away), edit it, take it out as a card of its own (the group gets
+	 * the standard name again), or take the name away.
+	 */
+	private nameItems(menu: Menu, id: string, card: string | undefined): void {
+		const t = this.ctx.t;
+		const node = card ? this.canvas.nodes.get(card) : undefined;
+		if (!node) {
+			if (!namedGroupsHost.enabled) return;
+			menu.addItem((i) => i.setTitle(t("namedGroups.nameGroup")).setIcon("heading").onClick(() => this.nameGroup(id)));
+			return;
+		}
+		menu.addItem((i) => i.setTitle(t("namedGroups.rename")).setIcon("pencil").onClick(() => this.edit(node.id)));
+		if (namedGroupsHost.enabled) menu.addItem((i) => i.setTitle(t("namedGroups.takeOut")).setIcon("log-out").onClick(() => this.nameGroup(id)));
+		menu.addItem((i) => i.setTitle(t("namedGroups.unname")).setIcon("x").onClick(() => this.save(setGroupName(this.arrangement, id, undefined))));
+	}
+
+	/** Gives group `id` a new name card with the standard name (its old name card, if any, becomes a cell), then edits it. */
+	private nameGroup(id: string): void {
+		if (!this.editable()) return;
+		const found = this.arrangement.rows.flat().find((b) => b.id === id)?.tree ?? findSub(this.arrangement, id)?.split;
+		const cells = (found ? cardsOf(found) : []).map((c) => this.canvas.nodes.get(c)).filter((n): n is CanvasNodeLike => !!n);
+		if (!cells.length) return;
+		let created: CanvasNodeLike | null = null;
+		// One undo step: the card and the arrangement that names the group with it.
+		this.save(() => {
+			created = createNameCard(this.canvas, cells, canvasDirection(this.canvas) === "rtl");
+			return setGroupName(this.arrangement, id, created.id);
+		});
+		const card = created as CanvasNodeLike | null;
+		if (card) this.edit(card.id);
 	}
 
 	/** The system's color picker; the color picked is kept among your own colors too. */

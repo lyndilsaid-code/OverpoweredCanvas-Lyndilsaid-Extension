@@ -1,9 +1,9 @@
 // Backups: pure helpers (names, records, pruning). Unit-tested; no Obsidian API here.
 
 /** Why a backup was made. */
-export type BackupReason = "manual" | "before-note-update" | "before-export" | "before-restore" | "daily";
+export type BackupReason = "manual" | "before-note-update" | "before-export" | "before-restore" | "before-convert" | "daily";
 
-export const BACKUP_REASONS: readonly BackupReason[] = ["manual", "before-note-update", "before-export", "before-restore", "daily"];
+export const BACKUP_REASONS: readonly BackupReason[] = ["manual", "before-note-update", "before-export", "before-restore", "before-convert", "daily"];
 
 /** One file's backup: its path and its whole text at that moment. */
 export interface FileBackup {

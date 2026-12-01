@@ -1696,16 +1696,16 @@ const columnsDown: TutorialDefinition = {
 
 // ---------- 26. The table of contents ----------
 
-const tocEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-toc");
-const tocCell = (rt: TutorialRuntime, id: string) => tocEl(rt)?.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${id}"]`) ?? null;
+export const tocEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-toc");
+export const tocCell = (rt: TutorialRuntime, id: string) => tocEl(rt)?.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${id}"]`) ?? null;
 /** The stored arrangement of a level, as text (to see that it changed). */
-const tocStored = (rt: TutorialRuntime, parent: string) => JSON.stringify((rt.now()[SCHEMA_KEY] as { tocLayouts?: Record<string, unknown> } | undefined)?.tocLayouts?.[parent] ?? null);
+export const tocStored = (rt: TutorialRuntime, parent: string) => JSON.stringify((rt.now()[SCHEMA_KEY] as { tocLayouts?: Record<string, unknown> } | undefined)?.tocLayouts?.[parent] ?? null);
 let tocBefore = "";
 /** The back step went into a cell first (so seeing the top level again means "back" worked). */
 let tocWentIn = false;
 
 /** Opens the table of contents on `from`'s children, unless it is open. */
-async function ensureToc(rt: TutorialRuntime, from = "t-root"): Promise<void> {
+export async function ensureToc(rt: TutorialRuntime, from = "t-root"): Promise<void> {
 	if (tocEl(rt)) return;
 	rt.command("presentation:walk-end");
 	rt.select([from]);
@@ -1714,13 +1714,13 @@ async function ensureToc(rt: TutorialRuntime, from = "t-root"): Promise<void> {
 }
 
 /** Into a cell's own grid, by its arrow. */
-async function tocEnter(rt: TutorialRuntime, id: string): Promise<void> {
+export async function tocEnter(rt: TutorialRuntime, id: string): Promise<void> {
 	tocEl(rt)?.querySelector<HTMLElement>(`.opc-toc-open[data-id="${id}"]`)?.click();
 	await rt.wait(500);
 }
 
 /** A finger dragging `el` from its middle to (x, y). */
-async function tocDragTo(rt: TutorialRuntime, el: HTMLElement, x: number, y: number): Promise<void> {
+export async function tocDragTo(rt: TutorialRuntime, el: HTMLElement, x: number, y: number): Promise<void> {
 	const r = el.getBoundingClientRect();
 	const sx = r.left + Math.min(r.width / 2, 20);
 	const sy = r.top + Math.min(r.height / 2, 12);

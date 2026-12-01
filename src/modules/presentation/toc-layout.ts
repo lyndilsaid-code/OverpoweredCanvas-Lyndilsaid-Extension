@@ -18,6 +18,7 @@ export function styleOf(s: TocGroupStyle): TocGroupStyle {
 	if (s.width !== undefined) out.width = s.width;
 	if (s.line !== undefined) out.line = s.line;
 	if (s.radius !== undefined) out.radius = s.radius;
+	if (s.card !== undefined) out.card = s.card;
 	return out;
 }
 
@@ -53,7 +54,7 @@ export function cardsOf(tree: TocTree): string[] {
 }
 
 export function isGroup(block: TocBlock): boolean {
-	return typeof block.tree !== "string" && !block.stack;
+	return !!block.card || (typeof block.tree !== "string" && !block.stack);
 }
 
 /** The sub-groups in a tree, outermost first. */
@@ -122,7 +123,8 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>): Toc
 		else items.push(kept);
 	}
 	if (items.length === 0) return null;
-	if (items.length === 1) return items[0]!;
+	// A named sub-group stays a group with one cell: its name is a level of the hierarchy.
+	if (items.length === 1 && !tree.group?.card) return items[0]!;
 	return tree.group ? { dir: tree.dir, items, group: { ...tree.group } } : { dir: tree.dir, items };
 }
 
@@ -147,11 +149,12 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 		for (const block of row) {
 			let tree = prune(block.tree, keep, seen);
 			if (tree === null) continue;
-			let meta = typeof tree !== "string" ? metaOf(block) : {};
+			let meta = typeof tree !== "string" || block.card ? metaOf(block) : {};
 			// A sub-group holding the whole group is the group itself: one outline, not two. In a
-			// stack (no outline) it becomes the group, with its own outline.
-			if (typeof tree !== "string" && tree.group) {
+			// stack (no outline) it becomes the group, with its own outline. Two names stay two levels.
+			if (typeof tree !== "string" && tree.group && !(block.card && tree.group.card)) {
 				if (block.stack) meta = styleOf(tree.group);
+				else if (tree.group.card) meta = { ...meta, card: tree.group.card };
 				tree = { dir: tree.dir, items: tree.items };
 			}
 			out.push({ id: unique(block.id), tree, ...meta });
@@ -386,6 +389,128 @@ export function ungroup(arr: TocArrangement, id: string): TocArrangement {
 				const tree = mapSubs(b.tree, id, () => null);
 				// The freed split merges into a parent running the same way.
 				return [{ ...b, tree: prune(tree, new Set(cardsOf(tree)), new Set()) ?? tree }];
+			}),
+		),
+	};
+}
+
+// ---------- named groups (Lyndilsaid Extension) ----------
+
+/** The cards that name groups in `arr`, with the id of the group or sub-group each names. */
+export function namedGroups(arr: TocArrangement | undefined): Map<string, string> {
+	const out = new Map<string, string>();
+	for (const block of arr?.rows.flat() ?? []) {
+		if (block.card) out.set(block.card, block.id);
+		for (const split of subGroupsOf(block.tree)) if (split.group?.card) out.set(split.group.card, split.group.id);
+	}
+	return out;
+}
+
+/**
+ * The cells a level shows: the parent's children, a card that names a group replaced by its own
+ * children (at any depth: a named group in a named group).
+ */
+export function levelCells(children: readonly string[], named: ReadonlyMap<string, string>, kidsOf: (id: string) => string[]): string[] {
+	const out: string[] = [];
+	const seen = new Set<string>();
+	const add = (id: string) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		if (named.has(id)) for (const kid of kidsOf(id)) add(kid);
+		else out.push(id);
+	};
+	for (const id of children) add(id);
+	return out;
+}
+
+/** The tree of group or sub-group `id`, and the block it is in. */
+function groupTree(arr: TocArrangement, id: string): { block: TocBlock; tree: TocTree } | null {
+	const block = arr.rows.flat().find((b) => b.id === id);
+	if (block) return { block, tree: block.tree };
+	const sub = findSub(arr, id);
+	return sub ? { block: sub.block, tree: sub.split } : null;
+}
+
+/** `tree` with `cell` added at the end of the group or sub-group `id`. */
+function appendTo(arr: TocArrangement, id: string, cell: string): TocArrangement {
+	const grow = (tree: TocTree): TocTree => (typeof tree === "string" ? { dir: "row", items: [tree, cell] } : { dir: tree.dir, items: [...tree.items, cell], ...(tree.group ? { group: tree.group } : {}) });
+	return {
+		rows: arr.rows.map((row) =>
+			row.map((b) => {
+				if (b.id === id) return { ...b, tree: grow(b.tree) };
+				return { ...b, tree: withSub(b.tree, id, grow) };
+			}),
+		),
+	};
+}
+
+function withSub(tree: TocTree, id: string, fn: (t: TocTree) => TocTree): TocTree {
+	if (typeof tree === "string") return tree;
+	if (tree.group?.id === id) return fn(tree);
+	return { dir: tree.dir, items: tree.items.map((item) => withSub(item, id, fn)), ...(tree.group ? { group: tree.group } : {}) };
+}
+
+/**
+ * Keeps each named group holding its name card's children: a child shown elsewhere in the level
+ * (a card added under the name on the board, in the column view or in Markdown) moves into it.
+ */
+export function placeNamed(arr: TocArrangement, named: ReadonlyMap<string, string>, kidsOf: (id: string) => string[]): TocArrangement {
+	let out = arr;
+	for (const [card, id] of named) {
+		const found = groupTree(out, id);
+		if (!found) continue;
+		const inside = new Set(cardsOf(found.tree));
+		for (const kid of kidsOf(card)) {
+			if (named.has(kid) || inside.has(kid)) continue;
+			if (!out.rows.flat().some((b) => cardsOf(b.tree).includes(kid))) continue;
+			out = appendTo(withoutCards(out, new Set([kid])), id, kid);
+			inside.add(kid);
+		}
+	}
+	return out;
+}
+
+/**
+ * Where each card of a level belongs in the hierarchy: under the card naming the innermost named
+ * group around it, else under the level's parent ("" at a page's top). Name cards are included:
+ * under the name of the group around theirs.
+ */
+export function parentsIn(arr: TocArrangement, levelParent: string): Map<string, string> {
+	const out = new Map<string, string>();
+	const walk = (tree: TocTree, parent: string) => {
+		if (typeof tree === "string") return void out.set(tree, parent);
+		let inner = parent;
+		if (tree.group?.card) {
+			out.set(tree.group.card, parent);
+			inner = tree.group.card;
+		}
+		for (const item of tree.items) walk(item, inner);
+	};
+	for (const block of arr.rows.flat()) {
+		if (block.card) {
+			out.set(block.card, levelParent);
+			walk(block.tree, block.card);
+		} else walk(block.tree, levelParent);
+	}
+	return out;
+}
+
+/** Gives group or sub-group `id` the name card `card` (undefined: takes the name away). */
+export function setGroupName(arr: TocArrangement, id: string, card: string | undefined): TocArrangement {
+	return {
+		rows: arr.rows.map((row) =>
+			row.map((b) => {
+				if (b.id === id) {
+					const { card: _old, ...rest } = b;
+					return card ? { ...rest, card } : rest;
+				}
+				return {
+					...b,
+					tree: mapSubs(b.tree, id, (g) => {
+						const { card: _old, ...rest } = g;
+						return card ? { ...rest, card } : rest;
+					}),
+				};
 			}),
 		),
 	};
