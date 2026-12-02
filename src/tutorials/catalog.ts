@@ -2772,6 +2772,7 @@ const blocks: TutorialDefinition = {
 				rt.add([card(randomId(), rt.t("tut.blocks.note.para"), 20, 240, 300, 80)]);
 			},
 		},
+		{ title: "tut.blocks.views.title", body: "tut.blocks.views.body" },
 		{ title: "tut.blocks.s5.title", body: "tut.blocks.s5.body" },
 	],
 };

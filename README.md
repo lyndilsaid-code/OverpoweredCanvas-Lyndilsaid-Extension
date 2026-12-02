@@ -84,7 +84,25 @@ border thickness, border color, text size, font, delete. Dragging a picked card 
 can be dropped below a group, in the same cell. At real size a round handle resizes a card (the
 board card follows and keeps that size), an empty new card stays for pen writing, and a card with
 very long text wraps at the width of the frame's widest row. Pen marks keep their spot on their
-card through every move and re-layout.
+card through every move and re-layout. A group or sub-group dragged onto the middle of a card goes
+into that card's frame, keeping its layout, outlines and names. A card's background color shows
+in the grid over any card background a CSS snippet sets, and the line under the frame's name takes
+the frame's border color. A level with many cards can be split into several **frames** side by
+side: in the free layout, drag a cell or group past the right edge of the last frame (guide **New
+frame**); the extra frames carry a link icon, cells move between them like anywhere else, and an
+empty frame goes away.
+
+**Drawer** (Lyndilsaid Extension) — a floating panel over every view (move it by its title, resize
+it by its corner, fold it to a tab on the window's edge) holding phrases, references and quotes
+until you place them. Its content is a normal note: the drawer's own, or a note put in the drawer
+(from the drawer's ⋯, the note's menu or a command), whose headings, bullets and paragraphs show as
+entries with their levels. Drag an entry, or several picked ones, onto a canvas (with the child /
+sibling targets) or into a note: it arrives without its highlight and with its links, and stays in
+the drawer, dimmed. With the grid open an entry lands where the guides show (on a card's middle:
+into its frame); with the columns open, dropped on a card it becomes that card's child. Blocks dragged from a note onto the drawer are added to it; with the drawer
+open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
+the drawer** lets the note go and can delete it (to the trash); used or picked entries can be
+removed.
 
 **New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
 floating; with keys, the card menu, Column or Grid mode, or at the end of an arrow dragged into
@@ -252,7 +270,12 @@ Mind map and Flowchart), kanban columns bound to a frontmatter property with two
 matching tags, folders, properties or links. Drag a block from a note onto a canvas (hold a line
 with the mouse or grab its handle; on a touch screen, tap the line and drag its handle): a bullet with its children, a heading with its section or a paragraph
 becomes a card under the pointer, or a linked child or sibling of the card you drop it on;
-inbox mode sends clicked blocks into a named group. The handle shows while a canvas is open
+inbox mode sends clicked blocks into a named group (or the drawer, when it is open). A block can
+also go into another note open beside it (a line shows where; beside a bullet as a bullet), and
+can leave its own note when dropped (setting). Blocks also drop into an open grid (where the
+guides show, or into a card's frame) or onto a card of the column view (as its children). A bullet
+with bullets under it becomes one card, or a card for each bullet linked as in the outline
+(setting **A dropped outline becomes**). The handle shows while a canvas is open
 beside the note (a long press keeps selecting text, and notes on phones are left alone unless you
 turn this on), and can be an emoji or an image of your own, cropped to a circle or a square.
 
@@ -317,6 +340,10 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
 Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
 **Restore this file from a backup…**) or the command palette.
+The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
+it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
+checks) picks several. A new grid frame has no key either: drag a cell past the last frame's
+right edge with a finger, the pen or the mouse.
 Named groups have no keys: name a group with the icon beside its handle in the table of contents,
 tap the name to edit it, hold it to take it out; **Convert to named groups** is in the command
 palette and the tab's ⋮ menu.

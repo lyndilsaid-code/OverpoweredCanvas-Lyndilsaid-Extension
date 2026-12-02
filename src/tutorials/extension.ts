@@ -4,6 +4,7 @@
  * command), so new features are easy to find and to test.
  */
 import { backupsHost } from "../modules/backups/api";
+import { drawerHost } from "../modules/note-blocks/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { ensureToc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
@@ -418,8 +419,45 @@ const gridTools: TutorialDefinition = {
 			},
 		},
 		{ title: "tut.gridtools.size.title", body: "tut.gridtools.size.body" },
+		{ title: "tut.gridtools.frames.title", body: "tut.gridtools.frames.body" },
 		{ title: "tut.gridtools.end.title", body: "tut.gridtools.end.body" },
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards, gridTools];
+const drawer: TutorialDefinition = {
+	id: "drawer",
+	icon: "archive",
+	title: "tut.drawer.title",
+	summary: "tut.drawer.summary",
+	modules: ["drawer", "note-blocks"],
+	board: (t) => ({ nodes: [card("dr-root", t("tut.drawer.board.root"), 0, 0, 260, 80, { color: "5" })], edges: [] }),
+	steps: [
+		{ title: "tut.drawer.s1.title", body: "tut.drawer.s1.body" },
+		{
+			title: "tut.drawer.open.title",
+			body: "tut.drawer.open.body",
+			task: "tut.drawer.open.task",
+			touch: "tut.drawer.open.touch",
+			check: () => drawerHost.isOpen(),
+			demo: (rt) => void rt.command("drawer:toggle"),
+		},
+		{ title: "tut.drawer.fill.title", body: "tut.drawer.fill.body" },
+		{
+			title: "tut.drawer.drag.title",
+			body: "tut.drawer.drag.body",
+			task: "tut.drawer.drag.task",
+			touch: "tut.drawer.drag.touch",
+			check: (rt) => rt.seen("note-block-dropped") || (rt.now().nodes ?? []).length > (rt.before.nodes ?? []).length,
+			demo: (rt) => {
+				// What a drop from the drawer onto the empty board does.
+				rt.change(() => {
+					rt.canvas.createTextNode({ pos: { x: 0, y: 160 }, size: { width: 300, height: 80 }, text: rt.t("tut.drawer.board.quote"), save: false, focus: false });
+				});
+			},
+		},
+		{ title: "tut.drawer.views.title", body: "tut.drawer.views.body" },
+		{ title: "tut.drawer.end.title", body: "tut.drawer.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards, gridTools, drawer];

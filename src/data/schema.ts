@@ -192,6 +192,11 @@ export interface OpcRoot {
 	 */
 	tocLayouts?: Record<string, TocArrangement>;
 	/**
+	 * Table of contents (Lyndilsaid Extension): level key (as in `tocLayouts`) → the frame each
+	 * cell's row is shown in, when the level is split into several frames (frame 0 is left out).
+	 */
+	tocFrames?: Record<string, Record<string, number>>;
+	/**
 	 * Table of contents: the look of each separator (a bar or an arrow placed among the cells; its
 	 * cell in an arrangement is "sep:<id>"). Separators have no place in the hierarchy.
 	 */

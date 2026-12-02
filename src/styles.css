@@ -9,6 +9,7 @@
 @import "./modules/node-borders/styles.css";
 @import "./modules/mindmap/styles.css";
 @import "./modules/named-groups/styles.css";
+@import "./modules/drawer/styles.css";
 @import "./modules/text-align/styles.css";
 @import "./modules/auto-resize/styles.css";
 @import "./modules/toolbar-size/styles.css";

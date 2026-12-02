@@ -625,6 +625,16 @@ body.opc-mod-presentation .opc-toc-zoom {
 	top: 0;
 	transform-origin: 0 0;
 }
+/* The frames of a level side by side (a card dragged out of the frame starts a new one). */
+body.opc-mod-presentation .opc-toc-frames {
+	display: inline-flex;
+	align-items: flex-start;
+	gap: 32px;
+}
+body.opc-mod-presentation .opc-toc-linked {
+	display: inline-flex;
+	color: var(--text-muted);
+}
 /* The box named after the parent card, holding the grid of its children. */
 body.opc-mod-presentation .opc-toc-sheet {
 	display: inline-flex;
@@ -641,7 +651,8 @@ body.opc-mod-presentation .opc-toc-head {
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-3);
-	border-bottom: 1px solid var(--background-modifier-border);
+	/* The line under the name takes the frame's border color (thickness capped, frames can be very thick). */
+	border-bottom: clamp(1px, var(--opc-toc-frame-bw, 2px), 6px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
 	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.4);
 	font-weight: var(--font-semibold);
 }
@@ -1142,4 +1153,10 @@ body.opc-mod-presentation .opc-toc-ghost-count {
 	display: flex;
 	align-items: center;
 	justify-content: center;
+}
+
+/* A block dragged from a note or the drawer over a column card: it becomes that card's child. */
+body.opc-mod-presentation .opc-columns-card.opc-columns-drop {
+	outline: 3px dashed var(--interactive-accent);
+	outline-offset: 3px;
 }

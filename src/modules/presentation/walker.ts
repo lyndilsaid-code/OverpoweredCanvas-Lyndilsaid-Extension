@@ -6,6 +6,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { relayoutMap } from "../auto-layout/arrange";
 import { copyCardStyle, layoutNewCard } from "../mindmap/new-card";
 import { inkHost } from "../drawing/api";
+import { noteBlocksHost, viewTargets, type ViewSpot } from "../note-blocks/api";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { recordChild } from "../mindmap/order-store";
 import { childPosition, childrenOf, directionBetween, type Dir, type TNode } from "../mindmap/tree";
@@ -604,6 +605,41 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		const walk = walks.get(canvas);
 		if (walk) sizeHints(canvas, walk);
 	});
+
+	// Blocks dragged from a note or the drawer onto a card of the column view become its children.
+	const columnsSpot = (x: number, y: number): ViewSpot | null => {
+		for (const [canvas, walk] of walks) {
+			const view = walk.columns ? canvas.wrapperEl.querySelector<HTMLElement>(":scope > .opc-columns") : null;
+			const hit = view ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
+			if (!view || !hit || !view.contains(hit)) continue;
+			const card = hit.closest<HTMLElement>(".opc-columns-card");
+			const node = card?.dataset.id ? canvas.nodes.get(card.dataset.id) : undefined;
+			const place = noteBlocksHost.place;
+			// Over the column view, never on the board hidden under it: no card there takes nothing.
+			const ok = !!node && !!place && !walk.wasReadonly && !canvas.readonly && nodeType(node) !== "group";
+			return {
+				show: () => card?.toggleClass("opc-columns-drop", ok),
+				hide: () => card?.removeClass("opc-columns-drop"),
+				drop: (items) => {
+					if (!ok || !node || !place) return false;
+					let first: CanvasNodeLike | null = null;
+					mutate(ctx, canvas, () => {
+						for (const item of items) {
+							const made = place(canvas, item, node, { x: node.x, y: node.y })[0] ?? null;
+							first ??= made;
+						}
+					});
+					if (!first) return false;
+					walk.visited.set(node.id, (first as CanvasNodeLike).id);
+					go(canvas, walk, (first as CanvasNodeLike).id);
+					return true;
+				},
+			};
+		}
+		return null;
+	};
+	viewTargets.add(columnsSpot);
+	ctx.register(() => viewTargets.delete(columnsSpot));
 
 	/** Settings changed: the column views draw again. */
 	const refresh = () => {
