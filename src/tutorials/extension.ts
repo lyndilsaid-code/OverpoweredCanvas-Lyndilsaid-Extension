@@ -323,4 +323,103 @@ const newCards: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards];
+/** The look of the separators of the practice canvas (bars and arrows of the grid). */
+const separators = (rt: TutorialRuntime) => Object.values((rt.now()[SCHEMA_KEY] as { tocSeparators?: Record<string, { arrow?: boolean }> } | undefined)?.tocSeparators ?? {});
+/** Children of Cells on the practice canvas. */
+const cellsKids = (rt: TutorialRuntime) => {
+	const data = rt.now();
+	const ids = new Set((data.edges ?? []).filter((e) => e.fromNode === "t-cells").map((e) => e.toNode));
+	return (data.nodes ?? []).filter((n) => ids.has(n.id));
+};
+/** Presses a button of the grid's bottom bar. */
+const tocButton = (rt: TutorialRuntime, cls: string) => tocEl(rt)?.querySelector<HTMLElement>(`.opc-toc-controls .opc-toc-${cls}`)?.click();
+
+const gridTools: TutorialDefinition = {
+	id: "grid-tools",
+	icon: "lasso",
+	title: "tut.gridtools.title",
+	summary: "tut.gridtools.summary",
+	modules: ["presentation"],
+	restoreSettings: [
+		{ module: "presentation", key: "tocMode" },
+		{ module: "presentation", key: "tocPerRow" },
+		{ module: "presentation", key: "tocActualSize" },
+	],
+	board: namedGroups.board,
+	steps: [
+		{
+			title: "tut.gridtools.open.title",
+			body: "tut.gridtools.open.body",
+			task: "tut.gridtools.open.task",
+			touch: "tut.gridtools.open.touch",
+			enter: (rt) => {
+				rt.setSetting("presentation", "tocMode", "free");
+				rt.setSetting("presentation", "tocPerRow", 3);
+				rt.setSetting("presentation", "tocActualSize", false);
+				rt.select(["t-root"]);
+			},
+			check: (rt) => !!tocCell(rt, "t-nuc"),
+			demo: (rt) => cellsGrid(rt),
+		},
+		{
+			title: "tut.gridtools.add.title",
+			body: "tut.gridtools.add.body",
+			task: "tut.gridtools.add.task",
+			touch: "tut.gridtools.add.touch",
+			enter: (rt) => void cellsGrid(rt),
+			check: (rt) => cellsKids(rt).some((n) => !["t-nuc", "t-mem", "t-mit", "t-rib"].includes(n.id) && (n.text ?? "").trim().length > 0),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				tocButton(rt, "add");
+				const input = tocEl(rt)?.querySelector<HTMLTextAreaElement>("textarea.opc-columns-editor");
+				if (!input) return;
+				input.value = rt.t("tut.toc.board.ribosomes").replace(/\S+/, "Golgi");
+				input.blur();
+			},
+		},
+		{
+			title: "tut.gridtools.bar.title",
+			body: "tut.gridtools.bar.body",
+			task: "tut.gridtools.bar.task",
+			touch: "tut.gridtools.bar.touch",
+			enter: (rt) => void cellsGrid(rt),
+			check: (rt) => separators(rt).some((s) => !s.arrow),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				tocButton(rt, "bar");
+			},
+		},
+		{
+			title: "tut.gridtools.arrow.title",
+			body: "tut.gridtools.arrow.body",
+			task: "tut.gridtools.arrow.task",
+			touch: "tut.gridtools.arrow.touch",
+			enter: (rt) => void cellsGrid(rt),
+			check: (rt) => separators(rt).some((s) => !!s.arrow),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				tocButton(rt, "arrow");
+			},
+		},
+		{
+			title: "tut.gridtools.lasso.title",
+			body: "tut.gridtools.lasso.body",
+			task: "tut.gridtools.lasso.task",
+			touch: "tut.gridtools.lasso.touch",
+			enter: (rt) => void cellsGrid(rt),
+			check: (rt) => !!findNode(rt.now(), "t-nuc")?.color && !!findNode(rt.now(), "t-mem")?.color,
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				if (!tocEl(rt)?.hasClass("is-selecting")) tocButton(rt, "select");
+				// What the menu's Background → Red does.
+				rt.change(() => {
+					for (const id of ["t-nuc", "t-mem"]) rt.node(id)?.setColor("1");
+				});
+			},
+		},
+		{ title: "tut.gridtools.size.title", body: "tut.gridtools.size.body" },
+		{ title: "tut.gridtools.end.title", body: "tut.gridtools.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards, gridTools];
