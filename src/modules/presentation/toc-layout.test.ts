@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -281,5 +281,29 @@ describe("named groups", () => {
 		const out = insertCells(arr, ["x", "y"], "b");
 		const sub = subGroupsOf(out.rows[0]![0]!.tree)[0]!;
 		expect(cardsOf(sub)).toEqual(["b", "x", "y", "c"]);
+	});
+});
+
+describe("frames", () => {
+	const arr = (rows: string[][]): TocArrangement => ({ rows: rows.map((r) => r.map((c) => ({ id: `b-${c}`, tree: c }))) });
+	it("shows rows in the frame of their first cell, frame 0 always", () => {
+		const a = arr([["A", "B"], ["C"], ["D"]]);
+		expect(framedRows(a, { C: 1 })).toEqual([
+			{ frame: 0, rows: [0, 2] },
+			{ frame: 1, rows: [1] },
+		]);
+		expect(framedRows(a, {})).toEqual([{ frame: 0, rows: [0, 1, 2] }]);
+	});
+	it("finds the frame a drop lands in", () => {
+		const a = arr([["A", "B"], ["C"]]);
+		expect(frameOfDrop(a, { C: 2 }, { kind: "cell", card: "C", side: "right" })).toBe(2);
+		expect(frameOfDrop(a, { C: 2 }, { kind: "slot", row: 2, index: 0, newRow: true, frame: 3 })).toBe(3);
+		expect(frameOfDrop(a, { C: 2 }, { kind: "slot", row: 1, index: 0, newRow: false })).toBe(2);
+	});
+	it("moves cells into a frame and keeps rows whole", () => {
+		const a = arr([["A", "B"], ["C"]]);
+		expect(withFrame(a, {}, ["C"], 1)).toEqual({ C: 1 });
+		// B joined the row of A (frame 0): it follows its row.
+		expect(withFrame(a, { A: 0, B: 1 }, [], 0)).toEqual({});
 	});
 });

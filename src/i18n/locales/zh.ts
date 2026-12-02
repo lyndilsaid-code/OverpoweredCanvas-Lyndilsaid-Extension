@@ -1806,6 +1806,8 @@ export const zh: Record<I18nKey, string> = {
 	"presentation.toc.sep.full": "全长（整个框）",
 	"presentation.toc.drop.under": "同一格，组的下方",
 	"presentation.toc.drop.over": "同一格，组的上方",
+	"presentation.toc.drop.frame": "新框架",
+	"presentation.toc.frameLinked": "同一张卡片的另一个框架",
 	"presentation.toc.drop.inside": "放入此卡片的框中",
 	"presentation.toc.redo": "重做",
 	"presentation.tocRememberView.name": "记住每个框的缩放和位置",

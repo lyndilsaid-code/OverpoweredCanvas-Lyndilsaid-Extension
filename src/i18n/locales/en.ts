@@ -1808,6 +1808,8 @@ export const en = {
 	"presentation.toc.sep.full": "Full length (whole frame)",
 	"presentation.toc.drop.under": "Same cell, below the group",
 	"presentation.toc.drop.over": "Same cell, above the group",
+	"presentation.toc.drop.frame": "New frame",
+	"presentation.toc.frameLinked": "Another frame of the same card",
 	"presentation.toc.drop.inside": "Into this card's frame",
 	"presentation.toc.redo": "Redo",
 	"presentation.tocRememberView.name": "Remember zoom and position of each frame",

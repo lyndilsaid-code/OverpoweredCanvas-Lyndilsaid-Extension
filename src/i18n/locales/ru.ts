@@ -1806,6 +1806,8 @@ export const ru: Record<I18nKey, string> = {
 	"presentation.toc.sep.full": "Во всю длину (вся рамка)",
 	"presentation.toc.drop.under": "Та же ячейка, под группой",
 	"presentation.toc.drop.over": "Та же ячейка, над группой",
+	"presentation.toc.drop.frame": "Новая рамка",
+	"presentation.toc.frameLinked": "Ещё одна рамка той же карточки",
 	"presentation.toc.drop.inside": "В рамку этой карточки",
 	"presentation.toc.redo": "Повторить",
 	"presentation.tocRememberView.name": "Запоминать масштаб и положение каждой рамки",

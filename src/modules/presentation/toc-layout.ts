@@ -44,7 +44,7 @@ export type TocDrop =
 	/** Above or below a whole group (or stack) of the grid: in the same cell of the grid, without joining it. */
 	| { kind: "block"; block: string; side: Side }
 	/** A cell of the grid of its own: in row `row` before block `index`, or a new row there. */
-	| { kind: "slot"; row: number; index: number; newRow: boolean };
+	| { kind: "slot"; row: number; index: number; newRow: boolean; frame?: number };
 
 /** What is dragged: one cell, a sub-group, or a whole block (a group). */
 export type TocMoving = { kind: "card"; card: string } | { kind: "sub"; sub: string } | { kind: "block"; block: string };
@@ -576,4 +576,55 @@ export function setGroupName(arr: TocArrangement, id: string, card: string | und
 			}),
 		),
 	};
+}
+
+// ---------- frames ----------
+//
+// A level's cells can be shown in several frames side by side, all named after the level's card
+// (a card dragged out of the frame starts a new one). The hierarchy does not change: it is only
+// where the rows are shown. Which frame each row is in is stored apart from the arrangement, by
+// cell (`tocFrames`), so every change of the arrangement keeps it: a row is in the frame of its
+// first cell, frame 0 when it has none.
+
+/** Frame of each cell of a level (cells of frame 0 are left out). */
+export type TocFrames = Record<string, number>;
+
+/** The frame row `row` is shown in. */
+export function rowFrame(row: readonly TocBlock[], frames: TocFrames): number {
+	const first = row[0] ? cardsOf(row[0].tree)[0] : undefined;
+	return (first !== undefined && frames[first]) || 0;
+}
+
+/** The frames shown (0 always, then the others in order), each with its rows' indices. */
+export function framedRows(arr: TocArrangement, frames: TocFrames): { frame: number; rows: number[] }[] {
+	const by = new Map<number, number[]>([[0, []]]);
+	arr.rows.forEach((row, i) => {
+		const f = rowFrame(row, frames);
+		by.set(f, [...(by.get(f) ?? []), i]);
+	});
+	return [...by.entries()].filter(([f, rows]) => f === 0 || rows.length).sort((a, b) => a[0] - b[0]).map(([frame, rows]) => ({ frame, rows }));
+}
+
+/** The frame a drop lands in (decided before the move). */
+export function frameOfDrop(arr: TocArrangement, frames: TocFrames, drop: TocDrop): number {
+	if (drop.kind === "slot") return drop.frame ?? (arr.rows[drop.row] ? rowFrame(arr.rows[drop.row]!, frames) : 0);
+	const has = (row: TocBlock[]) =>
+		drop.kind === "block" ? row.some((b) => b.id === drop.block) : drop.kind === "beside" ? row.some((b) => subGroupsOf(b.tree).some((g) => g.group?.id === drop.sub)) : row.some((b) => cardsOf(b.tree).includes(drop.card));
+	const row = arr.rows.find(has);
+	return row ? rowFrame(row, frames) : 0;
+}
+
+/**
+ * The frames after `cells` moved into frame `frame` of `arr` (the arrangement after the move):
+ * every row then takes the frame of its first cell, so a row is never split between frames.
+ */
+export function withFrame(arr: TocArrangement, frames: TocFrames, cells: readonly string[], frame: number): TocFrames {
+	const set: TocFrames = { ...frames };
+	for (const c of cells) set[c] = frame;
+	const out: TocFrames = {};
+	for (const row of arr.rows) {
+		const f = rowFrame(row, set);
+		if (f) for (const b of row) for (const c of cardsOf(b.tree)) out[c] = f;
+	}
+	return out;
 }

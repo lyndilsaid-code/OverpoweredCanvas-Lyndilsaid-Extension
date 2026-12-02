@@ -17,7 +17,7 @@ import { BORDER_WIDTHS } from "../node-borders";
 import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
-import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
@@ -77,6 +77,11 @@ const REFRESH_MS = 80;
 const COLOR_NAMES = { "1": "drawing.color.red", "2": "drawing.color.orange", "3": "drawing.color.yellow", "4": "drawing.color.green", "5": "drawing.color.blue", "6": "drawing.color.purple" } as const;
 
 /** The key under which a level's arrangement is stored (see OpcRoot.tocLayouts). */
+function sameFrames(a: TocFrames, b: TocFrames): boolean {
+	const ka = Object.keys(a);
+	return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k]);
+}
+
 export function tocKey(level: Level): string {
 	return level.parent || `page:${level.page}`;
 }
@@ -240,6 +245,8 @@ export class TocView {
 	private readonly el: HTMLElement;
 	private readonly zoomEl: HTMLElement;
 	private readonly sheet: HTMLElement;
+	/** The frame of each cell's row at this level (see toc-layout's frames). */
+	private frames: TocFrames = {};
 	private readonly guide: HTMLElement;
 	/** Says what a drop there does (new sub-group, join a group, move here, new row). */
 	private readonly guideLabel: HTMLElement;
@@ -292,7 +299,8 @@ export class TocView {
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
 		this.zoomEl = this.el.createDiv({ cls: "opc-toc-zoom" });
-		this.sheet = this.zoomEl.createDiv({ cls: "opc-toc-sheet" });
+		// The frames of the level, side by side (one, unless cards were dragged out into new ones).
+		this.sheet = this.zoomEl.createDiv({ cls: "opc-toc-frames" });
 		this.guide = this.el.createDiv({ cls: "opc-toc-guide" });
 		this.guideLabel = this.guide.createSpan({ cls: "opc-toc-guide-label" });
 		this.guide.hide();
@@ -496,9 +504,18 @@ export class TocView {
 		});
 		this.backEl.toggle(this.canGoBack());
 
-		const head = this.sheet.createDiv({ cls: "opc-toc-head" });
+		this.frames = opts.mode === "simple" ? {} : { ...(this.ctx.data.root(this.canvas).get().tocFrames?.[tocKey(this.level)] ?? {}) };
+		const shown = framedRows(this.arrangement, this.frames);
+		this.readPresets();
+		const presets = this.presets;
+		const pending: Promise<void>[] = [];
+		for (const { frame, rows } of shown) {
+		const sheetEl = this.sheet.createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
+		const head = sheetEl.createDiv({ cls: "opc-toc-head" });
+		// Every frame of the level is named after its card; the others show they are linked to the first.
+		if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
 		this.renderTitle(head.createSpan({ cls: "opc-toc-title" }));
-		if (this.canGoBack()) {
+		if (frame === 0 && this.canGoBack()) {
 			const up = head.createEl("button", { cls: "clickable-icon opc-toc-back", attr: { "aria-label": this.ctx.t("presentation.toc.back") } });
 			setIcon(up, "corner-left-up");
 			up.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -507,12 +524,10 @@ export class TocView {
 				this.back();
 			});
 		}
-		const grid = this.sheet.createDiv({ cls: "opc-toc-grid" });
-		if (!children.length) grid.createDiv({ cls: "opc-toc-empty", text: this.ctx.t("presentation.toc.empty") });
-		this.readPresets();
-		const presets = this.presets;
-		const pending: Promise<void>[] = [];
-		this.arrangement.rows.forEach((row, r) => {
+		const grid = sheetEl.createDiv({ cls: "opc-toc-grid", attr: { "data-frame": String(frame) } });
+		if (frame === 0 && !children.length) grid.createDiv({ cls: "opc-toc-empty", text: this.ctx.t("presentation.toc.empty") });
+		for (const r of rows) {
+			const row = this.arrangement.rows[r]!;
 			const rowEl = grid.createDiv({ cls: "opc-toc-row", attr: { "data-row": String(r) } });
 			for (const block of row) {
 				const blockEl = rowEl.createDiv({ cls: "opc-toc-block", attr: { "data-block": block.id } });
@@ -527,7 +542,8 @@ export class TocView {
 				}
 				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free, depth: isGroup(block) ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
 			}
-		});
+		}
+		}
 		this.renderControls(opts);
 		this.placeView(keepView);
 		if (this.tool && !keepView) this.clearToolBar();
@@ -1199,25 +1215,40 @@ export class TocView {
 
 	/** A cell of the grid of its own: a new row, or between two cells or groups of a row. */
 	private slotAt(x: number, y: number): TocDrop | null {
-		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
-		if (!grid) return null;
-		const g = grid.getBoundingClientRect();
+		const grids = Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"));
+		if (!grids.length) return null;
 		const margin = 80 * this.view.zoom;
-		if (x < g.left - margin || x > g.right + margin || y < g.top - margin || y > g.bottom + margin) return null;
+		const free = this.options().mode === "free";
+		// The frame under the point (or nearest, within the margin).
+		const near = grids
+			.map((el) => ({ el, r: el.getBoundingClientRect() }))
+			.filter(({ r }) => x >= r.left - margin && x <= r.right + margin && y >= r.top - margin && y <= r.bottom + margin)
+			.sort((a, b) => Math.abs(a.r.left + a.r.width / 2 - x) - Math.abs(b.r.left + b.r.width / 2 - x))[0];
+		if (!near) {
+			// Beyond the right edge of the last frame: a new frame of this level.
+			const last = grids[grids.length - 1]!.closest<HTMLElement>(".opc-toc-sheet")!.getBoundingClientRect();
+			if (!free || x <= last.right || x > last.right + 400 * this.view.zoom || y < last.top - margin || y > last.bottom + margin) return null;
+			const top = Math.max(0, ...grids.map((el) => Number(el.dataset.frame) || 0));
+			return { kind: "slot", row: this.arrangement.rows.length, index: 0, newRow: true, frame: top + 1 };
+		}
+		const grid = near.el;
+		const frame = Number(grid.dataset.frame) || 0;
 		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row"));
-		for (let i = 0; i < rows.length; i++) {
-			const rr = rows[i]!.getBoundingClientRect();
-			if (y < rr.top) return { kind: "slot", row: i, index: 0, newRow: true };
+		for (const rowEl of rows) {
+			const i = Number(rowEl.dataset.row);
+			const rr = rowEl.getBoundingClientRect();
+			if (y < rr.top) return { kind: "slot", row: i, index: 0, newRow: true, frame };
 			if (y <= rr.bottom) {
-				const blocks = Array.from(rows[i]!.querySelectorAll<HTMLElement>(":scope > .opc-toc-block"));
+				const blocks = Array.from(rowEl.querySelectorAll<HTMLElement>(":scope > .opc-toc-block"));
 				const index = blocks.filter((b) => {
 					const br = b.getBoundingClientRect();
 					return br.left + br.width / 2 < x;
 				}).length;
-				return { kind: "slot", row: i, index, newRow: false };
+				return { kind: "slot", row: i, index, newRow: false, frame };
 			}
 		}
-		return { kind: "slot", row: rows.length, index: 0, newRow: true };
+		const lastRow = rows[rows.length - 1];
+		return { kind: "slot", row: lastRow ? Number(lastRow.dataset.row) + 1 : this.arrangement.rows.length, index: 0, newRow: true, frame };
 	}
 
 	/** The line that shows where the dragged cell or group will land. */
@@ -1228,7 +1259,7 @@ export class TocView {
 		const T = 4;
 		let box: { x: number; y: number; w: number; h: number } | null = null;
 		const moving = this.drag?.moving;
-		let what: "sub" | "join" | "group" | "move" | "row" | "stack" | "under" | "over" | "inside" = "move";
+		let what: "sub" | "join" | "group" | "move" | "row" | "stack" | "under" | "over" | "inside" | "frame" = "move";
 		g.toggleClass("is-sub", drop.kind === "sub");
 		if (drop.kind === "block") {
 			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-block[data-block="${CSS.escape(drop.block)}"]`)?.getBoundingClientRect();
@@ -1258,17 +1289,25 @@ export class TocView {
 			what = drop.kind === "cell" && drop.stack ? "stack" : moving && block === this.sourceBlock(moving) ? "move" : block && isGroup(block) ? "join" : "group";
 		} else {
 			g.toggleClass("is-join", false);
-			const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid")!;
-			const gr = grid.getBoundingClientRect();
-			const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row"));
+			const grids = Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"));
+			const grid = grids.find((el) => Number(el.dataset.frame) === (drop.frame ?? 0));
 			what = drop.newRow ? "row" : "move";
-			if (drop.newRow) {
-				const above = rows[drop.row - 1]?.getBoundingClientRect();
-				const below = rows[drop.row]?.getBoundingClientRect();
+			if (!grid) {
+				// Out of every frame: a new frame, to the right of the last one.
+				const last = grids[grids.length - 1]?.closest<HTMLElement>(".opc-toc-sheet")?.getBoundingClientRect();
+				if (last) box = { x: last.right + 12 * this.view.zoom, y: last.top, w: 2 * T, h: last.height };
+				what = "frame";
+			} else if (drop.newRow) {
+				const gr = grid.getBoundingClientRect();
+				const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row"));
+				const at = (r: HTMLElement) => Number(r.dataset.row);
+				const above = [...rows].reverse().find((r) => at(r) < drop.row)?.getBoundingClientRect();
+				const below = rows.find((r) => at(r) >= drop.row)?.getBoundingClientRect();
 				const y = above && below ? (above.bottom + below.top) / 2 : above ? above.bottom + 6 : below ? below.top - 6 : gr.top;
 				box = { x: gr.left, y: y - T / 2, w: Math.max(60, gr.width), h: T };
 			} else {
-				const row = rows[drop.row]!;
+				const row = grid.querySelector<HTMLElement>(`:scope > .opc-toc-row[data-row="${drop.row}"]`);
+				if (!row) return void g.hide();
 				const rr = row.getBoundingClientRect();
 				const blocks = Array.from(row.querySelectorAll<HTMLElement>(":scope > .opc-toc-block")).map((b) => b.getBoundingClientRect());
 				const before = blocks[drop.index - 1];
@@ -1302,9 +1341,19 @@ export class TocView {
 		if (d?.into && d.moving.kind !== "card") return this.groupInto(d.moving, d.into);
 		if (d?.name && d.moving.kind === "card") return this.nameFromCard(d.name, d.moving.card);
 		if (!d?.drop) return;
+		const frame = frameOfDrop(this.arrangement, this.frames, d.drop);
+		const moved = this.movedCells(d.moving);
 		const next = moveIn(this.arrangement, d.moving, d.drop, this.children, `b-${Date.now().toString(36)}`);
-		if (next === this.arrangement) return;
-		this.save(next);
+		const frames = withFrame(next, this.frames, moved, frame);
+		if (next === this.arrangement && sameFrames(frames, this.frames)) return;
+		this.save(next, frames);
+	}
+
+	/** The cells a drag moves. */
+	private movedCells(moving: TocMoving): string[] {
+		if (moving.kind === "card") return [moving.card];
+		const tree = moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
+		return tree ? cardsOf(tree) : [];
 	}
 
 	/** Drops the picked cells: into a card's frame (they become its children), or one below the other where they land. */
@@ -1319,6 +1368,7 @@ export class TocView {
 			return this.render(true);
 		}
 		if (!d.drop) return;
+		const frame = frameOfDrop(this.arrangement, this.frames, d.drop);
 		let arr = this.arrangement;
 		let prev: string | null = null;
 		const stamp = Date.now().toString(36);
@@ -1328,12 +1378,13 @@ export class TocView {
 			prev = id;
 		});
 		this.picked.clear();
-		if (arr === this.arrangement) return this.render(true);
-		this.save(arr);
+		const frames = withFrame(arr, this.frames, many, frame);
+		if (arr === this.arrangement && sameFrames(frames, this.frames)) return this.render(true);
+		this.save(arr, frames);
 	}
 
 	/** Stores this level's arrangement with the canvas (one undo step). */
-	private save(next: TocArrangement | (() => TocArrangement)): void {
+	private save(next: TocArrangement | (() => TocArrangement), frames?: TocFrames): void {
 		if (!this.editable()) return;
 		const key = tocKey(this.level);
 		let boardChanged = false;
@@ -1347,6 +1398,12 @@ export class TocView {
 			const before = all[key];
 			all[key] = arrangement;
 			root.set({ tocLayouts: all });
+			if (frames) {
+				const byLevel = { ...(root.get().tocFrames ?? {}) };
+				if (Object.keys(frames).length) byLevel[key] = frames;
+				else delete byLevel[key];
+				root.set({ tocFrames: Object.keys(byLevel).length ? byLevel : undefined });
+			}
 			// Named groups are groups on the board: their cards go into and out of the boxes.
 			if (namedGroups(arrangement).size || namedGroups(before).size) boardChanged = syncBoard(this.canvas, arrangement, before);
 		});
@@ -1648,8 +1705,10 @@ export class TocView {
 
 	/** Bars set to full length run across the whole frame, from its first to its last cell. */
 	private stretchSeps(): void {
-		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
-		if (!grid) return;
+		for (const grid of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.stretchSepsIn(grid);
+	}
+
+	private stretchSepsIn(grid: HTMLElement): void {
 		const k = this.view.zoom || 1;
 		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row")).map((r) => r.getBoundingClientRect());
 		if (!rows.length) return;
@@ -1813,8 +1872,10 @@ export class TocView {
 	 */
 	private wrapLong(): void {
 		if (this.forcedActual) return;
-		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
-		if (!grid) return;
+		for (const grid of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.wrapLongIn(grid);
+	}
+
+	private wrapLongIn(grid: HTMLElement): void {
 		for (const c of Array.from(grid.querySelectorAll<HTMLElement>(".opc-toc-card.is-wrapped"))) c.removeClass("is-wrapped");
 		const k = this.view.zoom || 1;
 		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row"));

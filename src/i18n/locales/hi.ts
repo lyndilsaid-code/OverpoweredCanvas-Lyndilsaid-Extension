@@ -1806,6 +1806,8 @@ export const hi: Record<I18nKey, string> = {
 	"presentation.toc.sep.full": "पूरी लंबाई (पूरा फ़्रेम)",
 	"presentation.toc.drop.under": "वही सेल, समूह के नीचे",
 	"presentation.toc.drop.over": "वही सेल, समूह के ऊपर",
+	"presentation.toc.drop.frame": "नया फ़्रेम",
+	"presentation.toc.frameLinked": "उसी कार्ड का एक और फ़्रेम",
 	"presentation.toc.drop.inside": "इस कार्ड के फ़्रेम में",
 	"presentation.toc.redo": "फिर से करें",
 	"presentation.tocRememberView.name": "हर फ़्रेम का ज़ूम और स्थिति याद रखें",

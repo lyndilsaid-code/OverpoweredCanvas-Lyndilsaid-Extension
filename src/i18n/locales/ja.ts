@@ -1806,6 +1806,8 @@ export const ja: Record<I18nKey, string> = {
 	"presentation.toc.sep.full": "全長（フレーム全体）",
 	"presentation.toc.drop.under": "同じセル、グループの下",
 	"presentation.toc.drop.over": "同じセル、グループの上",
+	"presentation.toc.drop.frame": "新しいフレーム",
+	"presentation.toc.frameLinked": "同じカードの別のフレーム",
 	"presentation.toc.drop.inside": "このカードのフレームの中へ",
 	"presentation.toc.redo": "やり直す",
 	"presentation.tocRememberView.name": "各フレームのズームと位置を記憶",

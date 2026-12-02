@@ -625,6 +625,16 @@ body.opc-mod-presentation .opc-toc-zoom {
 	top: 0;
 	transform-origin: 0 0;
 }
+/* The frames of a level side by side (a card dragged out of the frame starts a new one). */
+body.opc-mod-presentation .opc-toc-frames {
+	display: inline-flex;
+	align-items: flex-start;
+	gap: 32px;
+}
+body.opc-mod-presentation .opc-toc-linked {
+	display: inline-flex;
+	color: var(--text-muted);
+}
 /* The box named after the parent card, holding the grid of its children. */
 body.opc-mod-presentation .opc-toc-sheet {
 	display: inline-flex;
