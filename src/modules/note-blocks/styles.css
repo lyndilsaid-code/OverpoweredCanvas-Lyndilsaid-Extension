@@ -156,3 +156,33 @@ body.opc-mod-note-blocks .opc-inbox-control .canvas-control-item.is-active {
 	border: none;
 	background: radial-gradient(circle closest-side, transparent calc(100% - 2px), var(--interactive-accent) calc(100% - 2px), var(--interactive-accent) 100%, rgba(0, 0, 0, 0.55) 100%);
 }
+/* Where a block dropped in a note will go: a line between its blocks. */
+body.opc-mod-note-blocks .opc-note-blocks-line {
+	position: fixed;
+	z-index: var(--layer-dragged-item, 2000);
+	left: var(--opc-line-x);
+	top: calc(var(--opc-line-y) - 2px);
+	width: var(--opc-line-w);
+	height: 4px;
+	border-radius: 2px;
+	background-color: var(--interactive-accent);
+	pointer-events: none;
+}
+body.opc-mod-note-blocks .opc-note-blocks-ghost.is-over-drawer {
+	outline: 2px solid var(--interactive-accent);
+}
+/* Several blocks dragged together: how many. */
+body.opc-mod-note-blocks .opc-note-blocks-count {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border-radius: 11px;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: 12px;
+	line-height: 22px;
+	text-align: center;
+}

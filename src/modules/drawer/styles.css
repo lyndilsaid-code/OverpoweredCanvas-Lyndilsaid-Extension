@@ -1,0 +1,146 @@
+/* The drawer: a floating panel over every view (Lyndilsaid Extension). */
+body.opc-mod-drawer .opc-drawer {
+	position: fixed;
+	z-index: var(--layer-popover, 30);
+	left: var(--opc-drawer-x);
+	top: var(--opc-drawer-y);
+	width: var(--opc-drawer-w);
+	height: var(--opc-drawer-h);
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary);
+	box-shadow: var(--shadow-l);
+	overflow: hidden;
+}
+body.opc-mod-drawer .opc-drawer-head {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background-color: var(--background-secondary);
+}
+body.opc-mod-drawer .opc-drawer-grip {
+	flex: 1 1 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	min-width: 0;
+	min-height: 32px;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-drawer .opc-drawer-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-drawer .opc-drawer-button {
+	min-width: 32px;
+	min-height: 32px;
+}
+body.opc-mod-drawer .opc-drawer-button.is-active {
+	color: var(--interactive-accent);
+	background-color: var(--background-modifier-hover);
+}
+body.opc-mod-drawer .opc-drawer-search {
+	padding: var(--size-4-2);
+}
+body.opc-mod-drawer .opc-drawer-search input {
+	width: 100%;
+}
+body.opc-mod-drawer .opc-drawer-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-4-2);
+	padding: 0 var(--size-4-2) var(--size-4-2);
+}
+body.opc-mod-drawer .opc-drawer-chip {
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border-radius: 50%;
+	border: 2px solid var(--background-modifier-border);
+	background-color: var(--opc-chip);
+	box-shadow: none;
+}
+body.opc-mod-drawer .opc-drawer-chip.is-on {
+	border-color: var(--text-normal);
+	outline: 2px solid var(--interactive-accent);
+}
+body.opc-mod-drawer .opc-drawer-list {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	padding: var(--size-4-1) var(--size-4-2) var(--size-4-4);
+}
+body.opc-mod-drawer .opc-drawer-entry {
+	margin: 2px 0 2px calc(var(--opc-depth, 0) * 16px);
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid transparent;
+	border-radius: var(--radius-m);
+	cursor: grab;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-drawer .opc-drawer-entry:hover {
+	background-color: var(--background-modifier-hover);
+}
+body.opc-mod-drawer .opc-drawer-entry.is-heading {
+	font-weight: var(--font-bold);
+	cursor: default;
+}
+body.opc-mod-drawer .opc-drawer-entry.is-item {
+	border-left: 3px solid var(--background-modifier-border);
+}
+body.opc-mod-drawer .opc-drawer-entry.is-used {
+	opacity: 0.45;
+}
+body.opc-mod-drawer .opc-drawer-entry.is-picked {
+	border-color: var(--interactive-accent);
+	background-color: hsla(var(--interactive-accent-hsl), 0.12);
+}
+body.opc-mod-drawer .opc-drawer-text > :first-child {
+	margin-top: 0;
+}
+body.opc-mod-drawer .opc-drawer-text > :last-child {
+	margin-bottom: 0;
+}
+body.opc-mod-drawer .opc-drawer-empty {
+	padding: var(--size-4-4);
+	color: var(--text-muted);
+	text-align: center;
+}
+body.opc-mod-drawer .opc-drawer-resize {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 28px;
+	height: 28px;
+	cursor: nwse-resize;
+	touch-action: none;
+	background: linear-gradient(135deg, transparent 55%, var(--text-faint) 55%, var(--text-faint) 62%, transparent 62%, transparent 72%, var(--text-faint) 72%, var(--text-faint) 79%, transparent 79%);
+}
+/* The drawer folded away: a tab on the right edge of the window. */
+body.opc-mod-drawer .opc-drawer-tab {
+	position: fixed;
+	z-index: var(--layer-popover, 30);
+	right: 0;
+	top: var(--opc-drawer-y);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 56px;
+	border: 1px solid var(--background-modifier-border);
+	border-right: none;
+	border-radius: var(--radius-m) 0 0 var(--radius-m);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	cursor: pointer;
+}

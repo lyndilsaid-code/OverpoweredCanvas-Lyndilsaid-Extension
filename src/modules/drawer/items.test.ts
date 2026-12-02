@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { drawerEntries, entryBlock, entryColor, entryKey, withoutBlock, withoutHighlights } from "./items";
+
+const note = ["---", "a: 1", "---", "# Kidney", "", "- Tumor", "  - Stage 1", "    more text", "  - Stage 2", "- Other", "", "A paragraph", "on two lines", "", "## Notes", "- [[file.pdf#page=3&selection=1,2,3&color=yellow|file, p.3]] quote"];
+
+describe("drawer entries", () => {
+	it("lists headings, bullets with their depth and paragraphs", () => {
+		const e = drawerEntries(note);
+		expect(e.map((x) => [x.kind, x.depth, x.text])).toEqual([
+			["heading", 0, "Kidney"],
+			["item", 0, "Tumor"],
+			["item", 1, "Stage 1"],
+			["item", 1, "Stage 2"],
+			["item", 0, "Other"],
+			["para", 0, "A paragraph\non two lines"],
+			["heading", 1, "Notes"],
+			["item", 0, "[[file.pdf#page=3&selection=1,2,3&color=yellow|file, p.3]] quote"],
+		]);
+	});
+	it("drags a bullet with what is under it", () => {
+		const e = drawerEntries(note);
+		expect(entryBlock(note, e[1]!)?.text).toBe("- Tumor\n  - Stage 1\n    more text\n  - Stage 2");
+		expect(entryBlock(note, e[2]!)?.text).toBe("Stage 1\nmore text");
+	});
+	it("removes highlight marks but keeps links", () => {
+		expect(withoutHighlights("==a [[x|y]] b== and <mark style=\"x\">c</mark>")).toBe("a [[x|y]] b and c");
+		expect(withoutHighlights("a == b")).toBe("a == b");
+	});
+	it("reads the PDF++ color", () => {
+		expect(entryColor(note[15]!)).toBe("yellow");
+		expect(entryColor("plain")).toBeNull();
+	});
+	it("keys texts", () => {
+		expect(entryKey("abc")).toBe(entryKey("abc"));
+		expect(entryKey("abc")).not.toBe(entryKey("abd"));
+	});
+	it("removes a block without leaving a double gap", () => {
+		expect(withoutBlock(["a", "", "b", "", "c"], 2, 2)).toEqual(["a", "", "c"]);
+	});
+});

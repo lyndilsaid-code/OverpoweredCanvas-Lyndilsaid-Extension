@@ -70,11 +70,13 @@ import { menuStyleModule } from "./menu-style";
 import { flowchartReviewModule } from "./flowchart-review";
 import { backupsModule } from "./backups";
 import { namedGroupsModule } from "./named-groups";
+import { drawerModule } from "./drawer";
 
 /** Every feature module, in display order within its settings group. */
 export const MODULES: readonly AnyModule[] = [
 	backupsModule,
 	namedGroupsModule,
+	drawerModule,
 	betterDefaultsModule,
 	directionModule,
 	performanceModule,

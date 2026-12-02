@@ -17,7 +17,7 @@ import { BORDER_WIDTHS } from "../node-borders";
 import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
-import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
+import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
@@ -593,6 +593,7 @@ export class TocView {
 		const card = cell.createDiv({ cls: "opc-columns-card opc-toc-card", attr: { dir: "auto", "data-id": tree } });
 		card.toggleClass("is-group", nodeType(node) === "group");
 		const filled = this.faces.fill(card, node, { actual: opts.actualSize, font, canvasFont }, this.component);
+		this.faces.tintBackground(card);
 		if (filled) pending.push(filled);
 		// At real size, a card can be made bigger or smaller right here (the board card follows).
 		if (env.free && opts.actualSize && !this.forcedActual && !this.selecting && nodeType(node) !== "group") this.addResizer(cell, card, node);
@@ -949,6 +950,13 @@ export class TocView {
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
 		if (d.many) return this.moveMany(d, x, y);
+		// A group or sub-group held over the middle of a card: into that card's frame.
+		d.into = d.moving.kind === "card" ? null : this.intoAt(x, y, d.moving);
+		if (d.into) {
+			d.drop = null;
+			d.name = null;
+			return this.showIntoGuide(d.into);
+		}
 		d.name = d.moving.kind === "card" ? this.nameAt(x, y, d.moving.card) : null;
 		d.drop = d.name ? null : this.dropAt(x, y, d.moving);
 		if (d.name) this.showNameGuide(d.name);
@@ -982,6 +990,79 @@ export class TocView {
 		// Never next to one of the cells being moved, never a group made of them.
 		d.drop = drop && (drop.kind === "cell" || drop.kind === "sub") && many.has(drop.card) ? null : drop?.kind === "sub" ? { kind: "cell", card: drop.card, side: drop.side } : drop;
 		this.showGuide(d.drop);
+	}
+
+	/** The card whose middle (x, y) is over, when it is not part of what moves: what moves can go into its frame. */
+	private intoAt(x: number, y: number, moving: TocMoving): string | null {
+		const tree = moving.kind === "card" ? moving.card : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
+		const moved = new Set(tree ? cardsOf(tree) : []);
+		const hit = this.el.doc.elementFromPoint(x, y);
+		const cell = hit && this.sheet.contains(hit) ? hit.closest<HTMLElement>(".opc-toc-cell") : null;
+		const id = cell?.dataset.id;
+		if (!cell || !id || isSep(id) || moved.has(id) || cell.hasClass("is-dragged")) return null;
+		const node = this.canvas.nodes.get(id);
+		if (!node || nodeType(node) === "group") return null;
+		const r = cell.getBoundingClientRect();
+		const fx = (x - r.left) / Math.max(1, r.width);
+		const fy = (y - r.top) / Math.max(1, r.height);
+		const inner = (1 - SUB_ZONE) / 2;
+		return fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner ? id : null;
+	}
+
+	/**
+	 * A group or sub-group dropped into a card: its cards become that card's children (with their
+	 * branches) and keep their arrangement there, as one group with its sub-groups, outlines and
+	 * names. One undo step.
+	 */
+	private groupInto(moving: TocMoving, into: string): void {
+		const target = this.canvas.nodes.get(into);
+		const source = moving.kind === "block" ? this.arrangement.rows.flat().find((b) => b.id === moving.block) : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : undefined;
+		if (!target || !source || !this.editable()) return;
+		const tree: TocTree = "tree" in source ? source.tree : { dir: source.dir, items: source.items };
+		const style: TocGroupStyle = "tree" in source ? styleOf(source) : styleOf(source.group ?? {});
+		const cells = cardsOf(tree).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
+		if (!cells.length) return;
+		// The names go with the group: read now, the old boxes go away when the cards leave.
+		const labels = new Map<string, string>();
+		const boxes = [style.card, ...subGroupsOf(tree).map((g) => g.group?.card)];
+		for (const card of boxes) {
+			const box = nameBox(this.canvas, card);
+			if (box) labels.set(box.id, nameOf(box));
+		}
+		const labelOf = (card: string | undefined) => (card ? (labels.get(card) ?? null) : null);
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		const stamp = Date.now().toString(36);
+		let n = 0;
+		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: cells, cut: true }, target, true, parent, () => {
+			const named = (style: TocGroupStyle, inner: TocTree): TocGroupStyle => {
+				const label = labelOf(style.card);
+				const { card: _old, ...rest } = style;
+				if (label === null || !namedGroupsHost.enabled) return rest;
+				const box = createNameBox(this.canvas, cardsOf(inner).map((c) => this.canvas.nodes.get(c)).filter((c): c is CanvasNodeLike => !!c), label);
+				return box ? { ...rest, card: box.id } : rest;
+			};
+			const copy = (t: TocTree): TocTree | null => {
+				if (typeof t === "string") return cells.includes(t) ? t : null;
+				const items = t.items.map(copy).filter((i): i is TocTree => i !== null);
+				if (!items.length) return null;
+				const out: TocSplit = { dir: t.dir, items };
+				if (t.group) out.group = { ...named(t.group, out), id: `g-${stamp}-${n++}` };
+				return out;
+			};
+			const inner = copy(tree);
+			if (!inner) return;
+			const block: TocBlock = { id: `b-${stamp}`, tree: inner, ...named(style, inner) };
+			const key = tocKey({ page: this.level.page, parent: target.id });
+			const root = this.ctx.data.root(this.canvas);
+			const all = { ...(root.get().tocLayouts ?? {}) };
+			const before = all[key];
+			const arr: TocArrangement = before ? { ...before, rows: [...withoutCells(before, new Set(cells)).rows, [block]] } : { rows: [[block]] };
+			all[key] = arr;
+			root.set({ tocLayouts: all });
+			if (namedGroups(arr).size) syncBoard(this.canvas, arr, before);
+		});
+		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		this.render(true);
 	}
 
 	/** The outline around a card the picked cells go into. */
@@ -1218,6 +1299,7 @@ export class TocView {
 		const d = this.drag;
 		this.cancelDrag();
 		if (d?.many) return this.endMany(d);
+		if (d?.into && d.moving.kind !== "card") return this.groupInto(d.moving, d.into);
 		if (d?.name && d.moving.kind === "card") return this.nameFromCard(d.name, d.moving.card);
 		if (!d?.drop) return;
 		const next = moveIn(this.arrangement, d.moving, d.drop, this.children, `b-${Date.now().toString(36)}`);

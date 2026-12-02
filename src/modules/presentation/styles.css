@@ -641,7 +641,8 @@ body.opc-mod-presentation .opc-toc-head {
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-3);
-	border-bottom: 1px solid var(--background-modifier-border);
+	/* The line under the name takes the frame's border color (thickness capped, frames can be very thick). */
+	border-bottom: clamp(1px, var(--opc-toc-frame-bw, 2px), 6px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
 	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.4);
 	font-weight: var(--font-semibold);
 }

@@ -158,6 +158,18 @@ export class CardFaces {
 		card.setCssProps({ "--opc-card-color": /^\d+\s*,\s*\d+\s*,\s*\d+$/.test(color) ? `rgb(${color})` : color });
 	}
 
+	/**
+	 * The tint of a colored card behind its text, over any background a CSS snippet gives cards
+	 * (a snippet's dark card background hid it, so a Background picked in the grid didn't show).
+	 */
+	tintBackground(card: HTMLElement): void {
+		if (!card.hasClass("has-color")) return;
+		const tint = "color-mix(in srgb, var(--opc-card-color) 22%, var(--background-primary))";
+		const container = card.querySelector<HTMLElement>(":scope > .opc-columns-replica > .canvas-node-container");
+		(container ?? card).style.setProperty("background-color", tint, "important");
+		if (container) for (const el of Array.from(container.querySelectorAll<HTMLElement>(":scope > .canvas-node-content, :scope > .canvas-node-content > .markdown-embed-content"))) el.style.setProperty("background-color", "transparent", "important");
+	}
+
 	/** A text card with no text and ink on it (a card made for a drawing, or one only drawn on). */
 	isDrawing(node: CanvasNodeLike, text: string): boolean {
 		if (nodeType(node) !== "text" || text.trim()) return false;

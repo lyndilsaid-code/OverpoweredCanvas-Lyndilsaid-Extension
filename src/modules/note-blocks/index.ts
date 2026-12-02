@@ -13,6 +13,7 @@ import { leaveGrids } from "../presentation/named-groups";
 import { childPosition, childrenOf, descendants, directionBetween, parentOf, type Dir, type TEdge } from "../mindmap/tree";
 import { canvasDirection, centerOn, isHiddenNode, isTextBox, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { blockAt, type Block } from "./block";
+import { drawerHost, noteBlocksHost, type DropResult } from "./api";
 import { CropModal, loadImage } from "./crop";
 import { logError } from "../../core/log";
 
@@ -85,6 +86,50 @@ function blockUnder(view: MarkdownView, x: number, y: number): Block | null {
 }
 
 type Zone = "child" | "sibling";
+
+const LIST_LINE = /^([ \t]*)([-+*]|\d{1,9}[.)])(?:[ \t]+|$)/;
+
+/** Where a block dropped in a note goes: after the block at `line` of `view` (source mode). */
+interface NoteSpot {
+	view: MarkdownView;
+	/** The line the new text starts on (0-based; the line count = at the end). */
+	at: number;
+	/** The bullet indent to give it ("" outside a list), or null for a paragraph of its own. */
+	indent: string | null;
+}
+
+/** The note under a screen point (in editing mode), and where a block dropped there would go. */
+function noteSpotAt(views: readonly MarkdownView[], x: number, y: number): NoteSpot | null {
+	const el = activeDocument.elementFromPoint(x, y);
+	if (!el) return null;
+	for (const view of views) {
+		if (!view.contentEl.contains(el) || view.getMode() !== "source") continue;
+		const cm = cmOf(view);
+		if (!cm) return null;
+		const pos = cm.posAtCoords({ x, y }, false);
+		const lines = view.editor.getValue().split("\n");
+		if (pos === null) return { view, at: lines.length, indent: null };
+		const line = cm.state.doc.lineAt(pos).number - 1;
+		const block = blockAt(lines, line);
+		const m = LIST_LINE.exec(lines[block?.from ?? line] ?? "");
+		return { view, at: block ? block.to + 1 : line + 1, indent: m ? m[1]! : null };
+	}
+	return null;
+}
+
+/** Puts `text` into the note at `spot`: a bullet beside the one there, or a paragraph of its own. */
+function insertAt(spot: NoteSpot, text: string): void {
+	const { editor } = spot.view;
+	const count = editor.lineCount();
+	let insert: string;
+	if (spot.indent !== null) {
+		const ind = spot.indent;
+		const own = text.split("\n");
+		insert = LIST_LINE.test(own[0] ?? "") ? own.map((l) => ind + l).join("\n") : own.map((l, i) => (i === 0 ? `${ind}- ${l}` : `${ind}  ${l}`)).join("\n");
+	} else insert = `\n${text}\n`;
+	if (spot.at < count) editor.replaceRange(`${insert}\n`, { line: spot.at, ch: 0 });
+	else editor.replaceRange(`\n${insert}`, { line: count - 1, ch: editor.getLine(count - 1).length });
+}
 
 interface Target {
 	canvas: CanvasLike;
@@ -221,6 +266,8 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		};
 
 		const sendToInbox = (text: string) => {
+			// With the drawer open, the inbox is the drawer.
+			if (drawerHost.isOpen()) return drawerHost.add(text);
 			const canvas = activeCanvas();
 			if (!canvas) {
 				new Notice(t("noteBlocks.noCanvas"));
@@ -571,10 +618,15 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			});
 		});
 
-		const startDrag = (block: Block, source: MarkdownView, x: number, y: number, pointerId: number | null) => {
+		const startDrag = (block: Block, source: MarkdownView | null, x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void, more: readonly string[] = []) => {
 			const doc = activeDocument;
+			const notes = () => app.workspace.getLeavesOfType("markdown").map((l) => l.view).filter((v): v is MarkdownView => v instanceof MarkdownView && v !== source && v.containerEl.isShown());
+			// Where the block would go in a note: a line between the blocks.
+			const line = doc.body.createDiv({ cls: "opc-note-blocks-line" });
+			line.hide();
 			const ghost = doc.body.createDiv({ cls: "opc-note-blocks-ghost" });
 			ghost.setText(block.text.length > 240 ? `${block.text.slice(0, 240)}…` : block.text);
+			if (more.length) ghost.createDiv({ cls: "opc-note-blocks-count", text: String(more.length + 1) });
 			let zones: HTMLElement | null = null;
 			let zoneNode: CanvasNodeLike | null = null;
 			let last = { x, y };
@@ -596,6 +648,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			const move = (mx: number, my: number) => {
 				last = { x: mx, y: my };
 				ghost.style.transform = `translate(${mx + 12}px, ${my + 12}px)`;
+				const intoDrawer = !!source && drawerHost.isOver(mx, my);
+				ghost.toggleClass("is-over-drawer", intoDrawer);
+				const spot = intoDrawer ? null : noteSpotAt(notes(), mx, my);
+				showLine(spot);
 				const target = targetAt(mx, my, zones);
 				ghost.toggleClass("is-over-canvas", !!target);
 				ghost.toggleClass("is-compact", !!zones);
@@ -603,12 +659,41 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				if (!target?.zone) showZones(target, mx, my);
 			};
 
+			const showLine = (spot: NoteSpot | null) => {
+				const cm = spot ? cmOf(spot.view) : null;
+				if (!spot || !cm) return void line.hide();
+				const count = cm.state.doc.lines;
+				const at = cm.coordsAtPos(spot.at < count ? cm.state.doc.line(spot.at + 1).from : cm.state.doc.line(count).to);
+				const box = cm.contentDOM.getBoundingClientRect();
+				if (!at) return void line.hide();
+				line.show();
+				line.setCssProps({ "--opc-line-x": `${Math.round(box.left)}px`, "--opc-line-y": `${Math.round(spot.at < count ? at.top : at.bottom)}px`, "--opc-line-w": `${Math.round(box.width)}px` });
+			};
+
 			const finish = (drop: boolean) => {
 				cleanup();
-				if (!drop) return;
+				if (!drop) return done?.(null);
+				if (source && drawerHost.isOver(last.x, last.y)) {
+					zones?.remove();
+					for (const text of [block.text, ...more]) drawerHost.add(text);
+					return done?.("drawer");
+				}
 				const target = targetAt(last.x, last.y, zones);
 				zones?.remove();
-				if (target) dropCard(target, block.text);
+				if (target) {
+					let prev = dropCard(target, block.text);
+					if (!prev) return done?.(null);
+					// Several blocks: each one below the one before (its sibling in a map).
+					for (const text of more) prev = dropCard({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, text) ?? prev;
+					return done?.("canvas");
+				}
+				const spot = noteSpotAt(notes(), last.x, last.y);
+				if (spot) {
+					// Inserted at the same place from the last one up, so they keep their order.
+					for (const text of [block.text, ...more].reverse()) insertAt(spot, text);
+					return done?.("note");
+				}
+				done?.(null);
 			};
 
 			const onPointerMove = (e: PointerEvent) => {
@@ -652,6 +737,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				win.removeEventListener("mousemove", swallow, true);
 				win.removeEventListener("mouseup", swallow, true);
 				ghost.remove();
+				line.remove();
 				doc.body.removeClass("opc-note-blocks-dragging");
 				active = null;
 				// The click that ends a mouse drag must not move the editor's cursor.
@@ -663,7 +749,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			};
 			suppressClickUntil = Date.now() + 60_000;
 			// Show what is being moved in the note (selecting would open the keyboard on touch).
-			if (pointerId === null || !isTouch) source.editor.setSelection({ line: block.from, ch: 0 }, { line: block.to, ch: source.editor.getLine(block.to).length });
+			if (source && (pointerId === null || !isTouch)) source.editor.setSelection({ line: block.from, ch: 0 }, { line: block.to, ch: source.editor.getLine(block.to).length });
 			move(x, y);
 		};
 
@@ -671,6 +757,14 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		let suppressClickUntil = 0;
 		let isTouch = false;
 		ctx.register(() => active?.());
+		// The drawer drags its entries the same way (to a canvas, a note).
+		noteBlocksHost.drag = (texts, x, y, pointerId, done) => {
+			if (!texts.length) return;
+			active?.();
+			isTouch = pointerId !== null;
+			startDrag({ from: -1, to: -1, text: texts[0]! }, null, x, y, pointerId, done, texts.slice(1));
+		};
+		ctx.register(() => (noteBlocksHost.drag = null));
 
 		// ---- Editors: hold to pick up, handle on hover, click in inbox mode ----------------
 
@@ -690,6 +784,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 
 		/** A canvas showing in the same window as the note (where a block could be dropped). */
 		const canvasBeside = (view: MarkdownView) =>
+			drawerHost.isOpen() ||
 			app.workspace.getLeavesOfType("canvas").some((leaf) => {
 				const el = leaf.view.containerEl;
 				return el.doc === view.containerEl.doc && el.isShown();
