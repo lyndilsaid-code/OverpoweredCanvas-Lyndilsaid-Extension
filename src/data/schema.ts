@@ -341,6 +341,10 @@ export interface OpcNode {
 	autoWidth?: boolean;
 	/** Width fits the text up to a maximum (then lines wrap); height follows. */
 	autoFit?: boolean;
+	/** With `autoWidth`: stops growing at the auto-resize maximum width, then lines wrap. */
+	autoWrap?: boolean;
+	/** The card was resized by hand: "Fit text (soft)" leaves its size alone. */
+	sizedByHand?: boolean;
 	/** Ink carriers: the card the strokes were drawn on; the ink moves, copies and deletes with it. */
 	anchor?: string;
 	/** A card made to hold a drawing ("Embed into a new card"): the ink stuck to it stretches when it is resized. */
@@ -402,6 +406,8 @@ export const NODE_DEFAULTS: Readonly<Partial<OpcNode>> = {
 	autoResize: false,
 	autoWidth: false,
 	autoFit: false,
+	autoWrap: false,
+	sizedByHand: false,
 	locked: false,
 	collapsed: false,
 	opacity: 1,

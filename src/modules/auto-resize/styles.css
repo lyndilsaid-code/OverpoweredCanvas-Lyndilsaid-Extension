@@ -10,3 +10,8 @@ body.opc-mod-auto-resize[data-opc-auto-width] .markdown-source-view.mod-cm6 .cm-
 body.opc-mod-auto-resize .canvas-node[data-opc-auto-resize] .markdown-embed-content > .markdown-preview-view {
 	overflow: hidden;
 }
+/* "Grow sideways" cards that reached the maximum width: their lines wrap again. */
+body.opc-mod-auto-resize .canvas-node[data-opc-auto-width][data-opc-wrap] .markdown-embed-content > .markdown-preview-view {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}

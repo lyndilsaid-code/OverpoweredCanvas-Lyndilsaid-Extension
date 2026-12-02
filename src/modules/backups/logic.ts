@@ -45,15 +45,21 @@ export function fileSlug(path: string): string {
 
 const pad = (n: number, size = 2) => String(n).padStart(size, "0");
 
-/** "2026-12-01 17-52-03-120 manual.json": sorts by time as text, readable in a file list. */
-export function backupFileName(date: Date, reason: BackupReason): string {
+/**
+ * "2026-12-01 17-52-03-120 manual.json": sorts by time as text, readable in a file list.
+ * Compressed copies end in ".json.gz" (gzip, so any archive tool opens them too).
+ */
+export function backupFileName(date: Date, reason: BackupReason, compressed = false): string {
 	const stamp = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}-${pad(date.getMilliseconds(), 3)}`;
-	return `${stamp} ${reason}.json`;
+	return `${stamp} ${reason}.json${compressed ? ".gz" : ""}`;
 }
+
+/** Whether a backup file is compressed. */
+export const isCompressed = (name: string): boolean => name.endsWith(".json.gz");
 
 /** The time and reason a backup file name stands for, or null for a file that is not one. */
 export function parseBackupFileName(name: string): { time: number; reason: BackupReason } | null {
-	const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})-(\d{2})-(\d{3}) ([a-z-]+)\.json$/.exec(name);
+	const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2})-(\d{2})-(\d{2})-(\d{3}) ([a-z-]+)\.json(?:\.gz)?$/.exec(name);
 	if (!m) return null;
 	const reason = m[8] as BackupReason;
 	if (!BACKUP_REASONS.includes(reason)) return null;

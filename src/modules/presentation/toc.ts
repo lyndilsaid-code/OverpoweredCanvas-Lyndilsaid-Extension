@@ -35,6 +35,20 @@ export interface TocOptions {
 	group: { width: number; line: TocLine; radius: number };
 	/** The user's own group colors ("#rrggbb"). */
 	palette: string[];
+	/** Outline presets by depth (0 = groups, 1 = their sub-groups, …); a group's own style wins. */
+	levels: TocLevelStyle[];
+	/** The box around the grid: background and border color ("" = the theme's), border, corners, padding, width. */
+	frame: { background: string; border: string; borderWidth: number; radius: number; padding: number; minWidth: number };
+	/** Size of the button that goes into a cell (px). */
+	openSize: number;
+}
+
+/** An outline preset for groups at one depth (settings). */
+export interface TocLevelStyle {
+	color?: string;
+	width?: number;
+	line?: TocLine;
+	radius?: number;
 }
 
 /** What the table of contents shows: the children of `parent` on `page` ("" = the page's top cards). */
@@ -80,6 +94,8 @@ interface Press {
 /** What drawing the cells needs. */
 interface RenderEnv {
 	kids: (id: string) => string[];
+	/** Groups around what is drawn (for the level presets). */
+	depth?: number;
 	opts: TocOptions;
 	font: number;
 	canvasFont: number;
@@ -379,7 +395,7 @@ export class TocView {
 		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
 		const children = levelCells(kids, named, model.kids);
 		this.children = children;
-		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow), named, model.kids);
+		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color), named, model.kids);
 		// Locked: nothing moves (a drag pans the view); reading, the tools and going in and out still work.
 		const free = opts.mode === "free" && this.editable() && !this.locked() && !this.tool;
 		this.el.toggleClass("is-free", free);
@@ -394,6 +410,14 @@ export class TocView {
 			"--opc-toc-group-width": `${opts.group.width}px`,
 			"--opc-toc-group-line": opts.group.line,
 			"--opc-toc-group-radius": `${opts.group.radius}px`,
+			// The box around the grid and the buttons into cells (settings).
+			"--opc-toc-frame-bg": opts.frame.background || "var(--background-secondary)",
+			"--opc-toc-frame-border": opts.frame.border || "var(--background-modifier-border)",
+			"--opc-toc-frame-bw": `${opts.frame.borderWidth}px`,
+			"--opc-toc-frame-radius": `${opts.frame.radius}px`,
+			"--opc-toc-frame-pad": `${opts.frame.padding}px`,
+			"--opc-toc-frame-min": `${opts.frame.minWidth}px`,
+			"--opc-toc-open-size": `${opts.openSize}px`,
 		});
 		this.backEl.toggle(this.canGoBack());
 
@@ -419,12 +443,12 @@ export class TocView {
 				const blockEl = rowEl.createDiv({ cls: "opc-toc-block", attr: { "data-block": block.id } });
 				if (isGroup(block)) {
 					blockEl.addClass("is-group");
-					this.paintGroup(blockEl, block);
+					this.paintGroup(blockEl, block, 0);
 					const grip = free ? blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } }) : null;
 					if (grip) setIcon(grip, "grip-horizontal");
 					this.renderName(blockEl, grip, block.id, block.card, free);
 				}
-				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free });
+				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free, depth: isGroup(block) ? 1 : 0 });
 			}
 		});
 		this.renderControls(opts);
@@ -456,7 +480,11 @@ export class TocView {
 		const head = createDiv({ cls: "opc-toc-group-head" });
 		groupEl.insertBefore(head, grip ? grip.nextSibling : groupEl.firstChild);
 		if (grip) head.appendChild(grip);
-		head.createDiv({ cls: "opc-toc-name", text: nameOf(box) || "…", attr: { dir: "auto", "data-name": box.id, "data-group": groupId } });
+		const name = head.createDiv({ cls: "opc-toc-name", attr: { dir: "auto", "data-name": box.id, "data-group": groupId } });
+		// Formatted like a card's title: a link shows as its text (a PDF++ link as its 📖), not as Markdown.
+		const label = nameOf(box);
+		if (label.trim()) renderTitle(this.app, name, titleMarkdown(label), this.canvas.view.file?.path ?? "");
+		else name.setText("…");
 	}
 
 	private renderTree(parentEl: HTMLElement, tree: TocTree, env: RenderEnv): void {
@@ -467,12 +495,13 @@ export class TocView {
 				// A sub-group: an outline of its own (its own color), a handle to move it or open its menu.
 				split.addClass("is-subgroup");
 				split.dataset.sub = tree.group.id;
-				this.paintGroup(split, tree.group);
+				this.paintGroup(split, tree.group, env.depth ?? 0);
 				const grip = env.free ? split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } }) : null;
 				if (grip) setIcon(grip, "grip-horizontal");
 				this.renderName(split, grip, tree.group.id, tree.group.card, env.free);
 			}
-			for (const item of tree.items) this.renderTree(split, item, env);
+			const inner = tree.group ? { ...env, depth: (env.depth ?? 0) + 1 } : env;
+			for (const item of tree.items) this.renderTree(split, item, inner);
 			return;
 		}
 		const node = this.canvas.nodes.get(tree);
@@ -1017,7 +1046,10 @@ export class TocView {
 	}
 
 	/** Draws a group's or sub-group's outline: its color and, when it has them, its own thickness, line and corners. */
-	private paintGroup(el: HTMLElement, style: TocGroupStyle): void {
+	private paintGroup(el: HTMLElement, own: TocGroupStyle, depth: number): void {
+		// The group's own outline first, then the preset of its depth (settings), then the defaults.
+		const preset = this.options().levels[depth] ?? {};
+		const style: TocGroupStyle = { color: own.color ?? preset.color, width: own.width ?? preset.width, line: own.line ?? preset.line, radius: own.radius ?? preset.radius };
 		const color = this.colorOf(style.color);
 		if (color) el.setCssProps({ "--opc-toc-group": color, "--opc-toc-group-ink": inkOn(el.doc, color) });
 		if (style.width !== undefined) el.setCssProps({ "--opc-toc-own-width": `${style.width}px` });

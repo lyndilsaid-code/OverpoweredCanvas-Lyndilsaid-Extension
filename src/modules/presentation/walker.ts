@@ -4,6 +4,7 @@ import { logError } from "../../core/log";
 import type { EdgeSide } from "../../data/json-canvas";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { relayoutMap } from "../auto-layout/arrange";
+import { copyCardStyle, layoutNewCard } from "../mindmap/new-card";
 import { inkHost } from "../drawing/api";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { recordChild } from "../mindmap/order-store";
@@ -242,6 +243,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 					}
 				}
 				created = canvas.createTextNode({ pos, size, save: false, focus: false });
+				copyCardStyle(ctx, after ?? held.map((h) => canvas.nodes.get(h.id)).find((n) => !!n), created);
 				// The group grows around everything it holds.
 				const inside = [created, ...held.map((h) => canvas.nodes.get(h.id)).filter((n): n is CanvasNodeLike => !!n)];
 				const right = Math.max(parent.x + parent.width, ...inside.map((n) => n.x + n.width + GROUP_PAD));
@@ -266,6 +268,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				pos = childPosition(parent, kids, size, dir);
 			}
 			created = canvas.createTextNode({ pos, size, save: false, focus: false });
+			copyCardStyle(ctx, after && linked ? after : parent, created);
 			const color = parent.color;
 			canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: created.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
 			recordChild(ctx, canvas, parent, created, after && linked ? after.id : undefined);
@@ -273,7 +276,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		if (!ok || !created) return null;
 		const card: CanvasNodeLike = created;
 		// A map with a recorded layout arranges itself again, as after a card dropped into it.
-		if (nodeType(parent) !== "group") void relayoutMap(ctx, canvas, card, after?.id).catch((e) => logError("[overpowered-canvas] columns: layout", e));
+		if (nodeType(parent) !== "group") layoutNewCard(ctx, canvas, card, after?.id);
 		return card;
 	};
 

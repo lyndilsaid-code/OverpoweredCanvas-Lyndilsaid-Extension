@@ -106,6 +106,8 @@ interface OpcNode {
   autoResize?: boolean;                   // grow in height with the text
   autoWidth?: boolean;                    // grow in width (no wrapping) and height
   autoFit?: boolean;                      // width fits the text up to the auto-resize max width, then wraps; height follows
+  autoWrap?: boolean;                     // with autoWidth: grows only up to the auto-resize max width, then wraps
+  sizedByHand?: boolean;                  // resized by hand: "Fit text (soft)" leaves it alone
   anchor?: string;                        // ink carriers: id of the card the strokes are drawn on (moves / copies / deletes with it)
   drawingCard?: boolean;                  // a card made for a drawing ("Embed into a new card"): ink stuck to it stretches with it
   locked?: boolean; breakpoint?: number; collapsed?: boolean;

@@ -272,6 +272,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	autoResize: bool,
 	autoWidth: bool,
 	autoFit: bool,
+	autoWrap: bool,
+	sizedByHand: bool,
 	anchor: str,
 	drawingCard: bool,
 	locked: bool,

@@ -8,7 +8,7 @@ import { mergeWithDefaults } from "../../settings/settings";
 import { mutate, nodeType, selectedEdges, selectedNodes } from "../shared";
 import { nextSlide, slideOrder, type SlideEdge } from "./path";
 import { enableWalk, type WalkKeys } from "./walker";
-import { enableToc, type TocMode } from "./toc";
+import { enableToc, type TocLevelStyle, type TocMode } from "./toc";
 import { logError } from "../../core/log";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { layersHost } from "../layers/api";
@@ -52,6 +52,17 @@ interface PresentationSettings {
 	tocGroupRadius: number;
 	/** Table of contents: the user's own outline colors ("#rrggbb"), offered in every group's menu. */
 	tocGroupColors: string[];
+	/** Table of contents: outline presets by depth (0 = groups, 1 = their sub-groups, …). */
+	tocLevels: TocLevelStyle[];
+	/** Table of contents: the box around the grid ("" colors = the theme's). */
+	tocFrameBg: string;
+	tocFrameBorder: string;
+	tocFrameBorderWidth: number;
+	tocFrameRadius: number;
+	tocFramePadding: number;
+	tocFrameMinWidth: number;
+	/** Table of contents: size of the button that goes into a cell (px). */
+	tocOpenSize: number;
 	/** Layers that appear or disappear in a presentation fade over this long (ms); 0 = at once. */
 	layerFade: number;
 	/** The presenter's bar shows only the step counter. */
@@ -110,7 +121,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -129,6 +140,14 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocGroupLine: (TOC_LINES as readonly string[]).includes(s.tocGroupLine) ? s.tocGroupLine : defaults.tocGroupLine,
 			tocGroupRadius: num(s.tocGroupRadius, 0, 48, defaults.tocGroupRadius),
 			tocGroupColors: Array.isArray(s.tocGroupColors) ? [...new Set(s.tocGroupColors.filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toLowerCase()))].slice(0, 24) : [],
+			tocLevels: sanitizeLevels(s.tocLevels),
+			tocFrameBg: hexOrEmpty(s.tocFrameBg),
+			tocFrameBorder: hexOrEmpty(s.tocFrameBorder),
+			tocFrameBorderWidth: num(s.tocFrameBorderWidth, 0, 32, defaults.tocFrameBorderWidth),
+			tocFrameRadius: num(s.tocFrameRadius, 0, 48, defaults.tocFrameRadius),
+			tocFramePadding: num(s.tocFramePadding, 0, 120, defaults.tocFramePadding),
+			tocFrameMinWidth: num(s.tocFrameMinWidth, 120, 4000, defaults.tocFrameMinWidth),
+			tocOpenSize: num(s.tocOpenSize, 16, 72, defaults.tocOpenSize),
 			layerFade: num(s.layerFade, 0, 3000, defaults.layerFade),
 			navMinimized: typeof s.navMinimized === "boolean" ? s.navMinimized : defaults.navMinimized,
 		};
@@ -154,6 +173,16 @@ export const presentationModule = defineModule<PresentationSettings>({
 				fontSize: ctx.settings.columnFontSize,
 				group: { width: ctx.settings.tocGroupWidth, line: ctx.settings.tocGroupLine, radius: ctx.settings.tocGroupRadius },
 				palette: ctx.settings.tocGroupColors,
+				levels: ctx.settings.tocLevels,
+				frame: {
+					background: ctx.settings.tocFrameBg,
+					border: ctx.settings.tocFrameBorder,
+					borderWidth: ctx.settings.tocFrameBorderWidth,
+					radius: ctx.settings.tocFrameRadius,
+					padding: ctx.settings.tocFramePadding,
+					minWidth: ctx.settings.tocFrameMinWidth,
+				},
+				openSize: ctx.settings.tocOpenSize,
 			}),
 			(patch) =>
 				void ctx.updateSettings({
@@ -172,8 +201,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 		};
 		ctx.onSettingsChange((next, prev) => {
 			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical) walker.refresh();
-			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius"] as const;
-			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join()) toc.refresh();
+			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize"] as const;
+			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
 
 		// ---------- presentation by layers, and layers revealed by slides ----------
@@ -681,6 +710,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.walkHints.name"))
 			.setDesc(ctx.t("presentation.walkHints.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.walkHints).onChange((v) => ctx.updateSettings({ walkHints: v })));
+		// The column view and the table of contents each under a heading of their own.
+		new Setting(el).setName(ctx.t("presentation.section.columns")).setHeading();
 		new Setting(el)
 			.setName(ctx.t("presentation.columnFontSize.name"))
 			.setDesc(ctx.t("presentation.columnFontSize.desc"))
@@ -712,6 +743,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.columnVertical.name"))
 			.setDesc(ctx.t("presentation.columnVertical.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.columnVertical).onChange((v) => ctx.updateSettings({ columnVertical: v })));
+		new Setting(el).setName(ctx.t("presentation.section.toc")).setHeading();
 		new Setting(el)
 			.setName(ctx.t("presentation.tocMode.name"))
 			.setDesc(ctx.t("presentation.tocMode.desc"))
@@ -739,6 +771,12 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.tocActualSize.name"))
 			.setDesc(ctx.t("presentation.tocActualSize.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.tocActualSize).onChange((v) => ctx.updateSettings({ tocActualSize: v })));
+		new Setting(el)
+			.setName(ctx.t("presentation.tocOpenSize.name"))
+			.setDesc(ctx.t("presentation.tocOpenSize.desc"))
+			.addSlider((s) => s.setLimits(16, 72, 2).setValue(ctx.settings.tocOpenSize).setDynamicTooltip().onChange((v) => ctx.updateSettings({ tocOpenSize: v })));
+		renderFrameSettings(el, ctx);
+		new Setting(el).setName(ctx.t("presentation.section.groups")).setHeading();
 		new Setting(el)
 			.setName(ctx.t("presentation.tocGroupWidth.name"))
 			.setDesc(ctx.t("presentation.tocGroupWidth.desc"))
@@ -774,5 +812,122 @@ export const presentationModule = defineModule<PresentationSettings>({
 				void ctx.updateSettings({ tocGroupColors: [...ctx.settings.tocGroupColors, color].slice(-24) }).then(drawSwatches);
 			}),
 		);
+		renderLevelSettings(el, ctx);
 	},
 });
+
+/** A color picked in the settings ("#rrggbb"), or "" for the theme's. */
+function hexOrEmpty(v: unknown): string {
+	return typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : "";
+}
+
+/** The outline presets by depth, each field kept only when valid (an empty preset stays: it holds a place). */
+function sanitizeLevels(v: unknown): TocLevelStyle[] {
+	if (!Array.isArray(v)) return [];
+	return v.slice(0, 8).map((x) => {
+		const r = (typeof x === "object" && x ? x : {}) as Record<string, unknown>;
+		const out: TocLevelStyle = {};
+		const color = hexOrEmpty(r.color);
+		if (color) out.color = color;
+		if (typeof r.width === "number" && r.width >= 0.5 && r.width <= 48) out.width = Math.round(r.width);
+		if (typeof r.line === "string" && (TOC_LINES as readonly string[]).includes(r.line)) out.line = r.line as TocLine;
+		if (typeof r.radius === "number" && r.radius >= 0 && r.radius <= 48) out.radius = Math.round(r.radius);
+		return out;
+	});
+}
+
+type PresentationCtx = ModuleContext<PresentationSettings>;
+
+/** A color row: the picker, and a button back to the theme's color. */
+function colorRow(el: HTMLElement, ctx: PresentationCtx, name: string, desc: string, value: string, set: (hex: string) => void): void {
+	new Setting(el)
+		.setName(name)
+		.setDesc(desc)
+		.addColorPicker((p) => p.setValue(value || "#888888").onChange((v) => set(v.toLowerCase())))
+		.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(ctx.t("presentation.tocFrame.theme")).onClick(() => set("")));
+}
+
+/** The box around the grid: colors, border, corners, padding and width. */
+function renderFrameSettings(el: HTMLElement, ctx: PresentationCtx): void {
+	const t = ctx.t;
+	colorRow(el, ctx, t("presentation.tocFrameBg.name"), t("presentation.tocFrameBg.desc"), ctx.settings.tocFrameBg, (v) => void ctx.updateSettings({ tocFrameBg: v }));
+	colorRow(el, ctx, t("presentation.tocFrameBorder.name"), t("presentation.tocFrameBorder.desc"), ctx.settings.tocFrameBorder, (v) => void ctx.updateSettings({ tocFrameBorder: v }));
+	new Setting(el)
+		.setName(t("presentation.tocFrameBorderWidth.name"))
+		.setDesc(t("presentation.tocFrameBorderWidth.desc"))
+		.addSlider((s) => s.setLimits(0, 32, 1).setValue(ctx.settings.tocFrameBorderWidth).setDynamicTooltip().onChange((v) => ctx.updateSettings({ tocFrameBorderWidth: v })));
+	new Setting(el)
+		.setName(t("presentation.tocFrameRadius.name"))
+		.setDesc(t("presentation.tocFrameRadius.desc"))
+		.addSlider((s) => s.setLimits(0, 48, 1).setValue(ctx.settings.tocFrameRadius).setDynamicTooltip().onChange((v) => ctx.updateSettings({ tocFrameRadius: v })));
+	new Setting(el)
+		.setName(t("presentation.tocFramePadding.name"))
+		.setDesc(t("presentation.tocFramePadding.desc"))
+		.addSlider((s) => s.setLimits(0, 120, 4).setValue(ctx.settings.tocFramePadding).setDynamicTooltip().onChange((v) => ctx.updateSettings({ tocFramePadding: v })));
+	new Setting(el)
+		.setName(t("presentation.tocFrameMinWidth.name"))
+		.setDesc(t("presentation.tocFrameMinWidth.desc"))
+		.addText((x) => {
+			x.inputEl.type = "number";
+			x.setValue(String(ctx.settings.tocFrameMinWidth)).onChange((v) => {
+				const n = Number(v);
+				if (n >= 120 && n <= 4000) void ctx.updateSettings({ tocFrameMinWidth: Math.round(n) });
+			});
+		});
+}
+
+/**
+ * Outline presets by depth: groups, their sub-groups, the sub-groups inside those… A new group
+ * gets the preset of its depth; what you change on a group in the grid wins. "+" adds a depth.
+ */
+function renderLevelSettings(el: HTMLElement, ctx: PresentationCtx): void {
+	const t = ctx.t;
+	new Setting(el).setName(t("presentation.tocLevels.name")).setDesc(t("presentation.tocLevels.desc")).setHeading();
+	const box = el.createDiv({ cls: "opc-toc-levels" });
+	const draw = () => {
+		box.empty();
+		const levels = ctx.settings.tocLevels;
+		const set = (i: number, patch: TocLevelStyle) => {
+			const next = levels.map((l) => ({ ...l }));
+			const merged: Record<string, unknown> = { ...next[i], ...patch };
+			for (const k of Object.keys(merged)) if (merged[k] === undefined || merged[k] === "") delete merged[k];
+			next[i] = merged as TocLevelStyle;
+			void ctx.updateSettings({ tocLevels: next });
+		};
+		levels.forEach((level, i) => {
+			const row = new Setting(box).setName(i === 0 ? t("presentation.tocLevels.groups") : t("presentation.tocLevels.sub", { n: i }));
+			row.addColorPicker((p) => p.setValue(level.color ?? "#888888").onChange((v) => set(i, { color: v.toLowerCase() })));
+			row.addExtraButton((b) => b.setIcon("circle-dashed").setTooltip(t("presentation.tocLevels.autoColor")).onClick(() => void set(i, { color: undefined })));
+			row.addDropdown((d) => {
+				d.addOption("", t("presentation.tocLevels.widthDefault"));
+				for (const px of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32]) d.addOption(String(px), `${px} px`);
+				d.setValue(level.width !== undefined ? String(level.width) : "").onChange((v) => set(i, { width: v ? Number(v) : undefined }));
+			});
+			row.addDropdown((d) => {
+				d.addOption("", t("presentation.tocLevels.lineDefault"));
+				for (const line of TOC_LINES) d.addOption(line, t(`presentation.toc.line.${line}`));
+				d.setValue(level.line ?? "").onChange((v) => set(i, { line: (v || undefined) as TocLine | undefined }));
+			});
+			row.addDropdown((d) => {
+				d.addOption("", t("presentation.tocLevels.radiusDefault"));
+				for (const px of [0, 4, 8, 12, 16, 24, 32, 48]) d.addOption(String(px), `${px} px`);
+				d.setValue(level.radius !== undefined ? String(level.radius) : "").onChange((v) => set(i, { radius: v ? Number(v) : undefined }));
+			});
+			if (i === levels.length - 1)
+				row.addExtraButton((b) =>
+					b
+						.setIcon("trash")
+						.setTooltip(t("presentation.tocLevels.remove"))
+						.onClick(() => void ctx.updateSettings({ tocLevels: levels.slice(0, -1) }).then(draw)),
+				);
+		});
+		if (levels.length < 8)
+			new Setting(box).addButton((b) =>
+				b
+					.setButtonText(levels.length ? t("presentation.tocLevels.addSub") : t("presentation.tocLevels.add"))
+					.setIcon("plus")
+					.onClick(() => void ctx.updateSettings({ tocLevels: [...levels, {}] }).then(draw)),
+			);
+	};
+	draw();
+}

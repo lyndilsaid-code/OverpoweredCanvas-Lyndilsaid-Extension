@@ -28,6 +28,7 @@ import {
 	inFullBackup,
 	isRecent,
 	namesToPrune,
+	isCompressed,
 	parseBackupFileName,
 	readFileBackup,
 	readFullBackup,
@@ -45,9 +46,24 @@ export interface BackupsSettings {
 	daily: boolean;
 	/** Full backups kept. */
 	keepFull: number;
+	/** New copies are compressed (gzip): a few times smaller. */
+	compress: boolean;
 }
 
-const DEFAULTS: BackupsSettings = { beforeConversion: true, perFile: 10, daily: true, keepFull: 3 };
+const DEFAULTS: BackupsSettings = { beforeConversion: true, perFile: 10, daily: true, keepFull: 3, compress: true };
+
+/** gzip, where the system has it (every current desktop and mobile system does). */
+const canCompress = () => typeof CompressionStream !== "undefined" && typeof DecompressionStream !== "undefined";
+
+async function gzip(text: string): Promise<ArrayBuffer> {
+	const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+	return new Response(stream).arrayBuffer();
+}
+
+async function gunzip(data: ArrayBuffer): Promise<string> {
+	const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip"));
+	return new Response(stream).text();
+}
 /** The daily backup waits this long after start-up, so it never slows opening the vault. */
 const DAILY_DELAY_MS = 60_000;
 
@@ -76,6 +92,7 @@ export const backupsModule = defineModule<BackupsSettings>({
 			perFile: clampInt(r.perFile, 1, 100, defaults.perFile),
 			daily: typeof r.daily === "boolean" ? r.daily : defaults.daily,
 			keepFull: clampInt(r.keepFull, 1, 30, defaults.keepFull),
+			compress: typeof r.compress === "boolean" ? r.compress : defaults.compress,
 		};
 	},
 
@@ -99,10 +116,24 @@ export const backupsModule = defineModule<BackupsSettings>({
 		const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 		const readJson = async (path: string): Promise<unknown> => {
 			try {
-				return JSON.parse(await adapter.read(path)) as unknown;
+				// Older copies are plain JSON, newer ones compressed: both restore.
+				return JSON.parse(isCompressed(path) ? await gunzip(await adapter.readBinary(path)) : await adapter.read(path)) as unknown;
 			} catch {
 				return null;
 			}
+		};
+		/** Writes a backup record, compressed when the setting is on and the system can. */
+		const writeRecord = async (folder: string, date: Date, reason: BackupReason, record: unknown) => {
+			const text = JSON.stringify(record);
+			if (ctx.settings.compress && canCompress()) {
+				try {
+					await adapter.writeBinary(normalizePath(`${folder}/${backupFileName(date, reason, true)}`), await gzip(text));
+					return;
+				} catch (e) {
+					logError("[overpowered-canvas] backups: compression failed, writing plain JSON", e);
+				}
+			}
+			await adapter.write(normalizePath(`${folder}/${backupFileName(date, reason)}`), text);
 		};
 		const prune = async (folder: string, keep: number) => {
 			const files = await listFiles(folder);
@@ -135,7 +166,7 @@ export const backupsModule = defineModule<BackupsSettings>({
 				await ensureFolder(folder);
 				const now = new Date();
 				const record: FileBackup = { version: 1, kind: "file", path: file.path, created: now.toISOString(), reason, content: text };
-				await adapter.write(normalizePath(`${folder}/${backupFileName(now, reason)}`), JSON.stringify(record));
+				await writeRecord(folder, now, reason, record);
 				await prune(folder, ctx.settings.perFile);
 				ctx.events.emit("backup-created", file.path, reason);
 				return true;
@@ -179,7 +210,7 @@ export const backupsModule = defineModule<BackupsSettings>({
 				const now = new Date();
 				const record: FullBackup = { version: 1, kind: "full", created: now.toISOString(), reason, files };
 				await ensureFolder(fullRoot());
-				await adapter.write(normalizePath(`${fullRoot()}/${backupFileName(now, reason)}`), JSON.stringify(record));
+				await writeRecord(fullRoot(), now, reason, record);
 				await prune(fullRoot(), ctx.settings.keepFull);
 				ctx.events.emit("full-backup-created", count);
 				return count;
@@ -376,6 +407,10 @@ export const backupsModule = defineModule<BackupsSettings>({
 			.setName(ctx.t("backups.daily.name"))
 			.setDesc(ctx.t("backups.daily.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.daily).onChange((v) => ctx.updateSettings({ daily: v })));
+		new Setting(el)
+			.setName(ctx.t("backups.compress.name"))
+			.setDesc(ctx.t("backups.compress.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.compress).onChange((v) => ctx.updateSettings({ compress: v })));
 		new Setting(el)
 			.setName(ctx.t("backups.keepFull.name"))
 			.setDesc(ctx.t("backups.keepFull.desc"))

@@ -133,7 +133,11 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>): Toc
  * ones are added after the last cell (filling the last row up to `perRow`, then new rows), in
  * their sibling order. Nothing stored: the simple grid.
  */
-export function normalize(stored: TocArrangement | undefined, children: readonly string[], perRow: number): TocArrangement {
+/**
+ * `presetColor(depth)`: the settings give groups at that depth a color (0 = groups, 1 = their
+ * sub-groups, …); those get no automatic color, so the preset shows until a group picks its own.
+ */
+export function normalize(stored: TocArrangement | undefined, children: readonly string[], perRow: number, presetColor: (depth: number) => boolean = () => false): TocArrangement {
 	if (!stored) return simpleArrangement(children, perRow);
 	const keep = new Set(children);
 	const seen = new Set<string>();
@@ -171,14 +175,14 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 		if (!last || last.length >= n) rows.push((last = []));
 		last.push({ id: unique(`b-${id}`), tree: id });
 	}
-	return colorGroups({ rows });
+	return colorGroups({ rows }, presetColor);
 }
 
 /**
  * Groups without a color get one: blocks the next one not in use, sub-groups one different from
  * every group around them (so nested outlines stay apart).
  */
-function colorGroups(arr: TocArrangement): TocArrangement {
+function colorGroups(arr: TocArrangement, presetColor: (depth: number) => boolean = () => false): TocArrangement {
 	const used = new Set(arr.rows.flat().map((b) => b.color).filter((c): c is string => !!c));
 	let next = 0;
 	const pick = () => {
@@ -187,24 +191,25 @@ function colorGroups(arr: TocArrangement): TocArrangement {
 		used.add(color);
 		return color;
 	};
-	const paint = (tree: TocTree, around: string[], index: number): TocTree => {
+	const paint = (tree: TocTree, around: string[], index: number, depth: number): TocTree => {
 		if (typeof tree === "string") return tree;
 		let group = tree.group;
-		if (group && !group.color) {
+		if (group && !group.color && !presetColor(depth)) {
 			const color = GROUP_COLORS.find((c, i) => !around.includes(c) && i >= index % GROUP_COLORS.length) ?? GROUP_COLORS.find((c) => !around.includes(c)) ?? GROUP_COLORS[0]!;
 			group = { ...group, color };
 		}
 		const inner = group?.color ? [...around, group.color] : around;
-		return { dir: tree.dir, items: tree.items.map((item, i) => paint(item, inner, index + i + 1)), ...(group ? { group } : {}) };
+		const below = group ? depth + 1 : depth;
+		return { dir: tree.dir, items: tree.items.map((item, i) => paint(item, inner, index + i + 1, below)), ...(group ? { group } : {}) };
 	};
 	return {
 		rows: arr.rows.map((row) =>
 			row.map((b) => {
 				// A stack has no outline of its own; the sub-groups in it get colors as in a group.
-				if (b.stack && typeof b.tree !== "string") return { id: b.id, tree: paint(b.tree, [], 1), stack: true };
+				if (b.stack && typeof b.tree !== "string") return { id: b.id, tree: paint(b.tree, [], 1, 0), stack: true };
 				if (!isGroup(b)) return { id: b.id, tree: b.tree };
-				const color = b.color ?? pick();
-				return { ...b, color, tree: paint(b.tree, [color], 1) };
+				const color = b.color ?? (presetColor(0) ? undefined : pick());
+				return { ...b, ...(color ? { color } : {}), tree: paint(b.tree, color ? [color] : [], 1, 1) };
 			}),
 		),
 	};
