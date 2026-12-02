@@ -11,6 +11,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { EdgeSide } from "../../data/json-canvas";
 import { directionBetween, type Dir } from "../mindmap/tree";
 import { nodeType, randomId } from "../shared";
+import { SCHEMA_KEY } from "../../data/schema";
 import { nodeText } from "../canvas-markdown/structure";
 import { GROUP_PAD, planBoard, type Box } from "./named-board";
 import { relayoutMap, type DataHost } from "../auto-layout/arrange";
@@ -70,14 +71,24 @@ export function syncBoard(canvas: CanvasLike, arr: TocArrangement, before?: TocA
 			}
 		}
 	if (!names.size) return changed;
-	const all: Box[] = [...canvas.nodes.values()].map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, group: nodeType(n) === "group" }));
+	// Pen strokes stuck to a card (ink carriers) are not cards of their own: they go where their card goes.
+	const anchorOf = (n: CanvasNodeLike) => ((n.getData() as Record<string, unknown>)[SCHEMA_KEY] as { anchor?: string } | undefined)?.anchor;
+	const stuck = new Map<string, CanvasNodeLike[]>();
+	for (const n of canvas.nodes.values()) {
+		const a = anchorOf(n);
+		if (a) stuck.set(a, [...(stuck.get(a) ?? []), n]);
+	}
+	const all: Box[] = [...canvas.nodes.values()].filter((n) => !anchorOf(n)).map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, group: nodeType(n) === "group" }));
 	const plan = planBoard(all, parentsIn(arr, ""), names);
 	for (const [id, r] of plan) {
 		const node = canvas.nodes.get(id);
 		if (!node) continue;
+		const dx = r.x - node.x;
+		const dy = r.y - node.y;
 		// Only real changes: a resize to the same size is not free (see CLAUDE.md).
 		if (node.width === r.width && node.height === r.height) node.moveTo({ x: r.x, y: r.y });
 		else node.moveAndResize(r);
+		if ((dx || dy) && nodeType(node) !== "group") for (const ink of stuck.get(id) ?? []) ink.moveTo({ x: ink.x + dx, y: ink.y + dy });
 		changed = true;
 	}
 	return changed;

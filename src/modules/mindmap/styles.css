@@ -1,0 +1,36 @@
+/* "+" beside the selected card: add a child (the side the map grows to) or a sibling. */
+body.opc-mod-mindmap .opc-add-dots {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 5;
+}
+body.opc-mod-mindmap .opc-add-dot {
+	--opc-dot: calc(26px * var(--zoom-multiplier, 1));
+	position: absolute;
+	width: var(--opc-dot);
+	height: var(--opc-dot);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: var(--shadow-s);
+	pointer-events: auto;
+	cursor: pointer;
+	touch-action: none;
+}
+body.opc-mod-mindmap .opc-add-dot svg {
+	width: 70%;
+	height: 70%;
+}
+body.opc-mod-mindmap .opc-add-dot.is-sibling {
+	background: var(--background-primary);
+	color: var(--interactive-accent);
+	border: calc(2px * var(--zoom-multiplier, 1)) solid var(--interactive-accent);
+}
+body.opc-mod-mindmap .opc-add-dot.at-right { left: calc(100% + var(--opc-dot) * 0.6); top: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-mindmap .opc-add-dot.at-left { right: calc(100% + var(--opc-dot) * 0.6); top: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-mindmap .opc-add-dot.at-down { top: calc(100% + var(--opc-dot) * 0.6); left: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-mindmap .opc-add-dot.at-up { bottom: calc(100% + var(--opc-dot) * 0.6); left: calc(50% - var(--opc-dot) / 2); }

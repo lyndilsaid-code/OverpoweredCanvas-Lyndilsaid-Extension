@@ -12,6 +12,7 @@ import { defineModule } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { backupsHost } from "../backups/api";
+import { formatGroupLabels } from "./board-label";
 import { directionBetween } from "../mindmap/tree";
 import { nodeText } from "../canvas-markdown/structure";
 import { createNameBox, nameBox, namedGroupsHost, relayoutAfter, syncBoard } from "../presentation/named-groups";
@@ -161,6 +162,60 @@ export const namedGroupsModule = defineModule<NamedGroupsSettings>({
 				);
 			}),
 		);
+		/**
+		 * The board follows the grid: a card of a named group moved out of its box by hand goes back
+		 * in, a card that is not the group's moved into the box goes out again. Runs when a drag ends,
+		 * in the same undo step as the drag. To move a card to another group, use the grid.
+		 */
+		const keepInSync = (canvas: CanvasLike) => {
+			if (canvas.readonly) return;
+			const layouts = ctx.data.root(canvas).get().tocLayouts ?? {};
+			let changed = false;
+			for (const arr of Object.values(layouts)) if (namedGroups(arr).size && syncBoard(canvas, arr)) changed = true;
+			if (!changed) return;
+			canvas.requestSave();
+			canvas.overrideHistory();
+		};
+		/** Per canvas: a press is going on, and something moved during it. */
+		const presses = new WeakMap<CanvasLike, { pressed: boolean; moved: boolean }>();
+		ctx.on("node-moved", (node) => {
+			const p = presses.get(node.canvas);
+			if (p?.pressed) p.moved = true;
+		});
+		ctx.onCanvas((canvas) => {
+			const win = canvas.wrapperEl.win;
+			const p = { pressed: false, moved: false };
+			presses.set(canvas, p);
+			const onDown = () => {
+				p.pressed = true;
+				p.moved = false;
+			};
+			const onUp = () => {
+				if (!p.pressed) return;
+				p.pressed = false;
+				if (!p.moved) return;
+				p.moved = false;
+				// After the core has finished the drag.
+				win.setTimeout(() => {
+					try {
+						keepInSync(canvas);
+					} catch (e) {
+						logError("[overpowered-canvas] named groups: keeping the board in sync", e);
+					}
+				}, 30);
+			};
+			canvas.wrapperEl.addEventListener("pointerdown", onDown, true);
+			win.addEventListener("pointerup", onUp, true);
+			win.addEventListener("pointercancel", onUp, true);
+			return () => {
+				presses.delete(canvas);
+				canvas.wrapperEl.removeEventListener("pointerdown", onDown, true);
+				win.removeEventListener("pointerup", onUp, true);
+				win.removeEventListener("pointercancel", onUp, true);
+			};
+		});
+		// Last: registering draws the groups already open (see CLAUDE.md).
+		formatGroupLabels(ctx);
 	},
 
 	renderSettings(el, ctx) {

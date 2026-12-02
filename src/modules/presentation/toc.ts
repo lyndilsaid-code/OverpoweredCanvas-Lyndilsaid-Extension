@@ -40,6 +40,8 @@ export interface TocOptions {
 	/** The box around the grid: background and border color ("" = the theme's), border, corners, padding, width. */
 	frame: { background: string; border: string; borderWidth: number; radius: number; padding: number; minWidth: number };
 	/** Size of the button that goes into a cell (px). */
+	/** Each frame opens at the zoom and place it was left at (on this device). */
+	rememberView: boolean;
 	openSize: number;
 }
 
@@ -172,6 +174,46 @@ interface Drag {
  * beside or below each other into cell groups (colored outlines), move groups, start new rows;
  * the arrangement is stored with the canvas. A view of the same board: edits show everywhere.
  */
+/** Zoom and position of each grid frame (canvas file + level), kept on this device. */
+const tocViews = (() => {
+	const KEY = "overpowered-canvas:toc-views";
+	const MAX = 300;
+	let map: Map<string, View> | null = null;
+	let timer = 0;
+	const load = (): Map<string, View> => {
+		if (map) return map;
+		map = new Map();
+		try {
+			const raw = JSON.parse(window.localStorage.getItem(KEY) ?? "[]") as unknown;
+			if (Array.isArray(raw))
+				for (const e of raw) {
+					const [k, v] = e as [unknown, Partial<View>];
+					if (typeof k === "string" && v && [v.zoom, v.x, v.y].every((n) => typeof n === "number" && Number.isFinite(n))) map.set(k, { zoom: v.zoom!, x: v.x!, y: v.y! });
+				}
+		} catch {
+			// Nothing remembered.
+		}
+		return map;
+	};
+	return {
+		get: (key: string): View | undefined => load().get(key),
+		set(key: string, view: View): void {
+			const m = load();
+			m.delete(key);
+			m.set(key, { zoom: view.zoom, x: Math.round(view.x), y: Math.round(view.y) });
+			while (m.size > MAX) m.delete(m.keys().next().value!);
+			window.clearTimeout(timer);
+			timer = window.setTimeout(() => {
+				try {
+					window.localStorage.setItem(KEY, JSON.stringify([...m]));
+				} catch {
+					// Not remembered; harmless.
+				}
+			}, 400);
+		},
+	};
+})();
+
 export class TocView {
 	private readonly el: HTMLElement;
 	private readonly zoomEl: HTMLElement;
@@ -452,11 +494,11 @@ export class TocView {
 			}
 		});
 		this.renderControls(opts);
-		this.applyView(!keepView);
+		this.placeView(keepView);
 		if (this.tool && !keepView) this.clearToolBar();
 		this.settle();
 		Promise.all(pending).then(
-			() => this.applyView(!keepView),
+			() => this.placeView(keepView),
 			(e) => logError("[overpowered-canvas] table of contents: render", e),
 		);
 		this.ctx.events.emit("toc-shown", this.canvas, this.level.parent);
@@ -537,6 +579,10 @@ export class TocView {
 				run();
 			});
 		};
+		if (this.editable()) {
+			button("undo", "undo-2", this.ctx.t("presentation.toc.undo"), () => this.undo());
+			button("redo", "redo-2", this.ctx.t("presentation.toc.redo"), () => this.undo(true));
+		}
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
 		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(1.25));
@@ -557,6 +603,21 @@ export class TocView {
 		this.render(true);
 	}
 
+	/** Where this level's frame was left (zoom and position), per canvas, remembered on this device. */
+	private viewKey(): string {
+		return `${this.canvas.view.file?.path ?? ""}|${tocKey(this.level)}`;
+	}
+
+	/** A level shown anew: at the zoom and place it was left at, else centered. */
+	private placeView(keepView: boolean): void {
+		if (keepView) return this.applyView();
+		const kept = this.options().rememberView ? tocViews.get(this.viewKey()) : undefined;
+		if (!kept) return this.applyView(true);
+		this.view = { ...kept };
+		this.applyView();
+		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
+	}
+
 	private applyView(center = false): void {
 		if (center) {
 			// The sheet's top-left a little in from the view's, at the zoom kept.
@@ -566,6 +627,14 @@ export class TocView {
 			if (w && sw < w) this.view.x = Math.round((w - sw) / 2);
 		}
 		this.zoomEl.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.zoom})`;
+		if (this.options().rememberView) tocViews.set(this.viewKey(), this.view);
+	}
+
+	/** Undo and redo of the canvas, from the grid (the grid draws itself again after). */
+	undo(redo = false): void {
+		if (!this.editable()) return;
+		if (redo) this.canvas.redo();
+		else this.canvas.undo();
 	}
 
 	zoomBy(factor: number, at?: { x: number; y: number }): void {
@@ -1049,7 +1118,8 @@ export class TocView {
 	private paintGroup(el: HTMLElement, own: TocGroupStyle, depth: number): void {
 		// The group's own outline first, then the preset of its depth (settings), then the defaults.
 		const preset = this.options().levels[depth] ?? {};
-		const style: TocGroupStyle = { color: own.color ?? preset.color, width: own.width ?? preset.width, line: own.line ?? preset.line, radius: own.radius ?? preset.radius };
+		// A color picked by hand wins; an automatic one gives way to the level's preset.
+		const style: TocGroupStyle = { color: (own.colorSet ? own.color : undefined) ?? preset.color ?? own.color, width: own.width ?? preset.width, line: own.line ?? preset.line, radius: own.radius ?? preset.radius };
 		const color = this.colorOf(style.color);
 		if (color) el.setCssProps({ "--opc-toc-group": color, "--opc-toc-group-ink": inkOn(el.doc, color) });
 		if (style.width !== undefined) el.setCssProps({ "--opc-toc-own-width": `${style.width}px` });
@@ -1081,7 +1151,7 @@ export class TocView {
 		};
 		const swatch = (m: Menu, title: string, value: string | undefined, css: string | null) =>
 			m.addItem((i) => {
-				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(style.color === value).onClick(() => set({ color: value }));
+				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(style.color === value).onClick(() => set({ color: value, colorSet: true }));
 				const dom = (i as unknown as { dom?: HTMLElement }).dom;
 				if (dom && css) {
 					dom.addClass("opc-toc-swatch-item");
@@ -1093,8 +1163,8 @@ export class TocView {
 			for (let n = 7; n <= MAX_SLOT; n++) if (this.presets[String(n)]) swatch(m, t("customColors.item", { n }), String(n), this.presets[String(n)]!);
 			for (const hex of this.options().palette) swatch(m, hex, hex, hex);
 			m.addSeparator();
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex }))));
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.auto")).setIcon("refresh-ccw").onClick(() => set({ color: undefined })));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex, colorSet: true }))));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.auto")).setIcon("refresh-ccw").onClick(() => set({ color: undefined, colorSet: undefined })));
 		});
 		const defaults = this.options().group;
 		submenu(t("presentation.toc.style.outline"), "square-dashed", (m) => {
@@ -1543,8 +1613,11 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 			if ((evt.target as HTMLElement | null)?.closest?.("textarea, input, [contenteditable=true]")) return;
 			// Esc with a tool on ends the tool (the tool handles it), not the view.
 			if (evt.key === "Escape" && view.hasTool()) return;
+			const mod = evt.ctrlKey || evt.metaKey;
 			if (evt.key === "Escape") close(canvas);
 			else if (evt.key === "Backspace") view.back();
+			else if (mod && evt.key.toLowerCase() === "z") view.undo(evt.shiftKey);
+			else if (mod && evt.key.toLowerCase() === "y") view.undo(true);
 			else return;
 			evt.preventDefault();
 			evt.stopPropagation();

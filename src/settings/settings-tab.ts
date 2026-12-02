@@ -27,6 +27,19 @@ export interface SettingsTabHost {
 }
 
 const COLLAPSED_KEY = "overpowered-canvas:settings-collapsed";
+const TAB_KEY = "overpowered-canvas:settings-tab";
+const TAB_HIDDEN = "opc-tab-hidden";
+
+/** The tabs at the top of the settings: a few parts, each a set of sections or single modules. */
+const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups?: readonly string[]; modules?: readonly string[] }[] = [
+	{ id: "home", icon: "home", label: "settings.tabs.home" },
+	{ id: "extension", icon: "sparkles", label: "settings.tabs.extension", groups: ["extension"] },
+	{ id: "presentation", icon: "presentation", label: "settings.tabs.presentation", modules: ["presentation"] },
+	{ id: "mindmap", icon: "git-fork", label: "settings.tabs.mindmap", groups: ["mindmap"] },
+	{ id: "cards", icon: "square-pen", label: "settings.tabs.cards", groups: ["nodes", "edges", "drawing"] },
+	{ id: "more", icon: "layout-grid", label: "settings.tabs.more", groups: ["core", "vault", "notes", "interaction", "navigation", "data", "developer"] },
+	{ id: "all", icon: "list", label: "settings.tabs.all" },
+];
 
 const SEARCH_HIDDEN = "opc-search-hidden";
 
@@ -44,6 +57,8 @@ export class OpcSettingTab extends PluginSettingTab {
 	private query = "";
 	/** Filters the tutorial cards; returns how many are shown. */
 	private tutorialFilters: Partial<Record<"extension" | "original", (query: string) => number>> = {};
+	/** The tab shown (see SETTINGS_TABS), remembered per vault. */
+	private tab: string;
 	/** Collapsed group ids ("core", "nodes"…, "general"), remembered per vault. */
 	private readonly collapsed: Set<string>;
 
@@ -60,6 +75,13 @@ export class OpcSettingTab extends PluginSettingTab {
 			// No storage: everything starts expanded.
 		}
 		this.collapsed = new Set(Array.isArray(stored) ? stored.filter((x): x is string => typeof x === "string") : []);
+		let tab: unknown = null;
+		try {
+			tab = app.loadLocalStorage(TAB_KEY);
+		} catch {
+			// No storage: the first tab.
+		}
+		this.tab = typeof tab === "string" && SETTINGS_TABS.some((x) => x.id === tab) ? tab : "home";
 	}
 
 	override getSettingDefinitions(): SettingDefinitionItem[] {
@@ -68,10 +90,8 @@ export class OpcSettingTab extends PluginSettingTab {
 		const items: SettingDefinitionItem[] = [
 			{
 				type: "group",
-				heading: t("settings.index.heading"),
-				cls: this.groupCls("index"),
-				extraButtons: [(b) => this.collapseButton(b, "index")],
-				items: [{ name: t("settings.index.heading"), searchable: false, render: (s) => this.renderIndex(s) }],
+				cls: "opc-settings-tabs-group",
+				items: [{ name: t("settings.tabs.label"), searchable: false, render: (s) => this.renderTabs(s) }],
 			},
 			{
 				type: "group",
@@ -95,6 +115,7 @@ export class OpcSettingTab extends PluginSettingTab {
 				desc: t("settings.shortcuts.desc"),
 				render: (s) => {
 					s.settingEl.setAttr("data-opc-search", searchText(t, ["shortcuts.title", "settings.shortcuts.desc", "settings.shortcuts.simple"]));
+					s.settingEl.setAttr("data-opc-tab", "home");
 					addSimpleLine(s.descEl, t("settings.shortcuts.simple"));
 					s.addButton((b) => b.setButtonText(t("shortcuts.open")).setCta().onClick(() => host.openShortcuts()));
 				},
@@ -109,6 +130,7 @@ export class OpcSettingTab extends PluginSettingTab {
 				desc: t("settings.language.desc"),
 				render: (s) => {
 					s.settingEl.setAttr("data-opc-search", searchText(t, ["settings.language.name", "settings.language.desc", "settings.language.simple"]));
+					s.settingEl.setAttr("data-opc-tab", "home");
 					addSimpleLine(s.descEl, t("settings.language.simple"));
 					s.addDropdown((d) =>
 						d
@@ -135,6 +157,7 @@ export class OpcSettingTab extends PluginSettingTab {
 				desc: t("settings.debug.desc"),
 				render: (s) => {
 					s.settingEl.setAttr("data-opc-search", searchText(t, ["settings.debug.name", "settings.debug.desc", "settings.debug.simple"]));
+					s.settingEl.setAttr("data-opc-tab", "home");
 					addSimpleLine(s.descEl, t("settings.debug.simple"));
 					s.addToggle((toggle) =>
 						toggle.setValue(host.settings.debug).onChange(async (value) => {
@@ -172,6 +195,7 @@ export class OpcSettingTab extends PluginSettingTab {
 					desc: t("settings.coexistence.desc"),
 					render: (s) => {
 						s.settingEl.setAttr("data-opc-search", searchText(t, ["settings.coexistence.name", "settings.coexistence.desc", "settings.coexistence.simple"]));
+					s.settingEl.setAttr("data-opc-tab", "home");
 						addSimpleLine(s.descEl, t("settings.coexistence.simple"));
 						s.addButton((b) =>
 							b.setButtonText(t("settings.coexistence.button")).onClick(async () => {
@@ -237,6 +261,7 @@ export class OpcSettingTab extends PluginSettingTab {
 		const { host } = this;
 		const t = host.t();
 		s.settingEl.setAttr("data-opc-search", searchText(t, ["settings.filesFolder.name", "settings.filesFolder.desc", "settings.filesFolder.simple"]));
+		s.settingEl.setAttr("data-opc-tab", "home");
 		addSimpleLine(s.descEl, t("settings.filesFolder.simple"));
 		const current = host.settings.filesFolder;
 		const { name } = splitFolder(current);
@@ -293,59 +318,94 @@ export class OpcSettingTab extends PluginSettingTab {
 	}
 
 	/**
-	 * The index at the top: every section with its modules, and the parts of a module's options
-	 * (their headings). A tap opens the section and scrolls to the row.
+	 * The tab bar at the top (as in PDF++): a few icons, each showing one part of the settings,
+	 * and "All". A tab with one module also lists the parts of its options. Searching shows
+	 * everything that matches, whatever the tab.
 	 */
-	private renderIndex(s: Setting): void {
+	private renderTabs(s: Setting): void {
 		const t = this.host.t();
-		s.settingEl.addClass("opc-settings-index-row");
+		s.settingEl.addClass("opc-settings-tabs-row");
+		s.settingEl.setAttr("data-opc-tab", "always");
 		s.infoEl.remove();
-		const list = s.settingEl.createDiv({ cls: "opc-settings-index" });
-		const jump = (target: HTMLElement | null) => {
-			if (!target) return;
-			const groupEl = target.closest<HTMLElement>(".setting-group");
-			const group = groupEl && SETTINGS_GROUP_ORDER.find((g) => groupEl.querySelector(`[data-opc-group="${g}"]`));
-			if (groupEl && group && this.collapsed.has(group)) {
-				this.setCollapsed(groupEl, group, false);
-				this.saveCollapsed();
-			}
-			target.scrollIntoView({ block: "start", behavior: "smooth" });
-			target.addClass("opc-settings-flash");
-			window.setTimeout(() => target.removeClass("opc-settings-flash"), 1200);
-		};
-		const link = (parent: HTMLElement, text: string, cls: string, target: () => HTMLElement | null) => {
-			const a = parent.createEl("button", { cls: `opc-settings-index-link ${cls}`, text });
-			a.addEventListener("click", (e) => {
+		const bar = s.settingEl.createDiv({ cls: "opc-settings-tabs", attr: { role: "tablist" } });
+		const parts = s.settingEl.createDiv({ cls: "opc-settings-tab-parts" });
+		const buttons = new Map<string, HTMLElement>();
+		for (const tab of SETTINGS_TABS) {
+			const b = bar.createEl("button", { cls: "opc-settings-tab", attr: { role: "tab", "aria-label": t(tab.label), "data-tab": tab.id } });
+			setIcon(b.createSpan({ cls: "opc-settings-tab-icon" }), tab.icon);
+			b.createSpan({ cls: "opc-settings-tab-label", text: t(tab.label) });
+			b.addEventListener("click", (e) => {
 				e.preventDefault();
-				jump(target());
+				this.setTab(tab.id);
 			});
+			buttons.set(tab.id, b);
+		}
+		this.showTab = () => {
+			for (const [id, b] of buttons) b.toggleClass("is-active", id === this.tab);
+			this.applyTab(parts);
 		};
-		const top = list.createDiv({ cls: "opc-settings-index-section" });
-		link(top, t("tutorial.extension.heading"), "is-section", () => this.extensionTutorialsGroup());
-		link(top, t("settings.index.general"), "is-section", () => this.containerEl.querySelector<HTMLElement>(".opc-settings-search-group"));
-		// The module rows exist once the groups are mounted.
-		window.setTimeout(() => {
-			for (const group of SETTINGS_GROUP_ORDER) {
-				const rows = Array.from(this.containerEl.querySelectorAll<HTMLElement>(`.setting-item[data-opc-group="${group}"][data-opc-module]`));
-				if (!rows.length) continue;
-				const section = list.createDiv({ cls: "opc-settings-index-section" });
-				link(section, t(`group.${group}`), "is-section", () => rows[0]!.closest<HTMLElement>(".setting-group"));
-				const modules = section.createDiv({ cls: "opc-settings-index-modules" });
-				for (const row of rows) {
-					const name = row.querySelector(".setting-item-name")?.textContent ?? "";
-					link(modules, name, "is-module", () => row);
-					const parts = Array.from(row.querySelectorAll<HTMLElement>(".opc-module-options .setting-item-heading"));
-					if (!parts.length) continue;
-					const sub = modules.createDiv({ cls: "opc-settings-index-parts" });
-					for (const part of parts) link(sub, part.querySelector(".setting-item-name")?.textContent ?? "", "is-part", () => part);
-				}
+		// The rows exist once the groups are mounted.
+		window.setTimeout(() => this.showTab?.());
+	}
+
+	private showTab: (() => void) | null = null;
+
+	private setTab(id: string): void {
+		this.tab = id;
+		try {
+			this.app.saveLocalStorage(TAB_KEY, id);
+		} catch {
+			// Not remembered; harmless.
+		}
+		this.showTab?.();
+		this.containerEl.closest(".vertical-tab-content, .modal-content")?.scrollTo({ top: 0 });
+	}
+
+	/** Shows the rows of the current tab; a tab with one module lists the parts of its options. */
+	private applyTab(parts: HTMLElement): void {
+		if (queryWords(this.query).length) return;
+		const tab = SETTINGS_TABS.find((x) => x.id === this.tab) ?? SETTINGS_TABS[0]!;
+		const shows = (row: HTMLElement): boolean => {
+			const own = row.getAttribute("data-opc-tab");
+			if (own === "always" || tab.id === "all") return true;
+			if (own) return own === tab.id;
+			const module = row.getAttribute("data-opc-module") ?? "";
+			const group = row.getAttribute("data-opc-group") ?? "";
+			if (tab.modules?.includes(module)) return true;
+			if (SETTINGS_TABS.some((x) => x.modules?.includes(module))) return false;
+			return !!tab.groups?.includes(group);
+		};
+		const isRow = ".setting-item[data-opc-tab], .setting-item[data-opc-module]";
+		for (const row of Array.from(this.containerEl.querySelectorAll<HTMLElement>(isRow))) row.toggleClass(TAB_HIDDEN, !shows(row));
+		for (const groupEl of Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-group"))) {
+			const rows = Array.from(groupEl.querySelectorAll<HTMLElement>(isRow));
+			if (!rows.length) continue;
+			const any = rows.some((r) => !r.hasClass(TAB_HIDDEN));
+			groupEl.toggleClass(TAB_HIDDEN, !any);
+			// A tab opens what it shows.
+			if (any && tab.id !== "all") {
+				const group = SETTINGS_GROUP_ORDER.find((g) => groupEl.querySelector(`[data-opc-group="${g}"]`));
+				if (group && this.collapsed.has(group)) this.setCollapsed(groupEl, group, false);
 			}
-		});
+		}
+		// The parts of a single module's options (its headings), to jump to.
+		parts.empty();
+		const only = tab.modules?.length === 1 ? this.containerEl.querySelector<HTMLElement>(`.setting-item[data-opc-module="${tab.modules[0]}"]`) : null;
+		const headings = only ? Array.from(only.querySelectorAll<HTMLElement>(".opc-module-options .setting-item-heading")) : [];
+		parts.toggleClass("is-empty", !headings.length);
+		for (const heading of headings) {
+			const b = parts.createEl("button", { cls: "opc-settings-tab-part", text: heading.querySelector(".setting-item-name")?.textContent ?? "" });
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				heading.scrollIntoView({ block: "start", behavior: "smooth" });
+			});
+		}
 	}
 
 	/** The tutorial cards; starting one closes the settings window. */
 	private renderTutorials(s: Setting, host: TutorialListHost, which: "extension" | "original"): void {
 		s.settingEl.addClass("opc-settings-tutorials-row");
+		s.settingEl.setAttr("data-opc-tab", which === "extension" ? "extension" : "home");
 		s.nameEl.remove();
 		const list = s.settingEl.createDiv({ cls: "opc-tutorials-in-settings" });
 		this.tutorialFilters[which] = renderTutorialList(list, host, () => (this.app as unknown as { setting?: { close(): void } }).setting?.close());
@@ -360,6 +420,7 @@ export class OpcSettingTab extends PluginSettingTab {
 	private renderSearch(s: Setting): void {
 		const t = this.host.t();
 		s.settingEl.addClass("opc-settings-search");
+		s.settingEl.setAttr("data-opc-tab", "always");
 		s.infoEl.remove();
 		s.addSearch((search) => {
 			search.setPlaceholder(t("settings.search.placeholder")).setValue(this.query);
@@ -399,6 +460,9 @@ export class OpcSettingTab extends PluginSettingTab {
 	private applyFilter(): void {
 		const words = queryWords(this.query);
 		this.containerEl.toggleClass("opc-settings-searching", words.length > 0);
+		// A search looks through every tab; without one, the tab's rows again.
+		if (words.length) for (const el of Array.from(this.containerEl.querySelectorAll(`.${TAB_HIDDEN}`))) el.removeClass(TAB_HIDDEN);
+		else this.showTab?.();
 		for (const groupEl of Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-group"))) {
 			if (groupEl.hasClass("opc-settings-search-group")) continue;
 			// The tutorial cards are found by their titles, summaries and steps.
