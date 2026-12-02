@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -242,5 +242,13 @@ describe("named groups", () => {
 		expect(namedGroups(arr)).toEqual(new Map([["N", "g"], ["M", "s"]]));
 		arr = setGroupName(arr, "s", undefined);
 		expect(namedGroups(arr)).toEqual(new Map([["N", "g"]]));
+	});
+
+	it("a card linked elsewhere leaves its named group, which keeps its other cells and its name", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g", card: "N", tree: { dir: "row", items: ["a", "b"] } }, { id: "x", tree: "c" }]] };
+		const out = withoutCells(arr, new Set(["a"]));
+		expect(cardsOf(out.rows[0]![0]!.tree)).toEqual(["b"]);
+		expect(namedGroups(out)).toEqual(new Map([["N", "g"]]));
+		expect(namedGroups(withoutCells(out, new Set(["b"])))).toEqual(new Map());
 	});
 });

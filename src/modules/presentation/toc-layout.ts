@@ -287,6 +287,11 @@ function withoutCards(arr: TocArrangement, cards: ReadonlySet<string>, except?: 
 	return { rows };
 }
 
+/** `arr` without the cells `cards` (a card that left the level): groups keep their outline, an emptied one goes away. */
+export function withoutCells(arr: TocArrangement, cards: ReadonlySet<string>): TocArrangement {
+	return withoutCards(arr, cards, undefined, true);
+}
+
 function findBlock(arr: TocArrangement, pred: (b: TocBlock) => boolean): { row: number; index: number; block: TocBlock } | null {
 	for (let r = 0; r < arr.rows.length; r++) {
 		const row = arr.rows[r]!;

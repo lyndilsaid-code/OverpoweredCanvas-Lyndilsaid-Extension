@@ -16,7 +16,7 @@ import { nodeText } from "../canvas-markdown/structure";
 import { GROUP_PAD, planBoard, type Box } from "./named-board";
 import { relayoutMap, type DataHost } from "../auto-layout/arrange";
 import { logError } from "../../core/log";
-import { namedGroups, parentsIn, type TocArrangement } from "./toc-layout";
+import { cardsOf, namedGroups, parentsIn, withoutCells, type TocArrangement } from "./toc-layout";
 
 const SIDE: Record<Dir, EdgeSide> = { right: "right", left: "left", down: "bottom", up: "top" };
 const OPPOSITE: Record<Dir, EdgeSide> = { right: "left", left: "right", down: "top", up: "bottom" };
@@ -85,13 +85,35 @@ export function syncBoard(canvas: CanvasLike, arr: TocArrangement, before?: TocA
 		if (!node) continue;
 		const dx = r.x - node.x;
 		const dy = r.y - node.y;
+		// The drawing module moves the ink of a moved card itself: move only what it left behind.
+		const ink = (stuck.get(id) ?? []).map((n) => ({ n, x: n.x, y: n.y }));
 		// Only real changes: a resize to the same size is not free (see CLAUDE.md).
 		if (node.width === r.width && node.height === r.height) node.moveTo({ x: r.x, y: r.y });
 		else node.moveAndResize(r);
-		if ((dx || dy) && nodeType(node) !== "group") for (const ink of stuck.get(id) ?? []) ink.moveTo({ x: ink.x + dx, y: ink.y + dy });
+		if ((dx || dy) && nodeType(node) !== "group") for (const s of ink) if (s.n.x === s.x && s.n.y === s.y) s.n.moveTo({ x: s.x + dx, y: s.y + dy });
 		changed = true;
 	}
 	return changed;
+}
+
+/**
+ * Cards linked to another parent by hand (dropped on a card's child / sibling target) leave the
+ * grids they were in, and their named groups: only the cards move, the groups stay where they are.
+ * Run inside the caller's undo step.
+ */
+export function leaveGrids(ctx: DataHost, canvas: CanvasLike, cards: readonly string[]): void {
+	const root = ctx.data.root(canvas);
+	const all = { ...(root.get().tocLayouts ?? {}) };
+	const set = new Set(cards);
+	let changed = false;
+	for (const [key, arr] of Object.entries(all)) {
+		if (!arr.rows.some((row) => row.some((b) => cardsOf(b.tree).some((c) => set.has(c))))) continue;
+		const next = withoutCells(arr, set);
+		all[key] = next;
+		changed = true;
+		if (namedGroups(arr).size) syncBoard(canvas, next, arr);
+	}
+	if (changed) root.set({ tocLayouts: all });
 }
 
 /**
