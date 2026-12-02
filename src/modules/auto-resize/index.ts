@@ -15,6 +15,8 @@ interface AutoResizeSettings {
 	maxWidth: number;
 	/** The size mode new text cards start in. */
 	newCards: Mode;
+	/** New "Grow sideways" cards stop at the maximum width and wrap their lines. */
+	wrapNew: boolean;
 }
 
 interface Watch {
@@ -42,9 +44,9 @@ function modeOf(extra: Readonly<OpcNode>): Mode {
 }
 
 const PATCH: Record<Mode, Partial<OpcNode>> = {
-	off: { autoResize: undefined, autoWidth: undefined, autoFit: undefined },
-	fit: { autoResize: undefined, autoWidth: undefined, autoFit: true },
-	height: { autoResize: true, autoWidth: undefined, autoFit: undefined },
+	off: { autoResize: undefined, autoWidth: undefined, autoFit: undefined, autoWrap: undefined },
+	fit: { autoResize: undefined, autoWidth: undefined, autoFit: true, autoWrap: undefined },
+	height: { autoResize: true, autoWidth: undefined, autoFit: undefined, autoWrap: undefined },
 	width: { autoResize: undefined, autoWidth: true, autoFit: undefined },
 };
 
@@ -199,7 +201,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 	description: "autoResize.desc",
 	group: "nodes",
 	defaultEnabled: true,
-	defaultSettings: { maxWidth: 400, newCards: "width" },
+	defaultSettings: { maxWidth: 400, newCards: "width", wrapNew: true },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		// Older versions stored a boolean here, whatever the type says.
@@ -208,6 +210,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			maxWidth: typeof s.maxWidth === "number" && s.maxWidth >= 100 && s.maxWidth <= MAX_WIDTH ? Math.round(s.maxWidth) : defaults.maxWidth,
 			// Older versions had an on/off switch for "Fit text": off stays off, on takes the new default.
 			newCards: MODES.find((m) => m === stored) ?? (stored === false ? "off" : defaults.newCards),
+			wrapNew: typeof s.wrapNew === "boolean" ? s.wrapNew : defaults.wrapNew,
 		};
 	},
 	overlapsWith: ["advanced-canvas"],
@@ -267,7 +270,12 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				}
 			} else if (mode === "width") {
 				const target = neededWidth(node);
-				if (target !== null) width = Math.min(MAX_WIDTH, Math.max(min, floors.get(node) ?? 0, shapeMin?.width ?? 0, Math.round(target)));
+				// "Wrap at the maximum width": grows up to it, then the lines wrap (height follows).
+				const cap = extra.autoWrap ? Math.max(ctx.settings.maxWidth, min, shapeMin?.width ?? 0) : MAX_WIDTH;
+				if (target !== null) {
+					width = Math.min(cap, Math.max(min, floors.get(node) ?? 0, shapeMin?.width ?? 0, Math.round(target)));
+					node.nodeEl.toggleAttribute("data-opc-wrap", !!extra.autoWrap && Math.round(target) > cap);
+				}
 				if (Math.abs(width - node.width) > 1) {
 					setWidth(node, width);
 					node.render();
@@ -335,12 +343,14 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				const mode = nodeType(node) === "text" || nodeType(node) === "file" ? modeOf(extra) : "off";
 				node.nodeEl.toggleAttribute("data-opc-auto-resize", mode !== "off");
 				node.nodeEl.toggleAttribute("data-opc-auto-width", mode === "width");
+				if (mode !== "width" || !extra.autoWrap) node.nodeEl.removeAttribute("data-opc-wrap");
 				if (mode !== "off") watch(node);
 				else unwatch(node);
 			},
 			clear: (node) => {
 				node.nodeEl.removeAttribute("data-opc-auto-resize");
 				node.nodeEl.removeAttribute("data-opc-auto-width");
+				node.nodeEl.removeAttribute("data-opc-wrap");
 				unwatch(node);
 			},
 		});
@@ -356,7 +366,8 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		});
 
 		// Resizing a card by hand drops the automatic size it would snap back to: a new height
-		// turns auto-resize off, a new width alone keeps the height growing with the text.
+		// turns auto-resize off, a new width alone keeps the height growing with the text. Every
+		// card resized by hand is marked, so "Fit text (soft)" leaves its size alone.
 		ctx.onCanvas((canvas) => {
 			const win = canvas.wrapperEl.win;
 			let sizes: Map<CanvasNodeLike, { width: number; height: number }> | null = null;
@@ -364,11 +375,10 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				const handle = (evt.target as Element | null)?.closest(".canvas-node-resizer");
 				if (!handle || canvas.readonly) return;
 				const layer = canvas.nodeInteractionLayer;
-				const nodes = layer && handle.parentElement === layer.interactionEl ? (layer.target ? [layer.target] : []) : selectedNodes(canvas);
-				const auto = nodes.filter((n) => modeOf(ctx.data.node(n).get()) !== "off");
-				if (!auto.length) return;
-				sizes = new Map(auto.map((n) => [n, { width: n.width, height: n.height }]));
-				for (const n of auto) resizing.add(n);
+				const nodes = (layer && handle.parentElement === layer.interactionEl ? (layer.target ? [layer.target] : []) : selectedNodes(canvas)).filter((n) => nodeType(n) === "text" || nodeType(n) === "file");
+				if (!nodes.length) return;
+				sizes = new Map(nodes.map((n) => [n, { width: n.width, height: n.height }]));
+				for (const n of nodes) if (modeOf(ctx.data.node(n).get()) !== "off") resizing.add(n);
 			};
 			const onUp = () => {
 				if (!sizes) return;
@@ -376,18 +386,24 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				sizes = null;
 				// Let the core finish the resize first.
 				win.setTimeout(() => {
-					const changes: [CanvasNodeLike, Mode][] = [];
+					const changes: [CanvasNodeLike, Partial<OpcNode>][] = [];
 					for (const [node, size] of before) {
-						resizing.delete(node);
-						const mode = modeOf(ctx.data.node(node).get());
-						if (Math.abs(node.height - size.height) > 1) changes.push([node, "off"]);
-						else if (Math.abs(node.width - size.width) > 1 && mode !== "height") changes.push([node, "height"]);
-						else schedule(node);
+						const auto = resizing.delete(node);
+						const extra = ctx.data.node(node).get();
+						const mode = modeOf(extra);
+						const resized = Math.abs(node.height - size.height) > 1 || Math.abs(node.width - size.width) > 1;
+						const mark: Partial<OpcNode> = resized && !extra.sizedByHand ? { sizedByHand: true } : {};
+						if (auto && Math.abs(node.height - size.height) > 1) changes.push([node, { ...PATCH.off, ...mark }]);
+						else if (auto && Math.abs(node.width - size.width) > 1 && mode !== "height") changes.push([node, { ...PATCH.height, ...mark }]);
+						else {
+							if (Object.keys(mark).length) changes.push([node, mark]);
+							if (auto) schedule(node);
+						}
 					}
 					if (!changes.length) return;
 					// Joins the core's pending undo step for the resize.
 					try {
-						for (const [node, mode] of changes) ctx.data.node(node).set(PATCH[mode]);
+						for (const [node, patch] of changes) ctx.data.node(node).set(patch);
 					} catch (error) {
 						logError("[overpowered-canvas] auto-resize: leaving auto mode after a resize failed", error);
 					}
@@ -446,7 +462,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 						const node = next.apply(this, args);
 						if (ctx.settings.newCards !== "off" && node && !this.readonly)
 							try {
-								ctx.data.node(node).set(PATCH[ctx.settings.newCards], { history: false });
+								ctx.data.node(node).set({ ...PATCH[ctx.settings.newCards], ...(ctx.settings.newCards === "width" && ctx.settings.wrapNew ? { autoWrap: true } : {}) }, { history: false });
 							} catch (error) {
 								logError("[overpowered-canvas] auto-resize: fitting a new card failed", error);
 							}
@@ -491,13 +507,27 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			if (autoResizeHost.api?.settle === settle) autoResizeHost.api = null;
 		});
 
-		/** "Fit text" for the selected text cards, or all of them. */
-		const fitAll = (canvas: CanvasLike) => {
+		/**
+		 * "Fit text" for the selected text cards, or all of them. Hard: every card. Soft: not the
+		 * cards with pen strokes on them, nor those resized by hand.
+		 */
+		const fitAll = (canvas: CanvasLike, soft: boolean) => {
 			const chosen = [...canvas.selection].filter((i): i is CanvasNodeLike => "nodeEl" in i);
-			const nodes = (chosen.length ? chosen : [...canvas.nodes.values()]).filter((n) => nodeType(n) === "text" && isTextBox(ctx, n) && !ctx.data.node(n).get().sticky);
+			const inked = new Set<string>();
+			if (soft) for (const n of canvas.nodes.values()) {
+				const a = ctx.data.node(n).get().anchor;
+				if (a) inked.add(a);
+			}
+			const nodes = (chosen.length ? chosen : [...canvas.nodes.values()]).filter((n) => {
+				if (nodeType(n) !== "text" || !isTextBox(ctx, n)) return false;
+				const extra = ctx.data.node(n).get();
+				if (extra.sticky) return false;
+				return !soft || !(extra.sizedByHand || extra.drawingCard || inked.has(n.id));
+			});
+			if (!nodes.length) return;
 			for (const node of nodes) refitWidth.add(node);
 			mutate(ctx, canvas, () => {
-				for (const node of nodes) ctx.data.node(node).set(PATCH.fit);
+				for (const node of nodes) ctx.data.node(node).set({ ...PATCH.fit, sizedByHand: undefined });
 			});
 			// Every chosen card now, also those off screen (auto layout then sees their real size).
 			void settle(canvas, nodes);
@@ -567,16 +597,33 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			},
 		});
 
-		ctx.addCommand({
-			id: "fit-cards",
-			name: ctx.t("autoResize.fitAll"),
-			icon: "wrap-text",
-			checkCallback: (checking) => {
-				const canvas = ctx.activeCanvas();
-				if (!canvas || canvas.readonly) return false;
-				if (!checking) fitAll(canvas);
-				return true;
-			},
+		for (const soft of [false, true])
+			ctx.addCommand({
+				id: soft ? "fit-cards-soft" : "fit-cards",
+				name: ctx.t(soft ? "autoResize.fitSoft" : "autoResize.fitAll"),
+				icon: soft ? "wand-sparkles" : "wrap-text",
+				checkCallback: (checking) => {
+					const canvas = ctx.activeCanvas();
+					if (!canvas || canvas.readonly) return false;
+					if (!checking) fitAll(canvas, soft);
+					return true;
+				},
+			});
+		// The same from the card menu and the selection menu (no keyboard needed).
+		const fitItems = (menu: Menu, canvas: CanvasLike) => {
+			if (canvas.readonly) return;
+			for (const soft of [false, true])
+				menu.addItem((item) =>
+					item
+						.setSection("action")
+						.setTitle(ctx.t(soft ? "autoResize.fitSoft" : "autoResize.fitAll"))
+						.setIcon(soft ? "wand-sparkles" : "wrap-text")
+						.onClick(() => fitAll(canvas, soft)),
+				);
+		};
+		ctx.onSelectionMenu((menu, canvas) => fitItems(menu, canvas));
+		ctx.onNodeMenu((menu, node) => {
+			if (nodeType(node) === "text") fitItems(menu, node.canvas);
 		});
 	},
 
@@ -600,5 +647,9 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 					.setValue(ctx.settings.newCards)
 					.onChange((v) => ctx.updateSettings({ newCards: v as Mode })),
 			);
+		new Setting(el)
+			.setName(ctx.t("autoResize.wrapNew.name"))
+			.setDesc(ctx.t("autoResize.wrapNew.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.wrapNew).onChange((v) => ctx.updateSettings({ wrapNew: v })));
 	},
 });

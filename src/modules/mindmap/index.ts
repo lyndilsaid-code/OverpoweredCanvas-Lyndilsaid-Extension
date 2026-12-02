@@ -7,12 +7,19 @@ import type { I18nKey } from "../../i18n";
 import type { CanvasItemLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { canvasDirection, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { makeSiblingRoom } from "./room";
-import { recordChild } from "./order-store";
+import { orderedKids, recordChild } from "./order-store";
+import { copyCardStyle, isPendingNewCard, layoutAfterEditing, layoutNewCard, newCardHost } from "./new-card";
 import { childPosition, childrenOf, descendants, directionBetween, logical, neighbor, parentOf, type Dir, type TEdge } from "./tree";
 
 interface MindmapSettings {
 	direction: "right" | "down";
 	mirrorRtl: boolean;
+	/** New cards take the color, text size and font of the card they were made from. */
+	inheritStyle: boolean;
+	/** A map with a recorded layout arranges itself again when a card is added. */
+	layoutNew: boolean;
+	/** Buttons in the selection toolbar to go to the parent, a sibling or the first child. */
+	navButtons: boolean;
 }
 
 const SIDE: Record<Dir, EdgeSide> = { right: "right", left: "left", down: "bottom", up: "top" };
@@ -42,10 +49,41 @@ export const mindmapModule = defineModule<MindmapSettings>({
 	description: "mindmap.desc",
 	group: "mindmap",
 	defaultEnabled: true,
-	defaultSettings: { direction: "right", mirrorRtl: true },
+	defaultSettings: { direction: "right", mirrorRtl: true, inheritStyle: true, layoutNew: true, navButtons: true },
 	overlapsWith: ["canvas-mindmap", "cammvas"],
 
 	enable(ctx) {
+		const syncHost = () => {
+			newCardHost.inherit = ctx.settings.inheritStyle !== false;
+			newCardHost.layout = ctx.settings.layoutNew !== false;
+		};
+		syncHost();
+		ctx.onSettingsChange(syncHost);
+		// Mind map keys off: Column and Grid mode keep arranging maps, as before these settings.
+		ctx.register(() => Object.assign(newCardHost, { inherit: false, layout: true }));
+		ctx.on("node-editing", (node, editing) => {
+			if (!editing) layoutAfterEditing(ctx, node);
+		});
+		// A card the core makes at the end of an arrow dragged into empty space: it takes the
+		// style of the card the arrow comes from, and the map arranges itself. Only an empty card
+		// added a moment ago that is selected or being edited (never cards of a file being opened).
+		const added = new WeakMap<CanvasNodeLike, number>();
+		ctx.on("node-added", (node) => added.set(node, Date.now()));
+		ctx.on("edge-added", (edge) => {
+			const from = edge.from.node;
+			const to = edge.to.node;
+			const at = added.get(to);
+			if (at === undefined || Date.now() - at > 1500 || nodeType(to) !== "text" || isPendingNewCard(to)) return;
+			window.setTimeout(() => {
+				const canvas = to.canvas;
+				if (canvas.readonly || canvas.nodes.get(to.id) !== to || (to.text ?? "").trim() || isPendingNewCard(to)) return;
+				if (!to.isEditing && !canvas.selection.has(to)) return;
+				copyCardStyle(ctx, from, to, false);
+				canvas.overrideHistory();
+				canvas.requestSave();
+				layoutNewCard(ctx, canvas, to);
+			}, 60);
+		});
 		const dirFor = (canvas: CanvasLike, dir: Dir) => (ctx.settings.mirrorRtl ? logical(dir, canvasDirection(canvas) === "rtl") : dir);
 		const single = (canvas: CanvasLike) => {
 			const nodes = selectedNodes(canvas);
@@ -65,7 +103,8 @@ export const mindmapModule = defineModule<MindmapSettings>({
 
 		/** `pos` may be computed inside the change (when making room moves other cards). */
 		/** `link.after`: the sibling the new card comes right after (absent: after all of them). */
-		const create = (canvas: CanvasLike, pos: { x: number; y: number } | (() => { x: number; y: number }), link: { from: CanvasNodeLike; dir: Dir; after?: string } | null, shape?: ShapeName): CanvasNodeLike | null => {
+		/** `origin`: the card it is made from (its style is copied); a child's parent by default. */
+		const create = (canvas: CanvasLike, pos: { x: number; y: number } | (() => { x: number; y: number }), link: { from: CanvasNodeLike; dir: Dir; after?: string } | null, shape?: ShapeName, origin?: CanvasNodeLike): CanvasNodeLike | null => {
 			let created: CanvasNodeLike | null = null;
 			mutate(ctx, canvas, () => {
 				const size = sizeFor(canvas, shape);
@@ -74,13 +113,17 @@ export const mindmapModule = defineModule<MindmapSettings>({
 				// Grid snapping would pull the card off its parent's center line.
 				if (created.x !== at.x || created.y !== at.y) created.moveAndResize({ ...at, width: created.width, height: created.height });
 				if (shape) ctx.data.node(created).set({ shape });
+				copyCardStyle(ctx, origin ?? link?.from, created);
 				if (link) {
 					const color = link.from.color;
 					canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: link.from.id, fromSide: SIDE[link.dir], toNode: created.id, toSide: OPPOSITE[link.dir], ...(color ? { color } : {}) }] }, false);
 					recordChild(ctx, canvas, link.from, created, link.after);
 				}
 			});
-			if (created) startEditing(canvas, created);
+			if (created) {
+				startEditing(canvas, created);
+				if (link) layoutNewCard(ctx, canvas, created, link.after);
+			}
 			return created;
 		};
 
@@ -94,16 +137,16 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			const parentId = parentOf(edgesOf(canvas), node.id);
 			const parent = parentId ? canvas.nodes.get(parentId) : null;
 			// Right after this card among its siblings, not after the last one.
-			if (parent) return create(canvas, () => makeSiblingRoom(canvas, parent, node, canvas.config.defaultTextNodeDimensions), { from: parent, dir: directionBetween(parent, node), after: node.id });
+			if (parent) return create(canvas, () => makeSiblingRoom(canvas, parent, node, canvas.config.defaultTextNodeDimensions), { from: parent, dir: directionBetween(parent, node), after: node.id }, undefined, node);
 			const gap = 30;
-			return create(canvas, { x: node.x, y: node.y + node.height + gap }, null);
+			return create(canvas, { x: node.x, y: node.y + node.height + gap }, null, undefined, node);
 		};
 
 		const addFloating = (canvas: CanvasLike, node: CanvasNodeLike, dir: Dir) => {
 			const size = canvas.config.defaultTextNodeDimensions;
 			const gap = 80;
 			const pos = dir === "right" ? { x: node.x + node.width + gap, y: node.y } : dir === "left" ? { x: node.x - gap - size.width, y: node.y } : dir === "down" ? { x: node.x, y: node.y + node.height + gap } : { x: node.x, y: node.y - gap - size.height };
-			return create(canvas, pos, null);
+			return create(canvas, pos, null, undefined, node);
 		};
 
 		const navigate = (canvas: CanvasLike, node: CanvasNodeLike, dir: Dir) => {
@@ -114,6 +157,56 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			canvas.selectOnly(next);
 			canvas.panIntoView(next.getBBox());
 		};
+
+		/** The parent, the siblings before and after (in the map's order) and the first child. */
+		const relatives = (canvas: CanvasLike, node: CanvasNodeLike) => {
+			const parentId = parentOf(edgesOf(canvas), node.id);
+			const parent = parentId ? (canvas.nodes.get(parentId) ?? null) : null;
+			const siblings = parent ? orderedKids(ctx, canvas, parent) : [];
+			const i = siblings.indexOf(node);
+			return {
+				parent,
+				prev: i > 0 ? siblings[i - 1]! : null,
+				next: i >= 0 && i < siblings.length - 1 ? siblings[i + 1]! : null,
+				child: orderedKids(ctx, canvas, node)[0] ?? null,
+			};
+		};
+		/** Goes to a related card; while editing, goes on editing there. */
+		const goTo = (canvas: CanvasLike, from: CanvasNodeLike, to: CanvasNodeLike) => {
+			const editing = from.isEditing;
+			if (editing) from.blur();
+			canvas.selectOnly(to);
+			canvas.panIntoView(to.getBBox());
+			if (editing && nodeType(to) === "text") startEditing(canvas, to);
+		};
+		const NAV = [
+			{ id: "parent", icon: "corner-left-up", key: "mindmap.nav.parent" },
+			{ id: "prev", icon: "chevron-up", key: "mindmap.nav.prev" },
+			{ id: "next", icon: "chevron-down", key: "mindmap.nav.next" },
+			{ id: "child", icon: "corner-right-down", key: "mindmap.nav.child" },
+		] as const;
+		for (const [i, nav] of NAV.entries()) {
+			const target = (selection: CanvasItemLike[], canvas: CanvasLike) => {
+				if (!ctx.settings.navButtons || selection.length !== 1) return null;
+				const node = selection[0]!;
+				if (!("nodeEl" in node) || nodeType(node) === "group") return null;
+				return relatives(canvas, node)[nav.id];
+			};
+			ctx.addMenuButton({
+				id: `nav-${nav.id}`,
+				icon: nav.icon,
+				tooltip: () => ctx.t(nav.key),
+				order: 90 + i,
+				readonly: true,
+				command: false,
+				isVisible: (selection, canvas) => !!target(selection, canvas),
+				onClick: ({ canvas, selection }) => {
+					const to = target(selection, canvas);
+					const from = selection[0];
+					if (to && from && "nodeEl" in from) goTo(canvas, from, to);
+				},
+			});
+		}
 
 		const selectSubtree = (canvas: CanvasLike, node: CanvasNodeLike) => {
 			const ids = [node.id, ...descendants(edgesOf(canvas), node.id)];
@@ -225,5 +318,17 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			.setName(ctx.t("mindmap.mirror.name"))
 			.setDesc(ctx.t("mindmap.mirror.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.mirrorRtl).onChange((v) => ctx.updateSettings({ mirrorRtl: v })));
+		new Setting(el)
+			.setName(ctx.t("mindmap.navButtons.name"))
+			.setDesc(ctx.t("mindmap.navButtons.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.navButtons).onChange((v) => ctx.updateSettings({ navButtons: v })));
+		new Setting(el)
+			.setName(ctx.t("mindmap.inheritStyle.name"))
+			.setDesc(ctx.t("mindmap.inheritStyle.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.inheritStyle).onChange((v) => ctx.updateSettings({ inheritStyle: v })));
+		new Setting(el)
+			.setName(ctx.t("mindmap.layoutNew.name"))
+			.setDesc(ctx.t("mindmap.layoutNew.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.layoutNew).onChange((v) => ctx.updateSettings({ layoutNew: v })));
 	},
 });

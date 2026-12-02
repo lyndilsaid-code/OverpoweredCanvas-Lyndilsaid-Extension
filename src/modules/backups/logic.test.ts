@@ -10,6 +10,9 @@ describe("backup file names", () => {
 		expect(na).toBe("2026-12-01 09-05-03-007 manual.json");
 		expect(parseBackupFileName(nb)).toEqual({ time: b.getTime(), reason: "before-note-update" });
 		expect([nb, na].sort()).toEqual([na, nb]);
+		const gz = backupFileName(b, "daily", true);
+		expect(gz).toBe("2026-12-01 17-52-03-120 daily.json.gz");
+		expect(parseBackupFileName(gz)).toEqual({ time: b.getTime(), reason: "daily" });
 	});
 	it("ignore other files", () => {
 		expect(parseBackupFileName("notes.json")).toBeNull();

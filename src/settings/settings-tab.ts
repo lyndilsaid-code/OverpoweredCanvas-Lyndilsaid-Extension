@@ -68,6 +68,13 @@ export class OpcSettingTab extends PluginSettingTab {
 		const items: SettingDefinitionItem[] = [
 			{
 				type: "group",
+				heading: t("settings.index.heading"),
+				cls: this.groupCls("index"),
+				extraButtons: [(b) => this.collapseButton(b, "index")],
+				items: [{ name: t("settings.index.heading"), searchable: false, render: (s) => this.renderIndex(s) }],
+			},
+			{
+				type: "group",
 				heading: t("tutorial.extension.heading"),
 				cls: "opc-settings-tutorials",
 				items: [{ name: t("tutorial.extension.heading"), desc: t("tutorial.extension.intro"), searchable: false, render: (s) => this.renderTutorials(s, this.host.extensionTutorials, "extension") }],
@@ -285,6 +292,57 @@ export class OpcSettingTab extends PluginSettingTab {
 		refresh();
 	}
 
+	/**
+	 * The index at the top: every section with its modules, and the parts of a module's options
+	 * (their headings). A tap opens the section and scrolls to the row.
+	 */
+	private renderIndex(s: Setting): void {
+		const t = this.host.t();
+		s.settingEl.addClass("opc-settings-index-row");
+		s.infoEl.remove();
+		const list = s.settingEl.createDiv({ cls: "opc-settings-index" });
+		const jump = (target: HTMLElement | null) => {
+			if (!target) return;
+			const groupEl = target.closest<HTMLElement>(".setting-group");
+			const group = groupEl && SETTINGS_GROUP_ORDER.find((g) => groupEl.querySelector(`[data-opc-group="${g}"]`));
+			if (groupEl && group && this.collapsed.has(group)) {
+				this.setCollapsed(groupEl, group, false);
+				this.saveCollapsed();
+			}
+			target.scrollIntoView({ block: "start", behavior: "smooth" });
+			target.addClass("opc-settings-flash");
+			window.setTimeout(() => target.removeClass("opc-settings-flash"), 1200);
+		};
+		const link = (parent: HTMLElement, text: string, cls: string, target: () => HTMLElement | null) => {
+			const a = parent.createEl("button", { cls: `opc-settings-index-link ${cls}`, text });
+			a.addEventListener("click", (e) => {
+				e.preventDefault();
+				jump(target());
+			});
+		};
+		const top = list.createDiv({ cls: "opc-settings-index-section" });
+		link(top, t("tutorial.extension.heading"), "is-section", () => this.extensionTutorialsGroup());
+		link(top, t("settings.index.general"), "is-section", () => this.containerEl.querySelector<HTMLElement>(".opc-settings-search-group"));
+		// The module rows exist once the groups are mounted.
+		window.setTimeout(() => {
+			for (const group of SETTINGS_GROUP_ORDER) {
+				const rows = Array.from(this.containerEl.querySelectorAll<HTMLElement>(`.setting-item[data-opc-group="${group}"][data-opc-module]`));
+				if (!rows.length) continue;
+				const section = list.createDiv({ cls: "opc-settings-index-section" });
+				link(section, t(`group.${group}`), "is-section", () => rows[0]!.closest<HTMLElement>(".setting-group"));
+				const modules = section.createDiv({ cls: "opc-settings-index-modules" });
+				for (const row of rows) {
+					const name = row.querySelector(".setting-item-name")?.textContent ?? "";
+					link(modules, name, "is-module", () => row);
+					const parts = Array.from(row.querySelectorAll<HTMLElement>(".opc-module-options .setting-item-heading"));
+					if (!parts.length) continue;
+					const sub = modules.createDiv({ cls: "opc-settings-index-parts" });
+					for (const part of parts) link(sub, part.querySelector(".setting-item-name")?.textContent ?? "", "is-part", () => part);
+				}
+			}
+		});
+	}
+
 	/** The tutorial cards; starting one closes the settings window. */
 	private renderTutorials(s: Setting, host: TutorialListHost, which: "extension" | "original"): void {
 		s.settingEl.addClass("opc-settings-tutorials-row");
@@ -370,6 +428,7 @@ export class OpcSettingTab extends PluginSettingTab {
 		setting.settingEl.setAttr("data-opc-search", searchText(t, [def.name, def.description, ...(simpleOfModule ? [simpleOfModule] : [])]));
 		setting.settingEl.setAttr("data-opc-search-name", searchText(t, [def.name]));
 		setting.settingEl.setAttr("data-opc-group", def.group);
+		setting.settingEl.setAttr("data-opc-module", def.id);
 		setting.setName(t(def.name));
 
 		const desc = createFragment((f) => {
