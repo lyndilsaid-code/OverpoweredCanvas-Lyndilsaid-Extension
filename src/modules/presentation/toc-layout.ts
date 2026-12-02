@@ -19,6 +19,7 @@ export function styleOf(s: TocGroupStyle): TocGroupStyle {
 	if (s.line !== undefined) out.line = s.line;
 	if (s.radius !== undefined) out.radius = s.radius;
 	if (s.card !== undefined) out.card = s.card;
+	if (s.colorSet && s.color !== undefined) out.colorSet = true;
 	return out;
 }
 

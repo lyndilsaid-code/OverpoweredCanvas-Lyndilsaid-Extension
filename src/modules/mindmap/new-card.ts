@@ -11,15 +11,17 @@ import { nodeType } from "../shared";
 
 export const newCardHost: { inherit: boolean; layout: boolean } = { inherit: true, layout: true };
 
-/** Gives `to` the color, text size and font of `from` (not a group's). Run inside the undo step. */
+/** What a new card copies from its card besides the color: how its text and outline look. */
+const STYLE_KEYS = ["fontSize", "font", "styles", "border", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
+
+/** Gives `to` the color, text size, font and style attributes of `from` (not a group's). Run inside the undo step. */
 export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undefined, to: CanvasNodeLike, history = true): void {
 	if (!newCardHost.inherit || !from || nodeType(from) === "group") return;
 	if (from.color && to.color !== from.color) to.setColor(from.color);
 	const extra = ctx.data.node(from).get();
-	const patch: Partial<OpcNode> = {};
-	if (extra.fontSize !== undefined) patch.fontSize = extra.fontSize;
-	if (extra.font !== undefined) patch.font = extra.font;
-	if (Object.keys(patch).length) ctx.data.node(to).set(patch, { history });
+	const patch: Record<string, unknown> = {};
+	for (const key of STYLE_KEYS) if (extra[key] !== undefined) patch[key] = key === "styles" ? { ...extra.styles } : extra[key];
+	if (Object.keys(patch).length) ctx.data.node(to).set(patch as Partial<OpcNode>, { history });
 }
 
 /** Cards just added, laid out again once they are written (they grew with their text). */

@@ -839,11 +839,27 @@ function sanitizeLevels(v: unknown): TocLevelStyle[] {
 type PresentationCtx = ModuleContext<PresentationSettings>;
 
 /** A color row: the picker, and a button back to the theme's color. */
+/**
+ * Runs a settings change without moving the settings page: picking a color (the system's color
+ * window takes the focus and gives it back) must leave the page where it was.
+ */
+function keepScroll(el: HTMLElement, run: () => unknown): void {
+	const page = el.closest<HTMLElement>(".vertical-tab-content, .modal-content");
+	const top = page?.scrollTop ?? 0;
+	run();
+	if (!page) return;
+	const back = () => {
+		if (Math.abs(page.scrollTop - top) > 1) page.scrollTop = top;
+	};
+	el.win.requestAnimationFrame(back);
+	el.win.setTimeout(back, 250);
+}
+
 function colorRow(el: HTMLElement, ctx: PresentationCtx, name: string, desc: string, value: string, set: (hex: string) => void): void {
 	new Setting(el)
 		.setName(name)
 		.setDesc(desc)
-		.addColorPicker((p) => p.setValue(value || "#888888").onChange((v) => set(v.toLowerCase())))
+		.addColorPicker((p) => p.setValue(value || "#888888").onChange((v) => keepScroll(el, () => set(v.toLowerCase()))))
 		.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(ctx.t("presentation.tocFrame.theme")).onClick(() => set("")));
 }
 
@@ -888,11 +904,12 @@ function renderLevelSettings(el: HTMLElement, ctx: PresentationCtx): void {
 		box.empty();
 		const levels = ctx.settings.tocLevels;
 		const set = (i: number, patch: TocLevelStyle) => {
-			const next = levels.map((l) => ({ ...l }));
+			// The settings as they are now (an earlier change in this row is already in them).
+			const next = ctx.settings.tocLevels.map((l) => ({ ...l }));
 			const merged: Record<string, unknown> = { ...next[i], ...patch };
 			for (const k of Object.keys(merged)) if (merged[k] === undefined || merged[k] === "") delete merged[k];
 			next[i] = merged as TocLevelStyle;
-			void ctx.updateSettings({ tocLevels: next });
+			keepScroll(box, () => void ctx.updateSettings({ tocLevels: next }));
 		};
 		levels.forEach((level, i) => {
 			const row = new Setting(box).setName(i === 0 ? t("presentation.tocLevels.groups") : t("presentation.tocLevels.sub", { n: i }));

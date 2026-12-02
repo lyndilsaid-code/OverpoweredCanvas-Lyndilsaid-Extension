@@ -243,6 +243,8 @@ export interface TocGroupStyle {
 	 * Markdown outline, a card in the column view and on the board).
 	 */
 	card?: string;
+	/** The color was picked by hand (a level's preset in the settings does not replace it). */
+	colorSet?: boolean;
 }
 
 /** A sub-group's id and outline. */

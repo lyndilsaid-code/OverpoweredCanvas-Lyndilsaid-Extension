@@ -1,4 +1,4 @@
-import { type Menu, Setting } from "obsidian";
+import { type Menu, Setting, setIcon } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { EdgeSide } from "../../data/json-canvas";
 import type { ShapeName } from "../../data/schema";
@@ -20,6 +20,8 @@ interface MindmapSettings {
 	layoutNew: boolean;
 	/** Buttons in the selection toolbar to go to the parent, a sibling or the first child. */
 	navButtons: boolean;
+	/** "+" beside the selected card to add a child or a sibling. */
+	addDots: boolean;
 }
 
 const SIDE: Record<Dir, EdgeSide> = { right: "right", left: "left", down: "bottom", up: "top" };
@@ -49,7 +51,7 @@ export const mindmapModule = defineModule<MindmapSettings>({
 	description: "mindmap.desc",
 	group: "mindmap",
 	defaultEnabled: true,
-	defaultSettings: { direction: "right", mirrorRtl: true, inheritStyle: true, layoutNew: true, navButtons: true },
+	defaultSettings: { direction: "right", mirrorRtl: true, inheritStyle: true, layoutNew: true, navButtons: true, addDots: true },
 	overlapsWith: ["canvas-mindmap", "cammvas"],
 
 	enable(ctx) {
@@ -73,11 +75,12 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			const from = edge.from.node;
 			const to = edge.to.node;
 			const at = added.get(to);
-			if (at === undefined || Date.now() - at > 1500 || nodeType(to) !== "text" || isPendingNewCard(to)) return;
+			const fromAt = added.get(from);
+			// A file being opened adds every card at once: the arrow's own card must be older.
+			if (at === undefined || Date.now() - at > 1500 || (fromAt !== undefined && at - fromAt < 2000) || nodeType(to) !== "text" || isPendingNewCard(to)) return;
 			window.setTimeout(() => {
 				const canvas = to.canvas;
 				if (canvas.readonly || canvas.nodes.get(to.id) !== to || (to.text ?? "").trim() || isPendingNewCard(to)) return;
-				if (!to.isEditing && !canvas.selection.has(to)) return;
 				copyCardStyle(ctx, from, to, false);
 				canvas.overrideHistory();
 				canvas.requestSave();
@@ -141,6 +144,64 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			const gap = 30;
 			return create(canvas, { x: node.x, y: node.y + node.height + gap }, null, undefined, node);
 		};
+
+		// "+" beside the selected card (also while writing in it): a child on the side the map
+		// grows to, a sibling on the side its siblings line up. No keyboard needed.
+		const growthOf = (canvas: CanvasLike, node: CanvasNodeLike): Dir => {
+			const kid = childrenOf(edgesOf(canvas), node.id).map((id) => canvas.nodes.get(id)).find((n): n is CanvasNodeLike => !!n);
+			return kid ? directionBetween(node, kid) : dirFor(canvas, ctx.settings.direction);
+		};
+		const siblingSide = (canvas: CanvasLike, node: CanvasNodeLike): Dir => {
+			const parentId = parentOf(edgesOf(canvas), node.id);
+			const parent = parentId ? canvas.nodes.get(parentId) : null;
+			const d = parent ? directionBetween(parent, node) : "right";
+			return d === "down" || d === "up" ? (canvasDirection(canvas) === "rtl" ? "left" : "right") : "down";
+		};
+		const dotsByCanvas = new Map<CanvasLike, HTMLElement>();
+		const dotFor = (box: HTMLElement, kind: "child" | "sibling", onPress: () => void) => {
+			const b = box.createDiv({ cls: `opc-add-dot is-${kind}`, attr: { "aria-label": ctx.t(kind === "child" ? "mindmap.addChild" : "mindmap.addSibling"), role: "button" } });
+			setIcon(b, "plus");
+			// Our own press: the core must not start dragging or selecting under it.
+			b.addEventListener("pointerdown", (e) => {
+				e.stopPropagation();
+				e.preventDefault();
+			});
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				e.preventDefault();
+				onPress();
+			});
+			return b;
+		};
+		const updateDots = (canvas: CanvasLike) => {
+			const old = dotsByCanvas.get(canvas);
+			const node = ctx.settings.addDots && !canvas.readonly ? single(canvas) : null;
+			if (!node || nodeType(node) === "group") {
+				old?.remove();
+				dotsByCanvas.delete(canvas);
+				return;
+			}
+			const child = growthOf(canvas, node);
+			const sibling = siblingSide(canvas, node);
+			const key = `${node.id}|${child}|${sibling}`;
+			if (old && old.parentElement === node.nodeEl && old.dataset.key === key) return;
+			old?.remove();
+			const box = node.nodeEl.createDiv({ cls: "opc-add-dots", attr: { "data-key": key } });
+			dotFor(box, "child", () => addChild(canvas, node, child)).addClass(`at-${child}`);
+			dotFor(box, "sibling", () => addSibling(canvas, node)).addClass(`at-${sibling}`);
+			dotsByCanvas.set(canvas, box);
+		};
+		ctx.on("selection-change", (canvas) => updateDots(canvas));
+		ctx.on("node-editing", (node) => updateDots(node.canvas));
+		ctx.on("edge-added", (edge) => updateDots(edge.from.node.canvas));
+		ctx.on("readonly-change", (canvas) => updateDots(canvas));
+		ctx.onSettingsChange(() => {
+			for (const canvas of [...dotsByCanvas.keys()]) updateDots(canvas);
+		});
+		ctx.register(() => {
+			for (const el of dotsByCanvas.values()) el.remove();
+			dotsByCanvas.clear();
+		});
 
 		const addFloating = (canvas: CanvasLike, node: CanvasNodeLike, dir: Dir) => {
 			const size = canvas.config.defaultTextNodeDimensions;
@@ -318,6 +379,10 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			.setName(ctx.t("mindmap.mirror.name"))
 			.setDesc(ctx.t("mindmap.mirror.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.mirrorRtl).onChange((v) => ctx.updateSettings({ mirrorRtl: v })));
+		new Setting(el)
+			.setName(ctx.t("mindmap.addDots.name"))
+			.setDesc(ctx.t("mindmap.addDots.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.addDots).onChange((v) => ctx.updateSettings({ addDots: v })));
 		new Setting(el)
 			.setName(ctx.t("mindmap.navButtons.name"))
 			.setDesc(ctx.t("mindmap.navButtons.desc"))

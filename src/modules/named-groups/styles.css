@@ -1,0 +1,17 @@
+/* A group label holding Markdown: its raw text is hidden and the formatted title shown instead. */
+body.opc-mod-named-groups .canvas-group-label.opc-label-rendered {
+	font-size: 0 !important;
+}
+body.opc-mod-named-groups .canvas-group-label .opc-label-render {
+	display: inline-block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	vertical-align: bottom;
+	pointer-events: none;
+}
+body.opc-mod-named-groups .canvas-group-label .opc-label-render a {
+	pointer-events: none;
+	text-decoration: none;
+}

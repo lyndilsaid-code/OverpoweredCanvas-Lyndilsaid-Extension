@@ -1049,7 +1049,8 @@ export class TocView {
 	private paintGroup(el: HTMLElement, own: TocGroupStyle, depth: number): void {
 		// The group's own outline first, then the preset of its depth (settings), then the defaults.
 		const preset = this.options().levels[depth] ?? {};
-		const style: TocGroupStyle = { color: own.color ?? preset.color, width: own.width ?? preset.width, line: own.line ?? preset.line, radius: own.radius ?? preset.radius };
+		// A color picked by hand wins; an automatic one gives way to the level's preset.
+		const style: TocGroupStyle = { color: (own.colorSet ? own.color : undefined) ?? preset.color ?? own.color, width: own.width ?? preset.width, line: own.line ?? preset.line, radius: own.radius ?? preset.radius };
 		const color = this.colorOf(style.color);
 		if (color) el.setCssProps({ "--opc-toc-group": color, "--opc-toc-group-ink": inkOn(el.doc, color) });
 		if (style.width !== undefined) el.setCssProps({ "--opc-toc-own-width": `${style.width}px` });
@@ -1081,7 +1082,7 @@ export class TocView {
 		};
 		const swatch = (m: Menu, title: string, value: string | undefined, css: string | null) =>
 			m.addItem((i) => {
-				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(style.color === value).onClick(() => set({ color: value }));
+				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(style.color === value).onClick(() => set({ color: value, colorSet: true }));
 				const dom = (i as unknown as { dom?: HTMLElement }).dom;
 				if (dom && css) {
 					dom.addClass("opc-toc-swatch-item");
@@ -1093,8 +1094,8 @@ export class TocView {
 			for (let n = 7; n <= MAX_SLOT; n++) if (this.presets[String(n)]) swatch(m, t("customColors.item", { n }), String(n), this.presets[String(n)]!);
 			for (const hex of this.options().palette) swatch(m, hex, hex, hex);
 			m.addSeparator();
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex }))));
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.auto")).setIcon("refresh-ccw").onClick(() => set({ color: undefined })));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex, colorSet: true }))));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.auto")).setIcon("refresh-ccw").onClick(() => set({ color: undefined, colorSet: undefined })));
 		});
 		const defaults = this.options().group;
 		submenu(t("presentation.toc.style.outline"), "square-dashed", (m) => {
