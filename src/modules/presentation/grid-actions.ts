@@ -106,6 +106,8 @@ export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: 
 export interface CardLook {
 	color?: string | null;
 	border?: BorderStyle | null;
+	borderWidth?: number | null;
+	borderColor?: string | null;
 	fontSize?: number | null;
 	font?: CardFont | null;
 }
@@ -119,6 +121,8 @@ export function styleCards(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 			if (look.color !== undefined && (card.color ?? "") !== (look.color ?? "")) card.setColor(look.color ?? "");
 			const patch: Record<string, unknown> = {};
 			if (look.border !== undefined) patch.border = look.border ?? undefined;
+			if (look.borderWidth !== undefined) patch.borderWidth = look.borderWidth ?? undefined;
+			if (look.borderColor !== undefined) patch.borderColor = look.borderColor ?? undefined;
 			if (look.fontSize !== undefined) patch.fontSize = look.fontSize ?? undefined;
 			if (look.font !== undefined) patch.font = look.font ?? undefined;
 			if (Object.keys(patch).length) ctx.data.node(card).set(patch);

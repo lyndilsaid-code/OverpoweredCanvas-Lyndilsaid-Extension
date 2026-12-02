@@ -35,3 +35,16 @@ body.opc-mod-node-borders .canvas-node[data-opc-border="dotted"] > svg.opc-shape
 body.opc-mod-node-borders .canvas-node[data-opc-border="none"]:not(.is-selected, .is-focused) > svg.opc-shape path {
 	stroke: transparent;
 }
+/* A card's own border thickness and color. */
+body.opc-mod-node-borders .canvas-node.opc-has-border-width > .canvas-node-container {
+	border-width: var(--opc-border-width);
+}
+body.opc-mod-node-borders .canvas-node.opc-has-border-color > .canvas-node-container {
+	border-color: var(--opc-border-color);
+}
+body.opc-mod-node-borders .canvas-node.opc-has-border-width > svg.opc-shape path {
+	stroke-width: var(--opc-border-width);
+}
+body.opc-mod-node-borders .canvas-node.opc-has-border-color > svg.opc-shape path {
+	stroke: var(--opc-border-color);
+}

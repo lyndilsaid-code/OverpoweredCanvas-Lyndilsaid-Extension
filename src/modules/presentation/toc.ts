@@ -13,6 +13,7 @@ import { mapModel } from "./map-model";
 import { cardToName, createNameBox, nameBox, nameOf, namedGroupsHost, nameToCard, relayoutAfter, setName, syncBoard } from "./named-groups";
 import { BORDER_STYLES, TOC_LINES, type TocLine, type TocSeparator } from "../../data/schema";
 import { inPolygon } from "../../geometry/ink";
+import { BORDER_WIDTHS } from "../node-borders";
 import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
@@ -260,6 +261,8 @@ export class TocView {
 	private forcedActual = false;
 	/** The cell a pen gesture draws on (from its press to its release). */
 	private inkCard: string | null = null;
+	/** The cell the last pen gesture started on (kept after the release, for the stroke's card). */
+	private lastInkCard: string | null = null;
 	/** The lasso is on (it stays on until turned off): taps and lassos pick cells. */
 	private selecting = false;
 	/** The cells picked with the lasso. */
@@ -409,7 +412,9 @@ export class TocView {
 		const info = (this.ctx.data.root(this.canvas).get().pages ?? []).find((p) => p.root === parent && p.id === page);
 		if (info) return this.backToAnchor(info.anchor, info.parent ?? "");
 		const { nodes, edges } = this.model();
-		const up = treeParent(nodes, edges, parent, new Map());
+		let up = treeParent(nodes, edges, parent, new Map());
+		// A named group's box is a level of the hierarchy but not a frame of its own: the frame it is shown in.
+		for (let i = 0; up && nameBox(this.canvas, up) && i < 64; i++) up = treeParent(nodes, edges, up, new Map());
 		this.go({ page, parent: up ?? "" });
 	}
 
@@ -524,6 +529,7 @@ export class TocView {
 		Promise.all(pending).then(
 			() => {
 				this.wrapLong();
+				this.stretchSeps();
 				this.placeView(keepView);
 			},
 			(e) => logError("[overpowered-canvas] table of contents: render", e),
@@ -1394,6 +1400,27 @@ export class TocView {
 		input.click();
 	}
 
+	/** A menu item showing its color as a dot (canvas colors, theme colors, your own colors). */
+	private swatchItem(m: Menu, title: string, css: string | null, checked: boolean, run: () => void): void {
+		m.addItem((i) => {
+			i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(checked).onClick(run);
+			const dom = (i as unknown as { dom?: HTMLElement }).dom;
+			if (dom && css) {
+				dom.addClass("opc-toc-swatch-item");
+				dom.setCssProps({ "--opc-swatch": css });
+			}
+		});
+	}
+
+	/** Every color offered: canvas colors, the theme's extra colors, your own colors. */
+	private colorChoices(): { value: string; title: string; css: string | null }[] {
+		const t = this.ctx.t;
+		const out = (Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]).map((slot) => ({ value: slot as string, title: t(COLOR_NAMES[slot]), css: this.colorOf(slot) }));
+		for (let n = 7; n <= MAX_SLOT; n++) if (this.presets[String(n)]) out.push({ value: String(n), title: t("customColors.item", { n }), css: this.presets[String(n)]! });
+		for (const hex of this.options().palette) out.push({ value: hex, title: hex, css: hex });
+		return out;
+	}
+
 	// ---------- separators: bars and arrows ----------
 
 	private sepStyle(cell: string): TocSeparator {
@@ -1405,8 +1432,11 @@ export class TocView {
 		const root = this.ctx.data.root(this.canvas);
 		const all = { ...(root.get().tocSeparators ?? {}) };
 		const key = cell.slice(SEP_PREFIX.length);
-		if (style) all[key] = style;
-		else delete all[key];
+		if (style) {
+			// Only the fields set, and never an empty look (it would not be stored).
+			const clean = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as TocSeparator;
+			all[key] = { width: 3, ...clean };
+		} else delete all[key];
 		root.set({ tocSeparators: Object.keys(all).length ? all : undefined });
 	}
 
@@ -1421,7 +1451,30 @@ export class TocView {
 			cell.addClass("is-arrow");
 			const icon = cell.createDiv({ cls: "opc-toc-sep-arrow" });
 			setIcon(icon, axis === "row" ? (style.reverse ? "move-left" : "move-right") : style.reverse ? "move-up" : "move-down");
-		} else cell.createDiv({ cls: "opc-toc-sep-line" });
+		} else {
+			cell.createDiv({ cls: "opc-toc-sep-line" });
+			cell.toggleClass("is-full", !!style.full);
+		}
+	}
+
+	/** Bars set to full length run across the whole frame, from its first to its last cell. */
+	private stretchSeps(): void {
+		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
+		if (!grid) return;
+		const k = this.view.zoom || 1;
+		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row")).map((r) => r.getBoundingClientRect());
+		if (!rows.length) return;
+		const left = Math.min(...rows.map((r) => r.left));
+		const right = Math.max(...rows.map((r) => r.right));
+		const top = rows[0]!.top;
+		const bottom = rows[rows.length - 1]!.bottom;
+		for (const cell of Array.from(grid.querySelectorAll<HTMLElement>(".opc-toc-cell.is-sep.is-full"))) {
+			const line = cell.querySelector<HTMLElement>(":scope > .opc-toc-sep-line");
+			if (!line) continue;
+			const r = cell.getBoundingClientRect();
+			if (cell.hasClass("is-along-col")) line.setCssStyles({ left: `${(left - r.left) / k}px`, width: `${(right - left) / k}px`, top: "50%", height: "0" });
+			else line.setCssStyles({ top: `${(top - r.top) / k}px`, height: `${(bottom - top) / k}px`, left: "50%", width: "0" });
+		}
 	}
 
 	/** Adds a bar (a row of its own: across the grid) or an arrow (after the last cell); drag it where it goes. */
@@ -1429,7 +1482,7 @@ export class TocView {
 		if (!this.editable() || this.locked()) return;
 		const id = `${SEP_PREFIX}${randomId()}`;
 		this.save(() => {
-			this.writeSep(id, arrow ? { arrow: true } : {});
+			this.writeSep(id, arrow ? { arrow: true } : { width: 3 });
 			const rows = this.arrangement.rows.map((row) => [...row]);
 			const block = { id: `b-${id}`, tree: id };
 			if (arrow && rows.length) rows[rows.length - 1]!.push(block);
@@ -1459,8 +1512,7 @@ export class TocView {
 		};
 		submenu(t("presentation.toc.style.color"), "palette", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.sep.textColor")).setIcon("circle-dashed").setChecked(!style.color).onClick(() => set({ color: undefined })));
-			for (const slot of Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]) m.addItem((i) => i.setTitle(t(COLOR_NAMES[slot])).setIcon("circle").setChecked(style.color === slot).onClick(() => set({ color: slot })));
-			for (const hex of this.options().palette) m.addItem((i) => i.setTitle(hex).setIcon("circle").setChecked(style.color === hex).onClick(() => set({ color: hex })));
+			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, style.color === c.value, () => set({ color: c.value }));
 			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex }))));
 		});
 		submenu(t("presentation.toc.sep.thickness"), "minus", (m) => {
@@ -1477,6 +1529,7 @@ export class TocView {
 				.setIcon(style.arrow ? "separator-horizontal" : "move-right")
 				.onClick(() => set({ arrow: style.arrow ? undefined : true, reverse: undefined })),
 		);
+		if (!style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.full")).setIcon("move-horizontal").setChecked(!!style.full).onClick(() => set({ full: style.full ? undefined : true })));
 		if (style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.reverse")).setIcon("arrow-left-right").onClick(() => set({ reverse: style.reverse ? undefined : true })));
 		menu.addItem((i) => {
 			i.setTitle(t("presentation.toc.sep.delete"))
@@ -1554,7 +1607,11 @@ export class TocView {
 			cell.removeClass("is-resizing");
 			// Only a real change (a resize to the same size is not free, see CLAUDE.md).
 			if (size.width === node.width && size.height === node.height) return;
-			const ok = mutate(this.ctx, this.canvas, () => node.moveAndResize({ x: node.x, y: node.y, ...size }));
+			const ok = mutate(this.ctx, this.canvas, () => {
+				node.moveAndResize({ x: node.x, y: node.y, ...size });
+				// Sized by hand: the card no longer fits itself to its text (as after a resize on the board).
+				this.ctx.data.node(node).set({ autoResize: undefined, autoWidth: undefined, autoFit: undefined, autoWrap: undefined, sizedByHand: true });
+			});
 			if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));
 		};
 		handle.addEventListener("pointerup", end);
@@ -1724,12 +1781,21 @@ export class TocView {
 		menu.addSeparator();
 		submenu(t("presentation.toc.lasso.background"), "paint-bucket", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.none")).setIcon("circle-dashed").onClick(() => look({ color: null })));
-			for (const slot of Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]) m.addItem((i) => i.setTitle(t(COLOR_NAMES[slot])).setIcon("circle").onClick(() => look({ color: slot })));
-			for (const hex of this.options().palette) m.addItem((i) => i.setTitle(hex).setIcon("circle").onClick(() => look({ color: hex })));
+			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ color: c.value }));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ color: hex }))));
 		});
 		submenu(t("presentation.toc.lasso.border"), "square-dashed", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("square").onClick(() => look({ border: null })));
 			for (const b of BORDER_STYLES) m.addItem((i) => i.setTitle(t(`presentation.toc.lasso.borderStyle.${b}`)).setIcon(b === "solid" ? "square" : b === "none" ? "square-dashed-bottom" : "square-dashed").onClick(() => look({ border: b })));
+		});
+		submenu(t("presentation.toc.lasso.borderWidth"), "minus", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("minus").onClick(() => look({ borderWidth: null })));
+			for (const px of BORDER_WIDTHS) m.addItem((i) => i.setTitle(t("presentation.toc.style.width", { px })).setIcon("minus").onClick(() => look({ borderWidth: px })));
+		});
+		submenu(t("presentation.toc.lasso.borderColor"), "palette", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("circle-dashed").onClick(() => look({ borderColor: null })));
+			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ borderColor: c.value }));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ borderColor: hex }))));
 		});
 		submenu(t("presentation.toc.lasso.textSize"), "a-large-small", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ fontSize: null })));
@@ -1873,7 +1939,7 @@ export class TocView {
 			host: this.el,
 			inkOnly: true,
 			toCanvas: (x, y, press) => {
-				if (press) this.inkCard = this.actualCardAt(x, y);
+				if (press) this.inkCard = this.lastInkCard = this.actualCardAt(x, y);
 				const id = this.inkCard ?? this.actualCardAt(x, y);
 				return id ? this.toBoard(id, x, y) : null;
 			},
@@ -1894,6 +1960,8 @@ export class TocView {
 				card.closest(".opc-toc-cell")?.addClass("is-inking");
 			},
 			settled: () => new Promise<void>((resolve) => this.settleWaiters.push(resolve)),
+			// Drawn on a cell: the ink belongs to that card, wherever the card goes later.
+			card: () => this.lastInkCard,
 			view: this.viewState(),
 			pan: (dx, dy) => {
 				this.view = { ...this.view, x: this.view.x + dx, y: this.view.y + dy };
@@ -1968,11 +2036,8 @@ export class TocView {
 		});
 		input.addEventListener("blur", () => {
 			this.editing = null;
-			// A card just added and left empty goes away again.
-			if (fresh && (cancelled || !input.value.trim())) {
-				mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
-				return this.render(true);
-			}
+			// A card just added stays even when left empty (it can be written on with the pen).
+			void fresh;
 			if (!cancelled && input.value !== before) {
 				const ok = mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text: input.value }));
 				if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));
@@ -2010,7 +2075,9 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		let parent = "";
 		if (picked && nodes.has(picked.id)) {
 			// A card with children: its grid; else the grid it is a cell of.
-			parent = edges.some((e) => e.from === picked.id) ? picked.id : (treeParent(nodes, edges, picked.id, new Map()) ?? "");
+			parent = edges.some((e) => e.from === picked.id) && !nameBox(canvas, picked.id) ? picked.id : (treeParent(nodes, edges, picked.id, new Map()) ?? "");
+			// A named group's box is shown inside its parent's frame.
+			for (let i = 0; parent && nameBox(canvas, parent) && i < 64; i++) parent = treeParent(nodes, edges, parent, new Map()) ?? "";
 		}
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");

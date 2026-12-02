@@ -1102,3 +1102,28 @@ body.opc-mod-presentation .opc-toc-lasso polyline {
 	stroke-width: 2;
 	stroke-dasharray: 6 4;
 }
+/* A card's color as on the board: a tint behind its text; its own border thickness and color. */
+body.opc-mod-presentation .opc-toc .opc-toc-card.has-color:not(.is-actual) {
+	background-color: color-mix(in srgb, var(--opc-card-color) 22%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-columns-card.has-border-width:not(.is-actual) {
+	border-width: var(--opc-card-border-width);
+}
+body.opc-mod-presentation .opc-columns-card.has-border-color:not(.is-actual) {
+	border-color: var(--opc-card-border-color);
+}
+body.opc-mod-presentation .opc-columns-card.is-actual.has-border-width:not(.is-replica) {
+	outline-width: var(--opc-card-border-width);
+	outline-offset: calc(-1 * var(--opc-card-border-width));
+}
+body.opc-mod-presentation .opc-columns-card.is-actual.has-border-color:not(.is-replica) {
+	outline-color: var(--opc-card-border-color);
+}
+/* A bar at full length: across the whole frame, whatever cell it stands beside. */
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-full {
+	position: relative;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-full > .opc-toc-sep-line {
+	position: absolute;
+	pointer-events: none;
+}

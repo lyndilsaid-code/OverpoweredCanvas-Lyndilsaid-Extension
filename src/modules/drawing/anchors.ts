@@ -39,6 +39,13 @@ export function enableAnchors(ctx: Ctx): void {
 	const lastPos = new WeakMap<CanvasNodeLike, Box>();
 	/** Carriers being moved by us. */
 	const moving = new Set<CanvasNodeLike>();
+	/**
+	 * Where each carrier sits on its card (offset from the card's top-left). The ink follows its
+	 * card to that place, so a card moved without notice (an undo, a sync) never sends its ink
+	 * elsewhere on the next move: it always comes back to its spot on the card.
+	 */
+	const offsets = new WeakMap<CanvasNodeLike, { dx: number; dy: number }>();
+	const remember = (carrier: CanvasNodeLike, card: CanvasNodeLike) => offsets.set(carrier, { dx: carrier.x - card.x, dy: carrier.y - card.y });
 
 	const index = (carrier: CanvasNodeLike, anchor: string | undefined) => {
 		for (const [card, set] of byCard) if (card !== anchor && set.delete(carrier) && set.size === 0) byCard.delete(card);
@@ -48,6 +55,7 @@ export function enableAnchors(ctx: Ctx): void {
 		set.add(carrier);
 		const card = carrier.canvas.nodes.get(anchor);
 		if (card && !lastPos.has(card)) lastPos.set(card, { x: card.x, y: card.y, width: card.width, height: card.height });
+		if (card && !offsets.has(carrier)) remember(carrier, card);
 	};
 	const carriersOf = (card: CanvasNodeLike) => [...(byCard.get(card.id) ?? [])].filter((c) => c.canvas === card.canvas && c.canvas.nodes.get(c.id) === c);
 
@@ -99,7 +107,8 @@ export function enableAnchors(ctx: Ctx): void {
 			const cy = moved.y + moved.height / 2;
 			if (!card || cx < card.x || cx > card.x + card.width || cy < card.y || cy > card.y + card.height) {
 				ctx.data.node(moved).set({ anchor: undefined }, { history: false });
-			}
+				offsets.delete(moved);
+			} else remember(moved, card);
 			return;
 		}
 		const carriers = byCard.has(moved.id) ? carriersOf(moved) : [];
@@ -108,16 +117,19 @@ export function enableAnchors(ctx: Ctx): void {
 		if (!carriers.length || !was) return;
 		// A card made for a drawing, resized: the drawing stretches with it.
 		if ((Math.abs(moved.width - was.width) > 0.01 || Math.abs(moved.height - was.height) > 0.01) && ctx.data.node(moved).get().drawingCard) return stretch(moved, carriers, was);
-		const dx = moved.x - was.x;
-		const dy = moved.y - was.y;
-		if (!dx && !dy) return;
 		for (const c of carriers) {
+			// To its spot on the card (where it was drawn, or last put by hand).
+			const off = offsets.get(c) ?? { dx: c.x - was.x, dy: c.y - was.y };
+			const x = moved.x + off.dx;
+			const y = moved.y + off.dy;
+			if (Math.abs(c.x - x) < 0.5 && Math.abs(c.y - y) < 0.5) continue;
 			moving.add(c);
 			try {
-				c.moveTo({ x: c.x + dx, y: c.y + dy });
+				c.moveTo({ x, y });
 			} finally {
 				moving.delete(c);
 			}
+			offsets.set(c, off);
 		}
 	});
 
@@ -142,6 +154,7 @@ export function enableAnchors(ctx: Ctx): void {
 			moving.add(c);
 			try {
 				c.moveAndResize(fit.box);
+				remember(c, card);
 				ctx.data.node(c).set({ strokes: fit.strokes }, { history: false });
 			} finally {
 				moving.delete(c);

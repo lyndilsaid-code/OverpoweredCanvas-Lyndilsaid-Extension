@@ -500,7 +500,8 @@ class InkSession {
 		const style = { tool, color: s.color, size: this.size(tool), smoothing: s.smoothing, uniform: !s.pressure };
 		const box = bounds(points, style.size);
 		// Drawn on a card: the stroke sticks to it, in that card's own ink.
-		const anchor = s.stickToCards ? cardUnder(points, stickyTargets(this.ctx, this.canvas)) : null;
+		const own = this.surface.card?.() ?? null;
+		const anchor = own && this.canvas.nodes.has(own) ? own : s.stickToCards ? cardUnder(points, stickyTargets(this.ctx, this.canvas)) : null;
 		mutate(this.ctx, this.canvas, () => {
 			// Each stroke is its own drawing, unless strokes are set to join the drawing nearby.
 			const near = s.groupStrokes ? this.carriersNear(box, 60).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor) : [];
