@@ -3,6 +3,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CropRect } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
+import { borderCss } from "../node-borders";
 import { strokeD } from "../drawing/render";
 import { clampRect, isFull } from "../image-crop/crop";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
@@ -140,10 +141,17 @@ export class CardFaces {
 		return file && IMAGE_EXTENSIONS.has(file.extension.toLowerCase()) ? this.app.vault.getResourcePath(file) : null;
 	}
 
-	/** The card's canvas color on its border. */
+	/** The card's canvas color (border and a tint of it behind the text), and its own border thickness and color. */
 	colorCard(card: HTMLElement, node: CanvasNodeLike): void {
+		const extra = this.ctx.data.node(node).get();
+		if (extra.borderWidth !== undefined) card.setCssProps({ "--opc-card-border-width": `${extra.borderWidth}px` });
+		if (extra.borderColor) card.setCssProps({ "--opc-card-border-color": borderCss(extra.borderColor) });
+		card.toggleClass("has-border-width", extra.borderWidth !== undefined);
+		card.toggleClass("has-border-color", !!extra.borderColor);
 		if (!node.color) return;
-		const color = getComputedStyle(node.nodeEl).getPropertyValue("--canvas-color").trim() || (node.color.startsWith("#") ? node.color : "");
+		// A card off screen on the board has no styles of its own: the theme's color for its slot.
+		const slot = /^\d+$/.test(node.color) ? getComputedStyle(card.doc.body).getPropertyValue(`--canvas-color-${node.color}`).trim() : "";
+		const color = getComputedStyle(node.nodeEl).getPropertyValue("--canvas-color").trim() || slot || (node.color.startsWith("#") ? node.color : "");
 		if (!color) return;
 		card.addClass("has-color");
 		// A bare r, g, b triple (older themes) becomes a color.

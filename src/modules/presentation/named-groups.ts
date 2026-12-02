@@ -13,16 +13,60 @@ import { directionBetween, type Dir } from "../mindmap/tree";
 import { nodeType, randomId } from "../shared";
 import { SCHEMA_KEY } from "../../data/schema";
 import { nodeText } from "../canvas-markdown/structure";
-import { GROUP_PAD, planBoard, type Box } from "./named-board";
+import { GROUP_PAD, gridRects, planBoard, type Box, type GridTree } from "./named-board";
 import { relayoutMap, type DataHost } from "../auto-layout/arrange";
 import { logError } from "../../core/log";
-import { cardsOf, namedGroups, parentsIn, withoutCells, type TocArrangement } from "./toc-layout";
+import { cardsOf, isGroup, namedGroups, parentsIn, withoutCells, type TocArrangement, type TocGroupStyle, type TocTree } from "./toc-layout";
 
 const SIDE: Record<Dir, EdgeSide> = { right: "right", left: "left", down: "bottom", up: "top" };
 const OPPOSITE: Record<Dir, EdgeSide> = { right: "left", left: "right", down: "top", up: "bottom" };
 
 /** The standard name of new named groups (set by the Named groups module; a square when it is off). */
-export const namedGroupsHost: { defaultName: () => string; enabled: boolean } = { defaultName: () => "■", enabled: false };
+export const namedGroupsHost: {
+	defaultName: () => string;
+	enabled: boolean;
+	/** The grid's outline color preset of each depth (settings of the Presentation module). */
+	levelColors: () => (string | undefined)[];
+} = { defaultName: () => "■", enabled: false, levelColors: () => [] };
+
+/**
+ * The named groups of `arr` laid out as in the grid (outermost first), each with the color its
+ * outline has in the grid (its own when picked by hand, else its depth's preset, else its automatic one).
+ */
+function namedLayout(arr: TocArrangement, names: ReadonlySet<string>): { trees: GridTree[]; colors: Map<string, string> } {
+	const trees: GridTree[] = [];
+	const colors = new Map<string, string>();
+	const levels = namedGroupsHost.levelColors();
+	const colorOf = (style: TocGroupStyle, depth: number) => (style.colorSet ? style.color : undefined) ?? levels[depth] ?? style.color;
+	const grid = (tree: TocTree, depth: number): string | GridTree => {
+		if (typeof tree === "string") return tree;
+		const box = tree.group?.card && names.has(tree.group.card) ? tree.group.card : undefined;
+		if (box && tree.group) {
+			const c = colorOf(tree.group, depth);
+			if (c) colors.set(box, c);
+		}
+		return { dir: tree.dir, items: tree.items.map((i) => grid(i, tree.group ? depth + 1 : depth)), ...(box ? { box } : {}) };
+	};
+	/** The outermost named sub-groups of an unnamed tree. */
+	const find = (tree: TocTree, depth: number) => {
+		if (typeof tree === "string") return;
+		if (tree.group?.card && names.has(tree.group.card)) {
+			const g = grid(tree, depth);
+			if (typeof g !== "string") trees.push(g);
+			return;
+		}
+		for (const item of tree.items) find(item, tree.group ? depth + 1 : depth);
+	};
+	for (const block of arr.rows.flat()) {
+		if (block.card && names.has(block.card)) {
+			const c = colorOf(block, 0);
+			if (c) colors.set(block.card, c);
+			const inner = typeof block.tree === "string" ? { dir: "col" as const, items: [block.tree] } : { dir: block.tree.dir, items: block.tree.items.map((i) => grid(i, 1)) };
+			trees.push({ ...inner, box: block.card });
+		} else find(block.tree, isGroup(block) ? 1 : 0);
+	}
+	return { trees, colors };
+}
 
 /** The group box on the board that names a group, if `id` is one. */
 export function nameBox(canvas: CanvasLike, id: string | undefined): CanvasNodeLike | null {
@@ -79,7 +123,32 @@ export function syncBoard(canvas: CanvasLike, arr: TocArrangement, before?: TocA
 		if (a) stuck.set(a, [...(stuck.get(a) ?? []), n]);
 	}
 	const all: Box[] = [...canvas.nodes.values()].filter((n) => !anchorOf(n)).map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, group: nodeType(n) === "group" }));
+	// Inside each named group, the cards stand as in the grid (rows, columns, sub-groups in their boxes).
+	const { trees, colors } = namedLayout(arr, names);
+	const byId = new Map(all.map((b) => [b.id, b]));
+	const sizes = new Map(all.filter((b) => !b.group).map((b) => [b.id, { width: b.width, height: b.height }]));
+	for (const tree of trees) {
+		const box = byId.get(tree.box!);
+		if (!box) continue;
+		for (const [id, r] of gridRects(tree, sizes, { x: box.x, y: box.y })) {
+			const b = byId.get(id);
+			if (b) Object.assign(b, r);
+		}
+	}
 	const plan = planBoard(all, parentsIn(arr, ""), names);
+	// Planned from the laid-out places: every card and box that is not where it now stands moves.
+	for (const b of all) {
+		const node = canvas.nodes.get(b.id);
+		if (node && !plan.has(b.id) && (node.x !== b.x || node.y !== b.y || node.width !== b.width || node.height !== b.height)) plan.set(b.id, { x: b.x, y: b.y, width: b.width, height: b.height });
+	}
+	// The boxes take the colors their outlines have in the grid.
+	for (const [id, color] of colors) {
+		const box = canvas.nodes.get(id);
+		if (box && (box.color ?? "") !== color) {
+			box.setColor(color);
+			changed = true;
+		}
+	}
 	for (const [id, r] of plan) {
 		const node = canvas.nodes.get(id);
 		if (!node) continue;

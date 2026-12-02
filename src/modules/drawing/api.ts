@@ -27,6 +27,8 @@ export interface InkSurface {
 	pan(dx: number, dy: number): void;
 	/** The view's position and zoom, so a palm's pan can be undone when the pen lands. */
 	view?: ViewState;
+	/** The card the stroke being drawn belongs to, when the surface knows it (a cell of the grid): the ink sticks to it. */
+	card?(): string | null;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */
 	inkOnly?: boolean;
 	/**

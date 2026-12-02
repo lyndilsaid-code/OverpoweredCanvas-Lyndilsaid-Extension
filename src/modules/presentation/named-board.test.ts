@@ -88,3 +88,21 @@ describe("planBoard", () => {
 		expect(planBoard(all, new Map([["G", ""], ["A", "G"], ["B", "G"], ["C", ""]]), new Set(["G"])).size).toBe(0);
 	});
 });
+
+describe("gridRects", () => {
+	it("lays out a named group as the grid shows it, with room for the name of a box inside a box", async () => {
+		const { gridRects, GAP, LABEL_ROOM } = await import("./named-board");
+		const sizes = new Map(["a", "b", "c"].map((id) => [id, { width: 100, height: 50 }]));
+		const r = gridRects({ dir: "row", box: "G", items: ["a", { dir: "col", box: "S", items: ["b", "c"] }] }, sizes, { x: 0, y: 0 });
+		expect(r.get("a")).toEqual({ x: GROUP_PAD, y: GROUP_PAD, width: 100, height: 50 });
+		const s = r.get("S")!;
+		expect(s.x).toBe(GROUP_PAD + 100 + GAP);
+		expect(r.get("b")).toEqual({ x: s.x + GROUP_PAD, y: s.y + GROUP_PAD + LABEL_ROOM, width: 100, height: 50 });
+		expect(r.get("c")!.y).toBe(r.get("b")!.y + 50 + GAP);
+		const g = r.get("G")!;
+		expect(g.width).toBe(s.x + s.width + GROUP_PAD);
+		// Planning again from the laid-out board changes nothing.
+		const all = [...r].map(([id, x]) => ({ id, ...x, group: id === "G" || id === "S" }));
+		expect(planBoard(all, new Map([["G", ""], ["a", "G"], ["S", "G"], ["b", "S"], ["c", "S"]]), new Set(["G", "S"])).size).toBe(0);
+	});
+});

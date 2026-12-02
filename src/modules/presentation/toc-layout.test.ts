@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -263,5 +263,23 @@ describe("named groups", () => {
 		expect(moved.rows[0]![0]!.stack).toBe(true);
 		const gone = withoutCells(moved, new Set(["sep:1"]));
 		expect(gone.rows.flat().flatMap((b) => cardsOf(b.tree))).not.toContain("sep:1");
+	});
+
+	it("puts a cell below a whole group in the same grid cell, keeping the group", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g", color: "5", tree: { dir: "col", items: ["a", "b"] } }, { id: "c", tree: "c" }]] };
+		const out = moveIn(arr, { kind: "card", card: "c" }, { kind: "block", block: "g", side: "bottom" }, ["a", "b", "c"], "n");
+		expect(out.rows).toHaveLength(1);
+		expect(out.rows[0]).toHaveLength(1);
+		const block = out.rows[0]![0]!;
+		expect(block.stack).toBe(true);
+		expect(cardsOf(block.tree)).toEqual(["a", "b", "c"]);
+		expect(subGroupsOf(block.tree).map((s) => s.group!.id)).toEqual(["g"]);
+	});
+
+	it("pastes new cells right below a card inside its group", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g", tree: { dir: "row", items: ["a", { dir: "col", items: ["b", "c"], group: { id: "s" } }] } }]] };
+		const out = insertCells(arr, ["x", "y"], "b");
+		const sub = subGroupsOf(out.rows[0]![0]!.tree)[0]!;
+		expect(cardsOf(sub)).toEqual(["b", "x", "y", "c"]);
 	});
 });

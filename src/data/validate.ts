@@ -222,7 +222,7 @@ const tocColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^(?:[1
 const tocStyle = { color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES), radius: inRange(0, 48), card: nonEmptyStr, colorSet: bool };
 const tocSubGroup = objectOf<TocSubGroup>({ id: nonEmptyStr, ...tocStyle }, { required: ["id"] });
 const tocBlock = objectOf<TocBlock>({ id: nonEmptyStr, tree: (raw) => tocTree(raw), stack: bool, ...tocStyle }, { required: ["id", "tree"] });
-const tocSeparator = objectOf<TocSeparator>({ arrow: bool, reverse: bool, color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES) });
+const tocSeparator = objectOf<TocSeparator>({ arrow: bool, reverse: bool, full: bool, color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES) });
 const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock, { min: 1 })) }, { required: ["rows"] });
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });
@@ -259,6 +259,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	kind: oneOf(NODE_KINDS),
 	shape: oneOf(SHAPES),
 	border: oneOf(BORDER_STYLES),
+	borderWidth: inRange(0.5, 48),
+	borderColor: (raw) => tocColor(raw),
 	align: oneOf(TEXT_ALIGNS),
 	valign: oneOf(VERTICAL_ALIGNS),
 	fontSize: (raw) => {

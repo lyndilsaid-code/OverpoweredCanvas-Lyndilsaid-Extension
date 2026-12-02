@@ -34,7 +34,16 @@ const edgesOf = (canvas: CanvasLike): TEdge[] => [...canvas.edges.values()].map(
  * their branches and leave their old grids; copied cards come as copies (the cards only). Returns
  * the cards pasted.
  */
-export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: GridClip, target: CanvasNodeLike, inside: boolean, levelParent: CanvasNodeLike | null): CanvasNodeLike[] {
+export function pasteClip(
+	ctx: ModuleContext<object>,
+	canvas: CanvasLike,
+	clip: GridClip,
+	target: CanvasNodeLike,
+	inside: boolean,
+	levelParent: CanvasNodeLike | null,
+	/** Runs in the same undo step with the cards pasted (to place them in the grid). */
+	then?: (placed: CanvasNodeLike[]) => void,
+): CanvasNodeLike[] {
 	if (canvas.readonly || clip.canvas !== canvas) return [];
 	const cards = clip.ids.map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) !== "group");
 	const parent = inside ? target : levelParent;
@@ -94,6 +103,7 @@ export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: 
 			out.push(placed);
 			after = placed;
 		}
+		if (out.length) then?.(out);
 	});
 	if (!ok) return [];
 	if (clip.cut) gridClip.value = null;
@@ -106,6 +116,8 @@ export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: 
 export interface CardLook {
 	color?: string | null;
 	border?: BorderStyle | null;
+	borderWidth?: number | null;
+	borderColor?: string | null;
 	fontSize?: number | null;
 	font?: CardFont | null;
 }
@@ -119,6 +131,8 @@ export function styleCards(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 			if (look.color !== undefined && (card.color ?? "") !== (look.color ?? "")) card.setColor(look.color ?? "");
 			const patch: Record<string, unknown> = {};
 			if (look.border !== undefined) patch.border = look.border ?? undefined;
+			if (look.borderWidth !== undefined) patch.borderWidth = look.borderWidth ?? undefined;
+			if (look.borderColor !== undefined) patch.borderColor = look.borderColor ?? undefined;
 			if (look.fontSize !== undefined) patch.fontSize = look.fontSize ?? undefined;
 			if (look.font !== undefined) patch.font = look.font ?? undefined;
 			if (Object.keys(patch).length) ctx.data.node(card).set(patch);

@@ -274,6 +274,8 @@ export interface TocSeparator {
 	arrow?: boolean;
 	/** The arrow points back (left or up). */
 	reverse?: boolean;
+	/** A bar across the whole frame (else it stops where the row or column it stands in ends). */
+	full?: boolean;
 	/** A canvas color "1"–"32", or "#rrggbb"; absent: the text color. */
 	color?: string;
 	/** Thickness in px. */
@@ -345,6 +347,10 @@ export interface OpcNode {
 	kind?: NodeKind;
 	shape?: ShapeName;
 	border?: BorderStyle;
+	/** Border thickness in px; without it the theme's. */
+	borderWidth?: number;
+	/** Border color: a canvas color "1"–"32" or "#rrggbb"; without it the card's color. */
+	borderColor?: string;
 	align?: TextAlign;
 	/** Vertical text position; without it text sits at the top (stickies: middle). */
 	valign?: VerticalAlign;

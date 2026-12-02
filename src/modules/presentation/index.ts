@@ -1,3 +1,4 @@
+import { namedGroupsHost } from "./named-groups";
 import { Notice, Setting, setIcon, setTooltip, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { TOC_LINES, type OpcNode, type TocLine } from "../../data/schema";
@@ -158,6 +159,9 @@ export const presentationModule = defineModule<PresentationSettings>({
 	overlapsWith: ["advanced-canvas"],
 
 	enable(ctx) {
+		// Named groups on the board take the colors of the grid's level presets.
+		namedGroupsHost.levelColors = () => ctx.settings.tocLevels.map((l) => l.color);
+		ctx.register(() => (namedGroupsHost.levelColors = () => []));
 		const sessions = new Map<CanvasLike, Session>();
 		const walker = enableWalk(ctx, (canvas) => sessions.has(canvas), () => ({
 			keys: ctx.settings.walkKeys,
