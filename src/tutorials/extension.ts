@@ -246,6 +246,7 @@ const namedGroups: TutorialDefinition = {
 			},
 		},
 		{ title: "tut.named.style.title", body: "tut.named.style.body" },
+		{ title: "tut.named.tools.title", body: "tut.named.tools.body" },
 		{ title: "tut.named.end.title", body: "tut.named.end.body" },
 	],
 };

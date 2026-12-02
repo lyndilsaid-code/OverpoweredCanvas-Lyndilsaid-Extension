@@ -30,6 +30,7 @@ export function formatGroupLabels(ctx: ModuleContext<object>): void {
 		const current = label.querySelector<HTMLElement>(":scope > .opc-label-render");
 		if (current && current.dataset.source === text) return;
 		current?.remove();
+		label.removeClass("opc-label-rendered");
 		// The label's own size before its raw text is hidden.
 		const size = label.win.getComputedStyle(label).fontSize;
 		const span = label.createSpan({ cls: "opc-label-render", attr: { contenteditable: "false", "data-source": text } });
