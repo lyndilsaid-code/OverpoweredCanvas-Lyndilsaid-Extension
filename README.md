@@ -67,17 +67,24 @@ group goes out. The grid has Undo and Redo buttons (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z
 opens at the zoom and place it was left at. The grid's frame (background, border,
 thickness, corners, padding, smallest width) and the size of the enter button are set there too.
 A card dropped on another card's "Add as child" / "Add as sibling" target on the board leaves its
-named group alone (only that card moves, with its pen strokes) and takes the look of the card it joins.
+named group alone (only that card moves, with its pen strokes) and takes the look of the card it joins. On the
+board the boxes of named groups are laid out like the grid (sub-groups side by side or stacked as
+in the frame, with room for their labels) and take the grid's colors, so they never overlap.
 
 **Grid tools** (Lyndilsaid Extension) — in the grid's bottom bar: **+** adds a card to the frame
 (a child of the frame's card, edited at once); separator **bars** (across the whole frame on a row
 of their own, as tall as their row between cells, stopping at a group's border) and separator
 **arrows** (pointing along their row or column), dragged like cells, with color, thickness, line,
-direction and delete in their menu, and no place in the hierarchy; the **lasso** (stays on until
-turned off) picks cards by drawing around them or tapping them, and a long press, right click or
-**⋯** opens their menu: cut, copy, paste next to a card or inside it (as its children), background,
-border, text size, font, delete. At real size a round handle resizes a card (the board card
-follows), and a card with very long text wraps at the width of the frame's widest row.
+direction, full length (across the whole frame, also from a column) and delete in their menu,
+and no place in the hierarchy; the **lasso** (stays on until turned off) picks cards by drawing
+around them or tapping them, and a long press, right click or **⋯** opens their menu: cut, copy,
+paste next to a card (also inside its group) or inside it (as its children), background, border,
+border thickness, border color, text size, font, delete. Dragging a picked card moves all the picks
+(a badge counts them): next to a card, below a group in its cell, or into a card's frame. Any card
+can be dropped below a group, in the same cell. At real size a round handle resizes a card (the
+board card follows and keeps that size), an empty new card stays for pen writing, and a card with
+very long text wraps at the width of the frame's widest row. Pen marks keep their spot on their
+card through every move and re-layout.
 
 **New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
 floating; with keys, the card menu, Column or Grid mode, or at the end of an arrow dragged into
@@ -316,7 +323,7 @@ palette and the tab's ⋮ menu.
 Adding a child or a sibling without keys: the "+" beside a selected card. Moving to the parent, a
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's lasso menu: long press a picked
-card, or its ⋯ button (right click with a mouse). **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
+card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the
 **Shortcuts** window (the **?** button of a canvas' side bar, the command palette, or the top of the
