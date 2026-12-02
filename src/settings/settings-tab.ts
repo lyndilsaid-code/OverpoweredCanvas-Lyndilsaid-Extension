@@ -415,8 +415,13 @@ export class OpcSettingTab extends PluginSettingTab {
 			// Inside the row (the settings framework owns the list of rows), wrapped onto its own line.
 			setting.settingEl.addClass("opc-has-options");
 			const optionsEl = setting.settingEl.createDiv({ cls: "opc-module-options" });
-			def.renderSettings(optionsEl, ctx);
-			finishOptionRows(optionsEl, def, t);
+			// One module's options failing must not take the whole settings page with it.
+			try {
+				def.renderSettings(optionsEl, ctx);
+				finishOptionRows(optionsEl, def, t);
+			} catch (e) {
+				logError(`[overpowered-canvas] settings of ${def.id}`, e);
+			}
 			return () => {
 				optionsEl.remove();
 				setting.settingEl.removeClass("opc-has-options");

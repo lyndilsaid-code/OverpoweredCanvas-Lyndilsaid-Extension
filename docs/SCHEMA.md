@@ -71,8 +71,8 @@ interface OpcRoot {                       // file root "x-opc"
                                           // beside / below each other; with `group`: a sub-group, its own
                                           // outline inside the block's group, nested at any depth). stack: cells
                                           // placed beside / below a cell of its own, no group and no outline.
-                                          // card: a named group's name, a text card of the map whose
-                                          // children (edges) are the group's cells (named-groups module).
+                                          // card: a named group's name, a canvas group on the board (its
+                                          // label the name) holding the group's cells (named-groups module).
   tocLocked?: boolean;                    // table of contents: layout locked (no cell or group moves)
   inkEmbeds?: Record<string, string[]>;   // drawing embeds: SVG file path → the drawing cards it shows; the
                                           // file is written again when one of them changes (drawing module)

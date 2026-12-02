@@ -227,9 +227,10 @@ export function parseOutline(md: string, opts: ParseOptions = {}): OutlineItem[]
 		if (b) {
 			close();
 			const indent = columns(b[1]!);
-			// Groups and the free-cards list are headings only; a marker of theirs on a bullet is ignored.
+			// The free-cards list is a heading only; a group's bullet is a group inside a map (a
+			// level between a card and its children, see structure.ts).
 			const { text, kind, id } = splitMarker(b[3] ?? "");
-			const item = at({ kind: "node", text, children: [], ...(id && kind === "node" ? { id } : {}) }, index);
+			const item = at({ kind: kind === "group" && id ? "group" : "node", text, children: [], ...(id && kind !== "free" ? { id } : {}) }, index);
 			while (list.length && list[list.length - 1]!.indent >= indent) list.pop();
 			add(list[list.length - 1]?.item ?? para ?? scope(), item);
 			list.push({ indent, item });

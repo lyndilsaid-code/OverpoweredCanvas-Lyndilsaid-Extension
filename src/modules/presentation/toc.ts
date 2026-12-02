@@ -10,7 +10,7 @@ import { renderTitle, titleMarkdown } from "../../ui/card-title";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
-import { createNameCard, namedGroupsHost, syncHierarchy } from "./named-groups";
+import { cardToName, createNameBox, nameBox, nameOf, namedGroupsHost, nameToCard, relayoutAfter, setName, syncBoard } from "./named-groups";
 import { TOC_LINES, type TocLine } from "../../data/schema";
 import { cardsOf, findSub, isGroup, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
@@ -48,6 +48,8 @@ const MAX_ZOOM = 4;
 /** A press that moves farther than this is a drag, not a tap. */
 const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
+/** How long a press on a group's name takes it out as a card. */
+const LONG_PRESS_MS = 600;
 /** Board changes are shown this long after the last one. */
 const REFRESH_MS = 80;
 /** Canvas colors offered for a group's outline, with their names. */
@@ -71,6 +73,8 @@ interface Press {
 	/** Under a tool's overlay: the cell whose arrow was tapped, or the box's back button. */
 	open?: string | null;
 	up?: boolean;
+	/** A named group's name or name icon (group or sub-group id): a tap edits it, a long press takes it out. */
+	name?: string | null;
 }
 
 /** What drawing the cells needs. */
@@ -141,6 +145,8 @@ interface Drag {
 	dx: number;
 	dy: number;
 	drop: TocDrop | null;
+	/** Over a group's name: the cell dropped there becomes the name (group or sub-group id). */
+	name?: string | null;
 }
 
 /**
@@ -172,6 +178,7 @@ export class TocView {
 	private drag: Drag | null = null;
 	private lastTap = { id: "", at: 0 };
 	private editing: HTMLTextAreaElement | null = null;
+	private longPress = 0;
 	private timer = 0;
 	private inkTimer = 0;
 	/** The tool on (pen, highlighter, text color), if any. */
@@ -228,6 +235,7 @@ export class TocView {
 
 	destroy(): void {
 		this.endTool();
+		this.clearLongPress();
 		this.el.win.clearTimeout(this.inkTimer);
 		this.el.win.clearTimeout(this.timer);
 		this.resizer.disconnect();
@@ -368,7 +376,7 @@ export class TocView {
 		const kids = this.level.parent ? model.kids(this.level.parent) : model.roots();
 		const stored = this.ctx.data.root(this.canvas).get().tocLayouts?.[tocKey(this.level)];
 		// Named groups: the name card is the group's title, its children are the group's cells.
-		const named = opts.mode === "simple" ? new Map<string, string>() : namedGroups(stored);
+		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
 		const children = levelCells(kids, named, model.kids);
 		this.children = children;
 		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow), named, model.kids);
@@ -412,11 +420,9 @@ export class TocView {
 				if (isGroup(block)) {
 					blockEl.addClass("is-group");
 					this.paintGroup(blockEl, block);
-					if (free) {
-						const grip = blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } });
-						setIcon(grip, "grip-horizontal");
-					}
-					if (block.card) this.renderName(blockEl, block.card, { opts, font, canvasFont, pending });
+					const grip = free ? blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } }) : null;
+					if (grip) setIcon(grip, "grip-horizontal");
+					this.renderName(blockEl, grip, block.id, block.card, free);
 				}
 				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free });
 			}
@@ -433,16 +439,24 @@ export class TocView {
 	}
 
 	/**
-	 * A named group's title: its name card's text, styled like the cards and wrapping at the
-	 * group's width. A double tap edits it (the card on the board changes too).
+	 * A named group's name, beside its handle, in the cards' font and wrapping at the group's width
+	 * (a tap edits it, a long press takes it out as a card, a cell dropped on it becomes the name).
+	 * An unnamed group in the free arrangement gets an icon there to give it one.
 	 */
-	private renderName(groupEl: HTMLElement, id: string, env: Pick<RenderEnv, "opts" | "font" | "canvasFont" | "pending">): void {
-		const node = this.canvas.nodes.get(id);
-		if (!node) return;
+	private renderName(groupEl: HTMLElement, grip: HTMLElement | null, groupId: string, boxId: string | undefined, free: boolean): void {
+		const box = nameBox(this.canvas, boxId);
+		if (!box) {
+			if (!free || !namedGroupsHost.enabled || !grip) return;
+			const icon = groupEl.createEl("button", { cls: "clickable-icon opc-toc-name-icon", attr: { "aria-label": this.ctx.t("namedGroups.nameGroup"), "data-group": groupId } });
+			icon.toggleClass("is-sub", grip.hasClass("is-sub"));
+			setIcon(icon, "heading");
+			return;
+		}
 		groupEl.addClass("has-name");
-		const name = groupEl.createDiv({ cls: "opc-toc-name opc-columns-card opc-toc-card", attr: { dir: "auto", "data-id": id, "data-name": id } });
-		const filled = this.faces.fill(name, node, { actual: false, font: env.font, canvasFont: env.canvasFont }, this.component);
-		if (filled) env.pending.push(filled);
+		const head = createDiv({ cls: "opc-toc-group-head" });
+		groupEl.insertBefore(head, grip ? grip.nextSibling : groupEl.firstChild);
+		if (grip) head.appendChild(grip);
+		head.createDiv({ cls: "opc-toc-name", text: nameOf(box) || "…", attr: { dir: "auto", "data-name": box.id, "data-group": groupId } });
 	}
 
 	private renderTree(parentEl: HTMLElement, tree: TocTree, env: RenderEnv): void {
@@ -454,11 +468,9 @@ export class TocView {
 				split.addClass("is-subgroup");
 				split.dataset.sub = tree.group.id;
 				this.paintGroup(split, tree.group);
-				if (env.free) {
-					const grip = split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } });
-					setIcon(grip, "grip-horizontal");
-				}
-				if (tree.group.card) this.renderName(split, tree.group.card, env);
+				const grip = env.free ? split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } }) : null;
+				if (grip) setIcon(grip, "grip-horizontal");
+				this.renderName(split, grip, tree.group.id, tree.group.card, env.free);
 			}
 			for (const item of tree.items) this.renderTree(split, item, env);
 			return;
@@ -605,9 +617,19 @@ export class TocView {
 		// Under a tool's overlay the arrow into a cell and the box's back button take taps here.
 		const open = overlay ? (target.closest<HTMLElement>(".opc-toc-open")?.dataset.id ?? null) : null;
 		const up = overlay && !!target.closest(".opc-toc-back");
-		// A named group's title: a double tap edits the name (a drag moves the group).
-		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name")?.dataset.name ?? null);
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : (cell ?? name), grip, open, up };
+		// A named group's name or name icon: a tap edits it, a long press takes it out (a drag moves the group).
+		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name, .opc-toc-name-icon")?.dataset.group ?? null);
+		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name };
+		this.clearLongPress();
+		if (name && free && target.closest(".opc-toc-name")) {
+			const pressed = this.press;
+			this.longPress = this.el.win.setTimeout(() => {
+				this.longPress = 0;
+				if (this.press !== pressed || pressed.moved) return;
+				this.press = null;
+				this.takeOutName(name);
+			}, LONG_PRESS_MS);
+		}
 	};
 
 	private onMove = (evt: PointerEvent) => {
@@ -632,6 +654,7 @@ export class TocView {
 		evt.preventDefault();
 		if (!press.moved) {
 			press.moved = true;
+			this.clearLongPress();
 			try {
 				this.el.setPointerCapture(evt.pointerId);
 			} catch {
@@ -648,6 +671,7 @@ export class TocView {
 	private onUp = (evt: PointerEvent) => {
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
+		this.clearLongPress();
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		this.press = null;
@@ -657,6 +681,7 @@ export class TocView {
 		if (press.open) return this.enter(press.open);
 		if (press.up) return this.back();
 		if (press.grip) return this.groupMenu(press.grip, evt);
+		if (press.name) return this.editName(press.name);
 		if (!press.card) return;
 		const now = Date.now();
 		const twice = this.lastTap.id === press.card && now - this.lastTap.at < DOUBLE_TAP_MS;
@@ -668,6 +693,7 @@ export class TocView {
 	};
 
 	private onCancel = (evt: PointerEvent) => {
+		this.clearLongPress();
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.press?.id === evt.pointerId) this.press = null;
@@ -740,8 +766,35 @@ export class TocView {
 		if (!d) return;
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
-		d.drop = this.dropAt(x, y, d.moving);
-		this.showGuide(d.drop);
+		d.name = d.moving.kind === "card" ? this.nameAt(x, y, d.moving.card) : null;
+		d.drop = d.name ? null : this.dropAt(x, y, d.moving);
+		if (d.name) this.showNameGuide(d.name);
+		else this.showGuide(d.drop);
+	}
+
+	/** A cell held over a group's name or name icon (not its own group's): that group's id. */
+	private nameAt(x: number, y: number, card: string): string | null {
+		if (!namedGroupsHost.enabled) return null;
+		const hit = this.el.doc.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-toc-name, .opc-toc-name-icon");
+		const id = hit?.dataset.group;
+		if (!id) return null;
+		const node = this.canvas.nodes.get(card);
+		return node && nodeType(node) === "text" ? id : null;
+	}
+
+	/** The guide around a name a cell is held over: "Drop as the name". */
+	private showNameGuide(group: string): void {
+		const el = this.sheet.querySelector<HTMLElement>(`.opc-toc-name[data-group="${CSS.escape(group)}"], .opc-toc-name-icon[data-group="${CSS.escape(group)}"]`);
+		const r = el?.getBoundingClientRect();
+		if (!r) return void this.guide.hide();
+		const root = this.el.getBoundingClientRect();
+		const T = 4;
+		this.guide.toggleClass("is-sub", true);
+		this.guide.toggleClass("is-join", true);
+		this.guide.dataset.what = "name";
+		this.guideLabel.setText(this.ctx.t("namedGroups.dropName"));
+		this.guide.show();
+		this.guide.setCssProps({ "--opc-guide-x": `${Math.round(r.left - T - root.left)}px`, "--opc-guide-y": `${Math.round(r.top - T - root.top)}px`, "--opc-guide-w": `${Math.round(r.width + 2 * T)}px`, "--opc-guide-h": `${Math.round(r.height + 2 * T)}px` });
 	}
 
 	/**
@@ -913,6 +966,7 @@ export class TocView {
 	private endDrag(): void {
 		const d = this.drag;
 		this.cancelDrag();
+		if (d?.name && d.moving.kind === "card") return this.nameFromCard(d.name, d.moving.card);
 		if (!d?.drop) return;
 		const next = moveIn(this.arrangement, d.moving, d.drop, this.children, `b-${Date.now().toString(36)}`);
 		if (next === this.arrangement) return;
@@ -923,6 +977,7 @@ export class TocView {
 	private save(next: TocArrangement | (() => TocArrangement)): void {
 		if (!this.editable()) return;
 		const key = tocKey(this.level);
+		let boardChanged = false;
 		const ok = mutate(this.ctx, this.canvas, () => {
 			const arrangement = typeof next === "function" ? next() : next;
 			const root = this.ctx.data.root(this.canvas);
@@ -933,10 +988,11 @@ export class TocView {
 			const before = all[key];
 			all[key] = arrangement;
 			root.set({ tocLayouts: all });
-			// Named groups are levels of the hierarchy: the board's arrows follow the arrangement.
-			if (namedGroups(arrangement).size || namedGroups(before).size) syncHierarchy(this.ctx, this.canvas, arrangement, this.level.parent, this.level.page, before);
+			// Named groups are groups on the board: their cards go into and out of the boxes.
+			if (namedGroups(arrangement).size || namedGroups(before).size) boardChanged = syncBoard(this.canvas, arrangement, before);
 		});
 		if (!ok) return;
+		if (boardChanged) relayoutAfter(this.ctx, this.canvas, this.level.parent);
 		this.ctx.events.emit("toc-arranged", this.canvas, this.level.parent);
 		this.render(true);
 	}
@@ -1031,37 +1087,126 @@ export class TocView {
 	}
 
 	/**
-	 * Named groups (Lyndilsaid Extension): give the group a name (a card of the map with the
+	 * Named groups (Lyndilsaid Extension): give the group a name (a group on the board with the
 	 * standard name, edited right away), edit it, take it out as a card of its own (the group gets
-	 * the standard name again), or take the name away.
+	 * the standard name again), or take the name away (the box goes, the cards stay).
 	 */
-	private nameItems(menu: Menu, id: string, card: string | undefined): void {
+	private nameItems(menu: Menu, id: string, boxId: string | undefined): void {
 		const t = this.ctx.t;
-		const node = card ? this.canvas.nodes.get(card) : undefined;
-		if (!node) {
+		const box = nameBox(this.canvas, boxId);
+		if (!box) {
 			if (!namedGroupsHost.enabled) return;
 			menu.addItem((i) => i.setTitle(t("namedGroups.nameGroup")).setIcon("heading").onClick(() => this.nameGroup(id)));
 			return;
 		}
-		menu.addItem((i) => i.setTitle(t("namedGroups.rename")).setIcon("pencil").onClick(() => this.edit(node.id)));
-		if (namedGroupsHost.enabled) menu.addItem((i) => i.setTitle(t("namedGroups.takeOut")).setIcon("log-out").onClick(() => this.nameGroup(id)));
+		menu.addItem((i) => i.setTitle(t("namedGroups.rename")).setIcon("pencil").onClick(() => this.editName(id)));
+		if (nameOf(box).trim() !== namedGroupsHost.defaultName().trim()) menu.addItem((i) => i.setTitle(t("namedGroups.takeOut")).setIcon("log-out").onClick(() => this.takeOutName(id)));
 		menu.addItem((i) => i.setTitle(t("namedGroups.unname")).setIcon("x").onClick(() => this.save(setGroupName(this.arrangement, id, undefined))));
 	}
 
-	/** Gives group `id` a new name card with the standard name (its old name card, if any, becomes a cell), then edits it. */
-	private nameGroup(id: string): void {
-		if (!this.editable()) return;
+	/** The cells of group or sub-group `id`, on the board. */
+	private groupCells(id: string): CanvasNodeLike[] {
 		const found = this.arrangement.rows.flat().find((b) => b.id === id)?.tree ?? findSub(this.arrangement, id)?.split;
-		const cells = (found ? cardsOf(found) : []).map((c) => this.canvas.nodes.get(c)).filter((n): n is CanvasNodeLike => !!n);
-		if (!cells.length) return;
+		return (found ? cardsOf(found) : []).map((c) => this.canvas.nodes.get(c)).filter((n): n is CanvasNodeLike => !!n);
+	}
+
+	/** The box naming group or sub-group `id`, if it has one. */
+	private boxOfGroup(id: string): CanvasNodeLike | null {
+		const card = this.arrangement.rows.flat().find((b) => b.id === id)?.card ?? findSub(this.arrangement, id)?.split.group?.card;
+		return nameBox(this.canvas, card);
+	}
+
+	/** Gives group `id` a name: a box on the board with the standard name around its cells. One undo step. */
+	private nameGroup(id: string, edit = true): CanvasNodeLike | null {
+		if (!this.editable() || !namedGroupsHost.enabled) return null;
+		const cells = this.groupCells(id);
+		if (!cells.length) return null;
 		let created: CanvasNodeLike | null = null;
-		// One undo step: the card and the arrangement that names the group with it.
 		this.save(() => {
-			created = createNameCard(this.canvas, cells, canvasDirection(this.canvas) === "rtl");
-			return setGroupName(this.arrangement, id, created.id);
+			created = createNameBox(this.canvas, cells);
+			return created ? setGroupName(this.arrangement, id, created.id) : this.arrangement;
 		});
-		const card = created as CanvasNodeLike | null;
-		if (card) this.edit(card.id);
+		if (created && edit) this.editName(id);
+		return created;
+	}
+
+	/** Edits the name of group `id` right where it is shown (a group without one gets one first). */
+	private editName(id: string): void {
+		if (!this.editable() || this.editing) return;
+		const box = this.boxOfGroup(id);
+		if (!box) return void this.nameGroup(id);
+		const el = this.sheet.querySelector<HTMLElement>(`.opc-toc-name[data-group="${CSS.escape(id)}"]`);
+		if (!el) return;
+		const before = nameOf(box);
+		el.empty();
+		el.addClass("is-editing");
+		const input = el.createEl("textarea", { cls: "opc-toc-name-editor", attr: { dir: "auto", rows: "1" } });
+		input.value = before;
+		const fit = () => {
+			input.setCssProps({ height: "auto" });
+			input.setCssProps({ height: `${input.scrollHeight + 2}px` });
+		};
+		let cancelled = false;
+		input.addEventListener("input", fit);
+		input.addEventListener("pointerdown", (e) => e.stopPropagation());
+		input.addEventListener("keydown", (e) => {
+			e.stopPropagation();
+			if (e.key === "Escape") {
+				cancelled = true;
+				input.blur();
+			} else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+				e.preventDefault();
+				input.blur();
+			}
+		});
+		input.addEventListener("blur", () => {
+			this.editing = null;
+			const value = input.value.replace(/\s*\n\s*/g, " ").trim() || namedGroupsHost.defaultName();
+			if (!cancelled && value !== before) {
+				const ok = mutate(this.ctx, this.canvas, () => setName(box, value));
+				if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));
+			}
+			this.render(true);
+		});
+		this.editing = input;
+		input.focus();
+		input.select();
+		fit();
+	}
+
+	/** A long press on a name: the name becomes a card of this level, the group gets the standard name. */
+	private takeOutName(id: string): void {
+		const box = this.boxOfGroup(id);
+		if (!box || !this.editable() || nameOf(box).trim() === namedGroupsHost.defaultName().trim()) return;
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		this.save(() => {
+			nameToCard(this.canvas, box, parent);
+			return this.arrangement;
+		});
+	}
+
+	/** A cell dropped on a group's name: its text is the name now, and the card goes. One undo step. */
+	private nameFromCard(id: string, cardId: string): void {
+		const card = this.canvas.nodes.get(cardId);
+		if (!card || !this.editable()) return;
+		const box = this.boxOfGroup(id);
+		this.save(() => {
+			let arr = this.arrangement;
+			let target = box;
+			if (!target) {
+				target = createNameBox(this.canvas, this.groupCells(id).filter((c) => c !== card));
+				if (!target) return arr;
+				arr = setGroupName(arr, id, target.id);
+			}
+			cardToName(this.canvas, card, target);
+			return arr;
+		});
+	}
+
+	private clearLongPress(): void {
+		if (!this.longPress) return;
+		this.el.win.clearTimeout(this.longPress);
+		this.longPress = 0;
 	}
 
 	/** The system's color picker; the color picked is kept among your own colors too. */

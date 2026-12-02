@@ -389,8 +389,9 @@ export const backupsModule = defineModule<BackupsSettings>({
 				() => space.setDesc(ctx.t("backups.space.desc", { files: "?", full: "?" })),
 			);
 		};
+		// Measured on request: walking every copy can take long on a phone or tablet.
+		space.setDesc(ctx.t("backups.space.tap"));
 		space.addExtraButton((b) => b.setIcon("refresh-cw").setTooltip(ctx.t("backups.space.refresh")).onClick(measure));
-		measure();
 	},
 });
 
