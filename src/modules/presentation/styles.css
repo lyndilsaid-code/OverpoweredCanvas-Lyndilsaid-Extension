@@ -629,10 +629,12 @@ body.opc-mod-presentation .opc-toc-zoom {
 body.opc-mod-presentation .opc-toc-sheet {
 	display: inline-flex;
 	flex-direction: column;
-	min-width: 240px;
-	border: 2px solid var(--background-modifier-border);
-	border-radius: var(--radius-l);
-	background-color: var(--background-secondary);
+	/* Settings: Table of contents → the box around the grid. */
+	min-width: var(--opc-toc-frame-min, 240px);
+	padding: var(--opc-toc-frame-pad, 0px);
+	border: var(--opc-toc-frame-bw, 2px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
+	border-radius: var(--opc-toc-frame-radius, var(--radius-l));
+	background-color: var(--opc-toc-frame-bg, var(--background-secondary));
 }
 body.opc-mod-presentation .opc-toc-head {
 	display: flex;
@@ -762,8 +764,8 @@ body.opc-mod-presentation .opc-toc-open {
 	z-index: 2;
 	top: 4px;
 	left: 4px;
-	width: 28px;
-	height: 28px;
+	width: var(--opc-toc-open-size, 28px);
+	height: var(--opc-toc-open-size, 28px);
 	padding: 0;
 	display: flex;
 	align-items: center;
@@ -980,4 +982,14 @@ body.opc-mod-presentation .opc-toc-name-icon.is-sub {
 body.opc-mod-presentation .opc-toc-name-icon svg {
 	width: 14px;
 	height: 14px;
+}
+/* The name is formatted like a title but wraps at the group's width. */
+body.opc-mod-presentation .opc-toc-name.opc-title {
+	white-space: pre-wrap;
+	overflow: visible;
+	text-overflow: clip;
+}
+body.opc-mod-presentation .opc-toc-open svg {
+	width: calc(var(--opc-toc-open-size, 28px) * 0.6);
+	height: calc(var(--opc-toc-open-size, 28px) * 0.6);
 }
