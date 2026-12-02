@@ -2,9 +2,10 @@
  * Note blocks shared with other modules (Lyndilsaid Extension): the drawer starts block drags of
  * its own (same targets as a block picked up in a note) and takes blocks dropped on it.
  */
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 
 /** Where a dragged block went. */
-export type DropResult = "canvas" | "note" | "drawer" | null;
+export type DropResult = "canvas" | "note" | "drawer" | "view" | null;
 
 export const noteBlocksHost: {
 	/**
@@ -12,7 +13,12 @@ export const noteBlocksHost: {
 	 * the child / sibling targets) or in a note. `done` says where it went. Null while the module is off.
 	 */
 	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void) => void) | null;
-} = { drag: null };
+	/**
+	 * Makes the cards of a dropped block on `canvas`: a child of `under` (with its own children
+	 * under it), or a card of its own centered on `pos`. Null while the module is off.
+	 */
+	place: ((canvas: CanvasLike, item: DropItem, under: CanvasNodeLike | null, pos: { x: number; y: number }) => CanvasNodeLike[]) | null;
+} = { drag: null, place: null };
 
 /** The drawer, as a place blocks can be dropped on (set by the drawer module). */
 export const drawerHost: {
@@ -23,3 +29,21 @@ export const drawerHost: {
 	/** Adds a block of text at the end of the drawer's note. */
 	add: (text: string) => void;
 } = { isOpen: () => false, isOver: () => false, add: () => {} };
+
+/** A dropped block as cards: its text, and (outline as a hierarchy) the cards under it. */
+export interface DropItem {
+	text: string;
+	children: DropItem[];
+}
+
+/** A place in another view (the grid, the columns) where dragged blocks can land. */
+export interface ViewSpot {
+	/** Shows where they would land. */
+	show(): void;
+	hide(): void;
+	/** Puts them there; false when nothing was added. */
+	drop(items: readonly DropItem[]): boolean;
+}
+
+/** Views that take dragged blocks: each says what is under a screen point (set by the views' modules). */
+export const viewTargets = new Set<(x: number, y: number) => ViewSpot | null>();

@@ -1154,3 +1154,9 @@ body.opc-mod-presentation .opc-toc-ghost-count {
 	align-items: center;
 	justify-content: center;
 }
+
+/* A block dragged from a note or the drawer over a column card: it becomes that card's child. */
+body.opc-mod-presentation .opc-columns-card.opc-columns-drop {
+	outline: 3px dashed var(--interactive-accent);
+	outline-offset: 3px;
+}

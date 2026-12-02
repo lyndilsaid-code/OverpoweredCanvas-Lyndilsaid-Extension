@@ -419,6 +419,7 @@ const gridTools: TutorialDefinition = {
 			},
 		},
 		{ title: "tut.gridtools.size.title", body: "tut.gridtools.size.body" },
+		{ title: "tut.gridtools.frames.title", body: "tut.gridtools.frames.body" },
 		{ title: "tut.gridtools.end.title", body: "tut.gridtools.end.body" },
 	],
 };
@@ -454,6 +455,7 @@ const drawer: TutorialDefinition = {
 				});
 			},
 		},
+		{ title: "tut.drawer.views.title", body: "tut.drawer.views.body" },
 		{ title: "tut.drawer.end.title", body: "tut.drawer.end.body" },
 	],
 };

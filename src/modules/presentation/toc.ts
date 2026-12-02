@@ -20,6 +20,7 @@ import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./g
 import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
+import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import type { ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
@@ -167,6 +168,8 @@ function inkOn(doc: Document, color: string): string {
 
 /** A drop in the middle part of a cell (this share of its width and height) makes a sub-group. */
 const SUB_ZONE = 0.5;
+/** The id a block dragged in from a note goes by while it is not a card yet. */
+const DROP_ID = "__opc_drop__";
 
 /** The side of a cell (fractions of its width and height) a point is closest to. */
 function nearestSide(fx: number, fy: number): Side {
@@ -1383,6 +1386,69 @@ export class TocView {
 		this.save(arr, frames);
 	}
 
+	// ---------- blocks dragged in from a note or the drawer ----------
+
+	/** Where blocks dragged over (x, y) would land: into a card's frame, or a place in the grid. */
+	spotAt(x: number, y: number): ViewSpot | null {
+		const hit = this.el.doc.elementFromPoint(x, y);
+		if (!hit || !this.el.contains(hit)) return null;
+		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
+		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
+		const moving: TocMoving = { kind: "card", card: DROP_ID };
+		const into = this.intoAt(x, y, moving);
+		const free = this.options().mode === "free";
+		const drop = into || !free ? null : this.dropAt(x, y, moving);
+		return {
+			show: () => (into ? this.showIntoGuide(into) : this.showGuide(drop)),
+			hide: () => this.guide.hide(),
+			drop: (items) => this.dropItems(items, into, drop),
+		};
+	}
+
+	/**
+	 * Cards for dropped blocks (one undo step): children of the card they went into, else cards of
+	 * this grid, placed where they were dropped (free layout) or at the end.
+	 */
+	private dropItems(items: readonly DropItem[], into: string | null, drop: TocDrop | null): boolean {
+		const place = noteBlocksHost.place;
+		if (!place || !this.editable() || !items.length) return false;
+		const parent = into ? (this.canvas.nodes.get(into) ?? null) : this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		if (into && !parent) return false;
+		const tops: string[] = [];
+		const ok = mutate(this.ctx, this.canvas, () => {
+			const size = this.canvas.config.defaultTextNodeDimensions;
+			for (const item of items) {
+				let pos = { x: 0, y: 0 };
+				if (!parent) {
+					// A page's top level: below the lowest card.
+					const cells = [...this.children, ...tops].map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+					const low = cells.reduce<CanvasNodeLike | null>((a, n) => (!a || n.y + n.height > a.y + a.height ? n : a), null);
+					if (low) pos = { x: low.x + size.width / 2, y: low.y + low.height + 30 + size.height / 2 };
+				}
+				const made = place(this.canvas, item, parent, pos);
+				if (!made.length) continue;
+				tops.push(made[0]!.id);
+				if (this.level.page) for (const n of made) this.ctx.data.node(n).set({ page: this.level.page });
+			}
+			if (into || !drop || !tops.length) return;
+			// Free layout: where they were dropped, one below the other.
+			const frame = frameOfDrop(this.arrangement, this.frames, drop);
+			const children = [...this.children, ...tops];
+			let arr: TocArrangement = { rows: [...this.arrangement.rows, tops.map((id) => ({ id: `b-${id}`, tree: id }))] };
+			let prev: string | null = null;
+			const stamp = Date.now().toString(36);
+			tops.forEach((id, i) => {
+				const at: TocDrop = prev === null ? drop : { kind: "cell", card: prev, side: "bottom", stack: true };
+				arr = moveIn(arr, { kind: "card", card: id }, at, children, `b-${stamp}-${i}`);
+				prev = id;
+			});
+			this.save(arr, withFrame(arr, this.frames, tops, frame));
+		});
+		if (!ok || !tops.length) return false;
+		this.render(true);
+		return true;
+	}
+
 	/** Stores this level's arrangement with the canvas (one undo step). */
 	private save(next: TocArrangement | (() => TocArrangement), frames?: TocFrames): void {
 		if (!this.editable()) return;
@@ -2348,6 +2414,17 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 	};
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
+
+	// Blocks dragged from a note or the drawer can land in an open grid.
+	const target = (x: number, y: number): ViewSpot | null => {
+		for (const view of views.values()) {
+			const spot = view.spotAt(x, y);
+			if (spot) return spot;
+		}
+		return null;
+	};
+	viewTargets.add(target);
+	ctx.register(() => viewTargets.delete(target));
 
 	const schedule = (canvas: CanvasLike) => views.get(canvas)?.schedule();
 	// Ink changes only draw the ink again (fast, the pen's stroke stays until it shows); the rest redraws.

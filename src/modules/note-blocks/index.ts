@@ -13,7 +13,8 @@ import { leaveGrids } from "../presentation/named-groups";
 import { childPosition, childrenOf, descendants, directionBetween, parentOf, type Dir, type TEdge } from "../mindmap/tree";
 import { canvasDirection, centerOn, isHiddenNode, isTextBox, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { blockAt, type Block } from "./block";
-import { drawerHost, noteBlocksHost, type DropResult } from "./api";
+import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type DropResult, type ViewSpot } from "./api";
+import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
 import { CropModal, loadImage } from "./crop";
 import { logError } from "../../core/log";
 
@@ -31,6 +32,8 @@ interface NoteBlocksSettings {
 	touchHold: boolean;
 	/** A block dropped somewhere else leaves its note (moved instead of copied). */
 	moveOut: boolean;
+	/** A dropped outline (a bullet with bullets under it): one card, or a card for each bullet, linked as in the outline. */
+	outline: "card" | "tree";
 	/** A drag handle beside the line under the mouse. */
 	handle: boolean;
 	/** Show the handle only while a canvas is open beside the note. */
@@ -155,7 +158,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 	description: "noteBlocks.desc",
 	group: "data",
 	defaultEnabled: true,
-	defaultSettings: { holdMs: 350, phones: false, touchHold: false, moveOut: false, handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", handleSymbol: "", handleImage: "" },
+	defaultSettings: { holdMs: 350, phones: false, touchHold: false, moveOut: false, outline: "card", handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", handleSymbol: "", handleImage: "" },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		return {
@@ -163,6 +166,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			phones: typeof s.phones === "boolean" ? s.phones : defaults.phones,
 			touchHold: typeof s.touchHold === "boolean" ? s.touchHold : defaults.touchHold,
 			moveOut: typeof s.moveOut === "boolean" ? s.moveOut : defaults.moveOut,
+			outline: s.outline === "tree" || s.outline === "card" ? s.outline : defaults.outline,
 			handle: typeof s.handle === "boolean" ? s.handle : defaults.handle,
 			handleNeedsCanvas: typeof s.handleNeedsCanvas === "boolean" ? s.handleNeedsCanvas : defaults.handleNeedsCanvas,
 			dropZones: typeof s.dropZones === "boolean" ? s.dropZones : defaults.dropZones,
@@ -250,6 +254,32 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			if (follow) void settled.then(() => window.setTimeout(() => followCard(canvas, card), FOLLOW_DELAY));
 			ctx.events.emit("note-block-dropped", canvas, card);
 			return card;
+		};
+
+		/** The cards a block becomes: one, or (outline as a hierarchy) one per bullet, nested. */
+		const itemsOf = (texts: readonly string[]): DropItem[] => {
+			if (ctx.settings.outline !== "tree") return texts.map((text) => ({ text, children: [] }));
+			const conv = (i: OutlineItem): DropItem => ({ text: i.text, children: i.children.map(conv) });
+			return texts.flatMap((text) => {
+				const parsed = parseOutline(text);
+				return parsed.length ? parsed.map(conv) : [{ text, children: [] }];
+			});
+		};
+
+		/** An item and the items under it on a canvas: each one a child of the one above. */
+		const dropTree = (target: Target, item: DropItem): CanvasNodeLike | null => {
+			const card = dropCard(target, item.text);
+			if (card) for (const child of item.children) dropTree({ canvas: target.canvas, pos: target.pos, zone: { kind: "child", node: card } }, child);
+			return card;
+		};
+
+		/** The view (grid, columns) under a screen point that takes blocks, if any. */
+		const viewSpotAt = (x: number, y: number): ViewSpot | null => {
+			for (const at of viewTargets) {
+				const spot = at(x, y);
+				if (spot) return spot;
+			}
+			return null;
 		};
 
 		// ---- Inbox -----------------------------------------------------------------------
@@ -638,6 +668,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			// Where the block would go in a note: a line between the blocks.
 			const line = doc.body.createDiv({ cls: "opc-note-blocks-line" });
 			line.hide();
+			let viewSpot: ViewSpot | null = null;
 			const ghost = doc.body.createDiv({ cls: "opc-note-blocks-ghost" });
 			ghost.setText(block.text.length > 240 ? `${block.text.slice(0, 240)}…` : block.text);
 			if (more.length) ghost.createDiv({ cls: "opc-note-blocks-count", text: String(more.length + 1) });
@@ -664,6 +695,18 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				ghost.style.transform = `translate(${mx + 12}px, ${my + 12}px)`;
 				const intoDrawer = !!source && drawerHost.isOver(mx, my);
 				ghost.toggleClass("is-over-drawer", intoDrawer);
+				// Over the grid or the columns: their own guides.
+				viewSpot?.hide();
+				viewSpot = intoDrawer ? null : viewSpotAt(mx, my);
+				if (viewSpot) {
+					viewSpot.show();
+					zones?.remove();
+					zones = null;
+					zoneNode = null;
+					line.hide();
+					ghost.toggleClass("is-over-canvas", true);
+					return;
+				}
 				const spot = intoDrawer ? null : noteSpotAt(notes(), mx, my);
 				showLine(spot);
 				const target = targetAt(mx, my, zones);
@@ -692,13 +735,19 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 					for (const text of [block.text, ...more]) drawerHost.add(text);
 					return done("drawer");
 				}
+				const items = itemsOf([block.text, ...more]);
+				const view = viewSpotAt(last.x, last.y);
+				if (view) {
+					zones?.remove();
+					return done(view.drop(items) ? "view" : null);
+				}
 				const target = targetAt(last.x, last.y, zones);
 				zones?.remove();
 				if (target) {
-					let prev = dropCard(target, block.text);
+					let prev = dropTree(target, items[0]!);
 					if (!prev) return done(null);
 					// Several blocks: each one below the one before (its sibling in a map).
-					for (const text of more) prev = dropCard({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, text) ?? prev;
+					for (const item of items.slice(1)) prev = dropTree({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, item) ?? prev;
 					return done("canvas");
 				}
 				const spot = noteSpotAt(notes(), last.x, last.y);
@@ -752,6 +801,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				win.removeEventListener("mouseup", swallow, true);
 				ghost.remove();
 				line.remove();
+				viewSpot?.hide();
 				doc.body.removeClass("opc-note-blocks-dragging");
 				active = null;
 				// The click that ends a mouse drag must not move the editor's cursor.
@@ -779,6 +829,19 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			startDrag({ from: -1, to: -1, text: texts[0]! }, null, x, y, pointerId, done, texts.slice(1));
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
+		// The grid and the columns make dropped cards the same way.
+		noteBlocksHost.place = (canvas, item, under, pos) => {
+			const made: CanvasNodeLike[] = [];
+			const tree = (target: Target, it: DropItem): void => {
+				const card = dropCard(target, it.text);
+				if (!card) return;
+				made.push(card);
+				for (const child of it.children) tree({ canvas, pos, zone: { kind: "child", node: card } }, child);
+			};
+			mutate(ctx, canvas, () => tree({ canvas, pos, zone: under ? { kind: "child", node: under } : null }, item));
+			return made;
+		};
+		ctx.register(() => (noteBlocksHost.place = null));
 
 		// ---- Editors: hold to pick up, handle on hover, click in inbox mode ----------------
 
@@ -991,6 +1054,16 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			.setName(ctx.t("noteBlocks.touchHold.name"))
 			.setDesc(ctx.t("noteBlocks.touchHold.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.touchHold).onChange((v) => ctx.updateSettings({ touchHold: v })));
+		new Setting(el)
+			.setName(ctx.t("noteBlocks.outline.name"))
+			.setDesc(ctx.t("noteBlocks.outline.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("card", ctx.t("noteBlocks.outline.card"))
+					.addOption("tree", ctx.t("noteBlocks.outline.tree"))
+					.setValue(ctx.settings.outline)
+					.onChange((v) => ctx.updateSettings({ outline: v === "tree" ? "tree" : "card" })),
+			);
 		new Setting(el)
 			.setName(ctx.t("noteBlocks.moveOut.name"))
 			.setDesc(ctx.t("noteBlocks.moveOut.desc"))
