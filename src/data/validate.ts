@@ -42,6 +42,7 @@ import {
 	PAPER_FORMAT_IDS,
 	TOC_LINES,
 	type TocBlock,
+	type TocSeparator,
 	type TocSubGroup,
 	type TocTree,
 } from "./schema";
@@ -221,6 +222,7 @@ const tocColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^(?:[1
 const tocStyle = { color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES), radius: inRange(0, 48), card: nonEmptyStr, colorSet: bool };
 const tocSubGroup = objectOf<TocSubGroup>({ id: nonEmptyStr, ...tocStyle }, { required: ["id"] });
 const tocBlock = objectOf<TocBlock>({ id: nonEmptyStr, tree: (raw) => tocTree(raw), stack: bool, ...tocStyle }, { required: ["id", "tree"] });
+const tocSeparator = objectOf<TocSeparator>({ arrow: bool, reverse: bool, color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES) });
 const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock, { min: 1 })) }, { required: ["rows"] });
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });
@@ -247,6 +249,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	pages: arrayOf(objectOf<PageInfo>({ id: nonEmptyStr, anchor: nonEmptyStr, root: nonEmptyStr, parent: nonEmptyStr }, { required: ["id", "anchor", "root"] })),
 	childOrder: recordOf(arrayOf(nonEmptyStr)),
 	tocLayouts: recordOf(tocArrangement),
+	tocSeparators: recordOf(tocSeparator),
 	tocLocked: bool,
 	inkEmbeds: recordOf(arrayOf(nonEmptyStr, { min: 1 })),
 	paper: paperSpec,

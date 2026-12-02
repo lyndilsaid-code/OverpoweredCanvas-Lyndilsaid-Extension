@@ -8,6 +8,8 @@ import { relayoutMap } from "../auto-layout/arrange";
 import { estimateSize } from "../canvas-markdown/size";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { recordChild } from "../mindmap/order-store";
+import { copyCardStyle } from "../mindmap/new-card";
+import { leaveGrids } from "../presentation/named-groups";
 import { childPosition, childrenOf, descendants, directionBetween, parentOf, type Dir, type TEdge } from "../mindmap/tree";
 import { canvasDirection, centerOn, isHiddenNode, isTextBox, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { blockAt, type Block } from "./block";
@@ -189,6 +191,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 					canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: created.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
 					// Its place among the siblings: after the target, or after all of them.
 					recordChild(ctx, canvas, parent, created, sibling?.id);
+					copyCardStyle(ctx, sibling ?? parent, created);
 				}
 			});
 			if (!ok || !created) return null;
@@ -485,6 +488,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				const color = parent.color;
 				canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: root.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
 				recordChild(ctx, canvas, parent, root, zone.kind === "sibling" ? target.id : undefined);
+				// Like a new card, it takes the look of the card it joins.
+				copyCardStyle(ctx, zone.kind === "sibling" ? target : parent, root);
+				// It leaves its old grid and named group; the group itself stays.
+				leaveGrids(ctx, canvas, [root.id]);
 			});
 			if (!ok) return;
 			void relayout(canvas, root, zone.kind === "sibling" ? target.id : undefined).catch((e) => logError("[overpowered-canvas] note-blocks layout", e));

@@ -993,3 +993,112 @@ body.opc-mod-presentation .opc-toc-open svg {
 	width: calc(var(--opc-toc-open-size, 28px) * 0.6);
 	height: calc(var(--opc-toc-open-size, 28px) * 0.6);
 }
+
+/* ---------- Grid tools (Lyndilsaid Extension): separators, new cards, sizes, lasso ---------- */
+body.opc-mod-presentation .opc-toc-controls {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	max-width: calc(100% - 2 * var(--size-4-4));
+}
+/* A separator: a bar across the row or column it stands in, or an arrow along it. */
+body.opc-mod-presentation .opc-toc-block.is-sep-block {
+	display: flex;
+	align-self: stretch;
+}
+body.opc-mod-presentation .opc-toc-row > .opc-toc-block.is-sep-block:only-child {
+	flex: 1 1 auto;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	align-self: stretch;
+	flex: 0 0 auto;
+	color: var(--opc-sep-color, var(--text-muted));
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-toc-block.is-sep-block > .opc-toc-cell.is-sep {
+	flex: 1 1 auto;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-along-row {
+	min-width: calc(var(--opc-sep-width, 3px) + 16px);
+	min-height: 40px;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-along-col {
+	min-height: calc(var(--opc-sep-width, 3px) + 16px);
+	min-width: 40px;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-along-row > .opc-toc-sep-line {
+	align-self: stretch;
+	border-left: var(--opc-sep-width, 3px) var(--opc-sep-line, solid) currentColor;
+}
+body.opc-mod-presentation .opc-toc-cell.is-sep.is-along-col > .opc-toc-sep-line {
+	flex: 1 1 auto;
+	border-top: var(--opc-sep-width, 3px) var(--opc-sep-line, solid) currentColor;
+}
+body.opc-mod-presentation .opc-toc-sep-arrow {
+	display: flex;
+	--icon-size: calc(28px + 3 * var(--opc-sep-width, 3px));
+	--icon-stroke: calc(1px + var(--opc-sep-width, 3px) / 2);
+}
+body.opc-mod-presentation .opc-toc-sep-arrow svg {
+	width: var(--icon-size);
+	height: var(--icon-size);
+	stroke-width: var(--icon-stroke);
+}
+/* A long card wraps at the grid's widest row. */
+body.opc-mod-presentation .opc-toc .opc-toc-card.is-wrapped {
+	width: var(--opc-wrap-width) !important;
+	height: auto !important;
+	--opc-card-width: var(--opc-wrap-width);
+	--opc-card-height: auto;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-card.is-wrapped > .opc-columns-body {
+	height: auto;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-card.is-wrapped > .opc-columns-replica {
+	--canvas-node-width: var(--opc-wrap-width) !important;
+	height: auto;
+}
+/* The handle that makes a card bigger or smaller (real size). */
+body.opc-mod-presentation .opc-toc-resize {
+	position: absolute;
+	z-index: 2;
+	right: -10px;
+	bottom: -10px;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	cursor: nwse-resize;
+	touch-action: none;
+	opacity: 0.6;
+}
+body.opc-mod-presentation .opc-toc-cell:hover > .opc-toc-resize,
+body.opc-mod-presentation .opc-toc-cell.is-resizing > .opc-toc-resize {
+	opacity: 1;
+}
+/* The lasso and the cells it picked. */
+body.opc-mod-presentation .opc-toc.is-selecting .opc-toc-cell {
+	cursor: crosshair;
+}
+body.opc-mod-presentation .opc-toc-cell.is-picked > .opc-toc-card {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+}
+body.opc-mod-presentation .opc-toc-lasso {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 4;
+}
+body.opc-mod-presentation .opc-toc-lasso polyline {
+	fill: hsla(var(--interactive-accent-hsl), 0.08);
+	stroke: var(--interactive-accent);
+	stroke-width: 2;
+	stroke-dasharray: 6 4;
+}

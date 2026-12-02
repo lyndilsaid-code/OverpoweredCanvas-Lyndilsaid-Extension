@@ -191,6 +191,11 @@ export interface OpcRoot {
 	 * main page's top level) → how its children's cells are arranged and grouped.
 	 */
 	tocLayouts?: Record<string, TocArrangement>;
+	/**
+	 * Table of contents: the look of each separator (a bar or an arrow placed among the cells; its
+	 * cell in an arrangement is "sep:<id>"). Separators have no place in the hierarchy.
+	 */
+	tocSeparators?: Record<string, TocSeparator>;
 	/** Table of contents: the layout is locked (cells and groups can't be moved; reading, tools and navigating still work). */
 	tocLocked?: boolean;
 	/** Drawing embeds: SVG file path (in the vault) → the drawings it shows; written again when they change. */
@@ -261,6 +266,19 @@ export interface TocBlock extends TocGroupStyle {
 	 * stacked next to a tall one instead of leaving a gap in a rigid row.
 	 */
 	stack?: boolean;
+}
+
+/** A separator of the table of contents: a bar across where it stands, or an arrow along it. */
+export interface TocSeparator {
+	/** An arrow (pointing along the row or column it stands in) instead of a bar. */
+	arrow?: boolean;
+	/** The arrow points back (left or up). */
+	reverse?: boolean;
+	/** A canvas color "1"–"32", or "#rrggbb"; absent: the text color. */
+	color?: string;
+	/** Thickness in px. */
+	width?: number;
+	line?: TocLine;
 }
 
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */

@@ -368,7 +368,7 @@ export class OpcSettingTab extends PluginSettingTab {
 		const shows = (row: HTMLElement): boolean => {
 			const own = row.getAttribute("data-opc-tab");
 			if (own === "always" || tab.id === "all") return true;
-			if (own) return own === tab.id;
+			if (own) return own.split(" ").includes(tab.id);
 			const module = row.getAttribute("data-opc-module") ?? "";
 			const group = row.getAttribute("data-opc-group") ?? "";
 			if (tab.modules?.includes(module)) return true;
@@ -405,7 +405,7 @@ export class OpcSettingTab extends PluginSettingTab {
 	/** The tutorial cards; starting one closes the settings window. */
 	private renderTutorials(s: Setting, host: TutorialListHost, which: "extension" | "original"): void {
 		s.settingEl.addClass("opc-settings-tutorials-row");
-		s.settingEl.setAttr("data-opc-tab", which === "extension" ? "extension" : "home");
+		s.settingEl.setAttr("data-opc-tab", which === "extension" ? "home extension" : "home");
 		s.nameEl.remove();
 		const list = s.settingEl.createDiv({ cls: "opc-tutorials-in-settings" });
 		this.tutorialFilters[which] = renderTutorialList(list, host, () => (this.app as unknown as { setting?: { close(): void } }).setting?.close());

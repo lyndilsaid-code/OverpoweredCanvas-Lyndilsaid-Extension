@@ -4,15 +4,19 @@ import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
 import { pagesHost } from "../pages/api";
-import { canvasDirection, mutate, nodeType } from "../shared";
+import { canvasDirection, mutate, nodeType, randomId } from "../shared";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { renderTitle, titleMarkdown } from "../../ui/card-title";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
 import { cardToName, createNameBox, nameBox, nameOf, namedGroupsHost, nameToCard, relayoutAfter, setName, syncBoard } from "./named-groups";
-import { TOC_LINES, type TocLine } from "../../data/schema";
-import { cardsOf, findSub, isGroup, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
+import { BORDER_STYLES, TOC_LINES, type TocLine, type TocSeparator } from "../../data/schema";
+import { inPolygon } from "../../geometry/ink";
+import { copyCardStyle } from "../mindmap/new-card";
+import { createCard } from "./walker";
+import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
+import { cardsOf, findSub, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
@@ -91,7 +95,16 @@ interface Press {
 	up?: boolean;
 	/** A named group's name or name icon (group or sub-group id): a tap edits it, a long press takes it out. */
 	name?: string | null;
+	/** The lasso is on: a drag draws it (instead of moving the view). */
+	lasso?: boolean;
 }
+
+/** Text sizes offered in the lasso menu (px). */
+const TEXT_SIZES = [12, 14, 16, 20, 24, 32, 45, 60];
+/** A long card is not made narrower than this to wrap at the widest row (px). */
+const MIN_WRAP = 160;
+/** Smallest card a resize leaves (board units). */
+const MIN_CARD = 40;
 
 /** What drawing the cells needs. */
 interface RenderEnv {
@@ -104,6 +117,8 @@ interface RenderEnv {
 	pending: Promise<void>[];
 	presets: Record<string, string>;
 	free: boolean;
+	/** The way the items around run: a bar stands across it, an arrow points along it. */
+	axis?: "row" | "col";
 }
 
 /** Ink alone is drawn again this soon after a change (the pen's stroke waits for it). */
@@ -245,6 +260,12 @@ export class TocView {
 	private forcedActual = false;
 	/** The cell a pen gesture draws on (from its press to its release). */
 	private inkCard: string | null = null;
+	/** The lasso is on (it stays on until turned off): taps and lassos pick cells. */
+	private selecting = false;
+	/** The cells picked with the lasso. */
+	private picked = new Set<string>();
+	/** The lasso being drawn (screen points) and its line. */
+	private lassoPath: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement } | null = null;
 	/** Waiting for committed ink to show (see InkSurface.settled). */
 	private settleWaiters: (() => void)[] = [];
 	private readonly leaveLane: () => void;
@@ -282,6 +303,7 @@ export class TocView {
 		this.el.addEventListener("pointercancel", this.onCancel);
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
 		this.el.addEventListener("click", this.onClick, true);
+		this.el.addEventListener("contextmenu", this.onContext);
 		const release = () => (this.inkCard = null);
 		this.el.addEventListener("pointerup", release, true);
 		this.el.addEventListener("pointercancel", release, true);
@@ -483,6 +505,8 @@ export class TocView {
 			const rowEl = grid.createDiv({ cls: "opc-toc-row", attr: { "data-row": String(r) } });
 			for (const block of row) {
 				const blockEl = rowEl.createDiv({ cls: "opc-toc-block", attr: { "data-block": block.id } });
+				// A separator alone in its row runs across the grid; beside other blocks, it stands between them.
+				if (typeof block.tree === "string" && isSep(block.tree)) blockEl.addClass("is-sep-block");
 				if (isGroup(block)) {
 					blockEl.addClass("is-group");
 					this.paintGroup(blockEl, block, 0);
@@ -490,7 +514,7 @@ export class TocView {
 					if (grip) setIcon(grip, "grip-horizontal");
 					this.renderName(blockEl, grip, block.id, block.card, free);
 				}
-				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free, depth: isGroup(block) ? 1 : 0 });
+				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free, depth: isGroup(block) ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
 			}
 		});
 		this.renderControls(opts);
@@ -498,7 +522,10 @@ export class TocView {
 		if (this.tool && !keepView) this.clearToolBar();
 		this.settle();
 		Promise.all(pending).then(
-			() => this.placeView(keepView),
+			() => {
+				this.wrapLong();
+				this.placeView(keepView);
+			},
 			(e) => logError("[overpowered-canvas] table of contents: render", e),
 		);
 		this.ctx.events.emit("toc-shown", this.canvas, this.level.parent);
@@ -542,17 +569,21 @@ export class TocView {
 				if (grip) setIcon(grip, "grip-horizontal");
 				this.renderName(split, grip, tree.group.id, tree.group.card, env.free);
 			}
-			const inner = tree.group ? { ...env, depth: (env.depth ?? 0) + 1 } : env;
+			const inner = { ...env, depth: (env.depth ?? 0) + (tree.group ? 1 : 0), axis: tree.dir };
 			for (const item of tree.items) this.renderTree(split, item, inner);
 			return;
 		}
+		if (isSep(tree)) return this.renderSep(parentEl, tree, env.axis ?? "row");
 		const node = this.canvas.nodes.get(tree);
 		if (!node) return;
 		const cell = parentEl.createDiv({ cls: "opc-toc-cell", attr: { "data-id": tree } });
+		cell.toggleClass("is-picked", this.picked.has(tree));
 		const card = cell.createDiv({ cls: "opc-columns-card opc-toc-card", attr: { dir: "auto", "data-id": tree } });
 		card.toggleClass("is-group", nodeType(node) === "group");
 		const filled = this.faces.fill(card, node, { actual: opts.actualSize, font, canvasFont }, this.component);
 		if (filled) pending.push(filled);
+		// At real size, a card can be made bigger or smaller right here (the board card follows).
+		if (env.free && opts.actualSize && !this.forcedActual && !this.selecting && nodeType(node) !== "group") this.addResizer(cell, card, node);
 		if (kids(tree).length || this.pageOfAnchor(tree)) {
 			cell.addClass("has-children");
 			const open = cell.createEl("button", { cls: "clickable-icon opc-toc-open", attr: { "aria-label": this.ctx.t("presentation.toc.openCell"), "data-id": tree } });
@@ -569,19 +600,33 @@ export class TocView {
 	/** Zoom, the two options and closing, bottom right. */
 	private renderControls(opts: TocOptions): void {
 		this.controls.empty();
-		const button = (cls: string, icon: string, label: string, run: () => void, active = false) => {
+		const button = (cls: string, icon: string, label: string, run: (b: HTMLElement) => void, active = false) => {
 			const b = this.controls.createEl("button", { cls: `clickable-icon opc-toc-${cls}`, attr: { "aria-label": label } });
 			setIcon(b, icon);
 			b.toggleClass("is-active", active);
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
 			b.addEventListener("click", (e) => {
 				e.preventDefault();
-				run();
+				run(b);
 			});
 		};
 		if (this.editable()) {
-			button("undo", "undo-2", this.ctx.t("presentation.toc.undo"), () => this.undo());
-			button("redo", "redo-2", this.ctx.t("presentation.toc.redo"), () => this.undo(true));
+			const t = this.ctx.t;
+			button("undo", "undo-2", t("presentation.toc.undo"), () => this.undo());
+			button("redo", "redo-2", t("presentation.toc.redo"), () => this.undo(true));
+			button("add", "plus", t("presentation.toc.addCard"), () => this.addCard());
+			if (opts.mode === "free" && !this.locked()) {
+				button("bar", "separator-horizontal", t("presentation.toc.addBar"), () => this.addSep(false));
+				button("arrow", "move-right", t("presentation.toc.addArrow"), () => this.addSep(true));
+			}
+			button("select", "lasso", t("presentation.toc.select"), () => this.toggleSelect(), this.selecting);
+			if (this.picked.size || this.selecting)
+				button("picked", "more-horizontal", t("presentation.toc.pickedMenu"), (b) => {
+					const r = b.getBoundingClientRect();
+					const first = [...this.picked][0];
+					if (first) this.cardMenu(first, r.left, r.top);
+					else new Notice(t("presentation.toc.pickFirst"));
+				});
 		}
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
@@ -717,8 +762,21 @@ export class TocView {
 		const up = overlay && !!target.closest(".opc-toc-back");
 		// A named group's name or name icon: a tap edits it, a long press takes it out (a drag moves the group).
 		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name, .opc-toc-name-icon")?.dataset.group ?? null);
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name };
+		// The lasso is on: a drag draws it, a tap picks a cell (or clears the picks).
+		const lasso = this.selecting && !open && !up;
+		if (lasso) moving = null;
+		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso };
 		this.clearLongPress();
+		// A long press on a card: its menu (cut, copy, paste, look, delete), with the cells picked.
+		if (cell && !isSep(cell) && this.editable() && (free || this.selecting) && evt.pointerType !== "mouse") {
+			const pressed = this.press;
+			this.longPress = this.el.win.setTimeout(() => {
+				this.longPress = 0;
+				if (this.press !== pressed || pressed.moved) return;
+				this.press = null;
+				this.cardMenu(cell, pressed.x, pressed.y);
+			}, LONG_PRESS_MS);
+		}
 		if (name && free && target.closest(".opc-toc-name")) {
 			const pressed = this.press;
 			this.longPress = this.el.win.setTimeout(() => {
@@ -758,9 +816,11 @@ export class TocView {
 			} catch {
 				// Synthetic pointers can't be captured; moves still arrive over the view.
 			}
-			if (press.target) this.startDrag(press.target, press.x, press.y);
+			if (press.lasso) this.startLasso(press.x, press.y);
+			else if (press.target) this.startDrag(press.target, press.x, press.y);
 			else this.el.addClass("is-panning");
 		}
+		if (press.lasso) return this.moveLasso(now.x, now.y);
 		if (this.drag) return this.moveDrag(now.x, now.y);
 		this.view = { ...this.view, x: this.view.x + now.x - prev.x, y: this.view.y + now.y - prev.y };
 		this.applyView();
@@ -775,9 +835,12 @@ export class TocView {
 		this.press = null;
 		this.el.removeClass("is-panning");
 		if (this.drag) return this.endDrag();
+		if (press.lasso && press.moved) return this.endLasso();
 		if (press.moved) return;
 		if (press.open) return this.enter(press.open);
 		if (press.up) return this.back();
+		if (press.lasso) return this.pick(press.card);
+		if (press.card && isSep(press.card)) return this.editable() && this.el.hasClass("is-free") ? this.sepMenu(press.card, evt) : undefined;
 		if (press.grip) return this.groupMenu(press.grip, evt);
 		if (press.name) return this.editName(press.name);
 		if (!press.card) return;
@@ -796,6 +859,7 @@ export class TocView {
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.press?.id === evt.pointerId) this.press = null;
 		this.cancelDrag();
+		this.dropLasso();
 		this.el.removeClass("is-panning");
 	};
 
@@ -918,6 +982,8 @@ export class TocView {
 			const fy = (y - r.top) / Math.max(1, r.height);
 			const side = nearestSide(fx, fy);
 			const block = this.blockOfCard(id);
+			// A separator never makes a group: it stands beside or below what it is dropped on.
+			if (isSep(id) || (moving.kind === "card" && isSep(moving.card))) return { kind: "cell", card: id, side, ...(block && !isGroup(block) ? { stack: true } : {}) };
 			const inner = (1 - SUB_ZONE) / 2;
 			const middle = fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner;
 			if (block && !isGroup(block)) {
@@ -1328,6 +1394,364 @@ export class TocView {
 		input.click();
 	}
 
+	// ---------- separators: bars and arrows ----------
+
+	private sepStyle(cell: string): TocSeparator {
+		return this.ctx.data.root(this.canvas).get().tocSeparators?.[cell.slice(SEP_PREFIX.length)] ?? {};
+	}
+
+	/** Writes a separator's look (null: it goes). Inside the caller's undo step. */
+	private writeSep(cell: string, style: TocSeparator | null): void {
+		const root = this.ctx.data.root(this.canvas);
+		const all = { ...(root.get().tocSeparators ?? {}) };
+		const key = cell.slice(SEP_PREFIX.length);
+		if (style) all[key] = style;
+		else delete all[key];
+		root.set({ tocSeparators: Object.keys(all).length ? all : undefined });
+	}
+
+	/** A bar (across the row or column it stands in) or an arrow (along it). No place in the hierarchy. */
+	private renderSep(parentEl: HTMLElement, id: string, axis: "row" | "col"): void {
+		const style = this.sepStyle(id);
+		const cell = parentEl.createDiv({ cls: `opc-toc-cell is-sep is-along-${axis}`, attr: { "data-id": id } });
+		const color = this.colorOf(style.color);
+		if (color) cell.setCssProps({ "--opc-sep-color": color });
+		cell.setCssProps({ "--opc-sep-width": `${style.width ?? 3}px`, "--opc-sep-line": style.line ?? "solid" });
+		if (style.arrow) {
+			cell.addClass("is-arrow");
+			const icon = cell.createDiv({ cls: "opc-toc-sep-arrow" });
+			setIcon(icon, axis === "row" ? (style.reverse ? "move-left" : "move-right") : style.reverse ? "move-up" : "move-down");
+		} else cell.createDiv({ cls: "opc-toc-sep-line" });
+	}
+
+	/** Adds a bar (a row of its own: across the grid) or an arrow (after the last cell); drag it where it goes. */
+	private addSep(arrow: boolean): void {
+		if (!this.editable() || this.locked()) return;
+		const id = `${SEP_PREFIX}${randomId()}`;
+		this.save(() => {
+			this.writeSep(id, arrow ? { arrow: true } : {});
+			const rows = this.arrangement.rows.map((row) => [...row]);
+			const block = { id: `b-${id}`, tree: id };
+			if (arrow && rows.length) rows[rows.length - 1]!.push(block);
+			else rows.push([block]);
+			return { rows };
+		});
+	}
+
+	/** A tap on a separator: its color, thickness and line, bar or arrow, the arrow's way, delete. */
+	private sepMenu(cell: string, evt: PointerEvent): void {
+		const t = this.ctx.t;
+		const style = this.sepStyle(cell);
+		const set = (patch: TocSeparator) =>
+			this.save(() => {
+				this.writeSep(cell, { ...style, ...patch });
+				return this.arrangement;
+			});
+		const menu = new Menu();
+		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
+			let target: Menu | null = null;
+			menu.addItem((i) => {
+				i.setTitle(title).setIcon(icon);
+				target = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
+				if (!target) i.setDisabled(true);
+			});
+			fill(target ?? menu);
+		};
+		submenu(t("presentation.toc.style.color"), "palette", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.sep.textColor")).setIcon("circle-dashed").setChecked(!style.color).onClick(() => set({ color: undefined })));
+			for (const slot of Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]) m.addItem((i) => i.setTitle(t(COLOR_NAMES[slot])).setIcon("circle").setChecked(style.color === slot).onClick(() => set({ color: slot })));
+			for (const hex of this.options().palette) m.addItem((i) => i.setTitle(hex).setIcon("circle").setChecked(style.color === hex).onClick(() => set({ color: hex })));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(style.color, (hex) => set({ color: hex }))));
+		});
+		submenu(t("presentation.toc.sep.thickness"), "minus", (m) => {
+			for (const px of WIDTHS) m.addItem((i) => i.setTitle(t("presentation.toc.style.width", { px })).setIcon("minus").setChecked((style.width ?? 3) === px).onClick(() => set({ width: px })));
+		});
+		if (!style.arrow)
+			submenu(t("presentation.toc.sep.line"), "square-dashed", (m) => {
+				for (const line of TOC_LINES) m.addItem((i) => i.setTitle(t(`presentation.toc.line.${line}`)).setIcon(line === "solid" ? "minus" : "ellipsis").setChecked((style.line ?? "solid") === line).onClick(() => set({ line })));
+			});
+		menu.addSeparator();
+		menu.addItem((i) =>
+			i
+				.setTitle(t(style.arrow ? "presentation.toc.sep.toBar" : "presentation.toc.sep.toArrow"))
+				.setIcon(style.arrow ? "separator-horizontal" : "move-right")
+				.onClick(() => set({ arrow: style.arrow ? undefined : true, reverse: undefined })),
+		);
+		if (style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.reverse")).setIcon("arrow-left-right").onClick(() => set({ reverse: style.reverse ? undefined : true })));
+		menu.addItem((i) => {
+			i.setTitle(t("presentation.toc.sep.delete"))
+				.setIcon("trash-2")
+				.onClick(() =>
+					this.save(() => {
+						this.writeSep(cell, null);
+						return withoutCells(this.arrangement, new Set([cell]));
+					}),
+				);
+			(i as unknown as { setWarning?(on: boolean): void }).setWarning?.(true);
+		});
+		menu.showAtPosition({ x: evt.clientX, y: evt.clientY }, this.el.doc);
+	}
+
+	// ---------- new cards, sizes, long text ----------
+
+	/** A new card at the end of this grid (a child of the box's card), edited right away. */
+	private addCard(): void {
+		if (!this.editable()) return;
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		const cells = this.children.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		const last = cells[cells.length - 1] ?? null;
+		let created: CanvasNodeLike | null = null;
+		if (parent) created = createCard(this.ctx, this.canvas, parent, cells.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height })), null);
+		else {
+			// A page's top level: a card of its own below the lowest one.
+			const size = this.canvas.config.defaultTextNodeDimensions;
+			const low = cells.reduce<CanvasNodeLike | null>((a, n) => (!a || n.y + n.height > a.y + a.height ? n : a), null);
+			mutate(this.ctx, this.canvas, () => {
+				const card = this.canvas.createTextNode({ pos: low ? { x: low.x, y: low.y + low.height + 30 } : { x: 0, y: 0 }, size, save: false, focus: false });
+				if (this.level.page) this.ctx.data.node(card).set({ page: this.level.page });
+				copyCardStyle(this.ctx, last, card);
+				created = card;
+			});
+		}
+		if (!created) return;
+		this.render(true);
+		this.edit((created as CanvasNodeLike).id, true);
+	}
+
+	/**
+	 * The handle at a cell's bottom-right corner (real size): drag it to make the card bigger or
+	 * smaller. The cell follows live; the board card takes the size on release (one undo step).
+	 */
+	private addResizer(cell: HTMLElement, card: HTMLElement, node: CanvasNodeLike): void {
+		const handle = cell.createEl("button", { cls: "clickable-icon opc-toc-resize", attr: { "aria-label": this.ctx.t("presentation.columns.resize") } });
+		setIcon(handle, "move-diagonal-2");
+		let drag: { id: number; x: number; y: number; size: { width: number; height: number } } | null = null;
+		handle.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			drag = { id: e.pointerId, x: e.clientX, y: e.clientY, size: { width: node.width, height: node.height } };
+			try {
+				handle.setPointerCapture(e.pointerId);
+			} catch {
+				// Synthetic pointers can't be captured; the drag still follows over the handle.
+			}
+			cell.addClass("is-resizing");
+		});
+		handle.addEventListener("pointermove", (e) => {
+			if (!drag || e.pointerId !== drag.id) return;
+			e.preventDefault();
+			e.stopPropagation();
+			const k = this.view.zoom || 1;
+			drag.size = { width: Math.max(MIN_CARD, Math.round(node.width + (e.clientX - drag.x) / k)), height: Math.max(MIN_CARD, Math.round(node.height + (e.clientY - drag.y) / k)) };
+			card.setCssProps({ "--opc-card-width": `${drag.size.width}px`, "--opc-card-height": `${drag.size.height}px` });
+			card.querySelector<HTMLElement>(":scope > .opc-columns-replica")?.setCssProps({ "--canvas-node-width": `${drag.size.width}px`, "--canvas-node-height": `${drag.size.height}px` });
+		});
+		const end = (e: PointerEvent) => {
+			if (!drag || e.pointerId !== drag.id) return;
+			e.stopPropagation();
+			const size = drag.size;
+			drag = null;
+			cell.removeClass("is-resizing");
+			// Only a real change (a resize to the same size is not free, see CLAUDE.md).
+			if (size.width === node.width && size.height === node.height) return;
+			const ok = mutate(this.ctx, this.canvas, () => node.moveAndResize({ x: node.x, y: node.y, ...size }));
+			if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));
+		};
+		handle.addEventListener("pointerup", end);
+		handle.addEventListener("pointercancel", end);
+	}
+
+	/**
+	 * Long text wraps at the grid's widest row: a card wider than every row of several cells is
+	 * drawn narrower (its text wraps, it grows in height). The board card keeps its size.
+	 */
+	private wrapLong(): void {
+		if (this.forcedActual) return;
+		const grid = this.sheet.querySelector<HTMLElement>(".opc-toc-grid");
+		if (!grid) return;
+		for (const c of Array.from(grid.querySelectorAll<HTMLElement>(".opc-toc-card.is-wrapped"))) c.removeClass("is-wrapped");
+		const k = this.view.zoom || 1;
+		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row"));
+		const widthOf = (row: HTMLElement) => {
+			const blocks = Array.from(row.querySelectorAll<HTMLElement>(":scope > .opc-toc-block"));
+			if (!blocks.length) return 0;
+			return (blocks[blocks.length - 1]!.getBoundingClientRect().right - blocks[0]!.getBoundingClientRect().left) / k;
+		};
+		let limit = 0;
+		for (const row of rows) if (row.querySelectorAll(".opc-toc-cell:not(.is-sep)").length > 1) limit = Math.max(limit, widthOf(row));
+		if (!limit) return;
+		for (const row of rows) {
+			const excess = widthOf(row) - limit;
+			if (excess <= 1) continue;
+			const widest = Array.from(row.querySelectorAll<HTMLElement>(".opc-toc-card")).reduce<HTMLElement | null>((a, c) => (!a || c.offsetWidth > a.offsetWidth ? c : a), null);
+			if (!widest) continue;
+			const w = Math.max(MIN_WRAP, Math.round(widest.offsetWidth - excess));
+			if (w >= widest.offsetWidth) continue;
+			widest.addClass("is-wrapped");
+			widest.setCssProps({ "--opc-wrap-width": `${w}px` });
+		}
+	}
+
+	// ---------- lasso: pick cells, then cut, copy, paste, look, delete ----------
+
+	/** Turns the lasso on or off (it stays on until turned off; a tool turns it off). */
+	private toggleSelect(): void {
+		this.selecting = !this.selecting;
+		if (this.selecting) {
+			this.endTool();
+			this.tool = null;
+			this.forcedActual = false;
+			this.el.removeClass("has-tool");
+		} else this.picked.clear();
+		this.el.toggleClass("is-selecting", this.selecting);
+		this.render(true);
+	}
+
+	/** A tap with the lasso on: picks the cell or drops it again; a tap beside the cells clears the picks. */
+	private pick(cell: string | null): void {
+		if (cell && isSep(cell)) return;
+		if (!cell) this.picked.clear();
+		else if (this.picked.has(cell)) this.picked.delete(cell);
+		else this.picked.add(cell);
+		this.render(true);
+	}
+
+	private startLasso(x: number, y: number): void {
+		this.dropLasso();
+		const ns = "http://www.w3.org/2000/svg";
+		const svg = this.el.doc.createElementNS(ns, "svg");
+		svg.addClass("opc-toc-lasso");
+		const line = this.el.doc.createElementNS(ns, "polyline");
+		svg.appendChild(line);
+		this.el.appendChild(svg);
+		this.lassoPath = { points: [{ x, y }], svg, line };
+		this.moveLasso(x, y);
+	}
+
+	private moveLasso(x: number, y: number): void {
+		const l = this.lassoPath;
+		if (!l) return;
+		l.points.push({ x, y });
+		const r = this.el.getBoundingClientRect();
+		l.line.setAttribute("points", l.points.map((p) => `${Math.round(p.x - r.left)},${Math.round(p.y - r.top)}`).join(" "));
+	}
+
+	/** The cells whose middle is inside the lasso join the picks. */
+	private endLasso(): void {
+		const l = this.lassoPath;
+		this.dropLasso();
+		if (!l || l.points.length < 3) return;
+		for (const cell of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell[data-id]"))) {
+			const id = cell.dataset.id!;
+			if (isSep(id)) continue;
+			const r = cell.getBoundingClientRect();
+			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, l.points)) this.picked.add(id);
+		}
+		this.render(true);
+	}
+
+	private dropLasso(): void {
+		this.lassoPath?.svg.remove();
+		this.lassoPath = null;
+	}
+
+	/** Right click on a card: its menu (as a long press with a finger or the pen). */
+	private onContext = (evt: MouseEvent) => {
+		const cell = (evt.target as HTMLElement).closest<HTMLElement>(".opc-toc-cell")?.dataset.id;
+		if (!cell || isSep(cell) || !this.editable()) return;
+		evt.preventDefault();
+		evt.stopPropagation();
+		this.cardMenu(cell, evt.clientX, evt.clientY);
+	};
+
+	/**
+	 * The menu of a card and the cells picked with it: cut, copy, paste next to it or inside it
+	 * (as its children), background, border, text size, font, delete.
+	 */
+	private cardMenu(cell: string, x: number, y: number): void {
+		if (!this.editable()) return;
+		const t = this.ctx.t;
+		const ids = (this.picked.has(cell) ? [...this.picked] : [cell]).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
+		const target = this.canvas.nodes.get(cell);
+		if (!target || !ids.length) return;
+		const done = () => {
+			this.picked.clear();
+			this.render(true);
+		};
+		const look = (patch: CardLook) => {
+			if (!styleCards(this.ctx, this.canvas, ids, patch)) new Notice(t("presentation.columns.saveFailed"));
+			done();
+		};
+		const menu = new Menu();
+		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
+			let sub: Menu | null = null;
+			menu.addItem((i) => {
+				i.setTitle(title).setIcon(icon);
+				sub = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
+				if (!sub) i.setDisabled(true);
+			});
+			fill(sub ?? menu);
+		};
+		const count = ids.length;
+		menu.addItem((i) =>
+			i
+				.setTitle(t("presentation.toc.lasso.cut", { n: count }))
+				.setIcon("scissors")
+				.onClick(() => {
+					gridClip.value = { canvas: this.canvas, ids, cut: true };
+					done();
+				}),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("presentation.toc.lasso.copy", { n: count }))
+				.setIcon("copy")
+				.onClick(() => {
+					gridClip.value = { canvas: this.canvas, ids, cut: false };
+					done();
+				}),
+		);
+		const clip = gridClip.value;
+		if (clip && clip.canvas === this.canvas && clip.ids.some((id) => this.canvas.nodes.has(id))) {
+			const paste = (inside: boolean) => {
+				const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+				if (!pasteClip(this.ctx, this.canvas, clip, target, inside, parent).length) new Notice(t("presentation.toc.lasso.cannotPaste"));
+				done();
+			};
+			menu.addItem((i) => i.setTitle(t("presentation.toc.lasso.pasteNear")).setIcon("clipboard-paste").onClick(() => paste(false)));
+			menu.addItem((i) => i.setTitle(t("presentation.toc.lasso.pasteInside")).setIcon("corner-down-right").onClick(() => paste(true)));
+		}
+		menu.addSeparator();
+		submenu(t("presentation.toc.lasso.background"), "paint-bucket", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.none")).setIcon("circle-dashed").onClick(() => look({ color: null })));
+			for (const slot of Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]) m.addItem((i) => i.setTitle(t(COLOR_NAMES[slot])).setIcon("circle").onClick(() => look({ color: slot })));
+			for (const hex of this.options().palette) m.addItem((i) => i.setTitle(hex).setIcon("circle").onClick(() => look({ color: hex })));
+		});
+		submenu(t("presentation.toc.lasso.border"), "square-dashed", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("square").onClick(() => look({ border: null })));
+			for (const b of BORDER_STYLES) m.addItem((i) => i.setTitle(t(`presentation.toc.lasso.borderStyle.${b}`)).setIcon(b === "solid" ? "square" : b === "none" ? "square-dashed-bottom" : "square-dashed").onClick(() => look({ border: b })));
+		});
+		submenu(t("presentation.toc.lasso.textSize"), "a-large-small", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ fontSize: null })));
+			for (const px of TEXT_SIZES) m.addItem((i) => i.setTitle(`${px} px`).setIcon("type").onClick(() => look({ fontSize: px })));
+		});
+		submenu(t("presentation.toc.lasso.font"), "pen-line", (m) => {
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ font: null })));
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.hand")).setIcon("pen-line").onClick(() => look({ font: "hand" })));
+		});
+		menu.addSeparator();
+		menu.addItem((i) => {
+			i.setTitle(t("presentation.toc.lasso.delete", { n: count }))
+				.setIcon("trash-2")
+				.onClick(() => {
+					if (!deleteCards(this.ctx, this.canvas, ids)) new Notice(t("presentation.columns.saveFailed"));
+					done();
+				});
+			(i as unknown as { setWarning?(on: boolean): void }).setWarning?.(true);
+		});
+		menu.showAtPosition({ x, y }, this.el.doc);
+	}
+
 	// ---------- tools: pen, highlighter, text color ----------
 
 	/** The tools offered here (by the modules that are on; none on a read-only board). */
@@ -1341,6 +1765,12 @@ export class TocView {
 
 	/** A tool button: turns the tool on (or off, when it is on). The same ink and marks as on the board. */
 	private useTool(tool: ColumnTool): void {
+		// Tools are exclusive: a tool ends the lasso.
+		if (this.selecting) {
+			this.selecting = false;
+			this.picked.clear();
+			this.el.removeClass("is-selecting");
+		}
 		const was = this.tool;
 		this.endTool();
 		if (was === tool) return this.toolChanged();
@@ -1513,7 +1943,7 @@ export class TocView {
 	// ---------- editing ----------
 
 	/** Edits a text card in its cell; the change goes to the board card (one undo step). */
-	edit(id: string): void {
+	edit(id: string, fresh = false): void {
 		const node = this.canvas.nodes.get(id);
 		const card = this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(id)}"]`);
 		if (!node || !card || nodeType(node) !== "text" || this.editing || !this.editable()) return;
@@ -1538,6 +1968,11 @@ export class TocView {
 		});
 		input.addEventListener("blur", () => {
 			this.editing = null;
+			// A card just added and left empty goes away again.
+			if (fresh && (cancelled || !input.value.trim())) {
+				mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
+				return this.render(true);
+			}
 			if (!cancelled && input.value !== before) {
 				const ok = mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text: input.value }));
 				if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));

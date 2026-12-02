@@ -53,6 +53,66 @@ const WALK_KEYS = ["walk.up", "walk.down", "walk.left", "walk.right", "walk.end"
 const COLUMN_KEYS = ["columns.child", "columns.sibling", "columns.edit"] as const;
 const SIDE: Record<Dir, EdgeSide> = { right: "right", left: "left", down: "bottom", up: "top" };
 const OPPOSITE: Record<Dir, EdgeSide> = { right: "left", left: "right", down: "top", up: "bottom" };
+
+/**
+ * A new card under `parent` (after `after` among its children, else last), placed on the
+ * board as a mind map places it: beside the parent and its other children, making room among
+ * them, linked by an arrow; inside a group when the parent is a group. One undo step.
+ */
+export function createCard(ctx: ModuleContext<object>, canvas: CanvasLike, parent: CanvasNodeLike, held: TNode[], after: CanvasNodeLike | null): CanvasNodeLike | null {
+	const size = canvas.config.defaultTextNodeDimensions;
+	let created: CanvasNodeLike | null = null;
+	const ok = mutate(ctx, canvas, () => {
+		if (nodeType(parent) === "group") {
+			// What the group holds reads top to bottom: the new card goes below `after` (the
+			// cards under it move down) or below the last one.
+			const below = after && held.some((h) => h.id === after.id) ? after : null;
+			const lowest = held.reduce<TNode | null>((low, h) => (!low || h.y + h.height > low.y + low.height ? h : low), null);
+			const anchor = below ?? lowest;
+			const pos = anchor ? { x: anchor.x, y: anchor.y + anchor.height + GROUP_PAD } : { x: parent.x + GROUP_PAD, y: parent.y + GROUP_PAD * 2 };
+			if (below) {
+				for (const h of held) {
+					const n = canvas.nodes.get(h.id);
+					if (n && n !== below && n.y >= below.y + below.height) n.moveTo({ x: n.x, y: n.y + size.height + GROUP_PAD });
+				}
+			}
+			created = canvas.createTextNode({ pos, size, save: false, focus: false });
+			copyCardStyle(ctx, after ?? held.map((h) => canvas.nodes.get(h.id)).find((n) => !!n), created);
+			// The group grows around everything it holds.
+			const inside = [created, ...held.map((h) => canvas.nodes.get(h.id)).filter((n): n is CanvasNodeLike => !!n)];
+			const right = Math.max(parent.x + parent.width, ...inside.map((n) => n.x + n.width + GROUP_PAD));
+			const bottom = Math.max(parent.y + parent.height, ...inside.map((n) => n.y + n.height + GROUP_PAD));
+			if (right > parent.x + parent.width || bottom > parent.y + parent.height) parent.moveAndResize({ x: parent.x, y: parent.y, width: right - parent.x, height: bottom - parent.y });
+			return;
+		}
+		const linked = after && [...canvas.edges.values()].some((e) => e.from.node === parent && e.to.node === after);
+		let dir: Dir;
+		let pos: { x: number; y: number };
+		if (after && linked) {
+			dir = directionBetween(parent, after);
+			pos = makeSiblingRoom(canvas, parent, after, size);
+		} else {
+			dir = growthOf(canvas, parent);
+			const kids = childrenOf(
+				[...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })),
+				parent.id,
+			)
+				.map((id) => canvas.nodes.get(id))
+				.filter((n): n is CanvasNodeLike => !!n);
+			pos = childPosition(parent, kids, size, dir);
+		}
+		created = canvas.createTextNode({ pos, size, save: false, focus: false });
+		copyCardStyle(ctx, after && linked ? after : parent, created);
+		const color = parent.color;
+		canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: created.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
+		recordChild(ctx, canvas, parent, created, after && linked ? after.id : undefined);
+	});
+	if (!ok || !created) return null;
+	const card: CanvasNodeLike = created;
+	// A map with a recorded layout arranges itself again, as after a card dropped into it.
+	if (nodeType(parent) !== "group") layoutNewCard(ctx, canvas, card, after?.id);
+	return card;
+}
 /** A press that moved less than this is a tap (jump to that card). */
 const TAP_MOVE = 6;
 const ZOOM_STEP = 0.5;
@@ -220,66 +280,6 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 
 	// ---------- adding cards from the column view ----------
 
-	/**
-	 * A new card under `parent` (after `after` among its children, else last), placed on the
-	 * board as a mind map places it: beside the parent and its other children, making room among
-	 * them, linked by an arrow; inside a group when the parent is a group. One undo step.
-	 */
-	const createCard = (canvas: CanvasLike, parent: CanvasNodeLike, held: TNode[], after: CanvasNodeLike | null): CanvasNodeLike | null => {
-		const size = canvas.config.defaultTextNodeDimensions;
-		let created: CanvasNodeLike | null = null;
-		const ok = mutate(ctx, canvas, () => {
-			if (nodeType(parent) === "group") {
-				// What the group holds reads top to bottom: the new card goes below `after` (the
-				// cards under it move down) or below the last one.
-				const below = after && held.some((h) => h.id === after.id) ? after : null;
-				const lowest = held.reduce<TNode | null>((low, h) => (!low || h.y + h.height > low.y + low.height ? h : low), null);
-				const anchor = below ?? lowest;
-				const pos = anchor ? { x: anchor.x, y: anchor.y + anchor.height + GROUP_PAD } : { x: parent.x + GROUP_PAD, y: parent.y + GROUP_PAD * 2 };
-				if (below) {
-					for (const h of held) {
-						const n = canvas.nodes.get(h.id);
-						if (n && n !== below && n.y >= below.y + below.height) n.moveTo({ x: n.x, y: n.y + size.height + GROUP_PAD });
-					}
-				}
-				created = canvas.createTextNode({ pos, size, save: false, focus: false });
-				copyCardStyle(ctx, after ?? held.map((h) => canvas.nodes.get(h.id)).find((n) => !!n), created);
-				// The group grows around everything it holds.
-				const inside = [created, ...held.map((h) => canvas.nodes.get(h.id)).filter((n): n is CanvasNodeLike => !!n)];
-				const right = Math.max(parent.x + parent.width, ...inside.map((n) => n.x + n.width + GROUP_PAD));
-				const bottom = Math.max(parent.y + parent.height, ...inside.map((n) => n.y + n.height + GROUP_PAD));
-				if (right > parent.x + parent.width || bottom > parent.y + parent.height) parent.moveAndResize({ x: parent.x, y: parent.y, width: right - parent.x, height: bottom - parent.y });
-				return;
-			}
-			const linked = after && [...canvas.edges.values()].some((e) => e.from.node === parent && e.to.node === after);
-			let dir: Dir;
-			let pos: { x: number; y: number };
-			if (after && linked) {
-				dir = directionBetween(parent, after);
-				pos = makeSiblingRoom(canvas, parent, after, size);
-			} else {
-				dir = growthOf(canvas, parent);
-				const kids = childrenOf(
-					[...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })),
-					parent.id,
-				)
-					.map((id) => canvas.nodes.get(id))
-					.filter((n): n is CanvasNodeLike => !!n);
-				pos = childPosition(parent, kids, size, dir);
-			}
-			created = canvas.createTextNode({ pos, size, save: false, focus: false });
-			copyCardStyle(ctx, after && linked ? after : parent, created);
-			const color = parent.color;
-			canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: created.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
-			recordChild(ctx, canvas, parent, created, after && linked ? after.id : undefined);
-		});
-		if (!ok || !created) return null;
-		const card: CanvasNodeLike = created;
-		// A map with a recorded layout arranges itself again, as after a card dropped into it.
-		if (nodeType(parent) !== "group") layoutNewCard(ctx, canvas, card, after?.id);
-		return card;
-	};
-
 	/** Adds a child of the current card, or a sibling right after it, and edits it. */
 	const addCard = (canvas: CanvasLike, kind: "child" | "sibling") => {
 		const walk = walks.get(canvas);
@@ -297,7 +297,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		endTool(canvas, walk);
 		const held = edges.filter((e) => e.from === parent.id && e.inside).map((e) => nodes.get(e.to)).filter((n): n is TNode => !!n);
 		const step = canvas.history.current;
-		const card = createCard(canvas, parent, held, kind === "sibling" ? node : null);
+		const card = createCard(ctx, canvas, parent, held, kind === "sibling" ? node : null);
 		if (!card) return;
 		walk.fresh = { id: card.id, step, back: node.id };
 		walk.visited.set(parent.id, card.id);

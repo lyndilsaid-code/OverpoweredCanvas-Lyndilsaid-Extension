@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -114,6 +114,21 @@ describe("table of contents arrangement", () => {
 	});
 
 	describe("sub-groups", () => {
+		it("never dissolves a sub-group when one sub-group is dropped into another, or a cell moves inside its own sub-group", () => {
+			const kids4 = ["H", "D1", "C", "D2"];
+			const nested: TocArrangement = { rows: [[{ id: "G", color: "1", tree: { dir: "col", items: [{ dir: "row", items: ["H", "D1"], group: { id: "S1", color: "2" } }, { dir: "row", items: ["C", "D2"], group: { id: "S2", color: "3" } }] } }]] };
+			// S2 into S1 (beside H): S1 holds S2, both outlines stay, inside G.
+			const into = moveIn(nested, { kind: "sub", sub: "S2" }, { kind: "cell", card: "H", side: "right" }, kids4, "n");
+			expect(groupsAround(into, "C")).toEqual(["G", "S1", "S2"]);
+			expect(groupsAround(into, "H")).toEqual(["G", "S1"]);
+			// The first cell of a two-cell sub-group dropped below its last: still that sub-group.
+			const below = moveIn(nested, { kind: "card", card: "C" }, { kind: "cell", card: "D2", side: "bottom" }, kids4, "n");
+			expect(findSub(below, "S2")!.split).toEqual({ dir: "col", items: ["D2", "C"], group: { id: "S2", color: "3" } });
+			// The same three levels deep.
+			const deep: TocArrangement = { rows: [[{ id: "G", color: "1", tree: { dir: "col", items: ["H", { dir: "col", items: ["D1", { dir: "row", items: ["C", "D2"], group: { id: "S3", color: "4" } }], group: { id: "S2", color: "3" } }] } }]] };
+			const deeper = moveIn(deep, { kind: "card", card: "C" }, { kind: "cell", card: "D2", side: "bottom" }, kids4, "n");
+			expect(groupsAround(deeper, "C")).toEqual(["G", "S2", "S3"]);
+		});
 		/** B, C, D in one group (a row). */
 		const grouped = () => {
 			let arr = simpleArrangement(kids, 5);
@@ -134,9 +149,10 @@ describe("table of contents arrangement", () => {
 		it("nests sub-groups in sub-groups", () => {
 			let arr = moveIn(grouped(), { kind: "card", card: "D" }, { kind: "sub", card: "C", side: "bottom" }, kids, "s1");
 			arr = moveIn(arr, { kind: "card", card: "B" }, { kind: "sub", card: "D", side: "right" }, kids, "s2");
-			// B left the group's top level: s1 holds the whole group now, so it is the group's outline.
-			expect(subGroupsOf(arr.rows[0]![0]!.tree).map((s) => s.group!.id)).toEqual(["s2"]);
-			expect(groupsAround(arr, "B")).toEqual([arr.rows[0]![0]!.id, "s2"]);
+			// B left the group's top level: s1 holds the whole group now and stays a level of its own
+			// (groups nest as deep as they go; nothing dissolves by itself).
+			expect(subGroupsOf(arr.rows[0]![0]!.tree).map((s) => s.group!.id)).toEqual(["s1", "s2"]);
+			expect(groupsAround(arr, "B")).toEqual([arr.rows[0]![0]!.id, "s1", "s2"]);
 			// With a cell left beside them, both levels stay.
 			let deep = moveIn(grouped(), { kind: "card", card: "D" }, { kind: "sub", card: "C", side: "bottom" }, kids, "s1");
 			deep = moveIn(deep, { kind: "card", card: "E" }, { kind: "cell", card: "B", side: "left" }, kids, "x");
@@ -226,5 +242,26 @@ describe("named groups", () => {
 		expect(namedGroups(arr)).toEqual(new Map([["N", "g"], ["M", "s"]]));
 		arr = setGroupName(arr, "s", undefined);
 		expect(namedGroups(arr)).toEqual(new Map([["N", "g"]]));
+	});
+
+	it("a card linked elsewhere leaves its named group, which keeps its other cells and its name", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g", card: "N", tree: { dir: "row", items: ["a", "b"] } }, { id: "x", tree: "c" }]] };
+		const out = withoutCells(arr, new Set(["a"]));
+		expect(cardsOf(out.rows[0]![0]!.tree)).toEqual(["b"]);
+		expect(namedGroups(out)).toEqual(new Map([["N", "g"]]));
+		expect(namedGroups(withoutCells(out, new Set(["b"])))).toEqual(new Map());
+	});
+
+	it("keeps separators where they were put, never makes a group of them, and drops them on request", () => {
+		const stored: TocArrangement = { rows: [[{ id: "a", tree: "a" }, { id: "s", tree: "sep:1" }, { id: "b", tree: "b" }], [{ id: "h", tree: "sep:2" }]] };
+		const arr = normalize(stored, ["a", "b", "c"], 3);
+		expect(arr.rows.map((r) => r.map((b) => b.tree))).toEqual([["a", "sep:1", "b"], ["sep:2", "c"]]);
+		expect(isSep("sep:1")).toBe(true);
+		expect(isSep("a")).toBe(false);
+		const moved = moveIn(arr, { kind: "card", card: "sep:2" }, { kind: "cell", card: "a", side: "bottom", stack: true }, ["a", "b", "c"], "n");
+		expect(cardsOf(moved.rows[0]![0]!.tree)).toEqual(["a", "sep:2"]);
+		expect(moved.rows[0]![0]!.stack).toBe(true);
+		const gone = withoutCells(moved, new Set(["sep:1"]));
+		expect(gone.rows.flat().flatMap((b) => cardsOf(b.tree))).not.toContain("sep:1");
 	});
 });
