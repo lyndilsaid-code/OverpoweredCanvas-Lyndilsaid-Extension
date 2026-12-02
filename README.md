@@ -38,8 +38,9 @@ automatically before Canvas ⇄ Markdown rewrites a canvas or a note (if the cop
 nothing is changed), before a restore, and once a day of every canvas, the plugin's data files and its settings
 (a full backup); or by hand. Restore any copy of the open file (also from full backups), or
 everything a full backup holds, from the commands or the file's ⋮ menu; the current version is
-backed up first. Copies are JSON files in the `Backups` folder inside the plugin's files folder
-(not indexed as notes or canvases). The settings show how much space the backups take; choose how
+backed up first. Copies are compressed JSON files (`.json.gz`, several times smaller; can be
+switched off) in the `Backups` folder inside the plugin's files folder (not indexed as notes or
+canvases); older plain copies restore as before. The settings show how much space the backups take; choose how
 many copies per file and how many full backups to keep (each new one replaces the oldest). The extension's features have their own settings section and
 their own tutorials list, apart from the original ones.
 
@@ -55,7 +56,24 @@ or out of a named group in the grid moves into or out of the group on the board,
 auto layout arrange themselves again. New names start as the standard name of the settings (a
 word or a symbol). Groups made before stay as they are until **Convert to named groups** is run on
 a canvas (command palette or the tab's ⋮ menu); a backup is saved first, and names made with
-0.27.0 are repaired. Group outlines can be up to 32 px thick.
+0.27.0 are repaired. Group outlines can be up to 32 px thick. A name with a link shows like a card
+title (the link collapsed). Each level of groups can have a preset in the settings (the first
+group, its first sub-group and so on, **+** adds a level): color, width, border line and corners;
+what is changed on a group in the grid wins over the preset. The grid's frame (background, border,
+thickness, corners, padding, smallest width) and the size of the enter button are set there too.
+
+**New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
+floating; with keys, the card menu, Column or Grid mode, or at the end of an arrow dragged into
+empty space) takes its color, text size and font; new "grow sideways" cards stop at the maximum
+width and wrap; a map arranged with Auto layout arranges itself again when a card is added and
+once more when you finish writing it. With one card selected (also while writing in it) the
+toolbar shows arrows to its parent, previous and next sibling and first child. **Fit text
+(hard)** fits every card (or the selected ones) to its text; **Fit text (soft)** leaves alone
+cards with pen strokes and cards resized by hand. Each of these can be turned off.
+
+**Settings index** (Lyndilsaid Extension) — the top of the settings lists every section, module
+and part of a module's options; a tap opens it and scrolls there. The table of contents and the
+column view have separate headings.
 
 **Right-click menu style** — text size, spacing, width, corners, icons, shadow and colors (light and
 dark mode) of the menus of canvases, with a live preview; right-click and ⋮ menus everywhere when
@@ -274,6 +292,8 @@ Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up th
 Named groups have no keys: name a group with the icon beside its handle in the table of contents,
 tap the name to edit it, hold it to take it out; **Convert to named groups** is in the command
 palette and the tab's ⋮ menu.
+Moving to the parent, a sibling or the first child without keys: the arrows in the toolbar above a
+selected card. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the
 **Shortcuts** window (the **?** button of a canvas' side bar, the command palette, or the top of the

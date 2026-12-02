@@ -8,6 +8,7 @@ import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { ensureToc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
+import { SCHEMA_KEY } from "../data/schema";
 
 /** The practice canvas's path (its backups are deleted when the tutorial ends). */
 const boardPath = (rt: TutorialRuntime) => rt.canvas.view.file?.path ?? "";
@@ -244,8 +245,81 @@ const namedGroups: TutorialDefinition = {
 				if (tocEl(rt)) rt.command("presentation:toc");
 			},
 		},
+		{ title: "tut.named.style.title", body: "tut.named.style.body" },
 		{ title: "tut.named.end.title", body: "tut.named.end.body" },
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups];
+/** The card added under the root in the "new cards" tutorial, if any. */
+const newChild = (rt: TutorialRuntime) => {
+	const data = rt.now();
+	const ids = new Set((data.edges ?? []).filter((e) => e.fromNode === "nc-root").map((e) => e.toNode));
+	return (data.nodes ?? []).find((n) => ids.has(n.id) && n.id !== "nc-a" && n.id !== "nc-b");
+};
+
+const newCards: TutorialDefinition = {
+	id: "new-cards",
+	icon: "git-branch-plus",
+	title: "tut.newcards.title",
+	summary: "tut.newcards.summary",
+	modules: ["mindmap", "auto-resize", "auto-layout"],
+	board: (t) => ({
+		nodes: [
+			card("nc-root", t("tut.newcards.board.root"), 0, 100, 240, 80, { color: "1", [SCHEMA_KEY]: { fontSize: 22 } }),
+			card("nc-a", t("tut.newcards.board.a"), 360, 0, 200, 60),
+			card("nc-b", t("tut.newcards.board.b"), 360, 200, 200, 60),
+		],
+		edges: [edge("nc-e1", "nc-root", "right", "nc-a", "left"), edge("nc-e2", "nc-root", "right", "nc-b", "left")],
+		root: { mapLayouts: { "nc-root": "right" } },
+	}),
+	steps: [
+		{ title: "tut.newcards.s1.title", body: "tut.newcards.s1.body" },
+		{
+			title: "tut.newcards.s2.title",
+			body: "tut.newcards.s2.body",
+			task: "tut.newcards.s2.task",
+			touch: "tut.newcards.s2.touch",
+			focus: ["nc-root"],
+			check: (rt) => newChild(rt)?.color === "1",
+			demo: (rt) => {
+				rt.select(["nc-root"]);
+				rt.command("mindmap:add-child");
+			},
+		},
+		{
+			title: "tut.newcards.s3.title",
+			body: "tut.newcards.s3.body",
+			task: "tut.newcards.s3.task",
+			touch: "tut.newcards.s3.touch",
+			check: (rt) => (newChild(rt)?.text ?? "").trim().length >= 60,
+			demo: (rt) => {
+				const id = newChild(rt)?.id;
+				const node = id ? rt.node(id) : undefined;
+				if (node) rt.change(() => node.setData({ ...node.getData(), text: rt.t("tut.newcards.board.long") }));
+			},
+		},
+		{
+			title: "tut.newcards.s4.title",
+			body: "tut.newcards.s4.body",
+			task: "tut.newcards.s4.task",
+			touch: "tut.newcards.s4.touch",
+			enter: (rt) => rt.select(["nc-a"]),
+			check: (rt) => rt.selected().length === 1 && rt.selected()[0] === "nc-root",
+			demo: (rt) => rt.select(["nc-root"]),
+		},
+		{
+			title: "tut.newcards.s5.title",
+			body: "tut.newcards.s5.body",
+			task: "tut.newcards.s5.task",
+			touch: "tut.newcards.s5.touch",
+			check: (rt) => !!rt.extra("nc-a").autoFit && !!rt.extra("nc-b").autoFit,
+			demo: (rt) => {
+				rt.select([]);
+				rt.command("auto-resize:fit-cards-soft");
+			},
+		},
+		{ title: "tut.newcards.end.title", body: "tut.newcards.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards];
