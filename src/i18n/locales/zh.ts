@@ -545,6 +545,8 @@ export const zh: Record<I18nKey, string> = {
 	"noteBlocks.hold.desc": "笔记旁打开白板时，按住一行多长时间（毫秒）后拿起它的块。在此之前移动则照常滚动或选择文字。",
 	"noteBlocks.phones.name": "在手机的笔记中使用",
 	"noteBlocks.phones.desc": "关闭时：手机上的笔记照常工作，收件箱按钮隐藏，因为手机上很难并排显示笔记和白板。在白板上把卡片移到目标上的功能不受影响。",
+	"noteBlocks.moveOut.name": "把块移出原笔记",
+	"noteBlocks.moveOut.desc": "关闭:放下的块仍留在原笔记中(副本)。开启:一旦放到画布、另一条笔记或抽屉中,就会从原笔记删除(在该笔记中撤销即可恢复)。",
 	"noteBlocks.touchHold.name": "在触摸屏上长按拿起块",
 	"noteBlocks.touchHold.desc": "关闭时：长按照常选择文字，块通过手柄移动。开启时：笔记旁打开白板时，长按一行会拿起它的块。",
 	"noteBlocks.handleSetting.name": "拖动手柄",

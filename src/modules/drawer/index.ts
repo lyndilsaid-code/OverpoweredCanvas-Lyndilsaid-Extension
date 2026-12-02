@@ -7,7 +7,7 @@
  * its links. Used entries stay, dimmed. Blocks dragged from a note onto the drawer are added to it.
  * "Empty the drawer" lets the note go (and can delete a note that was only a container).
  */
-import { Component, MarkdownRenderer, Menu, Modal, Notice, Setting, TFile, normalizePath, setIcon, type App } from "obsidian";
+import { Component, Keymap, MarkdownRenderer, Menu, Modal, Notice, Setting, TFile, normalizePath, setIcon, type App } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
@@ -478,6 +478,14 @@ export const drawerModule = defineModule<DrawerSettings>({
 			});
 			chips = panel.createDiv({ cls: "opc-drawer-chips" });
 			list = panel.createDiv({ cls: "opc-drawer-list" });
+			// Links in entries (a PDF++ quote's page link) open like in a note.
+			list.addEventListener("click", (e) => {
+				const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
+				if (!a) return;
+				e.preventDefault();
+				const href = a.dataset.href ?? a.getAttribute("href") ?? "";
+				if (href) void app.workspace.openLinkText(href, notePath(), Keymap.isModEvent(e));
+			});
 			const resize = panel.createDiv({ cls: "opc-drawer-resize", attr: { "aria-label": t("drawer.resize") } });
 			// Move by the title, resize by the corner.
 			grip.addEventListener("pointerdown", (e) => {

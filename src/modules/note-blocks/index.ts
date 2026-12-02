@@ -29,6 +29,8 @@ interface NoteBlocksSettings {
 	phones: boolean;
 	/** A long press picks up the block on touch screens too (it normally selects text there). */
 	touchHold: boolean;
+	/** A block dropped somewhere else leaves its note (moved instead of copied). */
+	moveOut: boolean;
 	/** A drag handle beside the line under the mouse. */
 	handle: boolean;
 	/** Show the handle only while a canvas is open beside the note. */
@@ -153,13 +155,14 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 	description: "noteBlocks.desc",
 	group: "data",
 	defaultEnabled: true,
-	defaultSettings: { holdMs: 350, phones: false, touchHold: false, handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", handleSymbol: "", handleImage: "" },
+	defaultSettings: { holdMs: 350, phones: false, touchHold: false, moveOut: false, handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", handleSymbol: "", handleImage: "" },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		return {
 			holdMs: typeof s.holdMs === "number" && s.holdMs >= 150 && s.holdMs <= 2000 ? s.holdMs : defaults.holdMs,
 			phones: typeof s.phones === "boolean" ? s.phones : defaults.phones,
 			touchHold: typeof s.touchHold === "boolean" ? s.touchHold : defaults.touchHold,
+			moveOut: typeof s.moveOut === "boolean" ? s.moveOut : defaults.moveOut,
 			handle: typeof s.handle === "boolean" ? s.handle : defaults.handle,
 			handleNeedsCanvas: typeof s.handleNeedsCanvas === "boolean" ? s.handleNeedsCanvas : defaults.handleNeedsCanvas,
 			dropZones: typeof s.dropZones === "boolean" ? s.dropZones : defaults.dropZones,
@@ -618,8 +621,19 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			});
 		});
 
-		const startDrag = (block: Block, source: MarkdownView | null, x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void, more: readonly string[] = []) => {
+		const startDrag = (block: Block, source: MarkdownView | null, x: number, y: number, pointerId: number | null, report?: (where: DropResult) => void, more: readonly string[] = []) => {
 			const doc = activeDocument;
+			// Moved instead of copied (setting): the block leaves its note once it landed.
+			const before = source?.editor.getValue();
+			const done = (where: DropResult) => {
+				if (where && source && ctx.settings.moveOut && block.from >= 0 && source.editor.getValue() === before) {
+					const { editor } = source;
+					const last = editor.lineCount() - 1;
+					if (block.to < last) editor.replaceRange("", { line: block.from, ch: 0 }, { line: block.to + 1, ch: 0 });
+					else editor.replaceRange("", block.from > 0 ? { line: block.from - 1, ch: editor.getLine(block.from - 1).length } : { line: 0, ch: 0 }, { line: last, ch: editor.getLine(last).length });
+				}
+				report?.(where);
+			};
 			const notes = () => app.workspace.getLeavesOfType("markdown").map((l) => l.view).filter((v): v is MarkdownView => v instanceof MarkdownView && v !== source && v.containerEl.isShown());
 			// Where the block would go in a note: a line between the blocks.
 			const line = doc.body.createDiv({ cls: "opc-note-blocks-line" });
@@ -672,28 +686,28 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 
 			const finish = (drop: boolean) => {
 				cleanup();
-				if (!drop) return done?.(null);
+				if (!drop) return done(null);
 				if (source && drawerHost.isOver(last.x, last.y)) {
 					zones?.remove();
 					for (const text of [block.text, ...more]) drawerHost.add(text);
-					return done?.("drawer");
+					return done("drawer");
 				}
 				const target = targetAt(last.x, last.y, zones);
 				zones?.remove();
 				if (target) {
 					let prev = dropCard(target, block.text);
-					if (!prev) return done?.(null);
+					if (!prev) return done(null);
 					// Several blocks: each one below the one before (its sibling in a map).
 					for (const text of more) prev = dropCard({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, text) ?? prev;
-					return done?.("canvas");
+					return done("canvas");
 				}
 				const spot = noteSpotAt(notes(), last.x, last.y);
 				if (spot) {
 					// Inserted at the same place from the last one up, so they keep their order.
 					for (const text of [block.text, ...more].reverse()) insertAt(spot, text);
-					return done?.("note");
+					return done("note");
 				}
-				done?.(null);
+				done(null);
 			};
 
 			const onPointerMove = (e: PointerEvent) => {
@@ -977,6 +991,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			.setName(ctx.t("noteBlocks.touchHold.name"))
 			.setDesc(ctx.t("noteBlocks.touchHold.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.touchHold).onChange((v) => ctx.updateSettings({ touchHold: v })));
+		new Setting(el)
+			.setName(ctx.t("noteBlocks.moveOut.name"))
+			.setDesc(ctx.t("noteBlocks.moveOut.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.moveOut).onChange((v) => ctx.updateSettings({ moveOut: v })));
 		new Setting(el)
 			.setName(ctx.t("noteBlocks.handleSetting.name"))
 			.setDesc(ctx.t("noteBlocks.handleSetting.desc"))

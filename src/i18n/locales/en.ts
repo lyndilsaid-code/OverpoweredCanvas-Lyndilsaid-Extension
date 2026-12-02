@@ -547,6 +547,8 @@ export const en = {
 	"noteBlocks.hold.desc": "How long to hold a line (milliseconds) before its block is picked up, with a canvas open beside the note. Moving sooner scrolls or selects text as usual.",
 	"noteBlocks.phones.name": "Use in notes on phones",
 	"noteBlocks.phones.desc": "Off: notes on phones behave as usual and the inbox button is hidden, since a note and a canvas rarely fit side by side there. Moving cards onto the targets on the board keeps working.",
+	"noteBlocks.moveOut.name": "Move blocks out of their note",
+	"noteBlocks.moveOut.desc": "Off: a dropped block stays in its note too (a copy). On: once it landed on a canvas, in another note or in the drawer, it is removed from the note it came from (Undo in that note brings it back).",
 	"noteBlocks.touchHold.name": "Long press picks up blocks on touch screens",
 	"noteBlocks.touchHold.desc": "Off: a long press selects text as usual, and blocks move with the handle. On: a long press on a line picks up its block while a canvas is open beside the note.",
 	"noteBlocks.handleSetting.name": "Drag handle",
