@@ -110,7 +110,12 @@ export function simpleArrangement(children: readonly string[], perRow: number): 
  * one cell is no group), a row inside a row (or a column inside a column) is merged into it,
  * unless it is a sub-group (its outline stays).
  */
-function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>): TocTree | null {
+/**
+ * `tree` with only the cards of `keep` (each once). A group left with one item: a split inside it
+ * becomes the group's own layout (the outline stays); a single cell leaves the group, unless the
+ * group is named or `keepSingles` (the middle of a move: the cell is about to get company back).
+ */
+function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>, keepSingles = false): TocTree | null {
 	if (typeof tree === "string") {
 		if (!keep.has(tree) || seen.has(tree)) return null;
 		seen.add(tree);
@@ -118,14 +123,20 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>): Toc
 	}
 	const items: TocTree[] = [];
 	for (const item of tree.items) {
-		const kept = prune(item, keep, seen);
+		const kept = prune(item, keep, seen, keepSingles);
 		if (kept === null) continue;
 		if (typeof kept !== "string" && kept.dir === tree.dir && !kept.group) items.push(...kept.items);
 		else items.push(kept);
 	}
 	if (items.length === 0) return null;
-	// A named sub-group stays a group with one cell: its name is a level of the hierarchy.
-	if (items.length === 1 && !tree.group?.card) return items[0]!;
+	if (items.length === 1) {
+		const only = items[0]!;
+		if (!tree.group) return only;
+		// A group around one split: the split's layout is the group's (never lose the outline).
+		if (typeof only !== "string" && !only.group) return { dir: only.dir, items: only.items, group: { ...tree.group } };
+		// A named sub-group stays a group with one cell: its name is a level of the hierarchy.
+		if (typeof only === "string" && !tree.group.card && !keepSingles) return only;
+	}
 	return tree.group ? { dir: tree.dir, items, group: { ...tree.group } } : { dir: tree.dir, items };
 }
 
@@ -155,11 +166,10 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 			let tree = prune(block.tree, keep, seen);
 			if (tree === null) continue;
 			let meta = typeof tree !== "string" || block.card ? metaOf(block) : {};
-			// A sub-group holding the whole group is the group itself: one outline, not two. In a
-			// stack (no outline) it becomes the group, with its own outline. Two names stay two levels.
-			if (typeof tree !== "string" && tree.group && !(block.card && tree.group.card)) {
-				if (block.stack) meta = styleOf(tree.group);
-				else if (tree.group.card) meta = { ...meta, card: tree.group.card };
+			// A sub-group alone in a stack (no outline) becomes the group, with its own outline. A
+			// sub-group alone in a group stays a level of its own: groups nest as deep as they go.
+			if (typeof tree !== "string" && tree.group && block.stack) {
+				meta = styleOf(tree.group);
 				tree = { dir: tree.dir, items: tree.items };
 			}
 			out.push({ id: unique(block.id), tree, ...meta });
@@ -261,14 +271,14 @@ function wrapAsSub(tree: TocTree, target: string, payload: TocTree, side: Side, 
 }
 
 /** Takes `cards` out of every block but `except` (groups close up; an emptied block goes away). */
-function withoutCards(arr: TocArrangement, cards: ReadonlySet<string>, except?: TocBlock): TocArrangement {
+function withoutCards(arr: TocArrangement, cards: ReadonlySet<string>, except?: TocBlock, keepSingles = false): TocArrangement {
 	const rows = arr.rows
 		.map((row) =>
 			row
 				.map((b) => {
 					if (b === except) return b;
 					const all = new Set(cardsOf(b.tree).filter((c) => !cards.has(c)));
-					const tree = prune(b.tree, all, new Set());
+					const tree = prune(b.tree, all, new Set(), keepSingles);
 					return tree === null ? null : { ...b, tree };
 				})
 				.filter((b): b is TocBlock => !!b),
@@ -317,7 +327,9 @@ export function moveIn(arr: TocArrangement, moving: TocMoving, drop: TocDrop, ch
 		// goes in as a sub-group (it never dissolves into the cells around it).
 		if (moving.kind === "block" && isGroup(source.block) && typeof payload !== "string") payload = { dir: payload.dir, items: payload.items, group: { id: source.block.id, ...styleOf(source.block) } };
 		// Take it out first (cards are unique, so the target is still found by its id).
-		const rest = moving.kind === "block" ? { rows: arr.rows.map((row) => row.filter((b) => b.id !== moving.block)).filter((row) => row.length > 0) } : withoutCards(arr, moved);
+		// Groups the cell leaves keep their outline for now: dropped back beside a cell of the same
+		// group, it must still be that group (normalize dissolves what is really left alone).
+		const rest = moving.kind === "block" ? { rows: arr.rows.map((row) => row.filter((b) => b.id !== moving.block)).filter((row) => row.length > 0) } : withoutCards(arr, moved, undefined, true);
 		const anchor = drop.kind === "beside" ? cardsOf(sub!.split)[0]! : drop.card;
 		const target = findBlock(rest, (b) => cardsOf(b.tree).includes(anchor));
 		if (!target) return arr;

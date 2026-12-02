@@ -114,6 +114,21 @@ describe("table of contents arrangement", () => {
 	});
 
 	describe("sub-groups", () => {
+		it("never dissolves a sub-group when one sub-group is dropped into another, or a cell moves inside its own sub-group", () => {
+			const kids4 = ["H", "D1", "C", "D2"];
+			const nested: TocArrangement = { rows: [[{ id: "G", color: "1", tree: { dir: "col", items: [{ dir: "row", items: ["H", "D1"], group: { id: "S1", color: "2" } }, { dir: "row", items: ["C", "D2"], group: { id: "S2", color: "3" } }] } }]] };
+			// S2 into S1 (beside H): S1 holds S2, both outlines stay, inside G.
+			const into = moveIn(nested, { kind: "sub", sub: "S2" }, { kind: "cell", card: "H", side: "right" }, kids4, "n");
+			expect(groupsAround(into, "C")).toEqual(["G", "S1", "S2"]);
+			expect(groupsAround(into, "H")).toEqual(["G", "S1"]);
+			// The first cell of a two-cell sub-group dropped below its last: still that sub-group.
+			const below = moveIn(nested, { kind: "card", card: "C" }, { kind: "cell", card: "D2", side: "bottom" }, kids4, "n");
+			expect(findSub(below, "S2")!.split).toEqual({ dir: "col", items: ["D2", "C"], group: { id: "S2", color: "3" } });
+			// The same three levels deep.
+			const deep: TocArrangement = { rows: [[{ id: "G", color: "1", tree: { dir: "col", items: ["H", { dir: "col", items: ["D1", { dir: "row", items: ["C", "D2"], group: { id: "S3", color: "4" } }], group: { id: "S2", color: "3" } }] } }]] };
+			const deeper = moveIn(deep, { kind: "card", card: "C" }, { kind: "cell", card: "D2", side: "bottom" }, kids4, "n");
+			expect(groupsAround(deeper, "C")).toEqual(["G", "S2", "S3"]);
+		});
 		/** B, C, D in one group (a row). */
 		const grouped = () => {
 			let arr = simpleArrangement(kids, 5);
@@ -134,9 +149,10 @@ describe("table of contents arrangement", () => {
 		it("nests sub-groups in sub-groups", () => {
 			let arr = moveIn(grouped(), { kind: "card", card: "D" }, { kind: "sub", card: "C", side: "bottom" }, kids, "s1");
 			arr = moveIn(arr, { kind: "card", card: "B" }, { kind: "sub", card: "D", side: "right" }, kids, "s2");
-			// B left the group's top level: s1 holds the whole group now, so it is the group's outline.
-			expect(subGroupsOf(arr.rows[0]![0]!.tree).map((s) => s.group!.id)).toEqual(["s2"]);
-			expect(groupsAround(arr, "B")).toEqual([arr.rows[0]![0]!.id, "s2"]);
+			// B left the group's top level: s1 holds the whole group now and stays a level of its own
+			// (groups nest as deep as they go; nothing dissolves by itself).
+			expect(subGroupsOf(arr.rows[0]![0]!.tree).map((s) => s.group!.id)).toEqual(["s1", "s2"]);
+			expect(groupsAround(arr, "B")).toEqual([arr.rows[0]![0]!.id, "s1", "s2"]);
 			// With a cell left beside them, both levels stay.
 			let deep = moveIn(grouped(), { kind: "card", card: "D" }, { kind: "sub", card: "C", side: "bottom" }, kids, "s1");
 			deep = moveIn(deep, { kind: "card", card: "E" }, { kind: "cell", card: "B", side: "left" }, kids, "x");
