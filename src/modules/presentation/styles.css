@@ -1127,3 +1127,19 @@ body.opc-mod-presentation .opc-toc-cell.is-sep.is-full > .opc-toc-sep-line {
 	position: absolute;
 	pointer-events: none;
 }
+/* Moving several picked cells: how many, on the copy that follows the pointer. */
+body.opc-mod-presentation .opc-toc-ghost-count {
+	position: absolute;
+	top: -12px;
+	right: -12px;
+	min-width: 26px;
+	height: 26px;
+	padding: 0 6px;
+	border-radius: 13px;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-weight: var(--font-bold);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}

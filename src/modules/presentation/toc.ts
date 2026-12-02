@@ -17,7 +17,7 @@ import { BORDER_WIDTHS } from "../node-borders";
 import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
-import { cardsOf, findSub, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
+import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOfGroup, ungroup, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
@@ -98,6 +98,8 @@ interface Press {
 	name?: string | null;
 	/** The lasso is on: a drag draws it (instead of moving the view). */
 	lasso?: boolean;
+	/** A press on a picked cell with the lasso on: a drag moves all the picked cells. */
+	many?: string[];
 }
 
 /** Text sizes offered in the lasso menu (px). */
@@ -181,6 +183,10 @@ interface Drag {
 	drop: TocDrop | null;
 	/** Over a group's name: the cell dropped there becomes the name (group or sub-group id). */
 	name?: string | null;
+	/** The cells picked with the lasso, moved together (in their order). */
+	many?: string[];
+	/** Over the middle of a card while moving picked cells: they go into that card's frame (its children). */
+	into?: string | null;
 }
 
 /**
@@ -769,9 +775,12 @@ export class TocView {
 		// A named group's name or name icon: a tap edits it, a long press takes it out (a drag moves the group).
 		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name, .opc-toc-name-icon")?.dataset.group ?? null);
 		// The lasso is on: a drag draws it, a tap picks a cell (or clears the picks).
-		const lasso = this.selecting && !open && !up;
+		// A press on a picked cell: a drag moves all the picked cells (where the arrangement can move).
+		const many = this.selecting && free && !!cell && this.picked.has(cell) ? [...this.picked].filter((id) => !isSep(id)) : undefined;
+		const lasso = this.selecting && !many && !open && !up;
 		if (lasso) moving = null;
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso };
+		if (many) moving = { kind: "card", card: cell! };
+		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
 		this.clearLongPress();
 		// A long press on a card: its menu (cut, copy, paste, look, delete), with the cells picked.
 		if (cell && !isSep(cell) && this.editable() && (free || this.selecting) && evt.pointerType !== "mouse") {
@@ -823,7 +832,7 @@ export class TocView {
 				// Synthetic pointers can't be captured; moves still arrive over the view.
 			}
 			if (press.lasso) this.startLasso(press.x, press.y);
-			else if (press.target) this.startDrag(press.target, press.x, press.y);
+			else if (press.target) this.startDrag(press.target, press.x, press.y, press.many);
 			else this.el.addClass("is-panning");
 		}
 		if (press.lasso) return this.moveLasso(now.x, now.y);
@@ -909,7 +918,7 @@ export class TocView {
 		return this.arrangement.rows.flat().find((b) => cardsOf(b.tree).includes(id)) ?? null;
 	}
 
-	private startDrag(moving: TocMoving, x: number, y: number): void {
+	private startDrag(moving: TocMoving, x: number, y: number, many?: string[]): void {
 		const source = this.elementOf(moving);
 		if (!source) return;
 		const r = source.getBoundingClientRect();
@@ -919,7 +928,12 @@ export class TocView {
 		ghost.setCssProps({ "--opc-ghost-w": `${source.offsetWidth}px`, "--opc-ghost-scale": String(this.view.zoom) });
 		this.el.appendChild(ghost);
 		source.addClass("is-dragged");
-		this.drag = { moving, ghost, dx: x - r.left, dy: y - r.top, drop: null };
+		this.drag = { moving, ghost, dx: x - r.left, dy: y - r.top, drop: null, ...(many ? { many } : {}) };
+		if (many && many.length > 1) {
+			// The picked cells go together: a badge says how many.
+			ghost.createDiv({ cls: "opc-toc-ghost-count", text: String(many.length) });
+			for (const id of many) this.sheet.querySelector(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`)?.addClass("is-dragged");
+		}
 		this.positionGhost(x - root.left, y - root.top);
 	}
 
@@ -934,10 +948,54 @@ export class TocView {
 		if (!d) return;
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
+		if (d.many) return this.moveMany(d, x, y);
 		d.name = d.moving.kind === "card" ? this.nameAt(x, y, d.moving.card) : null;
 		d.drop = d.name ? null : this.dropAt(x, y, d.moving);
 		if (d.name) this.showNameGuide(d.name);
 		else this.showGuide(d.drop);
+	}
+
+	/**
+	 * Moving the picked cells: the middle of another card takes them into its frame (as its
+	 * children); its edges, a group's free space or a slot of the grid place them there, one
+	 * below the other.
+	 */
+	private moveMany(d: Drag, x: number, y: number): void {
+		const many = new Set(d.many ?? []);
+		d.into = null;
+		d.drop = null;
+		const hit = this.el.doc.elementFromPoint(x, y);
+		const cell = hit && this.sheet.contains(hit) ? hit.closest<HTMLElement>(".opc-toc-cell") : null;
+		const id = cell?.dataset.id;
+		if (cell && id && many.has(id)) return void this.guide.hide();
+		if (cell && id && !isSep(id)) {
+			const r = cell.getBoundingClientRect();
+			const fx = (x - r.left) / Math.max(1, r.width);
+			const fy = (y - r.top) / Math.max(1, r.height);
+			const inner = (1 - SUB_ZONE) / 2;
+			if (fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner) {
+				d.into = id;
+				return this.showIntoGuide(id);
+			}
+		}
+		const drop = this.dropAt(x, y, d.moving);
+		// Never next to one of the cells being moved, never a group made of them.
+		d.drop = drop && (drop.kind === "cell" || drop.kind === "sub") && many.has(drop.card) ? null : drop?.kind === "sub" ? { kind: "cell", card: drop.card, side: drop.side } : drop;
+		this.showGuide(d.drop);
+	}
+
+	/** The outline around a card the picked cells go into. */
+	private showIntoGuide(id: string): void {
+		const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+		if (!r) return void this.guide.hide();
+		const root = this.el.getBoundingClientRect();
+		const g = this.guide;
+		g.toggleClass("is-sub", true);
+		g.toggleClass("is-join", true);
+		g.dataset.what = "inside";
+		this.guideLabel.setText(this.ctx.t("presentation.toc.drop.inside"));
+		g.show();
+		g.setCssProps({ "--opc-guide-x": `${Math.round(r.left - 4 - root.left)}px`, "--opc-guide-y": `${Math.round(r.top - 4 - root.top)}px`, "--opc-guide-w": `${Math.round(r.width + 8)}px`, "--opc-guide-h": `${Math.round(r.height + 8)}px` });
 	}
 
 	/** A cell held over a group's name or name icon (not its own group's): that group's id. */
@@ -976,7 +1034,7 @@ export class TocView {
 		const movedTree = moving.kind === "card" ? moving.card : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
 		const moved = new Set(movedTree ? cardsOf(movedTree) : []);
 		const hit = this.el.doc.elementFromPoint(x, y);
-		if (!hit || !this.sheet.contains(hit)) return this.slotAt(x, y);
+		if (!hit || !this.sheet.contains(hit)) return this.blockEdgeAt(x, y, moving) ?? this.slotAt(x, y);
 		const own = this.elementOf(moving);
 		if (own && (own === hit || own.contains(hit))) return null;
 		const cell = hit.closest<HTMLElement>(".opc-toc-cell");
@@ -1008,7 +1066,26 @@ export class TocView {
 			const near = this.nearestIn(container, x, y, moved);
 			if (near) return near;
 		}
-		return this.slotAt(x, y);
+		return this.blockEdgeAt(x, y, moving) ?? this.slotAt(x, y);
+	}
+
+	/**
+	 * Just above or below a group (or a stack) of the grid, outside its outline: the same cell of
+	 * the grid, above or below it, without joining it.
+	 */
+	private blockEdgeAt(x: number, y: number, moving: TocMoving): TocDrop | null {
+		const reach = 48 * this.view.zoom;
+		for (const el of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-row > .opc-toc-block"))) {
+			const id = el.dataset.block;
+			if (!id || (moving.kind === "block" && moving.block === id)) continue;
+			const block = this.arrangement.rows.flat().find((b) => b.id === id);
+			if (!block || !(isGroup(block) || block.stack)) continue;
+			const r = el.getBoundingClientRect();
+			if (x < r.left || x > r.right) continue;
+			if (y > r.bottom && y <= r.bottom + reach) return { kind: "block", block: id, side: "bottom" };
+			if (y < r.top && y >= r.top - reach) return { kind: "block", block: id, side: "top" };
+		}
+		return null;
 	}
 
 	/** Beside the item (cell or sub-group) of `container` nearest to (x, y), looking into plain rows and columns. */
@@ -1070,9 +1147,13 @@ export class TocView {
 		const T = 4;
 		let box: { x: number; y: number; w: number; h: number } | null = null;
 		const moving = this.drag?.moving;
-		let what: "sub" | "join" | "group" | "move" | "row" | "stack" = "move";
+		let what: "sub" | "join" | "group" | "move" | "row" | "stack" | "under" | "over" | "inside" = "move";
 		g.toggleClass("is-sub", drop.kind === "sub");
-		if (drop.kind === "sub") {
+		if (drop.kind === "block") {
+			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-block[data-block="${CSS.escape(drop.block)}"]`)?.getBoundingClientRect();
+			if (r) box = drop.side === "top" ? { x: r.left, y: r.top - 2 * T, w: r.width, h: T } : { x: r.left, y: r.bottom + T, w: r.width, h: T };
+			what = drop.side === "top" ? "over" : "under";
+		} else if (drop.kind === "sub") {
 			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`)?.getBoundingClientRect();
 			if (r) box = { x: r.left - T, y: r.top - T, w: r.width + 2 * T, h: r.height + 2 * T };
 			g.toggleClass("is-join", false);
@@ -1136,11 +1217,37 @@ export class TocView {
 	private endDrag(): void {
 		const d = this.drag;
 		this.cancelDrag();
+		if (d?.many) return this.endMany(d);
 		if (d?.name && d.moving.kind === "card") return this.nameFromCard(d.name, d.moving.card);
 		if (!d?.drop) return;
 		const next = moveIn(this.arrangement, d.moving, d.drop, this.children, `b-${Date.now().toString(36)}`);
 		if (next === this.arrangement) return;
 		this.save(next);
+	}
+
+	/** Drops the picked cells: into a card's frame (they become its children), or one below the other where they land. */
+	private endMany(d: Drag): void {
+		const many = (d.many ?? []).filter((id) => this.canvas.nodes.has(id));
+		if (!many.length) return;
+		if (d.into) {
+			const target = this.canvas.nodes.get(d.into);
+			const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+			if (target && !pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: many, cut: true }, target, true, parent).length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+			this.picked.clear();
+			return this.render(true);
+		}
+		if (!d.drop) return;
+		let arr = this.arrangement;
+		let prev: string | null = null;
+		const stamp = Date.now().toString(36);
+		many.forEach((id, i) => {
+			const drop: TocDrop = prev === null ? d.drop! : { kind: "cell", card: prev, side: "bottom", stack: true };
+			arr = moveIn(arr, { kind: "card", card: id }, drop, this.children, `b-${stamp}-${i}`);
+			prev = id;
+		});
+		this.picked.clear();
+		if (arr === this.arrangement) return this.render(true);
+		this.save(arr);
 	}
 
 	/** Stores this level's arrangement with the canvas (one undo step). */
@@ -1772,7 +1879,20 @@ export class TocView {
 		if (clip && clip.canvas === this.canvas && clip.ids.some((id) => this.canvas.nodes.has(id))) {
 			const paste = (inside: boolean) => {
 				const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
-				if (!pasteClip(this.ctx, this.canvas, clip, target, inside, parent).length) new Notice(t("presentation.toc.lasso.cannotPaste"));
+				// Next to a card: in its group and sub-group in this grid, right below it.
+				const place = (placed: CanvasNodeLike[]) => {
+					if (inside) return;
+					const root = this.ctx.data.root(this.canvas);
+					const key = tocKey(this.level);
+					const all = { ...(root.get().tocLayouts ?? {}) };
+					const ids = placed.map((n) => n.id);
+					const next = insertCells(withoutCells(all[key] ?? this.arrangement, new Set(ids)), ids, cell);
+					const before = all[key];
+					all[key] = next;
+					root.set({ tocLayouts: all });
+					if (namedGroups(next).size) syncBoard(this.canvas, next, before);
+				};
+				if (!pasteClip(this.ctx, this.canvas, clip, target, inside, parent, place).length) new Notice(t("presentation.toc.lasso.cannotPaste"));
 				done();
 			};
 			menu.addItem((i) => i.setTitle(t("presentation.toc.lasso.pasteNear")).setIcon("clipboard-paste").onClick(() => paste(false)));

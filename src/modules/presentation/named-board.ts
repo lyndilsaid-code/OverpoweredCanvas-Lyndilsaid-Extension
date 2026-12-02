@@ -25,8 +25,10 @@ export interface Box {
 export type Rect = Pick<Box, "x" | "y" | "width" | "height">;
 
 /** Room between a group's border and its cards; space between stacked cards. */
-export const GROUP_PAD = 16;
-export const GAP = 20;
+export const GROUP_PAD = 24;
+export const GAP = 24;
+/** Room above the cards of a box inside another box, for its name (the label sits on its top edge). */
+export const LABEL_ROOM = 36;
 
 const inside = (outer: Rect, inner: Rect) => inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -88,7 +90,7 @@ export function planBoard(all: readonly Box[], want: ReadonlyMap<string, string>
 		}
 		if (want) {
 			const g = rect.get(want)!;
-			const bottom = Math.max(g.y + GROUP_PAD - GAP, ...kids(want).filter((k) => k !== id && inside(g, rect.get(k)!)).map((k) => rect.get(k)!.y + rect.get(k)!.height));
+			const bottom = Math.max(g.y + GROUP_PAD + (depth(want) > 0 ? LABEL_ROOM : 0) - GAP, ...kids(want).filter((k) => k !== id && inside(g, rect.get(k)!)).map((k) => rect.get(k)!.y + rect.get(k)!.height));
 			moveTo(id, g.x + GROUP_PAD, bottom + GAP);
 		}
 	}
@@ -98,10 +100,11 @@ export function planBoard(all: readonly Box[], want: ReadonlyMap<string, string>
 		const members = kids(g);
 		if (!members.length) continue;
 		const own = new Set([g, ...below(g), ...ancestors(g)]);
+		const top = GROUP_PAD + (depth(g) > 0 ? LABEL_ROOM : 0);
 		const fit = () => {
 			const rs = members.map((m) => rect.get(m)!);
 			const x = Math.min(...rs.map((r) => r.x)) - GROUP_PAD;
-			const y = Math.min(...rs.map((r) => r.y)) - GROUP_PAD;
+			const y = Math.min(...rs.map((r) => r.y)) - top;
 			const right = Math.max(...rs.map((r) => r.x + r.width)) + GROUP_PAD;
 			const bottom = Math.max(...rs.map((r) => r.y + r.height)) + GROUP_PAD;
 			return { x, y, width: right - x, height: bottom - y };
@@ -111,15 +114,7 @@ export function planBoard(all: readonly Box[], want: ReadonlyMap<string, string>
 		const covered = (box: Rect) => all.some((b) => !own.has(b.id) && inside(box, rect.get(b.id)!));
 		let box = fit();
 		if (covered(box)) {
-			// Its cards one below the other, where the first one is.
-			let y = Math.min(...members.map((m) => rect.get(m)!.y));
-			const x = Math.min(...members.map((m) => rect.get(m)!.x));
-			for (const m of members) {
-				moveTo(m, x, y);
-				y += rect.get(m)!.height + GAP;
-			}
-			box = fit();
-			// Still in the way of other cards: down until it is not.
+			// In the way of other cards: down, laid out as it is, until it is not.
 			for (let tries = 0; covered(box) && tries < 200; tries++) {
 				const step = GAP * 2;
 				for (const m of members) moveBy(m, 0, step);
@@ -146,5 +141,60 @@ export function planBoard(all: readonly Box[], want: ReadonlyMap<string, string>
 		const r = rect.get(id)!;
 		if (r.x !== before.x || r.y !== before.y || r.width !== before.width || r.height !== before.height) out.set(id, r);
 	}
+	return out;
+}
+
+/** Where things go inside a named group laid out as in the grid. */
+export interface GridTree {
+	dir: "row" | "col";
+	items: (string | GridTree)[];
+	/** A named group (its box on the board) around these items. */
+	box?: string;
+}
+
+/**
+ * Lays out a named group's cards on the board as the grid shows them (pure): items of a row side
+ * by side (tops aligned), of a column one below the other, named sub-groups in their own boxes
+ * with room for their names. `at`: the top-left of the outermost box. Returns every card's and
+ * box's rectangle (unknown cells are left out).
+ */
+export function gridRects(tree: GridTree, sizes: ReadonlyMap<string, { width: number; height: number }>, at: { x: number; y: number }): Map<string, Rect> {
+	const out = new Map<string, Rect>();
+	interface Measured {
+		width: number;
+		height: number;
+		place: (x: number, y: number) => void;
+	}
+	const measure = (item: string | GridTree, nested: boolean): Measured | null => {
+		if (typeof item === "string") {
+			const size = sizes.get(item);
+			if (!size) return null;
+			return { width: size.width, height: size.height, place: (x, y) => out.set(item, { x, y, width: size.width, height: size.height }) };
+		}
+		const parts = item.items.map((i) => measure(i, nested || !!item.box)).filter((m): m is Measured => !!m);
+		if (!parts.length) return null;
+		const row = item.dir === "row";
+		let width = row ? parts.reduce((a, p) => a + p.width, 0) + GAP * (parts.length - 1) : Math.max(...parts.map((p) => p.width));
+		let height = row ? Math.max(...parts.map((p) => p.height)) : parts.reduce((a, p) => a + p.height, 0) + GAP * (parts.length - 1);
+		const top = item.box ? GROUP_PAD + (nested ? LABEL_ROOM : 0) : 0;
+		const side = item.box ? GROUP_PAD : 0;
+		width += 2 * side;
+		height += top + side;
+		return {
+			width,
+			height,
+			place: (x, y) => {
+				if (item.box) out.set(item.box, { x, y, width, height });
+				let cx = x + side;
+				let cy = y + top;
+				for (const p of parts) {
+					p.place(cx, cy);
+					if (row) cx += p.width + GAP;
+					else cy += p.height + GAP;
+				}
+			},
+		};
+	};
+	measure(tree, false)?.place(at.x, at.y);
 	return out;
 }

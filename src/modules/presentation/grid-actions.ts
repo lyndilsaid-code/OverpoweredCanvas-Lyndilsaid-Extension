@@ -34,7 +34,16 @@ const edgesOf = (canvas: CanvasLike): TEdge[] => [...canvas.edges.values()].map(
  * their branches and leave their old grids; copied cards come as copies (the cards only). Returns
  * the cards pasted.
  */
-export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: GridClip, target: CanvasNodeLike, inside: boolean, levelParent: CanvasNodeLike | null): CanvasNodeLike[] {
+export function pasteClip(
+	ctx: ModuleContext<object>,
+	canvas: CanvasLike,
+	clip: GridClip,
+	target: CanvasNodeLike,
+	inside: boolean,
+	levelParent: CanvasNodeLike | null,
+	/** Runs in the same undo step with the cards pasted (to place them in the grid). */
+	then?: (placed: CanvasNodeLike[]) => void,
+): CanvasNodeLike[] {
 	if (canvas.readonly || clip.canvas !== canvas) return [];
 	const cards = clip.ids.map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) !== "group");
 	const parent = inside ? target : levelParent;
@@ -94,6 +103,7 @@ export function pasteClip(ctx: ModuleContext<object>, canvas: CanvasLike, clip: 
 			out.push(placed);
 			after = placed;
 		}
+		if (out.length) then?.(out);
 	});
 	if (!ok) return [];
 	if (clip.cut) gridClip.value = null;

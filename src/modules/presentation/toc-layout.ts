@@ -41,6 +41,8 @@ export type TocDrop =
 	| { kind: "beside"; sub: string; side: Side }
 	/** On the middle of a cell of the same group: the two make a sub-group in that group. */
 	| { kind: "sub"; card: string; side: Side }
+	/** Above or below a whole group (or stack) of the grid: in the same cell of the grid, without joining it. */
+	| { kind: "block"; block: string; side: Side }
 	/** A cell of the grid of its own: in row `row` before block `index`, or a new row there. */
 	| { kind: "slot"; row: number; index: number; newRow: boolean };
 
@@ -292,6 +294,21 @@ function withoutCards(arr: TocArrangement, cards: ReadonlySet<string>, except?: 
 	return { rows };
 }
 
+/**
+ * `cells` (new to the level) put right below the cell `target`, in its group and sub-group
+ * (a cell of its own and them become a stack). Unknown target: unchanged.
+ */
+export function insertCells(arr: TocArrangement, cells: readonly string[], target: string): TocArrangement {
+	if (!cells.length) return arr;
+	const found = findBlock(arr, (b) => cardsOf(b.tree).includes(target));
+	if (!found) return arr;
+	const payload: TocTree = cells.length === 1 ? cells[0]! : { dir: "col", items: [...cells] };
+	const rows = arr.rows.map((row, r) =>
+		r !== found.row ? row : row.map((b, i) => (i !== found.index ? b : { ...b, ...(typeof b.tree === "string" ? { stack: true } : {}), tree: insertBeside(b.tree, isCell(target), payload, "bottom") })),
+	);
+	return { rows };
+}
+
 /** `arr` without the cells `cards` (a card that left the level): groups keep their outline, an emptied one goes away. */
 export function withoutCells(arr: TocArrangement, cards: ReadonlySet<string>): TocArrangement {
 	return withoutCards(arr, cards, undefined, true);
@@ -349,6 +366,23 @@ export function moveIn(arr: TocArrangement, moving: TocMoving, drop: TocDrop, ch
 		// A cell of its own with a cell beside it: a stack (no outline) when asked, else a group.
 		const flags = (b: TocBlock): TocBlock => (drop.kind === "cell" && drop.stack && (typeof b.tree === "string" || b.stack) ? { ...b, stack: true } : typeof b.tree === "string" ? { id: b.id, tree: b.tree } : b);
 		const rows = rest.rows.map((row, r) => (r === target.row ? row.map((b, i) => (i === target.index ? { ...flags(b), tree: place(b.tree) } : b)) : row));
+		return normalize({ rows }, children, Number.POSITIVE_INFINITY);
+	}
+	if (drop.kind === "block") {
+		if (moving.kind === "block" && moving.block === drop.block) return arr;
+		if (moving.kind === "block" && isGroup(source.block) && typeof payload !== "string") payload = { dir: payload.dir, items: payload.items, group: { id: source.block.id, ...styleOf(source.block) } };
+		const rest = moving.kind === "block" ? { rows: arr.rows.map((row) => row.filter((b) => b.id !== moving.block)).filter((row) => row.length > 0) } : withoutCards(arr, moved, undefined, true);
+		const target = findBlock(rest, (b) => b.id === drop.block);
+		if (!target) return arr;
+		const b = target.block;
+		const before = drop.side === "top" || drop.side === "left";
+		const dir = axisOf(drop.side);
+		// The group keeps its outline as a sub-group of the new stack; the moved item goes beside it.
+		const own: TocTree = isGroup(b) ? { dir: typeof b.tree === "string" ? "row" : b.tree.dir, items: typeof b.tree === "string" ? [b.tree] : b.tree.items, group: { id: b.id, ...styleOf(b) } } : b.tree;
+		const tree: TocTree =
+			b.stack && typeof b.tree !== "string" && b.tree.dir === dir ? { dir, items: before ? [payload, ...b.tree.items] : [...b.tree.items, payload] } : { dir, items: before ? [payload, own] : [own, payload] };
+		const placed: TocBlock = { id: newId, tree, stack: true };
+		const rows = rest.rows.map((row, r) => (r === target.row ? row.map((x, i) => (i === target.index ? placed : x)) : row));
 		return normalize({ rows }, children, Number.POSITIVE_INFINITY);
 	}
 	// A grid cell of its own: put the new block in first (indices are the ones the drop was
