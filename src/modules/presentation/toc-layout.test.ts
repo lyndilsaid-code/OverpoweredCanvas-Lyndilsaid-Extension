@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -250,5 +250,18 @@ describe("named groups", () => {
 		expect(cardsOf(out.rows[0]![0]!.tree)).toEqual(["b"]);
 		expect(namedGroups(out)).toEqual(new Map([["N", "g"]]));
 		expect(namedGroups(withoutCells(out, new Set(["b"])))).toEqual(new Map());
+	});
+
+	it("keeps separators where they were put, never makes a group of them, and drops them on request", () => {
+		const stored: TocArrangement = { rows: [[{ id: "a", tree: "a" }, { id: "s", tree: "sep:1" }, { id: "b", tree: "b" }], [{ id: "h", tree: "sep:2" }]] };
+		const arr = normalize(stored, ["a", "b", "c"], 3);
+		expect(arr.rows.map((r) => r.map((b) => b.tree))).toEqual([["a", "sep:1", "b"], ["sep:2", "c"]]);
+		expect(isSep("sep:1")).toBe(true);
+		expect(isSep("a")).toBe(false);
+		const moved = moveIn(arr, { kind: "card", card: "sep:2" }, { kind: "cell", card: "a", side: "bottom", stack: true }, ["a", "b", "c"], "n");
+		expect(cardsOf(moved.rows[0]![0]!.tree)).toEqual(["a", "sep:2"]);
+		expect(moved.rows[0]![0]!.stack).toBe(true);
+		const gone = withoutCells(moved, new Set(["sep:1"]));
+		expect(gone.rows.flat().flatMap((b) => cardsOf(b.tree))).not.toContain("sep:1");
 	});
 });

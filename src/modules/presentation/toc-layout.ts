@@ -50,6 +50,10 @@ export type TocMoving = { kind: "card"; card: string } | { kind: "sub"; sub: str
 /** Colors given to new groups in turn (canvas colors). */
 export const GROUP_COLORS = ["5", "4", "1", "6", "3", "2"];
 
+/** Separators (bars and arrows) are cells "sep:<id>" of the arrangement, not cards. */
+export const SEP_PREFIX = "sep:";
+export const isSep = (cell: string): boolean => cell.startsWith(SEP_PREFIX);
+
 export function cardsOf(tree: TocTree): string[] {
 	return typeof tree === "string" ? [tree] : tree.items.flatMap(cardsOf);
 }
@@ -151,7 +155,8 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>, keep
  */
 export function normalize(stored: TocArrangement | undefined, children: readonly string[], perRow: number, presetColor: (depth: number) => boolean = () => false): TocArrangement {
 	if (!stored) return simpleArrangement(children, perRow);
-	const keep = new Set(children);
+	// Separators stay where they were put (they are not children of anything).
+	const keep = new Set([...children, ...stored.rows.flat().flatMap((b) => cardsOf(b.tree)).filter(isSep)]);
 	const seen = new Set<string>();
 	const ids = new Set<string>();
 	const unique = (id: string) => {
