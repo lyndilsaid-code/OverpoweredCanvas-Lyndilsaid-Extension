@@ -197,6 +197,8 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 		lifted.add(id);
 		return old;
 	};
+	/** Groups inside a map (written under a card) → the group around them, if any. */
+	const inMapGroups = new Map<string, string | null>();
 	const walk = (list: OutlineItem[], parent: string | null, group: string | null, parentLevel?: number, depth = 1) => {
 		for (const item of list) {
 			if (item.kind === "free") {
@@ -208,12 +210,14 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 				const next = updateText(existing, item.text, opts.resolveFile, linkTargets);
 				if (next) updated++;
 				nodes.set(existing.id, next ?? existing);
-				walk(item.children, null, existing.id);
+				// Under a card: a group inside the map, its cards still that card's children.
+				if (parent) inMapGroups.set(existing.id, group);
+				walk(item.children, parent, existing.id, parentLevel, depth);
 				continue;
 			}
 			// A group the canvas no longer has (or no data block): keep what is inside, drop the heading.
 			if (item.kind === "group") {
-				walk(item.children, null, group);
+				walk(item.children, parent, group, parentLevel, depth);
 				continue;
 			}
 			if (existing && existing.type !== "group" && !isDrawing(existing)) {
@@ -415,13 +419,32 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 	for (const p of placed) {
 		if (!unplaced.has(p.id) || !p.parent || relaid.has(p.id)) continue;
 		const parent = box(p.parent);
-		const siblings = (kids.get(p.parent) ?? []).filter((id) => id !== p.id && !unplaced.has(id)).map(box);
+		const all = (kids.get(p.parent) ?? []).filter((id) => id !== p.id && !unplaced.has(id));
+		// In a group inside the map: after the group's last card, the siblings after it moving on.
+		const inGroup = p.group && inMapGroups.has(p.group) ? p.group : null;
+		const siblings = (inGroup && all.some((id) => placedById.get(id)?.group === inGroup) ? all.filter((id) => placedById.get(id)?.group === inGroup) : all).map(box);
 		const grand = placedById.get(p.parent)?.parent;
 		const dir: Dir = siblings.length ? directionBetween(asT(parent), asT(siblings[0]!)) : grand && !unplaced.has(grand) ? directionBetween(asT(box(grand)), asT(parent)) : logical("right", opts.rtl);
 		const pos = childPosition(asT(parent), siblings.map(asT), box(p.id), dir);
 		outById.set(p.id, { ...box(p.id), x: Math.round(pos.x), y: Math.round(pos.y) });
 		unplaced.delete(p.id);
+		if (inGroup) {
+			const across = dir === "right" || dir === "left";
+			const size = across ? box(p.id).height + opts.spacing : box(p.id).width + opts.spacing;
+			for (const id of all) {
+				if (placedById.get(id)?.group === inGroup) continue;
+				const n = box(id);
+				if ((across ? n.y : n.x) < (across ? pos.y : pos.x)) continue;
+				for (const m of subtree(id)) {
+					const k = box(m);
+					outById.set(m, across ? { ...k, y: k.y + size } : { ...k, x: k.x + size });
+				}
+			}
+		}
 	}
+
+	// 5b. Groups inside a map hold their cards again where the layout put them (innermost first).
+	fitInMapGroups(inMapGroups, placed, outById, new Set([...relaid, ...created]));
 
 	// 6. New maps and free cards: into their group (which grows to fit), else below everything.
 	placeBlocks(blocks, outById, unplaced, opts.rtl);
@@ -464,6 +487,33 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 
 	const finalNodes = out.map((n) => outById.get(n.id)!);
 	return { data: { ...rootData, nodes: finalNodes, edges: edgesOut }, added, removed, updated, created };
+}
+
+/** Room between a group inside a map and its cards (as named groups have it on the board). */
+const IN_MAP_PAD = 16;
+
+/**
+ * Groups inside a map whose cards were moved or added: each fits around its cards and the groups
+ * inside it again. A card added under it in the note is placed beside its parent first.
+ */
+function fitInMapGroups(groups: ReadonlyMap<string, string | null>, placed: readonly Placed[], nodes: Map<string, CanvasNodeData>, moved: ReadonlySet<string>): void {
+	const changed = new Set(moved);
+	const depth = (g: string) => {
+		let d = 0;
+		for (let p = groups.get(g); p && groups.has(p) && d < 64; p = groups.get(p)) d++;
+		return d;
+	};
+	for (const g of [...groups.keys()].sort((a, b) => depth(b) - depth(a))) {
+		const box = nodes.get(g);
+		if (!box) continue;
+		const cards = placed.filter((p) => p.group === g && p.parent).map((p) => p.id);
+		const inner = [...groups].filter(([, outer]) => outer === g).map(([id]) => id);
+		const members = [...cards, ...inner].map((id) => nodes.get(id)).filter((n): n is CanvasNodeData => !!n);
+		if (!members.length || ![...cards, ...inner].some((id) => changed.has(id))) continue;
+		const b = bboxOf(members)!;
+		nodes.set(g, { ...box, x: b.minX - IN_MAP_PAD, y: b.minY - IN_MAP_PAD, width: b.maxX - b.minX + 2 * IN_MAP_PAD, height: b.maxY - b.minY + 2 * IN_MAP_PAD });
+		changed.add(g);
+	}
 }
 
 function stripNodesEdges(data: CanvasFileData): Record<string, unknown> {

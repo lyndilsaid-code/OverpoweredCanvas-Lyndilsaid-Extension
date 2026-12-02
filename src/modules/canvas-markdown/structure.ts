@@ -281,16 +281,53 @@ export function buildStructure(data: CanvasFileData, opts: StructureOptions): St
 		const node = byId.get(id)!;
 		const kids = orderChildren(node, (children.get(id) ?? []).map((c) => byId.get(c)!), opts.rtl, stored[id], axisOf(layout, isRoot));
 		const header = headerWith(node, opts.autoHeaders, kids.length, depth);
-		return { kind: "node", text: inlinePageLinks(nodeText(node), linkTargets), id: alias.get(id), ...(header !== undefined ? { header } : {}), children: kids.map((k) => bullet(k.id, layout, false, depth + 1)) };
+		const items = kids.map((k) => ({ id: k.id, item: bullet(k.id, layout, false, depth + 1) }));
+		return { kind: "node", text: inlinePageLinks(nodeText(node), linkTargets), id: alias.get(id), ...(header !== undefined ? { header } : {}), children: inMapGroups(id, items) };
 	};
 
 	const container = containers(all.filter((n) => n.type === "group" || contentIds.has(n.id)));
+	/** The groups around a node, innermost first. */
+	const chainOf = (id: string): string[] => {
+		const out: string[] = [];
+		for (let g = container.get(id); g && out.length < 64; g = container.get(g)) out.push(g);
+		return out;
+	};
+	// Groups inside a map (around some of its cards, never around a map's root or a free card):
+	// a level of the outline between a card and those of its children that are inside the group
+	// (a named group of the table of contents). The others are sections around maps.
+	const sectionish = new Set<string>();
+	const mapish = new Set<string>();
+	const rootIds = new Set(roots);
+	const freeSet = new Set(free);
+	for (const n of content) for (const g of chainOf(n.id)) (rootIds.has(n.id) || freeSet.has(n.id) ? sectionish : mapish).add(g);
+	const inMap = new Set([...mapish].filter((g) => !sectionish.has(g)));
+	/** A card's children, the ones inside groups of the map nested under those groups. */
+	const inMapGroups = (parent: string, list: { id: string; item: OutlineItem }[]): OutlineItem[] => {
+		if (!inMap.size) return list.map((x) => x.item);
+		const around = new Set(chainOf(parent));
+		const top: OutlineItem[] = [];
+		const made = new Map<string, OutlineItem>();
+		for (const { id, item } of list) {
+			let into = top;
+			for (const g of chainOf(id).filter((g) => inMap.has(g) && !around.has(g)).reverse()) {
+				let gi = made.get(g);
+				if (!gi) {
+					gi = { kind: "group", text: nodeText(byId.get(g)!), id: alias.get(g), children: [] };
+					made.set(g, gi);
+					into.push(gi);
+				}
+				into = gi.children;
+			}
+			into.push(item);
+		}
+		return top;
+	};
 	const inGroup = (id: string | undefined) => (n: { id: string }) => container.get(n.id) === id;
 	const level = (depth: number) => Math.min(6, depth);
 
 	const sectionsIn = (groupId: string | undefined, depth: number): OutlineItem[] => {
 		const maps = roots.filter((r) => container.get(r) === groupId).map((r) => byId.get(r)!);
-		const subgroups = groups.filter(inGroup(groupId));
+		const subgroups = groups.filter((g) => !inMap.has(g.id)).filter(inGroup(groupId));
 		return [...maps, ...subgroups].sort(order).map((n) => {
 			if (n.type !== "group") return { ...bullet(n.id), heading: level(depth + 1) };
 			const freeHere = free.filter((id) => container.get(id) === n.id).map((id) => byId.get(id)!).sort(order);

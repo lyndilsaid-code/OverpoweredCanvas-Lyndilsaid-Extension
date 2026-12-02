@@ -908,15 +908,76 @@ body.opc-mod-presentation .opc-toc-color-input {
 
 /* Named groups (Lyndilsaid Extension): the name on top, styled like the cards, as wide as the group
    (it wraps there and never makes the group wider). */
-body.opc-mod-presentation .opc-toc-split.is-subgroup.has-name {
+/* Named groups: the name beside the handle, in the cards' font, wrapping at the group's width. */
+body.opc-mod-presentation .opc-toc-split.is-subgroup.is-row.has-name {
 	flex-wrap: wrap;
 }
-body.opc-mod-presentation .opc-toc-name {
+body.opc-mod-presentation .opc-toc :is(.opc-toc-block, .opc-toc-split).has-name {
+	padding-top: var(--size-4-2);
+}
+body.opc-mod-presentation .opc-toc-group-head {
+	order: -1;
 	flex: 0 0 100%;
 	width: 0;
 	min-width: 100%;
 	box-sizing: border-box;
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-2);
+}
+body.opc-mod-presentation .opc-toc-split.is-col > .opc-toc-group-head {
+	flex: 0 0 auto;
+}
+body.opc-mod-presentation .opc-toc-group-head > .opc-toc-grip {
+	position: static;
+	flex: 0 0 auto;
+	margin-top: 0.15em;
+}
+body.opc-mod-presentation .opc-toc-name {
+	flex: 1 1 0;
+	min-width: 0;
+	font-size: var(--opc-columns-font-size);
 	font-weight: var(--font-bold);
+	line-height: 1.35;
 	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	cursor: text;
+	border-radius: var(--radius-s);
+}
+body.opc-mod-presentation .opc-toc.is-free .opc-toc-name:hover {
+	background: var(--background-modifier-hover);
+}
+body.opc-mod-presentation .opc-toc-name-editor {
+	width: 100%;
+	resize: none;
+	font: inherit;
+	line-height: inherit;
+	padding: 0 var(--size-2-2);
+	overflow: hidden;
+}
+/* An unnamed group: an icon on the outline, after the handle, to give it a name. */
+body.opc-mod-presentation .opc-toc-name-icon {
+	position: absolute;
+	top: -12px;
+	left: calc(var(--size-4-3) + 42px);
+	width: 26px;
+	height: 22px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	border: 1px solid var(--opc-toc-group, var(--color-accent));
+	z-index: 2;
+}
+body.opc-mod-presentation .opc-toc-name-icon.is-sub {
+	top: -10px;
+	left: calc(var(--size-4-2) + 34px);
+	height: 18px;
+}
+body.opc-mod-presentation .opc-toc-name-icon svg {
+	width: 14px;
+	height: 14px;
 }

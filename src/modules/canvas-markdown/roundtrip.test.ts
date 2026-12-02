@@ -823,3 +823,55 @@ describe("first level without bullets", () => {
 		expect(exportNote(again.data, plainOpts)).toBe(md);
 	});
 });
+
+describe("named groups of the table of contents (a group inside a map)", () => {
+	/** P → A, B, C; a group "Organelles" around A and B only. */
+	function named(): CanvasFileData {
+		return {
+			nodes: [
+				text("pppp0001", "Cell", 0, 100),
+				text("aaaa0001", "Nucleus", 300, 0),
+				text("bbbb0001", "Membrane", 300, 80),
+				text("cccc0001", "Ribosomes", 300, 220),
+				{ id: "grpn0001", type: "group", label: "Organelles", x: 284, y: -16, width: 232, height: 172 },
+			],
+			edges: [
+				{ id: "e1", fromNode: "pppp0001", fromSide: "right", toNode: "aaaa0001", toSide: "left" },
+				{ id: "e2", fromNode: "pppp0001", fromSide: "right", toNode: "bbbb0001", toSide: "left" },
+				{ id: "e3", fromNode: "pppp0001", fromSide: "right", toNode: "cccc0001", toSide: "left" },
+			],
+		};
+	}
+
+	it("is a line of the outline with its cards below it, under their parent", () => {
+		const md = writeOutline(buildStructure(named(), { rtl: false, freeLabel: "Free cards" }).items, { indent: "    ", ids: false });
+		expect(md).toBe("# Cell\n- Organelles\n    - Nucleus\n    - Membrane\n- Ribosomes\n");
+	});
+
+	it("an untouched note changes nothing; export → import → export is stable", async () => {
+		const canvas = named();
+		const md = exportNote(canvas, exportOpts);
+		expect(md).toContain("- Organelles %%g:");
+		const { items, data } = splitNote(md);
+		const result = await applyNote(items, data, canvas, elk, options());
+		expect(canon(result.data)).toEqual(canon(canvas));
+		expect(exportNote(result.data, exportOpts)).toBe(md);
+	});
+
+	it("renaming the line renames the group; a new line under it is a child of the parent inside the group", async () => {
+		const canvas = named();
+		const md = exportNote(canvas, exportOpts).replace(/- Organelles (%%g:\w+%%)/, "- Organelli $1").replace(/(\n {4}- Membrane %%n:\w+%%\n)/, "$1    - Golgi\n");
+		const { items, data } = splitNote(md);
+		const result = await applyNote(items, data, canvas, elk, options());
+		const nodes = new Map(result.data.nodes!.map((n) => [n.id, n]));
+		const group = nodes.get("grpn0001")!;
+		expect(group.label).toBe("Organelli");
+		const golgi = nodes.get(result.created[0]!)!;
+		expect(golgi.text).toBe("Golgi");
+		expect(result.data.edges!.some((e) => e.fromNode === "pppp0001" && e.toNode === golgi.id)).toBe(true);
+		const holds = (n: CanvasNodeData) => n.x >= group.x && n.y >= group.y && n.x + n.width <= group.x + group.width && n.y + n.height <= group.y + group.height;
+		expect(holds(golgi)).toBe(true);
+		expect(holds(nodes.get("aaaa0001")!)).toBe(true);
+		expect(holds(nodes.get("cccc0001")!)).toBe(false);
+	});
+});

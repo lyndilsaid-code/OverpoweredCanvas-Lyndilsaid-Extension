@@ -5,7 +5,7 @@
  */
 import { backupsHost } from "../modules/backups/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
-import { card, edge, edgesOf, findNode } from "./board";
+import { card, edge, findNode } from "./board";
 import { ensureToc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
 
@@ -70,8 +70,30 @@ const backups: TutorialDefinition = {
 	],
 };
 
-/** The name card of the group in the grid of Cells (from the stored arrangement), if it has one. */
-const nameCard = (rt: TutorialRuntime) => /"card":"([^"]+)"/.exec(tocStored(rt, "t-cells"))?.[1];
+/** The box (a canvas group) naming the group in the grid of Cells, if it has one. */
+const nameBoxOf = (rt: TutorialRuntime) => {
+	const id = /"card":"([^"]+)"/.exec(tocStored(rt, "t-cells"))?.[1];
+	const node = id ? findNode(rt.now(), id) : undefined;
+	return node?.type === "group" ? node : undefined;
+};
+
+/** The id of a text card whose text is `text`. */
+const cardWithText = (rt: TutorialRuntime, text: string) => (text ? (rt.now().nodes ?? []).find((n) => n.type === "text" && (n.text ?? "").trim() === text)?.id : undefined);
+
+/** The name taken out as a card in the "take it out" step. */
+let takenOut = "";
+
+/** A finger tapping `el` (held for `hold` ms: a long press). */
+async function tocTap(rt: TutorialRuntime, el: HTMLElement, hold = 60): Promise<void> {
+	const r = el.getBoundingClientRect();
+	const x = r.left + Math.min(r.width / 2, 20);
+	const y = r.top + r.height / 2;
+	const fire = (type: string) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 12, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+	fire("pointerdown");
+	await rt.wait(hold);
+	fire("pointerup");
+	await rt.wait(500);
+}
 
 /** The grid of Cells, open. */
 async function cellsGrid(rt: TutorialRuntime): Promise<void> {
@@ -145,11 +167,15 @@ const namedGroups: TutorialDefinition = {
 			body: "tut.named.name.body",
 			task: "tut.named.name.task",
 			touch: "tut.named.name.touch",
-			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-grip") ?? null,
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name-icon") ?? null,
 			enter: (rt) => void cellsGrid(rt),
-			check: (rt) => !!nameCard(rt),
-			// The same as the menu's "Name this group", for every group of the canvas at once.
-			demo: (rt) => void rt.command("named-groups:convert"),
+			check: (rt) => !!nameBoxOf(rt),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				const icon = tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name-icon");
+				if (icon) await tocTap(rt, icon);
+				else rt.command("named-groups:convert");
+			},
 		},
 		{
 			title: "tut.named.write.title",
@@ -158,14 +184,49 @@ const namedGroups: TutorialDefinition = {
 			touch: "tut.named.write.touch",
 			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name") ?? null,
 			check: (rt) => {
-				const id = nameCard(rt);
-				const text = id ? findNode(rt.now(), id)?.text : undefined;
-				return !!text && text.trim() !== namedGroupsHost.defaultName().trim();
+				const label = nameBoxOf(rt)?.label;
+				return !!label && label.trim() !== namedGroupsHost.defaultName().trim();
 			},
 			demo: (rt) => {
-				const id = nameCard(rt);
-				const node = id ? rt.node(id) : undefined;
-				if (node) rt.change(() => node.setData({ ...node.getData(), text: rt.t("tut.named.board.name") }));
+				const box = nameBoxOf(rt);
+				const node = box ? rt.node(box.id) : undefined;
+				if (node) rt.change(() => node.setData({ ...node.getData(), label: rt.t("tut.named.board.name") }));
+			},
+		},
+		{
+			title: "tut.named.out.title",
+			body: "tut.named.out.body",
+			task: "tut.named.out.task",
+			touch: "tut.named.out.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name") ?? null,
+			enter: (rt) => {
+				takenOut = nameBoxOf(rt)?.label?.trim() ?? "";
+				void cellsGrid(rt);
+			},
+			check: (rt) => !!takenOut && nameBoxOf(rt)?.label?.trim() === namedGroupsHost.defaultName().trim() && !!cardWithText(rt, takenOut),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				const name = tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name");
+				if (name) await tocTap(rt, name, 800);
+			},
+		},
+		{
+			title: "tut.named.back.title",
+			body: "tut.named.back.body",
+			task: "tut.named.back.task",
+			touch: "tut.named.back.touch",
+			target: (rt) => {
+				const id = cardWithText(rt, takenOut);
+				return id ? tocCell(rt, id) : null;
+			},
+			enter: (rt) => void cellsGrid(rt),
+			check: (rt) => !!takenOut && nameBoxOf(rt)?.label?.trim() === takenOut && !cardWithText(rt, takenOut),
+			demo: async (rt) => {
+				await cellsGrid(rt);
+				const id = cardWithText(rt, takenOut);
+				const cell = id ? tocCell(rt, id) : null;
+				const name = tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-name")?.getBoundingClientRect();
+				if (cell && name) await tocDragTo(rt, cell, name.left + Math.min(20, name.width / 2), name.top + name.height / 2);
 			},
 		},
 		{
@@ -173,10 +234,11 @@ const namedGroups: TutorialDefinition = {
 			body: "tut.named.level.body",
 			task: "tut.named.level.task",
 			touch: "tut.named.level.touch",
-			// The name is a level of the map: Cells → name → Nucleus.
+			// On the board the name is a group holding Nucleus and Membrane.
 			check: (rt) => {
-				const id = nameCard(rt);
-				return !!id && !tocEl(rt) && edgesOf(rt.now()).some((e) => e.fromNode === id && e.toNode === "t-nuc");
+				const box = nameBoxOf(rt);
+				const nuc = findNode(rt.now(), "t-nuc");
+				return !!box && !!nuc && !tocEl(rt) && nuc.x >= box.x && nuc.y >= box.y && nuc.x + nuc.width <= box.x + box.width && nuc.y + nuc.height <= box.y + box.height;
 			},
 			demo: (rt) => {
 				if (tocEl(rt)) rt.command("presentation:toc");
