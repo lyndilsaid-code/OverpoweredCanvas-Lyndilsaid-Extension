@@ -20,7 +20,7 @@ import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./g
 import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
-import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
+import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import type { ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
@@ -662,6 +662,7 @@ export class TocView {
 		}
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
+		if (drawerHost.available) button("drawer", "archive", this.ctx.t("drawer.toggle"), () => drawerHost.toggle());
 		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(1.25));
 		button("zoom-out", "zoom-out", this.ctx.t("presentation.walk.zoomOut"), () => this.zoomBy(0.8));
 		// The setting itself (the pen shows real size anyway while it is on).
@@ -1425,7 +1426,7 @@ export class TocView {
 					const low = cells.reduce<CanvasNodeLike | null>((a, n) => (!a || n.y + n.height > a.y + a.height ? n : a), null);
 					if (low) pos = { x: low.x + size.width / 2, y: low.y + low.height + 30 + size.height / 2 };
 				}
-				const made = place(this.canvas, item, parent, pos);
+				const made = place(this.canvas, item, parent ? { kind: "child", node: parent } : null, pos);
 				if (!made.length) continue;
 				tops.push(made[0]!.id);
 				if (this.level.page) for (const n of made) this.ctx.data.node(n).set({ page: this.level.page });

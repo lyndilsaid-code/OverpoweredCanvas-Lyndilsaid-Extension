@@ -35,10 +35,51 @@ body.opc-mod-drawer .opc-drawer-grip {
 	-webkit-user-select: none;
 	font-weight: var(--font-semibold);
 }
+/* The title is the section menu. */
 body.opc-mod-drawer .opc-drawer-title {
+	min-width: 0;
+	padding: 2px 6px;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	background: none;
+	box-shadow: none;
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+	cursor: pointer;
+}
+body.opc-mod-drawer .opc-drawer.is-note .opc-drawer-title {
+	font-style: italic;
+}
+body.opc-mod-drawer .opc-drawer-caret {
+	display: flex;
+	margin-left: -6px;
+	color: var(--text-muted);
+	pointer-events: none;
+}
+body.opc-mod-drawer .opc-drawer-tools,
+body.opc-mod-drawer .opc-drawer-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 2px var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-drawer .opc-drawer-actions {
+	background-color: hsla(var(--interactive-accent-hsl), 0.1);
+}
+body.opc-mod-drawer .opc-drawer-spacer {
+	flex: 1 1 auto;
+}
+body.opc-mod-drawer .opc-drawer-count {
+	margin-right: auto;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-drawer .opc-drawer-button.is-disabled {
+	opacity: 0.4;
+	pointer-events: none;
 }
 body.opc-mod-drawer .opc-drawer-button {
 	min-width: 32px;
@@ -98,8 +139,59 @@ body.opc-mod-drawer .opc-drawer-entry.is-heading {
 body.opc-mod-drawer .opc-drawer-entry.is-item {
 	border-left: 3px solid var(--background-modifier-border);
 }
+/* A PDF++ quote in its highlight color. */
+body.opc-mod-drawer .opc-drawer-entry.has-color {
+	background-color: color-mix(in srgb, var(--opc-entry-color) 28%, transparent);
+	border-left: 3px solid var(--opc-entry-color);
+}
+/* Already placed: a check, the text struck through in the accent color, faded. */
+body.opc-mod-drawer .opc-drawer-entry {
+	position: relative;
+}
 body.opc-mod-drawer .opc-drawer-entry.is-used {
-	opacity: 0.45;
+	opacity: 0.55;
+	padding-right: 26px;
+}
+body.opc-mod-drawer .opc-drawer-entry.is-used .opc-drawer-text {
+	text-decoration: underline line-through;
+	text-decoration-color: var(--color-green, var(--interactive-accent));
+	text-decoration-thickness: 2px;
+}
+body.opc-mod-drawer .opc-drawer-done {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	display: flex;
+	color: var(--color-green, var(--interactive-accent));
+}
+body.opc-mod-drawer .opc-drawer-done svg {
+	width: 16px;
+	height: 16px;
+}
+/* The next entry to place stands out. */
+body.opc-mod-drawer .opc-drawer-entry.is-next {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px hsla(var(--interactive-accent-hsl), 0.35);
+}
+/* A space between entries (two blank lines in the note). */
+body.opc-mod-drawer .opc-drawer-gap {
+	height: 18px;
+	margin: 2px 0;
+	border-radius: var(--radius-s);
+}
+body.opc-mod-drawer .opc-drawer.is-picking .opc-drawer-gap {
+	border: 1px dashed var(--background-modifier-border);
+}
+body.opc-mod-drawer .opc-drawer-gap.is-picked {
+	border-color: var(--interactive-accent);
+}
+/* Pictures move with their entry: no system menu, no native drag of the picture. */
+body.opc-mod-drawer .opc-drawer-entry img {
+	-webkit-touch-callout: none;
+	-webkit-user-drag: none;
+	user-select: none;
+	pointer-events: none;
+	max-width: 100%;
 }
 body.opc-mod-drawer .opc-drawer-entry.is-picked {
 	border-color: var(--interactive-accent);
@@ -143,4 +235,14 @@ body.opc-mod-drawer .opc-drawer-tab {
 	background-color: var(--background-secondary);
 	box-shadow: var(--shadow-s);
 	cursor: pointer;
+}
+body.opc-mod-drawer .opc-drawer-tab-n {
+	position: absolute;
+	bottom: 2px;
+	right: 4px;
+	font-size: 10px;
+	color: var(--text-muted);
+}
+body.opc-mod-drawer .opc-drawer-tab {
+	flex-direction: column;
 }

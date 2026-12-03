@@ -174,7 +174,7 @@ body.opc-mod-presentation .opc-walk-pad {
 	display: grid;
 	grid-template-columns: repeat(3, 44px);
 	grid-template-rows: repeat(3, 44px);
-	grid-template-areas: "zin up close" "left zout right" "cols down .";
+	grid-template-areas: "zin up close" "left zout right" "cols down drawer";
 	gap: var(--size-2-2);
 	padding: var(--size-2-3);
 	background-color: var(--background-primary);
@@ -211,6 +211,9 @@ body.opc-mod-presentation .opc-walk-zoom-out {
 }
 body.opc-mod-presentation .opc-walk-close {
 	grid-area: close;
+}
+body.opc-mod-presentation .opc-walk-drawer {
+	grid-area: drawer;
 }
 body.opc-mod-presentation .opc-walk-columns {
 	grid-area: cols;
@@ -651,8 +654,8 @@ body.opc-mod-presentation .opc-toc-head {
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-3);
-	/* The line under the name takes the frame's border color (thickness capped, frames can be very thick). */
-	border-bottom: clamp(1px, var(--opc-toc-frame-bw, 2px), 6px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
+	/* The line under the name: the frame's border color and thickness. */
+	border-bottom: var(--opc-toc-frame-bw, 2px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
 	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.4);
 	font-weight: var(--font-semibold);
 }
@@ -1155,8 +1158,54 @@ body.opc-mod-presentation .opc-toc-ghost-count {
 	justify-content: center;
 }
 
-/* A block dragged from a note or the drawer over a column card: it becomes that card's child. */
+/* A block dragged from a note or the drawer over a column card: child and sibling targets on it. */
 body.opc-mod-presentation .opc-columns-card.opc-columns-drop {
 	outline: 3px dashed var(--interactive-accent);
 	outline-offset: 3px;
+	overflow: visible;
+}
+body.opc-mod-presentation .opc-columns-zones {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 5;
+}
+body.opc-mod-presentation .opc-columns-zone {
+	position: absolute;
+	padding: 4px 10px;
+	border-radius: var(--radius-l);
+	border: 1.5px dashed var(--interactive-accent);
+	background: var(--background-primary);
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+body.opc-mod-presentation .opc-columns-zone.is-child {
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+body.opc-mod-presentation .opc-columns-zone.is-sibling {
+	bottom: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+}
+body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-child {
+	right: auto;
+	top: auto;
+	bottom: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+}
+body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-sibling {
+	bottom: auto;
+	left: auto;
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+body.opc-mod-presentation .opc-columns-zone.is-hot {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-style: solid;
 }

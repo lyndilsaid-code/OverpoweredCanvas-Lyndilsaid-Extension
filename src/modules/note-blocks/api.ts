@@ -14,21 +14,25 @@ export const noteBlocksHost: {
 	 */
 	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void) => void) | null;
 	/**
-	 * Makes the cards of a dropped block on `canvas`: a child of `under` (with its own children
-	 * under it), or a card of its own centered on `pos`. Null while the module is off.
+	 * Makes the cards of a dropped block on `canvas` (with its own children under it): a child or a
+	 * sibling of `at.node`, or a card of its own centered on `pos`. Null while the module is off.
 	 */
-	place: ((canvas: CanvasLike, item: DropItem, under: CanvasNodeLike | null, pos: { x: number; y: number }) => CanvasNodeLike[]) | null;
+	place: ((canvas: CanvasLike, item: DropItem, at: { kind: "child" | "sibling"; node: CanvasNodeLike } | null, pos: { x: number; y: number }) => CanvasNodeLike[]) | null;
 } = { drag: null, place: null };
 
 /** The drawer, as a place blocks can be dropped on (set by the drawer module). */
 export const drawerHost: {
-	/** The drawer is open on screen. */
+	/** The drawer module is on (views show a button for it). */
+	available: boolean;
+	/** A drawer is open on screen. */
 	isOpen: () => boolean;
-	/** (x, y) is over the open drawer. */
+	/** (x, y) is over an open drawer. */
 	isOver: (x: number, y: number) => boolean;
-	/** Adds a block of text at the end of the drawer's note. */
-	add: (text: string) => void;
-} = { isOpen: () => false, isOver: () => false, add: () => {} };
+	/** Adds a block of text at the end of the drawer under (x, y), else of the drawer last used. */
+	add: (text: string, x?: number, y?: number) => void;
+	/** Shows or hides the drawer. */
+	toggle: () => void;
+} = { available: false, isOpen: () => false, isOver: () => false, add: () => {}, toggle: () => {} };
 
 /** A dropped block as cards: its text, and (outline as a hierarchy) the cards under it. */
 export interface DropItem {

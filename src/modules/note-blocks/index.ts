@@ -732,7 +732,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				if (!drop) return done(null);
 				if (source && drawerHost.isOver(last.x, last.y)) {
 					zones?.remove();
-					for (const text of [block.text, ...more]) drawerHost.add(text);
+					for (const text of [block.text, ...more]) drawerHost.add(text, last.x, last.y);
 					return done("drawer");
 				}
 				const items = itemsOf([block.text, ...more]);
@@ -830,7 +830,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
 		// The grid and the columns make dropped cards the same way.
-		noteBlocksHost.place = (canvas, item, under, pos) => {
+		noteBlocksHost.place = (canvas, item, at, pos) => {
 			const made: CanvasNodeLike[] = [];
 			const tree = (target: Target, it: DropItem): void => {
 				const card = dropCard(target, it.text);
@@ -838,7 +838,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				made.push(card);
 				for (const child of it.children) tree({ canvas, pos, zone: { kind: "child", node: card } }, child);
 			};
-			mutate(ctx, canvas, () => tree({ canvas, pos, zone: under ? { kind: "child", node: under } : null }, item));
+			mutate(ctx, canvas, () => tree({ canvas, pos, zone: at }, item));
 			return made;
 		};
 		ctx.register(() => (noteBlocksHost.place = null));

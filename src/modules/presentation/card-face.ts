@@ -151,7 +151,9 @@ export class CardFaces {
 		if (!node.color) return;
 		// A card off screen on the board has no styles of its own: the theme's color for its slot.
 		const slot = /^\d+$/.test(node.color) ? getComputedStyle(card.doc.body).getPropertyValue(`--canvas-color-${node.color}`).trim() : "";
-		const color = getComputedStyle(node.nodeEl).getPropertyValue("--canvas-color").trim() || slot || (node.color.startsWith("#") ? node.color : "");
+		// The card's color itself first: the board updates its card's styles later, so right after a
+		// change (the grid's Background) they still hold the old color.
+		const color = slot || (node.color.startsWith("#") ? node.color : "") || getComputedStyle(node.nodeEl).getPropertyValue("--canvas-color").trim();
 		if (!color) return;
 		card.addClass("has-color");
 		// A bare r, g, b triple (older themes) becomes a color.

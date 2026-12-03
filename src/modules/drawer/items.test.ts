@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawerEntries, entryBlock, entryColor, entryKey, withoutBlock, withoutHighlights } from "./items";
+import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withGapAfter, withoutBlock, withoutGap, withoutHighlights } from "./items";
 
 const note = ["---", "a: 1", "---", "# Kidney", "", "- Tumor", "  - Stage 1", "    more text", "  - Stage 2", "- Other", "", "A paragraph", "on two lines", "", "## Notes", "- [[file.pdf#page=3&selection=1,2,3&color=yellow|file, p.3]] quote"];
 
@@ -36,5 +36,19 @@ describe("drawer entries", () => {
 	});
 	it("removes a block without leaving a double gap", () => {
 		expect(withoutBlock(["a", "", "b", "", "c"], 2, 2)).toEqual(["a", "", "c"]);
+	});
+	it("shows two blank lines as a space, and adds or removes one", () => {
+		const lines = ["- a", "", "", "- b", "", "- c"];
+		expect(drawerEntries(lines).map((x) => x.kind)).toEqual(["item", "gap", "item", "item"]);
+		expect(drawerEntries(lines)[1]!.line).toBe(1);
+		expect(withGapAfter(["- a", "- b"], 0)).toEqual(["- a", "", "", "- b"]);
+		expect(withoutGap(lines, 1)).toEqual(["- a", "", "- b", "", "- c"]);
+		expect(entryBlock(lines, drawerEntries(lines)[1]!)).toBeNull();
+	});
+	it("maps PDF++ colors and recognizes its copies", () => {
+		expect(cssColor("yellow", { Yellow: "#ffd000" })).toBe("#ffd000");
+		expect(cssColor("red", undefined)).toBe("red");
+		expect(isPdfCopy("> ([[book.pdf#page=3&selection=1,2,3&color=yellow|book, p.3]])\n> text")).toBe(true);
+		expect(isPdfCopy("just text")).toBe(false);
 	});
 });
