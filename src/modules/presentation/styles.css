@@ -1233,29 +1233,28 @@ body.opc-mod-presentation .opc-columns-zone {
 	font-size: var(--font-ui-smaller);
 	white-space: nowrap;
 }
+/* In opposite corners of the card, so they never cover each other on a short card: the child's
+   toward the next column (top right; bottom left top to bottom), the sibling's toward the next
+   sibling (bottom left; top right top to bottom). */
 body.opc-mod-presentation .opc-columns-zone.is-child {
+	top: 4px;
 	right: 4px;
-	top: 50%;
-	transform: translateY(-50%);
 }
 body.opc-mod-presentation .opc-columns-zone.is-sibling {
 	bottom: 4px;
-	left: 50%;
-	transform: translateX(-50%);
+	left: 4px;
 }
 body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-child {
-	right: auto;
 	top: auto;
+	right: auto;
 	bottom: 4px;
-	left: 50%;
-	transform: translateX(-50%);
+	left: 4px;
 }
 body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-sibling {
 	bottom: auto;
 	left: auto;
+	top: 4px;
 	right: 4px;
-	top: 50%;
-	transform: translateY(-50%);
 }
 body.opc-mod-presentation .opc-columns-zone.is-hot {
 	background: var(--interactive-accent);

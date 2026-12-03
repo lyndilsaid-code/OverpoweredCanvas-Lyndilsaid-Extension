@@ -27,6 +27,10 @@ interface DrawerSettings {
 
 type Ctx = ModuleContext<DrawerSettings>;
 
+/** PDF++ copies that follow each other within this time are one selection: the last one counts. */
+const CAPTURE_SETTLE_MS = 700;
+/** The same quote again within this time is not added a second time. */
+const CAPTURE_REPEAT_MS = 60_000;
 const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true };
 const SECTIONS = "Drawer";
 const FIRST_SECTION = "Drawer";
@@ -537,13 +541,19 @@ class DrawerPanel {
 	}
 
 	/** Adds a block at the end of the note (as a bullet: a list keeps its own bullets). */
-	add(text: string): void {
+	/** `once`: not when the note already ends with this text (PDF++'s own paste got there first). */
+	add(text: string, once = false): void {
 		void (async () => {
 			const file = await this.ensureNote();
 			if (!file) return void new Notice(this.ctx.t("drawer.noNote"));
 			const own = text.replace(/\s+$/, "").split("\n");
 			const bullet = /^[ \t]*([-+*]|\d{1,9}[.)])[ \t]/.test(own[0] ?? "") ? own.join("\n") : own.map((l, i) => (i === 0 ? `- ${l}` : `  ${l}`)).join("\n");
-			await this.ctx.app.vault.process(file, (data) => (data.trim() ? `${data.replace(/\s+$/, "")}\n${bullet}\n` : `${bullet}\n`));
+			const quote = own.join("\n").trim();
+			await this.ctx.app.vault.process(file, (data) => {
+				const body = data.replace(/\s+$/, "");
+				if (once && quote && body.endsWith(quote)) return data;
+				return body ? `${body}\n${bullet}\n` : `${bullet}\n`;
+			});
 			if (!this.isShown() || this.place.collapsed) new Notice(this.ctx.t("drawer.added"));
 			else
 				window.setTimeout(() => {
@@ -928,11 +938,30 @@ export const drawerModule = defineModule<DrawerSettings>({
 		const clipboard = navigator.clipboard as Clipboard | undefined;
 		const writeText = clipboard?.writeText?.bind(clipboard);
 		if (clipboard && writeText) {
+			// PDF++ can copy the same selection several times in a row (on a tablet, while the
+			// selection's handles move it copies again and again): entries came in two or three
+			// times. Only the last copy of a burst goes in, and never the same quote twice in a row.
+			let burst = 0;
+			let lastQuote = { text: "", at: 0 };
+			const commit = (text: string) => {
+				burst = 0;
+				const now = Date.now();
+				if (text === lastQuote.text && now - lastQuote.at < CAPTURE_REPEAT_MS) return;
+				const into = target();
+				if (!into) return;
+				lastQuote = { text, at: now };
+				syncCapture();
+				into.add(text, true);
+			};
 			const wrapped = (text: string): Promise<void> => {
 				const result = writeText(text);
 				try {
-					const into = ctx.settings.capture && pdfPlus() && isPdfCopy(text) ? target() : null;
-					if (into) into.add(text.replace(/\s+$/, ""));
+					if (ctx.settings.capture && pdfPlus() && isPdfCopy(text) && target()) {
+						syncCapture();
+						const quote = text.replace(/\s+$/, "");
+						if (burst) window.clearTimeout(burst);
+						burst = window.setTimeout(() => commit(quote), CAPTURE_SETTLE_MS);
+					}
 				} catch (e) {
 					logError("[overpowered-canvas] drawer: capture", e);
 				}
@@ -940,6 +969,7 @@ export const drawerModule = defineModule<DrawerSettings>({
 			};
 			clipboard.writeText = wrapped;
 			ctx.register(() => {
+				if (burst) window.clearTimeout(burst);
 				if (clipboard.writeText === wrapped) clipboard.writeText = writeText;
 			});
 		}

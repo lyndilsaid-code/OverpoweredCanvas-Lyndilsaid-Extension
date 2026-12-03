@@ -1,4 +1,5 @@
 import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf } from "obsidian";
+import { submenuOf } from "../../ui/submenu";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { SCHEMA_KEY, type LayerInfo } from "../../data/schema";
 import type { CanvasItemLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -775,7 +776,7 @@ export const layersModule = defineModule({
 			if (canvas.readonly || nodes.length === 0) return;
 			menu.addItem((item) => {
 				item.setSection("opc-arrange").setTitle(ctx.t("layers.moveTo")).setIcon("layers");
-				const sub = (item as unknown as { setSubmenu?(): Menu }).setSubmenu?.();
+				const sub = submenuOf(item);
 				if (sub) {
 					const layers = state.layers(canvas);
 					const current = new Set(withGroupContents(canvas, nodes).map((n) => state.layerOf(n).id));

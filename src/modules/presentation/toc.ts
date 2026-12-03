@@ -7,6 +7,7 @@ import { pagesHost } from "../pages/api";
 import { canvasDirection, mutate, nodeType, randomId } from "../shared";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { renderTitle, titleMarkdown } from "../../ui/card-title";
+import { addSubmenu } from "../../ui/submenu";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
@@ -1588,16 +1589,8 @@ export class TocView {
 		const style = styleOfGroup(this.arrangement, id) ?? {};
 		const set = (patch: TocGroupStyle) => this.save(restyle(this.arrangement, id, patch));
 		const menu = new Menu();
-		/** A submenu where the app has them, else the items right in the menu after a title. */
-		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
-			let target: Menu | null = null;
-			menu.addItem((i) => {
-				i.setTitle(title).setIcon(icon);
-				target = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
-				if (!target) i.setDisabled(true);
-			});
-			fill(target ?? menu);
-		};
+		/** A submenu on desktop; on tablets and phones a tap opens the choices as a menu of their own. */
+		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => addSubmenu(menu, title, icon, fill, this.el.doc);
 		const swatch = (m: Menu, title: string, value: string | undefined, css: string | null) =>
 			m.addItem((i) => {
 				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(style.color === value).onClick(() => set({ color: value, colorSet: true }));
@@ -1862,15 +1855,7 @@ export class TocView {
 				return this.arrangement;
 			});
 		const menu = new Menu();
-		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
-			let target: Menu | null = null;
-			menu.addItem((i) => {
-				i.setTitle(title).setIcon(icon);
-				target = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
-				if (!target) i.setDisabled(true);
-			});
-			fill(target ?? menu);
-		};
+		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => addSubmenu(menu, title, icon, fill, this.el.doc);
 		submenu(t("presentation.toc.style.color"), "palette", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.sep.textColor")).setIcon("circle-dashed").setChecked(!style.color).onClick(() => set({ color: undefined })));
 			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, style.color === c.value, () => set({ color: c.value }));

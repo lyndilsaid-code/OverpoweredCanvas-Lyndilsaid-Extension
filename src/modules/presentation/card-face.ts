@@ -23,6 +23,29 @@ export interface FaceOptions {
  * (a replica of the card's elements), pictures and crops, the card's color and the ink drawn on
  * it, so a stroke shows on the same words in every view.
  */
+/**
+ * Pictures already shown in a view stay decoded in memory (the most recent ones), so the next
+ * time a view draws them (every step through the columns draws the cards again) they show with
+ * the cards instead of a moment later.
+ */
+const decoded = new Map<string, HTMLImageElement>();
+const KEEP_DECODED = 60;
+function keepDecoded(src: string): string {
+	const known = decoded.get(src);
+	if (known) {
+		decoded.delete(src);
+		decoded.set(src, known);
+		return src;
+	}
+	const img = new Image();
+	img.decoding = "async";
+	img.src = src;
+	void img.decode().catch(() => decoded.delete(src));
+	decoded.set(src, img);
+	while (decoded.size > KEEP_DECODED) decoded.delete(decoded.keys().next().value!);
+	return src;
+}
+
 export class CardFaces {
 	constructor(
 		private readonly app: App,
@@ -50,12 +73,12 @@ export class CardFaces {
 			pending = MarkdownRenderer.render(this.app, text, sizer, source, component).then(() => wrapBlocks(sizer));
 		} else if (image) {
 			const content = this.replica(card, node).createDiv({ cls: "canvas-node-content media-embed image-embed is-loaded" });
-			content.createEl("img", { attr: { src: image, draggable: "false" } });
+			content.createEl("img", { attr: { src: keepDecoded(image), draggable: "false", decoding: "sync" } });
 		} else if (cropped) {
 			// A cropped picture shows only its crop, at the view's width (like on the board).
 			const view = card.createDiv({ cls: "opc-crop-view", attr: { "data-opc-crop": "" } });
 			view.setCssProps({ "--opc-crop-x": String(cropped.crop.x), "--opc-crop-y": String(cropped.crop.y), "--opc-crop-w": String(cropped.crop.w), "--opc-crop-h": String(cropped.crop.h), "--opc-crop-ratio": String(node.width / Math.max(1, node.height)) });
-			view.createEl("img", { attr: { src: cropped.src, draggable: "false" } });
+			view.createEl("img", { attr: { src: keepDecoded(cropped.src), draggable: "false", decoding: "sync" } });
 		} else if (!actual && this.isDrawing(node, text)) {
 			// A card that is only a drawing: the drawing, at the view's width.
 			card.addClass("is-drawing");

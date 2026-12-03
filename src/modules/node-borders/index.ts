@@ -14,9 +14,16 @@ const preview = (style: BorderStyle) => {
 /** Border thicknesses offered (px). */
 export const BORDER_WIDTHS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 24];
 
-/** A stored border color as CSS: a canvas color slot or "#rrggbb". */
+/**
+ * A stored border color as CSS: a canvas color slot or "#rrggbb". Themes give a slot either as an
+ * "r, g, b" triple (Obsidian's own) or as a whole color: `rgb()` around a whole color is no color
+ * at all (backgrounds showed nothing and text took the "light background" color), so the theme's
+ * value decides.
+ */
 export function borderCss(color: string): string {
-	return /^\d+$/.test(color) ? `rgb(var(--canvas-color-${color}))` : color;
+	if (!/^\d+$/.test(color)) return color;
+	const value = getComputedStyle(activeDocument.body).getPropertyValue(`--canvas-color-${color}`).trim();
+	return !value || /^\d+(\.\d+)?\s*,?\s+\d|^\d+(\.\d+)?\s*,/.test(value) ? `rgb(var(--canvas-color-${color}))` : `var(--canvas-color-${color})`;
 }
 
 /** A stored background ("fill") as CSS: a canvas color slot or "#rrggbb". */

@@ -1,4 +1,5 @@
-import { type Menu, Setting, setIcon } from "obsidian";
+import { Setting, setIcon } from "obsidian";
+import { submenuOf } from "../../ui/submenu";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { EdgeSide } from "../../data/json-canvas";
 import type { ShapeName } from "../../data/schema";
@@ -347,7 +348,7 @@ export const mindmapModule = defineModule<MindmapSettings>({
 				// The shaped children without a keyboard.
 				menu.addItem((item) => {
 					item.setSection("action").setTitle(ctx.t("mindmap.addChildShapes")).setIcon("shapes");
-					const sub = (item as unknown as { setSubmenu?(): Menu }).setSubmenu?.();
+					const sub = submenuOf(item);
 					for (const shape of CHILD_SHAPES) {
 						const add = () => addChild(canvas, node, undefined, shape);
 						if (sub) sub.addItem((i) => i.setTitle(shapeName(shape)).setIcon(SHAPE_ICONS[shape]).onClick(add));

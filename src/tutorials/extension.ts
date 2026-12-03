@@ -7,7 +7,7 @@ import { backupsHost } from "../modules/backups/api";
 import { drawerHost } from "../modules/note-blocks/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
-import { ensureToc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
+import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
 import { SCHEMA_KEY } from "../data/schema";
 
@@ -469,4 +469,5 @@ const drawer: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, namedGroups, newCards, gridTools, drawer];
+/** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer];

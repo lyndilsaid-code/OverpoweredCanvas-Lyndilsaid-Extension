@@ -1,4 +1,5 @@
 import { MarkdownView, Notice, Setting, TFile, type Menu } from "obsidian";
+import { submenuOf } from "../../ui/submenu";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { mergeWithDefaults } from "../../settings/settings";
 import { NumberPromptModal } from "../../ui/number-prompt";
@@ -215,7 +216,7 @@ export const noteFontSizeModule = defineModule<NoteFontSizeSettings>({
 		const addMenu = (menu: Menu, file: TFile) => {
 			menu.addItem((item) => {
 				item.setTitle(ctx.t("noteFontSize.menu")).setIcon("type").setSection("view");
-				const sub = (item as unknown as { setSubmenu?(): Menu }).setSubmenu?.();
+				const sub = submenuOf(item);
 				if (!sub) {
 					item.onClick(() => prompt(file));
 					return;
