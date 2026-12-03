@@ -1,5 +1,5 @@
 import { MarkdownView, Setting } from "obsidian";
-import { sheetsHost } from "./sheets-host";
+import { sheetsHost, type SheetFit } from "./sheets-host";
 import { defineModule } from "../../core/module";
 import { TUTORIAL_KEY } from "../../tutorials/runner";
 import type { CanvasLike, CanvasViewLike } from "../../internals/types";
@@ -20,10 +20,10 @@ export const textPagesModule = defineModule<TextPagesSettings>({
 	description: "textPages.desc",
 	group: "mindmap",
 	defaultEnabled: true,
-	defaultSettings: { sheets: false },
+	defaultSettings: { sheets: false, sheetFit: "page" },
 	sanitizeSettings: (raw, defaults) => {
 		const s = (raw ?? {}) as Partial<TextPagesSettings>;
-		return { sheets: typeof s.sheets === "boolean" ? s.sheets : defaults.sheets };
+		return { sheets: typeof s.sheets === "boolean" ? s.sheets : defaults.sheets, sheetFit: s.sheetFit === "width" ? "width" : defaults.sheetFit };
 	},
 	dependsOn: ["pages"],
 
@@ -44,12 +44,22 @@ export const textPagesModule = defineModule<TextPagesSettings>({
 
 		const views = () => app.workspace.getLeavesOfType(TEXT_PAGES_VIEW).map((l) => l.view).filter((v): v is TextPagesView => v instanceof TextPagesView);
 		// Notes with pages show A4 sheets too (canvas-markdown/note-sheets.ts).
-		Object.assign(sheetsHost, { enabled: true, on: ctx.settings.sheets, toggle: () => void ctx.updateSettings({ sheets: !ctx.settings.sheets }) });
+		Object.assign(sheetsHost, {
+			enabled: true,
+			on: ctx.settings.sheets,
+			toggle: () => void ctx.updateSettings({ sheets: !ctx.settings.sheets }),
+			fit: ctx.settings.sheetFit,
+			setFit: (sheetFit: SheetFit) => void ctx.updateSettings({ sheetFit }),
+		});
 		ctx.register(() => {
-			Object.assign(sheetsHost, { enabled: false, on: false, toggle: () => {} });
+			Object.assign(sheetsHost, { enabled: false, on: false, toggle: () => {}, fit: "page", setFit: () => {} });
 			for (const run of sheetsHost.listeners) run();
 		});
 		ctx.onSettingsChange((next, prev) => {
+			if (next.sheetFit !== prev.sheetFit) {
+				sheetsHost.fit = next.sheetFit;
+				for (const run of sheetsHost.fitListeners) run();
+			}
 			if (next.sheets === prev.sheets) return;
 			for (const view of views()) view.sheetsChanged();
 			sheetsHost.on = next.sheets;

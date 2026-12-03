@@ -3,7 +3,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CropRect } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
-import { borderCss, colorAt, darkBackground } from "../node-borders";
+import { borderCss, colorAt, darkFill, withFillOpacity } from "../node-borders";
 import { strokeD } from "../drawing/render";
 import { familyCss } from "../text-align/fonts";
 import { clampRect, isFull } from "../image-crop/crop";
@@ -183,9 +183,9 @@ export class CardFaces {
 		card.toggleClass("has-fill", !!extra.background);
 		if (extra.background) {
 			// A concrete color, read where the card's own color slots are defined.
-			const css = colorAt(node.nodeEl?.isConnected ? node.nodeEl : card, extra.background);
-			card.setCssProps({ "--opc-card-fill": css });
-			const dark = darkBackground(card.doc, css);
+			const solid = colorAt(node.nodeEl?.isConnected ? node.nodeEl : card, extra.background);
+			card.setCssProps({ "--opc-card-fill": withFillOpacity(solid) });
+			const dark = darkFill(card.doc, solid);
 			card.toggleClass("is-fill-dark", dark === true);
 			card.toggleClass("is-fill-light", dark === false);
 		}

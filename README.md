@@ -122,7 +122,8 @@ used or picked entries can be removed.
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
 separate background, shown in every view (a card with a shape gets it inside its shape); text turns
-light on a dark background. **Give colored
+light on a dark background. **Background opacity** (setting) softens every background, and your own
+colors (Presentations → your group colors) are offered in every Background menu. **Give colored
 cards their color as background** (command) does it for cards colored before.
 
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
@@ -257,7 +258,8 @@ PDF page per page and working links. **A4 sheets** (the page-icon button, a comm
 pours each page into sheets of A4 paper shown one at a time: pages and sub-pages are chapters and
 sub-chapters, headings stay with their text, arrows, arrow keys or a sideways swipe turn the sheets.
 A note with pages made from the canvas shows the same A4 sheets in reading view (the page icon in its
-pages bar); its editor stays one long page. It doesn't replace Canvas → Markdown, which still writes a
+pages bar); its editor stays one long page. − / + beside the sheet counter (or a two-finger pinch, or Ctrl/Cmd +
+scroll) zoom, and the middle button fits the sheet to the width. It doesn't replace Canvas → Markdown, which still writes a
 standard note.
 
 **Auto-link** — finds the titles and aliases of your notes and canvases mentioned in canvas cards
@@ -370,6 +372,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | L                                     | Lasso on/off (Esc leaves it)                              |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
+| Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | M                                     | Minimap on/off                                            |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
 | Ctrl/Cmd+G / Ctrl/Cmd+Shift+G         | Smart group / ungroup (nothing to group: graph view)      |
@@ -388,7 +391,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
 **Restore this file from a backup…**) or the command palette.
 Highlighting in a note has no key: the highlighter button in the note's header (Esc or the button
-again turns it off). A4 sheets without keys: the arrows under the sheet, or swipe it sideways.
+again turns it off). A4 sheets without keys: the arrows under the sheet, or swipe it sideways; zoom with − / + or a two-finger pinch.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title. A

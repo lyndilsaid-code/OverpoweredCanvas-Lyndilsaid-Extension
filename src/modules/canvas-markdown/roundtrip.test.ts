@@ -1,6 +1,7 @@
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import fixture from "../../../test-fixtures/adpkd-outline.md?raw";
+import liftedGroups from "../../../test-fixtures/grid-groups-lifted.canvas?raw";
 import type { CanvasFileData, CanvasNodeData } from "../../data/json-canvas";
 import type { ElkLike } from "../auto-layout/layout";
 import { applyNote, type ApplyOptions } from "./apply";
@@ -896,5 +897,18 @@ describe("clean note (data kept apart)", () => {
 		const result = await applyNote(items, clean.data, canvas, elk, options());
 		expect(result).toMatchObject({ added: 0, removed: 0 });
 		expect(result.data.nodes!.filter((n) => n.type === "group").map((n) => n.id).sort()).toEqual(["g1", "g2"]);
+	});
+
+	it("keeps the cards of a group lifted into a heading under the card it hangs from", async () => {
+		const canvas = JSON.parse(liftedGroups) as CanvasFileData;
+		const clean = exportClean(canvas, { ...exportOpts, notePath: "Maps/ADPKD.md", plain: true, paged: true });
+		// The grid's group under "Hjjjjjj" holds a header card: it is written as a heading of its own.
+		expect(clean.md).toMatch(/\nHjjjjjj\n[\s\S]*\n### ■\n/);
+		const items = parseOutline(splitNote(clean.md, true).outline, readOptions(clean.data));
+		matchOutline(items, clean.data.outline ?? []);
+		const result = await applyNote(items, clean.data, canvas, elk, options());
+		const links = (d: CanvasFileData) => (d.edges ?? []).map((e) => `${e.fromNode}>${e.toNode}`).sort();
+		expect(links(result.data)).toEqual(links(canvas));
+		expect(result).toMatchObject({ added: 0, removed: 0 });
 	});
 });

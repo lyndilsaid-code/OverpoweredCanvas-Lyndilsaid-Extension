@@ -8,7 +8,8 @@ import { Component, MarkdownRenderer, MarkdownView, setIcon, type App } from "ob
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { navControl } from "../../ui/nav-controls";
-import { pourIntoSheets, sheetScale, SHEET_HEIGHT, SHEET_MARGIN } from "../text-pages/sheets";
+import { pourIntoSheets, SHEET_HEIGHT, SHEET_MARGIN } from "../text-pages/sheets";
+import { attachSheetZoom, type SheetZoom } from "../text-pages/sheet-zoom";
 import { sheetsHost } from "../text-pages/sheets-host";
 
 /** A sideways swipe at least this long turns the sheet (px). */
@@ -24,13 +25,53 @@ interface Drawn {
 	sheets: HTMLElement[];
 	at: number;
 	owner: Component;
-	resize: ResizeObserver;
+	zoom: SheetZoom | null;
 }
 
 /** What the sheets need from the note's pages. */
 export interface SheetsPaging {
 	/** Turns to the page before or after (false: there is none). `last`: start at its last sheet. */
 	turn(view: MarkdownView, step: 1 | -1): boolean;
+}
+
+/**
+ * Every line of the outline on a line of its own (each is a card), as the editor shows them:
+ * a line followed by another ends with a hard break. Code blocks stay as they are.
+ */
+export function hardBreaks(markdown: string): string {
+	const lines = markdown.split("\n");
+	let fence = false;
+	return lines
+		.map((line, i) => {
+			if (/^\s*(```|~~~)/.test(line)) {
+				fence = !fence;
+				return line;
+			}
+			const next = lines[i + 1];
+			if (fence || !line.trim() || next === undefined || !next.trim() || /^\s*(```|~~~)/.test(next) || / {2}$/.test(line) || /^\s*#{1,6}\s/.test(line) || /^\s*\|/.test(line)) return line;
+			return `${line}  `;
+		})
+		.join("\n");
+}
+
+/** A paragraph split at its line breaks into one paragraph per line (they sit close together). */
+function splitLines(p: HTMLElement): void {
+	const parts: HTMLElement[] = [];
+	let current: HTMLElement | null = null;
+	for (const node of Array.from(p.childNodes)) {
+		if (node.nodeName === "BR") {
+			current = null;
+			continue;
+		}
+		if (!current) {
+			current = createEl("p", { cls: "opc-sheet-line", attr: { dir: "auto" } });
+			parts.push(current);
+		}
+		current.appendChild(node);
+	}
+	if (parts.length < 2) return;
+	parts[parts.length - 1]!.addClass("is-last");
+	p.replaceWith(...parts);
 }
 
 export class NoteSheets {
@@ -70,7 +111,7 @@ export class NoteSheets {
 	}
 
 	private remove(view: MarkdownView, d: Drawn): void {
-		d.resize.disconnect();
+		d.zoom?.destroy();
 		d.owner.unload();
 		d.stage.remove();
 		d.nav.remove();
@@ -87,8 +128,7 @@ export class NoteSheets {
 		const nav = view.contentEl.createDiv({ cls: "opc-sheet-nav opc-md-sheet-nav" });
 		const owner = new Component();
 		owner.load();
-		const resize = new ResizeObserver(() => fit());
-		const d: Drawn = { sig, stage, nav, sheets: [], at: 0, owner, resize };
+		const d: Drawn = { sig, stage, nav, sheets: [], at: 0, owner, zoom: null };
 		this.drawn.set(view, d);
 		const shell = (parent: HTMLElement) => {
 			const page = parent.createDiv({ cls: "markdown-preview-view markdown-rendered opc-text-page", attr: { dir: rtl ? "rtl" : "ltr" } });
@@ -97,9 +137,11 @@ export class NoteSheets {
 		// The page laid out at the sheet's width, then poured into sheets.
 		const measuring = frame.createDiv({ cls: "opc-sheet is-measuring" });
 		const flow = shell(measuring);
-		await MarkdownRenderer.render(this.app, markdown, flow, path, owner);
+		await MarkdownRenderer.render(this.app, hardBreaks(markdown), flow, path, owner);
 		// Blocks wrapped in a section of their own are poured as the blocks themselves.
 		for (const wrap of Array.from(flow.children) as HTMLElement[]) if (wrap.tagName === "DIV" && /(^|\s)el-/.test(wrap.className) && wrap.childElementCount) wrap.replaceWith(...Array.from(wrap.childNodes));
+		// Lines of one paragraph (each a card) can go on over the next sheet.
+		for (const p of Array.from(flow.children) as HTMLElement[]) if (p.tagName === "P" && p.querySelector(":scope > br")) splitLines(p);
 		await this.picturesLoaded(flow);
 		if (this.drawn.get(view) !== d) return;
 		const roots = pourIntoSheets(flow, () => shell(frame.createDiv({ cls: "opc-sheet" })), SHEET_HEIGHT - 2 * SHEET_MARGIN);
@@ -128,25 +170,21 @@ export class NoteSheets {
 		// Swipe sideways to turn the sheet.
 		let swipe: { id: number; x: number; y: number } | null = null;
 		stage.addEventListener("pointerdown", (e) => {
-			if (e.pointerType !== "mouse") swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+			// A second finger is a pinch, not a swipe.
+			if (!e.isPrimary) swipe = null;
+			else if (e.pointerType !== "mouse") swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 		});
 		stage.addEventListener("pointerup", (e) => {
 			if (!swipe || swipe.id !== e.pointerId) return;
 			const dx = e.clientX - swipe.x;
 			const dy = e.clientY - swipe.y;
 			swipe = null;
-			if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy)) return;
+			if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy) || d.zoom?.scrollsSideways()) return;
 			this.step(view, (dx < 0) !== rtl ? 1 : -1);
 		});
 		stage.addEventListener("pointercancel", () => (swipe = null));
-		// The sheet fits the view.
-		const fit = () => {
-			const scale = sheetScale(stage.clientWidth - 16, stage.clientHeight - 16);
-			frame.setCssProps({ "--opc-sheet-scale": String(scale) });
-			box.setCssProps({ "--opc-sheet-scale": String(scale) });
-		};
-		resize.observe(stage);
-		fit();
+		// The sheet fits the view (whole or its width), zoomed with the buttons or a pinch.
+		d.zoom = attachSheetZoom(stage, box, frame, nav, this.ctx.t);
 		const start = this.startAt.get(view);
 		this.startAt.delete(view);
 		this.show(view, start === "last" ? d.sheets.length - 1 : 0);
