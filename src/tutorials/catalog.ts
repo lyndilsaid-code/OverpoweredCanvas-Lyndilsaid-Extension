@@ -1617,6 +1617,29 @@ const columns: TutorialDefinition = {
 				await rt.wait(400);
 			},
 		},
+		{
+			title: "tut.columns.lasso.title",
+			body: "tut.columns.lasso.body",
+			task: "tut.columns.lasso.task",
+			touch: "tut.columns.lasso.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="pick"]') ?? null,
+			enter: (rt) => void ensureColumns(rt, "c-veg"),
+			check: (rt) => ["c-tom", "c-car", "c-cal"].some((id) => !!extraOf(findNode(rt.now(), id)).background),
+			demo: async (rt) => {
+				await ensureColumns(rt, "c-veg");
+				const lasso = columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="pick"]');
+				if (lasso && !lasso.hasClass("is-active")) lasso.click();
+				await rt.wait(400);
+				for (const id of ["c-tom", "c-car"]) {
+					columnCard(rt, id)?.click();
+					await rt.wait(300);
+				}
+				setExtra(rt, "c-tom", { background: "3" });
+				setExtra(rt, "c-car", { background: "3" });
+				await rt.wait(400);
+				lasso?.click();
+			},
+		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },
 	],
 };
@@ -2977,6 +3000,19 @@ const style: TutorialDefinition = {
 			demo: (rt) => {
 				rt.select(["s-idea"]);
 				setExtra(rt, "s-idea", { border: "dotted" });
+			},
+		},
+		{
+			title: "tut.style.bg.title",
+			body: "tut.style.bg.body",
+			task: "tut.style.bg.task",
+			touch: "tut.style.bg.touch",
+			target: ".opc-menu-fill",
+			enter: (rt) => rt.select(["s-plan"]),
+			check: (rt) => changedAny(rt, (n) => extraOf(n).background),
+			demo: (rt) => {
+				rt.select(["s-plan"]);
+				setExtra(rt, "s-plan", { background: "4" });
 			},
 		},
 		{
