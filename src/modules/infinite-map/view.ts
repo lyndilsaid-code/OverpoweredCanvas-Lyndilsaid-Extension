@@ -1048,7 +1048,7 @@ export class InfiniteMap {
 		menu.addItem((i) => i.setTitle(t("infiniteMap.showOnBoard")).setIcon("locate").onClick(() => this.showOnBoard(id)));
 	}
 
-	private setScale(ids: string[], f: number): void {
+	setScale(ids: string[], f: number): void {
 		const v = clampScale(f);
 		mutate(this.ctx, this.canvas, () => {
 			for (const id of ids) {
@@ -1117,7 +1117,7 @@ export class InfiniteMap {
 		this.boardChanged();
 	}
 
-	private setDir(ids: string[], dir: MapDir): void {
+	setDir(ids: string[], dir: MapDir): void {
 		mutate(this.ctx, this.canvas, () => {
 			for (const id of ids) {
 				const n = this.canvas.nodes.get(id);

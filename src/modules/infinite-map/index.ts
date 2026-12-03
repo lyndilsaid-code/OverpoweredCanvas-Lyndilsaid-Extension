@@ -8,6 +8,7 @@ import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
+import { infiniteMapHost } from "./api";
 import { InfiniteMap } from "./view";
 
 type Ctx = ModuleContext<InfiniteMapSettings>;
@@ -68,6 +69,8 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		ctx.onSettingsChange(() => maps.forEach((m) => m.refreshAll()));
 
 		ctx.register(() => [...maps.keys()].forEach(close));
+		infiniteMapHost.map = (canvas) => maps.get(canvas) ?? null;
+		ctx.register(() => (infiniteMapHost.map = null));
 
 		ctx.addCommand({
 			id: "toggle",

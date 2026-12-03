@@ -97,6 +97,8 @@ interface OpcNode {
   border?: "solid" | "dotted" | "dashed" | "none";
   align?: "start" | "center" | "end" | "justify";
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
+  mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
+  mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
   font?: "hand" | "serif" | "sans" | "mono"; // the card's font; absent = the canvas's own
   header?: number;                        // header card: a heading in the Markdown note; 0 = automatic level,
