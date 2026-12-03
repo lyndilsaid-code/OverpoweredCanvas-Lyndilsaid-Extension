@@ -76,6 +76,8 @@ const WATCHED_EVENTS = [
 	"portal-opened",
 	"text-highlighted",
 	"text-colored",
+	"note-text-highlighted",
+	"note-text-colored",
 	"column-card-added",
 	"column-card-resized",
 	"toc-shown",

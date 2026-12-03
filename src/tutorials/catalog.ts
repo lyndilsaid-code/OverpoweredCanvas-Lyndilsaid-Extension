@@ -2491,7 +2491,7 @@ const markdown: TutorialDefinition = {
 	icon: "arrow-left-right",
 	title: "tut.markdown.title",
 	summary: "tut.markdown.summary",
-	modules: ["canvas-markdown"],
+	modules: ["canvas-markdown", "text-highlight"],
 	restoreSettings: [{ module: "canvas-markdown", key: "plainFirst" }],
 	board: (t) => ({
 		nodes: [
@@ -2599,6 +2599,35 @@ const markdown: TutorialDefinition = {
 				const text = `${indent}\t- ${rt.t("tut.markdown.board.saturn")}\n`;
 				editor.replaceRange(text, { line: line + 1, ch: 0 });
 				editor.setCursor(line + 1, text.length - 1);
+			},
+		},
+		{
+			title: "tut.markdown.marks.title",
+			body: "tut.markdown.marks.body",
+			task: "tut.markdown.marks.task",
+			touch: "tut.markdown.marks.touch",
+			target: (rt) => (noteTab(rt)?.view as unknown as { containerEl?: HTMLElement } | undefined)?.containerEl?.querySelector<HTMLElement>(".opc-hl-note-button") ?? null,
+			check: (rt) => {
+				if (rt.seen("note-text-highlighted") || rt.seen("note-text-colored")) return true;
+				const text = noteTab(rt)?.view.editor?.getValue() ?? "";
+				return /==\S|<mark |<span style="color/.test(text);
+			},
+			demo: async (rt) => {
+				if (!noteTab(rt)) await pressSwitch(rt, canvasSwitch(rt), false);
+				const view = noteTab(rt)?.view as unknown as { containerEl?: HTMLElement; editor?: { lineCount(): number; getLine(i: number): string; replaceRange(t: string, from: { line: number; ch: number }, to: { line: number; ch: number }): void } } | undefined;
+				view?.containerEl?.querySelector<HTMLElement>(".opc-hl-note-button")?.click();
+				await rt.wait(600);
+				const editor = view?.editor;
+				const label = rt.t("tut.markdown.board.earth");
+				if (!editor) return;
+				for (let i = 0; i < editor.lineCount(); i++) {
+					const at = editor.getLine(i).indexOf(label);
+					if (at < 0) continue;
+					editor.replaceRange(`==${label}==`, { line: i, ch: at }, { line: i, ch: at + label.length });
+					break;
+				}
+				await rt.wait(600);
+				view?.containerEl?.querySelector<HTMLElement>(".opc-hl-note-button")?.click();
 			},
 		},
 		{
@@ -3384,6 +3413,7 @@ const pages: TutorialDefinition = {
 	restoreSettings: [
 		{ module: "canvas-markdown", key: "pages" },
 		{ module: "board-templates", key: "folder" },
+		{ module: "text-pages", key: "sheets" },
 	],
 	files: (t) => [{ path: `${TEMPLATES_FOLDER}/${t("tut.pages.tpl.name")}.canvas`, content: JSON.stringify(pagedTemplate(t), null, "	") }],
 	board: (t) => ({
@@ -3565,6 +3595,22 @@ const pages: TutorialDefinition = {
 				await rt.wait(700);
 				input.blur();
 				await rt.wait(400);
+			},
+		},
+		{
+			title: "tut.pages.sheets.title",
+			body: "tut.pages.sheets.body",
+			task: "tut.pages.sheets.task",
+			touch: "tut.pages.sheets.touch",
+			target: (rt) => textView(rt)?.containerEl.querySelector<HTMLElement>(".opc-text-sheets-button") ?? null,
+			enter: showText,
+			check: (rt) => rt.setting("text-pages", "sheets") === true && !!textView(rt)?.contentEl.querySelector(".opc-sheet.is-current"),
+			demo: async (rt) => {
+				showText(rt);
+				await rt.wait(700);
+				rt.setSetting("text-pages", "sheets", true);
+				await rt.wait(900);
+				textView(rt)?.contentEl.querySelectorAll<HTMLElement>(".opc-sheet-nav button")[1]?.click();
 			},
 		},
 		{

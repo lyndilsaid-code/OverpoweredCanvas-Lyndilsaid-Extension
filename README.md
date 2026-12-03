@@ -131,7 +131,8 @@ tiny one, and **Column view: space after the cut** sets the room between a cut c
 and its children's column. The **lasso** in the bottom-left corner picks cards (tap them or draw a
 loop); a long press, right click or **⋯** opens the same menu as in the grid: cut, copy, paste next
 to a card (as its sibling) or inside it (as its child), background, border, border thickness and
-color, text size, font, delete. A cut card takes its whole branch along. After a drop on a map
+color, text size, font (handwriting, serif, sans-serif or monospace), text alignment (justified
+too), delete. A cut card takes its whole branch along. After a drop on a map
 with Auto layout, a card that grows with its text makes room again, so cards never overlap.
 
 **New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
@@ -159,8 +160,8 @@ Customize the bars applies them to the whole vault.
 categories, recently used, skin tones; bundled, works offline): into the card you're editing at
 the cursor, at the end of the selected card, or into a new card.
 
-**Cards and edges** — flowchart and basic shapes on cards, border styles, start/center/end and
-top/middle/bottom text alignment (new cards can be centered automatically), a text size per card
+**Cards and edges** — flowchart and basic shapes on cards, border styles, start/center/end/justified and
+top/middle/bottom text alignment, a font per card (handwriting, serif, sans-serif, monospace) (new cards can be centered automatically), a text size per card
 (also while editing and in the column view), cards that grow sideways or downwards as you type
 or fit their text up to a maximum width (a fitted card keeps its width until its text changes; you choose the mode new cards start in; a shaped card
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
@@ -183,7 +184,9 @@ around them, or the card under them) and taken out again; a card made for a draw
 it when resized, and shows it in the column view and the table of contents.
 Highlight words inside a card without editing it, or color their letters (swipe or tap with a pen
 or the mouse; the highlight or color goes into the card's text, so it shows in every view and in
-Markdown; **Neutral** writes Obsidian's own `==highlight==` in your theme's color). Free lines and arrows whose ends stick to cards and that
+Markdown; **Neutral** writes Obsidian's own `==highlight==` in your theme's color). Both tools also
+work in Markdown notes: the highlighter button in a note's header (the note shows its editing view
+while the tool is on; Undo takes a mark back). Free lines and arrows whose ends stick to cards and that
 keep the corners you draw; bend points keep the route's shape when cards move (square routes stay
 square), drawn above the cards (or under them). Standalone shapes with
 fill, outline, opacity and rotation. Sticky notes in any color (the last 10 custom colors are
@@ -197,7 +200,7 @@ pen) a card to work on it alone, copies form their own group.
 **Mind maps** — Tab / Enter to add children and siblings (a sibling goes right after its card),
 a child straight in a flowchart shape (process, terminal, decision or input/output) with a
 modifier and an arrow key, or from the card menu (_Add child card as a shape_),
-drag a card onto another card's "Add as child" / "Add as sibling" targets to move it with its
+drag a card (or several picked cards, linked in their top-to-bottom order) onto another card's "Add as child" / "Add as sibling" targets to move it with its
 branch (the view follows dropped note blocks to the middle of the screen), Alt+arrows to move
 between cards, walk through a map with the arrow keys at your zoom (or with on-screen arrows on
 touch screens) without making slides — Right into the children, Left to the parent, Up and Down
@@ -246,7 +249,9 @@ by side on the board.
 outline (a map's root is a heading, the rest nested bullets, every other map on the page gets its
 own heading), one page at a time instead of one endless note. The bar, the pages index and the
 links between pages work inside the view. Edit a card's text from there, or export a PDF with one
-PDF page per page and working links. It doesn't replace Canvas → Markdown, which still writes a
+PDF page per page and working links. **A4 sheets** (the page-icon button, a command or a setting)
+pours each page into sheets of A4 paper shown one at a time: pages and sub-pages are chapters and
+sub-chapters, headings stay with their text, arrows, arrow keys or a sideways swipe turn the sheets. It doesn't replace Canvas → Markdown, which still writes a
 standard note.
 
 **Auto-link** — finds the titles and aliases of your notes and canvases mentioned in canvas cards
@@ -315,8 +320,10 @@ turn this on), and can be an emoji or an image of your own, cropped to a circle 
 **Canvas ⇄ Markdown** — copy a mind map (or any connected cards) as a Markdown outline; paste an
 outline onto the board, insert a note, or convert a note card to get a laid-out mind map; and
 switch a whole canvas to a normal Markdown note and back with one command. The note is a readable
-outline (one section per map, groups as headings, links and block references untouched) and
-nothing else: positions, styles, edges and drawings are kept in a separate data file (or, if you
+outline (one section per map, groups as headings, links and block references untouched; automatic
+header rules by number of children or by depth, where a named group around header cards becomes a
+heading too, and a card's own choice can be handed back to the rules with **As the automatic rules
+say**) and nothing else: positions, styles, edges and drawings are kept in a separate data file (or, if you
 prefer, in a hidden section of the note). Edit the note by hand or with an
 assistant, switch back, and cards keep their place and look while new lines become new cards
 ([docs/canvas-markdown-summary.md](docs/canvas-markdown-summary.md)).
@@ -356,6 +363,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
+| ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | M                                     | Minimap on/off                                            |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
 | Ctrl/Cmd+G / Ctrl/Cmd+Shift+G         | Smart group / ungroup (nothing to group: graph view)      |
@@ -373,6 +381,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 
 Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
 **Restore this file from a backup…**) or the command palette.
+Highlighting in a note has no key: the highlighter button in the note's header (Esc or the button
+again turns it off). A4 sheets without keys: the arrows under the sheet, or swipe it sideways.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title. A

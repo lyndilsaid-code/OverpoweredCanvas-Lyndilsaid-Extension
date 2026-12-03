@@ -1,6 +1,6 @@
 import { Setting } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { CARD_FONT_MAX, CARD_FONT_MIN, TEXT_ALIGNS, VERTICAL_ALIGNS, type OpcNode, type TextAlign, type VerticalAlign } from "../../data/schema";
+import { CARD_FONT_MAX, CARD_FONT_MIN, CARD_FONTS, TEXT_ALIGNS, type CardFont, VERTICAL_ALIGNS, type OpcNode, type TextAlign, type VerticalAlign } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
@@ -16,11 +16,14 @@ interface TextAlignSettings {
 
 const DEFAULTS: TextAlignSettings = { newCards: "off" };
 const NEW_CARDS = ["off", "horizontal", "both"] as const;
+/** Icons of the fonts in the pickers. */
+export const FONT_ICONS: Record<CardFont, string> = { hand: "signature", serif: "type", sans: "case-sensitive", mono: "code" };
 const V_ICONS: Record<VerticalAlign, string> = { top: "align-vertical-justify-start", middle: "align-vertical-justify-center", bottom: "align-vertical-justify-end" };
 
 /** Lucide icon for a logical alignment, mirrored in right-to-left canvases. */
 function alignIcon(align: TextAlign, dir: "ltr" | "rtl"): string {
 	if (align === "center") return "align-center";
+	if (align === "justify") return "align-justify";
 	const left = (align === "start") === (dir === "ltr");
 	return left ? "align-left" : "align-right";
 }
@@ -117,7 +120,7 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 				showPicker(
 					buttonEl,
 					[
-						{ title: ctx.t("textAlign.horizontal"), items: TEXT_ALIGNS.map((align) => ({ id: align, label: ctx.t(`textAlign.${align}` as I18nKey), icon: alignIcon(align, dir), active: current === align })), columns: 3 },
+						{ title: ctx.t("textAlign.horizontal"), items: TEXT_ALIGNS.map((align) => ({ id: align, label: ctx.t(`textAlign.${align}` as I18nKey), icon: alignIcon(align, dir), active: current === align })), columns: 4 },
 						{ title: ctx.t("textAlign.vertical"), items: VERTICAL_ALIGNS.map((v) => ({ id: `v:${v}`, label: ctx.t(`textAlign.v.${v}` as I18nKey), icon: V_ICONS[v], active: currentV === v })), columns: 3 },
 					],
 					(id) =>
@@ -141,11 +144,13 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 			const base = Number.parseFloat(getComputedStyle(node.canvas.wrapperEl).getPropertyValue("--font-text-size"));
 			return base > 0 ? Math.round(base) : 16;
 		};
-		/** Handwriting style on or off for these cards (on, unless all of them have it already). */
-		const toggleHand = (canvas: CanvasLike, nodes: CanvasNodeLike[], on = !nodes.every((n) => ctx.data.node(n).get().font === "hand")) =>
+		/** Gives these cards a font (undefined: the canvas's own). */
+		const setFont = (canvas: CanvasLike, nodes: CanvasNodeLike[], font: CardFont | undefined) =>
 			mutate(ctx, canvas, () => {
-				for (const node of nodes) ctx.data.node(node).set({ font: on ? "hand" : undefined });
+				for (const node of nodes) ctx.data.node(node).set({ font });
 			});
+		/** Handwriting style on or off for these cards (on, unless all of them have it already). */
+		const toggleHand = (canvas: CanvasLike, nodes: CanvasNodeLike[]) => setFont(canvas, nodes, nodes.every((n) => ctx.data.node(n).get().font === "hand") ? undefined : "hand");
 		const setSize = (canvas: CanvasLike, nodes: CanvasNodeLike[], size: (node: CanvasNodeLike) => number | undefined) =>
 			mutate(ctx, canvas, () => {
 				for (const node of nodes) ctx.data.node(node).set({ fontSize: size(node) });
@@ -186,13 +191,13 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 							title: ctx.t("textAlign.font.title"),
 							items: [
 								{ id: "font:normal", label: ctx.t("textAlign.font.normal"), icon: "type", active: nodes.every((n) => !ctx.data.node(n).get().font) },
-								{ id: "font:hand", label: ctx.t("textAlign.font.hand"), icon: "signature", active: nodes.every((n) => ctx.data.node(n).get().font === "hand") },
+								...CARD_FONTS.map((f) => ({ id: `font:${f}`, label: ctx.t(`textAlign.font.${f}` as I18nKey), icon: FONT_ICONS[f], active: nodes.every((n) => ctx.data.node(n).get().font === f) })),
 							],
-							columns: 2,
+							columns: 5,
 						},
 					],
 					(id) => {
-						if (id.startsWith("font:")) return toggleHand(canvas, nodes, id === "font:hand");
+						if (id.startsWith("font:")) return setFont(canvas, nodes, id === "font:normal" ? undefined : (id.slice(5) as CardFont));
 						if (id === "custom") return askSize(canvas, nodes);
 						if (id === "reset") return setSize(canvas, nodes, () => undefined);
 						if (id === "smaller" || id === "bigger") return setSize(canvas, nodes, (n) => stepCardFont(sizeOf(n), id === "bigger" ? 1 : -1));

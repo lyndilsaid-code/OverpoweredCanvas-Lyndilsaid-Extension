@@ -273,15 +273,18 @@ export function buildStructure(data: CanvasFileData, opts: StructureOptions): St
 
 	// A link between a break-point card and its page goes at the end of the card's line.
 	const linkTargets = pageLinkTargets(pagesOfRoot(data));
+	// A page's root starts its own count of depth, as it starts its own section (as apply.ts reads it).
+	const pageRootIds = new Set(pagesOfRoot(data).map((p) => p.root));
 	const stored = childOrderOf(data);
 	const rootExtra = data["x-opc"];
 	const layouts = isPlainObject(rootExtra) && isPlainObject(rootExtra.mapLayouts) ? (rootExtra.mapLayouts as Record<string, string>) : {};
-	// `layout`: the map's recorded layout, read from its root down; `depth`: 1 for the map's root.
+	// `layout`: the map's recorded layout, read from its root down; `depth`: 1 for the map's root
+	// (and for a page's root).
 	const bullet = (id: string, layout = layouts[id], isRoot = true, depth = 1): OutlineItem => {
 		const node = byId.get(id)!;
 		const kids = orderChildren(node, (children.get(id) ?? []).map((c) => byId.get(c)!), opts.rtl, stored[id], axisOf(layout, isRoot));
 		const header = headerWith(node, opts.autoHeaders, kids.length, depth);
-		const items = kids.map((k) => ({ id: k.id, item: bullet(k.id, layout, false, depth + 1) }));
+		const items = kids.map((k) => ({ id: k.id, item: bullet(k.id, layout, false, pageRootIds.has(k.id) ? 1 : depth + 1) }));
 		return { kind: "node", text: inlinePageLinks(nodeText(node), linkTargets), id: alias.get(id), ...(header !== undefined ? { header } : {}), children: inMapGroups(id, items) };
 	};
 

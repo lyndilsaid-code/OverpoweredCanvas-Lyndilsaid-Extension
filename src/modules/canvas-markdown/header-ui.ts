@@ -26,10 +26,14 @@ export function enableHeaderCards(ctx: ModuleContext<object>): void {
 	const textOnly = (selection: CanvasItemLike[]) => (textCardsIn(ctx, selection) ?? []).filter((n) => nodeType(n) === "text");
 	const cards = (canvas: CanvasLike) => textOnly(selectedNodes(canvas));
 
-	/** "auto", "1"…"6" or "none". */
+	/** "auto", "1"…"6", "none" or "rules" (nothing of its own: the automatic rules decide). */
 	const apply = (canvas: CanvasLike, nodes: CanvasNodeLike[], choice: string) =>
 		mutate(ctx, canvas, () => {
 			for (const n of nodes) {
+				if (choice === "rules") {
+					ctx.data.node(n).set({ header: undefined });
+					continue;
+				}
 				// Marks in the text make a header too: "not a header" takes them away.
 				if (choice === "none" && headingMarks(textOf(n))) n.setData({ ...n.getData(), text: withoutMarks(textOf(n)) });
 				// With automatic header rules on, "not a header" is a choice of the card's own that wins over them.
@@ -43,6 +47,8 @@ export function enableHeaderCards(ctx: ModuleContext<object>): void {
 			{ id: "auto", label: t("canvasMarkdown.header.auto"), icon: "heading", active: now === 0 },
 			...LEVELS.map((l) => ({ id: String(l), label: t("canvasMarkdown.header.level", { level: l }), icon: `heading-${l}`, active: now === l })),
 			{ id: "none", label: t("canvasMarkdown.header.none"), icon: "pilcrow", active: nodes.length > 0 && nodes.every((n) => stateOf(n) === undefined) },
+			// With automatic header rules on: drop the cards' own choice, the rules decide again.
+			...(autoHeadersHost.rules ? [{ id: "rules", label: t("canvasMarkdown.header.rules"), icon: "wand-sparkles", active: nodes.length > 0 && nodes.every((n) => ctx.data.node(n).get().header === undefined && !headingMarks(textOf(n))) }] : []),
 		];
 	};
 	const choose = (canvas: CanvasLike, nodes: CanvasNodeLike[]) => new ChoiceModal(ctx.app, t("canvasMarkdown.header.choose"), choices(nodes), (id) => apply(canvas, nodes, id)).open();

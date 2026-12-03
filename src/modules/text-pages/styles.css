@@ -115,3 +115,98 @@ body.opc-mod-text-pages .opc-text-print .opc-text-sheet:nth-child(odd) {
 body.opc-mod-text-pages .opc-text-print .opc-text-sheet:nth-child(even) {
 	page: opc-text-even;
 }
+
+/* A4 sheets (Lyndilsaid Extension): one sheet at a time, scaled to fit the view. */
+body.opc-mod-text-pages .opc-sheet-stage {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	background: var(--background-secondary);
+	touch-action: pan-y pinch-zoom;
+}
+body.opc-mod-text-pages .opc-sheet-box {
+	--opc-sheet-scale: 1;
+	position: relative;
+	flex: 0 0 auto;
+	width: calc(794px * var(--opc-sheet-scale));
+	height: calc(1123px * var(--opc-sheet-scale));
+}
+body.opc-mod-text-pages .opc-sheet-frame {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 794px;
+	height: 1123px;
+	transform: scale(var(--opc-sheet-scale, 1));
+	transform-origin: top left;
+}
+body.opc-mod-text-pages .opc-sheet {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	width: 794px;
+	height: 1123px;
+	padding: 72px;
+	overflow: hidden;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+	visibility: hidden;
+}
+body.opc-mod-text-pages .opc-sheet.is-current {
+	visibility: visible;
+}
+/* Laid out for measuring: at the sheet's width, as tall as the text. */
+body.opc-mod-text-pages .opc-sheet.is-measuring {
+	height: auto;
+	overflow: visible;
+}
+body.opc-mod-text-pages .opc-sheet .opc-text-page {
+	padding: 0;
+	overflow: visible;
+}
+body.opc-mod-text-pages .opc-sheet .markdown-preview-sizer {
+	min-height: 0 !important;
+	padding: 0 !important;
+	margin: 0;
+	max-width: none;
+}
+body.opc-mod-text-pages .opc-sheet li.is-continued {
+	list-style-type: none;
+}
+body.opc-mod-text-pages .opc-sheet li.is-continued::marker {
+	content: none;
+}
+body.opc-mod-text-pages .opc-sheet-number {
+	position: absolute;
+	bottom: 28px;
+	left: 0;
+	right: 0;
+	text-align: center;
+	font-size: var(--font-ui-small);
+	color: var(--text-faint);
+}
+body.opc-mod-text-pages .opc-sheet-nav {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-3);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-top: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+body.opc-mod-text-pages .opc-sheet-nav button {
+	min-width: 44px;
+	min-height: 36px;
+}
+body.opc-mod-text-pages .opc-sheet-count {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-text-pages .opc-text-sheets-button.is-active {
+	color: var(--interactive-accent);
+}

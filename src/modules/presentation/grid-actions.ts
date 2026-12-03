@@ -6,7 +6,7 @@
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { EdgeSide } from "../../data/json-canvas";
-import type { BorderStyle, CardFont } from "../../data/schema";
+import type { BorderStyle, CardFont, TextAlign } from "../../data/schema";
 import { layoutNewCard } from "../mindmap/new-card";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { recordChild } from "../mindmap/order-store";
@@ -122,6 +122,7 @@ export interface CardLook {
 	background?: string | null;
 	fontSize?: number | null;
 	font?: CardFont | null;
+	align?: TextAlign | null;
 }
 
 /** Gives the cards the look asked for. One undo step. */
@@ -138,6 +139,7 @@ export function styleCards(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 			if (look.background !== undefined) patch.background = look.background ?? undefined;
 			if (look.fontSize !== undefined) patch.fontSize = look.fontSize ?? undefined;
 			if (look.font !== undefined) patch.font = look.font ?? undefined;
+			if (look.align !== undefined) patch.align = look.align ?? undefined;
 			if (Object.keys(patch).length) ctx.data.node(card).set(patch);
 		}
 	});

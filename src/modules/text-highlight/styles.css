@@ -116,3 +116,21 @@ body.opc-mod-text-highlight .opc-hl-bar.is-color .opc-hl-swatch.is-active {
 body.opc-mod-text-highlight span[style^="color: #"] :is(strong, em, b, i, mark, del, s, u, code) {
 	color: inherit;
 }
+
+/* In a Markdown note: the overlay over the note's text, the bar at its top (Lyndilsaid Extension). */
+body.opc-mod-text-highlight .opc-hl-note {
+	position: relative;
+}
+body.opc-mod-text-highlight .opc-hl-overlay.is-note {
+	z-index: 5;
+}
+body.opc-mod-text-highlight .opc-hl-note > .opc-hl-marks {
+	z-index: 6;
+}
+body.opc-mod-text-highlight .opc-hl-bar.is-note {
+	top: var(--size-4-2);
+}
+body.opc-mod-text-highlight .opc-hl-note-button.is-active {
+	color: var(--interactive-accent);
+}
+

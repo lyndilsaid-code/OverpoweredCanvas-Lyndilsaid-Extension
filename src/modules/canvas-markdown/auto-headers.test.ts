@@ -82,4 +82,63 @@ describe("automatic header rules", () => {
 		expect((back.data.nodes!.find((n) => n.id === "a")!["x-opc"] as { header?: number } | undefined)?.header).toBe(-1);
 		expect(exportNote(back.data, opts)).not.toContain("## A");
 	});
+
+	// Root → A → [named group "Grp" around B] → C → D
+	const grouped: CanvasFileData = {
+		nodes: [card("r", "Root", 0, 0), card("a", "A", 300, 0), { id: "grp", type: "group", label: "Grp", x: 580, y: -60, width: 200, height: 140 } as never, card("b", "B", 620, 0), card("c", "C", 900, 0), card("d", "D", 1200, 0)],
+		edges: [edge("r", "a"), edge("a", "b"), edge("b", "c"), edge("c", "d")],
+	};
+
+	it("a named group around header cards becomes a heading, so its cards stay in it", () => {
+		expect(md(grouped, { rule: "depth", n: 5 })).toBe("# Root\n\n## A\n\n### Grp\n\n#### B\n\n##### C\n\n###### D\n");
+		expect(md(grouped, { rule: "depth", n: 5 }, true)).toBe("# Root\n\n## A\n\n### Grp\n\n#### B\n\n##### C\n\n###### D\n");
+		// Without header cards inside, the group stays a line of the outline.
+		expect(md(grouped, { rule: "depth", n: 2 })).toBe("# Root\n\n## A\n- Grp\n\t- B\n\t\t- C\n\t\t\t- D\n");
+	});
+
+	it("a named group written as a heading comes back as the same group, with nothing stored on its cards", async () => {
+		const rules: AutoHeaders = { rule: "depth", n: 5 };
+		const opts = { canvasPath: "m.canvas", rtl: false, freeLabel: "Free cards", indent: "\t", autoHeaders: rules } as never;
+		const note = exportNote(grouped, opts);
+		const { items, data } = splitNote(note);
+		const back = await applyNote(items, data, grouped, elk, options(rules));
+		for (const n of back.data.nodes!) expect((n["x-opc"] as { header?: number } | undefined)?.header).toBeUndefined();
+		expect(back.data.edges!.map((e) => `${e.fromNode}-${e.toNode}`).sort()).toEqual(["a-b", "b-c", "c-d", "r-a"]);
+		expect(exportNote(back.data, opts)).toBe(note);
+	});
+
+	it("a header lifted out from under a plain line keeps its depth on the way back (nothing marked by mistake)", async () => {
+		// Root → A ("never a header") → B → C → D: by depth 4, B and C are headings lifted out from under A, D a plain line.
+		const chain: CanvasFileData = {
+			nodes: [card("r", "Root", 0, 0), card("a", "A", 300, 0, { header: -1 }), card("b", "B", 600, 0), card("c", "C", 900, 0), card("d", "D", 1200, 0)],
+			edges: [edge("r", "a"), edge("a", "b"), edge("b", "c"), edge("c", "d")],
+		};
+		const rules: AutoHeaders = { rule: "depth", n: 4 };
+		for (const plain of [false, true]) {
+			const opts = { canvasPath: "m.canvas", rtl: false, freeLabel: "Free cards", indent: "\t", plain, autoHeaders: rules } as never;
+			const note = exportNote(chain, opts);
+			expect(note).toContain("\n## B");
+			const { items, data } = splitNote(note, plain);
+			const back = await applyNote(items, data, chain, elk, options(rules));
+			const header = (id: string) => (back.data.nodes!.find((n) => n.id === id)!["x-opc"] as { header?: number } | undefined)?.header;
+			expect([header("a"), header("b"), header("c"), header("d")]).toEqual([-1, undefined, undefined, undefined]);
+			expect(back.updated).toBe(0);
+			expect(exportNote(back.data, opts)).toBe(note);
+		}
+	});
+
+	it("a plain line under an H6 is not marked \"never a header\"", async () => {
+		const deep: CanvasFileData = {
+			nodes: ["r", "a", "b", "c", "d", "e", "f", "g"].map((id, i) => card(id, id.toUpperCase(), i * 300, 0)).concat([card("g2", "G2", 2100, 100), card("g3", "G3", 2100, 200)]),
+			edges: [edge("r", "a"), edge("a", "b"), edge("b", "c"), edge("c", "d"), edge("d", "e"), edge("e", "f"), edge("f", "g"), edge("f", "g2"), edge("f", "g3")],
+		};
+		const rules: AutoHeaders = { rule: "children", n: 1 };
+		const opts = { canvasPath: "m.canvas", rtl: false, freeLabel: "Free cards", indent: "\t", autoHeaders: rules } as never;
+		const note = exportNote(deep, opts);
+		const { items, data } = splitNote(note);
+		const back = await applyNote(items, data, deep, elk, options(rules));
+		for (const n of back.data.nodes!) expect((n["x-opc"] as { header?: number } | undefined)?.header).toBeUndefined();
+		expect(exportNote(back.data, opts)).toBe(note);
+	});
 });
+

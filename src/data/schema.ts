@@ -60,7 +60,7 @@ export const BORDER_STYLES = ["solid", "dotted", "dashed", "none"] as const;
 export type BorderStyle = (typeof BORDER_STYLES)[number];
 
 /** Logical alignment: "start" is left in LTR and right in RTL. */
-export const TEXT_ALIGNS = ["start", "center", "end"] as const;
+export const TEXT_ALIGNS = ["start", "center", "end", "justify"] as const;
 export type TextAlign = (typeof TEXT_ALIGNS)[number];
 
 export const VERTICAL_ALIGNS = ["top", "middle", "bottom"] as const;
@@ -345,7 +345,7 @@ export interface LayerInfo {
 }
 
 /** Fonts a card's text can take besides the canvas's own. */
-export const CARD_FONTS = ["hand"] as const;
+export const CARD_FONTS = ["hand", "serif", "sans", "mono"] as const;
 export type CardFont = (typeof CARD_FONTS)[number];
 
 export interface OpcNode {
@@ -366,7 +366,7 @@ export interface OpcNode {
 	valign?: VerticalAlign;
 	/** Text size of the card in pixels; without it the canvas's own size. */
 	fontSize?: number;
-	/** The card's text in a handwriting style ("hand"); without it the canvas's own font. */
+	/** The card's font: handwriting, serif, sans-serif or monospace; without it the canvas's own font. */
 	font?: CardFont;
 	/** A header card: a heading in the Markdown note. 0 = automatic level, 1–6 = its own level, -1 = never (wins over the automatic header rules). */
 	header?: number;
