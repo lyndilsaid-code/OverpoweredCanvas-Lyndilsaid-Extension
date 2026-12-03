@@ -11,6 +11,7 @@ import { renderPagesBar } from "../pages/bar";
 import { mutate } from "../shared";
 import { buildBook, headingMarkdown, withCardText, type Book, type BookItem, type BookPage } from "./book";
 import { escapeMarkdown, renderTitle } from "../../ui/card-title";
+import { pourIntoSheets, sheetScale, SHEET_HEIGHT, SHEET_MARGIN } from "./sheets";
 
 export const TEXT_PAGES_VIEW = "opc-text-pages";
 
@@ -20,7 +21,19 @@ interface TextState {
 	rtl?: boolean;
 	/** A card to bring into view. */
 	card?: string;
+	/** With A4 sheets: the sheet to show (its number from 0, or the last one). */
+	sheet?: number | "last";
 }
+
+export interface TextPagesSettings {
+	/** Pages shown as A4 sheets, one sheet at a time. */
+	sheets: boolean;
+}
+
+/** A swipe longer than this (px), and mostly sideways, turns the sheet. */
+const SWIPE = 60;
+/** How long pictures may take to load before the text is poured into sheets (ms). */
+const PICTURES_WAIT = 1500;
 
 interface WebContentsLike {
 	printToPDF(options: object): Promise<Uint8Array>;
@@ -51,10 +64,16 @@ export class TextPagesView extends FileView {
 	private drawn: Component | null = null;
 	private editButton: HTMLElement | null = null;
 	private readonly reloadSoon = debounce(() => void this.reload(), 200, true);
+	/** A4 sheets: the one shown, the sheets of the page, and what turns them. */
+	private sheet: number | "last" = 0;
+	private sheets: HTMLElement[] = [];
+	private sheetNav: { prev: HTMLButtonElement; next: HTMLButtonElement; count: HTMLElement } | null = null;
+	private sheetsButton: HTMLElement | null = null;
+	private resize: ResizeObserver | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
-		private readonly ctx: ModuleContext<object>,
+		private readonly ctx: ModuleContext<TextPagesSettings>,
 	) {
 		super(leaf);
 	}
@@ -82,6 +101,20 @@ export class TextPagesView extends FileView {
 		this.addAction("layout-dashboard", t("textPages.toCanvas"), () => void this.showCanvas());
 		this.editButton = this.addAction("pencil", t("textPages.edit"), () => this.toggleEditing());
 		this.editButton.addClass("opc-text-edit-button");
+		this.sheetsButton = this.addAction("file-text", t("textPages.sheets"), () => void this.ctx.updateSettings({ sheets: !this.ctx.settings.sheets }));
+		this.sheetsButton.addClass("opc-text-sheets-button");
+		this.sheetsButton.toggleClass("is-active", this.ctx.settings.sheets);
+		// Arrow keys and Page Up / Page Down turn the sheets.
+		this.registerDomEvent(this.contentEl.doc, "keydown", (evt) => {
+			if (!this.ctx.settings.sheets || this.openEditor || this.app.workspace.getActiveViewOfType(TextPagesView) !== this) return;
+			const target = evt.target as HTMLElement | null;
+			if (target?.closest("input, textarea, [contenteditable='true']")) return;
+			const forward = evt.key === "PageDown" || evt.key === (this.rtl ? "ArrowLeft" : "ArrowRight");
+			const back = evt.key === "PageUp" || evt.key === (this.rtl ? "ArrowRight" : "ArrowLeft");
+			if (!forward && !back) return;
+			evt.preventDefault();
+			this.stepSheet(forward ? 1 : -1);
+		});
 		if (webContents()) this.addAction("file-output", t("textPages.pdf"), () => void this.exportPdf());
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
@@ -90,8 +123,16 @@ export class TextPagesView extends FileView {
 		);
 	}
 
+	/** The sheets setting changed: draw again. */
+	sheetsChanged(): void {
+		this.sheetsButton?.toggleClass("is-active", this.ctx.settings.sheets);
+		this.sheet = 0;
+		void this.draw();
+	}
+
 	protected override async onClose(): Promise<void> {
 		this.reloadSoon.cancel();
+		this.resize?.disconnect();
 		await super.onClose();
 	}
 
@@ -103,6 +144,7 @@ export class TextPagesView extends FileView {
 		await super.setState(state, result);
 		const page = state.page ?? "";
 		if (page !== this.page) result.history = true;
+		if (page !== this.page || state.sheet !== undefined) this.sheet = state.sheet ?? 0;
 		this.page = page;
 		this.rtl = state.rtl ?? this.rtl;
 		await this.reload(state.card);
@@ -167,9 +209,9 @@ export class TextPagesView extends FileView {
 		};
 	}
 
-	private async navigate(page: string, card?: string): Promise<void> {
+	private async navigate(page: string, card?: string, sheet?: number | "last"): Promise<void> {
 		if (!this.file) return;
-		const state: TextState = { file: this.file.path, page, rtl: this.rtl, ...(card ? { card } : {}) };
+		const state: TextState = { file: this.file.path, page, rtl: this.rtl, ...(card ? { card } : {}), sheet: sheet ?? 0 };
 		await this.leaf.setViewState({ type: TEXT_PAGES_VIEW, state: state as Record<string, unknown>, active: true });
 	}
 
@@ -202,6 +244,13 @@ export class TextPagesView extends FileView {
 			const bar = this.contentEl.createDiv({ cls: "opc-pages-bar opc-text-bar" });
 			renderPagesBar(this.app, bar, source, this.ctx.t, () => void pagesHost.api?.openIndex());
 		}
+		if (this.ctx.settings.sheets) {
+			await this.drawSheets(page, book, this.drawn, card);
+			pagesHost.api?.refreshIndex();
+			return;
+		}
+		this.sheets = [];
+		this.sheetNav = null;
 		const scrollEl = this.contentEl.createDiv({ cls: "opc-text-scroll" });
 		const article = this.pageShell(scrollEl);
 		const pending: Promise<void>[] = [];
@@ -213,10 +262,10 @@ export class TextPagesView extends FileView {
 		else scrollEl.scrollTop = scroll;
 	}
 
-	private pageShell(parent: HTMLElement): HTMLElement {
+	private pageShell(parent: HTMLElement, sheet = false): HTMLElement {
 		const shell = parent.createDiv({ cls: "markdown-preview-view markdown-rendered opc-text-page", attr: { dir: this.rtl ? "rtl" : "ltr" } });
 		const vault = this.app.vault as unknown as { getConfig?(key: string): unknown };
-		shell.toggleClass("is-readable-line-width", vault.getConfig?.("readableLineLength") !== false);
+		shell.toggleClass("is-readable-line-width", !sheet && vault.getConfig?.("readableLineLength") !== false);
 		shell.toggleClass("is-editing", this.editing);
 		const sizer = shell.createDiv({ cls: "markdown-preview-sizer markdown-preview-section" });
 		sizer.addEventListener("click", (evt) => this.onClick(evt));
@@ -313,10 +362,111 @@ export class TextPagesView extends FileView {
 		step(book.pages[at + 1], this.rtl ? "chevron-left" : "chevron-right", this.ctx.t("textPages.next"));
 	}
 
+	// ---------- A4 sheets ----------
+
+	/** The page poured into A4 sheets, one shown at a time (see sheets.ts). */
+	private async drawSheets(page: BookPage, book: Book, owner: Component, card?: string): Promise<void> {
+		const stage = this.contentEl.createDiv({ cls: "opc-sheet-stage" });
+		const box = stage.createDiv({ cls: "opc-sheet-box" });
+		const frame = box.createDiv({ cls: "opc-sheet-frame" });
+		// The text of the page, laid out at the sheet's width, then poured into sheets.
+		const flowSheet = frame.createDiv({ cls: "opc-sheet is-measuring" });
+		const flow = this.pageShell(flowSheet, true);
+		const pending: Promise<void>[] = [];
+		this.drawPage(page, flow, owner, pending, false);
+		await Promise.all(pending).catch((e) => logError("[overpowered-canvas] text pages: render", e));
+		await this.picturesLoaded(flow);
+		if (!stage.isConnected) return;
+		const roots = pourIntoSheets(flow, () => this.pageShell(frame.createDiv({ cls: "opc-sheet" }), true), SHEET_HEIGHT - 2 * SHEET_MARGIN);
+		flowSheet.remove();
+		this.sheets = roots.map((r) => r.closest<HTMLElement>(".opc-sheet")!);
+		this.sheets.forEach((el, i) => el.createDiv({ cls: "opc-sheet-number", text: String(i + 1) }));
+		// Previous / next: sheet by sheet, then on to the page before or after.
+		const nav = this.contentEl.createDiv({ cls: "opc-sheet-nav" });
+		const at = book.pages.indexOf(page);
+		const button = (icon: string, label: string, step: 1 | -1) => {
+			const b = nav.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			navControl(b, () => this.stepSheet(step));
+			return b;
+		};
+		const prev = button(this.rtl ? "chevron-right" : "chevron-left", this.ctx.t("textPages.sheet.previous"), -1);
+		const count = nav.createSpan({ cls: "opc-sheet-count" });
+		const next = button(this.rtl ? "chevron-left" : "chevron-right", this.ctx.t("textPages.sheet.next"), 1);
+		if (this.rtl) nav.setAttr("dir", "rtl");
+		this.sheetNav = { prev, next, count };
+		nav.dataset.page = String(at);
+		// Swipe sideways to turn the sheet.
+		let swipe: { id: number; x: number; y: number } | null = null;
+		stage.addEventListener("pointerdown", (e) => {
+			if (e.pointerType !== "mouse") swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		});
+		stage.addEventListener("pointerup", (e) => {
+			if (!swipe || swipe.id !== e.pointerId) return;
+			const dx = e.clientX - swipe.x;
+			const dy = e.clientY - swipe.y;
+			swipe = null;
+			if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy)) return;
+			this.stepSheet((dx < 0) !== this.rtl ? 1 : -1);
+		});
+		stage.addEventListener("pointercancel", () => (swipe = null));
+		// The sheet fits the view.
+		const fit = () => {
+			const scale = sheetScale(stage.clientWidth - 16, stage.clientHeight - 16);
+			frame.setCssProps({ "--opc-sheet-scale": String(scale) });
+			box.setCssProps({ "--opc-sheet-scale": String(scale) });
+		};
+		this.resize?.disconnect();
+		this.resize = new ResizeObserver(fit);
+		this.resize.observe(stage);
+		fit();
+		const holding = card ? this.sheets.findIndex((el) => el.querySelector(`[data-card="${CSS.escape(card)}"]`)) : -1;
+		this.showSheet(holding >= 0 ? holding : this.sheet === "last" ? this.sheets.length - 1 : this.sheet);
+		if (card) this.reveal(card);
+	}
+
+	/** Waits (a little) for the pictures of the page, which change its height when they load. */
+	private async picturesLoaded(el: HTMLElement): Promise<void> {
+		const loading = Array.from(el.querySelectorAll("img")).filter((img) => !img.complete);
+		if (!loading.length) return;
+		const loaded = Promise.all(loading.map((img) => new Promise<void>((done) => {
+			img.addEventListener("load", () => done(), { once: true });
+			img.addEventListener("error", () => done(), { once: true });
+		})));
+		await Promise.race([loaded, new Promise<void>((done) => window.setTimeout(done, PICTURES_WAIT))]);
+	}
+
+	private showSheet(index: number): void {
+		if (!this.sheets.length) return;
+		const i = Math.max(0, Math.min(this.sheets.length - 1, index));
+		this.sheet = i;
+		this.sheets.forEach((el, j) => el.toggleClass("is-current", j === i));
+		const nav = this.sheetNav;
+		if (!nav) return;
+		const at = Number(nav.count.parentElement?.dataset.page ?? 0);
+		const pages = this.book?.pages.length ?? 1;
+		nav.count.setText(this.ctx.t("textPages.sheet.count", { sheet: i + 1, sheets: this.sheets.length, page: at + 1, pages }));
+		nav.prev.disabled = i === 0 && at === 0;
+		nav.next.disabled = i === this.sheets.length - 1 && at === pages - 1;
+	}
+
+	/** The next or previous sheet; past the first or last, the page before or after. */
+	private stepSheet(step: 1 | -1): void {
+		const book = this.book;
+		const page = book?.pages.find((p) => p.id === this.page);
+		if (!book || !page || !this.sheets.length) return;
+		const next = (typeof this.sheet === "number" ? this.sheet : this.sheets.length - 1) + step;
+		if (next >= 0 && next < this.sheets.length) return this.showSheet(next);
+		const target = book.pages[book.pages.indexOf(page) + step];
+		if (target) void this.navigate(target.id, undefined, step > 0 ? 0 : "last");
+	}
+
 	private reveal(card: string): void {
 		const block = this.contentEl.querySelector<HTMLElement>(`[data-card="${CSS.escape(card)}"]`);
 		if (!block) return;
-		block.scrollIntoView({ block: "center" });
+		const sheet = this.sheets.findIndex((el) => el.contains(block));
+		if (sheet >= 0) this.showSheet(sheet);
+		else block.scrollIntoView({ block: "center" });
 		block.addClass("is-flashing");
 		window.setTimeout(() => block.removeClass("is-flashing"), 1200);
 	}

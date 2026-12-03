@@ -1,9 +1,10 @@
+import { Setting } from "obsidian";
 import { defineModule } from "../../core/module";
 import { TUTORIAL_KEY } from "../../tutorials/runner";
 import type { CanvasLike, CanvasViewLike } from "../../internals/types";
 import { pagesHost } from "../pages/api";
 import { canvasDirection } from "../shared";
-import { TEXT_PAGES_VIEW, TextPagesView } from "./view";
+import { TEXT_PAGES_VIEW, TextPagesView, type TextPagesSettings } from "./view";
 
 const BUTTON_CLASS = "opc-text-pages-switch";
 
@@ -12,13 +13,17 @@ const BUTTON_CLASS = "opc-text-pages-switch";
  * page at a time, with the same index and links as on the board. A view, not a file: the
  * Markdown conversion stays what it is, and nothing is written unless a card is edited here.
  */
-export const textPagesModule = defineModule({
+export const textPagesModule = defineModule<TextPagesSettings>({
 	id: "text-pages",
 	name: "textPages.name",
 	description: "textPages.desc",
 	group: "mindmap",
 	defaultEnabled: true,
-	defaultSettings: {},
+	defaultSettings: { sheets: false },
+	sanitizeSettings: (raw, defaults) => {
+		const s = (raw ?? {}) as Partial<TextPagesSettings>;
+		return { sheets: typeof s.sheets === "boolean" ? s.sheets : defaults.sheets };
+	},
 	dependsOn: ["pages"],
 
 	enable(ctx) {
@@ -35,6 +40,21 @@ export const textPagesModule = defineModule({
 			const leaf = canvas.data[TUTORIAL_KEY] ? (open ?? app.workspace.createLeafBySplit(view.leaf, "vertical")) : view.leaf;
 			void leaf.setViewState({ type: TEXT_PAGES_VIEW, state, active: true });
 		};
+
+		const views = () => app.workspace.getLeavesOfType(TEXT_PAGES_VIEW).map((l) => l.view).filter((v): v is TextPagesView => v instanceof TextPagesView);
+		ctx.onSettingsChange((next, prev) => {
+			if (next.sheets !== prev.sheets) for (const view of views()) view.sheetsChanged();
+		});
+		ctx.addCommand({
+			id: "sheets",
+			name: ctx.t("textPages.sheets"),
+			icon: "file-text",
+			checkCallback: (checking) => {
+				if (!app.workspace.getActiveViewOfType(TextPagesView)) return false;
+				if (!checking) void ctx.updateSettings({ sheets: !ctx.settings.sheets });
+				return true;
+			},
+		});
 
 		ctx.addCommand({
 			id: "toggle",
@@ -67,5 +87,12 @@ export const textPagesModule = defineModule({
 		app.workspace.onLayoutReady(refresh);
 		ctx.registerEvent(app.workspace.on("layout-change", refresh));
 		ctx.registerEvent(app.workspace.on("active-leaf-change", refresh));
+	},
+
+	renderSettings(el, ctx) {
+		new Setting(el)
+			.setName(ctx.t("textPages.sheets.name"))
+			.setDesc(ctx.t("textPages.sheets.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.sheets).onChange((v) => void ctx.updateSettings({ sheets: v })));
 	},
 });
