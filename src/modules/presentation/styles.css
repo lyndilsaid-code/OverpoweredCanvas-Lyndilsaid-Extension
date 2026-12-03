@@ -629,10 +629,39 @@ body.opc-mod-presentation .opc-toc-zoom {
 	transform-origin: 0 0;
 }
 /* The frames of a level side by side (a card dragged out of the frame starts a new one). */
+/* The frames of a level: in lines, read left to right and line by line. */
 body.opc-mod-presentation .opc-toc-frames {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 32px;
+}
+body.opc-mod-presentation .opc-toc-frame-line {
 	display: inline-flex;
 	align-items: flex-start;
 	gap: 32px;
+}
+/* Places for a new frame, shown while a cell is dragged. */
+body.opc-mod-presentation .opc-toc-newframe {
+	display: none;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-width: 180px;
+	min-height: 120px;
+	align-self: stretch;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: var(--radius-l);
+	color: var(--text-accent);
+	background-color: hsla(var(--interactive-accent-hsl), 0.06);
+	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.1);
+}
+body.opc-mod-presentation .opc-toc-newframe.is-below {
+	align-self: flex-start;
+	min-width: 260px;
+}
+body.opc-mod-presentation .opc-toc.is-dragging-cell .opc-toc-newframe {
+	display: inline-flex;
 }
 body.opc-mod-presentation .opc-toc-linked {
 	display: inline-flex;

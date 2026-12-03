@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, readingOrder, frameLine, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -305,5 +305,19 @@ describe("frames", () => {
 		expect(withFrame(a, {}, ["C"], 1)).toEqual({ C: 1 });
 		// B joined the row of A (frame 0): it follows its row.
 		expect(withFrame(a, { A: 0, B: 1 }, [], 0)).toEqual({});
+	});
+});
+
+describe("frames in lines", () => {
+	const a: TocArrangement = { rows: [[{ id: "b1", tree: "A" }], [{ id: "b2", tree: "B" }], [{ id: "b3", tree: "C" }], [{ id: "b4", tree: "D" }]] };
+	it("reads frame by frame, left to right and line by line", () => {
+		// D in frame 1 (line 0), B in frame 100 (line 1): A C | D || B
+		expect(readingOrder(a, { D: 1, B: 100 })).toEqual(["A", "C", "D", "B"]);
+		expect(readingOrder(a, {})).toEqual(["A", "B", "C", "D"]);
+	});
+	it("knows a frame's line", () => {
+		expect(frameLine(0)).toBe(0);
+		expect(frameLine(3)).toBe(0);
+		expect(frameLine(205)).toBe(2);
 	});
 });
