@@ -37,7 +37,7 @@ interface PresentationSettings {
 	columnActualSize: boolean;
 	/** The column view runs top to bottom (levels as rows) instead of left to right. */
 	columnVertical: boolean;
-	/** Tallest card in the column view (px; 0 = no limit): longer text scrolls inside the card. */
+	/** Longest card in the column view (px; 0 = no limit): cut there (height in columns, width in rows), except the card you are on. */
 	columnMaxHeight: number;
 	/** Space (px) between where a column is cut and the children's column. */
 	columnCutGap: number;

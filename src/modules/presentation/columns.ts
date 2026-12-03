@@ -1,6 +1,7 @@
 import { Component, Keymap, Notice, setIcon, type App } from "obsidian";
 import { inPolygon } from "../../geometry/ink";
 import { showCardMenu } from "./card-menu";
+import { autoResizeHost } from "../auto-resize/api";
 import { logError } from "../../core/log";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -31,7 +32,7 @@ export interface ColumnOptions {
 	 * a text). Otherwise left to right, each level a column.
 	 */
 	vertical: boolean;
-	/** Tallest card (px; 0 = no limit): longer text scrolls inside it. */
+	/** Longest card (px; 0 = no limit): taller cards (columns) or wider ones (rows) are cut there, except the current one. */
 	maxHeight: number;
 	/** Space (px) between where a column is cut and the next column. */
 	cutGap: number;
@@ -213,6 +214,7 @@ export class ColumnView {
 		this.actualLevels = opts.actualSize;
 		this.el.toggleClass("is-vertical", opts.vertical);
 		this.el.toggleClass("is-actual-size", opts.actualSize);
+		this.el.toggleClass("has-max-size", opts.maxHeight > 0);
 		const canvasFont = this.faces.canvasFontSize();
 		const columnFont = opts.fontSize > 0 ? opts.fontSize : canvasFont;
 		this.el.setCssProps({ "--opc-columns-font-size": `${columnFont}px`, "--opc-columns-width": `${opts.width}px`, "--opc-columns-max-height": opts.maxHeight ? `${opts.maxHeight}px` : "none" });
@@ -260,12 +262,39 @@ export class ColumnView {
 			this.view = keepZoom(this.view.zoom, this.size());
 		}
 		this.markPicked();
+		if (opts.actualSize) this.settleSizes(columns);
 		this.layout(!keep);
 		this.settle();
 		// Rendered text and images change the heights the columns are centered by.
 		Promise.all(pending).then(
 			() => this.layout(!keep),
 			(e) => logError("[overpowered-canvas] columns: render", e),
+		);
+	}
+
+	/**
+	 * At their real size cards show the size saved on the board. A card that grows with its text
+	 * but was never shown on the board since its text changed (or was measured while the board was
+	 * zoomed far out) can have a wrong, tiny size saved: the auto-resize module sizes the cards
+	 * shown here now, off-screen ones too, and the view draws again if any size changed.
+	 */
+	private settling = false;
+	private settleSizes(columns: Column[]): void {
+		const api = autoResizeHost.api;
+		if (!api || this.settling) return;
+		const nodes = columns.flatMap((c) => c.ids).map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) === "text");
+		const sized = (list: CanvasNodeLike[]) => list.map((n) => `${n.width}x${n.height}`).join();
+		const before = sized(nodes);
+		this.settling = true;
+		api.settle(this.canvas, nodes).then(
+			() => {
+				this.settling = false;
+				if (sized(nodes) !== before && !this.editing) this.redraw(true);
+			},
+			(e) => {
+				this.settling = false;
+				logError("[overpowered-canvas] columns: settle sizes", e);
+			},
 		);
 	}
 

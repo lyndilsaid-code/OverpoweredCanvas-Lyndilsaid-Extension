@@ -122,8 +122,10 @@ separate background, shown in every view; text turns light on a dark background.
 cards their color as background** (command) does it for cards colored before.
 
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
-(it no longer grows back to fit its text). **Column view: tallest card** stops tall cards (their
-text scrolls inside), and **Column view: space after the cut** sets the room between a cut card
+(it no longer grows back to fit its text). **Column view: longest card** cuts cards longer than
+the limit (taller ones in columns, wider ones top to bottom; the card you are on shows whole), and
+cards at their real size that grow with their text get their right size even if the board saved a
+tiny one, and **Column view: space after the cut** sets the room between a cut card
 and its children's column. The **lasso** in the bottom-left corner picks cards (tap them or draw a
 loop); a long press, right click or **⋯** opens the same menu as in the grid: cut, copy, paste next
 to a card (as its sibling) or inside it (as its child), background, border, border thickness and
