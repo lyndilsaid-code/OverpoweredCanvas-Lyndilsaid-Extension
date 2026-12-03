@@ -1392,6 +1392,7 @@ export const zh: Record<I18nKey, string> = {
 	"canvasMarkdown.header.auto": "标题（自动级别）",
 	"canvasMarkdown.header.level": "第 {level} 级",
 	"canvasMarkdown.header.none": "不是标题",
+	"canvasMarkdown.header.rules": "按自动规则",
 	"canvasMarkdown.header.toggle": "标题卡片：开 / 关",
 	"canvasMarkdown.header.choose": "标题卡片……",
 	"canvasMarkdown.plainFirst.name": "第一级不带项目符号",

@@ -1394,6 +1394,7 @@ export const en = {
 	"canvasMarkdown.header.auto": "Header (automatic level)",
 	"canvasMarkdown.header.level": "Level {level}",
 	"canvasMarkdown.header.none": "Not a header",
+	"canvasMarkdown.header.rules": "As the automatic rules say",
 	"canvasMarkdown.header.toggle": "Header card: on / off",
 	"canvasMarkdown.header.choose": "Header card…",
 	"canvasMarkdown.plainFirst.name": "First level without bullets",

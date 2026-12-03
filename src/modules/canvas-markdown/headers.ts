@@ -91,10 +91,16 @@ function liftLevel(item: OutlineItem, level: number): number | null {
 	return headerLevel(level, item.header);
 }
 
+/** Whether a header card would be lifted out from somewhere inside `item`. */
+function holdsHeader(item: OutlineItem): boolean {
+	return item.children.some((c) => (c.kind === "node" && c.header !== undefined && c.heading === undefined && !c.page) || holdsHeader(c));
+}
+
 /**
  * Turns the header cards of an outline into headings (see the rules above). In place. Only a
- * card's heading (a map's root, a page's root, a header) takes header cards under it; groups and
- * the free-cards list pass through.
+ * card's heading (a map's root, a page's root, a header) takes header cards under it; the
+ * free-cards list passes through. A group of the map (a named group) with header cards inside
+ * becomes a heading one level below, so its cards stay in it.
  */
 export function extractHeaders(items: OutlineItem[]): void {
 	/** A heading: its outline keeps the plain lines, the headers found in it become its sub-headings. */
@@ -106,7 +112,12 @@ export function extractHeaders(items: OutlineItem[]): void {
 		const scan = (list: OutlineItem[], keep: OutlineItem[]) => {
 			for (const child of list) {
 				const to = liftLevel(child, level);
-				if (to !== null) {
+				if (to === null && child.kind === "group" && child.heading === undefined && level < 6 && holdsHeader(child)) {
+					// A group of the map around header cards becomes a heading too, so they stay in it.
+					child.heading = level + 1;
+					subs.push(child);
+					heading(child);
+				} else if (to !== null) {
 					child.heading = to;
 					child.text = withoutMarks(child.text);
 					subs.push(child);

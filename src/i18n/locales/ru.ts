@@ -1392,6 +1392,7 @@ export const ru: Record<I18nKey, string> = {
 	"canvasMarkdown.header.auto": "Заголовок (уровень автоматически)",
 	"canvasMarkdown.header.level": "Уровень {level}",
 	"canvasMarkdown.header.none": "Не заголовок",
+	"canvasMarkdown.header.rules": "По автоматическим правилам",
 	"canvasMarkdown.header.toggle": "Карточка-заголовок: вкл. / выкл.",
 	"canvasMarkdown.header.choose": "Карточка-заголовок…",
 	"canvasMarkdown.plainFirst.name": "Первый уровень без маркеров",

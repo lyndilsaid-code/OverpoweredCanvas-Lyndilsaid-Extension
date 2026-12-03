@@ -1392,6 +1392,7 @@ export const ja: Record<I18nKey, string> = {
 	"canvasMarkdown.header.auto": "見出し（レベル自動）",
 	"canvasMarkdown.header.level": "レベル {level}",
 	"canvasMarkdown.header.none": "見出しにしない",
+	"canvasMarkdown.header.rules": "自動ルールに従う",
 	"canvasMarkdown.header.toggle": "見出しカード：オン / オフ",
 	"canvasMarkdown.header.choose": "見出しカード…",
 	"canvasMarkdown.plainFirst.name": "第 1 レベルを箇条書きにしない",

@@ -151,19 +151,22 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 	 * it could have been one isn't a header any more. Cards whose text carries the marks keep them,
 	 * at the level the note gives.
 	 */
-	const headerFor = (item: OutlineItem, parent: string | null, parentLevel: number | undefined, pageRoot: boolean, depth: number): number | null | undefined => {
+	const headerFor = (item: OutlineItem, parent: string | null, parentLevel: number | undefined, pageRoot: boolean, depth: number, children: number): number | null | undefined => {
 		if (!parent || pageRoot || parentLevel === undefined) return undefined;
-		// What the automatic rules make of this card, as the note has it.
-		const byRule = autoHeader(opts.autoHeaders, item.children.length, depth);
+		// What the automatic rules make of this card, counted on the board as the export counts it
+		// (a header the note lifted out still is its card's child, at its depth).
+		const byRule = autoHeader(opts.autoHeaders, children, depth);
 		if (item.heading !== undefined) {
 			const auto = item.heading === parentLevel + 1;
 			// A heading the rules make anyway is nothing of the card's own (no level stored).
 			if (auto && byRule) return null;
 			return auto ? 0 : item.heading;
 		}
+		// Under an H6 no card can be a heading: the line says nothing about it.
+		if (parentLevel >= 6) return undefined;
 		// A plain line where the rules would make a heading: this card is never a header.
 		if (byRule) return NOT_HEADER;
-		return parentLevel < 6 ? null : undefined;
+		return null;
 	};
 	const textFor = (item: OutlineItem, existing: CanvasNodeData | undefined, header: number | null | undefined): string => {
 		const marks = existing?.type === "text" && typeof existing.text === "string" ? headingMarks(existing.text) : 0;
@@ -199,7 +202,9 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 	};
 	/** Groups inside a map (written under a card) → the group around them, if any. */
 	const inMapGroups = new Map<string, string | null>();
-	const walk = (list: OutlineItem[], parent: string | null, group: string | null, parentLevel?: number, depth = 1) => {
+	/** Header settings are decided once every card is placed: they need each card's children and depth on the board. */
+	const pending: { id: string; item: OutlineItem; parent: string | null; parentLevel: number | undefined; pageRoot: boolean; existing: CanvasNodeData | null }[] = [];
+	const walk = (list: OutlineItem[], parent: string | null, group: string | null, parentLevel?: number) => {
 		for (const item of list) {
 			if (item.kind === "free") {
 				walk(item.children, null, group);
@@ -212,25 +217,22 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 				nodes.set(existing.id, next ?? existing);
 				// Under a card: a group inside the map, its cards still that card's children.
 				if (parent) inMapGroups.set(existing.id, group);
-				walk(item.children, parent, existing.id, parentLevel, depth);
+				walk(item.children, parent, existing.id, parent ? (item.heading ?? parentLevel) : parentLevel);
 				continue;
 			}
 			// A group the canvas no longer has (or no data block): keep what is inside, drop the heading.
 			if (item.kind === "group") {
-				walk(item.children, parent, group, parentLevel, depth);
+				walk(item.children, parent, group, parent ? (item.heading ?? parentLevel) : parentLevel);
 				continue;
 			}
 			if (existing && existing.type !== "group" && !isDrawing(existing)) {
-				const header = headerFor(item, parent, parentLevel, pageRoots.has(existing.id), depth);
-				const next = updateText(existing, textFor(item, existing, header), opts.resolveFile, linkTargets);
-				const marked = markHeader(next ?? existing, header);
-				if (next || marked !== (next ?? existing)) updated++;
-				nodes.set(existing.id, marked);
+				nodes.set(existing.id, existing);
+				pending.push({ id: existing.id, item, parent, parentLevel, pageRoot: pageRoots.has(existing.id), existing });
 				const at = pageRoots.has(existing.id) ? null : parentOf(item, existing.id, parent);
 				placed.push({ id: existing.id, parent: at, group, isNew: false });
 				placedParent.set(existing.id, at);
 				if (item.heading !== undefined) headingCards.add(existing.id);
-				walk(item.children, existing.id, group, item.heading, pageRoots.has(existing.id) ? 2 : depth + 1);
+				walk(item.children, existing.id, group, item.heading);
 				continue;
 			}
 			if (!item.text.trim() && item.children.length === 0) continue;
@@ -241,14 +243,14 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 			// line of its own belongs to the page whose section it is in.
 			const page = parent && nodes.get(parent) ? pageOfNode(nodes.get(parent)!) : section;
 			const fresh = { id, x: 0, y: 0, width: size.width, height: size.height, ...fields, ...(page ? { [SCHEMA_KEY]: { v: SCHEMA_VERSION, page } } : {}) } as CanvasNodeData;
-			const header = headerFor(item, parent, parentLevel, false, depth);
-			nodes.set(id, header ? markHeader(fresh, header) : header === 0 ? markHeader(fresh, 0) : fresh);
+			nodes.set(id, fresh);
+			pending.push({ id, item, parent, parentLevel, pageRoot: false, existing: null });
 			unplaced.add(id);
 			created.push(id);
 			placed.push({ id, parent, group, isNew: true });
 			placedParent.set(id, parent);
 			if (item.heading !== undefined) headingCards.add(id);
-			walk(item.children, id, group, item.heading, depth + 1);
+			walk(item.children, id, group, item.heading);
 		}
 	};
 	// In a note with pages, each page's section starts with its root: what follows is on that page.
@@ -261,6 +263,28 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 			if (node) section = knownPages.has(pageOfNode(node)) ? pageOfNode(node) : "";
 		}
 		walk([item], null, null);
+	}
+	// Each card's children and depth on the board (a map's or a page's root: 1), as the export counts them.
+	const childCount = new Map<string, number>();
+	for (const p of placed) if (p.parent) childCount.set(p.parent, (childCount.get(p.parent) ?? 0) + 1);
+	const depthOf = (id: string): number => {
+		let depth = 1;
+		for (let cur = placedParent.get(id); cur && !pageRoots.has(id) && depth < 10000; cur = placedParent.get(cur)) {
+			depth++;
+			if (pageRoots.has(cur)) break;
+		}
+		return depth;
+	};
+	for (const { id, item, parent, parentLevel, pageRoot, existing } of pending) {
+		const header = headerFor(item, parent, parentLevel, pageRoot, depthOf(id), childCount.get(id) ?? 0);
+		if (!existing) {
+			if (header || header === 0) nodes.set(id, markHeader(nodes.get(id)!, header));
+			continue;
+		}
+		const next = updateText(existing, textFor(item, existing, header), opts.resolveFile, linkTargets);
+		const marked = markHeader(next ?? existing, header);
+		if (next || marked !== (next ?? existing)) updated++;
+		nodes.set(id, marked);
 	}
 	const placedById = new Map(placed.map((p) => [p.id, p]));
 

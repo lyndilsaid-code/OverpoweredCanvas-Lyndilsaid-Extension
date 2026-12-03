@@ -1392,6 +1392,7 @@ export const hi: Record<I18nKey, string> = {
 	"canvasMarkdown.header.auto": "शीर्षक (अपने आप स्तर)",
 	"canvasMarkdown.header.level": "स्तर {level}",
 	"canvasMarkdown.header.none": "शीर्षक नहीं",
+	"canvasMarkdown.header.rules": "जैसा स्वचालित नियम कहें",
 	"canvasMarkdown.header.toggle": "शीर्षक कार्ड: चालू / बंद",
 	"canvasMarkdown.header.choose": "शीर्षक कार्ड…",
 	"canvasMarkdown.plainFirst.name": "पहला स्तर बिना बुलेट के",
