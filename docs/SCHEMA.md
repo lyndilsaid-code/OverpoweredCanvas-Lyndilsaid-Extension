@@ -19,7 +19,7 @@ Validation: `src/data/validate.ts`. Current version: **1**.
    is never removed by a write.
 6. **Graceful fallback in vanilla Obsidian.** Where a standard field can approximate our data,
    we write it too — e.g. a custom arrow style also sets `fromEnd`/`toEnd` to `arrow`/`none`.
-   Text alignment is logical (`start`/`center`/`end`) so it stays correct in RTL.
+   Text alignment is logical (`start`/`center`/`end`, plus `justify`) so it stays correct in RTL.
 7. **Mind-map structure is not stored**; parent/child is derived from edge direction.
 
 ## Versioning and migrations
@@ -95,9 +95,10 @@ interface OpcNode {
   kind?: "sticky" | "shape" | "line" | "ink" | "text" | "guide";  // absent = ordinary node
   shape?: FlowchartShape | StandaloneShape;
   border?: "solid" | "dotted" | "dashed" | "none";
-  align?: "start" | "center" | "end";
+  align?: "start" | "center" | "end" | "justify";
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
+  font?: "hand" | "serif" | "sans" | "mono"; // the card's font; absent = the canvas's own
   header?: number;                        // header card: a heading in the Markdown note; 0 = automatic level,
                                           // -1 = never a header (wins over the automatic header rules),
                                           // 1–6 = its own (only deeper than automatic). Text starting with
