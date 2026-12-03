@@ -3,7 +3,9 @@ import { defineModule } from "../../core/module";
 import { BORDER_STYLES, type BorderStyle } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import { showPicker } from "../../ui/picker";
-import { common, mutate, onlyNodes } from "../shared";
+import { isNode } from "../../core/canvas-ui";
+import type { CanvasItemLike } from "../../internals/types";
+import { common, mutate } from "../shared";
 
 const preview = (style: BorderStyle) => {
 	const dash = style === "dotted" ? "1 3" : style === "dashed" ? "5 3" : "";
@@ -193,14 +195,18 @@ export const nodeBordersModule = defineModule({
 		// A theme or snippet that changes the colors: the backgrounds follow.
 		ctx.registerEvent(ctx.app.workspace.on("css-change", repaint));
 
+		// The cards a border or background applies to: with the lasso over everything, the arrows,
+		// guides and ink picked with them are left out instead of hiding the buttons.
+		const styled = (selection: CanvasItemLike[]) => selection.filter(isNode).filter((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? ""));
+
 		ctx.addMenuButton({
 			id: "border",
 			icon: "square-dashed",
 			tooltip: () => ctx.t("nodeBorders.button"),
 			order: 11,
-			isVisible: (selection) => !!onlyNodes(selection) && onlyNodes(selection)!.every((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? "")),
+			isVisible: (selection) => styled(selection).length > 0,
 			onClick: ({ canvas, selection, buttonEl }) => {
-				const nodes = onlyNodes(selection) ?? [];
+				const nodes = styled(selection);
 				const current = common(nodes, (n) => ctx.data.node(n).get().border ?? "solid");
 				const width = common(nodes, (n) => ctx.data.node(n).get().borderWidth);
 				const line = (px: number) => `<svg viewBox="0 0 22 16" width="22" height="16"><line x1="2" y1="8" x2="20" y2="8" stroke="currentColor" stroke-width="${Math.min(12, px)}"/></svg>`;
@@ -233,9 +239,9 @@ export const nodeBordersModule = defineModule({
 			icon: "paint-bucket",
 			tooltip: () => ctx.t("nodeBorders.fill"),
 			order: 12,
-			isVisible: (selection) => !!onlyNodes(selection) && onlyNodes(selection)!.every((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? "")),
+			isVisible: (selection) => styled(selection).length > 0,
 			onClick: ({ canvas, selection, buttonEl }) => {
-				const nodes = onlyNodes(selection) ?? [];
+				const nodes = styled(selection);
 				const current = common(nodes, (n) => ctx.data.node(n).get().background ?? "");
 				showPicker(
 					buttonEl,

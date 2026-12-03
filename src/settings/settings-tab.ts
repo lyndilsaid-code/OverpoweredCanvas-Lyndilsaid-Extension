@@ -35,6 +35,7 @@ const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups
 	{ id: "home", icon: "home", label: "settings.tabs.home" },
 	{ id: "extension", icon: "sparkles", label: "settings.tabs.extension", groups: ["extension"] },
 	{ id: "presentation", icon: "presentation", label: "settings.tabs.presentation", modules: ["presentation"] },
+	{ id: "reader", icon: "book-open", label: "settings.tabs.reader", modules: ["reader"] },
 	{ id: "dragdrop", icon: "hand", label: "settings.tabs.dragdrop", modules: ["note-blocks", "drawer"] },
 	{ id: "mindmap", icon: "git-fork", label: "settings.tabs.mindmap", groups: ["mindmap"] },
 	{ id: "cards", icon: "square-pen", label: "settings.tabs.cards", groups: ["nodes", "edges", "drawing"] },

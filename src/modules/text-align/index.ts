@@ -30,7 +30,7 @@ function alignIcon(align: TextAlign, dir: "ltr" | "rtl"): string {
 }
 
 /** Text sizes offered in the picker (pixels). */
-export const CARD_FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48];
+export const CARD_FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 64, 70];
 /** Pixels added or taken away by "bigger" and "smaller". */
 const FONT_STEP = 2;
 

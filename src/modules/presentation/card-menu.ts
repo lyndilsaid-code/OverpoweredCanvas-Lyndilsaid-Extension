@@ -16,7 +16,7 @@ import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./g
 
 export const COLOR_NAMES = { "1": "drawing.color.red", "2": "drawing.color.orange", "3": "drawing.color.yellow", "4": "drawing.color.green", "5": "drawing.color.blue", "6": "drawing.color.purple" } as const;
 export const MAX_SLOT = 32;
-export const TEXT_SIZES = [12, 14, 16, 20, 24, 32, 45, 60];
+export const TEXT_SIZES = [12, 14, 16, 20, 24, 32, 45, 60, 70];
 
 /** Canvas colors 1–6 and a theme's extra colors 7–32, as CSS colors (read on each use: themes change). */
 export function readPresets(doc: Document): Record<string, string> {

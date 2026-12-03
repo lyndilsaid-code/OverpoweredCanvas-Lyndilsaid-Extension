@@ -47,7 +47,7 @@ export function menuJustOpened(): boolean {
  * Moves the selection with this pointer, as the core's own drag does (snapping, group contents,
  * one undo step), once it has moved a few pixels. A second finger cancels it.
  */
-function moveSelection(canvas: CanvasLike, evt: PointerEvent, clickEl: HTMLElement, node?: CanvasNodeLike): void {
+function moveSelection(canvas: CanvasLike, evt: PointerEvent, clickEl: HTMLElement, node?: CanvasNodeLike, onTap?: (e: PointerEvent) => void): void {
 	const win = clickEl.win;
 	let drag: SelectionDragLike | undefined;
 	// Touch and pen: held still, the press opens the selection menu instead of moving it.
@@ -79,9 +79,12 @@ function moveSelection(canvas: CanvasLike, evt: PointerEvent, clickEl: HTMLEleme
 	};
 	const up = (e: PointerEvent) => {
 		if (e.pointerId !== evt.pointerId) return;
+		// Released before it moved or held long enough for the menu: a tap.
+		const tapped = !drag && (evt.pointerType === "mouse" || !!timer);
 		remove();
 		drag?.end?.(e);
 		drag?.cleanup?.();
+		if (tapped) onTap?.(e);
 	};
 	const stop = () => {
 		remove();
@@ -255,10 +258,24 @@ class LassoSession {
 		e.preventDefault();
 		e.stopPropagation();
 		const p = this.canvas.posFromEvt(e);
-		const box = this.canvas.selection.size && !e.shiftKey ? selectionBox(this.canvas) : null;
-		if (box && !this.canvas.readonly && p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY) {
-			moveSelection(this.canvas, e, this.overlay);
-			return;
+		const canvas = this.canvas;
+		const under = e.shiftKey ? null : this.nodeAt(p);
+		// Cards only: a press on a group's empty part, a drawing or a guide still draws a lasso.
+		const card = under && nodeType(under) !== "group" && !["ink", "guide"].includes(this.ctx.data.node(under).get().kind ?? "") ? under : null;
+		const box = canvas.selection.size && !e.shiftKey ? selectionBox(canvas) : null;
+		const inBox = !!box && p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
+		if (!canvas.readonly) {
+			// On a card that is not selected: it is picked and moves at once (no tap, lift, drag).
+			if (card && !canvas.selection.has(card)) {
+				canvas.selectOnly(card);
+				moveSelection(canvas, e, this.overlay, card, (up) => this.tap(up));
+				return;
+			}
+			// Inside the selection: it moves; a tap there selects or edits like any tap.
+			if (inBox) {
+				moveSelection(canvas, e, this.overlay, card ?? undefined, (up) => this.tap(up));
+				return;
+			}
 		}
 		capturePointer(this.overlay, e.pointerId);
 		this.pointerId = e.pointerId;

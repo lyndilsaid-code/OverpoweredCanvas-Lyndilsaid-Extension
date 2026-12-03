@@ -41,6 +41,7 @@ export const en = {
 	"settings.tabs.label": "Settings sections",
 	"settings.tabs.home": "Start",
 	"settings.tabs.extension": "Extension",
+	"settings.tabs.reader": "Reader",
 	"settings.tabs.presentation": "Grid & columns",
 	"settings.tabs.dragdrop": "Drag & drop",
 	"settings.search.none": "No option matches.",

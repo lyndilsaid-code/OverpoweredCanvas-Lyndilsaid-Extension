@@ -39,6 +39,7 @@ export const ru: Record<I18nKey, string> = {
 	"settings.tabs.label": "Разделы настроек",
 	"settings.tabs.home": "Начало",
 	"settings.tabs.extension": "Расширение",
+	"settings.tabs.reader": "Читалка",
 	"settings.tabs.presentation": "Сетка и колонки",
 	"settings.tabs.dragdrop": "Перетаскивание",
 	"settings.search.none": "Нет подходящих параметров.",
