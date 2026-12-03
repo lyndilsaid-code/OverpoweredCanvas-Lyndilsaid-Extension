@@ -290,6 +290,17 @@ export class ReaderView extends FileView {
 				b.toggleClass("is-active", color === this.ctx.settings.lastColor);
 				b.addEventListener("click", () => void this.ctx.updateSettings({ lastColor: color }).then(() => this.renderBar()));
 			}
+			// A new color, from the device's color picker (more can be removed in the settings).
+			if (this.ctx.settings.colors.length < 16) {
+				const add = dots.createEl("label", { cls: "opc-reader-color opc-reader-color-add", attr: { "aria-label": this.t("reader.colors.add") } });
+				setIcon(add, "plus");
+				const input = add.createEl("input", { attr: { type: "color", value: this.ctx.settings.lastColor } });
+				input.addEventListener("change", () => {
+					const v = input.value.toLowerCase();
+					const colors = this.ctx.settings.colors.includes(v) ? this.ctx.settings.colors : [...this.ctx.settings.colors, v];
+					void this.ctx.updateSettings({ colors, lastColor: v }).then(() => this.renderBar());
+				});
+			}
 		}
 		this.button(bar, "lasso", this.t("reader.lasso"), () => this.setMode(this.mode === "lasso" ? "read" : "lasso"), this.mode === "lasso");
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
@@ -317,7 +328,10 @@ export class ReaderView extends FileView {
 		this.contentEl.toggleClass("is-area", mode === "area");
 		this.contentEl.toggleClass("is-lasso", mode === "lasso");
 		this.contentEl.toggleClass("is-mark", mode === "mark");
-		if (this.surface instanceof EpubSurface) this.surface.gestures = mode === "read";
+		if (this.surface instanceof EpubSurface) {
+			this.surface.gestures = mode === "read";
+			this.surface.fingerSwipe = mode !== "read" && this.ctx.settings.fingers === "scroll";
+		}
 		if (mode !== "read") {
 			document.getSelection()?.removeAllRanges();
 			this.selBar.hide();
@@ -397,6 +411,8 @@ export class ReaderView extends FileView {
 		stepper("reader.look.lineHeight", lh ? lh.toFixed(1) : this.t("reader.look.book"), () => set({ lineHeight: lh <= 1.05 ? 0 : Math.round((lh - 0.1) * 10) / 10 }), () => set({ lineHeight: lh ? Math.min(3, Math.round((lh + 0.1) * 10) / 10) : 1.2 }));
 		const w = look.width;
 		stepper("reader.look.width", w ? `${w}` : this.t("reader.look.full"), () => set({ width: w ? Math.max(20, w - 5) : 60 }), () => set({ width: !w || w >= 120 ? 0 : w + 5 }));
+		const mg = look.margin ?? 0;
+		stepper("reader.look.margin", mg ? `${mg}%` : this.t("reader.look.none"), () => set({ margin: Math.max(0, mg - 5) }), () => set({ margin: Math.min(35, mg + 5) }));
 		const themes = row("reader.look.theme");
 		for (const theme of ["auto", "light", "sepia", "dark"] as const) {
 			const b = themes.createEl("button", { cls: `opc-reader-chip opc-reader-theme is-${theme}`, text: this.t(`reader.look.theme.${theme}`) });
@@ -579,8 +595,10 @@ export class ReaderView extends FileView {
 	}
 
 	/**
-	 * Fingers on the book. With a tool on (area, lasso, highlighter) one finger draws and never
-	 * scrolls; two fingers scroll (and pinch a PDF) whatever the tool.
+	 * Fingers on the book. With a tool on (area, lasso, highlighter) the pen draws; one finger
+	 * scrolls (setting "fingers": scroll) or draws too ("draw"). Two fingers scroll (and pinch a
+	 * PDF) whatever the tool. The page itself never scrolls by the browser with a tool on (the
+	 * Pencil would move it), so a finger's scroll is done here.
 	 */
 	private attachPinch(el: HTMLElement): void {
 		let pinch: { d: number; zoom: number; x: number; y: number } | null = null;
@@ -588,7 +606,11 @@ export class ReaderView extends FileView {
 		const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
 		const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
 		const pdf = () => this.surface instanceof PdfSurface;
+		let finger: { x: number; y: number } | null = null;
+		const isFinger = (t: Touch) => (t as Touch & { touchType?: string }).touchType !== "stylus";
 		el.addEventListener("touchstart", (e) => {
+			const t = e.touches[0];
+			finger = e.touches.length === 1 && t && isFinger(t) && this.ctx.settings.fingers === "scroll" ? { x: t.clientX, y: t.clientY } : null;
 			if (e.touches.length === 2) {
 				const m = mid(e.touches);
 				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface instanceof PdfSurface ? this.surface.zoom : 1, x: m.x, y: m.y };
@@ -616,8 +638,15 @@ export class ReaderView extends FileView {
 				}
 				return;
 			}
-			// One finger with a tool on draws: the page stays still.
-			if (this.mode !== "read" && e.touches.length === 1) e.preventDefault();
+			if (this.mode === "read" || e.touches.length !== 1) return;
+			// With a tool on the browser does not scroll: a finger scrolls by hand, the pen draws.
+			e.preventDefault();
+			const t = e.touches[0]!;
+			if (finger && isFinger(t)) {
+				el.scrollTop -= t.clientY - finger.y;
+				el.scrollLeft -= t.clientX - finger.x;
+				finger = { x: t.clientX, y: t.clientY };
+			}
 		}, { passive: false });
 		const end = (e: TouchEvent) => {
 			if (!pinch || e.touches.length >= 2) return;
@@ -637,6 +666,8 @@ export class ReaderView extends FileView {
 	private onDown(e: PointerEvent): void {
 		const s = this.surface;
 		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+		// A finger with a tool on scrolls (attachPinch); only the pen and the mouse draw.
+		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") return;
 		this.endPress();
 		const key = s.highlightAt(e.clientX, e.clientY);
 		const base = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key, moved: false, timer: 0, dragged: false };

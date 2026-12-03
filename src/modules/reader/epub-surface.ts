@@ -23,6 +23,8 @@ export interface EpubLook {
 	justify: boolean;
 	/** Pages turned sideways instead of a scrolled chapter. */
 	paged: boolean;
+	/** Empty room on each side of the text, in % of the view's width (whatever the text size). */
+	margin: number;
 }
 
 const SCOPE = ".opc-epub-body";
@@ -87,6 +89,8 @@ export class EpubSurface implements Surface {
 	onStatus: () => void = () => {};
 	/** Pages: a tap at the sides or a swipe turns them (off while a tool of the view is on). */
 	gestures = true;
+	/** With a tool on: a finger's swipe still turns the page (the pen draws). */
+	fingerSwipe = false;
 	/** Pages mode: the column width and gap (px), and the page shown. */
 	private cols = { w: 0, gap: 40 };
 	private pageAt = 0;
@@ -209,7 +213,8 @@ export class EpubSurface implements Surface {
 			const s = start;
 			start = null;
 			const t = e.changedTouches[0];
-			if (!s || !t || !this.paged() || !this.gestures || selected()) return;
+			const finger = !!t && (t as Touch & { touchType?: string }).touchType !== "stylus";
+			if (!s || !t || !this.paged() || !(this.gestures || (this.fingerSwipe && finger)) || selected()) return;
 			const dx = t.clientX - s.x;
 			const dy = t.clientY - s.y;
 			if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - s.t < 800) {
@@ -334,6 +339,10 @@ export class EpubSurface implements Surface {
 		if (l.justify) rules.push(`${SCOPE} :is(p, li, blockquote, dd) { text-align: justify !important; hyphens: auto; }`);
 		if (l.paged) rules.push(`${SCOPE} img, ${SCOPE} svg { max-height: var(--opc-epub-h); object-fit: contain; }`, `${SCOPE} * { break-inside: auto; }`);
 		this.lookStyle.textContent = rules.join("\n");
+		// Side margins: room on the page's sides (a share of the view, so a bigger text keeps them).
+		const side = l.margin > 0 ? `calc(1.25em + ${l.margin}%)` : "";
+		this.page.style.paddingLeft = side;
+		this.page.style.paddingRight = side;
 		this.el.toggleClass("is-paged", l.paged);
 		this.layoutPages();
 	}

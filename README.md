@@ -148,7 +148,8 @@ tab, move, rename or delete. **Open in Reader** (file menu or command) opens any
 opening as before unless **Open PDFs in the reader** is on; the moon button shows a PDF with dark
 pages (light text on black, pictures as they are). Select words to highlight them in your
 colors, copy a link or send them to the drawer, or turn on the **highlighter** (a color stays
-picked; dragging over words highlights them at once, two fingers scroll; with the drawer open each
+picked, **+** adds a color; dragging over words with the pen or the mouse highlights them at once, one finger scrolls
+(or draws too: setting), two fingers scroll; with the drawer open each
 highlight goes into the drawer touched last, below its insertion point). A PDF **area** keeps a
 rectangle as a reference (`#page=N&rect=…`, like PDF++); in an EPUB the **picture** button keeps a
 picture of the book (a copy goes into a folder next to the book, and it drops as an embed with its
@@ -157,7 +158,7 @@ highlights list) onto the board, the grid, the columns, a note or the drawer: th
 small 📖 link (PDF++ format for PDFs, `#cfi=…` for EPUBs), without highlight marks. The link opens
 the book at those words (PDF++'s links too, setting), in the book's tab when it is open or in a new
 tab (setting); a picture of a book in a note or card gets a small 📖 beside it that does the same; from the book, a highlight opens the notes and cards that use it (a card is
-shown in the grid when it is open). EPUBs reflow with your own size (up to 400%), font, line height, line width,
+shown in the grid when it is open). EPUBs reflow with your own size (up to 400%), font, line height, line width, side margins,
 colors and justification, scrolled or in **pages** (swipe or tap a side to turn them), and
 highlights stay on their words. Highlights are kept in
 `<book>.highlights.json` beside the book and follow it when it is renamed or moved.
@@ -444,8 +445,8 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (+ / − and Esc work with a keyboard).
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
-pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, one
-finger or the pen draws and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
+pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the
+pen draws, one finger scrolls (or draws too, in the settings) and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
 wheel with a mouse). A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

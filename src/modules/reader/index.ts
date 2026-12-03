@@ -294,6 +294,16 @@ export const readerModule = defineModule<ReaderSettings>({
 					.onChange((v) => void ctx.updateSettings({ linkTab: v === "new" ? "new" : "reuse" })),
 			);
 		new Setting(el)
+			.setName(t("reader.fingers.name"))
+			.setDesc(t("reader.fingers.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("scroll", t("reader.fingers.scroll"))
+					.addOption("draw", t("reader.fingers.draw"))
+					.setValue(ctx.settings.fingers)
+					.onChange((v) => void ctx.updateSettings({ fingers: v === "draw" ? "draw" : "scroll" })),
+			);
+		new Setting(el)
 			.setName(t("reader.holdMs.name"))
 			.setDesc(t("reader.holdMs.desc"))
 			.addSlider((x) => x.setLimits(100, 1500, 50).setValue(ctx.settings.holdMs).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ holdMs: v })));

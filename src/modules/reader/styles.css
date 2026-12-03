@@ -603,3 +603,30 @@ body.opc-mod-reader .opc-reader-bar-colors .opc-reader-color.is-active {
 	height: 1px;
 	opacity: 0;
 }
+
+/* "+" after the highlighter's colors: a new color from the device's picker. */
+body.opc-mod-reader .opc-reader-bar-colors .opc-reader-color-add {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	cursor: pointer;
+	border-style: dashed;
+	background: transparent !important;
+	color: var(--text-muted);
+}
+body.opc-mod-reader .opc-reader-color-add .svg-icon {
+	width: 16px;
+	height: 16px;
+}
+body.opc-mod-reader .opc-reader-color-add input[type="color"] {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+	border: 0;
+	padding: 0;
+}
