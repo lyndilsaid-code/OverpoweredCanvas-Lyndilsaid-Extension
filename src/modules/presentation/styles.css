@@ -1261,3 +1261,19 @@ body.opc-mod-presentation .opc-columns-zone.is-hot {
 	color: var(--text-on-accent);
 	border-style: solid;
 }
+
+/* Column view, lasso: picked cards; the loop above the columns; no text selection while picking. */
+body.opc-mod-presentation .opc-columns-card.is-picked {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns > .opc-toc-lasso {
+	z-index: 19;
+}
+body.opc-mod-presentation .opc-columns.is-picking .opc-columns-card,
+body.opc-mod-presentation .opc-columns.is-picking .opc-columns-body {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}

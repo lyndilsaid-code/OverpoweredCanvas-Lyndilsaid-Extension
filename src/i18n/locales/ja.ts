@@ -1645,6 +1645,8 @@ export const ja: Record<I18nKey, string> = {
 	"barButtons.search": "ボタンとメニュー項目を検索…",
 	"barButtons.noMatch": "検索に一致するものはありません。",
 	"presentation.columns.resize": "カードのサイズを変更（ドラッグ、または矢印キー）",
+	"presentation.columns.pick": "なげなわ: カードを選び（タップまたは囲む）、メニューを開く",
+	"presentation.columns.pickMenu": "選んだ {n} 枚のカードのメニュー",
 	"presentation.columns.toDown": "階層を上から下へ表示",
 	"presentation.columns.toAcross": "階層を左から右へ表示",
 	"presentation.columnVertical.toggle": "列ビュー: 上から下を切り替え",

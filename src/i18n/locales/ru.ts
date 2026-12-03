@@ -1645,6 +1645,8 @@ export const ru: Record<I18nKey, string> = {
 	"barButtons.search": "Поиск кнопок и пунктов меню…",
 	"barButtons.noMatch": "Ничего не найдено.",
 	"presentation.columns.resize": "Изменить размер карточки (перетащите или стрелки)",
+	"presentation.columns.pick": "Лассо: выберите карточки (касанием или обведя их), затем откройте их меню",
+	"presentation.columns.pickMenu": "Меню выбранных карточек ({n})",
 	"presentation.columns.toDown": "Показать уровни сверху вниз",
 	"presentation.columns.toAcross": "Показать уровни слева направо",
 	"presentation.columnVertical.toggle": "Вид колонками: переключить сверху вниз",

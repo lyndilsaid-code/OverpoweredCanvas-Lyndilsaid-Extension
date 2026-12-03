@@ -11,12 +11,12 @@ import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
 import { cardToName, createNameBox, nameBox, nameOf, namedGroupsHost, nameToCard, relayoutAfter, setName, syncBoard } from "./named-groups";
-import { BORDER_STYLES, TOC_LINES, type TocLine, type TocSeparator } from "../../data/schema";
+import { TOC_LINES, type TocLine, type TocSeparator } from "../../data/schema";
 import { inPolygon } from "../../geometry/ink";
-import { BORDER_WIDTHS } from "../node-borders";
 import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
-import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
+import { pasteClip } from "./grid-actions";
+import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
 import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
@@ -75,7 +75,6 @@ const LONG_PRESS_MS = 600;
 /** Board changes are shown this long after the last one. */
 const REFRESH_MS = 80;
 /** Canvas colors offered for a group's outline, with their names. */
-const COLOR_NAMES = { "1": "drawing.color.red", "2": "drawing.color.orange", "3": "drawing.color.yellow", "4": "drawing.color.green", "5": "drawing.color.blue", "6": "drawing.color.purple" } as const;
 
 /** The key under which a level's arrangement is stored (see OpcRoot.tocLayouts). */
 function sameFrames(a: TocFrames, b: TocFrames): boolean {
@@ -109,7 +108,6 @@ interface Press {
 }
 
 /** Text sizes offered in the lasso menu (px). */
-const TEXT_SIZES = [12, 14, 16, 20, 24, 32, 45, 60];
 /** A long card is not made narrower than this to wrap at the widest row (px). */
 const MIN_WRAP = 160;
 /** Smallest card a resize leaves (board units). */
@@ -138,7 +136,6 @@ const TOOL_ICONS: Record<ColumnTool, string> = { ink: "pen-tool", highlight: "hi
 const TOOL_LABELS = { ink: "drawing.command", highlight: "textHighlight.button", color: "textHighlight.color.button" } as const;
 
 /** Highest color slot a theme can define (see the custom-colors module). */
-const MAX_SLOT = 32;
 /** Outline thicknesses and corner radii offered in a group's menu (px). */
 const WIDTHS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
 const RADII = [0, 4, 8, 16, 24];
@@ -1765,40 +1762,22 @@ export class TocView {
 
 	/** The system's color picker; the color picked is kept among your own colors too. */
 	private pickColor(current: string | undefined, done: (hex: string) => void): void {
-		const input = this.el.createEl("input", { cls: "opc-toc-color-input", type: "color" });
-		input.value = current && /^#[0-9a-f]{6}$/i.test(current) ? current : "#4dabf7";
-		const finish = () => {
-			input.remove();
-			const hex = input.value.toLowerCase();
-			if (!/^#[0-9a-f]{6}$/.test(hex)) return;
-			const palette = this.options().palette;
-			if (!palette.includes(hex)) this.setOptions({ palette: [...palette, hex].slice(-24) });
-			done(hex);
-		};
-		input.addEventListener("change", finish, { once: true });
-		input.addEventListener("blur", () => this.el.win.setTimeout(() => input.remove(), 1000), { once: true });
-		input.click();
+		pickColor(this.el, current, (hex) => this.keepColor(hex), done);
+	}
+
+	private keepColor(hex: string): void {
+		const palette = this.options().palette;
+		if (!palette.includes(hex)) this.setOptions({ palette: [...palette, hex].slice(-24) });
 	}
 
 	/** A menu item showing its color as a dot (canvas colors, theme colors, your own colors). */
 	private swatchItem(m: Menu, title: string, css: string | null, checked: boolean, run: () => void): void {
-		m.addItem((i) => {
-			i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(checked).onClick(run);
-			const dom = (i as unknown as { dom?: HTMLElement }).dom;
-			if (dom && css) {
-				dom.addClass("opc-toc-swatch-item");
-				dom.setCssProps({ "--opc-swatch": css });
-			}
-		});
+		swatchItem(m, title, css, checked, run);
 	}
 
 	/** Every color offered: canvas colors, the theme's extra colors, your own colors. */
-	private colorChoices(): { value: string; title: string; css: string | null }[] {
-		const t = this.ctx.t;
-		const out = (Object.keys(COLOR_NAMES) as (keyof typeof COLOR_NAMES)[]).map((slot) => ({ value: slot as string, title: t(COLOR_NAMES[slot]), css: this.colorOf(slot) }));
-		for (let n = 7; n <= MAX_SLOT; n++) if (this.presets[String(n)]) out.push({ value: String(n), title: t("customColors.item", { n }), css: this.presets[String(n)]! });
-		for (const hex of this.options().palette) out.push({ value: hex, title: hex, css: hex });
-		return out;
+	private colorChoices(): ColorChoice[] {
+		return colorChoices(this.ctx.t, this.presets, this.options().palette);
 	}
 
 	// ---------- separators: bars and arrows ----------
@@ -2111,108 +2090,40 @@ export class TocView {
 	 */
 	private cardMenu(cell: string, x: number, y: number): void {
 		if (!this.editable()) return;
-		const t = this.ctx.t;
 		const ids = (this.picked.has(cell) ? [...this.picked] : [cell]).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
 		const target = this.canvas.nodes.get(cell);
 		if (!target || !ids.length) return;
-		const done = () => {
-			this.picked.clear();
-			this.render(true);
-		};
-		const look = (patch: CardLook) => {
-			if (!styleCards(this.ctx, this.canvas, ids, patch)) new Notice(t("presentation.columns.saveFailed"));
-			done();
-		};
-		const menu = new Menu();
-		const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
-			let sub: Menu | null = null;
-			menu.addItem((i) => {
-				i.setTitle(title).setIcon(icon);
-				sub = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
-				if (!sub) i.setDisabled(true);
-			});
-			fill(sub ?? menu);
-		};
-		const count = ids.length;
-		menu.addItem((i) =>
-			i
-				.setTitle(t("presentation.toc.lasso.cut", { n: count }))
-				.setIcon("scissors")
-				.onClick(() => {
-					gridClip.value = { canvas: this.canvas, ids, cut: true };
-					done();
-				}),
-		);
-		menu.addItem((i) =>
-			i
-				.setTitle(t("presentation.toc.lasso.copy", { n: count }))
-				.setIcon("copy")
-				.onClick(() => {
-					gridClip.value = { canvas: this.canvas, ids, cut: false };
-					done();
-				}),
-		);
-		const clip = gridClip.value;
-		if (clip && clip.canvas === this.canvas && clip.ids.some((id) => this.canvas.nodes.has(id))) {
-			const paste = (inside: boolean) => {
-				const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		showCardMenu(
+			{
+				ctx: this.ctx,
+				canvas: this.canvas,
+				el: this.el,
+				palette: () => this.options().palette,
+				keepColor: (hex) => this.keepColor(hex),
+				levelParent: () => (this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null),
 				// Next to a card: in its group and sub-group in this grid, right below it.
-				const place = (placed: CanvasNodeLike[]) => {
+				placePasted: (placed, inside) => {
 					if (inside) return;
 					const root = this.ctx.data.root(this.canvas);
 					const key = tocKey(this.level);
 					const all = { ...(root.get().tocLayouts ?? {}) };
-					const ids = placed.map((n) => n.id);
-					const next = insertCells(withoutCells(all[key] ?? this.arrangement, new Set(ids)), ids, cell);
+					const pasted = placed.map((n) => n.id);
+					const next = insertCells(withoutCells(all[key] ?? this.arrangement, new Set(pasted)), pasted, cell);
 					const before = all[key];
 					all[key] = next;
 					root.set({ tocLayouts: all });
 					if (namedGroups(next).size) syncBoard(this.canvas, next, before);
-				};
-				if (!pasteClip(this.ctx, this.canvas, clip, target, inside, parent, place).length) new Notice(t("presentation.toc.lasso.cannotPaste"));
-				done();
-			};
-			menu.addItem((i) => i.setTitle(t("presentation.toc.lasso.pasteNear")).setIcon("clipboard-paste").onClick(() => paste(false)));
-			menu.addItem((i) => i.setTitle(t("presentation.toc.lasso.pasteInside")).setIcon("corner-down-right").onClick(() => paste(true)));
-		}
-		menu.addSeparator();
-		submenu(t("presentation.toc.lasso.background"), "paint-bucket", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.none")).setIcon("circle-dashed").onClick(() => look({ background: null })));
-			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ background: c.value }));
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ background: hex }))));
-		});
-		submenu(t("presentation.toc.lasso.border"), "square-dashed", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("square").onClick(() => look({ border: null })));
-			for (const b of BORDER_STYLES) m.addItem((i) => i.setTitle(t(`presentation.toc.lasso.borderStyle.${b}`)).setIcon(b === "solid" ? "square" : b === "none" ? "square-dashed-bottom" : "square-dashed").onClick(() => look({ border: b })));
-		});
-		submenu(t("presentation.toc.lasso.borderWidth"), "minus", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("minus").onClick(() => look({ borderWidth: null })));
-			for (const px of BORDER_WIDTHS) m.addItem((i) => i.setTitle(t("presentation.toc.style.width", { px })).setIcon("minus").onClick(() => look({ borderWidth: px })));
-		});
-		submenu(t("presentation.toc.lasso.borderColor"), "palette", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("circle-dashed").onClick(() => look({ borderColor: null })));
-			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ borderColor: c.value }));
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ borderColor: hex }))));
-		});
-		submenu(t("presentation.toc.lasso.textSize"), "a-large-small", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ fontSize: null })));
-			for (const px of TEXT_SIZES) m.addItem((i) => i.setTitle(`${px} px`).setIcon("type").onClick(() => look({ fontSize: px })));
-		});
-		submenu(t("presentation.toc.lasso.font"), "pen-line", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ font: null })));
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.hand")).setIcon("pen-line").onClick(() => look({ font: "hand" })));
-		});
-		menu.addSeparator();
-		menu.addItem((i) => {
-			i.setTitle(t("presentation.toc.lasso.delete", { n: count }))
-				.setIcon("trash-2")
-				.onClick(() => {
-					if (!deleteCards(this.ctx, this.canvas, ids)) new Notice(t("presentation.columns.saveFailed"));
-					done();
-				});
-			(i as unknown as { setWarning?(on: boolean): void }).setWarning?.(true);
-		});
-		menu.showAtPosition({ x, y }, this.el.doc);
+				},
+				done: () => {
+					this.picked.clear();
+					this.render(true);
+				},
+			},
+			ids,
+			target,
+			x,
+			y,
+		);
 	}
 
 	// ---------- tools: pen, highlighter, text color ----------

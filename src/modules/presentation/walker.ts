@@ -15,7 +15,7 @@ import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } 
 import { marksHost, type MarkMode } from "../text-highlight/api";
 import { ColumnView, type ColumnOptions, type ColumnTool } from "./columns";
 import { mapModel, shownInMap as shown } from "./map-model";
-import { largestRoot, orderedChildren, pathTo, tapDirection, treeStep, walkStep } from "./walk";
+import { largestRoot, orderedChildren, pathTo, tapDirection, treeParent, treeStep, walkStep } from "./walk";
 
 /** What the arrow keys follow: the map's hierarchy, or where the cards sit. */
 export type WalkKeys = "tree" | "layout";
@@ -27,6 +27,8 @@ export interface WalkOptions {
 	/** Small arrows around the card, where a step is possible. */
 	hints: boolean;
 	columns: ColumnOptions;
+	/** Your own colors (shared with the grid). */
+	palette: string[];
 }
 
 interface Walk {
@@ -136,7 +138,7 @@ const LABELS = { up: "presentation.walk.up", down: "presentation.walk.down", lef
 /** Top to bottom columns: down goes to the children, up to the parent, left and right along the siblings. */
 const DOWNWARD: Record<Dir, Dir> = { up: "left", down: "right", left: "up", right: "down" };
 
-export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void) {
+export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void, keepColor: (hex: string) => void) {
 	const walks = new Map<CanvasLike, Walk>();
 
 	const pageOf = (node: CanvasNodeLike | undefined) => (node && pagesHost.api ? pagesHost.api.pageOf(node) : "");
@@ -460,6 +462,14 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				useTool: (tool) => useTool(canvas, tool),
 				resize: (id, size) => resizeCard(canvas, id, size),
 				flip: flipColumns,
+				parentOf: (id) => {
+					const w = walks.get(canvas);
+					if (!w) return null;
+					const { nodes, edges } = modelFor(canvas, w);
+					return treeParent(nodes, edges, id, w.visited);
+				},
+				palette: () => options().palette,
+				keepColor,
 			});
 		}
 		go(canvas, walk, walk.current);

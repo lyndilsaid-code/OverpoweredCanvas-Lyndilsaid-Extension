@@ -174,7 +174,11 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tapZones: ctx.settings.walkTapZones,
 			hints: ctx.settings.walkHints,
 			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap },
-		}), () => void ctx.updateSettings({ columnVertical: !ctx.settings.columnVertical }));
+			palette: ctx.settings.tocGroupColors,
+		}), () => void ctx.updateSettings({ columnVertical: !ctx.settings.columnVertical }), (hex) => {
+			const palette = ctx.settings.tocGroupColors;
+			if (!palette.includes(hex)) void ctx.updateSettings({ tocGroupColors: [...palette, hex].slice(-24) });
+		});
 		// The table of contents and the walk (with the column view) take turns on a board.
 		const toc = enableToc(
 			ctx,

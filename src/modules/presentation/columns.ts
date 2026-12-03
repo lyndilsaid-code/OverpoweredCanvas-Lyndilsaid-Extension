@@ -1,4 +1,6 @@
 import { Component, Keymap, Notice, setIcon, type App } from "obsidian";
+import { inPolygon } from "../../geometry/ink";
+import { showCardMenu } from "./card-menu";
 import { logError } from "../../core/log";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -60,10 +62,18 @@ export interface ColumnHost {
 	resize(id: string, size: { width: number; height: number }): boolean;
 	/** The orientation button: left to right ⇄ top to bottom. */
 	flip(): void;
+	/** The card a card hangs from on the map (null: a root). */
+	parentOf(id: string): string | null;
+	/** Your own colors (shared with the grid). */
+	palette(): readonly string[];
+	/** Keeps a color picked among your own colors. */
+	keepColor(hex: string): void;
 }
 
 const TOOL_ICONS: Record<ColumnTool, string> = { ink: "pen-tool", highlight: "highlighter", color: "baseline" };
 const TOOL_LABELS = { ink: "drawing.command", highlight: "textHighlight.button", color: "textHighlight.color.button" } as const;
+/** A press held this long without moving opens the card's menu (finger or pen). */
+const LONG_PRESS_MS = 550;
 /** How near a card (screen px) a pen press still draws on it. */
 const INK_REACH = 12;
 
@@ -143,6 +153,13 @@ export class ColumnView {
 	private settleWaiters: (() => void)[] = [];
 	/** Levels run top to bottom (rows) instead of left to right (columns). */
 	private vertical = false;
+	/** The lasso is on: taps pick cards, a drag draws a loop around cards to pick them. */
+	private picking = false;
+	private readonly picked = new Set<string>();
+	private lasso: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement } | null = null;
+	private longPress = 0;
+	/** When a card menu last opened (a long press may also fire a context menu). */
+	private menuAt = 0;
 	/** Size of each level along the way down, as last measured (top to bottom only). */
 	private actualLevels = false;
 
@@ -163,6 +180,7 @@ export class ColumnView {
 		this.el.addEventListener("pointercancel", this.onCancel);
 		this.el.addEventListener("click", this.onClick, true);
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
+		this.el.addEventListener("contextmenu", this.onContext);
 		const release = () => (this.inkCard = null);
 		this.el.addEventListener("pointerup", release, true);
 		this.el.addEventListener("pointercancel", release, true);
@@ -241,6 +259,7 @@ export class ColumnView {
 			this.el.removeClass("is-moved");
 			this.view = keepZoom(this.view.zoom, this.size());
 		}
+		this.markPicked();
 		this.layout(!keep);
 		this.settle();
 		// Rendered text and images change the heights the columns are centered by.
@@ -301,6 +320,29 @@ export class ColumnView {
 			e.stopPropagation();
 			this.host.flip();
 		});
+		if (this.host.editable()) {
+			const lasso = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t("presentation.columns.pick"), "data-tool": "pick" } });
+			setIcon(lasso, "lasso-select");
+			lasso.toggleClass("is-active", this.picking);
+			lasso.addEventListener("pointerdown", (e) => e.stopPropagation());
+			lasso.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				this.togglePicking();
+			});
+			if (this.picking && this.picked.size) {
+				const more = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t("presentation.columns.pickMenu", { n: this.picked.size }) } });
+				setIcon(more, "more-horizontal");
+				more.addEventListener("pointerdown", (e) => e.stopPropagation());
+				more.addEventListener("click", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					const first = [...this.picked].find((id) => this.canvas.nodes.has(id));
+					const r = more.getBoundingClientRect();
+					if (first) this.cardMenu(first, r.left, r.top);
+				});
+			}
+		}
 		for (const tool of tools) {
 			const b = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t(TOOL_LABELS[tool]), "data-tool": tool } });
 			setIcon(b, TOOL_ICONS[tool]);
@@ -317,6 +359,8 @@ export class ColumnView {
 	/** The tool now on (null: none). Drawing shows the cards at their size on the board. */
 	setTool(tool: ColumnTool | null): void {
 		this.tool = tool;
+		// Tools take turns: a drawing tool ends the lasso.
+		if (tool && this.picking) this.endPicking();
 		this.el.toggleClass("has-tool", !!tool);
 		this.el.toggleClass("is-marking", tool === "highlight" || tool === "color");
 		const force = tool === "ink" && !this.host.options().actualSize;
@@ -650,6 +694,21 @@ export class ColumnView {
 		// mouse press after it, which would take the focus from a card opened for editing by the tap.
 		if (evt.pointerType === "touch" && (evt.target as HTMLElement).closest(TOOL_OVERLAYS)) evt.preventDefault();
 		const inColumn = this.columnAt(evt.target);
+		this.clearLongPress();
+		if (evt.pointerType !== "mouse" && this.host.editable() && !this.tool) {
+			const at = { x: evt.clientX, y: evt.clientY };
+			this.longPress = this.el.win.setTimeout(() => {
+				this.longPress = 0;
+				const press = this.press;
+				if (!press || press.moved || press.pinch) return;
+				const id = this.cardIdAt(at.x, at.y);
+				if (!id) return;
+				// The release that follows is not a tap.
+				this.press = null;
+				this.swallowUntil = performance.now() + 600;
+				this.cardMenu(id, at.x, at.y);
+			}, LONG_PRESS_MS);
+		}
 		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, column: inColumn >= 0 ? inColumn : this.columnAtPoint(evt.clientX, evt.clientY), moved: false, pinch: false };
 	};
 
@@ -671,6 +730,8 @@ export class ColumnView {
 		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < TAP_MOVE) return;
 		if (!press.moved) {
 			press.moved = true;
+			this.clearLongPress();
+			if (this.picking) this.startLasso(press.x, press.y);
 			this.el.addClass("is-dragging");
 			this.el.removeClass("is-settling");
 			try {
@@ -680,6 +741,10 @@ export class ColumnView {
 			}
 		}
 		evt.preventDefault();
+		if (this.lasso) {
+			this.moveLasso(now.x, now.y);
+			return;
+		}
 		// Along a level (up and down a column, sideways along a row): that level only (to reach what
 		// a big card hides), or the whole view between levels; across the levels: all of them.
 		const along = this.vertical ? now.x - prev.x : now.y - prev.y;
@@ -694,10 +759,16 @@ export class ColumnView {
 	private onUp = (evt: PointerEvent) => {
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
+		this.clearLongPress();
 		const press = this.press;
 		if (press?.id !== evt.pointerId) return;
 		this.press = null;
 		this.el.removeClass("is-dragging");
+		if (this.lasso) {
+			this.endLasso();
+			this.swallowUntil = performance.now() + 300;
+			return;
+		}
 		if (press.moved || press.pinch) {
 			this.swallowUntil = performance.now() + 300;
 			return;
@@ -729,6 +800,8 @@ export class ColumnView {
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.press?.id === evt.pointerId) this.press = null;
 		this.el.removeClass("is-dragging");
+		this.clearLongPress();
+		this.dropLasso();
 	};
 
 	private onWheel = (evt: WheelEvent) => {
@@ -767,6 +840,15 @@ export class ColumnView {
 		if (link && this.openLink(link, evt)) return;
 		const card = target.closest<HTMLElement>(".opc-columns-card");
 		const id = card?.dataset.id;
+		if (this.picking) {
+			// With the lasso on, a tap picks the card or drops it again; beside the cards, drops all.
+			if (!id) this.picked.clear();
+			else if (this.picked.has(id)) this.picked.delete(id);
+			else this.picked.add(id);
+			this.markPicked();
+			this.renderTools();
+			return;
+		}
 		if (!card || !id) return;
 		const now = Date.now();
 		const twice = this.lastTap.id === id && now - this.lastTap.at < DOUBLE_TAP_MS;
@@ -852,12 +934,132 @@ export class ColumnView {
 		fit();
 	}
 
+	// ---------- lasso and the card menu ----------
+
+	private togglePicking(): void {
+		if (this.picking) {
+			this.endPicking();
+			return;
+		}
+		// Tools take turns: the lasso ends a drawing tool.
+		if (this.tool) this.host.useTool(this.tool);
+		this.picking = true;
+		this.el.addClass("is-picking");
+		this.renderTools();
+	}
+
+	private endPicking(): void {
+		this.picking = false;
+		this.picked.clear();
+		this.dropLasso();
+		this.el.removeClass("is-picking");
+		this.markPicked();
+		this.renderTools();
+	}
+
+	private markPicked(): void {
+		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-picked", this.picked.has(card.dataset.id!));
+	}
+
+	private cardIdAt(x: number, y: number): string | null {
+		const hit = this.underOverlays(x, y);
+		return hit?.closest<HTMLElement>(".opc-columns-card")?.dataset.id ?? null;
+	}
+
+	private clearLongPress(): void {
+		if (!this.longPress) return;
+		this.el.win.clearTimeout(this.longPress);
+		this.longPress = 0;
+	}
+
+	private startLasso(x: number, y: number): void {
+		this.dropLasso();
+		const ns = "http://www.w3.org/2000/svg";
+		const svg = this.el.doc.createElementNS(ns, "svg");
+		svg.addClass("opc-toc-lasso");
+		const line = this.el.doc.createElementNS(ns, "polyline");
+		svg.appendChild(line);
+		this.el.appendChild(svg);
+		this.lasso = { points: [{ x, y }], svg, line };
+	}
+
+	private moveLasso(x: number, y: number): void {
+		const l = this.lasso;
+		if (!l) return;
+		l.points.push({ x, y });
+		const r = this.el.getBoundingClientRect();
+		l.line.setAttribute("points", l.points.map((p) => `${Math.round(p.x - r.left)},${Math.round(p.y - r.top)}`).join(" "));
+	}
+
+	/** The cards whose middle is inside the loop join the picks. */
+	private endLasso(): void {
+		const l = this.lasso;
+		this.dropLasso();
+		if (!l || l.points.length < 3) return;
+		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) {
+			const r = card.getBoundingClientRect();
+			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, l.points)) this.picked.add(card.dataset.id!);
+		}
+		this.markPicked();
+		this.renderTools();
+	}
+
+	private dropLasso(): void {
+		this.lasso?.svg.remove();
+		this.lasso = null;
+	}
+
+	/** Right click on a card: its menu (as a long press with a finger or the pen). */
+	private onContext = (evt: MouseEvent) => {
+		const id = (evt.target as HTMLElement).closest<HTMLElement>(".opc-columns-card")?.dataset.id;
+		if (!id || this.editing) return;
+		evt.preventDefault();
+		evt.stopPropagation();
+		if (performance.now() - this.menuAt < 800) return;
+		this.cardMenu(id, evt.clientX, evt.clientY);
+	};
+
+	/**
+	 * The menu of a card and the cards picked with it (the same as in the grid): cut, copy, paste
+	 * next to it (as its sibling) or inside it (as its child), background, border, text size,
+	 * font, delete. A cut card takes its branch along.
+	 */
+	private cardMenu(id: string, x: number, y: number): void {
+		const target = this.canvas.nodes.get(id);
+		if (!target || !this.host.editable()) return;
+		this.menuAt = performance.now();
+		const ids = (this.picked.has(id) ? [...this.picked] : [id]).filter((i) => this.canvas.nodes.has(i));
+		showCardMenu(
+			{
+				ctx: this.ctx,
+				canvas: this.canvas,
+				el: this.el,
+				palette: () => this.host.palette(),
+				keepColor: (hex) => this.host.keepColor(hex),
+				levelParent: (card) => {
+					const parent = this.host.parentOf(card.id);
+					return parent ? (this.canvas.nodes.get(parent) ?? null) : null;
+				},
+				done: () => {
+					this.picked.clear();
+					this.markPicked();
+					this.renderTools();
+				},
+			},
+			ids,
+			target,
+			x,
+			y,
+		);
+	}
+
 	/** True while a card is being edited here (keys go to the editor). */
 	isEditing(): boolean {
 		return !!this.editing;
 	}
 
 	destroy(): void {
+		this.clearLongPress();
 		this.resizer.disconnect();
 		this.editing?.input.blur();
 		this.component.unload();

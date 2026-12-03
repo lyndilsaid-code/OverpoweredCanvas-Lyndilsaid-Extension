@@ -1645,6 +1645,8 @@ export const hi: Record<I18nKey, string> = {
 	"barButtons.search": "बटन और मेनू आइटम खोजें…",
 	"barButtons.noMatch": "खोज से कुछ मेल नहीं खाता।",
 	"presentation.columns.resize": "कार्ड का आकार बदलें (खींचें, या तीर कुंजियाँ)",
+	"presentation.columns.pick": "लैसो: कार्ड चुनें (टैप करें या घेरा बनाएँ), फिर उनका मेनू खोलें",
+	"presentation.columns.pickMenu": "चुने गए {n} कार्डों का मेनू",
 	"presentation.columns.toDown": "स्तरों को ऊपर से नीचे दिखाएँ",
 	"presentation.columns.toAcross": "स्तरों को बाएँ से दाएँ दिखाएँ",
 	"presentation.columnVertical.toggle": "कॉलम दृश्य: ऊपर से नीचे टॉगल करें",

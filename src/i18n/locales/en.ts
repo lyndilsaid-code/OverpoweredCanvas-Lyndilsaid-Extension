@@ -1647,6 +1647,8 @@ export const en = {
 	"barButtons.search": "Search buttons and menu items…",
 	"barButtons.noMatch": "Nothing matches the search.",
 	"presentation.columns.resize": "Resize the card (drag, or arrow keys)",
+	"presentation.columns.pick": "Lasso: pick cards (tap or draw a loop), then open their menu",
+	"presentation.columns.pickMenu": "Menu of the {n} cards picked",
 	"presentation.columns.toDown": "Show the levels top to bottom",
 	"presentation.columns.toAcross": "Show the levels left to right",
 	"presentation.columnVertical.toggle": "Column view: toggle top to bottom",

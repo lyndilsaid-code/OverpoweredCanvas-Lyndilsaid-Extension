@@ -1645,6 +1645,8 @@ export const zh: Record<I18nKey, string> = {
 	"barButtons.search": "搜索按钮和菜单项…",
 	"barButtons.noMatch": "没有与搜索匹配的内容。",
 	"presentation.columns.resize": "调整卡片大小（拖动，或方向键）",
+	"presentation.columns.pick": "套索：选择卡片（点按或画圈），然后打开它们的菜单",
+	"presentation.columns.pickMenu": "所选 {n} 张卡片的菜单",
 	"presentation.columns.toDown": "从上到下显示各层级",
 	"presentation.columns.toAcross": "从左到右显示各层级",
 	"presentation.columnVertical.toggle": "列视图:切换从上到下",
