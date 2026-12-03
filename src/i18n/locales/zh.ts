@@ -139,7 +139,12 @@ export const zh: Record<I18nKey, string> = {
 	"shape.block-arrow-double": "双向箭头",
 
 	"nodeBorders.name": "边框样式",
-	"nodeBorders.desc": "为卡片、形状和分组设置实线、点线、虚线或隐藏边框。",
+	"nodeBorders.desc": "为卡片、形状和组设置实线、点线、虚线或不可见边框,并为每张卡片单独设置背景色:卡片颜色用于边框,背景填满卡片,在画板、网格和分栏中都一样,文字保持清晰可读。",
+	"nodeBorders.fill": "背景",
+	"nodeBorders.fillNone": "无背景",
+	"nodeBorders.fillColor": "颜色 {n}",
+	"nodeBorders.fillFromColor": "卡片自己的颜色",
+	"nodeBorders.fillAll": "把彩色卡片的颜色也用作背景",
 	"nodeBorders.button": "边框样式",
 	"nodeBorders.solid": "实线",
 	"nodeBorders.dotted": "点线",

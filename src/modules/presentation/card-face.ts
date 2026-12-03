@@ -3,7 +3,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CropRect } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
-import { borderCss } from "../node-borders";
+import { borderCss, darkBackground, fillCss } from "../node-borders";
 import { strokeD } from "../drawing/render";
 import { clampRect, isFull } from "../image-crop/crop";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
@@ -148,6 +148,15 @@ export class CardFaces {
 		if (extra.borderColor) card.setCssProps({ "--opc-card-border-color": borderCss(extra.borderColor) });
 		card.toggleClass("has-border-width", extra.borderWidth !== undefined);
 		card.toggleClass("has-border-color", !!extra.borderColor);
+		// Its background, apart from its color (the border), with text that stays readable.
+		card.toggleClass("has-fill", !!extra.background);
+		if (extra.background) {
+			const css = fillCss(extra.background);
+			card.setCssProps({ "--opc-card-fill": css });
+			const dark = darkBackground(card.doc, css);
+			card.toggleClass("is-fill-dark", dark === true);
+			card.toggleClass("is-fill-light", dark === false);
+		}
 		if (!node.color) return;
 		// A card off screen on the board has no styles of its own: the theme's color for its slot.
 		const slot = /^\d+$/.test(node.color) ? getComputedStyle(card.doc.body).getPropertyValue(`--canvas-color-${node.color}`).trim() : "";
@@ -165,8 +174,10 @@ export class CardFaces {
 	 * (a snippet's dark card background hid it, so a Background picked in the grid didn't show).
 	 */
 	tintBackground(card: HTMLElement): void {
-		if (!card.hasClass("has-color")) return;
-		const tint = "color-mix(in srgb, var(--opc-card-color) 22%, var(--background-primary))";
+		const fill = card.hasClass("has-fill");
+		if (!fill && !card.hasClass("has-color")) return;
+		// Its background when it has one; else a light tint of its color, as on the board.
+		const tint = fill ? "var(--opc-card-fill)" : "color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary))";
 		const container = card.querySelector<HTMLElement>(":scope > .opc-columns-replica > .canvas-node-container");
 		(container ?? card).style.setProperty("background-color", tint, "important");
 		if (container) for (const el of Array.from(container.querySelectorAll<HTMLElement>(":scope > .canvas-node-content, :scope > .canvas-node-content > .markdown-embed-content"))) el.style.setProperty("background-color", "transparent", "important");

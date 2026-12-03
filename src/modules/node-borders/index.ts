@@ -19,7 +19,33 @@ export function borderCss(color: string): string {
 	return /^\d+$/.test(color) ? `rgb(var(--canvas-color-${color}))` : color;
 }
 
-/** Solid / dotted / dashed / invisible borders on any node, groups included. */
+/** A stored background ("fill") as CSS: a canvas color slot or "#rrggbb". */
+export const fillCss = borderCss;
+
+/**
+ * Whether text on this background must be light: the color as the page resolves it (theme
+ * variables included), by its luminance. Null when it can't be read.
+ */
+export function darkBackground(doc: Document, css: string): boolean | null {
+	const probe = doc.body.createSpan();
+	probe.style.color = css;
+	probe.style.display = "none";
+	const rgb = /rgba?\((\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)[ ,]+(\d+(?:\.\d+)?)/.exec(getComputedStyle(probe).color);
+	probe.remove();
+	if (!rgb) return null;
+	const lin = (v: string) => {
+		const c = Number(v) / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	};
+	const l = 0.2126 * lin(rgb[1]!) + 0.7152 * lin(rgb[2]!) + 0.0722 * lin(rgb[3]!);
+	return l < 0.4;
+}
+
+/** The picker of background colors: none, the six canvas colors, and the theme's extra ones. */
+const FILL_SLOTS = ["1", "2", "3", "4", "5", "6"];
+const swatch = (css: string) => `<svg viewBox="0 0 22 16" width="22" height="16"><rect x="2" y="2" width="18" height="12" rx="3" fill="${css}" stroke="currentColor" stroke-opacity="0.3"/></svg>`;
+
+/** Solid / dotted / dashed / invisible borders on any node, groups included; and backgrounds. */
 export const nodeBordersModule = defineModule({
 	id: "node-borders",
 	name: "nodeBorders.name",
@@ -41,12 +67,25 @@ export const nodeBordersModule = defineModule({
 				else node.nodeEl.style.removeProperty("--opc-border-width");
 				if (extra.borderColor) node.nodeEl.style.setProperty("--opc-border-color", borderCss(extra.borderColor));
 				else node.nodeEl.style.removeProperty("--opc-border-color");
+				// Its background, apart from its color (the border), with text that stays readable.
+				node.nodeEl.toggleClass("opc-has-fill", !!extra.background);
+				if (extra.background) {
+					const css = fillCss(extra.background);
+					node.nodeEl.style.setProperty("--opc-fill", css);
+					const dark = darkBackground(node.nodeEl.doc, css);
+					node.nodeEl.toggleClass("opc-fill-dark", dark === true);
+					node.nodeEl.toggleClass("opc-fill-light", dark === false);
+				} else {
+					node.nodeEl.style.removeProperty("--opc-fill");
+					node.nodeEl.removeClass("opc-fill-dark", "opc-fill-light");
+				}
 			},
 			clear: (node) => {
 				node.nodeEl.removeAttribute("data-opc-border");
-				node.nodeEl.removeClass("opc-has-border-width", "opc-has-border-color");
+				node.nodeEl.removeClass("opc-has-border-width", "opc-has-border-color", "opc-has-fill", "opc-fill-dark", "opc-fill-light");
 				node.nodeEl.style.removeProperty("--opc-border-width");
 				node.nodeEl.style.removeProperty("--opc-border-color");
+				node.nodeEl.style.removeProperty("--opc-fill");
 			},
 		});
 
@@ -81,6 +120,57 @@ export const nodeBordersModule = defineModule({
 							} else for (const node of nodes) ctx.data.node(node).set({ border: id as BorderStyle });
 						}),
 				);
+			},
+		});
+	
+		// The background of cards, apart from their color (which colors the border).
+		ctx.addMenuButton({
+			id: "fill",
+			icon: "paint-bucket",
+			tooltip: () => ctx.t("nodeBorders.fill"),
+			order: 12,
+			isVisible: (selection) => !!onlyNodes(selection) && onlyNodes(selection)!.every((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? "")),
+			onClick: ({ canvas, selection, buttonEl }) => {
+				const nodes = onlyNodes(selection) ?? [];
+				const current = common(nodes, (n) => ctx.data.node(n).get().background ?? "");
+				showPicker(
+					buttonEl,
+					[
+						{
+							items: [
+								{ id: "", label: ctx.t("nodeBorders.fillNone"), svg: swatch("transparent"), active: current === "" },
+								...FILL_SLOTS.map((slot) => ({ id: slot, label: ctx.t("nodeBorders.fillColor", { n: slot }), svg: swatch(borderCss(slot)), active: current === slot })),
+								{ id: "card", label: ctx.t("nodeBorders.fillFromColor"), svg: swatch("currentColor"), active: false },
+							],
+							columns: 4,
+						},
+					],
+					(id) =>
+						mutate(ctx, canvas, () => {
+							for (const node of nodes) {
+								const fill = id === "card" ? node.color || undefined : id || undefined;
+								ctx.data.node(node).set({ background: fill });
+							}
+						}),
+				);
+			},
+		});
+
+		// Cards colored before backgrounds existed: their color also becomes their background.
+		ctx.addCommand({
+			id: "fill-from-color",
+			name: ctx.t("nodeBorders.fillAll"),
+			icon: "paint-bucket",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas || canvas.readonly) return false;
+				const nodes = [...canvas.nodes.values()].filter((n) => n.color && !ctx.data.node(n).get().background);
+				if (!nodes.length) return false;
+				if (!checking)
+					mutate(ctx, canvas, () => {
+						for (const node of nodes) ctx.data.node(node).set({ background: node.color });
+					});
+				return true;
 			},
 		});
 	},

@@ -12,7 +12,7 @@ import { nodeType } from "../shared";
 export const newCardHost: { inherit: boolean; layout: boolean } = { inherit: true, layout: true };
 
 /** What a new card copies from its card besides the color: how its text and outline look. */
-const STYLE_KEYS = ["fontSize", "font", "styles", "border", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
+const STYLE_KEYS = ["fontSize", "font", "styles", "border", "borderWidth", "borderColor", "background", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
 
 /** Gives `to` the color, text size, font and style attributes of `from` (not a group's). Run inside the undo step. */
 export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undefined, to: CanvasNodeLike, history = true): void {

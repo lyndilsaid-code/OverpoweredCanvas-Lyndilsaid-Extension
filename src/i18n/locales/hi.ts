@@ -139,7 +139,12 @@ export const hi: Record<I18nKey, string> = {
 	"shape.block-arrow-double": "दोतरफ़ा तीर",
 
 	"nodeBorders.name": "बॉर्डर शैलियाँ",
-	"nodeBorders.desc": "कार्ड, आकृतियों और समूहों के लिए ठोस, बिंदुदार, डैश वाली या अदृश्य बॉर्डर।",
+	"nodeBorders.desc": "कार्ड, आकृतियों और समूहों के लिए ठोस, बिंदीदार, डैश या अदृश्य किनारे, और हर कार्ड के लिए अपना पृष्ठभूमि रंग: कार्ड का रंग उसके किनारे को रंगता है, पृष्ठभूमि उसे भरती है, बोर्ड, ग्रिड और कॉलम में, और टेक्स्ट पढ़ने योग्य रहता है।",
+	"nodeBorders.fill": "पृष्ठभूमि",
+	"nodeBorders.fillNone": "कोई पृष्ठभूमि नहीं",
+	"nodeBorders.fillColor": "रंग {n}",
+	"nodeBorders.fillFromColor": "कार्ड का अपना रंग",
+	"nodeBorders.fillAll": "रंगीन कार्डों को उनका रंग पृष्ठभूमि के रूप में दें",
 	"nodeBorders.button": "बॉर्डर शैली",
 	"nodeBorders.solid": "ठोस",
 	"nodeBorders.dotted": "बिंदुदार",

@@ -139,7 +139,12 @@ export const ja: Record<I18nKey, string> = {
 	"shape.block-arrow-double": "両方向矢印",
 
 	"nodeBorders.name": "枠線のスタイル",
-	"nodeBorders.desc": "カード、図形、グループの枠線を実線、点線、破線、または非表示にします。",
+	"nodeBorders.desc": "カード、図形、グループの実線・点線・破線・非表示の枠線と、カードごとの背景色。カードの色は枠線を、背景は中を塗ります。ボード、グリッド、列のどこでも、文字は読みやすいままです。",
+	"nodeBorders.fill": "背景",
+	"nodeBorders.fillNone": "背景なし",
+	"nodeBorders.fillColor": "色 {n}",
+	"nodeBorders.fillFromColor": "カード自身の色",
+	"nodeBorders.fillAll": "色付きカードの色を背景にも使う",
 	"nodeBorders.button": "枠線のスタイル",
 	"nodeBorders.solid": "実線",
 	"nodeBorders.dotted": "点線",

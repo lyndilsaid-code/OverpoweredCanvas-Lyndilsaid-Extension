@@ -356,6 +356,11 @@ export interface OpcNode {
 	borderWidth?: number;
 	/** Border color: a canvas color "1"–"32" or "#rrggbb"; without it the card's color. */
 	borderColor?: string;
+	/**
+	 * Background color, apart from the card's color (which colors its border): a canvas color
+	 * "1"–"32" or "#rrggbb". Shown on the board, in the grid and in the columns.
+	 */
+	background?: string;
 	align?: TextAlign;
 	/** Vertical text position; without it text sits at the top (stickies: middle). */
 	valign?: VerticalAlign;

@@ -118,6 +118,8 @@ export interface CardLook {
 	border?: BorderStyle | null;
 	borderWidth?: number | null;
 	borderColor?: string | null;
+	/** Background, apart from the card's color (its border). */
+	background?: string | null;
 	fontSize?: number | null;
 	font?: CardFont | null;
 }
@@ -133,6 +135,7 @@ export function styleCards(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 			if (look.border !== undefined) patch.border = look.border ?? undefined;
 			if (look.borderWidth !== undefined) patch.borderWidth = look.borderWidth ?? undefined;
 			if (look.borderColor !== undefined) patch.borderColor = look.borderColor ?? undefined;
+			if (look.background !== undefined) patch.background = look.background ?? undefined;
 			if (look.fontSize !== undefined) patch.fontSize = look.fontSize ?? undefined;
 			if (look.font !== undefined) patch.font = look.font ?? undefined;
 			if (Object.keys(patch).length) ctx.data.node(card).set(patch);

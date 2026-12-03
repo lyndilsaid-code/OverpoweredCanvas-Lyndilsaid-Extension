@@ -141,7 +141,12 @@ export const en = {
 	"shape.block-arrow-double": "Double arrow",
 
 	"nodeBorders.name": "Border styles",
-	"nodeBorders.desc": "Solid, dotted, dashed or invisible borders for cards, shapes and groups.",
+	"nodeBorders.desc": "Solid, dotted, dashed or invisible borders for cards, shapes and groups, and a background color of its own for each card: the card's color colors its border, the background fills it, on the board, in the grid and in the columns, with text that stays readable.",
+	"nodeBorders.fill": "Background",
+	"nodeBorders.fillNone": "No background",
+	"nodeBorders.fillColor": "Color {n}",
+	"nodeBorders.fillFromColor": "The card's own color",
+	"nodeBorders.fillAll": "Give colored cards their color as background",
 	"nodeBorders.button": "Border style",
 	"nodeBorders.solid": "Solid",
 	"nodeBorders.dotted": "Dotted",

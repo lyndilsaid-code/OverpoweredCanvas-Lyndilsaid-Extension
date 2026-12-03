@@ -139,7 +139,12 @@ export const ru: Record<I18nKey, string> = {
 	"shape.block-arrow-double": "Двойная стрелка",
 
 	"nodeBorders.name": "Стили рамок",
-	"nodeBorders.desc": "Сплошные, точечные, штриховые или невидимые рамки карточек, фигур и групп.",
+	"nodeBorders.desc": "Сплошные, точечные, пунктирные или невидимые рамки для карточек, фигур и групп, а также свой цвет фона для каждой карточки: цвет карточки красит рамку, фон заливает её — на доске, в сетке и в колонках, а текст остаётся читаемым.",
+	"nodeBorders.fill": "Фон",
+	"nodeBorders.fillNone": "Без фона",
+	"nodeBorders.fillColor": "Цвет {n}",
+	"nodeBorders.fillFromColor": "Цвет самой карточки",
+	"nodeBorders.fillAll": "Сделать цвет цветных карточек их фоном",
 	"nodeBorders.button": "Стиль рамки",
 	"nodeBorders.solid": "Сплошная",
 	"nodeBorders.dotted": "Точечная",

@@ -262,6 +262,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	border: oneOf(BORDER_STYLES),
 	borderWidth: inRange(0.5, 48),
 	borderColor: (raw) => tocColor(raw),
+	background: (raw) => tocColor(raw),
 	align: oneOf(TEXT_ALIGNS),
 	valign: oneOf(VERTICAL_ALIGNS),
 	fontSize: (raw) => {

@@ -2111,9 +2111,9 @@ export class TocView {
 		}
 		menu.addSeparator();
 		submenu(t("presentation.toc.lasso.background"), "paint-bucket", (m) => {
-			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.none")).setIcon("circle-dashed").onClick(() => look({ color: null })));
-			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ color: c.value }));
-			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ color: hex }))));
+			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.none")).setIcon("circle-dashed").onClick(() => look({ background: null })));
+			for (const c of this.colorChoices()) this.swatchItem(m, c.title, c.css, false, () => look({ background: c.value }));
+			m.addItem((i) => i.setTitle(t("presentation.toc.style.pick")).setIcon("pipette").onClick(() => this.pickColor(undefined, (hex) => look({ background: hex }))));
 		});
 		submenu(t("presentation.toc.lasso.border"), "square-dashed", (m) => {
 			m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("square").onClick(() => look({ border: null })));

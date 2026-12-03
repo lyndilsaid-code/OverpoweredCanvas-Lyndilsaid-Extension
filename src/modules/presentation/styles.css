@@ -1118,7 +1118,21 @@ body.opc-mod-presentation .opc-toc-lasso polyline {
 }
 /* A card's color as on the board: a tint behind its text; its own border thickness and color. */
 body.opc-mod-presentation .opc-toc .opc-toc-card.has-color:not(.is-actual) {
-	background-color: color-mix(in srgb, var(--opc-card-color) 22%, var(--background-primary));
+	background-color: color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary));
+}
+/* Its own background (apart from its color, which colors the border), text readable on it. */
+body.opc-mod-presentation .opc-columns-card.has-fill:not(.is-actual) {
+	background-color: var(--opc-card-fill);
+}
+body.opc-mod-presentation .opc-columns-card.is-fill-dark {
+	--text-normal: #f4f4f4;
+	--text-muted: #d0d0d0;
+	color: #f4f4f4;
+}
+body.opc-mod-presentation .opc-columns-card.is-fill-light {
+	--text-normal: #1b1b1b;
+	--text-muted: #444444;
+	color: #1b1b1b;
 }
 body.opc-mod-presentation .opc-columns-card.has-border-width:not(.is-actual) {
 	border-width: var(--opc-card-border-width);
