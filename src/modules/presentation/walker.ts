@@ -648,8 +648,11 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				// Children open in the next column (to the right, or below when the columns are vertical).
 				const r = card.getBoundingClientRect();
 				const vertical = options().columns.vertical;
-				const child = vertical ? { x: r.left + r.width / 2, y: r.bottom } : { x: r.right, y: r.top + r.height / 2 };
-				const sibling = vertical ? { x: r.right, y: r.top + r.height / 2 } : { x: r.left + r.width / 2, y: r.bottom };
+				// Where the two labels sit (opposite corners of the card): the nearer one wins.
+				const topRight = { x: r.right - Math.min(60, r.width / 4), y: r.top + Math.min(16, r.height / 4) };
+				const bottomLeft = { x: r.left + Math.min(60, r.width / 4), y: r.bottom - Math.min(16, r.height / 4) };
+				const child = vertical ? bottomLeft : topRight;
+				const sibling = vertical ? topRight : bottomLeft;
 				kind = Math.hypot(x - sibling.x, y - sibling.y) < Math.hypot(x - child.x, y - child.y) ? "sibling" : "child";
 			}
 			return {

@@ -1371,7 +1371,7 @@ async function dragColumn(rt: TutorialRuntime, card: HTMLElement, dy: number, dx
 	await rt.wait(200);
 }
 
-const columns: TutorialDefinition = {
+export const columns: TutorialDefinition = {
 	id: "columns",
 	icon: "columns-3",
 	title: "tut.columns.title",
@@ -1646,7 +1646,7 @@ const columns: TutorialDefinition = {
 
 // ---------- 25. The column view, top to bottom ----------
 
-const columnsDown: TutorialDefinition = {
+export const columnsDown: TutorialDefinition = {
 	id: "columns-down",
 	icon: "rows-3",
 	title: "tut.columnsDown.title",
@@ -1758,7 +1758,7 @@ export async function tocDragTo(rt: TutorialRuntime, el: HTMLElement, x: number,
 	await rt.wait(500);
 }
 
-const toc: TutorialDefinition = {
+export const toc: TutorialDefinition = {
 	id: "toc",
 	icon: "layout-grid",
 	title: "tut.toc.title",
@@ -4856,4 +4856,5 @@ const review: TutorialDefinition = {
 	],
 };
 
-export const TUTORIALS: readonly TutorialDefinition[] = [basics, notes, shapes, edges, drawing, layers, present, presentLayers, mindmap, navigate, organize, markdown, select, blocks, vault, style, big, direction, pdf, pages, arrows, bars, images, file, columns, columnsDown, toc, autoHeaders, handwriting, paper, smartGroups, indent, fontSize, shortcuts, flowShapes, review];
+/** The original tutorials. The grid's and the column view's are in the extension's list. */
+export const TUTORIALS: readonly TutorialDefinition[] = [basics, notes, shapes, edges, drawing, layers, present, presentLayers, mindmap, navigate, organize, markdown, select, blocks, vault, style, big, direction, pdf, pages, arrows, bars, images, file, autoHeaders, handwriting, paper, smartGroups, indent, fontSize, shortcuts, flowShapes, review];

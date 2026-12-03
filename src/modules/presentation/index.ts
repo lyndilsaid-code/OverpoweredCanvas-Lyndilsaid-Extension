@@ -1,4 +1,5 @@
 import { namedGroupsHost } from "./named-groups";
+import { submenuOf } from "../../ui/submenu";
 import { Notice, Setting, setIcon, setTooltip, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { TOC_LINES, type OpcNode, type TocLine } from "../../data/schema";
@@ -583,7 +584,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			const now = new Set(ctx.data.node(node).get().revealLayers ?? []);
 			menu.addItem((item) => {
 				item.setSection("canvas").setTitle(ctx.t("presentation.layers.revealHere")).setIcon("layers");
-				const sub = (item as unknown as { setSubmenu?(): Menu }).setSubmenu?.();
+				const sub = submenuOf(item);
 				if (sub) for (const l of layers) sub.addItem((i) => i.setTitle(l.name).setChecked(now.has(l.id)).onClick(() => toggleReveal(node, l.id)));
 				else
 					item.onClick(() =>

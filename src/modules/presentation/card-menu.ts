@@ -7,6 +7,7 @@ import { Menu, Notice } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { BORDER_STYLES } from "../../data/schema";
+import { addSubmenu } from "../../ui/submenu";
 import { BORDER_WIDTHS } from "../node-borders";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
 
@@ -96,15 +97,7 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 	const choices = colorChoices(t, readPresets(host.el.doc), host.palette());
 	const pick = (set: (hex: string) => void) => pickColor(host.el, undefined, (hex) => host.keepColor(hex), set);
 	const menu = new Menu();
-	const submenu = (title: string, icon: string, fill: (m: Menu) => void) => {
-		let sub: Menu | null = null;
-		menu.addItem((i) => {
-			i.setTitle(title).setIcon(icon);
-			sub = (i as unknown as { setSubmenu?(): Menu }).setSubmenu?.() ?? null;
-			if (!sub) i.setDisabled(true);
-		});
-		fill(sub ?? menu);
-	};
+	const submenu = (title: string, icon: string, fill: (m: Menu) => void) => addSubmenu(menu, title, icon, fill, host.el.doc);
 	const count = ids.length;
 	menu.addItem((i) =>
 		i

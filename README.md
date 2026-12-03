@@ -42,7 +42,9 @@ backed up first. Copies are compressed JSON files (`.json.gz`, several times sma
 switched off) in the `Backups` folder inside the plugin's files folder (not indexed as notes or
 canvases); older plain copies restore as before. The settings show how much space the backups take; choose how
 many copies per file and how many full backups to keep (each new one replaces the oldest). The extension's features have their own settings section and
-their own tutorials list, apart from the original ones.
+their own tutorials list, apart from the original ones; the grid's and the column view's tutorials
+are in it too. On tablets and phones, menu choices that are submenus on a computer (background,
+border, text size…) open as a menu of their own with a tap.
 
 **Named groups** (Lyndilsaid Extension) — a group of the table of contents can have a name, shown
 beside its handle in the cards' font and wrapping at the group's width; the group stays where it
