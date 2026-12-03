@@ -31,6 +31,8 @@ export interface ReaderSettings {
 	linksInReader: boolean;
 	/** Where a link opens the book: its tab when it is open (else a new one), or always a new tab. */
 	linkTab: "reuse" | "new";
+	/** With a tool on (highlighter, area, lasso): one finger scrolls and only the pen draws, or one finger draws too. */
+	fingers: "scroll" | "draw";
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -45,12 +47,13 @@ export const READER_DEFAULTS: ReaderSettings = {
 	lastColor: DEFAULT_COLORS[0]!,
 	toDrawer: true,
 	pdfDefault: false,
-	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false },
+	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false, margin: 0 },
 	pdfZoom: 1,
 	panel: false,
 	pdfDark: false,
 	linksInReader: true,
 	linkTab: "reuse",
+	fingers: "scroll",
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -62,6 +65,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 	const colors = Array.isArray(s.colors) ? s.colors.filter((c): c is string => typeof c === "string" && HEX.test(c)).slice(0, 16) : d.colors;
 	return {
 		folder: typeof s.folder === "string" && s.folder.trim() ? s.folder.trim().replace(/^\/+|\/+$/g, "") : d.folder,
+		fingers: s.fingers === "draw" ? "draw" : "scroll",
 		holdMs: num(s.holdMs, 100, 2000, d.holdMs),
 		icon: typeof s.icon === "string" && s.icon.trim() && !/[[\]|]/.test(s.icon) ? s.icon.trim() : d.icon,
 		position: s.position === "end" ? "end" : "start",
@@ -78,6 +82,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 			theme: look.theme === "light" || look.theme === "sepia" || look.theme === "dark" ? look.theme : "auto",
 			justify: typeof look.justify === "boolean" ? look.justify : d.look.justify,
 			paged: typeof look.paged === "boolean" ? look.paged : d.look.paged,
+			margin: num(look.margin, 0, 35, d.look.margin),
 		},
 		pdfZoom: num(s.pdfZoom, 0.4, 5, d.pdfZoom),
 		panel: typeof s.panel === "boolean" ? s.panel : d.panel,
