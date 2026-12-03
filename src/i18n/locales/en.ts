@@ -598,7 +598,7 @@ export const en = {
 	"noteBlocks.zones.name": "Child and sibling targets",
 	"noteBlocks.zones.desc": "While dragging over a card, show “Add as child” and “Add as sibling”. Dropping there links the new card, and a map with an automatic layout is arranged again.",
 	"noteBlocks.moveZones.name": "Targets when moving cards",
-	"noteBlocks.moveZones.desc": "While you move a card (or a whole branch) over another card, show “Add as child” and “Add as sibling”. Dropping there links it again: its old link is removed, its branch comes along, and a map with an automatic layout is arranged again.",
+	"noteBlocks.moveZones.desc": "While you move cards (one card, a whole branch, or several cards picked together) over another card, show “Add as child” and “Add as sibling”. Dropping there links them again: their old links are removed, their branches come along, several cards go in a row in the order they had (top to bottom), and a map with an automatic layout is arranged again.",
 	"noteBlocks.moveZones.simple": "Rearrange a mind map by dragging a card onto another one, without a note open beside the board.",
 	"noteBlocks.follow.name": "Center the view on dropped cards",
 	"noteBlocks.follow.desc": "After a block becomes a card, the view glides so the new card is in the middle of the screen (the zoom stays). Handy on small screens: you can keep dropping blocks without moving the board.",

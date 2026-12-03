@@ -596,7 +596,7 @@ export const zh: Record<I18nKey, string> = {
 	"noteBlocks.zones.name": "子项和同级目标",
 	"noteBlocks.zones.desc": "拖到卡片上时显示“添加为子项”和“添加为同级”。放在那里会连接新卡片，并重新排列使用自动布局的导图。",
 	"noteBlocks.moveZones.name": "移动卡片时的目标",
-	"noteBlocks.moveZones.desc": "把一张卡片（或整个分支）移到另一张卡片上方时，显示“添加为子项”和“添加为同级”。放在那里会重新连接：移除原来的连接，分支随之移动，使用自动布局的导图会重新排列。",
+	"noteBlocks.moveZones.desc": "把卡片（一张、整个分支，或一起选中的多张）移到另一张卡片上方时，显示“添加为子项”和“添加为同级”。放在那里会重新连接：移除原来的连接，分支随之移动，多张卡片按原来的顺序（从上到下）依次排列，使用自动布局的导图会重新排列。",
 	"noteBlocks.moveZones.simple": "无需在白板旁打开笔记，把卡片拖到另一张卡片上即可重新整理思维导图。",
 	"noteBlocks.follow.name": "视图居中到放下的卡片",
 	"noteBlocks.follow.desc": "块变成卡片后，视图会平滑移动，让新卡片位于屏幕中央（缩放不变）。在小屏幕上很方便：可以一直放下块，而不用移动白板。",

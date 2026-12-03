@@ -542,53 +542,70 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 
 		// ---- Moving cards that are already on the canvas ---------------------------------------
 
-		/** The card being moved and its branch, when the selection is one card or one whole branch. */
-		const movedBranch = (canvas: CanvasLike): { root: CanvasNodeLike; branch: Set<CanvasNodeLike> } | null => {
+		/**
+		 * The cards being moved and their branches, when the selection is one or more cards, each
+		 * with its whole branch or part of it (the top cards, in reading order, are the ones linked).
+		 */
+		const movedBranch = (canvas: CanvasLike): { roots: CanvasNodeLike[]; branch: Set<CanvasNodeLike> } | null => {
 			const nodes = selectedNodes(canvas);
 			if (!nodes.length) return null;
 			const edges = edgesOf(canvas);
 			const ids = new Set(nodes.map((n) => n.id));
 			const tops = nodes.filter((n) => !ids.has(parentOf(edges, n.id) ?? ""));
-			if (tops.length !== 1) return null;
-			const root = tops[0]!;
-			if (!isTextBox(ctx, root) && nodeType(root) !== "link") return null;
-			const branch = new Set([root, ...descendants(edges, root.id).map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n)]);
-			// Anything else selected (another card, a group…) makes it an ordinary move.
+			if (!tops.length || tops.some((n) => !isTextBox(ctx, n) && nodeType(n) !== "link")) return null;
+			const branch = new Set<CanvasNodeLike>();
+			for (const root of tops) {
+				branch.add(root);
+				for (const id of descendants(edges, root.id)) {
+					const n = canvas.nodes.get(id);
+					if (n) branch.add(n);
+				}
+			}
+			// Anything else selected (a group, a drawing…) makes it an ordinary move.
 			if (nodes.some((n) => !branch.has(n))) return null;
-			return { root, branch };
+			const roots = [...tops].sort((a, b) => a.y - b.y || a.x - b.x);
+			return { roots, branch };
 		};
 
-		/** Links a moved card (and its branch) as a child or sibling of `zone.node`. */
-		const relink = (canvas: CanvasLike, root: CanvasNodeLike, branch: Set<CanvasNodeLike>, zone: { kind: Zone; node: CanvasNodeLike }) => {
+		/** Links moved cards (and their branches) as children or siblings of `zone.node`, in their order. */
+		const relink = (canvas: CanvasLike, roots: CanvasNodeLike[], branch: Set<CanvasNodeLike>, zone: { kind: Zone; node: CanvasNodeLike }) => {
 			const edges = edgesOf(canvas);
 			const target = zone.node;
 			const parentId = zone.kind === "child" ? target.id : parentOf(edges, target.id);
 			const parent = parentId ? (canvas.nodes.get(parentId) ?? null) : null;
-			if (!parent || branch.has(parent)) return;
+			if (!parent || branch.has(parent) || branch.has(target)) return;
 			const dir: Dir = zone.kind === "sibling" ? directionBetween(parent, target) : growth(canvas, parent);
-			const size = { width: root.width, height: root.height };
+			const linked = new Set<CanvasNodeLike>();
+			let after = target;
 			const ok = mutate(ctx, canvas, () => {
-				for (const e of [...canvas.edges.values()]) if (e.to.node === root && !branch.has(e.from.node)) canvas.removeEdge(e);
-				let pos: { x: number; y: number };
-				if (zone.kind === "sibling") pos = makeSiblingRoom(canvas, parent, target, size);
-				else {
-					const kids = childrenOf(edgesOf(canvas), parent.id).map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && !branch.has(n));
-					pos = childPosition(parent, kids, size, dir);
+				for (const root of roots) {
+					const own = new Set([root, ...descendants(edgesOf(canvas), root.id).map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n)]);
+					const size = { width: root.width, height: root.height };
+					for (const e of [...canvas.edges.values()]) if (e.to.node === root && !own.has(e.from.node)) canvas.removeEdge(e);
+					let pos: { x: number; y: number };
+					if (zone.kind === "sibling") pos = makeSiblingRoom(canvas, parent, after, size);
+					else {
+						const kids = childrenOf(edgesOf(canvas), parent.id).map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && (!branch.has(n) || linked.has(n)));
+						pos = childPosition(parent, kids, size, dir);
+					}
+					const dx = Math.round(pos.x) - root.x;
+					const dy = Math.round(pos.y) - root.y;
+					for (const n of own) n.moveTo({ x: n.x + dx, y: n.y + dy });
+					const color = parent.color;
+					canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: root.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
+					recordChild(ctx, canvas, parent, root, zone.kind === "sibling" ? after.id : undefined);
+					// Like a new card, it takes the look of the card it joins.
+					copyCardStyle(ctx, zone.kind === "sibling" ? target : parent, root);
+					linked.add(root);
+					after = root;
 				}
-				const dx = Math.round(pos.x) - root.x;
-				const dy = Math.round(pos.y) - root.y;
-				for (const n of branch) n.moveTo({ x: n.x + dx, y: n.y + dy });
-				const color = parent.color;
-				canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: root.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);
-				recordChild(ctx, canvas, parent, root, zone.kind === "sibling" ? target.id : undefined);
-				// Like a new card, it takes the look of the card it joins.
-				copyCardStyle(ctx, zone.kind === "sibling" ? target : parent, root);
-				// It leaves its old grid and named group; the group itself stays.
-				leaveGrids(ctx, canvas, [root.id]);
+				// They leave their old grids and named groups; the groups themselves stay.
+				leaveGrids(ctx, canvas, roots.map((r) => r.id));
 			});
 			if (!ok) return;
-			void relayout(canvas, root, zone.kind === "sibling" ? target.id : undefined).catch((e) => logError("[overpowered-canvas] note-blocks layout", e));
-			ctx.events.emit("card-relinked", canvas, root);
+			const last = roots[roots.length - 1]!;
+			void relayout(canvas, last, zone.kind === "sibling" ? (roots.length > 1 ? roots[roots.length - 2]!.id : target.id) : undefined).catch((e) => logError("[overpowered-canvas] note-blocks layout", e));
+			for (const root of roots) ctx.events.emit("card-relinked", canvas, root);
 		};
 
 		/** The core's handlers for moving the selection, with child / sibling targets on the way. */
@@ -637,7 +654,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 					if (!target) return drag.end?.(e);
 					// The card goes where the link puts it: the drag itself is not a step of its own.
 					drag.cancel?.();
-					relink(canvas, moving.root, moving.branch, target);
+					relink(canvas, moving.roots, moving.branch, target);
 				},
 				cancel: () => {
 					hot = null;
