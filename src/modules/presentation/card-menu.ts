@@ -86,6 +86,8 @@ export interface CardMenuHost {
 	placePasted?(placed: CanvasNodeLike[], inside: boolean): void;
 	/** The menu did something: drop the picks and draw again. */
 	done(): void;
+	/** Items of the view's own, first in the menu (the infinite map: branch size, direction). */
+	extra?(menu: Menu): void;
 }
 
 /** The menu of `target` and the cards `ids` picked with it. */
@@ -102,6 +104,10 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 	const menu = new Menu();
 	const submenu = (title: string, icon: string, fill: (m: Menu) => void) => addSubmenu(menu, title, icon, fill, host.el.doc);
 	const count = ids.length;
+	if (host.extra) {
+		host.extra(menu);
+		menu.addSeparator();
+	}
 	menu.addItem((i) =>
 		i
 			.setTitle(t("presentation.toc.lasso.cut", { n: count }))
