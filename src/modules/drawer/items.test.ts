@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withGapAfter, withoutBlock, withoutGap, withoutHighlights } from "./items";
+import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withGapAfter, withoutBlock, withEntryAfter, withoutGap, withoutHighlights } from "./items";
 
 const note = ["---", "a: 1", "---", "# Kidney", "", "- Tumor", "  - Stage 1", "    more text", "  - Stage 2", "- Other", "", "A paragraph", "on two lines", "", "## Notes", "- [[file.pdf#page=3&selection=1,2,3&color=yellow|file, p.3]] quote"];
 
@@ -50,5 +50,24 @@ describe("drawer entries", () => {
 		expect(cssColor("red", undefined)).toBe("red");
 		expect(isPdfCopy("> ([[book.pdf#page=3&selection=1,2,3&color=yellow|book, p.3]])\n> text")).toBe(true);
 		expect(isPdfCopy("just text")).toBe(false);
+	});
+});
+
+describe("entry after another", () => {
+	const lines = ["- one", "  - one.a", "- two", "", "para"];
+	it("goes after the whole block, at its indent", () => {
+		const out = withEntryAfter(lines, 0, 1, "new quote");
+		expect(out.lines).toEqual(["- one", "  - one.a", "- new quote", "- two", "", "para"]);
+		expect(out.line).toBe(2);
+	});
+	it("keeps a nested entry's indent", () => {
+		expect(withEntryAfter(lines, 1, 1, "x\nmore").lines.slice(0, 4)).toEqual(["- one", "  - one.a", "  - x", "    more"]);
+	});
+	it("takes a bullet as it is", () => {
+		expect(withEntryAfter(lines, 2, 2, "- already").lines[3]).toBe("- already");
+	});
+	it("parses back as an entry", () => {
+		const out = withEntryAfter(lines, 0, 1, "new quote");
+		expect(drawerEntries(out.lines).map((e) => e.text)).toContain("new quote");
 	});
 });

@@ -14,7 +14,7 @@ import { logError } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
-import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withGapAfter, withoutBlock, withoutGap, withoutHighlights, type DrawerEntry } from "./items";
+import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withoutBlock, withoutGap, withoutHighlights, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
 	/** What each drawer shows (one per drawer; "" = the first section). */
@@ -171,6 +171,14 @@ class DrawerPanel {
 	private entries: DrawerEntry[] = [];
 	/** The entry to place next (after the last one dragged out). */
 	private next: number | null = null;
+	/**
+	 * The insertion point: what comes in (PDF++ quotes, drops, the inbox) goes right below this
+	 * entry instead of at the end, and the new entry becomes the point, so several quotes keep
+	 * their order. Kept by the entry's text (its line moves as the note changes).
+	 */
+	private anchor: string | null = null;
+	/** The line of the entry just added below the insertion point, to move the point onto it. */
+	private anchorNext: number | null = null;
 	place: Place;
 
 	constructor(
@@ -305,6 +313,7 @@ class DrawerPanel {
 			return;
 		}
 		const palette = this.s.colors();
+		const anchorLine = this.anchor ? (this.entries.find((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)?.line ?? null) : null;
 		for (const entry of shown) {
 			if (entry.kind === "gap") {
 				const gap = list.createDiv({ cls: "opc-drawer-gap" });
@@ -331,6 +340,10 @@ class DrawerPanel {
 			if (done) setIcon(row.createSpan({ cls: "opc-drawer-done", attr: { "aria-label": t("drawer.usedMark") } }), "check");
 			row.toggleClass("is-picked", this.picked.has(entry.line));
 			row.toggleClass("is-next", this.next === entry.line);
+			if (anchorLine === entry.line) {
+				row.addClass("is-anchor");
+				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
+			}
 			const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
 			void MarkdownRenderer.render(app, entry.text, body, this.notePath(), this.component)
 				.then(() => {
@@ -354,7 +367,13 @@ class DrawerPanel {
 		this.entries = drawerEntries(this.lines);
 		for (const line of [...this.picked]) if (!this.entries.some((e) => e.line === line)) this.picked.delete(line);
 		if (this.next !== null && !this.entries.some((e) => e.line === this.next)) this.next = null;
+		// An entry just added below the insertion point becomes the point, and shows.
+		const added = this.anchorNext === null ? null : this.entries.find((e) => e.line === this.anchorNext);
+		this.anchorNext = null;
+		if (added) this.anchor = this.keyOf(added);
+		else if (this.anchor && !this.entries.some((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)) this.anchor = null;
 		this.renderList();
+		if (added) this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 	}
 
 	/** What a press on an entry drags: the picked entries (in their order) when it is one of them, else itself. */
@@ -402,7 +421,6 @@ class DrawerPanel {
 			if (e.pointerType === "mouse" && e.button !== 0) return;
 			// Links in an entry open as usual.
 			if ((e.target as HTMLElement).closest("a")) return;
-			if (entry.kind === "heading" && !this.picking) return;
 			const x0 = e.clientX;
 			const y0 = e.clientY;
 			const touch = e.pointerType !== "mouse";
@@ -425,8 +443,9 @@ class DrawerPanel {
 			const onUp = (ev: PointerEvent) => {
 				if (ev.pointerId !== e.pointerId) return;
 				cleanup();
-				if (started || !this.picking) return;
-				this.togglePick(entry, row);
+				if (started) return;
+				if (this.picking) this.togglePick(entry, row);
+				else if (Math.hypot(ev.clientX - x0, ev.clientY - y0) <= SLOP) this.toggleAnchor(entry);
 			};
 			const cleanup = () => {
 				window.clearTimeout(timer);
@@ -549,13 +568,32 @@ class DrawerPanel {
 			const own = text.replace(/\s+$/, "").split("\n");
 			const bullet = /^[ \t]*([-+*]|\d{1,9}[.)])[ \t]/.test(own[0] ?? "") ? own.join("\n") : own.map((l, i) => (i === 0 ? `- ${l}` : `  ${l}`)).join("\n");
 			const quote = own.join("\n").trim();
+			let below = false;
+			let where: "end" | "below" | "skipped" = "below";
 			await this.ctx.app.vault.process(file, (data) => {
-				const body = data.replace(/\s+$/, "");
-				if (once && quote && body.endsWith(quote)) return data;
-				return body ? `${body}\n${bullet}\n` : `${bullet}\n`;
+				let body = data.replace(/\s+$/, "");
+				const pasted = once && !!quote && body.endsWith(quote);
+				const lines = body ? body.split("\n") : [];
+				const at = this.anchor ? this.anchorBlock(lines) : null;
+				if (!at) {
+					where = pasted ? "skipped" : "end";
+					if (pasted) return data;
+					return body ? `${body}\n${bullet}\n` : `${bullet}\n`;
+				}
+				// Below the insertion point. PDF++'s own paste at the end (if it got there) moves here.
+				if (pasted) {
+					const cut = lines.length - quote.split("\n").length;
+					const last = lines[cut] ?? "";
+					if (cut > at.to && last.includes(quote.split("\n")[0]!)) body = lines.slice(0, cut).join("\n").replace(/\s+$/, "");
+				}
+				const out = withEntryAfter(body ? body.split("\n") : [], at.from, at.to, own.join("\n"));
+				this.anchorNext = out.line;
+				below = true;
+				return `${out.lines.join("\n").replace(/\s+$/, "")}\n`;
 			});
+			this.ctx.events.emit("drawer-entry-added", once ? "pdf" : "drop", where);
 			if (!this.isShown() || this.place.collapsed) new Notice(this.ctx.t("drawer.added"));
-			else
+			else if (!below)
 				window.setTimeout(() => {
 					// The new entry is at the bottom: show it.
 					if (this.list) this.list.scrollTop = this.list.scrollHeight;
@@ -563,10 +601,32 @@ class DrawerPanel {
 		})().catch((e) => logError("[overpowered-canvas] drawer: add", e));
 	}
 
+	/** The lines of the entry that is the insertion point (a heading: its own line), if it is still there. */
+	private anchorBlock(lines: readonly string[]): { from: number; to: number } | null {
+		const entry = drawerEntries(lines).find((e) => e.kind !== "gap" && this.keyOf(e, lines) === this.anchor);
+		if (!entry) return null;
+		if (entry.kind === "heading") return { from: entry.line, to: entry.line };
+		const block = entryBlock(lines, entry);
+		return block ? { from: block.from, to: block.to } : null;
+	}
+
+	private keyOf(entry: DrawerEntry, lines: readonly string[] = this.lines): string {
+		return entryKey(withoutHighlights(entry.kind === "heading" ? entry.text : (entryBlock(lines, entry)?.text ?? entry.text)));
+	}
+
+	/** A tap on an entry: what comes in goes below it from now on; a tap on it again: back to the end. */
+	private toggleAnchor(entry: DrawerEntry): void {
+		const key = this.keyOf(entry);
+		this.anchor = this.anchor === key ? null : key;
+		new Notice(this.ctx.t(this.anchor ? "drawer.anchorOn" : "drawer.anchorOff"));
+		this.renderList();
+	}
+
 	show(path: string): void {
 		void this.s.setNote(this.index, path).then(() => {
 			this.open();
 			this.next = null;
+			this.anchor = null;
 			void this.load();
 		});
 	}

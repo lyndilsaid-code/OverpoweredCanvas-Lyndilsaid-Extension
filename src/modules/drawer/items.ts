@@ -133,3 +133,17 @@ export function withoutBlock(lines: readonly string[], from: number, to: number)
 	if (from < out.length && !out[from]!.trim() && (from === 0 || !out[from - 1]!.trim())) out.splice(from, 1);
 	return out;
 }
+
+/**
+ * Lines with `text` added as an entry right after lines `from`..`to` (an entry's whole block), at
+ * the same indent as line `from`: a new bullet among its siblings. Returns the lines and where
+ * the new entry starts.
+ */
+export function withEntryAfter(lines: readonly string[], from: number, to: number, text: string): { lines: string[]; line: number } {
+	const indent = /^[ \t]*/.exec(lines[from] ?? "")![0];
+	const own = text.replace(/\s+$/, "").split("\n");
+	const bulleted = /^[ \t]*([-+*]|\d{1,9}[.)])[ \t]/.test(own[0] ?? "");
+	const added = bulleted ? own.map((l, i) => indent + (i === 0 ? l.trimStart() : l)) : own.map((l, i) => (i === 0 ? `${indent}- ${l}` : `${indent}  ${l}`));
+	const at = Math.min(lines.length, to + 1);
+	return { lines: [...lines.slice(0, at), ...added, ...lines.slice(at)], line: at };
+}
