@@ -73,6 +73,7 @@ read-only unless you know the internals. Payloads are listed below; types are in
 | `note-exported` | canvasFile, note |
 | `note-block-dropped` | canvas, node (a block dragged or sent from a note) |
 | `view-blocks-dropped` | canvas, view (`"grid"` or `"columns"`), cards (blocks from a note or the drawer dropped into an open grid or column view) |
+| `note-text-highlighted`, `note-text-colored` | path of the Markdown note whose words were highlighted or colored (or had those marks erased) |
 | `drawer-entry-added` | source (`"pdf"`: a PDF++ quote captured, `"drop"`: dropped or sent), where (`"end"`, `"below"` the insertion point, or `"skipped"`: already there) |
 | `card-relinked` | canvas, node (a card moved onto a child / sibling target of another card) |
 | `text-highlighted` | canvas, node (words highlighted or unhighlighted with the text highlighter) |

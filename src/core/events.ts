@@ -81,6 +81,8 @@ export interface PublicEventMap {
 	"card-relinked": [canvas: CanvasLike, node: CanvasNodeLike];
 	"text-highlighted": [canvas: CanvasLike, node: CanvasNodeLike];
 	"text-colored": [canvas: CanvasLike, node: CanvasNodeLike];
+	"note-text-highlighted": [path: string];
+	"note-text-colored": [path: string];
 	"column-card-added": [canvas: CanvasLike, node: CanvasNodeLike, kind: "child" | "sibling"];
 	"column-card-resized": [canvas: CanvasLike, node: CanvasNodeLike];
 	"toc-shown": [canvas: CanvasLike, parentId: string];

@@ -1,10 +1,11 @@
-import { Notice, Setting, setIcon, setTooltip } from "obsidian";
+import { MarkdownView, Notice, Setting, setIcon, setTooltip } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { capturePointer, claimTool, isTextBox, mutate, nodeType, releaseTool } from "../shared";
 import { marksHost, type MarkMode, type MarkSurface, type MarkTarget } from "./api";
 import { locate, pickedRange, recolor, rehighlight, uncolor, unhighlight, withoutColors, withoutHighlights } from "./source";
+import { cmOf, NoteMarkSession, type NoteMarkHost } from "./note-marks";
 import { logWarn } from "../../core/log";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { blurTextFields, PalmGuard } from "../../ui/palm-guard";
@@ -16,6 +17,8 @@ interface HighlightSettings {
 	textColor: string;
 	/** Extra colors of the user's own, shown after the built-in ones (both tools). */
 	customColors: string[];
+	/** A highlighter button in the header of Markdown notes. */
+	noteButton: boolean;
 }
 
 type Ctx = ModuleContext<HighlightSettings>;
@@ -100,6 +103,56 @@ function charAt(root: HTMLElement, x: number, y: number): number | null {
 		seen += text.length;
 	}
 	return best && best.dist < 40 * 1000 ? best.index : null;
+}
+
+interface BarHandlers {
+	/** Over to the other tool. */
+	mode(m: MarkMode): void;
+	/** The eraser on or off. */
+	erase(): void;
+	/** A color was picked (the eraser goes off). */
+	picked(): void;
+	close(): void;
+}
+
+/** The tool's bar: the other tool, the colors, the eraser and close (cards and notes alike). */
+function fillBar(ctx: Ctx, bar: HTMLElement, mode: MarkMode, erase: boolean, on: BarHandlers): void {
+	const t = ctx.t;
+	const coloring = mode === "color";
+	// Switch between the two tools without leaving.
+	const other = bar.createEl("button", { cls: "opc-hl-mode clickable-icon" });
+	setIcon(other, coloring ? "highlighter" : "baseline");
+	setTooltip(other, coloring ? t("textHighlight.button") : t("textHighlight.color.button"));
+	other.addEventListener("click", () => on.mode(coloring ? "highlight" : "color"));
+	const presets = coloring ? TEXT_COLORS : COLORS;
+	const current = coloring ? ctx.settings.textColor : ctx.settings.color;
+	const pick = (c: string) => () => void ctx.updateSettings(coloring ? { textColor: c } : { color: c }).then(() => on.picked());
+	if (!coloring) {
+		// Neutral: Obsidian's own highlight (==text==), drawn the theme's way; then the color slots.
+		const neutral = bar.createEl("button", { cls: "opc-hl-neutral", text: t("textHighlight.neutral") });
+		neutral.toggleClass("is-active", !erase && current === "");
+		setTooltip(neutral, t("textHighlight.neutral.tip"));
+		neutral.addEventListener("click", pick(""));
+		bar.createDiv({ cls: "opc-hl-divider" });
+	}
+	for (const c of [...new Set([...presets, ...ctx.settings.customColors])]) {
+		if (!c) continue;
+		const b = bar.createEl("button", { cls: "opc-hl-swatch clickable-icon" });
+		b.style.setProperty("--opc-hl-color", c);
+		if (coloring) b.setText("A");
+		b.toggleClass("is-active", !erase && current === c);
+		setTooltip(b, c);
+		b.addEventListener("click", pick(c));
+	}
+	const eraser = bar.createEl("button", { cls: "opc-hl-eraser clickable-icon" });
+	setIcon(eraser, "eraser");
+	setTooltip(eraser, coloring ? t("textHighlight.color.erase") : t("textHighlight.erase"));
+	eraser.toggleClass("is-active", erase);
+	eraser.addEventListener("click", () => on.erase());
+	const close = bar.createEl("button", { cls: "opc-hl-close clickable-icon" });
+	setIcon(close, "x");
+	setTooltip(close, t("textHighlight.close"));
+	close.addEventListener("click", () => on.close());
 }
 
 /** The board as a surface to mark cards on. */
@@ -193,50 +246,20 @@ class HighlightSession {
 	}
 
 	private renderBar(): void {
-		const t = this.ctx.t;
-		const coloring = this.mode === "color";
 		this.bar.empty();
-		this.bar.toggleClass("is-color", coloring);
-		// Switch between the two tools without leaving.
-		const other = this.bar.createEl("button", { cls: "opc-hl-mode clickable-icon" });
-		setIcon(other, coloring ? "highlighter" : "baseline");
-		setTooltip(other, coloring ? t("textHighlight.button") : t("textHighlight.color.button"));
-		other.addEventListener("click", () => this.setMode(coloring ? "highlight" : "color"));
-		const presets = coloring ? TEXT_COLORS : COLORS;
-		const current = coloring ? this.ctx.settings.textColor : this.ctx.settings.color;
-		const pick = (c: string) => () => {
-			this.erase = false;
-			void this.ctx.updateSettings(coloring ? { textColor: c } : { color: c }).then(() => this.renderBar());
-		};
-		if (!coloring) {
-			// Neutral: Obsidian's own highlight (==text==), drawn the theme's way; then the color slots.
-			const neutral = this.bar.createEl("button", { cls: "opc-hl-neutral", text: t("textHighlight.neutral") });
-			neutral.toggleClass("is-active", !this.erase && current === "");
-			setTooltip(neutral, t("textHighlight.neutral.tip"));
-			neutral.addEventListener("click", pick(""));
-			this.bar.createDiv({ cls: "opc-hl-divider" });
-		}
-		for (const c of [...new Set([...presets, ...this.ctx.settings.customColors])]) {
-			if (!c) continue;
-			const b = this.bar.createEl("button", { cls: "opc-hl-swatch clickable-icon" });
-			b.style.setProperty("--opc-hl-color", c);
-			if (coloring) b.setText("A");
-			b.toggleClass("is-active", !this.erase && current === c);
-			setTooltip(b, c);
-			b.addEventListener("click", pick(c));
-		}
-		const eraser = this.bar.createEl("button", { cls: "opc-hl-eraser clickable-icon" });
-		setIcon(eraser, "eraser");
-		setTooltip(eraser, coloring ? t("textHighlight.color.erase") : t("textHighlight.erase"));
-		eraser.toggleClass("is-active", this.erase);
-		eraser.addEventListener("click", () => {
-			this.erase = !this.erase;
-			this.renderBar();
+		this.bar.toggleClass("is-color", this.mode === "color");
+		fillBar(this.ctx, this.bar, this.mode, this.erase, {
+			mode: (m) => this.setMode(m),
+			erase: () => {
+				this.erase = !this.erase;
+				this.renderBar();
+			},
+			picked: () => {
+				this.erase = false;
+				this.renderBar();
+			},
+			close: () => this.onEnd(),
 		});
-		const close = this.bar.createEl("button", { cls: "opc-hl-close clickable-icon" });
-		setIcon(close, "x");
-		setTooltip(close, t("textHighlight.close"));
-		close.addEventListener("click", () => this.onEnd());
 	}
 
 	private onKey = (e: KeyboardEvent) => {
@@ -381,12 +404,7 @@ class HighlightSession {
 			return;
 		}
 		const coloring = this.mode === "color";
-		let next: string;
-		if (coloring) next = this.erase ? uncolor(source, range[0], range[1]) : recolor(source, range[0], range[1], this.ctx.settings.textColor);
-		else {
-			const color = this.ctx.settings.color;
-			next = this.erase ? unhighlight(source, range[0], range[1]) : rehighlight(source, range[0], range[1], { color: color ? color + ALPHA : "" });
-		}
+		const next = markSource(this.ctx, source, range[0], range[1], this.mode, this.erase);
 		if (next === source) return;
 		// Only marks may change: anything else means the words were placed wrong.
 		const bare = (text: string) => withoutColors(withoutHighlights(text));
@@ -398,6 +416,13 @@ class HighlightSession {
 		mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text: next }));
 		this.ctx.events.emit(coloring ? "text-colored" : "text-highlighted", this.canvas, node);
 	}
+}
+
+/** The source with the tool's marks put on (or, erasing, taken off) source [start, end). */
+function markSource(ctx: Ctx, source: string, start: number, end: number, mode: MarkMode, erase: boolean): string {
+	if (mode === "color") return erase ? uncolor(source, start, end) : recolor(source, start, end, ctx.settings.textColor);
+	const color = ctx.settings.color;
+	return erase ? unhighlight(source, start, end) : rehighlight(source, start, end, { color: color ? color + ALPHA : "" });
 }
 
 /** A DOM range over rendered characters [from, to) of `root`. */
@@ -433,7 +458,7 @@ export const textHighlightModule = defineModule<HighlightSettings>({
 	description: "textHighlight.desc",
 	group: "drawing",
 	defaultEnabled: true,
-	defaultSettings: { color: "", textColor: TEXT_COLORS[0]!, customColors: [] },
+	defaultSettings: { color: "", textColor: TEXT_COLORS[0]!, customColors: [], noteButton: true },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const custom = Array.isArray(s.customColors) ? s.customColors.filter((c): c is string => typeof c === "string" && HEX.test(c)).map((c) => c.toLowerCase()) : [];
@@ -441,6 +466,7 @@ export const textHighlightModule = defineModule<HighlightSettings>({
 			color: typeof s.color === "string" && (s.color === "" || HEX.test(s.color)) ? s.color.toLowerCase() : defaults.color,
 			textColor: typeof s.textColor === "string" && HEX.test(s.textColor) ? s.textColor.toLowerCase() : defaults.textColor,
 			customColors: custom.slice(0, MAX_CUSTOM),
+			noteButton: typeof s.noteButton === "boolean" ? s.noteButton : defaults.noteButton,
 		};
 	},
 
@@ -501,6 +527,77 @@ export const textHighlightModule = defineModule<HighlightSettings>({
 			order: 122,
 			onClick: (canvas) => toggle(canvas, "color"),
 		});
+		// ---- Markdown notes (Lyndilsaid Extension) ----------------------------------------------
+		const noteSessions = new Map<MarkdownView, { session: NoteMarkSession; path: string }>();
+		const noteButtons = new Map<MarkdownView, HTMLElement>();
+		const refreshNoteButtons = () => {
+			for (const [view, el] of noteButtons) el.toggleClass("is-active", noteSessions.has(view));
+		};
+		const stopNote = (view: MarkdownView) => {
+			const open = noteSessions.get(view);
+			noteSessions.delete(view);
+			open?.session.destroy();
+			refreshNoteButtons();
+		};
+		const noteHost: NoteMarkHost = {
+			fillBar: (bar, mode, erase, on) => fillBar(ctx, bar, mode, erase, on),
+			mark: (source, start, end, mode, erase) => markSource(ctx, source, start, end, mode, erase),
+			previewColor: (mode) => (mode === "color" ? ctx.settings.textColor : ctx.settings.color || THEME_HIGHLIGHT),
+			failed: () => new Notice(ctx.t("textHighlight.notFound")),
+			done: (view, mode) => ctx.events.emit(mode === "color" ? "note-text-colored" : "note-text-highlighted", view.file?.path ?? ""),
+			isDone: (e) => ctx.isShortcut("highlight.done", e),
+		};
+		const startNote = async (view: MarkdownView, mode: MarkMode) => {
+			stopNote(view);
+			// Marks are placed in the note's editing view (Live Preview): a point there is a place in its text.
+			if (view.getMode() !== "source") await view.setState({ ...view.getState(), mode: "source" }, { history: false });
+			const cm = cmOf(view);
+			if (!cm || !view.file) {
+				new Notice(ctx.t("textHighlight.note.cannot"));
+				return;
+			}
+			noteSessions.set(view, { session: new NoteMarkSession(view, cm, mode, noteHost, () => stopNote(view)), path: view.file.path });
+			refreshNoteButtons();
+		};
+		const toggleNote = (view: MarkdownView, mode: MarkMode) => {
+			const open = noteSessions.get(view);
+			if (open && open.session.mode === mode) return stopNote(view);
+			if (open) return open.session.setMode(mode);
+			void startNote(view, mode);
+		};
+		/** A note that was closed, left editing or shows another file ends its tool. */
+		const checkNotes = () => {
+			for (const [view, open] of [...noteSessions]) if (!view.containerEl.isConnected || view.getMode() !== "source" || view.file?.path !== open.path) stopNote(view);
+			for (const [view, el] of [...noteButtons])
+				if (!view.containerEl.isConnected || !ctx.settings.noteButton) {
+					el.remove();
+					noteButtons.delete(view);
+				}
+			if (!ctx.settings.noteButton) return;
+			for (const leaf of ctx.app.workspace.getLeavesOfType("markdown")) {
+				const view = leaf.view;
+				if (!(view instanceof MarkdownView) || noteButtons.has(view)) continue;
+				const el = view.addAction("highlighter", ctx.t("textHighlight.note.button"), () => toggleNote(view, "highlight"));
+				el.addClass("opc-hl-note-button");
+				noteButtons.set(view, el);
+			}
+			refreshNoteButtons();
+		};
+		ctx.app.workspace.onLayoutReady(checkNotes);
+		ctx.registerEvent(ctx.app.workspace.on("layout-change", checkNotes));
+		ctx.registerEvent(ctx.app.workspace.on("active-leaf-change", checkNotes));
+		ctx.registerEvent(ctx.app.workspace.on("file-open", checkNotes));
+		ctx.onSettingsChange((next, prev) => {
+			if (next.noteButton !== prev.noteButton) checkNotes();
+			for (const { session } of noteSessions.values()) session.renderBar();
+		});
+		ctx.register(() => {
+			for (const view of [...noteSessions.keys()]) stopNote(view);
+			for (const el of noteButtons.values()) el.remove();
+			noteButtons.clear();
+		});
+
+		/** The board's tool, or (with a note in front) the note's. */
 		const command = (id: string, name: string, icon: string, mode: MarkMode) =>
 			ctx.addCommand({
 				id,
@@ -508,8 +605,13 @@ export const textHighlightModule = defineModule<HighlightSettings>({
 				icon,
 				checkCallback: (checking) => {
 					const canvas = ctx.activeCanvas();
-					if (!canvas || canvas.readonly) return false;
-					if (!checking) toggle(canvas, mode);
+					if (canvas && !canvas.readonly) {
+						if (!checking) toggle(canvas, mode);
+						return true;
+					}
+					const view = ctx.app.workspace.getActiveViewOfType(MarkdownView);
+					if (!view?.file) return false;
+					if (!checking) toggleNote(view, mode);
 					return true;
 				},
 			});
@@ -519,6 +621,10 @@ export const textHighlightModule = defineModule<HighlightSettings>({
 	},
 
 	renderSettings(el, ctx: ModuleContext<HighlightSettings>) {
+		new Setting(el)
+			.setName(ctx.t("textHighlight.noteButton.name"))
+			.setDesc(ctx.t("textHighlight.noteButton.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.noteButton).onChange((v) => void ctx.updateSettings({ noteButton: v })));
 		const box = el.createDiv();
 		const render = () => {
 			box.empty();
