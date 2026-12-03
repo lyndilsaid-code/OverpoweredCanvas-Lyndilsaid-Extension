@@ -200,6 +200,29 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 		lifted.add(id);
 		return old;
 	};
+	/**
+	 * A group inside a map that the export lifted into a heading (it holds a header card) sits
+	 * under the nearest heading in the note, not under the plain line of the card it hangs from:
+	 * its cards stay that card's children, as for a lifted header card (parentOf).
+	 */
+	const groupParent = (item: OutlineItem, parent: string | null): string | null => {
+		if (!parent || item.heading === undefined) return parent;
+		const owner = (list: OutlineItem[]): string | undefined => {
+			for (const child of list) {
+				const id = child.kind === "node" ? resolve(child.id)?.id : undefined;
+				if (id) return oldParent.get(id) ?? undefined;
+				if (child.kind === "group") {
+					const inner = owner(child.children);
+					if (inner) return inner;
+				}
+			}
+			return undefined;
+		};
+		const old = owner(item.children);
+		if (!old || old === parent || !placedParent.has(old)) return parent;
+		for (let cur: string | null | undefined = old; cur !== parent; cur = placedParent.get(cur)) if (!cur || headingCards.has(cur)) return parent;
+		return old;
+	};
 	/** Groups inside a map (written under a card) → the group around them, if any. */
 	const inMapGroups = new Map<string, string | null>();
 	/** Header settings are decided once every card is placed: they need each card's children and depth on the board. */
@@ -217,7 +240,7 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 				nodes.set(existing.id, next ?? existing);
 				// Under a card: a group inside the map, its cards still that card's children.
 				if (parent) inMapGroups.set(existing.id, group);
-				walk(item.children, parent, existing.id, parent ? (item.heading ?? parentLevel) : parentLevel);
+				walk(item.children, groupParent(item, parent), existing.id, parent ? (item.heading ?? parentLevel) : parentLevel);
 				continue;
 			}
 			// A group the canvas no longer has (or no data block): keep what is inside, drop the heading.

@@ -62,7 +62,7 @@ const pageField = StateField.define<{ shown: Shown | null; decorations: Decorati
 		}
 		return changed ? { shown, decorations: hide(tr.state, shown) } : value;
 	},
-	provide: (field) => [EditorView.decorations.from(field, (v) => v.decorations), EditorView.atomicRanges.of((view) => view.state.field(field).decorations)],
+	provide: (field) => [EditorView.decorations.from(field, (v) => v.decorations), EditorView.atomicRanges.of((view) => view.state.field(field, false)?.decorations ?? Decoration.none)],
 });
 
 /**

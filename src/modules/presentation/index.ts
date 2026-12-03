@@ -1,4 +1,5 @@
 import { namedGroupsHost } from "./named-groups";
+import { fillHost } from "../node-borders";
 import { submenuOf } from "../../ui/submenu";
 import { Notice, Setting, setIcon, setTooltip, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
@@ -166,6 +167,9 @@ export const presentationModule = defineModule<PresentationSettings>({
 	overlapsWith: ["advanced-canvas"],
 
 	enable(ctx) {
+		// Your colors are offered for backgrounds on the board too.
+		fillHost.palette = () => ctx.settings.tocGroupColors;
+		ctx.register(() => (fillHost.palette = () => []));
 		// Named groups on the board take the colors of the grid's level presets.
 		namedGroupsHost.levelColors = () => ctx.settings.tocLevels.map((l) => l.color);
 		ctx.register(() => (namedGroupsHost.levelColors = () => []));

@@ -1,3 +1,4 @@
+import { Setting } from "obsidian";
 import { defineModule } from "../../core/module";
 import { BORDER_STYLES, type BorderStyle } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
@@ -96,6 +97,23 @@ export function darkBackground(doc: Document, css: string): boolean | null {
 const FILL_SLOTS = ["1", "2", "3", "4", "5", "6"];
 const swatch = (css: string) => `<svg viewBox="0 0 22 16" width="22" height="16"><rect x="2" y="2" width="18" height="12" rx="3" fill="${css}" stroke="currentColor" stroke-opacity="0.3"/></svg>`;
 
+/**
+ * What the backgrounds share with other modules: how opaque they are (settings, 10–100 %), and the
+ * user's own colors (the Presentation module's "your colors", offered in every color menu).
+ */
+export const fillHost: { opacity: number; palette: () => readonly string[] } = { opacity: 100, palette: () => [] };
+
+/** A background color at the opacity set for backgrounds. */
+export function withFillOpacity(css: string): string {
+	const pct = Math.round(fillHost.opacity);
+	return pct >= 100 ? css : `color-mix(in srgb, ${css} ${pct}%, transparent)`;
+}
+
+/** Whether the text on a background must be light (null: the theme's text, also on a faint background). */
+export function darkFill(doc: Document, css: string): boolean | null {
+	return fillHost.opacity < 60 ? null : darkBackground(doc, css);
+}
+
 /** A card's background (or none), with text that stays readable on it. */
 function paintNode(nodeEl: HTMLElement, fill: string | undefined, board: HTMLElement | undefined): void {
 	nodeEl.toggleClass("opc-has-fill", !!fill);
@@ -105,12 +123,18 @@ function paintNode(nodeEl: HTMLElement, fill: string | undefined, board: HTMLEle
 		paintFill(nodeEl, null);
 		return;
 	}
-	const css = colorAt(nodeEl.isConnected ? nodeEl : board, fill);
+	const solid = colorAt(nodeEl.isConnected ? nodeEl : board, fill);
+	const css = withFillOpacity(solid);
 	nodeEl.style.setProperty("--opc-bg-fill", css);
 	paintFill(nodeEl, css);
-	const dark = darkBackground(nodeEl.doc, css);
+	const dark = darkFill(nodeEl.doc, solid);
 	nodeEl.toggleClass("opc-fill-dark", dark === true);
 	nodeEl.toggleClass("opc-fill-light", dark === false);
+}
+
+interface NodeBordersSettings {
+	/** How opaque backgrounds are, in percent (10–100). */
+	fillOpacity: number;
 }
 
 /** Solid / dotted / dashed / invisible borders on any node, groups included; and backgrounds. */
@@ -120,10 +144,28 @@ export const nodeBordersModule = defineModule({
 	description: "nodeBorders.desc",
 	group: "nodes",
 	defaultEnabled: true,
-	defaultSettings: {},
+	defaultSettings: { fillOpacity: 100 } as NodeBordersSettings,
 	overlapsWith: ["advanced-canvas"],
+	sanitizeSettings: (raw, defaults) => {
+		const v = Number((raw as Partial<NodeBordersSettings> | undefined)?.fillOpacity);
+		return { fillOpacity: Number.isFinite(v) ? Math.min(100, Math.max(10, Math.round(v))) : defaults.fillOpacity };
+	},
 
 	enable(ctx) {
+		fillHost.opacity = ctx.settings.fillOpacity;
+		ctx.register(() => (fillHost.opacity = 100));
+		const repaint = () => {
+			for (const canvas of ctx.canvases())
+				for (const node of canvas.nodes.values()) {
+					const fill = ctx.data.node(node).get().background;
+					if (fill) paintNode(node.nodeEl, fill, canvas.wrapperEl);
+				}
+		};
+		ctx.onSettingsChange((next, prev) => {
+			if (next.fillOpacity === prev.fillOpacity) return;
+			fillHost.opacity = next.fillOpacity;
+			repaint();
+		});
 		ctx.decorateNodes({
 			apply: (node, extra) => {
 				if (extra.border) node.nodeEl.setAttribute("data-opc-border", extra.border);
@@ -149,15 +191,7 @@ export const nodeBordersModule = defineModule({
 			},
 		});
 		// A theme or snippet that changes the colors: the backgrounds follow.
-		ctx.registerEvent(
-			ctx.app.workspace.on("css-change", () => {
-				for (const canvas of ctx.canvases())
-					for (const node of canvas.nodes.values()) {
-						const fill = ctx.data.node(node).get().background;
-						if (fill) paintNode(node.nodeEl, fill, canvas.wrapperEl);
-					}
-			}),
-		);
+		ctx.registerEvent(ctx.app.workspace.on("css-change", repaint));
 
 		ctx.addMenuButton({
 			id: "border",
@@ -214,6 +248,10 @@ export const nodeBordersModule = defineModule({
 							],
 							columns: 4,
 						},
+						// Your own colors (Presentations → your colors).
+						...(fillHost.palette().length
+							? [{ title: ctx.t("nodeBorders.fillOwn"), items: fillHost.palette().map((hex) => ({ id: hex, label: hex, svg: swatch(hex), active: current === hex })), columns: 6 }]
+							: []),
 					],
 					(id) =>
 						mutate(ctx, canvas, () => {
@@ -243,5 +281,11 @@ export const nodeBordersModule = defineModule({
 				return true;
 			},
 		});
+	},
+	renderSettings(el, ctx) {
+		new Setting(el)
+			.setName(ctx.t("nodeBorders.fillOpacity.name"))
+			.setDesc(ctx.t("nodeBorders.fillOpacity.desc"))
+			.addSlider((s) => s.setLimits(10, 100, 5).setDynamicTooltip().setValue(ctx.settings.fillOpacity).onChange((v) => void ctx.updateSettings({ fillOpacity: v })));
 	},
 });

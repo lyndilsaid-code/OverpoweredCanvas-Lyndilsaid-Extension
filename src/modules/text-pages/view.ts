@@ -11,7 +11,9 @@ import { renderPagesBar } from "../pages/bar";
 import { mutate } from "../shared";
 import { buildBook, headingMarkdown, withCardText, type Book, type BookItem, type BookPage } from "./book";
 import { escapeMarkdown, renderTitle } from "../../ui/card-title";
-import { pourIntoSheets, sheetScale, SHEET_HEIGHT, SHEET_MARGIN } from "./sheets";
+import type { SheetFit } from "./sheets-host";
+import { attachSheetZoom, type SheetZoom } from "./sheet-zoom";
+import { pourIntoSheets, SHEET_HEIGHT, SHEET_MARGIN } from "./sheets";
 
 export const TEXT_PAGES_VIEW = "opc-text-pages";
 
@@ -28,6 +30,8 @@ interface TextState {
 export interface TextPagesSettings {
 	/** Pages shown as A4 sheets, one sheet at a time. */
 	sheets: boolean;
+	/** A sheet fits the view whole, or its width (it then scrolls up and down). */
+	sheetFit: SheetFit;
 }
 
 /** A swipe longer than this (px), and mostly sideways, turns the sheet. */
@@ -69,7 +73,7 @@ export class TextPagesView extends FileView {
 	private sheets: HTMLElement[] = [];
 	private sheetNav: { prev: HTMLButtonElement; next: HTMLButtonElement; count: HTMLElement } | null = null;
 	private sheetsButton: HTMLElement | null = null;
-	private resize: ResizeObserver | null = null;
+	private zoom: SheetZoom | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -132,7 +136,7 @@ export class TextPagesView extends FileView {
 
 	protected override async onClose(): Promise<void> {
 		this.reloadSoon.cancel();
-		this.resize?.disconnect();
+		this.zoom?.destroy();
 		await super.onClose();
 	}
 
@@ -399,27 +403,23 @@ export class TextPagesView extends FileView {
 		// Swipe sideways to turn the sheet.
 		let swipe: { id: number; x: number; y: number } | null = null;
 		stage.addEventListener("pointerdown", (e) => {
-			if (e.pointerType !== "mouse") swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+			// A second finger is a pinch, not a swipe.
+			if (!e.isPrimary) swipe = null;
+			else if (e.pointerType !== "mouse") swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
 		});
 		stage.addEventListener("pointerup", (e) => {
 			if (!swipe || swipe.id !== e.pointerId) return;
 			const dx = e.clientX - swipe.x;
 			const dy = e.clientY - swipe.y;
 			swipe = null;
-			if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy)) return;
+			if (Math.abs(dx) < SWIPE || Math.abs(dx) < 2 * Math.abs(dy) || zoom.scrollsSideways()) return;
 			this.stepSheet((dx < 0) !== this.rtl ? 1 : -1);
 		});
 		stage.addEventListener("pointercancel", () => (swipe = null));
-		// The sheet fits the view.
-		const fit = () => {
-			const scale = sheetScale(stage.clientWidth - 16, stage.clientHeight - 16);
-			frame.setCssProps({ "--opc-sheet-scale": String(scale) });
-			box.setCssProps({ "--opc-sheet-scale": String(scale) });
-		};
-		this.resize?.disconnect();
-		this.resize = new ResizeObserver(fit);
-		this.resize.observe(stage);
-		fit();
+		// The sheet fits the view (whole or its width), zoomed with the buttons or a pinch.
+		this.zoom?.destroy();
+		const zoom = attachSheetZoom(stage, box, frame, nav, this.ctx.t);
+		this.zoom = zoom;
 		const holding = card ? this.sheets.findIndex((el) => el.querySelector(`[data-card="${CSS.escape(card)}"]`)) : -1;
 		this.showSheet(holding >= 0 ? holding : this.sheet === "last" ? this.sheets.length - 1 : this.sheet);
 		if (card) this.reveal(card);

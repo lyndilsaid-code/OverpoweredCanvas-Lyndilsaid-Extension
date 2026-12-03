@@ -210,3 +210,29 @@ body.opc-mod-text-pages .opc-sheet-count {
 body.opc-mod-text-pages .opc-text-sheets-button.is-active {
 	color: var(--interactive-accent);
 }
+/* Zoomed in or fit to the width: the sheet scrolls, centered while it is narrower than the view. */
+body.opc-mod-text-pages .opc-sheet-stage.is-scrolling {
+	overflow: auto;
+	align-items: flex-start;
+	justify-content: flex-start;
+	touch-action: pan-x pan-y;
+}
+body.opc-mod-text-pages .opc-sheet-stage.is-scrolling > .opc-sheet-box {
+	margin: 8px auto;
+}
+body.opc-mod-text-pages .opc-sheet-zoom {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	margin-inline-start: var(--size-4-3);
+}
+body.opc-mod-text-pages .opc-sheet-zoom .is-active {
+	color: var(--interactive-accent);
+}
+/* The lines of a paragraph split over sheets (a note's plain lines, one per card). */
+body.opc-mod-text-pages .opc-sheet p.opc-sheet-line {
+	margin-block: 0;
+}
+body.opc-mod-text-pages .opc-sheet p.opc-sheet-line.is-last {
+	margin-block-end: var(--p-spacing, 1rem);
+}
