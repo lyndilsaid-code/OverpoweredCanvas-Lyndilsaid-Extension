@@ -17,6 +17,13 @@ body.opc-mod-text-align .canvas-node[data-opc-align="justify"] .markdown-preview
 body.opc-mod-text-align .markdown-preview-view[data-opc-align="justify"],
 body.opc-mod-text-align[data-opc-align="justify"] .cm-content {
 	text-align: justify;
+	hyphens: auto;
+}
+/* Justified even where a theme aligns paragraphs, list items or quotes itself. */
+body.opc-mod-text-align .canvas-node[data-opc-align="justify"] .markdown-preview-view :is(p, li, blockquote, dd),
+body.opc-mod-text-align .markdown-preview-view[data-opc-align="justify"] :is(p, li, blockquote, dd),
+body.opc-mod-text-align[data-opc-align="justify"] .cm-content .cm-line {
+	text-align: justify !important;
 }
 
 /* Vertical position, in reading mode… */
