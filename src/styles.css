@@ -11,6 +11,7 @@
 @import "./modules/named-groups/styles.css";
 @import "./modules/drawer/styles.css";
 @import "./modules/reader/styles.css";
+@import "./modules/infinite-map/styles.css";
 @import "./modules/text-align/styles.css";
 @import "./modules/auto-resize/styles.css";
 @import "./modules/toolbar-size/styles.css";

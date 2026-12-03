@@ -309,6 +309,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	slide: bool,
 	revealLayers: arrayOf(nonEmptyStr, { min: 1 }),
 	smartGroup: nonEmptyStr,
+	mapScale: inRange(0.001, 4),
+	mapDir: oneOf(["right", "left", "up", "down"] as const),
 };
 
 export const EDGE_SHAPE: Shape<OpcEdge> = {

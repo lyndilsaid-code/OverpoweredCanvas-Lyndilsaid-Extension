@@ -418,6 +418,10 @@ export interface OpcNode {
 	revealLayers?: string[];
 	/** Smart group id: cards with the same id are selected and moved as one (no frame). */
 	smartGroup?: string;
+	/** Infinite map: size of this card and its branch relative to the level above (absent: 1, the same size). */
+	mapScale?: number;
+	/** Infinite map: where this card's branch grows from its parent (absent: as its parent's branch). */
+	mapDir?: "right" | "left" | "up" | "down";
 }
 
 export interface OpcEdge {

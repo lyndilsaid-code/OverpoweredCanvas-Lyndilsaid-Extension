@@ -248,7 +248,8 @@ class InkSession {
 	}
 
 	private size(tool: InkTool): number {
-		return (PEN_TOOLS as readonly string[]).includes(tool) ? this.ctx.settings.sizes[tool as PenTool] : this.ctx.settings.sizes.pen;
+		const k = this.surface.penScale?.() ?? 1;
+		return ((PEN_TOOLS as readonly string[]).includes(tool) ? this.ctx.settings.sizes[tool as PenTool] : this.ctx.settings.sizes.pen) * (Number.isFinite(k) && k > 0 ? k : 1);
 	}
 
 	// ---------- pointer handling ----------

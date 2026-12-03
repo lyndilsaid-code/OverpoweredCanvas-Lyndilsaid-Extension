@@ -5,6 +5,7 @@
  */
 import { backupsHost } from "../modules/backups/api";
 import { drawerHost } from "../modules/note-blocks/api";
+import { infiniteMapHost } from "../modules/infinite-map/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
@@ -496,5 +497,72 @@ const reader: TutorialDefinition = {
 	],
 };
 
+/** The infinite map open on the practice canvas, if any. */
+const imap = (rt: TutorialRuntime) => infiniteMapHost.map?.(rt.canvas) ?? null;
+
+const infiniteMap: TutorialDefinition = {
+	id: "infinite-map",
+	icon: "infinity",
+	title: "tut.imap.title",
+	summary: "tut.imap.summary",
+	modules: ["infinite-map", "presentation"],
+	board: (t) => ({
+		nodes: [
+			card("im-root", t("tut.imap.board.root"), 0, 120, 260, 90, { color: "5" }),
+			card("im-a", t("tut.imap.board.a"), 380, 0, 220, 70),
+			card("im-b", t("tut.imap.board.b"), 380, 240, 220, 70),
+			card("im-b1", t("tut.imap.board.b1"), 700, 240, 220, 70, { [SCHEMA_KEY]: { mapScale: 0.25 } }),
+			card("im-b2", t("tut.imap.board.b2"), 1000, 240, 220, 70, { [SCHEMA_KEY]: { mapScale: 0.25 } }),
+			card("im-b3", t("tut.imap.board.b3"), 1300, 240, 220, 70, { [SCHEMA_KEY]: { mapScale: 0.25 } }),
+		],
+		edges: [
+			edge("im-e1", "im-root", "right", "im-a", "left"),
+			edge("im-e2", "im-root", "right", "im-b", "left"),
+			edge("im-e3", "im-b", "right", "im-b1", "left"),
+			edge("im-e4", "im-b1", "right", "im-b2", "left"),
+			edge("im-e5", "im-b2", "right", "im-b3", "left"),
+		],
+	}),
+	steps: [
+		{ title: "tut.imap.s1.title", body: "tut.imap.s1.body" },
+		{
+			title: "tut.imap.open.title",
+			body: "tut.imap.open.body",
+			task: "tut.imap.open.task",
+			touch: "tut.imap.open.touch",
+			check: (rt) => !!imap(rt),
+			demo: (rt) => void rt.command("infinite-map:toggle"),
+		},
+		{
+			title: "tut.imap.deep.title",
+			body: "tut.imap.deep.body",
+			task: "tut.imap.deep.task",
+			touch: "tut.imap.deep.touch",
+			check: (rt) => (imap(rt)?.debugState().shown.find((s) => s.id === "im-b3")?.k ?? 0) >= 0.5,
+			demo: (rt) => imap(rt)?.flyTo("im-b3"),
+		},
+		{
+			title: "tut.imap.size.title",
+			body: "tut.imap.size.body",
+			task: "tut.imap.size.task",
+			touch: "tut.imap.size.touch",
+			check: (rt) => Math.abs((rt.extra("im-a").mapScale ?? 1) - 0.5) < 0.01,
+			demo: (rt) => imap(rt)?.setScale(["im-a"], 0.5),
+		},
+		{
+			title: "tut.imap.move.title",
+			body: "tut.imap.move.body",
+			task: "tut.imap.move.task",
+			touch: "tut.imap.move.touch",
+			check: (rt) => rt.extra("im-a").mapDir === "up",
+			demo: (rt) => imap(rt)?.setDir(["im-a"], "up"),
+		},
+		{ title: "tut.imap.edit.title", body: "tut.imap.edit.body", touch: "tut.imap.edit.touch" },
+		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
+		{ title: "tut.imap.pen.title", body: "tut.imap.pen.body" },
+		{ title: "tut.imap.end.title", body: "tut.imap.end.body" },
+	],
+};
+
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap];

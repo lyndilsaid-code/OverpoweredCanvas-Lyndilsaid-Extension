@@ -1,0 +1,1324 @@
+/**
+ * The infinite mind map (Lyndilsaid Extension): the map of a canvas drawn by its own engine, over
+ * the board, with a zoom that has no limit in either direction.
+ *
+ * - Layout: automatic, from the map's hierarchy (the board's arrows), each branch at the size the
+ *   user gave it relative to the level above, growing in its own direction (layout.ts).
+ * - Camera: held in the units of the card near the middle of the screen (camera.ts), so the
+ *   numbers stay small however deep the view goes.
+ * - Drawing: only what is on screen. A branch off screen or smaller than a pixel is skipped
+ *   whole; a card too small to read is a colored mark on one canvas; readable cards are DOM
+ *   cards, drawn by the same code as the grid and the columns (CardFaces), scaled by CSS, and kept
+ *   (hidden) while they are off screen so coming back is instant.
+ * - Editing goes to the board: branch size and direction are x-opc fields of the cards, moving a
+ *   branch re-links it (the same paste as the grid), text and ink are the board's own.
+ */
+import { Component, Menu, Notice, setIcon, type App } from "obsidian";
+import type { ModuleContext } from "../../core/module";
+import { logError } from "../../core/log";
+import { inPolygon } from "../../geometry/ink";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { inkHost, type InkSurface } from "../drawing/api";
+import { fillHost } from "../node-borders";
+import { CardFaces } from "../presentation/card-face";
+import { showCardMenu } from "../presentation/card-menu";
+import { pasteClip } from "../presentation/grid-actions";
+import { mapModel } from "../presentation/map-model";
+import { namedGroups } from "../presentation/toc-layout";
+import { orderedChildren } from "../presentation/walk";
+import { createCard } from "../presentation/walker";
+import { recordChild } from "../mindmap/order-store";
+import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
+import { addSubmenu } from "../../ui/submenu";
+import { NumberPromptModal } from "../../ui/number-prompt";
+import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
+import { afterForDir, clampScale, layoutTree, pathOf, relative, WORLD, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import type { InfiniteMapSettings } from "./settings";
+
+/** A group is shown as its name: a box of this size (card units). */
+const GROUP_BOX = { w: 260, h: 64 };
+/** Most DOM cards on screen at once (the smallest ones beyond it are marks). */
+const MAX_DOM = 220;
+/** Most DOM cards kept while off screen. */
+const KEEP_DOM = 420;
+/** A press that moves farther than this (px) is a drag. */
+const TAP_MOVE = 6;
+/** Hold this long (ms) on a card with a finger or the pen to pick up its branch (or open its menu). */
+const HOLD_MS = 420;
+const DOUBLE_TAP_MS = 380;
+const FLY_MS = 520;
+/** Closest zoom: the card in view at this many times its size. */
+const MAX_CLOSE = 8;
+/** Farthest zoom: the whole map this big on screen (px). */
+const MIN_MAP_PX = 60;
+const DIRS: MapDir[] = ["right", "left", "up", "down"];
+const DIR_ICONS: Record<MapDir, string> = { right: "arrow-right", left: "arrow-left", up: "arrow-up", down: "arrow-down" };
+
+interface DomCard {
+	el: HTMLElement;
+	comp: Component;
+	dirty: boolean;
+	shownAt: number;
+}
+
+interface Shown {
+	id: string;
+	rel: Rel;
+	sr: ScreenRel;
+	/** Screen box of the card. */
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	dom: boolean;
+}
+
+type Press =
+	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean }
+	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
+	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: { card: string; dir: MapDir } | null };
+
+export interface InfiniteMapHost {
+	settings(): Readonly<InfiniteMapSettings>;
+	updateSettings(patch: Partial<InfiniteMapSettings>): void;
+	close(): void;
+}
+
+export class InfiniteMap {
+	readonly el: HTMLElement;
+	private readonly stage: HTMLElement;
+	private readonly marks: HTMLCanvasElement;
+	private readonly overlay: SVGSVGElement;
+	private readonly bar: HTMLElement;
+	private readonly faces: CardFaces;
+	private readonly component = new Component();
+	private items = new Map<string, MapItem>();
+	private placed = new Map<string, Placed>();
+	private roots: string[] = [];
+	private cam: Camera = { anchor: "", cx: 0, cy: 0, z: 1 };
+	private cards = new Map<string, DomCard>();
+	private shown: Shown[] = [];
+	private rels = new Map<string, Rel>();
+	private frame = 0;
+	private modelDirty = true;
+	private pointers = new Map<number, { x: number; y: number }>();
+	private press: Press | null = null;
+	private pinch: { d: number; mx: number; my: number } | null = null;
+	private fly: number | null = null;
+	private lastTap = { id: "", at: 0 };
+	private swallowClick = 0;
+	private picking = false;
+	private readonly picked = new Set<string>();
+	private inking = false;
+	private inkCard: string | null = null;
+	private settleWaiters: (() => void)[] = [];
+	private editing: { id: string; input: HTMLTextAreaElement } | null = null;
+	private canvasFont = 16;
+	private resizer: ResizeObserver;
+	private destroyed = false;
+
+	constructor(
+		private readonly app: App,
+		private readonly ctx: ModuleContext<object>,
+		private readonly canvas: CanvasLike,
+		private readonly host: InfiniteMapHost,
+	) {
+		this.faces = new CardFaces(app, ctx, canvas);
+		this.el = canvas.wrapperEl.createDiv({ cls: "opc-imap" });
+		this.marks = this.el.createEl("canvas", { cls: "opc-imap-marks" });
+		this.stage = this.el.createDiv({ cls: "opc-imap-stage" });
+		this.overlay = this.el.createSvg("svg", { cls: "opc-imap-overlay" });
+		this.bar = this.el.createDiv({ cls: "opc-imap-bar", attr: { role: "toolbar" } });
+		this.el.addEventListener("pointerdown", this.onDown);
+		this.el.addEventListener("pointermove", this.onMove);
+		this.el.addEventListener("pointerup", this.onUp);
+		this.el.addEventListener("pointercancel", this.onCancel);
+		this.el.addEventListener("wheel", this.onWheel, { passive: false });
+		this.el.addEventListener("contextmenu", this.onContext);
+		this.el.addEventListener("click", this.onClick, true);
+		this.el.addEventListener("keydown", this.onKey);
+		this.el.tabIndex = -1;
+		this.component.load();
+		this.canvasFont = this.faces.canvasFontSize();
+		this.resizer = new ResizeObserver(() => this.request());
+		this.resizer.observe(this.el);
+		this.renderBar();
+		this.build();
+		this.start();
+		this.el.focus({ preventScroll: true });
+	}
+
+	// ---------- the model ----------
+
+	/** The board changed: the map is laid out again on the next frame. */
+	boardChanged(id?: string): void {
+		this.modelDirty = true;
+		if (id) {
+			const c = this.cards.get(id);
+			if (c) c.dirty = true;
+		}
+		this.request();
+	}
+
+	/** Every card drawn again (settings, theme). */
+	refreshAll(): void {
+		for (const c of this.cards.values()) c.dirty = true;
+		this.modelDirty = true;
+		this.renderBar();
+		this.request();
+	}
+
+	private gridMode(): boolean {
+		return this.host.settings().gridSizes;
+	}
+
+	private build(): void {
+		this.modelDirty = false;
+		const { nodes, edges, order } = mapModel(this.ctx, this.canvas);
+		const rtl = canvasDirection(this.canvas) === "rtl";
+		const parentOf = new Map<string, string>();
+		for (const e of edges) if (e.from !== e.to && !parentOf.has(e.to) && nodes.has(e.from)) parentOf.set(e.to, e.from);
+		const settings = this.host.settings();
+		const grid = settings.gridSizes;
+		// The grid's named groups: their cards and contents are one level (the same size).
+		const named = new Set<string>();
+		if (grid) for (const arr of Object.values(this.ctx.data.root(this.canvas).get().tocLayouts ?? {})) for (const card of namedGroups(arr).keys()) named.add(card);
+		const items = new Map<string, MapItem>();
+		for (const [id, n] of nodes) {
+			const node = this.canvas.nodes.get(id);
+			const extra = node ? this.ctx.data.node(node).get() : {};
+			const group = node ? nodeType(node) === "group" : false;
+			const parent = parentOf.get(id);
+			let f = clampScale(extra.mapScale ?? 1);
+			if (grid) f = parent === undefined ? 1 : named.has(parent) ? 1 : settings.gridRatio / 100;
+			items.set(id, {
+				id,
+				w: group ? GROUP_BOX.w : Math.max(20, n.width),
+				h: group ? GROUP_BOX.h : Math.max(20, n.height),
+				f,
+				dir: extra.mapDir ?? "right",
+				kids: orderedChildren(nodes, edges, id, rtl, order).map((k) => k.id),
+			});
+		}
+		// A branch without a direction of its own grows as its parent's.
+		const roots = [...nodes.keys()].filter((id) => !parentOf.has(id));
+		roots.sort((a, b) => (nodes.get(a)!.y - nodes.get(b)!.y) || (nodes.get(a)!.x - nodes.get(b)!.x));
+		const inherit = (id: string, dir: MapDir, seen: Set<string>) => {
+			if (seen.has(id)) return;
+			seen.add(id);
+			const it = items.get(id);
+			if (!it) return;
+			const node = this.canvas.nodes.get(id);
+			const own = node ? this.ctx.data.node(node).get().mapDir : undefined;
+			it.dir = own ?? dir;
+			for (const k of it.kids) inherit(k, it.dir, seen);
+		};
+		const seen = new Set<string>();
+		for (const r of roots) {
+			const it = items.get(r);
+			if (!it) continue;
+			seen.add(r);
+			for (const k of it.kids) inherit(k, settings.dir, seen);
+		}
+		// Cards in a cycle with no root: one of them starts a tree.
+		for (const id of items.keys()) if (!seen.has(id)) {
+			roots.push(id);
+			inherit(id, settings.dir, seen);
+		}
+		this.items = items;
+		this.roots = roots;
+		this.placed = layoutTree(items, roots);
+		// Cards no longer on the map leave it.
+		for (const [id, c] of this.cards) if (!this.placed.has(id)) this.dropCard(id, c);
+		if (!this.placed.has(this.cam.anchor)) this.cam = this.startCamera();
+	}
+
+	/** Where the view starts: the card selected on the board, else the first root, at 100%. */
+	private startCamera(): Camera {
+		const picked = [...this.canvas.selection].find((n) => this.placed.has(n.id));
+		const id = picked?.id ?? this.roots[0] ?? "";
+		const p = this.placed.get(id);
+		if (!p) return { anchor: "", cx: 0, cy: 0, z: 1 };
+		return cameraOn(id, p.w, p.h, 1);
+	}
+
+	private start(): void {
+		const picked = [...this.canvas.selection].find((n) => this.placed.has(n.id));
+		if (picked) {
+			// The selected card at its size, in the middle.
+			const p = this.placed.get(picked.id)!;
+			this.cam = cameraOn(picked.id, p.w, p.h, 1);
+		} else if (this.roots[0]) {
+			// The whole first map in view.
+			this.cam = this.fitCamera(this.roots[0]);
+		}
+		this.request();
+	}
+
+	/** A camera showing card `id`'s whole branch. */
+	private fitCamera(id: string): Camera {
+		const p = this.placed.get(id);
+		if (!p) return this.cam;
+		const W = Math.max(100, this.el.clientWidth);
+		const H = Math.max(100, this.el.clientHeight);
+		const bw = p.sub.maxX - p.sub.minX;
+		const bh = p.sub.maxY - p.sub.minY;
+		const z = Math.min(2, 0.9 * Math.min(W / Math.max(1, bw), H / Math.max(1, bh)));
+		return { anchor: id, cx: (p.sub.minX + p.sub.maxX) / 2, cy: (p.sub.minY + p.sub.maxY) / 2, z };
+	}
+
+	// ---------- drawing ----------
+
+	private request(): void {
+		if (this.frame || this.destroyed) return;
+		this.frame = this.el.win.requestAnimationFrame(() => {
+			this.frame = 0;
+			try {
+				this.render();
+			} catch (e) {
+				logError("[overpowered-canvas] infinite map: render", e);
+			}
+		});
+	}
+
+	private screen(): Screen & { W: number; H: number } {
+		const W = this.el.clientWidth;
+		const H = this.el.clientHeight;
+		return { W, H, mx: W / 2, my: H / 2 };
+	}
+
+	private render(): void {
+		if (this.modelDirty) this.build();
+		if (!this.placed.has(this.cam.anchor)) return;
+		const scr = this.screen();
+		if (!scr.W || !scr.H) return;
+		const margin = 80;
+		const minCard = this.host.settings().minCard;
+		const visible = (x: number, y: number, w: number, h: number) => x + w > -margin && y + h > -margin && x < scr.W + margin && y < scr.H + margin;
+		const shown: Shown[] = [];
+		this.rels = relative(
+			this.placed,
+			this.cam.anchor,
+			(id, rel) => {
+				const p = this.placed.get(id)!;
+				const sr = onScreen(this.cam, scr, rel);
+				const x = sr.ox + sr.k * p.sub.minX;
+				const y = sr.oy + sr.k * p.sub.minY;
+				const w = sr.k * (p.sub.maxX - p.sub.minX);
+				const h = sr.k * (p.sub.maxY - p.sub.minY);
+				// A branch off screen, or less than a pixel: none of it is drawn.
+				return visible(x, y, w, h) && Math.max(w, h) >= 1;
+			},
+			(id, rel) => {
+				const p = this.placed.get(id)!;
+				const sr = onScreen(this.cam, scr, rel);
+				const w = sr.k * p.w;
+				const h = sr.k * p.h;
+				if (Math.max(w, h) < 0.8 || !visible(sr.ox, sr.oy, w, h)) return;
+				shown.push({ id, rel, sr, x: sr.ox, y: sr.oy, w, h, dom: w >= minCard });
+			},
+		);
+		// The biggest cards are DOM cards; past the cap the smallest become marks.
+		const doms = shown.filter((s) => s.dom).sort((a, b) => b.w - a.w);
+		for (const s of doms.slice(MAX_DOM)) s.dom = false;
+		this.shown = shown;
+		this.drawMarks(scr, shown);
+		this.placeCards(shown);
+		this.drawOverlay();
+		this.rebaseCamera(scr);
+		for (const w of this.settleWaiters.splice(0)) w();
+	}
+
+	/** Edges, and the cards too small to read (colored marks), on one canvas. */
+	private drawMarks(scr: Screen & { W: number; H: number }, shown: Shown[]): void {
+		const dpr = Math.min(2, this.el.win.devicePixelRatio || 1);
+		const cv = this.marks;
+		if (cv.width !== Math.round(scr.W * dpr) || cv.height !== Math.round(scr.H * dpr)) {
+			cv.width = Math.round(scr.W * dpr);
+			cv.height = Math.round(scr.H * dpr);
+			cv.style.width = `${scr.W}px`;
+			cv.style.height = `${scr.H}px`;
+		}
+		const g = cv.getContext("2d");
+		if (!g) return;
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		g.clearRect(0, 0, scr.W, scr.H);
+		const style = getComputedStyle(this.el);
+		const line = style.getPropertyValue("--opc-imap-edge").trim() || "#999";
+		const mark = style.getPropertyValue("--opc-imap-mark").trim() || "#bbb";
+		const byId = new Map(shown.map((s) => [s.id, s]));
+		// Edges: from every card drawn (or its parent) to its children drawn.
+		g.lineCap = "round";
+		for (const [id, rel] of this.rels) {
+			const p = this.placed.get(id);
+			if (!p || p.parent === WORLD) continue;
+			const prel = this.rels.get(p.parent);
+			const pp = this.placed.get(p.parent);
+			if (!prel || !pp) continue;
+			const c = onScreen(this.cam, scr, rel);
+			const q = onScreen(this.cam, scr, prel);
+			if (c.k * Math.max(p.w, p.h) < 0.8) continue;
+			const [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
+			if (!byId.has(id) && !byId.has(p.parent) && !segmentNear(ax, ay, bx, by, scr.W, scr.H)) continue;
+			g.strokeStyle = this.cardColor(id) ?? line;
+			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * c.k));
+			g.beginPath();
+			g.moveTo(ax, ay);
+			if (p.dir === "right" || p.dir === "left") {
+				const mx = (ax + bx) / 2;
+				g.bezierCurveTo(mx, ay, mx, by, bx, by);
+			} else {
+				const my = (ay + by) / 2;
+				g.bezierCurveTo(ax, my, bx, my, bx, by);
+			}
+			g.stroke();
+		}
+		for (const s of shown) {
+			if (s.dom) continue;
+			g.fillStyle = this.cardColor(s.id) ?? mark;
+			g.globalAlpha = this.picked.has(s.id) ? 1 : 0.55;
+			const r = Math.min(6, s.w / 6, s.h / 6);
+			roundRect(g, s.x, s.y, Math.max(1, s.w), Math.max(1, s.h), r);
+			g.fill();
+			g.globalAlpha = 1;
+		}
+	}
+
+	/** Where an edge leaves its parent and reaches its child (screen). */
+	private edgeEnds(p: Placed, pp: Placed, c: ScreenRel, q: ScreenRel): [number, number, number, number] {
+		switch (p.dir) {
+			case "left":
+				return [q.ox, q.oy + (q.k * pp.h) / 2, c.ox + c.k * p.w, c.oy + (c.k * p.h) / 2];
+			case "up":
+				return [q.ox + (q.k * pp.w) / 2, q.oy, c.ox + (c.k * p.w) / 2, c.oy + c.k * p.h];
+			case "down":
+				return [q.ox + (q.k * pp.w) / 2, q.oy + q.k * pp.h, c.ox + (c.k * p.w) / 2, c.oy];
+			default:
+				return [q.ox + q.k * pp.w, q.oy + (q.k * pp.h) / 2, c.ox, c.oy + (c.k * p.h) / 2];
+		}
+	}
+
+	private colorCache = new Map<string, string | null>();
+	/** A card's color as CSS, if it has one. */
+	private cardColor(id: string): string | null {
+		const node = this.canvas.nodes.get(id);
+		const color = node?.color;
+		if (!color) return null;
+		const known = this.colorCache.get(color);
+		if (known !== undefined) return known;
+		let css: string | null = color.startsWith("#") ? color : getComputedStyle(this.el.doc.body).getPropertyValue(`--canvas-color-${color}`).trim() || null;
+		if (css && /^\d+\s*,\s*\d+\s*,\s*\d+$/.test(css)) css = `rgb(${css})`;
+		this.colorCache.set(color, css);
+		return css;
+	}
+
+	private placeCards(shown: Shown[]): void {
+		const now = performance.now();
+		const live = new Set<string>();
+		for (const s of shown) {
+			if (!s.dom) continue;
+			const c = this.cardFor(s.id);
+			if (!c) continue;
+			live.add(s.id);
+			c.shownAt = now;
+			if (c.dirty) this.fillCard(s.id, c);
+			c.el.style.display = "";
+			c.el.style.transform = `translate(${s.x}px, ${s.y}px) scale(${s.sr.k})`;
+			c.el.toggleClass("is-picked", this.picked.has(s.id));
+		}
+		for (const [id, c] of this.cards) if (!live.has(id) && c.el.style.display !== "none") c.el.style.display = "none";
+		if (this.cards.size > KEEP_DOM) {
+			const old = [...this.cards.entries()].filter(([id]) => !live.has(id)).sort((a, b) => a[1].shownAt - b[1].shownAt);
+			for (const [id, c] of old.slice(0, this.cards.size - KEEP_DOM)) this.dropCard(id, c);
+		}
+	}
+
+	private cardFor(id: string): DomCard | null {
+		const known = this.cards.get(id);
+		if (known) return known;
+		const node = this.canvas.nodes.get(id);
+		if (!node) return null;
+		const el = this.stage.createDiv({ cls: "opc-columns-card opc-imap-card", attr: { "data-id": id } });
+		const c: DomCard = { el, comp: new Component(), dirty: true, shownAt: 0 };
+		this.component.addChild(c.comp);
+		this.cards.set(id, c);
+		return c;
+	}
+
+	private fillCard(id: string, c: DomCard): void {
+		const node = this.canvas.nodes.get(id);
+		const it = this.items.get(id);
+		if (!node || !it) return;
+		c.dirty = false;
+		c.comp.unload();
+		this.component.removeChild(c.comp);
+		c.comp = new Component();
+		this.component.addChild(c.comp);
+		c.el.empty();
+		c.el.className = "opc-columns-card opc-imap-card";
+		const group = nodeType(node) === "group";
+		c.el.toggleClass("is-group", group);
+		c.el.setCssStyles({ width: `${it.w}px`, height: `${it.h}px` });
+		try {
+			const pending = this.faces.fill(c.el, node, { actual: !group, font: this.canvasFont, canvasFont: this.canvasFont }, c.comp);
+			this.faces.tintBackground(c.el);
+			if (group) c.el.setCssStyles({ fontSize: `${Math.round(this.canvasFont * 1.4)}px` });
+			void pending?.then(() => this.faces.tintBackground(c.el));
+		} catch (e) {
+			logError("[overpowered-canvas] infinite map: card", e);
+		}
+	}
+
+	private dropCard(id: string, c: DomCard): void {
+		c.comp.unload();
+		this.component.removeChild(c.comp);
+		c.el.remove();
+		this.cards.delete(id);
+	}
+
+	/** The camera passes to the card in the middle of the screen whose size there is nearest its own. */
+	private rebaseCamera(scr: Screen & { W: number; H: number }): void {
+		if (this.fly !== null) return;
+		const anchor = this.shown.find((s) => s.id === this.cam.anchor);
+		const k = this.cam.z;
+		const near = anchor && anchor.x < scr.W * 2 && anchor.x + anchor.w > -scr.W && anchor.y < scr.H * 2 && anchor.y + anchor.h > -scr.H;
+		if (near && k > 0.3 && k < 3.5) return;
+		let best: Shown | null = null;
+		let score = Infinity;
+		for (const s of this.shown) {
+			const cx = s.x + s.w / 2;
+			const cy = s.y + s.h / 2;
+			const dist = Math.hypot(cx - scr.mx, cy - scr.my) / Math.max(scr.W, scr.H);
+			const sc = Math.abs(Math.log(s.sr.k)) + dist * 3;
+			if (sc < score) {
+				score = sc;
+				best = s;
+			}
+		}
+		if (!best || best.id === this.cam.anchor) return;
+		this.cam = rebase(this.cam, best.id, best.rel);
+	}
+
+	// ---------- moving the view ----------
+
+	private setCamera(cam: Camera): void {
+		this.cam = cam;
+		this.request();
+	}
+
+	/** Glides to card `id` at its 100% (a card of the roots' size at the board's 100%). */
+	flyTo(id: string, then?: () => void): void {
+		const p = this.placed.get(id);
+		const rel = this.rels.get(id) ?? relative(this.placed, this.cam.anchor, () => true).get(id);
+		if (!p || !rel) return;
+		const from = rebase(this.cam, id, rel);
+		const W = this.el.clientWidth;
+		const H = this.el.clientHeight;
+		// 100%, unless the card is bigger than the screen: then it fits.
+		const z = Math.min(1, (0.92 * W) / p.w, (0.85 * H) / p.h);
+		const to = cameraOn(id, p.w, p.h, z);
+		this.stopFly();
+		const t0 = performance.now();
+		const step = () => {
+			const t = Math.min(1, (performance.now() - t0) / FLY_MS);
+			this.cam = between(from, to, ease(t));
+			this.request();
+			if (t < 1) this.fly = this.el.win.requestAnimationFrame(step);
+			else {
+				this.fly = null;
+				then?.();
+			}
+		};
+		this.fly = this.el.win.requestAnimationFrame(step);
+	}
+
+	private stopFly(): void {
+		if (this.fly !== null) this.el.win.cancelAnimationFrame(this.fly);
+		this.fly = null;
+	}
+
+	private zoomBy(factor: number, x?: number, y?: number): void {
+		this.stopFly();
+		const s = this.screen();
+		this.setCamera(zoomAt(this.cam, s, x ?? s.mx, y ?? s.my, this.zoomRoom(this.cam, factor)));
+	}
+
+	/**
+	 * A zoom factor kept within reach of the map: no closer than MAX_CLOSE times the card in view
+	 * (past the deepest card there is nothing more to see, and the numbers would grow without
+	 * end), no farther than the whole map at a few pixels.
+	 */
+	private zoomRoom(cam: Camera, factor: number): number {
+		const z = cam.z * factor;
+		if (factor > 1 && z > MAX_CLOSE) return Math.max(1, MAX_CLOSE / cam.z);
+		if (factor < 1) {
+			// The root of the card in view, in its units (its ancestors are always measured).
+			const root = pathOf(this.placed, cam.anchor)[0];
+			const p = root ? this.placed.get(root) : undefined;
+			const rel = root ? this.rels.get(root) : undefined;
+			if (p && rel) {
+				const min = MIN_MAP_PX / (rel.s * Math.max(1, p.sub.maxX - p.sub.minX, p.sub.maxY - p.sub.minY));
+				if (z < min) return Math.min(1, min / cam.z);
+			}
+		}
+		return factor;
+	}
+
+	// ---------- the bar ----------
+
+	private renderBar(): void {
+		const bar = this.bar;
+		bar.empty();
+		const t = this.ctx.t;
+		const button = (icon: string, label: string, run: () => void, active = false) => {
+			const b = bar.createEl("button", { cls: "clickable-icon opc-imap-button", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			b.toggleClass("is-active", active);
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				run();
+			});
+			return b;
+		};
+		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(1 / 1.6));
+		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(1.6));
+		button("maximize", t("infiniteMap.fit"), () => {
+			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
+			if (root) this.flyToCamera(this.fitCamera(root));
+		});
+		const grid = this.gridMode();
+		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
+		if (!grid && !this.canvas.readonly) {
+			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
+			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
+		}
+		button("x", t("infiniteMap.close"), () => this.host.close());
+		if (this.picking) {
+			bar.createSpan({ cls: "opc-imap-hint", text: this.picked.size ? t("infiniteMap.picked", { n: this.picked.size }) : t("infiniteMap.lassoHelp") });
+			if (this.picked.size) button("more-horizontal", t("infiniteMap.menu"), () => {
+				const first = [...this.picked][0]!;
+				const r = this.bar.getBoundingClientRect();
+				this.cardMenu(first, r.left, r.bottom);
+			});
+		}
+	}
+
+	private rootOf(id: string): string {
+		let cur = id;
+		const seen = new Set<string>();
+		while (!seen.has(cur)) {
+			seen.add(cur);
+			const p = this.placed.get(cur);
+			if (!p || p.parent === WORLD) return cur;
+			cur = p.parent;
+		}
+		return cur;
+	}
+
+	/** Glides to a camera given in any card's units. */
+	private flyToCamera(target: Camera): void {
+		const rel = this.rels.get(target.anchor) ?? relative(this.placed, this.cam.anchor, () => true).get(target.anchor);
+		if (!rel) return void this.setCamera(target);
+		const from = rebase(this.cam, target.anchor, rel);
+		this.stopFly();
+		const t0 = performance.now();
+		const step = () => {
+			const t = Math.min(1, (performance.now() - t0) / FLY_MS);
+			this.cam = between(from, target, ease(t));
+			this.request();
+			this.fly = t < 1 ? this.el.win.requestAnimationFrame(step) : null;
+		};
+		this.fly = this.el.win.requestAnimationFrame(step);
+	}
+
+	// ---------- pointer ----------
+
+	private cardAt(x: number, y: number, skip?: ReadonlySet<string>): string | null {
+		// Topmost: the smallest card under the point (children lie over nothing else).
+		let best: Shown | null = null;
+		for (const s of this.shown) {
+			if (skip?.has(s.id)) continue;
+			if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h && (!best || s.w * s.h < best.w * best.h)) best = s;
+		}
+		return best?.id ?? null;
+	}
+
+	private onDown = (e: PointerEvent) => {
+		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if (this.editing) this.editing.input.blur();
+		if (e.pointerType === "mouse" && e.button !== 0) return;
+		// No emulated mouse after a finger or the pen: it would take the focus from an editor that
+		// this tap opens (and select text under the finger).
+		if (e.pointerType !== "mouse") e.preventDefault();
+		this.stopFly();
+		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		const box = this.el.getBoundingClientRect();
+		const x = e.clientX - box.left;
+		const y = e.clientY - box.top;
+		if (this.pointers.size === 2) {
+			// Two fingers: pinch and pan; whatever the first one started ends.
+			this.endPress();
+			const [a, b] = [...this.pointers.values()];
+			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
+			return;
+		}
+		if (this.pointers.size > 2) return;
+		capturePointer(this.el, e.pointerId);
+		if (this.picking) {
+			const card = this.cardAt(x, y);
+			if (card && this.picked.has(card) && !this.gridMode()) {
+				// A picked card held and dragged carries all the picked ones.
+				this.press = { kind: "card", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: e.pointerType === "mouse" };
+				return;
+			}
+			this.press = { kind: "lasso", id: e.pointerId, points: [{ x, y }] };
+			return;
+		}
+		const card = this.cardAt(x, y);
+		const press: Press = { kind: card ? "card" : "pan", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: false };
+		this.press = press;
+		if (card && e.pointerType !== "mouse")
+			press.timer = this.el.win.setTimeout(() => {
+				if (this.press !== press || press.moved) return;
+				press.held = true;
+				this.el.querySelector(`.opc-imap-card[data-id="${CSS.escape(card)}"]`)?.addClass("is-held");
+			}, HOLD_MS);
+	};
+
+	private onMove = (e: PointerEvent) => {
+		if (!this.pointers.has(e.pointerId)) return;
+		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		const box = this.el.getBoundingClientRect();
+		const x = e.clientX - box.left;
+		const y = e.clientY - box.top;
+		if (this.pinch && this.pointers.size >= 2) {
+			const [a, b] = [...this.pointers.values()];
+			const d = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
+			const mx = (a!.x + b!.x) / 2;
+			const my = (a!.y + b!.y) / 2;
+			let cam = panBy(this.cam, mx - this.pinch.mx, my - this.pinch.my);
+			cam = zoomAt(cam, this.screen(), mx - box.left, my - box.top, this.zoomRoom(cam, d / this.pinch.d));
+			this.pinch = { d, mx, my };
+			this.setCamera(cam);
+			return;
+		}
+		const p = this.press;
+		if (!p || p.id !== e.pointerId) return;
+		if (p.kind === "lasso") {
+			p.points.push({ x, y });
+			this.drawOverlay();
+			return;
+		}
+		if (p.kind === "branch") {
+			p.x = x;
+			p.y = y;
+			p.target = this.dropTarget(x, y, new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])));
+			this.drawOverlay();
+			return;
+		}
+		const far = Math.hypot(x - p.x, y - p.y) > TAP_MOVE;
+		if (!p.moved && !far) return;
+		if (!p.moved) {
+			p.moved = true;
+			this.el.win.clearTimeout(p.timer);
+			// A held card (finger, pen) or a card dragged with the mouse: its branch moves.
+			const canMove = p.kind === "card" && p.card && !this.gridMode() && !this.canvas.readonly && (p.held || p.type === "mouse");
+			if (canMove) {
+				const moving = this.picked.has(p.card!) && this.picked.size > 1 ? this.topPicked() : [p.card!];
+				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
+				this.press = { kind: "branch", id: p.id, card: p.card!, moving, x, y, target: null };
+				this.el.addClass("is-moving");
+				for (const id of moving) for (const b of [id, ...this.branchOf(id)]) this.cards.get(b)?.el.addClass("is-moving");
+				this.drawOverlay();
+				return;
+			}
+		}
+		this.setCamera(panBy(this.cam, x - p.lastX, y - p.lastY));
+		p.lastX = x;
+		p.lastY = y;
+	};
+
+	private onUp = (e: PointerEvent) => {
+		this.pointers.delete(e.pointerId);
+		if (this.pointers.size < 2) this.pinch = null;
+		const p = this.press;
+		if (!p || p.id !== e.pointerId) return;
+		this.press = null;
+		const box = this.el.getBoundingClientRect();
+		const x = e.clientX - box.left;
+		const y = e.clientY - box.top;
+		if (p.kind === "lasso") {
+			this.finishLasso(p.points, x, y);
+			return;
+		}
+		if (p.kind === "branch") {
+			this.endBranchDrag();
+			if (p.target) this.moveBranches(p.moving, p.target.card, p.target.dir);
+			this.swallowClick = performance.now() + 300;
+			return;
+		}
+		this.el.win.clearTimeout(p.timer);
+		this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
+		if (p.moved) {
+			this.swallowClick = performance.now() + 300;
+			return;
+		}
+		if (p.kind !== "card" || !p.card) return;
+		// A hold without moving: the card's menu.
+		if (p.held) return this.cardMenu(p.card, e.clientX, e.clientY);
+		const now = performance.now();
+		if (this.lastTap.id === p.card && now - this.lastTap.at < DOUBLE_TAP_MS) {
+			this.lastTap = { id: "", at: 0 };
+			this.edit(p.card);
+			return;
+		}
+		this.lastTap = { id: p.card, at: now };
+		this.flyTo(p.card);
+	};
+
+	private onCancel = (e: PointerEvent) => {
+		this.pointers.delete(e.pointerId);
+		if (this.pointers.size < 2) this.pinch = null;
+		if (this.press?.id === e.pointerId) this.endPress();
+	};
+
+	private endPress(): void {
+		const p = this.press;
+		if (!p) return;
+		if (p.kind === "card" || p.kind === "pan") this.el.win.clearTimeout(p.timer);
+		if (p.kind === "branch") this.endBranchDrag();
+		this.press = null;
+		this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
+		this.drawOverlay();
+	}
+
+	private onClick = (e: MouseEvent) => {
+		// Links in cards: followed on a real click, never after a drag.
+		if (performance.now() < this.swallowClick) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	};
+
+	private onWheel = (e: WheelEvent) => {
+		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor")) return;
+		e.preventDefault();
+		this.stopFly();
+		const box = this.el.getBoundingClientRect();
+		if (e.ctrlKey || e.metaKey) {
+			this.zoomBy(Math.exp(-e.deltaY / 220), e.clientX - box.left, e.clientY - box.top);
+			return;
+		}
+		const k = e.deltaMode === 1 ? 20 : 1;
+		this.setCamera(panBy(this.cam, -e.deltaX * k, -e.deltaY * k));
+	};
+
+	private onContext = (e: MouseEvent) => {
+		e.preventDefault();
+		const box = this.el.getBoundingClientRect();
+		const card = this.cardAt(e.clientX - box.left, e.clientY - box.top);
+		if (card && !(this.press && this.press.kind === "card" && this.press.held)) this.cardMenu(card, e.clientX, e.clientY);
+	};
+
+	private onKey = (e: KeyboardEvent) => {
+		if (this.editing) return;
+		if (e.key === "Escape") {
+			e.preventDefault();
+			if (this.picking) this.togglePicking();
+			else this.host.close();
+		} else if (e.key === "+" || e.key === "=") this.zoomBy(1.4);
+		else if (e.key === "-") this.zoomBy(1 / 1.4);
+	};
+
+	// ---------- moving branches ----------
+
+	private branchOf(id: string): string[] {
+		const out: string[] = [];
+		const stack = [...(this.placed.get(id)?.kids ?? [])];
+		while (stack.length) {
+			const k = stack.pop()!;
+			out.push(k);
+			stack.push(...(this.placed.get(k)?.kids ?? []));
+		}
+		return out;
+	}
+
+	/** Picked cards without those inside another picked card's branch (they move with it). */
+	private topPicked(): string[] {
+		const all = [...this.picked];
+		return all.filter((id) => !all.some((o) => o !== id && this.branchOf(o).includes(id)));
+	}
+
+	/** Where a branch dragged to (x, y) would go: under the card there, growing toward the side nearest the pointer. */
+	private dropTarget(x: number, y: number, skip: ReadonlySet<string>): { card: string; dir: MapDir } | null {
+		let id = this.cardAt(x, y, skip);
+		if (!id) {
+			// Near a card (within its own height) counts too.
+			let best: Shown | null = null;
+			let dist = Infinity;
+			for (const s of this.shown) {
+				if (skip.has(s.id)) continue;
+				const dx = Math.max(s.x - x, 0, x - (s.x + s.w));
+				const dy = Math.max(s.y - y, 0, y - (s.y + s.h));
+				const d = Math.hypot(dx, dy);
+				if (d < Math.max(30, s.h) && d < dist) {
+					dist = d;
+					best = s;
+				}
+			}
+			id = best?.id ?? null;
+		}
+		if (!id) return null;
+		const s = this.shown.find((v) => v.id === id)!;
+		const nx = (x - (s.x + s.w / 2)) / Math.max(1, s.w / 2);
+		const ny = (y - (s.y + s.h / 2)) / Math.max(1, s.h / 2);
+		const dir: MapDir = Math.abs(nx) >= Math.abs(ny) ? (nx >= 0 ? "right" : "left") : ny >= 0 ? "down" : "up";
+		return { card: id, dir };
+	}
+
+	private endBranchDrag(): void {
+		this.el.removeClass("is-moving");
+		this.el.querySelectorAll(".opc-imap-card.is-moving").forEach((n) => n.removeClass("is-moving"));
+		this.drawOverlay();
+	}
+
+	/**
+	 * Moves branches under `target`, growing toward `dir`: re-linked on the board (one undo step,
+	 * the grid's own paste), placed among the target's children after those growing up or left
+	 * first (the outline reads them first).
+	 */
+	private moveBranches(ids: string[], target: string, dir: MapDir): void {
+		const parent = this.canvas.nodes.get(target);
+		if (!parent || !ids.length) return;
+		const cards = ids.filter((id) => id !== target && !this.branchOf(id).includes(target));
+		if (!cards.length) return void new Notice(this.ctx.t("infiniteMap.cannotMove"));
+		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: cards, cut: true }, parent, true, null, (moved) => {
+			const siblings = (this.placed.get(target)?.kids ?? []).filter((k) => !cards.includes(k)).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
+			let after = afterForDir(siblings, dir);
+			for (const n of moved) {
+				this.ctx.data.node(n).set({ mapDir: dir === (this.items.get(target)?.dir ?? this.host.settings().dir) ? undefined : dir });
+				recordChild(this.ctx, this.canvas, parent, n, after);
+				after = n.id;
+			}
+		});
+		if (!placed.length) return void new Notice(this.ctx.t("infiniteMap.cannotMove"));
+		this.picked.clear();
+		this.renderBar();
+		this.boardChanged();
+	}
+
+	// ---------- the overlay: lasso, drop indicators ----------
+
+	private drawOverlay(): void {
+		const svg = this.overlay;
+		svg.empty();
+		const p = this.press;
+		if (p?.kind === "lasso" && p.points.length > 1) {
+			const line = svg.createSvg("polyline", { cls: "opc-imap-lasso" });
+			line.setAttribute("points", p.points.map((q) => `${q.x},${q.y}`).join(" "));
+		}
+		if (p?.kind === "branch") {
+			const ghost = svg.createSvg("circle", { cls: "opc-imap-ghost" });
+			ghost.setAttribute("cx", String(p.x));
+			ghost.setAttribute("cy", String(p.y));
+			ghost.setAttribute("r", "10");
+			const t = p.target ? this.shown.find((s) => s.id === p.target!.card) : null;
+			if (t && p.target) {
+				const frame = svg.createSvg("rect", { cls: "opc-imap-drop-card" });
+				frame.setAttribute("x", String(t.x - 3));
+				frame.setAttribute("y", String(t.y - 3));
+				frame.setAttribute("width", String(t.w + 6));
+				frame.setAttribute("height", String(t.h + 6));
+				frame.setAttribute("rx", "6");
+				// The four places around it; the one taken is lit.
+				for (const dir of DIRS) {
+					const [cx, cy] = dir === "right" ? [t.x + t.w + 22, t.y + t.h / 2] : dir === "left" ? [t.x - 22, t.y + t.h / 2] : dir === "up" ? [t.x + t.w / 2, t.y - 22] : [t.x + t.w / 2, t.y + t.h + 22];
+					const dot = svg.createSvg("circle", { cls: `opc-imap-drop-dot${dir === p.target.dir ? " is-on" : ""}` });
+					dot.setAttribute("cx", String(cx));
+					dot.setAttribute("cy", String(cy));
+					dot.setAttribute("r", dir === p.target.dir ? "11" : "7");
+				}
+			}
+		}
+	}
+
+	// ---------- lasso ----------
+
+	private togglePicking(): void {
+		if (this.inking) this.toggleInk();
+		this.picking = !this.picking;
+		if (!this.picking) this.picked.clear();
+		this.el.toggleClass("is-picking", this.picking);
+		this.renderBar();
+		this.request();
+	}
+
+	private finishLasso(points: { x: number; y: number }[], x: number, y: number): void {
+		const moved = points.some((q) => Math.hypot(q.x - points[0]!.x, q.y - points[0]!.y) > TAP_MOVE);
+		if (!moved) {
+			const card = this.cardAt(x, y);
+			if (card) {
+				if (this.picked.has(card)) this.picked.delete(card);
+				else this.picked.add(card);
+			}
+		} else for (const s of this.shown) if (inPolygon({ x: s.x + s.w / 2, y: s.y + s.h / 2 }, points)) this.picked.add(s.id);
+		this.drawOverlay();
+		this.renderBar();
+		this.request();
+	}
+
+	// ---------- the card menu ----------
+
+	private cardMenu(id: string, x: number, y: number): void {
+		const target = this.canvas.nodes.get(id);
+		if (!target) return;
+		if (this.gridMode() || this.canvas.readonly) {
+			const menu = new Menu();
+			menu.addItem((i) => i.setTitle(this.ctx.t("infiniteMap.showOnBoard")).setIcon("locate").onClick(() => this.showOnBoard(id)));
+			menu.showAtPosition({ x, y }, this.el.doc);
+			return;
+		}
+		const ids = (this.picked.has(id) ? [...this.picked] : [id]).filter((i) => this.canvas.nodes.has(i));
+		showCardMenu(
+			{
+				ctx: this.ctx,
+				canvas: this.canvas,
+				el: this.el,
+				palette: () => fillHost.palette(),
+				keepColor: () => undefined,
+				levelParent: (card) => {
+					const parent = this.placed.get(card.id)?.parent;
+					return parent && parent !== WORLD ? (this.canvas.nodes.get(parent) ?? null) : null;
+				},
+				done: () => {
+					this.picked.clear();
+					this.renderBar();
+					this.boardChanged();
+				},
+				extra: (menu) => this.mapItems(menu, ids, id),
+			},
+			ids,
+			target,
+			x,
+			y,
+		);
+	}
+
+	/** The infinite map's own items: branch size, levels, direction, new cards, edit, show on the board. */
+	private mapItems(menu: Menu, ids: string[], id: string): void {
+		const t = this.ctx.t;
+		const doc = this.el.doc;
+		const node = this.canvas.nodes.get(id);
+		if (ids.length === 1 && node && nodeType(node) === "text") menu.addItem((i) => i.setTitle(t("infiniteMap.edit")).setIcon("pencil").onClick(() => this.edit(id)));
+		if (ids.length === 1) {
+			menu.addItem((i) => i.setTitle(t("infiniteMap.addChild")).setIcon("corner-down-right").onClick(() => this.addCard(id, "child")));
+			if (this.placed.get(id)?.parent !== WORLD) menu.addItem((i) => i.setTitle(t("infiniteMap.addSibling")).setIcon("list-plus").onClick(() => this.addCard(id, "sibling")));
+		}
+		const current = ids.length === 1 ? (this.items.get(id)?.f ?? 1) : null;
+		addSubmenu(
+			menu,
+			t("infiniteMap.branchSize"),
+			"scaling",
+			(m) => {
+				for (const pct of [100, ...this.host.settings().steps]) m.addItem((i) => i.setTitle(`${pct}%`).setChecked(current !== null && Math.abs(current * 100 - pct) < 0.5).onClick(() => this.setScale(ids, pct / 100)));
+				m.addItem((i) =>
+					i.setTitle(t("infiniteMap.customSize")).setIcon("percent").onClick(() =>
+						new NumberPromptModal(this.app, t, { title: t("infiniteMap.branchSize"), help: t("infiniteMap.customHelp"), value: current !== null ? Math.round(current * 100) : 50, min: 1, max: 400, step: 1 }, (v) => {
+							if (v) this.setScale(ids, v / 100);
+						}).open(),
+					),
+				);
+			},
+			doc,
+		);
+		menu.addItem((i) => i.setTitle(t("infiniteMap.biggerLevel")).setIcon("zoom-in").onClick(() => this.levelUp(ids)));
+		menu.addItem((i) => i.setTitle(t("infiniteMap.smallerLevel")).setIcon("zoom-out").onClick(() => this.levelDown(ids)));
+		if (ids.every((i) => this.placed.get(i)?.parent !== WORLD))
+			addSubmenu(
+				menu,
+				t("infiniteMap.growToward"),
+				"move",
+				(m) => {
+					for (const dir of DIRS) m.addItem((i) => i.setTitle(t(`infiniteMap.dir.${dir}`)).setIcon(DIR_ICONS[dir]).setChecked(ids.length === 1 && this.items.get(id)?.dir === dir).onClick(() => this.setDir(ids, dir)));
+				},
+				doc,
+			);
+		menu.addItem((i) => i.setTitle(t("infiniteMap.showOnBoard")).setIcon("locate").onClick(() => this.showOnBoard(id)));
+	}
+
+	setScale(ids: string[], f: number): void {
+		const v = clampScale(f);
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				if (n) this.ctx.data.node(n).set({ mapScale: Math.abs(v - 1) < 1e-6 ? undefined : v });
+			}
+		});
+		this.boardChanged();
+	}
+
+	/** Size relative to the roots' level. */
+	private absScale(id: string): number {
+		let s = 1;
+		let cur = id;
+		const seen = new Set<string>();
+		while (!seen.has(cur)) {
+			seen.add(cur);
+			const p = this.placed.get(cur);
+			if (!p || p.parent === WORLD) break;
+			s *= p.f;
+			cur = p.parent;
+		}
+		return s;
+	}
+
+	/** One size level bigger: the size of the nearest bigger card on the way up (else the parent's). */
+	private levelUp(ids: string[]): void {
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const p = this.placed.get(id);
+				const n = this.canvas.nodes.get(id);
+				if (!p || !n || p.parent === WORLD) continue;
+				const own = this.absScale(id);
+				const parentAbs = this.absScale(p.parent);
+				let goal = parentAbs;
+				let cur = p.parent;
+				const seen = new Set<string>();
+				while (!seen.has(cur)) {
+					seen.add(cur);
+					const a = this.absScale(cur);
+					if (a > own * 1.001) {
+						goal = a;
+						break;
+					}
+					const q = this.placed.get(cur);
+					if (!q || q.parent === WORLD) break;
+					cur = q.parent;
+				}
+				const f = clampScale(goal / parentAbs);
+				this.ctx.data.node(n).set({ mapScale: Math.abs(f - 1) < 1e-6 ? undefined : f });
+			}
+		});
+		this.boardChanged();
+	}
+
+	/** One size level smaller: the branch size step (setting) applied once more. */
+	private levelDown(ids: string[]): void {
+		const step = this.host.settings().levelStep / 100;
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				const f = clampScale((this.items.get(id)?.f ?? 1) * step);
+				if (n) this.ctx.data.node(n).set({ mapScale: f });
+			}
+		});
+		this.boardChanged();
+	}
+
+	setDir(ids: string[], dir: MapDir): void {
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				const p = this.placed.get(id);
+				const parent = p && p.parent !== WORLD ? this.canvas.nodes.get(p.parent) : undefined;
+				if (!n || !parent) continue;
+				const inherited = this.items.get(p!.parent)?.dir ?? this.host.settings().dir;
+				this.ctx.data.node(n).set({ mapDir: dir === inherited && this.placed.get(p!.parent)?.parent !== WORLD ? undefined : dir });
+				const siblings = (this.placed.get(p!.parent)?.kids ?? []).filter((k) => k !== id).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
+				recordChild(this.ctx, this.canvas, parent, n, afterForDir(siblings, dir));
+			}
+		});
+		this.boardChanged();
+	}
+
+	private addCard(id: string, kind: "child" | "sibling"): void {
+		const node = this.canvas.nodes.get(id);
+		if (!node) return;
+		const p = this.placed.get(id);
+		const parentId = kind === "child" ? id : p?.parent;
+		const parent = parentId && parentId !== WORLD ? this.canvas.nodes.get(parentId) : undefined;
+		if (!parent) return;
+		const card = createCard(this.ctx, this.canvas, parent, [], kind === "sibling" ? node : null);
+		if (!card) return;
+		// A sibling keeps the direction of the card it was added from.
+		if (kind === "sibling") {
+			const dir = this.ctx.data.node(node).get().mapDir;
+			if (dir) mutate(this.ctx, this.canvas, () => this.ctx.data.node(card).set({ mapDir: dir }));
+		}
+		this.boardChanged();
+		this.build();
+		this.flyTo(card.id, () => this.edit(card.id, true));
+	}
+
+	private showOnBoard(id: string): void {
+		const node = this.canvas.nodes.get(id);
+		this.host.close();
+		if (!node) return;
+		this.canvas.selectOnly(node);
+		const b = node.getBBox();
+		const pad = 160;
+		this.canvas.zoomToBbox({ minX: b.minX - pad, minY: b.minY - pad, maxX: b.maxX + pad, maxY: b.maxY + pad });
+	}
+
+	// ---------- editing text ----------
+
+	edit(id: string, fresh = false): void {
+		const node = this.canvas.nodes.get(id);
+		if (!node || nodeType(node) !== "text" || this.canvas.readonly || this.gridMode() || this.editing) return;
+		// Readable first: the card at its 100%.
+		const s = this.shown.find((v) => v.id === id);
+		if (!s || s.sr.k < 0.6 || s.sr.k > 1.6) return this.flyTo(id, () => this.edit(id, fresh));
+		const c = this.cards.get(id);
+		if (!c) return;
+		const before = node.text ?? "";
+		c.el.addClass("is-editing");
+		const input = c.el.createEl("textarea", { cls: "opc-columns-editor opc-imap-editor", attr: { dir: "auto" } });
+		input.value = before;
+		let cancelled = false;
+		input.addEventListener("pointerdown", (e) => e.stopPropagation());
+		input.addEventListener("wheel", (e) => e.stopPropagation());
+		input.addEventListener("keydown", (e) => {
+			e.stopPropagation();
+			if (this.ctx.isShortcut("edit.cancel", e)) {
+				cancelled = true;
+				input.blur();
+			} else if (this.ctx.isShortcut("edit.save", e)) input.blur();
+		});
+		input.addEventListener("blur", () => {
+			this.editing = null;
+			c.el.removeClass("is-editing");
+			input.remove();
+			if (fresh && (cancelled || !input.value.trim())) {
+				mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
+				this.boardChanged();
+				return;
+			}
+			if (cancelled || input.value === before) return;
+			if (!mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text: input.value }))) new Notice(this.ctx.t("presentation.columns.saveFailed"));
+			this.boardChanged(id);
+		});
+		this.editing = { id, input };
+		input.focus();
+	}
+
+	isEditing(): boolean {
+		return !!this.editing;
+	}
+
+	// ---------- ink ----------
+
+	private toggleInk(): void {
+		const api = inkHost.api;
+		if (!api) return;
+		if (this.inking) {
+			api.stop(this.canvas);
+			return;
+		}
+		if (this.picking) this.togglePicking();
+		this.inking = true;
+		this.el.addClass("is-inking");
+		this.renderBar();
+		api.start(this.canvas, this.inkSurface(), () => {
+			this.inking = false;
+			this.inkCard = null;
+			this.el.removeClass("is-inking");
+			this.renderBar();
+		});
+	}
+
+	/** The board point of a screen point on card `id` (board units of that card). */
+	private toBoard(id: string, x: number, y: number): { x: number; y: number } | null {
+		const node = this.canvas.nodes.get(id);
+		const s = this.shown.find((v) => v.id === id);
+		if (!node || !s) return null;
+		const box = this.el.getBoundingClientRect();
+		return { x: node.x + (x - box.left - s.x) / s.sr.k, y: node.y + (y - box.top - s.y) / s.sr.k };
+	}
+
+	private cardAtClient(x: number, y: number): string | null {
+		const box = this.el.getBoundingClientRect();
+		const id = this.cardAt(x - box.left, y - box.top);
+		const s = id ? this.shown.find((v) => v.id === id) : null;
+		const node = id ? this.canvas.nodes.get(id) : undefined;
+		return s?.dom && node && nodeType(node) === "text" ? id : null;
+	}
+
+	/**
+	 * Where the pen draws: on the cards at their own size, in board units, so a stroke lands on the
+	 * board exactly where it shows here. Its width: as the pen's size on the card's own scale (a
+	 * card at its 100% gets the width the pen has on the board), or the same on screen (setting).
+	 */
+	private inkSurface(): InkSurface {
+		return {
+			host: this.el,
+			inkOnly: true,
+			toCanvas: (x, y, press) => {
+				if (press) this.inkCard = this.cardAtClient(x, y);
+				const id = this.inkCard;
+				return id ? this.toBoard(id, x, y) : null;
+			},
+			scale: () => {
+				const s = this.inkCard ? this.shown.find((v) => v.id === this.inkCard) : null;
+				return s?.sr.k ?? this.cam.z;
+			},
+			penScale: () => {
+				if (this.host.settings().penSize !== "screen") return 1;
+				const s = this.inkCard ? this.shown.find((v) => v.id === this.inkCard) : null;
+				return s ? 1 / Math.max(1e-6, s.sr.k) : 1;
+			},
+			placePreview: (svg, layer, x, y) => {
+				const id = this.inkCard ?? (Number.isFinite(x) ? this.cardAtClient(x, y) : null);
+				const card = id ? this.cards.get(id)?.el : null;
+				const node = id ? this.canvas.nodes.get(id) : undefined;
+				if (!card || !node) return;
+				if (svg.parentElement !== card) card.appendChild(svg);
+				layer.setAttribute("transform", `translate(${-node.x} ${-node.y})`);
+			},
+			settled: () => new Promise<void>((resolve) => this.settleWaiters.push(resolve)),
+			pan: (dx, dy) => this.setCamera(panBy(this.cam, dx, dy)),
+		};
+	}
+
+	// ---------- the end ----------
+
+	destroy(): void {
+		this.destroyed = true;
+		this.stopFly();
+		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
+		if (this.inking) inkHost.api?.stop(this.canvas);
+		this.editing?.input.blur();
+		this.resizer.disconnect();
+		this.component.unload();
+		this.el.remove();
+	}
+
+	/** For tests and the tutorial: the camera, and the cards on screen with their screen size. */
+	debugState(): { anchor: string; z: number; shown: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[] } {
+		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map((s) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h })) };
+	}
+
+	/** The anchor-unit point under a screen point (tests). */
+	pointAt(x: number, y: number): { x: number; y: number } {
+		return toAnchor(this.cam, this.screen(), x, y);
+	}
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+	g.beginPath();
+	if (r < 0.5) return void g.rect(x, y, w, h);
+	g.moveTo(x + r, y);
+	g.arcTo(x + w, y, x + w, y + h, r);
+	g.arcTo(x + w, y + h, x, y + h, r);
+	g.arcTo(x, y + h, x, y, r);
+	g.arcTo(x, y, x + w, y, r);
+	g.closePath();
+}
+
+/** Whether a segment comes near the screen. */
+function segmentNear(ax: number, ay: number, bx: number, by: number, W: number, H: number): boolean {
+	return Math.max(ax, bx) > -50 && Math.min(ax, bx) < W + 50 && Math.max(ay, by) > -50 && Math.min(ay, by) < H + 50;
+}
+
+export { DIRS };

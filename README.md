@@ -127,6 +127,20 @@ open, inbox mode sends there. Search and the colors of PDF++ quotes filter the e
 the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
 used or picked entries can be removed.
 
+**Infinite mind map** (Lyndilsaid Extension) — a view of the canvas's mind map (the ∞ button of
+the side bar, or **Infinite mind map: open or close**) with a zoom that has no limit in or out.
+Each branch has its own size compared with the level above (**Branch size**: 100%, 75%, 50%, 25%
+or any value; **Bigger / Smaller level** by a set step), so details can sit as deep as you like and
+stay sharp: positions are kept relative to the card in view, never in one global system. Tap a card
+to fly to it at its own size; pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
+are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
+(**Grow toward**, or hold a card and drag it onto one of the four dots of another card: the branch
+really moves there on the board, arrow and outline order included). Double-tap to edit, the card
+menu adds a child or a sibling, the lasso picks several branches for size, level and direction, and
+the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
+zoom). **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
+in the canvas (`mapScale`, `mapDir`).
+
 **Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in
 the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
 import from the device, new shelf, search, covers, and a hold / right-click menu to open in a new
@@ -424,6 +438,9 @@ again turns it off). A4 sheets without keys: the arrows under the sheet, or swip
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title.
+The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
+fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
+or hold and drag it to move its branch (+ / − and Esc work with a keyboard).
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, one

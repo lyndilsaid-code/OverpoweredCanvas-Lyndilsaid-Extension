@@ -29,6 +29,12 @@ export interface InkSurface {
 	view?: ViewState;
 	/** The card the stroke being drawn belongs to, when the surface knows it (a cell of the grid): the ink sticks to it. */
 	card?(): string | null;
+	/**
+	 * Pen sizes are in board units (a stroke scales with its card). A view that shows cards at
+	 * other sizes may scale them: the size is multiplied by this (the infinite map, "same width on
+	 * screen").
+	 */
+	penScale?(): number;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */
 	inkOnly?: boolean;
 	/**
