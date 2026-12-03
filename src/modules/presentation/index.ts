@@ -16,7 +16,7 @@ import { logError } from "../../core/log";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { layersHost } from "../layers/api";
 import { pagesHost } from "../pages/api";
-import { layerPresentationHost, type SlideRevealer } from "./api";
+import { cardRevealHost, layerPresentationHost, type SlideRevealer } from "./api";
 import { presentedVisibility, resolveSequence, shownAt, slideSteps, type ResolvedSequence } from "./layer-steps";
 import { cleanSequence, LayerSequenceModal, toggleBaseIn, toggleStepIn } from "./layer-sequence";
 import type { LayerSequence } from "../../data/schema";
@@ -226,6 +226,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 				if (walker.walking(canvas)) walker.stop(canvas);
 			},
 		);
+		cardRevealHost.reveal = (canvas, id) => toc.reveal(canvas, id);
+		ctx.register(() => (cardRevealHost.reveal = null));
 		const startWalk = (canvas: CanvasLike, from?: CanvasNodeLike, inColumns = false) => {
 			toc.close(canvas);
 			walker.start(canvas, from, inColumns);

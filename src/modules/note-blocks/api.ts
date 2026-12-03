@@ -12,7 +12,7 @@ export const noteBlocksHost: {
 	 * Starts dragging `texts` (one block or several, in order) from (x, y) like a block picked up in a note: dropped on a canvas (with
 	 * the child / sibling targets) or in a note. `done` says where it went. Null while the module is off.
 	 */
-	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void) => void) | null;
+	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void, opts?: { drawer?: boolean }) => void) | null;
 	/**
 	 * Makes the cards of a dropped block on `canvas` (with its own children under it): a child or a
 	 * sibling of `at.node`, or a card of its own centered on `pos`. Null while the module is off.

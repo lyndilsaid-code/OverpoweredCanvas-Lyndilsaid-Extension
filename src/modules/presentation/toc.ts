@@ -439,6 +439,31 @@ export class TocView {
 		else this.go({ page: this.level.page, parent: id });
 	}
 
+	/** The frame a card is in, shown with the card in the middle, flashing a moment (a link back from the reader). */
+	revealCard(id: string): boolean {
+		const node = this.canvas.nodes.get(id);
+		if (!node) return false;
+		const page = pagesHost.api?.pageOf(node) ?? this.level.page;
+		const { nodes, edges } = this.model(page);
+		let parent = treeParent(nodes, edges, id, new Map());
+		for (let i = 0; parent && nameBox(this.canvas, parent) && i < 64; i++) parent = treeParent(nodes, edges, parent, new Map());
+		this.trail = [];
+		this.cascadeOn = false;
+		this.go({ page, parent: parent ?? "" });
+		const win = this.el.win;
+		win.setTimeout(() => {
+			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`);
+			if (!cell) return;
+			const r = cell.getBoundingClientRect();
+			const box = this.el.getBoundingClientRect();
+			this.view = { ...this.view, x: this.view.x + box.left + box.width / 2 - (r.left + r.width / 2), y: this.view.y + box.top + box.height / 2 - (r.top + r.height / 2) };
+			this.applyView();
+			cell.addClass("is-revealed");
+			win.setTimeout(() => cell.removeClass("is-revealed"), 1800);
+		}, 120);
+		return true;
+	}
+
 	/** One level up: the parent's parent's grid; from a page's first card, back to its page's parent. */
 	back(): void {
 		// Cascade view: back to the frame before (the current one closes).
@@ -2610,6 +2635,8 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		close,
 		toggle,
 		isOpen: (canvas: CanvasLike) => views.has(canvas),
+		/** Shows a card in the open grid of its canvas (its frame, the card flashing); false when no grid is open. */
+		reveal: (canvas: CanvasLike, id: string) => views.get(canvas)?.revealCard(id) ?? false,
 		toggleLock: (canvas: CanvasLike) => views.get(canvas)?.toggleLock(),
 		refresh: () => views.forEach((v) => v.refresh()),
 	};

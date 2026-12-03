@@ -1,0 +1,75 @@
+import type { EpubLook } from "./epub-surface";
+
+export interface ReaderSettings {
+	/** The library: this folder of the vault, its sub-folders are shelves. */
+	folder: string;
+	/** A finger or pen held this long (ms) on a highlight picks it up to drag it. */
+	holdMs: number;
+	/** What a link to a place in a book shows. */
+	icon: string;
+	/** The link before the quoted text, or after it. */
+	position: "start" | "end";
+	/** The highlight's color goes into the link. */
+	withColor: boolean;
+	/** Highlight colors. */
+	colors: string[];
+	/** The color used last (new highlights from "Copy link" or an area). */
+	lastColor: string;
+	/** New highlights go into the open drawer. */
+	toDrawer: boolean;
+	/** PDFs open in the reader (instead of Obsidian's or PDF++'s viewer). */
+	pdfDefault: boolean;
+	/** EPUB look. */
+	look: EpubLook;
+	/** PDF zoom (1 = page width). */
+	pdfZoom: number;
+	/** The highlights panel is open. */
+	panel: boolean;
+}
+
+export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
+
+export const READER_DEFAULTS: ReaderSettings = {
+	folder: "Library",
+	holdMs: 350,
+	icon: "📖",
+	position: "start",
+	withColor: true,
+	colors: DEFAULT_COLORS,
+	lastColor: DEFAULT_COLORS[0]!,
+	toDrawer: true,
+	pdfDefault: false,
+	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false },
+	pdfZoom: 1,
+	panel: false,
+};
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const num = (v: unknown, min: number, max: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+
+export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings {
+	const s = (raw ?? {}) as Partial<ReaderSettings>;
+	const look = (s.look ?? {}) as Partial<EpubLook>;
+	const colors = Array.isArray(s.colors) ? s.colors.filter((c): c is string => typeof c === "string" && HEX.test(c)).slice(0, 16) : d.colors;
+	return {
+		folder: typeof s.folder === "string" && s.folder.trim() ? s.folder.trim().replace(/^\/+|\/+$/g, "") : d.folder,
+		holdMs: num(s.holdMs, 100, 2000, d.holdMs),
+		icon: typeof s.icon === "string" && s.icon.trim() && !/[[\]|]/.test(s.icon) ? s.icon.trim() : d.icon,
+		position: s.position === "end" ? "end" : "start",
+		withColor: typeof s.withColor === "boolean" ? s.withColor : d.withColor,
+		colors: colors.length ? colors : d.colors,
+		lastColor: typeof s.lastColor === "string" && HEX.test(s.lastColor) ? s.lastColor : d.lastColor,
+		toDrawer: typeof s.toDrawer === "boolean" ? s.toDrawer : d.toDrawer,
+		pdfDefault: typeof s.pdfDefault === "boolean" ? s.pdfDefault : d.pdfDefault,
+		look: {
+			fontSize: num(look.fontSize, 50, 300, d.look.fontSize),
+			font: typeof look.font === "string" && !/[;{}<>]/.test(look.font) ? look.font : d.look.font,
+			lineHeight: look.lineHeight === 0 ? 0 : num(look.lineHeight, 1, 3, d.look.lineHeight),
+			width: look.width === 0 ? 0 : num(look.width, 20, 120, d.look.width),
+			theme: look.theme === "light" || look.theme === "sepia" || look.theme === "dark" ? look.theme : "auto",
+			justify: typeof look.justify === "boolean" ? look.justify : d.look.justify,
+		},
+		pdfZoom: num(s.pdfZoom, 0.4, 5, d.pdfZoom),
+		panel: typeof s.panel === "boolean" ? s.panel : d.panel,
+	};
+}

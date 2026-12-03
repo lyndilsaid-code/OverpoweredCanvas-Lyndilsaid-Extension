@@ -71,12 +71,14 @@ import { flowchartReviewModule } from "./flowchart-review";
 import { backupsModule } from "./backups";
 import { namedGroupsModule } from "./named-groups";
 import { drawerModule } from "./drawer";
+import { readerModule } from "./reader";
 
 /** Every feature module, in display order within its settings group. */
 export const MODULES: readonly AnyModule[] = [
 	backupsModule,
 	namedGroupsModule,
 	drawerModule,
+	readerModule,
 	betterDefaultsModule,
 	directionModule,
 	performanceModule,

@@ -723,7 +723,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			const move = (mx: number, my: number) => {
 				last = { x: mx, y: my };
 				ghost.style.transform = `translate(${mx + 12}px, ${my + 12}px)`;
-				const intoDrawer = !!source && drawerHost.isOver(mx, my);
+				const intoDrawer = (!!source || toDrawer) && drawerHost.isOver(mx, my);
 				ghost.toggleClass("is-over-drawer", intoDrawer);
 				// Over the grid or the columns: their own guides.
 				viewSpot?.hide();
@@ -760,7 +760,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			const finish = (drop: boolean) => {
 				cleanup();
 				if (!drop) return done(null);
-				if (source && drawerHost.isOver(last.x, last.y)) {
+				if ((source || toDrawer) && drawerHost.isOver(last.x, last.y)) {
 					zones?.remove();
 					for (const text of [block.text, ...more]) drawerHost.add(text, last.x, last.y);
 					return done("drawer");
@@ -850,12 +850,15 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		let active: (() => void) | null = null;
 		let suppressClickUntil = 0;
 		let isTouch = false;
+		/** The drag may end on a drawer (the reader's highlights; a note's blocks always may). */
+		let toDrawer = false;
 		ctx.register(() => active?.());
 		// The drawer drags its entries the same way (to a canvas, a note).
-		noteBlocksHost.drag = (texts, x, y, pointerId, done) => {
+		noteBlocksHost.drag = (texts, x, y, pointerId, done, opts) => {
 			if (!texts.length) return;
 			active?.();
 			isTouch = pointerId !== null;
+			toDrawer = !!opts?.drawer;
 			startDrag({ from: -1, to: -1, text: texts[0]! }, null, x, y, pointerId, done, texts.slice(1));
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
