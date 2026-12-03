@@ -3,8 +3,9 @@ import type { ModuleContext } from "../../core/module";
 import type { CropRect } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
-import { borderCss, darkBackground, fillCss } from "../node-borders";
+import { borderCss, colorAt, darkBackground } from "../node-borders";
 import { strokeD } from "../drawing/render";
+import { familyCss } from "../text-align/fonts";
 import { clampRect, isFull } from "../image-crop/crop";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
 
@@ -88,7 +89,10 @@ export class CardFaces {
 			// The card's alignment and font, as on the board (see text-align/styles.css).
 			const extra = this.ctx.data.node(node).get();
 			if (extra.align) body.setAttribute("data-opc-align", extra.align);
-			if (extra.font) body.setAttribute("data-opc-font", extra.font);
+			if (extra.fontFamily) {
+				body.setAttribute("data-opc-font", "family");
+				body.setCssProps({ "--opc-font-family": familyCss(extra.fontFamily) });
+			} else if (extra.font) body.setAttribute("data-opc-font", extra.font);
 			pending = MarkdownRenderer.render(this.app, text, body, source, component);
 		}
 		if (actual) {
@@ -178,7 +182,8 @@ export class CardFaces {
 		// Its background, apart from its color (the border), with text that stays readable.
 		card.toggleClass("has-fill", !!extra.background);
 		if (extra.background) {
-			const css = fillCss(extra.background);
+			// A concrete color, read where the card's own color slots are defined.
+			const css = colorAt(node.nodeEl?.isConnected ? node.nodeEl : card, extra.background);
 			card.setCssProps({ "--opc-card-fill": css });
 			const dark = darkBackground(card.doc, css);
 			card.toggleClass("is-fill-dark", dark === true);

@@ -90,3 +90,16 @@ body.opc-mod-text-align .markdown-preview-view[data-opc-font="mono"],
 body.opc-mod-text-align[data-opc-font="mono"] .markdown-source-view.mod-cm6 .cm-scroller {
 	font-family: var(--font-monospace, ui-monospace, Menlo, Consolas, monospace);
 }
+
+/* A font of the system's list (the font list). */
+body.opc-mod-text-align .canvas-node[data-opc-font="family"] .markdown-preview-view,
+body.opc-mod-text-align .canvas-node[data-opc-font="family"] .markdown-source-view.mod-cm6 .cm-scroller,
+body.opc-mod-text-align .markdown-preview-view[data-opc-font="family"] {
+	font-family: var(--opc-font-family);
+}
+.opc-font-row {
+	font-size: 1.15em;
+}
+.is-selected-font .opc-font-row {
+	font-weight: 600;
+}

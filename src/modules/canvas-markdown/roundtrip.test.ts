@@ -5,7 +5,7 @@ import type { CanvasFileData, CanvasNodeData } from "../../data/json-canvas";
 import type { ElkLike } from "../auto-layout/layout";
 import { applyNote, type ApplyOptions } from "./apply";
 import { matchOutline, similarity } from "./match";
-import { exportClean, exportNote, formatData, readData, splitNote, type NoteData } from "./note";
+import { exportClean, exportNote, formatData, readData, readOptions, splitNote, type NoteData } from "./note";
 import { parseOutline, writeOutline, type OutlineItem } from "./outline";
 import { buildStructure } from "./structure";
 import { readPagedNote, sectionAt } from "./paged";
@@ -873,5 +873,28 @@ describe("named groups of the table of contents (a group inside a map)", () => {
 		expect(holds(golgi)).toBe(true);
 		expect(holds(nodes.get("aaaa0001")!)).toBe(true);
 		expect(holds(nodes.get("cccc0001")!)).toBe(false);
+	});
+});
+
+describe("clean note (data kept apart)", () => {
+	it("keeps groups inside a map, nested and with the same name, through note and back", async () => {
+		const t = (id: string, body: string, x: number, y: number): CanvasNodeData => ({ id, type: "text", text: body, x, y, width: 80, height: 40 });
+		const canvas: CanvasFileData = {
+			nodes: [
+				{ id: "g1", type: "group", label: "■", x: 280, y: -20, width: 300, height: 300 },
+				{ id: "g2", type: "group", label: "■", x: 300, y: 100, width: 200, height: 160 },
+				t("root", "Root", 0, 100),
+				t("a", "Alpha", 300, 0),
+				t("b", "Beta", 320, 120),
+				t("c", "Gamma", 320, 200),
+			],
+			edges: ["a", "b", "c"].map((id) => ({ id: `e${id}`, fromNode: "root", fromSide: "right" as const, toNode: id, toSide: "left" as const })),
+		};
+		const clean = exportClean(canvas, { ...exportOpts, notePath: "Maps/ADPKD.md" });
+		const items = parseOutline(splitNote(clean.md).outline, readOptions(clean.data));
+		matchOutline(items, clean.data.outline ?? []);
+		const result = await applyNote(items, clean.data, canvas, elk, options());
+		expect(result).toMatchObject({ added: 0, removed: 0 });
+		expect(result.data.nodes!.filter((n) => n.type === "group").map((n) => n.id).sort()).toEqual(["g1", "g2"]);
 	});
 });

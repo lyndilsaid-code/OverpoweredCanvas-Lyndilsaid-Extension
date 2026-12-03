@@ -50,11 +50,18 @@ body.opc-mod-node-borders .canvas-node.opc-has-border-color > svg.opc-shape path
 }
 /* A card's background, apart from its color (the border): over any card background a theme or a
    snippet sets, with text that stays readable on it. */
-body.opc-mod-node-borders .canvas-node.opc-has-fill > .canvas-node-container {
-	background-color: var(--opc-fill) !important;
+body.opc-mod-node-borders .canvas-node.opc-has-fill:not([data-opc-shape]) > .canvas-node-container {
+	background-color: var(--opc-bg-fill) !important;
 }
-body.opc-mod-node-borders .canvas-node.opc-has-fill > .canvas-node-container :is(.canvas-node-content, .markdown-embed-content, .markdown-preview-view) {
+body.opc-mod-node-borders .canvas-node.opc-has-fill:not([data-opc-shape]) > .canvas-node-container > .canvas-node-content {
+	background-color: var(--opc-bg-fill) !important;
+}
+body.opc-mod-node-borders .canvas-node.opc-has-fill > .canvas-node-container > .canvas-node-content :is(.markdown-embed-content, .markdown-preview-view) {
 	background-color: transparent !important;
+}
+/* A shaped card: the shape itself takes the background. */
+body.opc-mod-node-borders .canvas-node.opc-has-fill[data-opc-shape] > svg.opc-shape .opc-shape-body {
+	fill: var(--opc-bg-fill) !important;
 }
 body.opc-mod-node-borders .canvas-node.opc-fill-dark > .canvas-node-container {
 	--text-normal: #f4f4f4;

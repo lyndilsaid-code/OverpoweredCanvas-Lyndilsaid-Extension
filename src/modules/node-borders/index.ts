@@ -29,6 +29,50 @@ export function borderCss(color: string): string {
 /** A stored background ("fill") as CSS: a canvas color slot or "#rrggbb". */
 export const fillCss = borderCss;
 
+/** A value of a theme's color variable is an "r, g, b" triple (Obsidian's own), not a whole color. */
+function isTriple(value: string): boolean {
+	return /^\d+(\.\d+)?\s*,?\s+\d|^\d+(\.\d+)?\s*,/.test(value);
+}
+
+/**
+ * A stored color as a concrete CSS color, read where the card is: a theme, a snippet or the canvas
+ * itself can give the color slots other values there than on the page's body (a whole color on the
+ * body but a triple on the board made the background "no color at all" while the text took the
+ * color for a dark background).
+ */
+export function colorAt(el: Element | null | undefined, color: string): string {
+	if (!/^\d+$/.test(color)) return color;
+	const name = `--canvas-color-${color}`;
+	const doc = el?.ownerDocument ?? activeDocument;
+	const raw = (el?.isConnected ? getComputedStyle(el).getPropertyValue(name).trim() : "") || getComputedStyle(doc.body).getPropertyValue(name).trim();
+	if (!raw) return `rgb(var(${name}))`;
+	return isTriple(raw) ? `rgb(${raw})` : raw;
+}
+
+/**
+ * Paints a card's background straight on its box (inline and important, so no theme or snippet
+ * rule can cover it) and lets its content show it; `css` null takes it off.
+ */
+export function paintFill(nodeEl: HTMLElement, css: string | null): void {
+	const box = nodeEl.querySelector<HTMLElement>(":scope > .canvas-node-container");
+	if (!box) return;
+	// A shaped card: its shape takes the color (styles.css), the box around it stays clear.
+	if (nodeEl.hasAttribute("data-opc-shape")) css = null;
+	if (css) box.style.setProperty("background-color", css, "important");
+	else box.style.removeProperty("background-color");
+	// The content gets the same color (a theme or snippet may paint that layer instead of the box),
+	// the layers inside it none, so the color shows whichever layer a theme paints.
+	const content = box.querySelector<HTMLElement>(":scope > .canvas-node-content");
+	if (content) {
+		if (css) content.style.setProperty("background-color", css, "important");
+		else content.style.removeProperty("background-color");
+	}
+	for (const el of Array.from(box.querySelectorAll<HTMLElement>(":scope > .canvas-node-content > .markdown-embed-content, :scope > .canvas-node-content > .markdown-embed-content > .markdown-preview-view"))) {
+		if (css) el.style.setProperty("background-color", "transparent", "important");
+		else el.style.removeProperty("background-color");
+	}
+}
+
 /**
  * Whether text on this background must be light: the color as the page resolves it (theme
  * variables included), by its luminance. Null when it can't be read.
@@ -51,6 +95,23 @@ export function darkBackground(doc: Document, css: string): boolean | null {
 /** The picker of background colors: none, the six canvas colors, and the theme's extra ones. */
 const FILL_SLOTS = ["1", "2", "3", "4", "5", "6"];
 const swatch = (css: string) => `<svg viewBox="0 0 22 16" width="22" height="16"><rect x="2" y="2" width="18" height="12" rx="3" fill="${css}" stroke="currentColor" stroke-opacity="0.3"/></svg>`;
+
+/** A card's background (or none), with text that stays readable on it. */
+function paintNode(nodeEl: HTMLElement, fill: string | undefined, board: HTMLElement | undefined): void {
+	nodeEl.toggleClass("opc-has-fill", !!fill);
+	if (!fill) {
+		nodeEl.style.removeProperty("--opc-bg-fill");
+		nodeEl.removeClass("opc-fill-dark", "opc-fill-light");
+		paintFill(nodeEl, null);
+		return;
+	}
+	const css = colorAt(nodeEl.isConnected ? nodeEl : board, fill);
+	nodeEl.style.setProperty("--opc-bg-fill", css);
+	paintFill(nodeEl, css);
+	const dark = darkBackground(nodeEl.doc, css);
+	nodeEl.toggleClass("opc-fill-dark", dark === true);
+	nodeEl.toggleClass("opc-fill-light", dark === false);
+}
 
 /** Solid / dotted / dashed / invisible borders on any node, groups included; and backgrounds. */
 export const nodeBordersModule = defineModule({
@@ -76,25 +137,27 @@ export const nodeBordersModule = defineModule({
 				else node.nodeEl.style.removeProperty("--opc-border-color");
 				// Its background, apart from its color (the border), with text that stays readable.
 				node.nodeEl.toggleClass("opc-has-fill", !!extra.background);
-				if (extra.background) {
-					const css = fillCss(extra.background);
-					node.nodeEl.style.setProperty("--opc-fill", css);
-					const dark = darkBackground(node.nodeEl.doc, css);
-					node.nodeEl.toggleClass("opc-fill-dark", dark === true);
-					node.nodeEl.toggleClass("opc-fill-light", dark === false);
-				} else {
-					node.nodeEl.style.removeProperty("--opc-fill");
-					node.nodeEl.removeClass("opc-fill-dark", "opc-fill-light");
-				}
+				paintNode(node.nodeEl, extra.background, node.canvas?.wrapperEl);
 			},
 			clear: (node) => {
 				node.nodeEl.removeAttribute("data-opc-border");
 				node.nodeEl.removeClass("opc-has-border-width", "opc-has-border-color", "opc-has-fill", "opc-fill-dark", "opc-fill-light");
 				node.nodeEl.style.removeProperty("--opc-border-width");
 				node.nodeEl.style.removeProperty("--opc-border-color");
-				node.nodeEl.style.removeProperty("--opc-fill");
+				node.nodeEl.style.removeProperty("--opc-bg-fill");
+				paintFill(node.nodeEl, null);
 			},
 		});
+		// A theme or snippet that changes the colors: the backgrounds follow.
+		ctx.registerEvent(
+			ctx.app.workspace.on("css-change", () => {
+				for (const canvas of ctx.canvases())
+					for (const node of canvas.nodes.values()) {
+						const fill = ctx.data.node(node).get().background;
+						if (fill) paintNode(node.nodeEl, fill, canvas.wrapperEl);
+					}
+			}),
+		);
 
 		ctx.addMenuButton({
 			id: "border",

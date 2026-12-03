@@ -19,9 +19,12 @@ function key(item: OutlineItem): string {
 	return normalizeText(item.text).toLowerCase();
 }
 
-/** Groups and the free-cards list are headings; a bullet can't be one. */
+/**
+ * Groups and the free-cards list are headings, and a bullet can't be one, except a group inside
+ * a map (a named group of the grid), which is written as a bullet under its card.
+ */
 function compatible(next: OutlineItem, old: OutlineItem): boolean {
-	return old.kind === "node" || next.heading !== undefined;
+	return old.kind === "node" || next.heading !== undefined || (old.kind === "group" && old.heading === undefined);
 }
 
 function bigrams(s: string): Map<string, number> {

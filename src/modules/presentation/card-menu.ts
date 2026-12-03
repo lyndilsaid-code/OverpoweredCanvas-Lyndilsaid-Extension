@@ -7,6 +7,7 @@ import { Menu, Notice } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { BORDER_STYLES, CARD_FONTS, TEXT_ALIGNS } from "../../data/schema";
+import { FontPickerModal } from "../text-align/fonts";
 import type { I18nKey } from "../../i18n";
 import { FONT_ICONS } from "../text-align";
 import { addSubmenu } from "../../ui/submenu";
@@ -155,6 +156,12 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 	submenu(t("presentation.toc.lasso.font"), "pen-line", (m) => {
 		m.addItem((i) => i.setTitle(t("presentation.toc.lasso.default")).setIcon("type").onClick(() => look({ font: null })));
 		for (const f of CARD_FONTS) m.addItem((i) => i.setTitle(t(`textAlign.font.${f}` as I18nKey)).setIcon(FONT_ICONS[f]).onClick(() => look({ font: f })));
+		m.addItem((i) =>
+			i
+				.setTitle(t("textAlign.font.other"))
+				.setIcon("list")
+				.onClick(() => new FontPickerModal(ctx.app, t, ctx.data.node(target).get().fontFamily, (fontFamily) => look({ fontFamily })).open()),
+		);
 	});
 	submenu(t("textAlign.button"), "align-left", (m) => {
 		for (const a of TEXT_ALIGNS) m.addItem((i) => i.setTitle(t(`textAlign.${a}` as I18nKey)).setIcon(a === "justify" ? "align-justify" : a === "center" ? "align-center" : a === "end" ? "align-right" : "align-left").onClick(() => look({ align: a === "start" ? null : a })));

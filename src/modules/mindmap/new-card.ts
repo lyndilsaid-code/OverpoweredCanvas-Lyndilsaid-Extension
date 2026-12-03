@@ -12,7 +12,10 @@ import { nodeType } from "../shared";
 export const newCardHost: { inherit: boolean; layout: boolean } = { inherit: true, layout: true };
 
 /** What a new card copies from its card besides the color: how its text and outline look. */
-const STYLE_KEYS = ["fontSize", "font", "styles", "border", "borderWidth", "borderColor", "background", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
+const STYLE_KEYS = ["fontSize", "font", "fontFamily", "styles", "border", "borderWidth", "borderColor", "background", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
+
+/** How a card sizes itself to its text (auto-resize modes). */
+const SIZE_KEYS = ["autoResize", "autoWidth", "autoFit", "autoWrap"] as const satisfies readonly (keyof OpcNode)[];
 
 /** Gives `to` the color, text size, font and style attributes of `from` (not a group's). Run inside the undo step. */
 export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undefined, to: CanvasNodeLike, history = true): void {
@@ -21,6 +24,8 @@ export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undef
 	const extra = ctx.data.node(from).get();
 	const patch: Record<string, unknown> = {};
 	for (const key of STYLE_KEYS) if (extra[key] !== undefined) patch[key] = key === "styles" ? { ...extra.styles } : extra[key];
+	// Its size mode too (fit to the text, height, width), over the one new cards start with.
+	if (nodeType(to) === "text" && SIZE_KEYS.some((k) => extra[k] !== undefined)) for (const key of SIZE_KEYS) patch[key] = extra[key];
 	if (Object.keys(patch).length) ctx.data.node(to).set(patch as Partial<OpcNode>, { history });
 }
 
