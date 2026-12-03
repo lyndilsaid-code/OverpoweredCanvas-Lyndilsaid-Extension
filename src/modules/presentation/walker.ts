@@ -336,7 +336,14 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		const node = canvas.nodes.get(id);
 		const walk = walks.get(canvas);
 		if (!node || !walk || walk.wasReadonly || canvas.readonly) return false;
-		const ok = mutate(ctx, canvas, () => node.moveAndResize({ x: node.x, y: node.y, width: size.width, height: size.height }));
+		// Only a real change (a resize to the same size is not free, see CLAUDE.md).
+		if (size.width === node.width && size.height === node.height) return true;
+		const ok = mutate(ctx, canvas, () => {
+			node.moveAndResize({ x: node.x, y: node.y, width: size.width, height: size.height });
+			// Sized by hand: the card no longer fits itself to its text, so it keeps this size (it
+			// went back to its old size when auto-resize fitted it again).
+			ctx.data.node(node).set({ autoResize: undefined, autoWidth: undefined, autoFit: undefined, autoWrap: undefined, sizedByHand: true });
+		});
 		if (ok) {
 			ctx.events.emit("column-card-resized", canvas, node);
 			void relayoutMap(ctx, canvas, node).catch((e) => logError("[overpowered-canvas] columns: layout", e));

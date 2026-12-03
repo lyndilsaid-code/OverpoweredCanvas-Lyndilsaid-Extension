@@ -379,6 +379,15 @@ body.opc-mod-presentation .opc-columns-body {
 	font-size: inherit;
 	user-select: text;
 }
+/* Tallest card (setting): longer text scrolls inside the card. */
+body.opc-mod-presentation .opc-columns-card:not(.is-actual) > .opc-columns-body {
+	max-height: var(--opc-columns-max-height, none);
+	overflow-y: auto;
+}
+body.opc-mod-presentation .opc-columns-card:not(.is-actual) > .opc-columns-editor {
+	max-height: var(--opc-columns-max-height, none);
+	overflow-y: auto;
+}
 body.opc-mod-presentation .opc-columns-card.is-path {
 	opacity: 0.8;
 }

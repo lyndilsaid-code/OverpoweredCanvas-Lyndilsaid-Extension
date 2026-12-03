@@ -37,6 +37,10 @@ interface PresentationSettings {
 	columnActualSize: boolean;
 	/** The column view runs top to bottom (levels as rows) instead of left to right. */
 	columnVertical: boolean;
+	/** Tallest card in the column view (px; 0 = no limit): longer text scrolls inside the card. */
+	columnMaxHeight: number;
+	/** Space (px) between where a column is cut and the children's column. */
+	columnCutGap: number;
 	/** Table of contents: a simple grid, or cells arranged freely into groups. */
 	tocMode: TocMode;
 	/** Table of contents, simple grid: cells in a row. */
@@ -124,7 +128,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -135,6 +139,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 			columnWidth: num(s.columnWidth, 160, 1200, defaults.columnWidth),
 			columnActualSize: typeof s.columnActualSize === "boolean" ? s.columnActualSize : defaults.columnActualSize,
 			columnVertical: typeof s.columnVertical === "boolean" ? s.columnVertical : defaults.columnVertical,
+			columnMaxHeight: s.columnMaxHeight === 0 ? 0 : num(s.columnMaxHeight, 60, 4000, defaults.columnMaxHeight),
+			columnCutGap: num(s.columnCutGap, 0, 400, defaults.columnCutGap),
 			tocMode: s.tocMode === "simple" ? "simple" : "free",
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
@@ -167,7 +173,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			keys: ctx.settings.walkKeys,
 			tapZones: ctx.settings.walkTapZones,
 			hints: ctx.settings.walkHints,
-			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical },
+			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap },
 		}), () => void ctx.updateSettings({ columnVertical: !ctx.settings.columnVertical }));
 		// The table of contents and the walk (with the column view) take turns on a board.
 		const toc = enableToc(
@@ -208,7 +214,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			walker.start(canvas, from, inColumns);
 		};
 		ctx.onSettingsChange((next, prev) => {
-			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical) walker.refresh();
+			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap) walker.refresh();
 			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize"] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
@@ -743,6 +749,29 @@ export const presentationModule = defineModule<PresentationSettings>({
 					if (n >= 160 && n <= 1200) void ctx.updateSettings({ columnWidth: Math.round(n) });
 				});
 			});
+		new Setting(el)
+			.setName(ctx.t("presentation.columnMaxHeight.name"))
+			.setDesc(ctx.t("presentation.columnMaxHeight.desc"))
+			.addText((t) => {
+				t.inputEl.type = "number";
+				t.setPlaceholder(ctx.t("presentation.columnMaxHeight.none"))
+					.setValue(ctx.settings.columnMaxHeight ? String(ctx.settings.columnMaxHeight) : "")
+					.onChange((v) => {
+						const n = Number(v);
+						if (!v.trim() || n === 0) void ctx.updateSettings({ columnMaxHeight: 0 });
+						else if (n >= 60 && n <= 4000) void ctx.updateSettings({ columnMaxHeight: Math.round(n) });
+					});
+			});
+		new Setting(el)
+			.setName(ctx.t("presentation.columnCutGap.name"))
+			.setDesc(ctx.t("presentation.columnCutGap.desc"))
+			.addSlider((s) =>
+				s
+					.setLimits(0, 120, 4)
+					.setValue(ctx.settings.columnCutGap)
+					.setDynamicTooltip()
+					.onChange((v) => ctx.updateSettings({ columnCutGap: v })),
+			);
 		new Setting(el)
 			.setName(ctx.t("presentation.columnActualSize.name"))
 			.setDesc(ctx.t("presentation.columnActualSize.desc"))

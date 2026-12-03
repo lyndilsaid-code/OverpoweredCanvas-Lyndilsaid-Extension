@@ -26,8 +26,8 @@ export function columnPositions(reaches: number[], gap: number): number[] {
  * wider than the card the next column continues from are cut there, so nothing of an earlier
  * column shows behind a later one). The last column is never cut (null).
  */
-export function columnClips(starts: number[]): (number | null)[] {
-	return starts.map((x, i) => (i + 1 < starts.length ? starts[i + 1]! - x : null));
+export function columnClips(starts: number[], space = 0): (number | null)[] {
+	return starts.map((x, i) => (i + 1 < starts.length ? Math.max(0, starts[i + 1]! - x - space) : null));
 }
 
 /** The view at `zoom` with the middle of the layout in the middle of the screen. */

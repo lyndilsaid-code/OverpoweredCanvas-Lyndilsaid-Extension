@@ -29,6 +29,10 @@ export interface ColumnOptions {
 	 * a text). Otherwise left to right, each level a column.
 	 */
 	vertical: boolean;
+	/** Tallest card (px; 0 = no limit): longer text scrolls inside it. */
+	maxHeight: number;
+	/** Space (px) between where a column is cut and the next column. */
+	cutGap: number;
 }
 
 /** A tool of the column view: drawing, the highlighter, the text color tool. */
@@ -72,7 +76,8 @@ const TAP_MOVE = 6;
 /** Two taps on the same card within this time edit it. */
 const DOUBLE_TAP_MS = 400;
 /** Room between two columns, in px at zoom 1. */
-const GAP = 32;
+/** How far a card wider than the card its next column continues from may reach before it is cut (px). */
+const CUT_ROOM = 16;
 /** Smallest card a resize leaves (board units). */
 const MIN_CARD = 40;
 /** Arrow keys on the resize handle: this many board units a press (Shift: five times). */
@@ -192,7 +197,7 @@ export class ColumnView {
 		this.el.toggleClass("is-actual-size", opts.actualSize);
 		const canvasFont = this.faces.canvasFontSize();
 		const columnFont = opts.fontSize > 0 ? opts.fontSize : canvasFont;
-		this.el.setCssProps({ "--opc-columns-font-size": `${columnFont}px`, "--opc-columns-width": `${opts.width}px` });
+		this.el.setCssProps({ "--opc-columns-font-size": `${columnFont}px`, "--opc-columns-width": `${opts.width}px`, "--opc-columns-max-height": opts.maxHeight ? `${opts.maxHeight}px` : "none" });
 		this.renderTools();
 		const editable = this.host.editable();
 		const onPath = new Set(path);
@@ -529,18 +534,23 @@ export class ColumnView {
 	 * from; the current card's column in the middle of the screen; each column's card on the way
 	 * at mid-height and the children's block centered on their parent.
 	 */
+	/** From one column to the next: a little room past a card (where wider cards are cut), then the space set. */
+	private gap(): number {
+		return CUT_ROOM + this.host.options().cutGap;
+	}
+
 	private layout(animate: boolean): void {
 		const { width, height } = this.size();
 		// Hidden (a background tab, a minimized window): placed when it shows again.
 		if (width === 0 || height === 0) return;
 		this.el.toggleClass("is-settling", animate);
 		if (this.vertical) return this.layoutRows(width, height);
-		const xs = columnPositions(this.placed.map((p) => p.reach), GAP);
+		const xs = columnPositions(this.placed.map((p) => p.reach), this.gap());
 		const mid = this.placed[this.middle];
 		const cur = mid?.column.querySelector<HTMLElement>(".opc-columns-card.is-current");
 		const centerX = mid ? xs[this.middle]! + (cur ? cur.offsetWidth : mid.width) / 2 : 0;
 		this.track.style.transform = `translateX(${Math.round(width / 2 - centerX)}px)`;
-		const clips = columnClips(xs);
+		const clips = columnClips(xs, this.host.options().cutGap);
 		this.placed.forEach((p, i) => {
 			p.column.style.left = `${xs[i]}px`;
 			// Nothing of this column shows past the start of the next one (wide siblings, big images).
@@ -569,8 +579,8 @@ export class ColumnView {
 			const tallest = Math.max(0, ...cards.map((c) => c.offsetHeight));
 			return this.actualLevels && p.card ? p.card.offsetHeight : tallest;
 		});
-		const ys = columnPositions(reach, GAP);
-		const clips = columnClips(ys);
+		const ys = columnPositions(reach, this.gap());
+		const clips = columnClips(ys, this.host.options().cutGap);
 		const mid = this.placed[this.middle];
 		const cur = mid?.column.querySelector<HTMLElement>(".opc-columns-card.is-current");
 		const centerY = mid ? ys[this.middle]! + (cur ? cur.offsetHeight : reach[this.middle]!) / 2 : 0;
