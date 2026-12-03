@@ -346,6 +346,17 @@ export function moveIn(arr: TocArrangement, moving: TocMoving, drop: TocDrop, ch
 	if (!source) return arr;
 	let payload = source.tree;
 	const moved = new Set(cardsOf(payload));
+	if (drop.kind === "beside" && moving.kind === "card") {
+		// A card dropped at the edge of the sub-group it is in (between its outline and its first
+		// or last cell): it goes to that end inside the sub-group.
+		const own = findSub(arr, drop.sub);
+		const cards = own ? cardsOf(own.split).filter((c) => !moved.has(c)) : [];
+		// Along the sub-group's own direction only (top or bottom of a column): a slip across it changes nothing.
+		if (own && own.split.dir === axisOf(drop.side) && cards.length < cardsOf(own.split).length) {
+			const anchor = drop.side === "top" || drop.side === "left" ? cards[0] : cards[cards.length - 1];
+			return anchor ? moveIn(arr, moving, { kind: "cell", card: anchor, side: drop.side }, children, newId) : arr;
+		}
+	}
 	if (drop.kind === "cell" || drop.kind === "sub" || drop.kind === "beside") {
 		if (drop.kind !== "beside" && moved.has(drop.card)) return arr;
 		const sub = drop.kind === "beside" ? findSub(arr, drop.sub) : null;

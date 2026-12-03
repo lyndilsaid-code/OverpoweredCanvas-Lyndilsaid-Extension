@@ -321,3 +321,13 @@ describe("frames in lines", () => {
 		expect(frameLine(205)).toBe(2);
 	});
 });
+
+describe("a card dropped at the edge of its own sub-group", () => {
+	it("goes to that end inside the sub-group", () => {
+		const arr = {
+			rows: [[{ id: "b1", tree: { dir: "col", items: ["e", { dir: "row", items: [{ dir: "col", items: ["f", "h"], group: { id: "red", color: "3" } }], group: { id: "blue", color: "1" } }] }, color: "4" }]],
+		} as unknown as TocArrangement;
+		const out = moveIn(arr, { kind: "card", card: "h" }, { kind: "beside", sub: "red", side: "top" }, ["f", "h", "e"], "n");
+		expect(JSON.stringify(out.rows[0]![0]!.tree)).toContain('"items":["h","f"],"group":{"id":"red"');
+	});
+});

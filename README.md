@@ -221,7 +221,7 @@ button goes up): a simple grid of N cells per row, or a free arrangement where a
 another one forms a colored cell group, and a cell dropped beside or below a cell of its own stacks
 there without a group (short cells sit beside a tall one with no gap); a group dragged into another
 one goes in whole, as a sub-group; drop guides show between cells, between a cell and a group's
-border and beside sub-groups at any depth, and a tap or a short slip never moves a cell (with sub-groups inside them, your own colors,
+border and beside sub-groups at any depth (between its own sub-group's outline and its first or last cell, a cell moves to that end of it), and a tap or a short slip never moves a cell (with sub-groups inside them, your own colors,
 thickness, line and corners per group, and a lock against moving them by accident), saved with the canvas. The pen, highlighter and text
 color work on the cells too, into the same ink and marks as on the board. Handwriting stays smooth on boards with thousands of strokes; the drawing
 bar turns pen writing into text cards (the device's own handwriting recognition), cards can show
