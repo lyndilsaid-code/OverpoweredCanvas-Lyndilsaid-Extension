@@ -77,6 +77,7 @@ export interface PublicEventMap {
 	"canvas-updated-from-note": [canvasFile: TFile, note: TFile, added: number, removed: number, updated: number];
 	"note-block-dropped": [canvas: CanvasLike, node: CanvasNodeLike];
 	"view-blocks-dropped": [canvas: CanvasLike, view: "grid" | "columns", cards: number];
+	"drawer-entry-added": [source: "pdf" | "drop", where: "end" | "below" | "skipped"];
 	"card-relinked": [canvas: CanvasLike, node: CanvasNodeLike];
 	"text-highlighted": [canvas: CanvasLike, node: CanvasNodeLike];
 	"text-colored": [canvas: CanvasLike, node: CanvasNodeLike];

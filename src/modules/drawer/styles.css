@@ -246,3 +246,19 @@ body.opc-mod-drawer .opc-drawer-tab-n {
 body.opc-mod-drawer .opc-drawer-tab {
 	flex-direction: column;
 }
+/* The insertion point: what comes in goes right below it (a bar under it shows where). */
+body.opc-mod-drawer .opc-drawer-entry.is-anchor {
+	margin-bottom: 10px;
+	box-shadow: 0 6px 0 -3px var(--interactive-accent);
+}
+body.opc-mod-drawer .opc-drawer-anchor {
+	position: absolute;
+	bottom: 2px;
+	right: 4px;
+	display: flex;
+	color: var(--interactive-accent);
+}
+body.opc-mod-drawer .opc-drawer-anchor svg {
+	width: 16px;
+	height: 16px;
+}

@@ -104,7 +104,7 @@ finds any note to put in the drawer, or opens the note shown. Its headings, bull
 show as bullet entries with their levels, quotes from PDF++ in their highlight color, and blank
 lines as a space (add or remove one from the picked entries). While a drawer is shown, text you
 select in a PDF with PDF++ goes straight into its current section (the highlighter button turns it
-off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). Entries already
+off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). A tap on an entry makes it the insertion point: what comes in goes right below it, in order, instead of at the end (tap it again to go back to the end). Entries already
 used get a check and are struck through; the next one is highlighted and scrolled to. Up to six
 drawers can be open at once (the ⧉ button), each with its own section. Its button is in the side
 bar of the canvas, in the grid's bar and on the walking pad of the columns; its commands (new
@@ -375,7 +375,7 @@ Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up th
 **Restore this file from a backup…**) or the command palette.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
-checks) picks several; sections, notes, capture and a new drawer are buttons under its title. A
+checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long
