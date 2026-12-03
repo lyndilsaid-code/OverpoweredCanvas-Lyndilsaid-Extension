@@ -73,6 +73,14 @@ named group alone (only that card moves, with its pen strokes) and takes the loo
 board the boxes of named groups are laid out like the grid (sub-groups side by side or stacked as
 in the frame, with room for their labels) and take the grid's colors, so they never overlap.
 
+**Grid cascade view** (Lyndilsaid Extension, off by default) — with the columns button in the grid's
+bottom bar or the setting **Grid: cascade view**, a card's grid opens beside the grid it is in (to
+the right or below, setting **Grid: cascade opens**), as in the column view, and the view glides on
+to it. The grids before stay in sight: the card the next grid was opened from has an accent outline
+and a pointer toward it, and that grid's border takes the same color. Tap a grid before to go back
+to it, or a card there with an arrow to open its grid instead; the back button closes the last one.
+Turned on deep in a map, it shows the grids above at once.
+
 **Grid tools** (Lyndilsaid Extension) — in the grid's bottom bar: **+** adds a card to the frame
 (a child of the frame's card, edited at once); separator **bars** (across the whole frame on a row
 of their own, as tall as their row between cells, stopping at a group's border) and separator
@@ -404,7 +412,8 @@ tap the name to edit it, hold it to take it out; **Convert to named groups** is 
 palette and the tab's ⋮ menu.
 Adding a child or a sibling without keys: the "+" beside a selected card. Moving to the parent, a
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
-in the grid without keys: its Undo and Redo buttons. The grid's lasso menu: long press a picked
+in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
+button in the grid's bottom bar. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the
