@@ -668,6 +668,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 					const created = first as CanvasNodeLike;
 					if (kind === "child") walk.visited.set(node.id, created.id);
 					go(canvas, walk, created.id);
+					ctx.events.emit("view-blocks-dropped", canvas, "columns", items.length);
 					return true;
 				},
 			};

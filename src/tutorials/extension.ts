@@ -442,6 +442,7 @@ const drawer: TutorialDefinition = {
 			demo: (rt) => void rt.command("drawer:toggle"),
 		},
 		{ title: "tut.drawer.fill.title", body: "tut.drawer.fill.body" },
+		{ title: "tut.drawer.pdf.title", body: "tut.drawer.pdf.body" },
 		{
 			title: "tut.drawer.drag.title",
 			body: "tut.drawer.drag.body",
@@ -455,7 +456,15 @@ const drawer: TutorialDefinition = {
 				});
 			},
 		},
-		{ title: "tut.drawer.views.title", body: "tut.drawer.views.body" },
+		{
+			title: "tut.drawer.views.title",
+			body: "tut.drawer.views.body",
+			task: "tut.drawer.views.task",
+			touch: "tut.drawer.views.touch",
+			check: (rt) => rt.seen("view-blocks-dropped"),
+			// Opens the grid of the board; dragging an entry into it is left to the user.
+			demo: (rt) => void rt.command("presentation:toc"),
+		},
 		{ title: "tut.drawer.end.title", body: "tut.drawer.end.body" },
 	],
 };

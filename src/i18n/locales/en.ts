@@ -42,6 +42,8 @@ export const en = {
 	"settings.tabs.home": "Start",
 	"settings.tabs.extension": "Extension",
 	"settings.tabs.presentation": "Grid & columns",
+	"settings.tabs.dragdrop": "Drag & drop",
+	"settings.search.none": "No option matches.",
 	"settings.tabs.mindmap": "Mind map",
 	"settings.tabs.cards": "Cards & drawing",
 	"settings.tabs.more": "More",

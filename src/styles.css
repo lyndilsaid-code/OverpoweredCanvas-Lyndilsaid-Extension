@@ -198,7 +198,63 @@ body.canvas-kit-hide-bottom-bar .canvas-card-menu.opc-has-card-buttons > .canvas
 	position: sticky;
 	top: 0;
 	z-index: 3;
+	/* Room above the tabs, so a window's close button never covers them (iPad). */
+	padding-top: var(--size-4-3);
 	background: var(--background-primary);
+	border-bottom: 2px solid var(--background-modifier-border);
+}
+body.is-mobile button.opc-settings-tab {
+	min-height: 58px;
+	min-width: 72px;
+	padding: var(--size-4-2) var(--size-4-3);
+}
+body.is-mobile .opc-settings-tab-icon svg {
+	width: 22px;
+	height: 22px;
+}
+/* What the search finds, to jump to. */
+.opc-settings-suggest {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 40vh;
+	overflow-y: auto;
+	margin-top: var(--size-4-1);
+}
+button.opc-settings-suggest-item {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	height: auto;
+	min-height: 36px;
+	padding: var(--size-4-1) var(--size-4-2);
+	text-align: start;
+	box-shadow: none;
+	background: var(--background-secondary);
+}
+.opc-settings-suggest-where {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+.opc-settings-suggest-none {
+	padding: var(--size-4-1) var(--size-4-2);
+	color: var(--text-muted);
+}
+/* Clear separations between the sections and between features. */
+.setting-group.opc-settings-group {
+	margin-top: var(--size-4-6);
+	border-top: 4px solid var(--interactive-accent);
+	padding-top: var(--size-4-2);
+}
+.setting-group.opc-settings-group > .setting-item-heading {
+	background: var(--background-secondary);
+	border-radius: var(--radius-s);
+	padding-inline: var(--size-4-2);
+}
+.setting-item[data-opc-module] {
+	border-top: 2px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+	padding-top: var(--size-4-3);
 }
 .opc-settings-tabs-row { display: block; padding-block: var(--size-4-1); }
 .opc-settings-tabs { display: flex; flex-wrap: wrap; gap: var(--size-4-1); }

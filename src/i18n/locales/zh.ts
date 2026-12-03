@@ -40,6 +40,8 @@ export const zh: Record<I18nKey, string> = {
 	"settings.tabs.home": "开始",
 	"settings.tabs.extension": "扩展",
 	"settings.tabs.presentation": "网格和列",
+	"settings.tabs.dragdrop": "拖放",
+	"settings.search.none": "没有匹配的选项。",
 	"settings.tabs.mindmap": "思维导图",
 	"settings.tabs.cards": "卡片和绘图",
 	"settings.tabs.more": "更多",

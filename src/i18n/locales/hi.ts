@@ -40,6 +40,8 @@ export const hi: Record<I18nKey, string> = {
 	"settings.tabs.home": "शुरुआत",
 	"settings.tabs.extension": "एक्सटेंशन",
 	"settings.tabs.presentation": "ग्रिड और कॉलम",
+	"settings.tabs.dragdrop": "खींचें और छोड़ें",
+	"settings.search.none": "कोई विकल्प मेल नहीं खाता।",
 	"settings.tabs.mindmap": "माइंड मैप",
 	"settings.tabs.cards": "कार्ड और ड्रॉइंग",
 	"settings.tabs.more": "और",

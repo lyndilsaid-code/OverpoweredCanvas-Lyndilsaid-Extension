@@ -40,6 +40,8 @@ export const ja: Record<I18nKey, string> = {
 	"settings.tabs.home": "はじめに",
 	"settings.tabs.extension": "拡張",
 	"settings.tabs.presentation": "グリッドと列",
+	"settings.tabs.dragdrop": "ドラッグ&ドロップ",
+	"settings.search.none": "一致するオプションはありません。",
 	"settings.tabs.mindmap": "マインドマップ",
 	"settings.tabs.cards": "カードと描画",
 	"settings.tabs.more": "その他",

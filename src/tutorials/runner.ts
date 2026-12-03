@@ -67,6 +67,7 @@ const WATCHED_EVENTS = [
 	"outline-copied",
 	"outline-inserted",
 	"note-block-dropped",
+	"view-blocks-dropped",
 	"card-relinked",
 	"kanban-moved",
 	"query-group-refreshed",

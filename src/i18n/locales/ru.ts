@@ -40,6 +40,8 @@ export const ru: Record<I18nKey, string> = {
 	"settings.tabs.home": "Начало",
 	"settings.tabs.extension": "Расширение",
 	"settings.tabs.presentation": "Сетка и колонки",
+	"settings.tabs.dragdrop": "Перетаскивание",
+	"settings.search.none": "Нет подходящих параметров.",
 	"settings.tabs.mindmap": "Карта мыслей",
 	"settings.tabs.cards": "Карточки и рисование",
 	"settings.tabs.more": "Ещё",

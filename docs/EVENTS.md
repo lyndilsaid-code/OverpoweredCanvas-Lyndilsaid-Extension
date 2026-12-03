@@ -72,6 +72,7 @@ read-only unless you know the internals. Payloads are listed below; types are in
 | `outline-inserted` | canvas, nodes |
 | `note-exported` | canvasFile, note |
 | `note-block-dropped` | canvas, node (a block dragged or sent from a note) |
+| `view-blocks-dropped` | canvas, view (`"grid"` or `"columns"`), cards (blocks from a note or the drawer dropped into an open grid or column view) |
 | `card-relinked` | canvas, node (a card moved onto a child / sibling target of another card) |
 | `text-highlighted` | canvas, node (words highlighted or unhighlighted with the text highlighter) |
 | `text-colored` | canvas, node (words colored, or their color taken off, with the text color tool) |

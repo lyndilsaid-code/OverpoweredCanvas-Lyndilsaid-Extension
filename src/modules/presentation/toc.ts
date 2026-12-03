@@ -1447,6 +1447,7 @@ export class TocView {
 		});
 		if (!ok || !tops.length) return false;
 		this.render(true);
+		this.ctx.events.emit("view-blocks-dropped", this.canvas, "grid", tops.length);
 		return true;
 	}
 
