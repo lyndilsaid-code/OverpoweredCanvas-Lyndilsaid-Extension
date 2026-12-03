@@ -290,14 +290,15 @@ class DrawerPanel {
 			chip.toggleClass("is-on", this.color === c);
 			chip.addEventListener("click", () => {
 				this.color = this.color === c ? null : c;
-				this.renderList();
+				void this.renderList();
 			});
 		}
 	}
 
-	renderList(): void {
+	/** Draws the entries; resolves once their text is laid out (heights known). */
+	renderList(): Promise<void> {
 		const list = this.list;
-		if (!list) return;
+		if (!list) return Promise.resolve();
 		const { app, t } = this.ctx;
 		const scroll = list.scrollTop;
 		this.component?.unload();
@@ -310,8 +311,9 @@ class DrawerPanel {
 		const shown = this.visible();
 		if (!shown.some((e) => e.kind !== "gap")) {
 			list.createDiv({ cls: "opc-drawer-empty", text: this.entries.length ? t("drawer.noMatch") : t("drawer.nothing") });
-			return;
+			return Promise.resolve();
 		}
+		const rendering: Promise<void>[] = [];
 		const palette = this.s.colors();
 		const anchorLine = this.anchor ? (this.entries.find((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)?.line ?? null) : null;
 		for (const entry of shown) {
@@ -345,15 +347,22 @@ class DrawerPanel {
 				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
 			}
 			const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
-			void MarkdownRenderer.render(app, entry.text, body, this.notePath(), this.component)
+			const rendered = MarkdownRenderer.render(app, entry.text, body, this.notePath(), this.component)
 				.then(() => {
 					// Pictures are dragged with their entry: no system menu, no native drag of the image.
 					for (const img of Array.from(body.querySelectorAll("img"))) img.setAttribute("draggable", "false");
 				})
 				.catch((err) => logError("[overpowered-canvas] drawer: render", err));
+			rendering.push(rendered);
 			this.wireEntry(row, entry);
 		}
+		// The entries' text is drawn a moment later: until then the list is short and the scroll
+		// position can't hold (the list jumped to the top after each quote). Set it again once
+		// the text is there.
 		list.scrollTop = scroll;
+		return Promise.all(rendering).then(() => {
+			if (this.list === list) list.scrollTop = scroll;
+		});
 	}
 
 	async load(): Promise<void> {
@@ -372,8 +381,8 @@ class DrawerPanel {
 		this.anchorNext = null;
 		if (added) this.anchor = this.keyOf(added);
 		else if (this.anchor && !this.entries.some((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)) this.anchor = null;
-		this.renderList();
-		if (added) this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+		await this.renderList();
+		if (added) this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`)?.scrollIntoView({ block: "nearest" });
 	}
 
 	/** What a press on an entry drags: the picked entries (in their order) when it is one of them, else itself. */
@@ -402,10 +411,11 @@ class DrawerPanel {
 		const used = this.s.usedSet(this.notePath());
 		const after = this.entries.filter((e) => e.line > last.line && (e.kind === "item" || e.kind === "para") && !this.isUsed(e, used));
 		this.next = after[0]?.line ?? null;
-		this.renderList();
-		if (this.next === null) return;
-		const row = this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${this.next}"]`);
-		row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+		void this.renderList().then(() => {
+			if (this.next === null) return;
+			const row = this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${this.next}"]`);
+			row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+		});
 	}
 
 	private togglePick(entry: DrawerEntry, row: HTMLElement): void {
@@ -550,7 +560,7 @@ class DrawerPanel {
 		}
 		void this.ctx.updateSettings({ used: { ...this.ctx.settings.used, [path]: [...used] } }).then(() => {
 			this.picked.clear();
-			this.renderList();
+			void this.renderList();
 		});
 	}
 
@@ -619,7 +629,7 @@ class DrawerPanel {
 		const key = this.keyOf(entry);
 		this.anchor = this.anchor === key ? null : key;
 		new Notice(this.ctx.t(this.anchor ? "drawer.anchorOn" : "drawer.anchorOff"));
-		this.renderList();
+		void this.renderList();
 	}
 
 	show(path: string): void {
@@ -783,7 +793,7 @@ class DrawerPanel {
 			if (!this.picking) this.picked.clear();
 			this.pickBtn?.toggleClass("is-active", this.picking);
 			panel.toggleClass("is-picking", this.picking);
-			this.renderList();
+			void this.renderList();
 		});
 		this.button(tools, "eraser", t("drawer.removeUsed"), () => this.removeUsed());
 		this.button(tools, "archive-x", t("drawer.empty.title"), () => this.empty());
@@ -802,7 +812,7 @@ class DrawerPanel {
 		const input = search.createEl("input", { attr: { type: "search", placeholder: t("drawer.search"), dir: "auto" } });
 		input.addEventListener("input", () => {
 			this.query = input.value;
-			this.renderList();
+			void this.renderList();
 		});
 		this.chips = panel.createDiv({ cls: "opc-drawer-chips" });
 		this.list = panel.createDiv({ cls: "opc-drawer-list" });
