@@ -39,6 +39,7 @@ export const ja: Record<I18nKey, string> = {
 	"settings.tabs.label": "設定のセクション",
 	"settings.tabs.home": "はじめに",
 	"settings.tabs.extension": "拡張",
+	"settings.tabs.reader": "リーダー",
 	"settings.tabs.presentation": "グリッドと列",
 	"settings.tabs.dragdrop": "ドラッグ&ドロップ",
 	"settings.search.none": "一致するオプションはありません。",

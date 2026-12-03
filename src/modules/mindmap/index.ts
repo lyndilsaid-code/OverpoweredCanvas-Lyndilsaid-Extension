@@ -152,11 +152,24 @@ export const mindmapModule = defineModule<MindmapSettings>({
 			const kid = childrenOf(edgesOf(canvas), node.id).map((id) => canvas.nodes.get(id)).find((n): n is CanvasNodeLike => !!n);
 			return kid ? directionBetween(node, kid) : dirFor(canvas, ctx.settings.direction);
 		};
-		const siblingSide = (canvas: CanvasLike, node: CanvasNodeLike): Dir => {
+		const siblingSide = (canvas: CanvasLike, node: CanvasNodeLike, child: Dir): Dir => {
+			const across: Dir = canvasDirection(canvas) === "rtl" ? "left" : "right";
 			const parentId = parentOf(edgesOf(canvas), node.id);
 			const parent = parentId ? canvas.nodes.get(parentId) : null;
-			const d = parent ? directionBetween(parent, node) : "right";
-			return d === "down" || d === "up" ? (canvasDirection(canvas) === "rtl" ? "left" : "right") : "down";
+			// The side the parent's arrow comes in by says how the siblings line up (an arrow that
+			// comes down a long line and turns into the card's left side still means "stacked").
+			const inbound = parent ? [...canvas.edges.values()].find((e) => e.from.node === parent && e.to.node === node) : undefined;
+			const side = inbound?.to.side;
+			let d: Dir;
+			if (side === "left" || side === "right") d = "down";
+			else if (side === "top" || side === "bottom") d = across;
+			else {
+				const g = parent ? directionBetween(parent, node) : "right";
+				d = g === "down" || g === "up" ? across : "down";
+			}
+			// Never on the child's side: the two dots would sit on each other.
+			if (d === child) d = d === "right" || d === "left" ? "down" : across;
+			return d;
 		};
 		const dotsByCanvas = new Map<CanvasLike, HTMLElement>();
 		const dotFor = (box: HTMLElement, kind: "child" | "sibling", onPress: () => void) => {
@@ -183,7 +196,7 @@ export const mindmapModule = defineModule<MindmapSettings>({
 				return;
 			}
 			const child = growthOf(canvas, node);
-			const sibling = siblingSide(canvas, node);
+			const sibling = siblingSide(canvas, node, child);
 			const key = `${node.id}|${child}|${sibling}`;
 			if (old && old.parentElement === node.nodeEl && old.dataset.key === key) return;
 			old?.remove();

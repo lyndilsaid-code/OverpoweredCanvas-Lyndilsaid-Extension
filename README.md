@@ -207,7 +207,7 @@ categories, recently used, skin tones; bundled, works offline): into the card yo
 the cursor, at the end of the selected card, or into a new card.
 
 **Cards and edges** — flowchart and basic shapes on cards, border styles, start/center/end/justified and
-top/middle/bottom text alignment, a font per card (handwriting, serif, sans-serif, monospace) (new cards can be centered automatically), a text size per card
+top/middle/bottom text alignment, a font per card (handwriting, serif, sans-serif, monospace) (new cards can be centered automatically), a text size per card (12 to 70 px, or any size)
 (also while editing and in the column view), cards that grow sideways or downwards as you type
 or fit their text up to a maximum width (a fitted card keeps its width until its text changes; you choose the mode new cards start in; a shaped card
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
@@ -321,7 +321,8 @@ place and zoom, a note at the same place), after following a link and coming bac
 the file and after restarting Obsidian; a link to a card or a heading still goes there.
 
 **Interaction and navigation** — a lasso that selects anything on the canvas (cards, groups,
-edges, ink strokes) and stays on: press inside the selection to move it, and once a pen has
+edges, ink strokes) and stays on: press inside the selection to move it, press a card that is not
+selected to pick it and move it at once (a loop drawn from empty space still selects), and once a pen has
 been used, fingers move and zoom the board; on touch screens a selection moves right away,
 without a long press; cut in one undo step and paste under the pointer, with Cut / Copy / Paste
 buttons on tablets; coloring several cards colors the edges between them; presentations along edges or through frames

@@ -39,6 +39,7 @@ export const zh: Record<I18nKey, string> = {
 	"settings.tabs.label": "设置分区",
 	"settings.tabs.home": "开始",
 	"settings.tabs.extension": "扩展",
+	"settings.tabs.reader": "阅读器",
 	"settings.tabs.presentation": "网格和列",
 	"settings.tabs.dragdrop": "拖放",
 	"settings.search.none": "没有匹配的选项。",

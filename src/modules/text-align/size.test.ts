@@ -9,7 +9,8 @@ describe("card text size steps", () => {
 		expect(stepCardFont(17, -1)).toBe(16);
 	});
 	it("keeps stepping past the presets, within the limits", () => {
-		expect(stepCardFont(48, 1)).toBe(50);
+		expect(stepCardFont(48, 1)).toBe(56);
+		expect(stepCardFont(70, 1)).toBe(72);
 		expect(stepCardFont(12, -1)).toBe(10);
 		expect(stepCardFont(6, -1)).toBe(6);
 		expect(stepCardFont(200, 1)).toBe(200);
