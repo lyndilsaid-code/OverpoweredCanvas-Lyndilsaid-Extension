@@ -157,6 +157,11 @@ export class EpubBook {
 		return out.filter((e) => e.spine >= 0);
 	}
 
+	/** The bytes of a file of the book. */
+	bytes(path: string): Promise<Uint8Array | null> {
+		return this.zip.read(path);
+	}
+
 	/** A blob URL for a file of the book (pictures, fonts); the same one each time. */
 	async url(path: string): Promise<string | null> {
 		const known = this.urls.get(path);
@@ -209,6 +214,8 @@ export class EpubBook {
 			if (src && !/^(data|https?|blob):/i.test(src)) {
 				const url = await this.url(resolvePath(path, src));
 				if (url) img.setAttribute("src", url);
+				// The picture's file in the book (to keep a copy of it in the vault).
+				img.setAttribute("data-opc-src", resolvePath(path, src));
 			}
 		}
 		for (const img of byLocal(doc, "image")) {
@@ -218,6 +225,7 @@ export class EpubBook {
 				if (url) {
 					img.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", url);
 					img.setAttribute("href", url);
+					img.setAttribute("data-opc-src", resolvePath(path, href));
 				}
 			}
 		}

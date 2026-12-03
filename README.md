@@ -131,14 +131,21 @@ used or picked entries can be removed.
 the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
 import from the device, new shelf, search, covers, and a hold / right-click menu to open in a new
 tab, move, rename or delete. **Open in Reader** (file menu or command) opens any PDF there; PDFs keep
-opening as before unless **Open PDFs in the reader** is on. Select words to highlight them in your
-colors, copy a link or send them to the drawer; a PDF **area** keeps a rectangle as a reference
-(`#page=N&rect=…`, like PDF++). Drag a highlight (or several, picked with the lasso or the
+opening as before unless **Open PDFs in the reader** is on; the moon button shows a PDF with dark
+pages (light text on black, pictures as they are). Select words to highlight them in your
+colors, copy a link or send them to the drawer, or turn on the **highlighter** (a color stays
+picked; dragging over words highlights them at once, two fingers scroll; with the drawer open each
+highlight goes into the drawer touched last, below its insertion point). A PDF **area** keeps a
+rectangle as a reference (`#page=N&rect=…`, like PDF++); in an EPUB the **picture** button keeps a
+picture of the book (a copy goes into a folder next to the book, and it drops as an embed with its
+📖 link). Drag a highlight (or several, picked with the lasso or the
 highlights list) onto the board, the grid, the columns, a note or the drawer: the words arrive with a
 small 📖 link (PDF++ format for PDFs, `#cfi=…` for EPUBs), without highlight marks. The link opens
-the book at those words; from the book, a highlight opens the notes and cards that use it (a card is
-shown in the grid when it is open). EPUBs reflow with your own size, font, line height, line width,
-colors and justification, and highlights stay on their words. Highlights are kept in
+the book at those words (PDF++'s links too, setting), in the book's tab when it is open or in a new
+tab (setting); a picture of a book in a note or card gets a small 📖 beside it that does the same; from the book, a highlight opens the notes and cards that use it (a card is
+shown in the grid when it is open). EPUBs reflow with your own size (up to 400%), font, line height, line width,
+colors and justification, scrolled or in **pages** (swipe or tap a side to turn them), and
+highlights stay on their words. Highlights are kept in
 `<book>.highlights.json` beside the book and follow it when it is renamed or moved.
 
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
@@ -419,7 +426,9 @@ it; with a finger or the pen, hold an entry a moment, then drag; the pick button
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
-pinch to zoom a PDF (Ctrl + wheel with a mouse). A
+pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, one
+finger or the pen draws and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
+wheel with a mouse). A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long

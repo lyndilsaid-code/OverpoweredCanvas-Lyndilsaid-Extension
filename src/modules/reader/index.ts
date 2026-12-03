@@ -11,6 +11,7 @@ import type { CanvasViewLike } from "../../internals/types";
 import { cardRevealHost } from "../presentation/api";
 import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highlights";
 import { LIBRARY_VIEW, LibraryView } from "./library";
+import { splitSubpath } from "./links";
 import { READER_DEFAULTS, sanitizeReader, type ReaderSettings } from "./settings";
 import { READER_VIEW, ReaderView } from "./view";
 
@@ -142,6 +143,73 @@ export const readerModule = defineModule<ReaderSettings>({
 			if (next.folder !== prev.folder) for (const l of libraries()) void l.render();
 		});
 
+		/**
+		 * A link to a place in a book (ours or PDF++'s) opens the reader there: in the book's own tab
+		 * when it is open (setting), else in a new tab, so the note stays where it is.
+		 */
+		const openPlace = (book: TFile, subpath: string, newTab: boolean) => {
+			let leaf: WorkspaceLeaf | null = null;
+			if (!newTab && ctx.settings.linkTab === "reuse")
+				app.workspace.iterateAllLeaves((l) => {
+					if (!leaf && l.view instanceof ReaderView && l.view.file?.path === book.path) leaf = l;
+				});
+			if (leaf) {
+				const found: WorkspaceLeaf = leaf;
+				void app.workspace.revealLeaf(found);
+				app.workspace.setActiveLeaf(found, { focus: true });
+				void (found.view as ReaderView).setEphemeralState({ subpath });
+				return;
+			}
+			void app.workspace.getLeaf("tab").setViewState({ type: READER_VIEW, state: { file: book.path, subpath }, active: true });
+		};
+		/** The book and place a link names, when it is a place in a book the reader should open. */
+		const placeOf = (linktext: string, sourcePath: string): { book: TFile; subpath: string } | null => {
+			const hash = linktext.indexOf("#");
+			if (hash < 0) return null;
+			const sub = linktext.slice(hash);
+			if (!splitSubpath(sub)) return null;
+			const book = app.metadataCache.getFirstLinkpathDest(linktext.slice(0, hash), sourcePath);
+			if (!isBook(book)) return null;
+			// PDFs: when the setting says so (otherwise PDF++ or Obsidian open them, as before).
+			if (book.extension.toLowerCase() === "pdf" && !ctx.settings.linksInReader) return null;
+			return { book, subpath: sub };
+		};
+		ctx.patch("workspace.openLinkText (links to places in books)", app.workspace, {
+			openLinkText: (next) =>
+				function (this: unknown, linktext: string, sourcePath: string, newLeaf?: unknown, state?: unknown) {
+					try {
+						const place = placeOf(linktext, sourcePath);
+						if (place) {
+							openPlace(place.book, place.subpath, newLeaf === true || newLeaf === "tab" || newLeaf === "split" || newLeaf === "window");
+							return Promise.resolve();
+						}
+					} catch (e) {
+						logError("[overpowered-canvas] reader: open link", e);
+					}
+					return next.call(this, linktext, sourcePath, newLeaf as never, state as never);
+				},
+		});
+		// A picture of a book in a note or a card (an area of a PDF, a picture of an EPUB): a small
+		// link beside it opens the book there, without editing the note or the card.
+		ctx.registerMarkdownPostProcessor((el, info) => {
+			for (const embed of Array.from(el.querySelectorAll<HTMLElement>(".internal-embed[src]"))) {
+				const src = embed.getAttribute("src") ?? "";
+				if (!/(^|&|#)rect=/.test(src) || embed.nextElementSibling?.hasClass("opc-reader-embed-link")) continue;
+				const place = placeOf(src, info.sourcePath);
+				if (!place) continue;
+				const go = createEl("a", { cls: "opc-reader-embed-link", text: ctx.settings.icon, attr: { "aria-label": ctx.t("reader.openInReader"), href: "#" } });
+				const stop = (e: Event) => e.stopPropagation();
+				go.addEventListener("pointerdown", stop);
+				go.addEventListener("mousedown", stop);
+				go.addEventListener("click", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					openPlace(place.book, place.subpath, false);
+				});
+				embed.after(go);
+			}
+		});
+
 		ctx.addRibbonIcon("library", ctx.t("reader.library"), () => openLibrary());
 		ctx.addCommand({ id: "library", name: ctx.t("reader.openLibrary"), icon: "library", callback: () => openLibrary() });
 		ctx.addCommand({
@@ -211,6 +279,20 @@ export const readerModule = defineModule<ReaderSettings>({
 			.setName(t("reader.pdfDefault.name"))
 			.setDesc(t("reader.pdfDefault.desc"))
 			.addToggle((x) => x.setValue(ctx.settings.pdfDefault).onChange((v) => void ctx.updateSettings({ pdfDefault: v })));
+		new Setting(el)
+			.setName(t("reader.linksInReader.name"))
+			.setDesc(t("reader.linksInReader.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.linksInReader).onChange((v) => void ctx.updateSettings({ linksInReader: v })));
+		new Setting(el)
+			.setName(t("reader.linkTab.name"))
+			.setDesc(t("reader.linkTab.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("reuse", t("reader.linkTab.reuse"))
+					.addOption("new", t("reader.linkTab.new"))
+					.setValue(ctx.settings.linkTab)
+					.onChange((v) => void ctx.updateSettings({ linkTab: v === "new" ? "new" : "reuse" })),
+			);
 		new Setting(el)
 			.setName(t("reader.holdMs.name"))
 			.setDesc(t("reader.holdMs.desc"))

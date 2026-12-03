@@ -21,6 +21,8 @@ export interface EpubLook {
 	width: number;
 	theme: "auto" | "light" | "sepia" | "dark";
 	justify: boolean;
+	/** Pages turned sideways instead of a scrolled chapter. */
+	paged: boolean;
 }
 
 const SCOPE = ".opc-epub-body";
@@ -83,8 +85,13 @@ export class EpubSurface implements Surface {
 	private boxes: { key: string; x: number; y: number; w: number; h: number }[] = [];
 	private resizeObs: ResizeObserver;
 	onStatus: () => void = () => {};
+	/** Pages: a tap at the sides or a swipe turns them (off while a tool of the view is on). */
+	gestures = true;
+	/** Pages mode: the column width and gap (px), and the page shown. */
+	private cols = { w: 0, gap: 40 };
+	private pageAt = 0;
 	/** Labels of the chapter buttons (translated by the view). */
-	labels = { previous: "Previous chapter", next: "Next chapter" };
+	labels = { previous: "Previous chapter", next: "Next chapter", page: "p." };
 
 	constructor(
 		private readonly app: App,
@@ -103,13 +110,134 @@ export class EpubSurface implements Surface {
 		this.body.addEventListener("click", (e) => this.onLink(e));
 		this.applyLook();
 		let width = 0;
+		let height = 0;
 		this.resizeObs = new ResizeObserver(() => {
-			if (Math.abs(this.el.clientWidth - width) < 2) return;
+			if (Math.abs(this.el.clientWidth - width) < 2 && (!this.paged() || Math.abs(this.el.clientHeight - height) < 2)) return;
+			const keep = this.paged() && width ? this.position() : null;
 			width = this.el.clientWidth;
-			this.redraw();
+			height = this.el.clientHeight;
+			this.layoutPages();
+			if (keep) void this.restore(keep);
+			else this.redraw();
 		});
 		this.resizeObs.observe(this.el);
+		this.attachPageGestures();
 	}
+
+	// ---------- pages mode ----------
+
+	paged(): boolean {
+		return this.look.paged;
+	}
+
+	/** Pages mode: the chapter in columns as wide as the view, one shown at a time. */
+	private layoutPages(): void {
+		const b = this.body.style;
+		if (!this.paged()) {
+			for (const k of ["width", "height", "column-width", "column-gap", "column-fill", "overflow", "padding", "margin", "max-width"]) b.removeProperty(k);
+			this.body.scrollLeft = 0;
+			return;
+		}
+		const cs = getComputedStyle(this.page);
+		const px = (v: string) => parseFloat(v) || 0;
+		const innerW = this.el.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight);
+		const innerH = this.el.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom);
+		const rem = (16 * this.look.fontSize) / 100;
+		const w = Math.max(120, Math.floor(this.look.width ? Math.min(innerW, this.look.width * rem) : innerW));
+		this.cols = { w, gap: 40 };
+		const set = (k: string, v: string) => b.setProperty(k, v, "important");
+		set("width", `${w}px`);
+		set("max-width", "none");
+		set("height", `${Math.max(80, Math.floor(innerH))}px`);
+		set("column-width", `${w}px`);
+		set("column-gap", `${this.cols.gap}px`);
+		set("column-fill", "auto");
+		set("overflow", "hidden");
+		set("padding", "0");
+		set("margin", "0 auto");
+		this.body.style.setProperty("--opc-epub-h", `${Math.max(80, Math.floor(innerH))}px`);
+		this.goPage(Math.min(this.pageAt, this.pageCount() - 1), false);
+	}
+
+	pageCount(): number {
+		if (!this.paged()) return 1;
+		const step = this.cols.w + this.cols.gap;
+		return Math.max(1, Math.round((this.body.scrollWidth + this.cols.gap) / step));
+	}
+
+	private goPage(n: number, draw = true): void {
+		this.pageAt = Math.max(0, Math.min(n, this.pageCount() - 1));
+		this.body.scrollLeft = this.pageAt * (this.cols.w + this.cols.gap);
+		if (draw) {
+			this.redraw();
+			this.onStatus();
+		}
+	}
+
+	/** The page of the chapter a box on screen is on. */
+	private pageOfRect(r: DOMRect): number {
+		const b = this.body.getBoundingClientRect();
+		return Math.max(0, Math.floor((r.left + r.width / 2 - b.left + this.body.scrollLeft) / (this.cols.w + this.cols.gap)));
+	}
+
+	/** Shows the place of a box: its page (pages mode) or scrolled to it. */
+	private bringIntoView(r: DOMRect, from: number): void {
+		if (this.paged()) this.goPage(this.pageOfRect(r));
+		else this.el.scrollTop += r.top - this.el.getBoundingClientRect().top - from;
+	}
+
+	async nextPage(): Promise<void> {
+		if (this.pageAt < this.pageCount() - 1) return this.goPage(this.pageAt + 1);
+		if (this.index < this.chapters() - 1) await this.showChapter(this.index + 1);
+	}
+
+	async previousPage(): Promise<void> {
+		if (this.pageAt > 0) return this.goPage(this.pageAt - 1);
+		if (this.index > 0 && (await this.showChapter(this.index - 1))) this.goPage(this.pageCount() - 1);
+	}
+
+	private attachPageGestures(): void {
+		let start: { x: number; y: number; t: number } | null = null;
+		const selected = () => {
+			const sel = document.getSelection();
+			return !!sel && !sel.isCollapsed;
+		};
+		this.el.addEventListener("touchstart", (e) => {
+			start = e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() } : null;
+		}, { passive: true });
+		this.el.addEventListener("touchend", (e) => {
+			const s = start;
+			start = null;
+			const t = e.changedTouches[0];
+			if (!s || !t || !this.paged() || !this.gestures || selected()) return;
+			const dx = t.clientX - s.x;
+			const dy = t.clientY - s.y;
+			if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - s.t < 800) {
+				this.swiped = Date.now();
+				void (dx < 0 ? this.nextPage() : this.previousPage());
+			}
+		});
+		this.el.addEventListener("click", (e) => {
+			if (!this.paged() || !this.gestures || Date.now() - this.swiped < 500 || selected()) return;
+			if ((e.target as HTMLElement).closest("a[href], button")) return;
+			if (this.highlightAt(e.clientX, e.clientY)) return;
+			const r = this.el.getBoundingClientRect();
+			const f = (e.clientX - r.left) / r.width;
+			if (f < 0.3) void this.previousPage();
+			else if (f > 0.7) void this.nextPage();
+		});
+		let wheelAt = 0;
+		this.el.addEventListener("wheel", (e) => {
+			if (!this.paged() || e.ctrlKey || e.metaKey) return;
+			e.preventDefault();
+			const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+			if (Math.abs(d) < 4 || Date.now() - wheelAt < 350) return;
+			wheelAt = Date.now();
+			void (d > 0 ? this.nextPage() : this.previousPage());
+		}, { passive: false });
+	}
+
+	private swiped = 0;
 
 	async load(): Promise<void> {
 		this.book = await EpubBook.open(await this.app.vault.readBinary(this.file));
@@ -139,7 +267,9 @@ export class EpubSurface implements Surface {
 		}
 		this.renderNav();
 		this.el.scrollTop = 0;
+		this.pageAt = 0;
 		await this.imagesLoaded();
+		this.layoutPages();
 		this.redraw();
 		this.onStatus();
 		return true;
@@ -171,8 +301,14 @@ export class EpubSurface implements Surface {
 		if (!to) return;
 		void (async () => {
 			if (to.spine !== this.index) await this.showChapter(to.spine);
-			if (to.fragment) this.body.querySelector(`[id="${CSS.escape(to.fragment)}"]`)?.scrollIntoView();
+			if (to.fragment) this.showElement(this.body.querySelector(`[id="${CSS.escape(to.fragment)}"]`));
 		})();
+	}
+
+	private showElement(el: Element | null): void {
+		if (!el) return;
+		if (this.paged()) this.goPage(this.pageOfRect(el.getBoundingClientRect()));
+		else el.scrollIntoView();
 	}
 
 	setLook(look: EpubLook): void {
@@ -196,7 +332,10 @@ export class EpubSurface implements Surface {
 		if (l.font) rules.push(`${SCOPE}, ${SCOPE} *:not(code):not(pre) { font-family: ${l.font} !important; }`);
 		if (l.lineHeight) rules.push(`${SCOPE}, ${SCOPE} :is(p, li, div, blockquote, span, dd, dt, td) { line-height: ${l.lineHeight} !important; }`);
 		if (l.justify) rules.push(`${SCOPE} :is(p, li, blockquote, dd) { text-align: justify !important; hyphens: auto; }`);
+		if (l.paged) rules.push(`${SCOPE} img, ${SCOPE} svg { max-height: var(--opc-epub-h); object-fit: contain; }`, `${SCOPE} * { break-inside: auto; }`);
 		this.lookStyle.textContent = rules.join("\n");
+		this.el.toggleClass("is-paged", l.paged);
+		this.layoutPages();
 	}
 
 	private spineCfi(): string {
@@ -214,6 +353,24 @@ export class EpubSurface implements Surface {
 		return cfi ? { anchor: `cfi=${cfi}`, text, rect: range.getBoundingClientRect() } : null;
 	}
 
+	/** The picture of the book under (x, y): its file in the book and its place (a CFI around it). */
+	imageAt(x: number, y: number): { path: string; anchor: Anchor; rect: DOMRect } | null {
+		if (!this.chapter) return null;
+		const hit = document.elementsFromPoint(x, y).find((e) => this.body.contains(e) && (e.localName === "img" || e.localName === "image" || e.localName === "svg"));
+		const el = hit?.localName === "svg" ? hit.querySelector("image") : hit;
+		const path = el?.getAttribute("data-opc-src");
+		const parent = el?.parentNode;
+		if (!el || !path || !parent) return null;
+		const idx = Array.prototype.indexOf.call(parent.childNodes, el) as number;
+		const cfi = rangeToCfi(this.spineCfi(), this.chapter.bodyStep, this.body, { node: parent, offset: idx }, { node: parent, offset: idx });
+		return cfi ? { path, anchor: `cfi=${cfi}`, rect: (hit ?? el).getBoundingClientRect() } : null;
+	}
+
+	/** The bytes of a file of the book. */
+	fileBytes(path: string): Promise<Uint8Array | null> {
+		return this.book?.bytes(path) ?? Promise.resolve(null);
+	}
+
 	private rangeOf(cfi: ParsedCfi): Range | null {
 		if (cfi.spineIndex !== this.index) return null;
 		return cfiToRange(document, this.body, cfi);
@@ -228,6 +385,8 @@ export class EpubSurface implements Surface {
 		this.hlEl.empty();
 		this.boxes = [];
 		const box = this.page.getBoundingClientRect();
+		// Pages mode: only what is on the page shown.
+		const seen = this.paged() ? this.body.getBoundingClientRect() : null;
 		for (const h of this.shown) {
 			const raw = anchorCfi(h.anchor);
 			const cfi = raw ? parseCfi(raw) : null;
@@ -235,6 +394,7 @@ export class EpubSurface implements Surface {
 			if (!range) continue;
 			for (const r of Array.from(range.getClientRects())) {
 				if (r.width < 0.5 || r.height < 0.5) continue;
+				if (seen && (r.left + r.width / 2 < seen.left || r.left + r.width / 2 > seen.right)) continue;
 				const b = { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height };
 				const div = this.hlEl.createDiv({ cls: `opc-reader-hl${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}`, attr: { "data-key": h.key } });
 				Object.assign(div.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
@@ -266,7 +426,7 @@ export class EpubSurface implements Surface {
 	/** The point of the text at the top of the view, as a CFI. */
 	position(): string | null {
 		if (!this.chapter) return null;
-		const r = this.el.getBoundingClientRect();
+		const r = this.paged() ? this.body.getBoundingClientRect() : this.el.getBoundingClientRect();
 		const b = this.body.getBoundingClientRect();
 		const doc = document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null; caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
 		for (const dy of [12, 40, 80, 140]) {
@@ -299,7 +459,7 @@ export class EpubSurface implements Surface {
 		if (cfi.spineIndex !== this.index && !(await this.showChapter(cfi.spineIndex))) return;
 		const range = cfi.start ? this.rangeOf(cfi) : null;
 		const rect = range?.getClientRects()[0] ?? range?.getBoundingClientRect();
-		if (rect) this.el.scrollTop += rect.top - this.el.getBoundingClientRect().top - 12;
+		if (rect) this.bringIntoView(rect as DOMRect, 12);
 		this.redraw();
 		this.onStatus();
 	}
@@ -313,7 +473,7 @@ export class EpubSurface implements Surface {
 		if (!range) return;
 		const rects = Array.from(range.getClientRects());
 		const first = rects[0];
-		if (first) this.el.scrollTop += first.top - this.el.getBoundingClientRect().top - this.el.clientHeight / 3;
+		if (first) this.bringIntoView(first, this.el.clientHeight / 3);
 		if (!flash) return;
 		const box = this.page.getBoundingClientRect();
 		const marks = Array.from(range.getClientRects()).map((r) => {
@@ -327,7 +487,7 @@ export class EpubSurface implements Surface {
 	/** A chapter (and a place in it) from the table of contents. */
 	async goToChapter(spine: number, fragment = ""): Promise<void> {
 		if (spine !== this.index) await this.showChapter(spine);
-		if (fragment) this.body.querySelector(`[id="${CSS.escape(fragment)}"]`)?.scrollIntoView();
+		if (fragment) this.showElement(this.body.querySelector(`[id="${CSS.escape(fragment)}"]`));
 	}
 
 	/** The title of the chapter shown (from the table of contents). */
@@ -340,6 +500,7 @@ export class EpubSurface implements Surface {
 	status(): string {
 		const n = this.chapters();
 		if (!n) return "";
+		if (this.paged()) return `${this.index + 1} / ${n} · ${this.labels.page} ${this.pageAt + 1} / ${this.pageCount()}`;
 		const scrolled = this.el.scrollHeight > this.el.clientHeight ? Math.round((100 * this.el.scrollTop) / (this.el.scrollHeight - this.el.clientHeight)) : 100;
 		return `${this.index + 1} / ${n} · ${scrolled}%`;
 	}

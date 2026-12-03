@@ -4,7 +4,7 @@
  * the grid, the columns, a note or the drawer it becomes its words with a 📖 link in front, the
  * same link PDF++ writes for a PDF. A tap on a highlight leads to the notes that link to it.
  */
-import { FileView, Menu, Notice, setIcon, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { inPolygon } from "../../geometry/ink";
@@ -20,6 +20,20 @@ import type { ReaderSettings } from "./settings";
 import type { ShownHighlight, Surface } from "./surface";
 
 export const READER_VIEW = "opc-reader";
+
+/** What a press on the book does: read (select, hold to drag), an area or a picture, the lasso, the highlighter. */
+type Mode = "read" | "area" | "lasso" | "mark";
+
+type Caret = { node: Node; offset: number };
+
+/** The text position under a point. */
+function caretAt(x: number, y: number): Caret | null {
+	const doc = document as Document & { caretRangeFromPoint?(x: number, y: number): Range | null; caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+	const r = doc.caretRangeFromPoint?.(x, y);
+	if (r) return { node: r.startContainer, offset: r.startOffset };
+	const p = doc.caretPositionFromPoint?.(x, y);
+	return p ? { node: p.offsetNode, offset: p.offset } : null;
+}
 
 /** A press that moves this far (px) is a scroll or a drag, not a hold or a tap. */
 const SLOP = 8;
@@ -57,6 +71,8 @@ interface Press {
 	timer: number;
 	dragged: boolean;
 	area?: HTMLElement;
+	/** The highlighter: where the drag over the text started. */
+	mark?: { start: { node: Node; offset: number } | null };
 	lasso?: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement };
 }
 
@@ -65,7 +81,7 @@ export class ReaderView extends FileView {
 	private store: HighlightStore | null = null;
 	private refs = new Map<Anchor, Reference[]>();
 	private picked = new Set<string>();
-	private mode: "read" | "area" | "lasso" = "read";
+	private mode: Mode = "read";
 	private pending: string | null = null;
 	private loaded = false;
 	private bar!: HTMLElement;
@@ -157,8 +173,11 @@ export class ReaderView extends FileView {
 				? new PdfSurface(this.app, file, this.stage)
 				: new EpubSurface(this.app, file, this.stage, this.ctx.settings.look);
 		this.surface = surface;
-		if (surface instanceof PdfSurface) surface.zoom = this.ctx.settings.pdfZoom;
-		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next") };
+		if (surface instanceof PdfSurface) {
+			surface.zoom = this.ctx.settings.pdfZoom;
+			surface.setDark(this.ctx.settings.pdfDark);
+		}
+		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next"), page: this.t("reader.pageShort") };
 		(surface as PdfSurface | EpubSurface).onStatus = () => {
 			this.updateStatus();
 			this.savePositionSoon();
@@ -255,11 +274,25 @@ export class ReaderView extends FileView {
 		if (s instanceof PdfSurface) {
 			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(1 / 1.2));
 			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(1.2));
+			this.button(bar, this.ctx.settings.pdfDark ? "sun" : "moon", this.t("reader.pdfDark"), () => void this.ctx.updateSettings({ pdfDark: !this.ctx.settings.pdfDark }), this.ctx.settings.pdfDark);
 			this.button(bar, "square-dashed", this.t("reader.area"), () => this.setMode(this.mode === "area" ? "read" : "area"), this.mode === "area");
 		}
-		if (s instanceof EpubSurface) this.button(bar, "type", this.t("reader.look"), (b) => this.toggleLook(b));
+		if (s instanceof EpubSurface) {
+			this.button(bar, "type", this.t("reader.look"), (b) => this.toggleLook(b));
+			this.button(bar, "image", this.t("reader.picture"), () => this.setMode(this.mode === "area" ? "read" : "area"), this.mode === "area");
+		}
+		this.button(bar, "highlighter", this.t("reader.highlighter"), () => this.setMode(this.mode === "mark" ? "read" : "mark"), this.mode === "mark");
+		if (this.mode === "mark") {
+			const dots = bar.createDiv({ cls: "opc-reader-bar-colors" });
+			for (const color of this.ctx.settings.colors) {
+				const b = dots.createEl("button", { cls: "opc-reader-color", attr: { "aria-label": this.t("reader.highlight") } });
+				b.style.setProperty("--opc-color", color);
+				b.toggleClass("is-active", color === this.ctx.settings.lastColor);
+				b.addEventListener("click", () => void this.ctx.updateSettings({ lastColor: color }).then(() => this.renderBar()));
+			}
+		}
 		this.button(bar, "lasso", this.t("reader.lasso"), () => this.setMode(this.mode === "lasso" ? "read" : "lasso"), this.mode === "lasso");
-		this.button(bar, "highlighter", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
+		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
 		this.updateStatus();
 	}
@@ -279,10 +312,16 @@ export class ReaderView extends FileView {
 		window.setTimeout(() => this.redrawHighlights(), 300);
 	}
 
-	private setMode(mode: "read" | "area" | "lasso"): void {
+	private setMode(mode: Mode): void {
 		this.mode = mode;
 		this.contentEl.toggleClass("is-area", mode === "area");
 		this.contentEl.toggleClass("is-lasso", mode === "lasso");
+		this.contentEl.toggleClass("is-mark", mode === "mark");
+		if (this.surface instanceof EpubSurface) this.surface.gestures = mode === "read";
+		if (mode !== "read") {
+			document.getSelection()?.removeAllRanges();
+			this.selBar.hide();
+		}
 		if (mode !== "lasso" && this.picked.size) {
 			this.picked.clear();
 			this.redrawHighlights();
@@ -344,7 +383,7 @@ export class ReaderView extends FileView {
 			c.createSpan({ cls: "opc-reader-look-value", text: value });
 			this.button(c, "plus", this.t("reader.look.more"), up);
 		};
-		stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(300, look.fontSize + 10) }));
+		stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(400, look.fontSize + 10) }));
 		const fonts = row("reader.look.font");
 		for (const f of FONTS) {
 			const b = fonts.createEl("button", { cls: "opc-reader-chip", text: this.t(f.label) });
@@ -364,6 +403,12 @@ export class ReaderView extends FileView {
 			b.toggleClass("is-active", look.theme === theme);
 			b.addEventListener("click", () => set({ theme }));
 		}
+		const pages = row("reader.look.pages");
+		for (const paged of [false, true]) {
+			const b = pages.createEl("button", { cls: "opc-reader-chip", text: this.t(paged ? "reader.look.pagesOn" : "reader.look.scroll") });
+			b.toggleClass("is-active", look.paged === paged);
+			b.addEventListener("click", () => set({ paged }));
+		}
 		const just = row("reader.look.justify");
 		const jb = just.createEl("button", { cls: "opc-reader-chip", text: this.t(look.justify ? "reader.look.on" : "reader.look.off") });
 		jb.toggleClass("is-active", look.justify);
@@ -381,6 +426,10 @@ export class ReaderView extends FileView {
 			this.renderBar();
 		}
 		if (next.colors.join() !== prev.colors.join()) this.redrawHighlights();
+		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
+			this.surface.setDark(next.pdfDark);
+			this.renderBar();
+		}
 	}
 
 	// ---------- highlights ----------
@@ -435,13 +484,16 @@ export class ReaderView extends FileView {
 		const file = this.file!;
 		const linktext = this.app.metadataCache.fileToLinktext(file, "", false);
 		const s = this.ctx.settings;
-		return placeLink(linktext, e.anchor, this.textOf(e), e.color, { icon: s.icon, position: s.position, withColor: s.withColor });
+		const link = placeLink(linktext, e.anchor, this.textOf(e), e.color, { icon: s.icon, position: s.position, withColor: s.withColor });
+		const image = e.own?.image ? this.app.vault.getAbstractFileByPath(e.own.image) : null;
+		if (image instanceof TFileClass) return `![[${this.app.metadataCache.fileToLinktext(image, "", false)}]] ${link}`;
+		return link;
 	}
 
-	private create(anchor: Anchor, text: string, color: string): Entry | null {
+	private create(anchor: Anchor, text: string, color: string, image?: string): Entry | null {
 		const store = this.store;
 		if (!store) return null;
-		const h = store.add({ anchor, text, color });
+		const h = store.add(image ? { anchor, text, color, image } : { anchor, text, color });
 		void this.ctx.updateSettings({ lastColor: color });
 		this.redrawHighlights();
 		const e = this.entry(h.id) ?? null;
@@ -526,27 +578,46 @@ export class ReaderView extends FileView {
 		});
 	}
 
-	/** Two fingers on a PDF: the pages follow the pinch, then are drawn at the new size. */
+	/**
+	 * Fingers on the book. With a tool on (area, lasso, highlighter) one finger draws and never
+	 * scrolls; two fingers scroll (and pinch a PDF) whatever the tool.
+	 */
 	private attachPinch(el: HTMLElement): void {
-		let pinch: { d: number; zoom: number } | null = null;
+		let pinch: { d: number; zoom: number; x: number; y: number } | null = null;
 		let factor = 1;
 		const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+		const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
+		const pdf = () => this.surface instanceof PdfSurface;
 		el.addEventListener("touchstart", (e) => {
-			if (e.touches.length === 2 && this.surface instanceof PdfSurface) {
-				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface.zoom };
+			if (e.touches.length === 2) {
+				const m = mid(e.touches);
+				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface instanceof PdfSurface ? this.surface.zoom : 1, x: m.x, y: m.y };
 				factor = 1;
+				// A second finger ends what the first one started (no line, no highlight).
+				if (this.press?.mark) document.getSelection()?.removeAllRanges();
 				this.endPress();
 			}
 		}, { passive: true });
 		el.addEventListener("touchmove", (e) => {
-			if (!pinch || e.touches.length !== 2) return;
-			e.preventDefault();
-			factor = dist(e.touches) / pinch.d;
-			const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
-			if (pages) {
-				pages.style.transformOrigin = `50% ${el.scrollTop + el.clientHeight / 2}px`;
-				pages.style.transform = `scale(${factor})`;
+			if (pinch && e.touches.length === 2) {
+				e.preventDefault();
+				const m = mid(e.touches);
+				// The pages follow the fingers (scroll by hand: with a tool on, the browser does not).
+				el.scrollTop -= m.y - pinch.y;
+				el.scrollLeft -= m.x - pinch.x;
+				pinch.x = m.x;
+				pinch.y = m.y;
+				if (!pdf()) return;
+				factor = dist(e.touches) / pinch.d;
+				const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
+				if (pages) {
+					pages.style.transformOrigin = `50% ${el.scrollTop + el.clientHeight / 2}px`;
+					pages.style.transform = `scale(${factor})`;
+				}
+				return;
 			}
+			// One finger with a tool on draws: the page stays still.
+			if (this.mode !== "read" && e.touches.length === 1) e.preventDefault();
 		}, { passive: false });
 		const end = (e: TouchEvent) => {
 			if (!pinch || e.touches.length >= 2) return;
@@ -569,6 +640,18 @@ export class ReaderView extends FileView {
 		this.endPress();
 		const key = s.highlightAt(e.clientX, e.clientY);
 		const base = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key, moved: false, timer: 0, dragged: false };
+		if (this.mode === "area" && s instanceof EpubSurface) {
+			// A picture of the book: a tap on it keeps it.
+			e.preventDefault();
+			this.press = { ...base, key: null };
+			return;
+		}
+		if (this.mode === "mark" && !key) {
+			e.preventDefault();
+			document.getSelection()?.removeAllRanges();
+			this.press = { ...base, key: null, mark: { start: this.caretIn(e.clientX, e.clientY) } };
+			return;
+		}
 		if (this.mode === "area") {
 			e.preventDefault();
 			const area = this.contentEl.createDiv({ cls: "opc-reader-area" });
@@ -609,6 +692,11 @@ export class ReaderView extends FileView {
 			p.moved ||= far;
 			return this.placeArea(e.clientX, e.clientY);
 		}
+		if (p.mark) {
+			e.preventDefault();
+			p.moved ||= far;
+			return this.markTo(p, e.clientX, e.clientY);
+		}
 		if (p.lasso) {
 			e.preventDefault();
 			p.moved ||= far;
@@ -629,6 +717,20 @@ export class ReaderView extends FileView {
 		const p = this.press;
 		if (!p || p.id !== e.pointerId) return;
 		if (p.dragged) return void (this.press = null);
+		if (p.mark) {
+			this.markTo(p, e.clientX, e.clientY);
+			this.endPress();
+			const place = this.surface?.selection();
+			document.getSelection()?.removeAllRanges();
+			if (place) this.create(place.anchor, place.text, this.ctx.settings.lastColor);
+			return;
+		}
+		if (this.mode === "area" && this.surface instanceof EpubSurface && !p.area && !p.lasso) {
+			const moved = p.moved;
+			this.endPress();
+			if (!moved) void this.keepPicture(this.surface, e.clientX, e.clientY);
+			return;
+		}
 		if (p.area) {
 			const r = p.area.getBoundingClientRect();
 			this.endPress();
@@ -661,6 +763,55 @@ export class ReaderView extends FileView {
 		if (key && !moved) {
 			if (this.mode === "lasso") this.togglePick(key);
 			else this.highlightMenu(key, e.clientX, e.clientY);
+		}
+	}
+
+	/** A text position of the book under a point (null outside its text). */
+	private caretIn(x: number, y: number): Caret | null {
+		const c = caretAt(x, y);
+		return c && this.surface?.el.contains(c.node) ? c : null;
+	}
+
+	/** The highlighter: the words from where the press started to (x, y) are selected. */
+	private markTo(p: Press, x: number, y: number): void {
+		const m = p.mark;
+		if (!m) return;
+		const at = this.caretIn(x, y);
+		if (!m.start) m.start = at;
+		if (!m.start || !at) return;
+		const range = document.createRange();
+		try {
+			range.setStart(m.start.node, m.start.offset);
+			if (range.comparePoint(at.node, at.offset) < 0) {
+				range.setStart(at.node, at.offset);
+				range.setEnd(m.start.node, m.start.offset);
+			} else range.setEnd(at.node, at.offset);
+		} catch {
+			return;
+		}
+		const sel = document.getSelection();
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+	}
+
+	/** An EPUB picture: a copy goes into the vault (next to the book), and it becomes a highlight. */
+	private async keepPicture(s: EpubSurface, x: number, y: number): Promise<void> {
+		const pic = s.imageAt(x, y);
+		const book = this.file;
+		if (!pic || !book) return void new Notice(this.t("reader.noPicture"));
+		try {
+			const name = (pic.path.split("/").pop() ?? "picture").replace(/[\\/:*?"<>|#^[\]]/g, "-");
+			const folder = normalizePath(`${book.parent?.path ?? ""}/${book.basename} - pictures`);
+			if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
+			const path = normalizePath(`${folder}/${name}`);
+			if (!this.app.vault.getAbstractFileByPath(path)) {
+				const bytes = await s.fileBytes(pic.path);
+				if (!bytes) return void new Notice(this.t("reader.noPicture"));
+				await this.app.vault.createBinary(path, bytes.slice().buffer as ArrayBuffer);
+			}
+			this.create(pic.anchor, "", this.ctx.settings.lastColor, path);
+		} catch (e) {
+			new Notice(this.t("reader.pictureFailed", { error: e instanceof Error ? e.message : String(e) }));
 		}
 	}
 
@@ -804,7 +955,7 @@ export class ReaderView extends FileView {
 			const dot = row.createSpan({ cls: "opc-reader-dot" });
 			dot.style.setProperty("--opc-color", e.color);
 			const page = anchorPage(e.anchor);
-			const text = this.textOf(e) || (anchorRect(e.anchor) ? this.t("reader.areaItem") : "…");
+			const text = this.textOf(e) || (e.own?.image ? this.t("reader.pictureItem") : anchorRect(e.anchor) ? this.t("reader.areaItem") : "…");
 			const body = row.createDiv({ cls: "opc-reader-panel-text" });
 			body.createSpan({ text: text.length > 220 ? `${text.slice(0, 220)}…` : text });
 			const meta = body.createDiv({ cls: "opc-reader-panel-meta" });

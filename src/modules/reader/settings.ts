@@ -25,6 +25,12 @@ export interface ReaderSettings {
 	pdfZoom: number;
 	/** The highlights panel is open. */
 	panel: boolean;
+	/** PDF pages dark: light text on black, pictures as they are. */
+	pdfDark: boolean;
+	/** Links to places in books (PDF++ links too) open in the reader. */
+	linksInReader: boolean;
+	/** Where a link opens the book: its tab when it is open (else a new one), or always a new tab. */
+	linkTab: "reuse" | "new";
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -39,9 +45,12 @@ export const READER_DEFAULTS: ReaderSettings = {
 	lastColor: DEFAULT_COLORS[0]!,
 	toDrawer: true,
 	pdfDefault: false,
-	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false },
+	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false },
 	pdfZoom: 1,
 	panel: false,
+	pdfDark: false,
+	linksInReader: true,
+	linkTab: "reuse",
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -62,14 +71,18 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		toDrawer: typeof s.toDrawer === "boolean" ? s.toDrawer : d.toDrawer,
 		pdfDefault: typeof s.pdfDefault === "boolean" ? s.pdfDefault : d.pdfDefault,
 		look: {
-			fontSize: num(look.fontSize, 50, 300, d.look.fontSize),
+			fontSize: num(look.fontSize, 50, 400, d.look.fontSize),
 			font: typeof look.font === "string" && !/[;{}<>]/.test(look.font) ? look.font : d.look.font,
 			lineHeight: look.lineHeight === 0 ? 0 : num(look.lineHeight, 1, 3, d.look.lineHeight),
 			width: look.width === 0 ? 0 : num(look.width, 20, 120, d.look.width),
 			theme: look.theme === "light" || look.theme === "sepia" || look.theme === "dark" ? look.theme : "auto",
 			justify: typeof look.justify === "boolean" ? look.justify : d.look.justify,
+			paged: typeof look.paged === "boolean" ? look.paged : d.look.paged,
 		},
 		pdfZoom: num(s.pdfZoom, 0.4, 5, d.pdfZoom),
 		panel: typeof s.panel === "boolean" ? s.panel : d.panel,
+		pdfDark: typeof s.pdfDark === "boolean" ? s.pdfDark : d.pdfDark,
+		linksInReader: typeof s.linksInReader === "boolean" ? s.linksInReader : d.linksInReader,
+		linkTab: s.linkTab === "new" ? "new" : "reuse",
 	};
 }
