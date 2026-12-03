@@ -85,6 +85,10 @@ export class CardFaces {
 			this.drawInk(card, node, true);
 		} else {
 			const body = card.createDiv({ cls: "opc-columns-body markdown-preview-view markdown-rendered" });
+			// The card's alignment and font, as on the board (see text-align/styles.css).
+			const extra = this.ctx.data.node(node).get();
+			if (extra.align) body.setAttribute("data-opc-align", extra.align);
+			if (extra.font) body.setAttribute("data-opc-font", extra.font);
 			pending = MarkdownRenderer.render(this.app, text, body, source, component);
 		}
 		if (actual) {

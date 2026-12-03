@@ -1,14 +1,22 @@
 body.opc-mod-text-align .canvas-node[data-opc-align="start"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-align="start"],
 body.opc-mod-text-align[data-opc-align="start"] .cm-content {
 	text-align: start;
 }
 body.opc-mod-text-align .canvas-node[data-opc-align="center"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-align="center"],
 body.opc-mod-text-align[data-opc-align="center"] .cm-content {
 	text-align: center;
 }
 body.opc-mod-text-align .canvas-node[data-opc-align="end"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-align="end"],
 body.opc-mod-text-align[data-opc-align="end"] .cm-content {
 	text-align: end;
+}
+body.opc-mod-text-align .canvas-node[data-opc-align="justify"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-align="justify"],
+body.opc-mod-text-align[data-opc-align="justify"] .cm-content {
+	text-align: justify;
 }
 
 /* Vertical position, in reading mode… */
@@ -61,6 +69,24 @@ body.opc-mod-text-align {
 	--opc-hand-font: "Segoe Print", "Ink Free", "Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Neue", "Comic Sans MS", cursive;
 }
 body.opc-mod-text-align .canvas-node[data-opc-font="hand"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-font="hand"],
 body.opc-mod-text-align[data-opc-font="hand"] .markdown-source-view.mod-cm6 .cm-scroller {
 	font-family: var(--opc-hand-font);
+}
+
+/* Other fonts: the system's own families (iPad included). */
+body.opc-mod-text-align .canvas-node[data-opc-font="serif"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-font="serif"],
+body.opc-mod-text-align[data-opc-font="serif"] .markdown-source-view.mod-cm6 .cm-scroller {
+	font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+}
+body.opc-mod-text-align .canvas-node[data-opc-font="sans"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-font="sans"],
+body.opc-mod-text-align[data-opc-font="sans"] .markdown-source-view.mod-cm6 .cm-scroller {
+	font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+body.opc-mod-text-align .canvas-node[data-opc-font="mono"] .markdown-preview-view,
+body.opc-mod-text-align .markdown-preview-view[data-opc-font="mono"],
+body.opc-mod-text-align[data-opc-font="mono"] .markdown-source-view.mod-cm6 .cm-scroller {
+	font-family: var(--font-monospace, ui-monospace, Menlo, Consolas, monospace);
 }
