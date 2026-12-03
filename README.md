@@ -87,7 +87,8 @@ can be dropped below a group, in the same cell. At real size a round handle resi
 board card follows and keeps that size), an empty new card stays for pen writing, and a card with
 very long text wraps at the width of the frame's widest row. Pen marks keep their spot on their
 card through every move and re-layout. A group or sub-group dragged onto the middle of a card goes
-into that card's frame, keeping its layout, outlines and names. A card's background color shows
+into that card's frame, keeping its layout, outlines and names; a single card held over the very
+center of another card goes into its frame too (also inside a sub-group). A card's background color shows
 in the grid over any card background a CSS snippet sets, and the line under the frame's name takes
 the frame's border color, at the frame's border thickness. A level with many cards can be split into
 as many **frames** as you like, laid out in lines: in the free layout, start dragging a cell or
@@ -120,7 +121,8 @@ used or picked entries can be removed.
 
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
-separate background, shown in every view; text turns light on a dark background. **Give colored
+separate background, shown in every view (a card with a shape gets it inside its shape); text turns
+light on a dark background. **Give colored
 cards their color as background** (command) does it for cards colored before.
 
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
@@ -197,7 +199,8 @@ Lock items in place. Smart groups (Ctrl/Cmd+G, like in other whiteboard apps): c
 select and move as one with no frame around them; double-click (or double-tap with a finger or
 pen) a card to work on it alone, copies form their own group.
 
-**Mind maps** — Tab / Enter to add children and siblings (a sibling goes right after its card),
+**Mind maps** — Tab / Enter to add children and siblings (a sibling goes right after its card; a
+new card sizes itself to its text the way the card it comes from does, Fit text included),
 a child straight in a flowchart shape (process, terminal, decision or input/output) with a
 modifier and an arrow key, or from the card menu (_Add child card as a shape_),
 drag a card (or several picked cards, linked in their top-to-bottom order) onto another card's "Add as child" / "Add as sibling" targets to move it with its
@@ -221,7 +224,8 @@ border and beside sub-groups at any depth, and a tap or a short slip never moves
 thickness, line and corners per group, and a lock against moving them by accident), saved with the canvas. The pen, highlighter and text
 color work on the cells too, into the same ink and marks as on the board. Handwriting stays smooth on boards with thousands of strokes; the drawing
 bar turns pen writing into text cards (the device's own handwriting recognition), cards can show
-their text in a handwriting font, and a drawing can be embedded in a note as a picture that follows
+their text in a handwriting font or any font of the device (**All fonts…**: a searchable list of
+the device's fonts, or a typed font name), and a drawing can be embedded in a note as a picture that follows
 it when it changes. A canvas can also switch to fixed-size pages (A3, A4, A5, Letter, Legal or a
 size of its own, portrait or landscape) that grow as you write and export to PDF, one page per sheet. Also
 collapsible branches with child counts, and automatic layout that keeps the order the cards show
@@ -251,7 +255,9 @@ own heading), one page at a time instead of one endless note. The bar, the pages
 links between pages work inside the view. Edit a card's text from there, or export a PDF with one
 PDF page per page and working links. **A4 sheets** (the page-icon button, a command or a setting)
 pours each page into sheets of A4 paper shown one at a time: pages and sub-pages are chapters and
-sub-chapters, headings stay with their text, arrows, arrow keys or a sideways swipe turn the sheets. It doesn't replace Canvas → Markdown, which still writes a
+sub-chapters, headings stay with their text, arrows, arrow keys or a sideways swipe turn the sheets.
+A note with pages made from the canvas shows the same A4 sheets in reading view (the page icon in its
+pages bar); its editor stays one long page. It doesn't replace Canvas → Markdown, which still writes a
 standard note.
 
 **Auto-link** — finds the titles and aliases of your notes and canvases mentioned in canvas cards

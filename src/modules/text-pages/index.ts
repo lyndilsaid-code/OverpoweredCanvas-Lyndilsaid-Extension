@@ -1,4 +1,5 @@
-import { Setting } from "obsidian";
+import { MarkdownView, Setting } from "obsidian";
+import { sheetsHost } from "./sheets-host";
 import { defineModule } from "../../core/module";
 import { TUTORIAL_KEY } from "../../tutorials/runner";
 import type { CanvasLike, CanvasViewLike } from "../../internals/types";
@@ -42,15 +43,24 @@ export const textPagesModule = defineModule<TextPagesSettings>({
 		};
 
 		const views = () => app.workspace.getLeavesOfType(TEXT_PAGES_VIEW).map((l) => l.view).filter((v): v is TextPagesView => v instanceof TextPagesView);
+		// Notes with pages show A4 sheets too (canvas-markdown/note-sheets.ts).
+		Object.assign(sheetsHost, { enabled: true, on: ctx.settings.sheets, toggle: () => void ctx.updateSettings({ sheets: !ctx.settings.sheets }) });
+		ctx.register(() => {
+			Object.assign(sheetsHost, { enabled: false, on: false, toggle: () => {} });
+			for (const run of sheetsHost.listeners) run();
+		});
 		ctx.onSettingsChange((next, prev) => {
-			if (next.sheets !== prev.sheets) for (const view of views()) view.sheetsChanged();
+			if (next.sheets === prev.sheets) return;
+			for (const view of views()) view.sheetsChanged();
+			sheetsHost.on = next.sheets;
+			for (const run of sheetsHost.listeners) run();
 		});
 		ctx.addCommand({
 			id: "sheets",
 			name: ctx.t("textPages.sheets"),
 			icon: "file-text",
 			checkCallback: (checking) => {
-				if (!app.workspace.getActiveViewOfType(TextPagesView)) return false;
+				if (!app.workspace.getActiveViewOfType(TextPagesView) && !app.workspace.getActiveViewOfType(MarkdownView)?.containerEl.hasClass("opc-md-paged")) return false;
 				if (!checking) void ctx.updateSettings({ sheets: !ctx.settings.sheets });
 				return true;
 			},

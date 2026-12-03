@@ -16,6 +16,7 @@ const HEADING_KEEP = 0.85;
 const SPLITTABLE = new Set(["UL", "OL", "LI"]);
 
 function isHeadingBlock(el: Element): boolean {
+	if (/^H[1-6]$/.test(el.tagName)) return true;
 	return el.classList.contains("opc-text-block") && !!el.querySelector(":scope > .opc-text-body > :is(h1, h2, h3, h4, h5, h6)");
 }
 

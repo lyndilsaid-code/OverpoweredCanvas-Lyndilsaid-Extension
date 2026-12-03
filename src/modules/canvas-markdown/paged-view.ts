@@ -18,6 +18,8 @@ import type { NoteData } from "./note";
 import { readPagedNote, sectionAt, type PagedNote, type PageSection } from "./paged";
 import { pageOrder } from "./structure";
 import { escapeMarkdown, plainTitle, titleMarkdown } from "../../ui/card-title";
+import { sheetsHost } from "../text-pages/sheets-host";
+import { NoteSheets } from "./note-sheets";
 
 /** Lines shown in an editor, [from, to) as document positions; null = the whole note. */
 interface Shown {
@@ -107,12 +109,27 @@ export class PagedNotes {
 	private readonly open = new Map<string, Open>();
 	private readonly bars = new WeakMap<MarkdownView, HTMLElement>();
 	private readonly refreshSoon = new Map<string, () => void>();
+	/** The page as A4 sheets in reading view, when A4 sheets are on. */
+	private readonly sheets: NoteSheets;
 
 	constructor(
 		private readonly app: App,
 		private readonly ctx: ModuleContext<object>,
 		private readonly host: PagedNotesHost,
-	) {}
+	) {
+		this.sheets = new NoteSheets(app, ctx, {
+			turn: (view, step) => {
+				const path = view.file?.path;
+				const open = path ? this.open.get(path) : undefined;
+				if (!path || !open || open.page === null) return false;
+				const order = this.order(open);
+				const target = order[order.indexOf(open.page) + step];
+				if (target === undefined) return false;
+				this.show(path, target);
+				return true;
+			},
+		});
+	}
 
 	enable(): void {
 		const { ctx, app } = this;
@@ -158,7 +175,25 @@ export class PagedNotes {
 					return next.call(this, state);
 				},
 		});
+		// Reading view ⇄ editor: the A4 sheets show only in reading view.
+		const modeChanged = (view: MarkdownView) => window.setTimeout(() => this.apply(view), 0);
+		const proto = MarkdownView.prototype as unknown as { setMode?: (mode: unknown) => unknown };
+		if (typeof proto.setMode === "function")
+			ctx.patch("MarkdownView.setMode (A4 sheets in notes)", proto as { setMode: (mode: unknown) => unknown }, {
+				setMode: (next) =>
+					function (this: MarkdownView, mode: unknown) {
+						const out = next.call(this, mode);
+						modeChanged(this);
+						return out;
+					},
+			});
+		// A4 sheets turned on or off: the reading views follow.
+		const sheetsChanged = () => {
+			for (const view of this.markdownViews()) this.apply(view);
+		};
+		sheetsHost.listeners.add(sheetsChanged);
 		ctx.register(() => {
+			sheetsHost.listeners.delete(sheetsChanged);
 			for (const view of this.markdownViews()) this.detach(view);
 			this.open.clear();
 		});
@@ -232,6 +267,7 @@ export class PagedNotes {
 		view.containerEl.addClass("opc-md-paged");
 		this.renderBar(view, open);
 		this.markReading(view, open);
+		this.sheets.update(view, open.page ?? "\u0000all", this.pageMarkdown(view, open));
 		// Sections drawn before the note was known as one with pages get their line now.
 		if (first && view.getMode() === "preview") view.previewMode.rerender(true);
 	}
@@ -243,6 +279,17 @@ export class PagedNotes {
 		this.bars.get(view)?.remove();
 		this.bars.delete(view);
 		this.markReading(view, null);
+		this.sheets.detach(view);
+	}
+
+	/** The Markdown of the page shown (the whole outline when the whole note is shown). */
+	private pageMarkdown(view: MarkdownView, open: Open): string | null {
+		const sections = open.note.sections;
+		if (!sections.length) return null;
+		const section = this.section(open);
+		const from = section ? section.from : Math.min(...sections.map((s) => s.from));
+		const to = section ? section.to : Math.max(...sections.map((s) => s.to));
+		return view.editor.getValue().split("\n").slice(from, to).join("\n");
 	}
 
 	/** Shows `page` of a note (null = the whole note), at `line` if given, else at its top. */
@@ -326,6 +373,8 @@ export class PagedNotes {
 		button("opc-md-pages-prev", "chevron-left", t("textPages.previous"), () => this.step(view, -1));
 		tools.createSpan({ cls: "opc-md-pages-count" });
 		button("opc-md-pages-next", "chevron-right", t("textPages.next"), () => this.step(view, 1));
+		// A4 sheets on / off (reading view), as in text pages.
+		if (sheetsHost.enabled) button("opc-md-pages-sheets", "file-text", t("textPages.sheets"), () => sheetsHost.toggle());
 		// Whole note ⇄ one page at a time (icon and label follow the state, see updateTools).
 		button("opc-md-pages-all", "unfold-vertical", t("canvasMarkdown.paged.all"), () => {
 			const path = view.file?.path;
@@ -355,6 +404,7 @@ export class PagedNotes {
 			count.setText(paged ? `${at + 1} / ${order.length}` : "");
 			count.toggle(paged);
 		}
+		bar.querySelector(".opc-md-pages-sheets")?.toggleClass("is-active", sheetsHost.on);
 		const all = bar.querySelector<HTMLElement>(".opc-md-pages-all");
 		if (all) {
 			const whole = open.page === null;

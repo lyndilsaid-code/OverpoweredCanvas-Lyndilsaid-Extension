@@ -6,6 +6,7 @@
 import {
 	ARROW_STYLES,
 	CARD_FONTS,
+	FONT_FAMILY,
 	CARD_FONT_MAX,
 	CARD_FONT_MIN,
 	BORDER_STYLES,
@@ -270,6 +271,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 		return n !== undefined && n >= CARD_FONT_MIN && n <= CARD_FONT_MAX ? n : undefined;
 	},
 	font: oneOf(CARD_FONTS),
+	fontFamily: (raw) => (typeof raw === "string" && FONT_FAMILY.test(raw.trim()) ? raw.trim() : undefined),
 	header: (raw) => {
 		const n = finite(raw);
 		// -1: never a header (wins over the automatic header rules).

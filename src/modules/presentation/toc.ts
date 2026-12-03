@@ -166,6 +166,8 @@ function inkOn(doc: Document, color: string): string {
 
 /** A drop in the middle part of a cell (this share of its width and height) makes a sub-group. */
 const SUB_ZONE = 0.5;
+/** A single card held over this central share of another card goes into that card's frame. */
+const INTO_ZONE = 0.3;
 /** The id a block dragged in from a note goes by while it is not a card yet. */
 const DROP_ID = "__opc_drop__";
 
@@ -995,8 +997,9 @@ export class TocView {
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
 		if (d.many) return this.moveMany(d, x, y);
-		// A group or sub-group held over the middle of a card: into that card's frame.
-		d.into = d.moving.kind === "card" ? null : this.intoAt(x, y, d.moving);
+		// A group or sub-group held over the middle of a card (a single card: over its very middle,
+		// the rest of the middle makes a sub-group): into that card's frame.
+		d.into = d.moving.kind === "card" && isSep(d.moving.card) ? null : this.intoAt(x, y, d.moving, d.moving.kind === "card" ? INTO_ZONE : SUB_ZONE);
 		if (d.into) {
 			d.drop = null;
 			d.name = null;
@@ -1037,8 +1040,17 @@ export class TocView {
 		this.showGuide(d.drop);
 	}
 
+	/** The cards go into the frame of card `into` (they become its children, with their branches). */
+	private cardsInto(ids: string[], into: string): void {
+		const target = this.canvas.nodes.get(into);
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		if (target && !pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids, cut: true }, target, true, parent).length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		this.picked.clear();
+		this.render(true);
+	}
+
 	/** The card whose middle (x, y) is over, when it is not part of what moves: what moves can go into its frame. */
-	private intoAt(x: number, y: number, moving: TocMoving): string | null {
+	private intoAt(x: number, y: number, moving: TocMoving, zone: number): string | null {
 		const tree = moving.kind === "card" ? moving.card : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
 		const moved = new Set(tree ? cardsOf(tree) : []);
 		const hit = this.el.doc.elementFromPoint(x, y);
@@ -1050,7 +1062,7 @@ export class TocView {
 		const r = cell.getBoundingClientRect();
 		const fx = (x - r.left) / Math.max(1, r.width);
 		const fy = (y - r.top) / Math.max(1, r.height);
-		const inner = (1 - SUB_ZONE) / 2;
+		const inner = (1 - zone) / 2;
 		return fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner ? id : null;
 	}
 
@@ -1372,6 +1384,7 @@ export class TocView {
 		this.cancelDrag();
 		if (d?.many) return this.endMany(d);
 		if (d?.into && d.moving.kind !== "card") return this.groupInto(d.moving, d.into);
+		if (d?.into && d.moving.kind === "card") return this.cardsInto([d.moving.card], d.into);
 		if (d?.name && d.moving.kind === "card") return this.nameFromCard(d.name, d.moving.card);
 		if (!d?.drop) return;
 		const frame = frameOfDrop(this.arrangement, this.frames, d.drop);
@@ -1393,13 +1406,7 @@ export class TocView {
 	private endMany(d: Drag): void {
 		const many = (d.many ?? []).filter((id) => this.canvas.nodes.has(id));
 		if (!many.length) return;
-		if (d.into) {
-			const target = this.canvas.nodes.get(d.into);
-			const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
-			if (target && !pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: many, cut: true }, target, true, parent).length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
-			this.picked.clear();
-			return this.render(true);
-		}
+		if (d.into) return this.cardsInto(many, d.into);
 		if (!d.drop) return;
 		const frame = frameOfDrop(this.arrangement, this.frames, d.drop);
 		let arr = this.arrangement;
@@ -1425,7 +1432,7 @@ export class TocView {
 		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
 		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
-		const into = this.intoAt(x, y, moving);
+		const into = this.intoAt(x, y, moving, SUB_ZONE);
 		const free = this.options().mode === "free";
 		const drop = into || !free ? null : this.dropAt(x, y, moving);
 		return {

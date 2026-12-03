@@ -122,6 +122,8 @@ export interface CardLook {
 	background?: string | null;
 	fontSize?: number | null;
 	font?: CardFont | null;
+	/** A font of the system's list (wins over `font`). */
+	fontFamily?: string | null;
 	align?: TextAlign | null;
 }
 
@@ -138,7 +140,14 @@ export function styleCards(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 			if (look.borderColor !== undefined) patch.borderColor = look.borderColor ?? undefined;
 			if (look.background !== undefined) patch.background = look.background ?? undefined;
 			if (look.fontSize !== undefined) patch.fontSize = look.fontSize ?? undefined;
-			if (look.font !== undefined) patch.font = look.font ?? undefined;
+			if (look.font !== undefined) {
+				patch.font = look.font ?? undefined;
+				patch.fontFamily = undefined;
+			}
+			if (look.fontFamily !== undefined) {
+				patch.fontFamily = look.fontFamily ?? undefined;
+				patch.font = undefined;
+			}
 			if (look.align !== undefined) patch.align = look.align ?? undefined;
 			if (Object.keys(patch).length) ctx.data.node(card).set(patch);
 		}

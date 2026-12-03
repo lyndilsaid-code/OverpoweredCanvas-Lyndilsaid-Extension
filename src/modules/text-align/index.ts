@@ -8,6 +8,7 @@ import { NumberPromptModal } from "../../ui/number-prompt";
 import { showPicker } from "../../ui/picker";
 import { canvasDirection, common, mutate, nodeType, onlyNodes, selectedNodes, textCardsIn } from "../shared";
 import { logError } from "../../core/log";
+import { FontPickerModal, familyCss } from "./fonts";
 
 interface TextAlignSettings {
 	/** Center the text of every new card: not at all, horizontally, or horizontally and vertically. */
@@ -83,7 +84,11 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 					node.nodeEl.setCssProps({ "--opc-card-font-size": "" });
 				}
 				// Text in a handwriting style (the editor's iframe mirrors the attribute too).
-				if (extra.font && nodeType(node) !== "group") node.nodeEl.setAttribute("data-opc-font", extra.font);
+				// A font of the system's list wins over the four kinds.
+				const family = extra.fontFamily && nodeType(node) !== "group" ? extra.fontFamily : undefined;
+				node.nodeEl.setCssProps({ "--opc-font-family": family ? familyCss(family) : "" });
+				if (family) node.nodeEl.setAttribute("data-opc-font", "family");
+				else if (extra.font && nodeType(node) !== "group") node.nodeEl.setAttribute("data-opc-font", extra.font);
 				else node.nodeEl.removeAttribute("data-opc-font");
 				const valign = effectiveVAlign(extra);
 				// Stickies always carry it: their own CSS centers them when it is absent.
@@ -95,7 +100,7 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 				node.nodeEl.removeAttribute("data-opc-valign");
 				node.nodeEl.removeAttribute("data-opc-font-size");
 				node.nodeEl.removeAttribute("data-opc-font");
-				node.nodeEl.setCssProps({ "--opc-card-font-size": "" });
+				node.nodeEl.setCssProps({ "--opc-card-font-size": "", "--opc-font-family": "" });
 			},
 		});
 
@@ -147,8 +152,15 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 		/** Gives these cards a font (undefined: the canvas's own). */
 		const setFont = (canvas: CanvasLike, nodes: CanvasNodeLike[], font: CardFont | undefined) =>
 			mutate(ctx, canvas, () => {
-				for (const node of nodes) ctx.data.node(node).set({ font });
+				for (const node of nodes) ctx.data.node(node).set({ font, fontFamily: undefined });
 			});
+		/** Gives these cards a font of the system's list. */
+		const pickFamily = (canvas: CanvasLike, nodes: CanvasNodeLike[]) =>
+			new FontPickerModal(ctx.app, ctx.t, common(nodes, (n) => ctx.data.node(n).get().fontFamily) ?? undefined, (fontFamily) =>
+				mutate(ctx, canvas, () => {
+					for (const node of nodes) ctx.data.node(node).set({ fontFamily, font: undefined });
+				}),
+			).open();
 		/** Handwriting style on or off for these cards (on, unless all of them have it already). */
 		const toggleHand = (canvas: CanvasLike, nodes: CanvasNodeLike[]) => setFont(canvas, nodes, nodes.every((n) => ctx.data.node(n).get().font === "hand") ? undefined : "hand");
 		const setSize = (canvas: CanvasLike, nodes: CanvasNodeLike[], size: (node: CanvasNodeLike) => number | undefined) =>
@@ -190,13 +202,15 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 						{
 							title: ctx.t("textAlign.font.title"),
 							items: [
-								{ id: "font:normal", label: ctx.t("textAlign.font.normal"), icon: "type", active: nodes.every((n) => !ctx.data.node(n).get().font) },
-								...CARD_FONTS.map((f) => ({ id: `font:${f}`, label: ctx.t(`textAlign.font.${f}` as I18nKey), icon: FONT_ICONS[f], active: nodes.every((n) => ctx.data.node(n).get().font === f) })),
+								{ id: "font:normal", label: ctx.t("textAlign.font.normal"), icon: "type", active: nodes.every((n) => !ctx.data.node(n).get().font && !ctx.data.node(n).get().fontFamily) },
+								...CARD_FONTS.map((f) => ({ id: `font:${f}`, label: ctx.t(`textAlign.font.${f}` as I18nKey), icon: FONT_ICONS[f], active: nodes.every((n) => ctx.data.node(n).get().font === f && !ctx.data.node(n).get().fontFamily) })),
+								{ id: "font-list", label: ctx.t("textAlign.font.other"), icon: "list", active: nodes.some((n) => !!ctx.data.node(n).get().fontFamily) },
 							],
-							columns: 5,
+							columns: 6,
 						},
 					],
 					(id) => {
+						if (id === "font-list") return pickFamily(canvas, nodes);
 						if (id.startsWith("font:")) return setFont(canvas, nodes, id === "font:normal" ? undefined : (id.slice(5) as CardFont));
 						if (id === "custom") return askSize(canvas, nodes);
 						if (id === "reset") return setSize(canvas, nodes, () => undefined);

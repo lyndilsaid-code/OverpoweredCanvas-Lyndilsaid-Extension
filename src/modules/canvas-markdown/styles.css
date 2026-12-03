@@ -72,3 +72,21 @@ body.opc-mod-canvas-markdown .canvas-node[data-opc-header]::after {
 body.opc-mod-canvas-markdown .opc-md-packed > :is(p, ul, ol) {
 	margin-block: 0;
 }
+
+/* A4 sheets in a note with pages (reading view): the sheets instead of the scrolling page. */
+.workspace-leaf-content.opc-md-sheeted > .view-content {
+	display: flex;
+	flex-direction: column;
+}
+.workspace-leaf-content.opc-md-sheeted > .view-content > .markdown-reading-view {
+	display: none !important;
+}
+.workspace-leaf-content.opc-md-sheeted > .view-content > .opc-md-sheet-stage {
+	background: var(--background-secondary);
+}
+.workspace-leaf-content:not(.opc-md-sheeted) > .view-content > :is(.opc-md-sheet-stage, .opc-md-sheet-nav) {
+	display: none;
+}
+body.opc-mod-text-pages .opc-md-pages-sheets.is-active {
+	color: var(--interactive-accent);
+}
