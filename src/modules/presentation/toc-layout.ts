@@ -586,6 +586,21 @@ export function setGroupName(arr: TocArrangement, id: string, card: string | und
 // cell (`tocFrames`), so every change of the arrangement keeps it: a row is in the frame of its
 // first cell, frame 0 when it has none.
 
+/** Frames are laid out in lines: frame number = line * FRAME_LINE + place in the line. */
+export const FRAME_LINE = 100;
+export const MAX_FRAME_LINES = 10;
+export const frameLine = (frame: number): number => Math.floor(frame / FRAME_LINE);
+
+/**
+ * The cells of a level in reading order: frame by frame (left to right, line by line), and in
+ * each frame row by row. This is the order of the cards among their siblings.
+ */
+export function readingOrder(arr: TocArrangement, frames: TocFrames): string[] {
+	const out: string[] = [];
+	for (const { rows } of framedRows(arr, frames)) for (const r of rows) for (const b of arr.rows[r]!) out.push(...cardsOf(b.tree));
+	return out;
+}
+
 /** Frame of each cell of a level (cells of frame 0 are left out). */
 export type TocFrames = Record<string, number>;
 

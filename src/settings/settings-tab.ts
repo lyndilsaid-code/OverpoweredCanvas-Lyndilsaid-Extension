@@ -35,6 +35,7 @@ const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups
 	{ id: "home", icon: "home", label: "settings.tabs.home" },
 	{ id: "extension", icon: "sparkles", label: "settings.tabs.extension", groups: ["extension"] },
 	{ id: "presentation", icon: "presentation", label: "settings.tabs.presentation", modules: ["presentation"] },
+	{ id: "dragdrop", icon: "hand", label: "settings.tabs.dragdrop", modules: ["note-blocks", "drawer"] },
 	{ id: "mindmap", icon: "git-fork", label: "settings.tabs.mindmap", groups: ["mindmap"] },
 	{ id: "cards", icon: "square-pen", label: "settings.tabs.cards", groups: ["nodes", "edges", "drawing"] },
 	{ id: "more", icon: "layout-grid", label: "settings.tabs.more", groups: ["core", "vault", "notes", "interaction", "navigation", "data", "developer"] },
@@ -42,6 +43,8 @@ const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups
 ];
 
 const SEARCH_HIDDEN = "opc-search-hidden";
+/** At most this many options are listed under the search box. */
+const MAX_SUGGESTIONS = 8;
 
 /** Everything a row can be found by: these strings in the current language and in English. */
 function searchText(t: Translate, keys: readonly I18nKey[]): string {
@@ -91,7 +94,11 @@ export class OpcSettingTab extends PluginSettingTab {
 			{
 				type: "group",
 				cls: "opc-settings-tabs-group",
-				items: [{ name: t("settings.tabs.label"), searchable: false, render: (s) => this.renderTabs(s) }],
+				// The search box sits under the tabs, so it is always in sight.
+				items: [
+					{ name: t("settings.tabs.label"), searchable: false, render: (s) => this.renderTabs(s) },
+					{ name: t("settings.search.placeholder"), searchable: false, render: (s) => this.renderSearch(s) },
+				],
 			},
 			{
 				type: "group",
@@ -104,11 +111,6 @@ export class OpcSettingTab extends PluginSettingTab {
 				heading: t("tutorial.original.heading"),
 				cls: "opc-settings-tutorials",
 				items: [{ name: t("tutorial.heading"), desc: t("tutorial.intro"), searchable: false, render: (s) => this.renderTutorials(s, this.host.tutorials, "original") }],
-			},
-			{
-				type: "group",
-				cls: "opc-settings-search-group",
-				items: [{ name: t("settings.search.placeholder"), searchable: false, render: (s) => this.renderSearch(s) }],
 			},
 			{
 				name: t("shortcuts.title"),
@@ -428,7 +430,10 @@ export class OpcSettingTab extends PluginSettingTab {
 				this.query = value;
 				this.applyFilter();
 			});
+			this.searchInput = search;
 		});
+		// What matches, as a list to jump to: tap an option to go there.
+		this.suggestEl = s.settingEl.createDiv({ cls: "opc-settings-suggest" });
 		s.addExtraButton((b) =>
 			b
 				.setIcon("chevrons-down-up")
@@ -443,6 +448,63 @@ export class OpcSettingTab extends PluginSettingTab {
 		);
 		// Rows render after this one; filter them once they exist.
 		window.setTimeout(() => this.applyFilter());
+	}
+
+	private searchInput: { setValue(v: string): unknown } | null = null;
+	private suggestEl: HTMLElement | null = null;
+
+	/** The options (and modules) matching the search, by name, to jump to. */
+	private renderSuggestions(words: readonly string[]): void {
+		const box = this.suggestEl;
+		if (!box) return;
+		box.empty();
+		box.toggle(words.length > 0);
+		if (!words.length) return;
+		const t = this.host.t();
+		const rows = Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-item[data-opc-module], .opc-module-options .setting-item:not(.setting-item-heading)"));
+		const found: { row: HTMLElement; name: string; where: string }[] = [];
+		for (const row of rows) {
+			const name = row.querySelector(":scope > .setting-item-info > .setting-item-name")?.textContent?.trim() ?? "";
+			const desc = row.querySelector(":scope > .setting-item-info > .setting-item-description")?.textContent ?? "";
+			if (!name || !matches(words, normalize(name), normalize(desc))) continue;
+			const module = row.closest<HTMLElement>(".setting-item[data-opc-module]");
+			const where = module && module !== row ? (module.querySelector(":scope > .setting-item-info > .setting-item-name")?.textContent?.trim() ?? "") : "";
+			found.push({ row, name, where });
+			if (found.length >= MAX_SUGGESTIONS) break;
+		}
+		if (!found.length) {
+			box.createDiv({ cls: "opc-settings-suggest-none", text: t("settings.search.none") });
+			return;
+		}
+		for (const f of found) {
+			const b = box.createEl("button", { cls: "opc-settings-suggest-item" });
+			b.createSpan({ cls: "opc-settings-suggest-name", text: f.name });
+			if (f.where) b.createSpan({ cls: "opc-settings-suggest-where", text: f.where });
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				this.jumpTo(f.row);
+			});
+		}
+	}
+
+	/** Clears the search, shows the option's tab and section, and scrolls to it (it flashes). */
+	private jumpTo(row: HTMLElement): void {
+		this.query = "";
+		this.searchInput?.setValue("");
+		this.applyFilter();
+		const module = row.closest<HTMLElement>(".setting-item[data-opc-module]");
+		const moduleId = module?.getAttribute("data-opc-module") ?? "";
+		const group = module?.getAttribute("data-opc-group") ?? "";
+		const tab = SETTINGS_TABS.find((x) => x.modules?.includes(moduleId)) ?? SETTINGS_TABS.find((x) => x.groups?.includes(group)) ?? SETTINGS_TABS.find((x) => x.id === "all")!;
+		this.setTab(tab.id);
+		const groupEl = row.closest<HTMLElement>(".setting-group");
+		const g = SETTINGS_GROUP_ORDER.find((x) => groupEl?.querySelector(`[data-opc-group="${x}"]`));
+		if (groupEl && g && this.collapsed.has(g)) this.setCollapsed(groupEl, g, false);
+		window.setTimeout(() => {
+			row.scrollIntoView({ block: "center", behavior: "smooth" });
+			row.addClass("opc-settings-flash");
+			window.setTimeout(() => row.removeClass("opc-settings-flash"), 1800);
+		}, 60);
 	}
 
 	private collapseAll(collapsed: boolean): void {
@@ -460,11 +522,12 @@ export class OpcSettingTab extends PluginSettingTab {
 	private applyFilter(): void {
 		const words = queryWords(this.query);
 		this.containerEl.toggleClass("opc-settings-searching", words.length > 0);
+		this.renderSuggestions(words);
 		// A search looks through every tab; without one, the tab's rows again.
 		if (words.length) for (const el of Array.from(this.containerEl.querySelectorAll(`.${TAB_HIDDEN}`))) el.removeClass(TAB_HIDDEN);
 		else this.showTab?.();
 		for (const groupEl of Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-group"))) {
-			if (groupEl.hasClass("opc-settings-search-group")) continue;
+			if (groupEl.hasClass("opc-settings-tabs-group")) continue;
 			// The tutorial cards are found by their titles, summaries and steps.
 			if (groupEl.hasClass("opc-settings-tutorials")) {
 				const which = groupEl.querySelector(".opc-tutorials-in-settings") && groupEl === this.extensionTutorialsGroup() ? "extension" : "original";

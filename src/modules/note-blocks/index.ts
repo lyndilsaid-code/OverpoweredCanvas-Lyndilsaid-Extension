@@ -21,6 +21,8 @@ import { logError } from "../../core/log";
 /** Wait before centering a dropped card; a card that fits its text is measured again once the view
  * reaches it, so it is centered a second time (unless the board was moved meanwhile). */
 const FOLLOW_DELAY = 200;
+/** When (ms after a drop) a dropped card's size is checked again, to make room if it grew. */
+const RESIZE_CHECKS = [350, 800, 1600];
 const FOLLOW_AGAIN = 500;
 
 interface NoteBlocksSettings {
@@ -251,6 +253,17 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			const follow = ctx.settings.follow === "all" || (ctx.settings.follow === "targets" && !!target.zone);
 			// Center the card once the map has made room for it and the card has its final size.
 			const settled = parent ? relayout(canvas, card, sibling?.id).catch((e) => logError("[overpowered-canvas] note-blocks layout", e)) : Promise.resolve();
+			// The card takes its final size only once its text is shown (auto-resize, a long outline
+			// wrapping): the map makes room again then, so it never overlaps the card after it.
+			if (parent) {
+				let seen = { width: card.width, height: card.height };
+				for (const ms of RESIZE_CHECKS)
+					window.setTimeout(() => {
+						if (canvas.nodes.get(card.id) !== card || (card.width === seen.width && card.height === seen.height)) return;
+						seen = { width: card.width, height: card.height };
+						relayout(canvas, card).catch((e) => logError("[overpowered-canvas] note-blocks layout", e));
+					}, ms);
+			}
 			if (follow) void settled.then(() => window.setTimeout(() => followCard(canvas, card), FOLLOW_DELAY));
 			ctx.events.emit("note-block-dropped", canvas, card);
 			return card;
@@ -732,7 +745,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				if (!drop) return done(null);
 				if (source && drawerHost.isOver(last.x, last.y)) {
 					zones?.remove();
-					for (const text of [block.text, ...more]) drawerHost.add(text);
+					for (const text of [block.text, ...more]) drawerHost.add(text, last.x, last.y);
 					return done("drawer");
 				}
 				const items = itemsOf([block.text, ...more]);
@@ -830,7 +843,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
 		// The grid and the columns make dropped cards the same way.
-		noteBlocksHost.place = (canvas, item, under, pos) => {
+		noteBlocksHost.place = (canvas, item, at, pos) => {
 			const made: CanvasNodeLike[] = [];
 			const tree = (target: Target, it: DropItem): void => {
 				const card = dropCard(target, it.text);
@@ -838,7 +851,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				made.push(card);
 				for (const child of it.children) tree({ canvas, pos, zone: { kind: "child", node: card } }, child);
 			};
-			mutate(ctx, canvas, () => tree({ canvas, pos, zone: under ? { kind: "child", node: under } : null }, item));
+			mutate(ctx, canvas, () => tree({ canvas, pos, zone: at }, item));
 			return made;
 		};
 		ctx.register(() => (noteBlocksHost.place = null));

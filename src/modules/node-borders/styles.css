@@ -48,3 +48,21 @@ body.opc-mod-node-borders .canvas-node.opc-has-border-width > svg.opc-shape path
 body.opc-mod-node-borders .canvas-node.opc-has-border-color > svg.opc-shape path {
 	stroke: var(--opc-border-color);
 }
+/* A card's background, apart from its color (the border): over any card background a theme or a
+   snippet sets, with text that stays readable on it. */
+body.opc-mod-node-borders .canvas-node.opc-has-fill > .canvas-node-container {
+	background-color: var(--opc-fill) !important;
+}
+body.opc-mod-node-borders .canvas-node.opc-has-fill > .canvas-node-container :is(.canvas-node-content, .markdown-embed-content, .markdown-preview-view) {
+	background-color: transparent !important;
+}
+body.opc-mod-node-borders .canvas-node.opc-fill-dark > .canvas-node-container {
+	--text-normal: #f4f4f4;
+	--text-muted: #d0d0d0;
+	color: #f4f4f4;
+}
+body.opc-mod-node-borders .canvas-node.opc-fill-light > .canvas-node-container {
+	--text-normal: #1b1b1b;
+	--text-muted: #444444;
+	color: #1b1b1b;
+}

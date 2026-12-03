@@ -174,7 +174,7 @@ body.opc-mod-presentation .opc-walk-pad {
 	display: grid;
 	grid-template-columns: repeat(3, 44px);
 	grid-template-rows: repeat(3, 44px);
-	grid-template-areas: "zin up close" "left zout right" "cols down .";
+	grid-template-areas: "zin up close" "left zout right" "cols down drawer";
 	gap: var(--size-2-2);
 	padding: var(--size-2-3);
 	background-color: var(--background-primary);
@@ -211,6 +211,9 @@ body.opc-mod-presentation .opc-walk-zoom-out {
 }
 body.opc-mod-presentation .opc-walk-close {
 	grid-area: close;
+}
+body.opc-mod-presentation .opc-walk-drawer {
+	grid-area: drawer;
 }
 body.opc-mod-presentation .opc-walk-columns {
 	grid-area: cols;
@@ -375,6 +378,15 @@ body.opc-mod-presentation .opc-columns-body {
 	overflow: visible;
 	font-size: inherit;
 	user-select: text;
+}
+/* Tallest card (setting): longer text scrolls inside the card. */
+body.opc-mod-presentation .opc-columns-card:not(.is-actual) > .opc-columns-body {
+	max-height: var(--opc-columns-max-height, none);
+	overflow-y: auto;
+}
+body.opc-mod-presentation .opc-columns-card:not(.is-actual) > .opc-columns-editor {
+	max-height: var(--opc-columns-max-height, none);
+	overflow-y: auto;
 }
 body.opc-mod-presentation .opc-columns-card.is-path {
 	opacity: 0.8;
@@ -626,10 +638,39 @@ body.opc-mod-presentation .opc-toc-zoom {
 	transform-origin: 0 0;
 }
 /* The frames of a level side by side (a card dragged out of the frame starts a new one). */
+/* The frames of a level: in lines, read left to right and line by line. */
 body.opc-mod-presentation .opc-toc-frames {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 32px;
+}
+body.opc-mod-presentation .opc-toc-frame-line {
 	display: inline-flex;
 	align-items: flex-start;
 	gap: 32px;
+}
+/* Places for a new frame, shown while a cell is dragged. */
+body.opc-mod-presentation .opc-toc-newframe {
+	display: none;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-4-2);
+	min-width: 180px;
+	min-height: 120px;
+	align-self: stretch;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: var(--radius-l);
+	color: var(--text-accent);
+	background-color: hsla(var(--interactive-accent-hsl), 0.06);
+	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.1);
+}
+body.opc-mod-presentation .opc-toc-newframe.is-below {
+	align-self: flex-start;
+	min-width: 260px;
+}
+body.opc-mod-presentation .opc-toc.is-dragging-cell .opc-toc-newframe {
+	display: inline-flex;
 }
 body.opc-mod-presentation .opc-toc-linked {
 	display: inline-flex;
@@ -651,8 +692,8 @@ body.opc-mod-presentation .opc-toc-head {
 	align-items: center;
 	gap: var(--size-4-2);
 	padding: var(--size-4-2) var(--size-4-3);
-	/* The line under the name takes the frame's border color (thickness capped, frames can be very thick). */
-	border-bottom: clamp(1px, var(--opc-toc-frame-bw, 2px), 6px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
+	/* The line under the name: the frame's border color and thickness. */
+	border-bottom: var(--opc-toc-frame-bw, 2px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
 	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.4);
 	font-weight: var(--font-semibold);
 }
@@ -1115,7 +1156,21 @@ body.opc-mod-presentation .opc-toc-lasso polyline {
 }
 /* A card's color as on the board: a tint behind its text; its own border thickness and color. */
 body.opc-mod-presentation .opc-toc .opc-toc-card.has-color:not(.is-actual) {
-	background-color: color-mix(in srgb, var(--opc-card-color) 22%, var(--background-primary));
+	background-color: color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary));
+}
+/* Its own background (apart from its color, which colors the border), text readable on it. */
+body.opc-mod-presentation .opc-columns-card.has-fill:not(.is-actual) {
+	background-color: var(--opc-card-fill);
+}
+body.opc-mod-presentation .opc-columns-card.is-fill-dark {
+	--text-normal: #f4f4f4;
+	--text-muted: #d0d0d0;
+	color: #f4f4f4;
+}
+body.opc-mod-presentation .opc-columns-card.is-fill-light {
+	--text-normal: #1b1b1b;
+	--text-muted: #444444;
+	color: #1b1b1b;
 }
 body.opc-mod-presentation .opc-columns-card.has-border-width:not(.is-actual) {
 	border-width: var(--opc-card-border-width);
@@ -1155,8 +1210,70 @@ body.opc-mod-presentation .opc-toc-ghost-count {
 	justify-content: center;
 }
 
-/* A block dragged from a note or the drawer over a column card: it becomes that card's child. */
+/* A block dragged from a note or the drawer over a column card: child and sibling targets on it. */
 body.opc-mod-presentation .opc-columns-card.opc-columns-drop {
 	outline: 3px dashed var(--interactive-accent);
 	outline-offset: 3px;
+	overflow: visible;
+}
+body.opc-mod-presentation .opc-columns-zones {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 5;
+}
+body.opc-mod-presentation .opc-columns-zone {
+	position: absolute;
+	padding: 4px 10px;
+	border-radius: var(--radius-l);
+	border: 1.5px dashed var(--interactive-accent);
+	background: var(--background-primary);
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+body.opc-mod-presentation .opc-columns-zone.is-child {
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+body.opc-mod-presentation .opc-columns-zone.is-sibling {
+	bottom: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+}
+body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-child {
+	right: auto;
+	top: auto;
+	bottom: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+}
+body.opc-mod-presentation .opc-columns-zones.is-vertical .opc-columns-zone.is-sibling {
+	bottom: auto;
+	left: auto;
+	right: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+body.opc-mod-presentation .opc-columns-zone.is-hot {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-style: solid;
+}
+
+/* Column view, lasso: picked cards; the loop above the columns; no text selection while picking. */
+body.opc-mod-presentation .opc-columns-card.is-picked {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns > .opc-toc-lasso {
+	z-index: 19;
+}
+body.opc-mod-presentation .opc-columns.is-picking .opc-columns-card,
+body.opc-mod-presentation .opc-columns.is-picking .opc-columns-body {
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
 }

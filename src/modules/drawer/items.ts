@@ -10,7 +10,8 @@ export interface DrawerEntry {
 	line: number;
 	/** Nesting: a heading's level - 1, a bullet's indent level, 0 for a paragraph. */
 	depth: number;
-	kind: "heading" | "item" | "para";
+	/** "gap": a space left between entries (two or more blank lines in the note). */
+	kind: "heading" | "item" | "para" | "gap";
 	/** The entry's own text (without its marker), as shown. */
 	text: string;
 }
@@ -35,9 +36,16 @@ export function drawerEntries(lines: readonly string[]): DrawerEntry[] {
 	}
 	// Bullet indents seen so far, to turn columns into levels.
 	let stack: number[] = [];
+	let blanks = 0;
 	for (; i < lines.length; i++) {
 		const line = lines[i]!;
-		if (!line.trim()) continue;
+		if (!line.trim()) {
+			blanks++;
+			continue;
+		}
+		// Two or more blank lines between entries: a space shown in the drawer.
+		if (blanks >= 2 && out.length) out.push({ line: i - blanks, depth: 0, kind: "gap", text: "" });
+		blanks = 0;
 		const h = HEADING.exec(line);
 		if (h) {
 			stack = [];
@@ -66,7 +74,33 @@ export function drawerEntries(lines: readonly string[]): DrawerEntry[] {
 
 /** The text an entry drags: its whole block (a bullet with what is under it). */
 export function entryBlock(lines: readonly string[], entry: DrawerEntry): { from: number; to: number; text: string } | null {
+	if (entry.kind === "gap") return null;
 	return blockAt([...lines], entry.line);
+}
+
+/** Lines with a space (two blank lines) after line `after`, between it and what follows. */
+export function withGapAfter(lines: readonly string[], after: number): string[] {
+	let end = after + 1;
+	while (end < lines.length && !lines[end]!.trim()) end++;
+	return [...lines.slice(0, after + 1), "", "", ...lines.slice(end)];
+}
+
+/** Lines without the space starting at `line` (one blank line stays, so entries keep apart). */
+export function withoutGap(lines: readonly string[], line: number): string[] {
+	let end = line;
+	while (end < lines.length && !lines[end]!.trim()) end++;
+	return [...lines.slice(0, line), "", ...lines.slice(end)];
+}
+
+/** The CSS color of a PDF++ color name: PDF++'s own palette (names in any case), else the name itself. */
+export function cssColor(name: string, palette: Record<string, string> | undefined): string {
+	for (const [k, v] of Object.entries(palette ?? {})) if (k.toLowerCase() === name.toLowerCase() && typeof v === "string") return v;
+	return /^\d+,\d+,\d+$/.test(name) ? `rgb(${name})` : name;
+}
+
+/** A text copied by PDF++ that points into a PDF (a link to a selection, an annotation or a page). */
+export function isPdfCopy(text: string): boolean {
+	return /\.pdf#page=\d+/i.test(text) && /\[\[|\]\(/.test(text);
 }
 
 /**

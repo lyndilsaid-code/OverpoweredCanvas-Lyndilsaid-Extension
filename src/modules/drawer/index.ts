@@ -1,33 +1,43 @@
 /**
- * The drawer (Lyndilsaid Extension): a floating panel over any view that holds phrases,
- * references and quotes to place later. Its content is a normal note of the vault: the drawer's
- * own note, or a note put in the drawer (a note that only collects PDF++ quotes, say). Each
- * heading, bullet and paragraph is an entry; dragging one (or several picked ones) puts it on a
- * canvas (with the child / sibling targets) or into a note, without its highlight marks and with
- * its links. Used entries stay, dimmed. Blocks dragged from a note onto the drawer are added to it.
- * "Empty the drawer" lets the note go (and can delete a note that was only a container).
+ * The drawer (Lyndilsaid Extension): floating panels over any view that hold phrases, references
+ * and quotes to place later. A drawer shows a note of the vault: one of its named sections (notes
+ * in the drawer folder), or any note put in it (one that collects PDF++ quotes, say). Each heading,
+ * bullet and paragraph is an entry; dragging one (or several picked ones) puts it on a canvas, in
+ * the grid or the columns, or into a note, without its highlight marks and with its links. Used
+ * entries stay, marked, and the next one is shown. Blocks dragged from a note onto a drawer are
+ * added to it, and while a drawer is open what PDF++ copies from a PDF goes into it.
+ * Several drawers can be open, each with its own section or note.
  */
-import { Component, Keymap, MarkdownRenderer, Menu, Modal, Notice, Setting, TFile, normalizePath, setIcon, type App } from "obsidian";
+import { Component, FuzzySuggestModal, Keymap, MarkdownRenderer, Menu, Modal, Notice, Setting, TFile, normalizePath, setIcon, setTooltip, type App } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
+import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
-import { drawerEntries, entryBlock, entryColor, entryKey, withoutBlock, withoutHighlights, type DrawerEntry } from "./items";
+import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withGapAfter, withoutBlock, withoutGap, withoutHighlights, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
-	/** The note shown in the drawer ("" = the drawer's own note in the data folder). */
-	note: string;
+	/** What each drawer shows (one per drawer; "" = the first section). */
+	notes: string[];
 	/** Entries already placed somewhere, by note: keys of their text. */
 	used: Record<string, string[]>;
+	/** While a drawer is open, what PDF++ copies goes into it (and not into a note). */
+	capture: boolean;
 }
 
-const DEFAULTS: DrawerSettings = { note: "", used: {} };
-const OWN_NOTE = "Drawer.md";
+type Ctx = ModuleContext<DrawerSettings>;
+
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true };
+const SECTIONS = "Drawer";
+const FIRST_SECTION = "Drawer";
+/** Where the drawer's note was before sections (moved into the sections folder once). */
+const LEGACY_NOTE = "Drawer.md";
 /** A finger held this long (ms) on an entry picks it up; moving earlier scrolls the list. */
 const HOLD_MS = 250;
 /** A mouse press that moves this far (px) is a drag. */
 const SLOP = 6;
 const PLACE_KEY = "opc-drawer-place";
+const MAX_DRAWERS = 6;
 
 interface Place {
 	x: number;
@@ -38,9 +48,11 @@ interface Place {
 	collapsed: boolean;
 }
 
-function loadPlace(): Place | null {
+const placeKey = (i: number) => (i === 0 ? PLACE_KEY : `${PLACE_KEY}-${i}`);
+
+function loadPlace(i: number): Place | null {
 	try {
-		const raw = window.localStorage.getItem(PLACE_KEY);
+		const raw = window.localStorage.getItem(placeKey(i));
 		const p = raw ? (JSON.parse(raw) as Partial<Place>) : null;
 		if (!p || [p.x, p.y, p.w, p.h].some((v) => typeof v !== "number" || !Number.isFinite(v))) return null;
 		return { x: p.x!, y: p.y!, w: p.w!, h: p.h!, open: !!p.open, collapsed: !!p.collapsed };
@@ -49,20 +61,21 @@ function loadPlace(): Place | null {
 	}
 }
 
-function savePlace(p: Place): void {
+function savePlace(i: number, p: Place | null): void {
 	try {
-		window.localStorage.setItem(PLACE_KEY, JSON.stringify(p));
+		if (p) window.localStorage.setItem(placeKey(i), JSON.stringify(p));
+		else window.localStorage.removeItem(placeKey(i));
 	} catch {
 		// Private mode or blocked storage: the drawer opens at its default place next time.
 	}
 }
 
-/** Asks before emptying the drawer; a note put in the drawer can be deleted with it. */
+/** Asks before emptying a drawer; a section or a note put in it can be deleted with it. */
 class EmptyModal extends Modal {
 	constructor(
 		app: App,
-		private readonly t: ModuleContext<DrawerSettings>["t"],
-		private readonly own: boolean,
+		private readonly t: Ctx["t"],
+		private readonly section: boolean,
 		private readonly name: string,
 		private readonly run: (deleteNote: boolean) => void,
 	) {
@@ -71,7 +84,7 @@ class EmptyModal extends Modal {
 	override onOpen(): void {
 		const { contentEl, t } = this;
 		this.titleEl.setText(t("drawer.empty.title"));
-		contentEl.createEl("p", { text: this.own ? t("drawer.empty.own") : t("drawer.empty.note", { name: this.name }) });
+		contentEl.createEl("p", { text: this.section ? t("drawer.empty.section", { name: this.name }) : t("drawer.empty.note", { name: this.name }) });
 		const row = new Setting(contentEl);
 		row.addButton((b) => b.setButtonText(t("drawer.empty.cancel")).onClick(() => this.close()));
 		row.addButton((b) =>
@@ -83,20 +96,724 @@ class EmptyModal extends Modal {
 					this.run(false);
 				}),
 		);
-		if (!this.own)
-			row.addButton((b) =>
-				b
-					.setButtonText(t("drawer.empty.delete"))
-					.setWarning()
-					.onClick(() => {
-						this.close();
-						this.run(true);
-					}),
-			);
+		row.addButton((b) =>
+			b
+				.setButtonText(this.section ? t("drawer.empty.deleteSection") : t("drawer.empty.delete"))
+				.setWarning()
+				.onClick(() => {
+					this.close();
+					this.run(true);
+				}),
+		);
 	}
 	override onClose(): void {
 		this.contentEl.empty();
 	}
+}
+
+/** Finds a note to show in a drawer. */
+class NoteSuggest extends FuzzySuggestModal<TFile> {
+	constructor(
+		app: App,
+		placeholder: string,
+		private readonly onPick: (file: TFile) => void,
+	) {
+		super(app);
+		this.setPlaceholder(placeholder);
+	}
+	getItems(): TFile[] {
+		return this.app.vault.getMarkdownFiles();
+	}
+	getItemText(file: TFile): string {
+		return file.path.replace(/\.md$/, "");
+	}
+	onChooseItem(file: TFile): void {
+		this.onPick(file);
+	}
+}
+
+/** What all drawers share: the settings, the sections, which drawer was used last. */
+interface Shared {
+	ctx: Ctx;
+	sectionsFolder: () => string;
+	sectionPath: (name: string) => string;
+	sections: () => TFile[];
+	isSection: (path: string) => boolean;
+	firstSection: () => string;
+	usedSet: (path: string) => Set<string>;
+	markUsed: (path: string, texts: readonly string[]) => void;
+	setNote: (index: number, path: string) => Promise<void>;
+	touched: (panel: DrawerPanel) => void;
+	openDrawer: (index: number) => void;
+	newDrawer: () => void;
+	removeDrawer: (index: number) => void;
+	colors: () => Record<string, string> | undefined;
+}
+
+class DrawerPanel {
+	panel: HTMLElement | null = null;
+	private tab: HTMLElement | null = null;
+	private list: HTMLElement | null = null;
+	private titleEl: HTMLElement | null = null;
+	private chips: HTMLElement | null = null;
+	private actions: HTMLElement | null = null;
+	private pickBtn: HTMLElement | null = null;
+	private component: Component | null = null;
+	private query = "";
+	private color: string | null = null;
+	private picking = false;
+	private readonly picked = new Set<number>();
+	private lines: string[] = [];
+	private entries: DrawerEntry[] = [];
+	/** The entry to place next (after the last one dragged out). */
+	private next: number | null = null;
+	place: Place;
+
+	constructor(
+		private readonly s: Shared,
+		public index: number,
+	) {
+		const W = window.innerWidth;
+		this.place = loadPlace(index) ?? { x: Math.max(16, W - 360 - index * 40), y: 80 + index * 40, w: 340, h: Math.round(window.innerHeight * 0.6), open: false, collapsed: false };
+	}
+
+	private get ctx(): Ctx {
+		return this.s.ctx;
+	}
+
+	/** The note this drawer shows. */
+	notePath(): string {
+		return this.ctx.settings.notes[this.index] || this.s.firstSection();
+	}
+	private noteFile(): TFile | null {
+		return this.ctx.app.vault.getFileByPath(this.notePath());
+	}
+	private isSection(): boolean {
+		return this.s.isSection(this.notePath());
+	}
+	isShown(): boolean {
+		return this.place.open && !!this.panel;
+	}
+
+	/** The drawer's note, made when first needed (a section only). */
+	async ensureNote(): Promise<TFile | null> {
+		const file = this.noteFile();
+		if (file) return file;
+		if (!this.isSection()) return null;
+		const { vault } = this.ctx.app;
+		const path = this.notePath();
+		const folder = path.slice(0, path.lastIndexOf("/"));
+		if (folder && !vault.getFolderByPath(folder)) await vault.createFolder(folder);
+		return vault.create(path, "");
+	}
+
+	// ---- Place ------------------------------------------------------------------------------
+
+	private keepOnScreen(): void {
+		const p = this.place;
+		const W = window.innerWidth;
+		const H = window.innerHeight;
+		p.w = Math.min(Math.max(220, p.w), W - 16);
+		p.h = Math.min(Math.max(160, p.h), H - 16);
+		p.x = Math.min(Math.max(8, p.x), W - p.w - 8);
+		p.y = Math.min(Math.max(8, p.y), H - p.h - 8);
+	}
+
+	applyPlace(): void {
+		this.keepOnScreen();
+		const p = this.place;
+		this.panel?.setCssProps({ "--opc-drawer-x": `${p.x}px`, "--opc-drawer-y": `${p.y}px`, "--opc-drawer-w": `${p.w}px`, "--opc-drawer-h": `${p.h}px` });
+		this.panel?.toggle(p.open && !p.collapsed);
+		this.tab?.toggle(p.open && p.collapsed);
+		this.tab?.setCssProps({ "--opc-drawer-y": `${p.y}px` });
+		savePlace(this.index, p);
+	}
+
+	/** Follows a pointer from a press until its release (pointer and touch events: iPad). */
+	private follow(e: PointerEvent, onMove: (dx: number, dy: number) => void): void {
+		const x0 = e.clientX;
+		const y0 = e.clientY;
+		const id = e.pointerId;
+		const win = activeWindow;
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId !== id) return;
+			ev.preventDefault();
+			onMove(ev.clientX - x0, ev.clientY - y0);
+		};
+		const up = (ev: PointerEvent) => {
+			if (ev.pointerId !== id) return;
+			win.removeEventListener("pointermove", move, true);
+			win.removeEventListener("pointerup", up, true);
+			win.removeEventListener("pointercancel", up, true);
+		};
+		win.addEventListener("pointermove", move, { capture: true, passive: false });
+		win.addEventListener("pointerup", up, true);
+		win.addEventListener("pointercancel", up, true);
+	}
+
+	// ---- Entries ----------------------------------------------------------------------------
+
+	private blockText(e: DrawerEntry): string {
+		return entryBlock(this.lines, e)?.text ?? e.text;
+	}
+	private isUsed(e: DrawerEntry, used: Set<string>): boolean {
+		return (e.kind === "item" || e.kind === "para") && used.has(entryKey(withoutHighlights(this.blockText(e))));
+	}
+
+	private visible(): DrawerEntry[] {
+		const q = this.query.trim().toLowerCase();
+		const filtered = !!q || !!this.color;
+		return this.entries.filter((e) => (e.kind === "gap" ? !filtered : (!q || e.text.toLowerCase().includes(q)) && (!this.color || entryColor(this.blockText(e)) === this.color)));
+	}
+
+	private renderChips(): void {
+		const chips = this.chips;
+		if (!chips) return;
+		chips.empty();
+		const colors = [...new Set(this.entries.map((e) => entryColor(this.blockText(e))).filter((c): c is string => !!c))];
+		chips.toggle(colors.length > 0);
+		for (const c of colors) {
+			const chip = chips.createEl("button", { cls: "opc-drawer-chip", attr: { "aria-label": c, "aria-pressed": String(this.color === c) } });
+			chip.setCssProps({ "--opc-chip": cssColor(c, this.s.colors()) });
+			chip.toggleClass("is-on", this.color === c);
+			chip.addEventListener("click", () => {
+				this.color = this.color === c ? null : c;
+				this.renderList();
+			});
+		}
+	}
+
+	renderList(): void {
+		const list = this.list;
+		if (!list) return;
+		const { app, t } = this.ctx;
+		const scroll = list.scrollTop;
+		this.component?.unload();
+		this.component = new Component();
+		this.component.load();
+		list.empty();
+		this.renderChips();
+		this.renderActions();
+		const used = this.s.usedSet(this.notePath());
+		const shown = this.visible();
+		if (!shown.some((e) => e.kind !== "gap")) {
+			list.createDiv({ cls: "opc-drawer-empty", text: this.entries.length ? t("drawer.noMatch") : t("drawer.nothing") });
+			return;
+		}
+		const palette = this.s.colors();
+		for (const entry of shown) {
+			if (entry.kind === "gap") {
+				const gap = list.createDiv({ cls: "opc-drawer-gap" });
+				gap.dataset.line = String(entry.line);
+				gap.addEventListener("contextmenu", (e) => {
+					e.preventDefault();
+					this.gapMenu(entry, e);
+				});
+				gap.addEventListener("click", () => this.picking && this.togglePick(entry, gap));
+				gap.toggleClass("is-picked", this.picked.has(entry.line));
+				continue;
+			}
+			const row = list.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
+			row.dataset.line = String(entry.line);
+			row.setCssProps({ "--opc-depth": String(entry.depth) });
+			// A PDF++ quote shows in its highlight color, as in the PDF.
+			const c = entry.kind === "heading" ? null : entryColor(this.blockText(entry));
+			if (c) {
+				row.addClass("has-color");
+				row.setCssProps({ "--opc-entry-color": cssColor(c, palette) });
+			}
+			const done = this.isUsed(entry, used);
+			row.toggleClass("is-used", done);
+			if (done) setIcon(row.createSpan({ cls: "opc-drawer-done", attr: { "aria-label": t("drawer.usedMark") } }), "check");
+			row.toggleClass("is-picked", this.picked.has(entry.line));
+			row.toggleClass("is-next", this.next === entry.line);
+			const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
+			void MarkdownRenderer.render(app, entry.text, body, this.notePath(), this.component)
+				.then(() => {
+					// Pictures are dragged with their entry: no system menu, no native drag of the image.
+					for (const img of Array.from(body.querySelectorAll("img"))) img.setAttribute("draggable", "false");
+				})
+				.catch((err) => logError("[overpowered-canvas] drawer: render", err));
+			this.wireEntry(row, entry);
+		}
+		list.scrollTop = scroll;
+	}
+
+	async load(): Promise<void> {
+		const file = this.noteFile();
+		const { t, app } = this.ctx;
+		const name = file?.basename ?? this.notePath().replace(/^.*\//, "").replace(/\.md$/, "");
+		this.titleEl?.setText(this.isSection() ? name : `${name} ·`);
+		if (this.titleEl) setTooltip(this.titleEl, this.isSection() ? t("drawer.sectionTip", { name }) : t("drawer.noteTip", { name }));
+		this.panel?.toggleClass("is-note", !this.isSection());
+		this.lines = file ? (await app.vault.cachedRead(file)).split("\n") : [];
+		this.entries = drawerEntries(this.lines);
+		for (const line of [...this.picked]) if (!this.entries.some((e) => e.line === line)) this.picked.delete(line);
+		if (this.next !== null && !this.entries.some((e) => e.line === this.next)) this.next = null;
+		this.renderList();
+	}
+
+	/** What a press on an entry drags: the picked entries (in their order) when it is one of them, else itself. */
+	private dragged(entry: DrawerEntry): DrawerEntry[] {
+		return this.picking && this.picked.has(entry.line) ? this.entries.filter((e) => e.kind !== "gap" && e.kind !== "heading" && this.picked.has(e.line)) : [entry];
+	}
+
+	private startDrag(entry: DrawerEntry, x: number, y: number, pointerId: number): void {
+		const drag = noteBlocksHost.drag;
+		if (!drag) return void new Notice(this.ctx.t("drawer.needsNoteBlocks"));
+		const moving = this.dragged(entry);
+		const texts = moving.map((e) => withoutHighlights(this.blockText(e)));
+		drag(texts, x, y, pointerId, (where) => {
+			if (where !== "canvas" && where !== "note" && where !== "view") return;
+			this.s.markUsed(this.notePath(), texts);
+			this.picked.clear();
+			this.showNext(moving[moving.length - 1]!);
+		});
+	}
+
+	/**
+	 * After an entry is placed: the next one not used yet stands out, and the list scrolls up only
+	 * when it is out of sight (the entry dragged was at the bottom of a small drawer).
+	 */
+	private showNext(last: DrawerEntry): void {
+		const used = this.s.usedSet(this.notePath());
+		const after = this.entries.filter((e) => e.line > last.line && (e.kind === "item" || e.kind === "para") && !this.isUsed(e, used));
+		this.next = after[0]?.line ?? null;
+		this.renderList();
+		if (this.next === null) return;
+		const row = this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${this.next}"]`);
+		row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	}
+
+	private togglePick(entry: DrawerEntry, row: HTMLElement): void {
+		if (this.picked.has(entry.line)) this.picked.delete(entry.line);
+		else this.picked.add(entry.line);
+		row.toggleClass("is-picked", this.picked.has(entry.line));
+		this.renderActions();
+	}
+
+	private wireEntry(row: HTMLElement, entry: DrawerEntry): void {
+		row.addEventListener("pointerdown", (e) => {
+			this.s.touched(this);
+			if (e.pointerType === "mouse" && e.button !== 0) return;
+			// Links in an entry open as usual.
+			if ((e.target as HTMLElement).closest("a")) return;
+			if (entry.kind === "heading" && !this.picking) return;
+			const x0 = e.clientX;
+			const y0 = e.clientY;
+			const touch = e.pointerType !== "mouse";
+			let started = false;
+			let timer = 0;
+			const begin = (x: number, y: number) => {
+				if (started || entry.kind === "heading") return;
+				started = true;
+				window.clearTimeout(timer);
+				cleanup();
+				this.startDrag(entry, x, y, e.pointerId);
+			};
+			const onMove = (ev: PointerEvent) => {
+				if (ev.pointerId !== e.pointerId) return;
+				const far = Math.hypot(ev.clientX - x0, ev.clientY - y0) > SLOP;
+				// A finger that moves before the hold scrolls the list.
+				if (far && touch) return cleanup();
+				if (far) begin(ev.clientX, ev.clientY);
+			};
+			const onUp = (ev: PointerEvent) => {
+				if (ev.pointerId !== e.pointerId) return;
+				cleanup();
+				if (started || !this.picking) return;
+				this.togglePick(entry, row);
+			};
+			const cleanup = () => {
+				window.clearTimeout(timer);
+				row.removeEventListener("pointermove", onMove);
+				row.removeEventListener("pointerup", onUp);
+				row.removeEventListener("pointercancel", cleanup);
+			};
+			row.addEventListener("pointermove", onMove);
+			row.addEventListener("pointerup", onUp);
+			row.addEventListener("pointercancel", cleanup);
+			if (touch) timer = window.setTimeout(() => begin(x0, y0), HOLD_MS);
+		});
+		row.addEventListener("contextmenu", (e) => {
+			e.preventDefault();
+			this.entryMenu(entry, e);
+		});
+	}
+
+	private entryMenu(entry: DrawerEntry, e: MouseEvent): void {
+		const { t } = this.ctx;
+		const menu = new Menu();
+		const gone = this.picking && this.picked.has(entry.line) ? this.entries.filter((x) => this.picked.has(x.line)) : [entry];
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.spaceBelow"))
+				.setIcon("between-horizontal-start")
+				.onClick(() => void this.addSpace(gone)),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.toggleUsed"))
+				.setIcon("check")
+				.onClick(() => this.toggleUsed(gone)),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.remove"))
+				.setIcon("trash-2")
+				.onClick(() => void this.removeEntries(gone)),
+		);
+		menu.showAtMouseEvent(e);
+	}
+
+	private gapMenu(entry: DrawerEntry, e: MouseEvent): void {
+		const menu = new Menu();
+		menu.addItem((i) =>
+			i
+				.setTitle(this.ctx.t("drawer.removeSpace"))
+				.setIcon("trash-2")
+				.onClick(() => void this.removeEntries([entry])),
+		);
+		menu.showAtMouseEvent(e);
+	}
+
+	// ---- Changing the note ------------------------------------------------------------------
+
+	private async edit(fn: (lines: string[]) => string[]): Promise<void> {
+		const file = this.noteFile();
+		if (!file) return;
+		await this.ctx.app.vault.process(file, (data) => fn(data.split("\n")).join("\n"));
+		this.picked.clear();
+	}
+
+	private removeEntries(gone: DrawerEntry[]): Promise<void> {
+		if (!gone.length) return Promise.resolve();
+		return this.edit((lines) => {
+			let out = lines;
+			// From the bottom up, so earlier lines keep their numbers.
+			for (const e of [...gone].sort((a, b) => b.line - a.line)) {
+				if (e.kind === "gap") {
+					out = withoutGap(out, e.line);
+					continue;
+				}
+				const block = entryBlock(out, e);
+				if (block) out = withoutBlock(out, block.from, block.to);
+			}
+			return out;
+		});
+	}
+
+	/** A space below each entry (two blank lines), to keep groups of quotes apart. */
+	private addSpace(after: DrawerEntry[]): Promise<void> {
+		return this.edit((lines) => {
+			let out = lines;
+			for (const e of [...after].sort((a, b) => b.line - a.line)) {
+				if (e.kind === "gap") continue;
+				const block = entryBlock(out, e);
+				out = withGapAfter(out, block ? block.to : e.line);
+			}
+			return out;
+		});
+	}
+
+	private toggleUsed(entries: DrawerEntry[]): void {
+		const path = this.notePath();
+		const used = this.s.usedSet(path);
+		const keys = entries.filter((e) => e.kind === "item" || e.kind === "para").map((e) => entryKey(withoutHighlights(this.blockText(e))));
+		const all = keys.every((k) => used.has(k));
+		for (const k of keys) {
+			if (all) used.delete(k);
+			else used.add(k);
+		}
+		void this.ctx.updateSettings({ used: { ...this.ctx.settings.used, [path]: [...used] } }).then(() => {
+			this.picked.clear();
+			this.renderList();
+		});
+	}
+
+	private removeUsed(): void {
+		const used = this.s.usedSet(this.notePath());
+		void this.removeEntries(this.entries.filter((e) => this.isUsed(e, used)));
+	}
+
+	/** Adds a block at the end of the note (as a bullet: a list keeps its own bullets). */
+	add(text: string): void {
+		void (async () => {
+			const file = await this.ensureNote();
+			if (!file) return void new Notice(this.ctx.t("drawer.noNote"));
+			const own = text.replace(/\s+$/, "").split("\n");
+			const bullet = /^[ \t]*([-+*]|\d{1,9}[.)])[ \t]/.test(own[0] ?? "") ? own.join("\n") : own.map((l, i) => (i === 0 ? `- ${l}` : `  ${l}`)).join("\n");
+			await this.ctx.app.vault.process(file, (data) => (data.trim() ? `${data.replace(/\s+$/, "")}\n${bullet}\n` : `${bullet}\n`));
+			if (!this.isShown() || this.place.collapsed) new Notice(this.ctx.t("drawer.added"));
+			else
+				window.setTimeout(() => {
+					// The new entry is at the bottom: show it.
+					if (this.list) this.list.scrollTop = this.list.scrollHeight;
+				}, 150);
+		})().catch((e) => logError("[overpowered-canvas] drawer: add", e));
+	}
+
+	show(path: string): void {
+		void this.s.setNote(this.index, path).then(() => {
+			this.open();
+			this.next = null;
+			void this.load();
+		});
+	}
+
+	empty(): void {
+		const { app, t, settings } = this.ctx;
+		const file = this.noteFile();
+		const section = this.isSection();
+		const path = this.notePath();
+		new EmptyModal(app, t, section, file?.basename ?? "", (deleteNote) => {
+			void (async () => {
+				const used = { ...settings.used };
+				delete used[path];
+				await this.ctx.updateSettings({ used });
+				if (deleteNote) {
+					// Into the system or Obsidian trash, as set in Obsidian: never gone for good here.
+					await this.s.setNote(this.index, "");
+					if (file) await app.fileManager.trashFile(file);
+				} else if (section) {
+					if (file) await app.vault.modify(file, "");
+				} else await this.s.setNote(this.index, "");
+				this.picked.clear();
+				this.next = null;
+				await this.load();
+			})().catch((e) => logError("[overpowered-canvas] drawer: empty", e));
+		}).open();
+	}
+
+	private newSection(): void {
+		const { app, t } = this.ctx;
+		new TextPromptModal(app, t, { title: t("drawer.newSection"), placeholder: t("drawer.sectionName") }, (name) => {
+			const clean = name.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim();
+			if (!clean) return;
+			const path = this.s.sectionPath(clean);
+			void (async () => {
+				if (!app.vault.getFileByPath(path)) {
+					const folder = this.s.sectionsFolder();
+					if (!app.vault.getFolderByPath(folder)) await app.vault.createFolder(folder);
+					await app.vault.create(path, "");
+				}
+				this.show(path);
+			})().catch((e) => logError("[overpowered-canvas] drawer: new section", e));
+		}).open();
+	}
+
+	/** The sections, and what else the drawer can show. */
+	private sectionMenu(e: MouseEvent): void {
+		const { app, t } = this.ctx;
+		const menu = new Menu();
+		const current = this.notePath();
+		const sections = this.s.sections();
+		if (!sections.some((f) => f.path === this.s.firstSection())) sections.unshift({ path: this.s.firstSection(), basename: FIRST_SECTION } as TFile);
+		for (const f of sections)
+			menu.addItem((i) =>
+				i
+					.setTitle(f.basename)
+					.setIcon("archive")
+					.setChecked(f.path === current)
+					.onClick(() => this.show(f.path)),
+			);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.newSection"))
+				.setIcon("plus")
+				.onClick(() => this.newSection()),
+		);
+		menu.addSeparator();
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.findNote"))
+				.setIcon("file-search")
+				.onClick(() => new NoteSuggest(app, t("drawer.findNote"), (f) => this.show(f.path)).open()),
+		);
+		const active = app.workspace.getActiveFile();
+		if (active && active.extension === "md" && active.path !== current)
+			menu.addItem((i) =>
+				i
+					.setTitle(t("drawer.putNote", { name: active.basename }))
+					.setIcon("file-input")
+					.onClick(() => this.show(active.path)),
+			);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawer.openNote"))
+				.setIcon("file-text")
+				.onClick(() => {
+					void this.ensureNote().then((f) => f && app.workspace.getLeaf("split").openFile(f));
+				}),
+		);
+		menu.showAtMouseEvent(e);
+	}
+
+	private renderActions(): void {
+		const bar = this.actions;
+		if (!bar) return;
+		bar.empty();
+		bar.toggle(this.picking);
+		if (!this.picking) return;
+		const { t } = this.ctx;
+		const gone = () => this.entries.filter((x) => this.picked.has(x.line));
+		bar.createSpan({ cls: "opc-drawer-count", text: t("drawer.pickedCount", { count: this.picked.size }) });
+		const act = (icon: string, label: string, run: () => void) => {
+			const b = this.button(bar, icon, label, run);
+			b.toggleClass("is-disabled", !this.picked.size);
+		};
+		act("between-horizontal-start", t("drawer.spaceBelow"), () => void this.addSpace(gone()));
+		act("check", t("drawer.toggleUsed"), () => this.toggleUsed(gone()));
+		act("trash-2", t("drawer.removePicked", { count: this.picked.size }), () => void this.removeEntries(gone()));
+	}
+
+	// ---- The panel --------------------------------------------------------------------------
+
+	private button(parent: HTMLElement, icon: string, label: string, onClick: (e: MouseEvent) => void): HTMLElement {
+		const b = parent.createEl("button", { cls: "clickable-icon opc-drawer-button", attr: { "aria-label": label } });
+		setIcon(b, icon);
+		setTooltip(b, label);
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			this.s.touched(this);
+			onClick(e);
+		});
+		return b;
+	}
+
+	private build(): void {
+		const { t, app } = this.ctx;
+		const doc = activeDocument;
+		const panel = doc.body.createDiv({ cls: "opc-drawer" });
+		this.panel = panel;
+		panel.addEventListener("pointerdown", () => this.s.touched(this), true);
+		const head = panel.createDiv({ cls: "opc-drawer-head" });
+		const grip = head.createDiv({ cls: "opc-drawer-grip" });
+		setIcon(grip.createSpan({ cls: "opc-drawer-icon" }), "archive");
+		// The title is the section menu: tap it to switch section or note.
+		const title = grip.createEl("button", { cls: "opc-drawer-title" });
+		this.titleEl = title;
+		title.addEventListener("pointerdown", (e) => e.stopPropagation());
+		title.addEventListener("click", (e) => {
+			e.stopPropagation();
+			this.sectionMenu(e);
+		});
+		setIcon(grip.createSpan({ cls: "opc-drawer-caret" }), "chevron-down");
+		this.button(head, "panel-right-close", t("drawer.collapse"), () => {
+			this.place.collapsed = true;
+			this.applyPlace();
+		});
+		this.button(head, "x", t("drawer.close"), () => this.close());
+		// Everything the drawer does, on buttons (no menus to look for).
+		const tools = panel.createDiv({ cls: "opc-drawer-tools" });
+		this.button(tools, "plus", t("drawer.newSection"), () => this.newSection());
+		this.button(tools, "file-search", t("drawer.findNote"), () => new NoteSuggest(app, t("drawer.findNote"), (f) => this.show(f.path)).open());
+		this.pickBtn = this.button(tools, "list-checks", t("drawer.pick"), () => {
+			this.picking = !this.picking;
+			if (!this.picking) this.picked.clear();
+			this.pickBtn?.toggleClass("is-active", this.picking);
+			panel.toggleClass("is-picking", this.picking);
+			this.renderList();
+		});
+		this.button(tools, "eraser", t("drawer.removeUsed"), () => this.removeUsed());
+		this.button(tools, "archive-x", t("drawer.empty.title"), () => this.empty());
+		const capture = this.button(tools, "highlighter", t("drawer.capture"), () => {
+			void this.ctx.updateSettings({ capture: !this.ctx.settings.capture }).then(() => {
+				capture.toggleClass("is-active", this.ctx.settings.capture);
+				new Notice(this.ctx.settings.capture ? t("drawer.captureOn") : t("drawer.captureOff"));
+			});
+		});
+		capture.toggleClass("is-active", this.ctx.settings.capture);
+		tools.createDiv({ cls: "opc-drawer-spacer" });
+		this.button(tools, "copy-plus", t("drawer.newDrawer"), () => this.s.newDrawer());
+		this.actions = panel.createDiv({ cls: "opc-drawer-actions" });
+		this.actions.hide();
+		const search = panel.createDiv({ cls: "opc-drawer-search" });
+		const input = search.createEl("input", { attr: { type: "search", placeholder: t("drawer.search"), dir: "auto" } });
+		input.addEventListener("input", () => {
+			this.query = input.value;
+			this.renderList();
+		});
+		this.chips = panel.createDiv({ cls: "opc-drawer-chips" });
+		this.list = panel.createDiv({ cls: "opc-drawer-list" });
+		// Links in entries (a PDF++ quote's page link) open like in a note.
+		this.list.addEventListener("click", (e) => {
+			const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
+			if (!a) return;
+			e.preventDefault();
+			const href = a.dataset.href ?? a.getAttribute("href") ?? "";
+			if (href) void app.workspace.openLinkText(href, this.notePath(), Keymap.isModEvent(e));
+		});
+		const resize = panel.createDiv({ cls: "opc-drawer-resize", attr: { "aria-label": t("drawer.resize") } });
+		// Move by the title bar, resize by the corner.
+		grip.addEventListener("pointerdown", (e) => {
+			const start = { ...this.place };
+			e.preventDefault();
+			this.follow(e, (dx, dy) => {
+				this.place.x = start.x + dx;
+				this.place.y = start.y + dy;
+				this.applyPlace();
+			});
+		});
+		resize.addEventListener("pointerdown", (e) => {
+			const start = { ...this.place };
+			e.preventDefault();
+			e.stopPropagation();
+			this.follow(e, (dx, dy) => {
+				this.place.w = start.w + dx;
+				this.place.h = start.h + dy;
+				this.applyPlace();
+			});
+		});
+		const tab = doc.body.createDiv({ cls: "opc-drawer-tab", attr: { "aria-label": t("drawer.expand") } });
+		this.tab = tab;
+		setIcon(tab, "archive");
+		if (this.index) tab.createSpan({ cls: "opc-drawer-tab-n", text: String(this.index + 1) });
+		tab.addEventListener("click", () => {
+			this.place.collapsed = false;
+			this.applyPlace();
+		});
+	}
+
+	open(): void {
+		if (!this.panel) this.build();
+		this.place.open = true;
+		this.place.collapsed = false;
+		this.applyPlace();
+		this.s.touched(this);
+		void this.load();
+	}
+
+	close(): void {
+		if (this.index > 0) return this.s.removeDrawer(this.index);
+		this.place.open = false;
+		this.applyPlace();
+		this.s.touched(this);
+	}
+
+	/** Takes the panel away (an extra drawer closed, or the module turned off). */
+	destroy(forget: boolean): void {
+		this.component?.unload();
+		this.panel?.remove();
+		this.tab?.remove();
+		this.panel = null;
+		this.tab = null;
+		if (forget) savePlace(this.index, null);
+	}
+
+	isOver(x: number, y: number): boolean {
+		for (const el of [this.panel, this.tab]) {
+			if (!el || !el.isShown()) continue;
+			const r = el.getBoundingClientRect();
+			if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+		}
+		return false;
+	}
+}
+
+/** PDF++'s settings, when it is installed and on (its in-memory settings object). */
+interface PdfPlus {
+	settings?: { autoPaste?: boolean; colors?: Record<string, string> };
 }
 
 export const drawerModule = defineModule<DrawerSettings>({
@@ -107,496 +824,254 @@ export const drawerModule = defineModule<DrawerSettings>({
 	defaultEnabled: true,
 	defaultSettings: DEFAULTS,
 	sanitizeSettings: (raw) => {
-		const r = (raw ?? {}) as Partial<DrawerSettings>;
+		const r = (raw ?? {}) as Partial<DrawerSettings> & { note?: unknown };
 		const used: Record<string, string[]> = {};
 		if (r.used && typeof r.used === "object")
 			for (const [k, v] of Object.entries(r.used)) if (Array.isArray(v)) used[k] = v.filter((x): x is string => typeof x === "string").slice(-2000);
-		return { note: typeof r.note === "string" ? r.note : "", used };
+		// Before several drawers there was one note.
+		const notes = Array.isArray(r.notes) ? r.notes.map((n) => (typeof n === "string" ? n : "")).slice(0, MAX_DRAWERS) : [typeof r.note === "string" ? r.note : ""];
+		return { notes: notes.length ? notes : [""], used, capture: r.capture !== false };
 	},
 
 	enable(ctx) {
 		const { app, t } = ctx;
-		let panel: HTMLElement | null = null;
-		let tab: HTMLElement | null = null;
-		let list: HTMLElement | null = null;
-		let titleEl: HTMLElement | null = null;
-		let chips: HTMLElement | null = null;
-		let component: Component | null = null;
-		let query = "";
-		let color: string | null = null;
-		let picking = false;
-		const picked = new Set<number>();
-		let lines: string[] = [];
-		let entries: DrawerEntry[] = [];
-		let place: Place = loadPlace() ?? { x: Math.max(16, window.innerWidth - 360), y: 80, w: 340, h: Math.round(window.innerHeight * 0.6), open: false, collapsed: false };
+		const panels: DrawerPanel[] = [];
+		let last: DrawerPanel | null = null;
 
-		const ownPath = () => normalizePath(`${ctx.filesFolder() || DEFAULT_FILES_FOLDER}/${OWN_NOTE}`);
-		const notePath = () => ctx.settings.note || ownPath();
-		const isOwn = () => !ctx.settings.note || ctx.settings.note === ownPath();
-		const noteFile = (): TFile | null => app.vault.getFileByPath(notePath());
+		const dataFolder = () => normalizePath(ctx.filesFolder() || DEFAULT_FILES_FOLDER);
+		const sectionsFolder = () => normalizePath(`${dataFolder()}/${SECTIONS}`);
+		const sectionPath = (name: string) => normalizePath(`${sectionsFolder()}/${name}.md`);
+		const pdfPlus = (): PdfPlus | null => ((app as unknown as { plugins?: { plugins?: Record<string, PdfPlus> } }).plugins?.plugins?.["pdf-plus"] ?? null);
 
-		/** The drawer's note, made when first needed (its own note only). */
-		const ensureNote = async (): Promise<TFile | null> => {
-			const file = noteFile();
-			if (file) return file;
-			if (!isOwn()) return null;
-			const path = ownPath();
-			const folder = path.slice(0, path.lastIndexOf("/"));
-			if (folder && !app.vault.getFolderByPath(folder)) await app.vault.createFolder(folder);
-			return app.vault.create(path, "");
-		};
-
-		const usedSet = () => new Set(ctx.settings.used[notePath()] ?? []);
-		const markUsed = (texts: readonly string[]) => {
-			const key = notePath();
-			const next = new Set(ctx.settings.used[key] ?? []);
-			for (const text of texts) next.add(entryKey(text));
-			void ctx.updateSettings({ used: { ...ctx.settings.used, [key]: [...next] } });
-		};
-
-		const keepOnScreen = () => {
-			const W = window.innerWidth;
-			const H = window.innerHeight;
-			place.w = Math.min(Math.max(220, place.w), W - 16);
-			place.h = Math.min(Math.max(160, place.h), H - 16);
-			place.x = Math.min(Math.max(8, place.x), W - place.w - 8);
-			place.y = Math.min(Math.max(8, place.y), H - place.h - 8);
-		};
-
-		const applyPlace = () => {
-			keepOnScreen();
-			panel?.setCssProps({ "--opc-drawer-x": `${place.x}px`, "--opc-drawer-y": `${place.y}px`, "--opc-drawer-w": `${place.w}px`, "--opc-drawer-h": `${place.h}px` });
-			panel?.toggle(place.open && !place.collapsed);
-			tab?.toggle(place.open && place.collapsed);
-			tab?.setCssProps({ "--opc-drawer-y": `${place.y}px` });
-			savePlace(place);
-		};
-
-		/** Follows a pointer from a press until its release (pointer and touch events: iPad). */
-		const follow = (e: PointerEvent, onMove: (dx: number, dy: number) => void, onEnd?: () => void) => {
-			const x0 = e.clientX;
-			const y0 = e.clientY;
-			const id = e.pointerId;
-			const win = activeWindow;
-			const move = (ev: PointerEvent) => {
-				if (ev.pointerId !== id) return;
-				ev.preventDefault();
-				onMove(ev.clientX - x0, ev.clientY - y0);
-			};
-			const up = (ev: PointerEvent) => {
-				if (ev.pointerId !== id) return;
-				win.removeEventListener("pointermove", move, true);
-				win.removeEventListener("pointerup", up, true);
-				win.removeEventListener("pointercancel", up, true);
-				onEnd?.();
-			};
-			win.addEventListener("pointermove", move, { capture: true, passive: false });
-			win.addEventListener("pointerup", up, true);
-			win.addEventListener("pointercancel", up, true);
-		};
-
-		// ---- Entries ----------------------------------------------------------------------
-
-		const visible = (): DrawerEntry[] => {
-			const q = query.trim().toLowerCase();
-			return entries.filter((e) => (!q || e.text.toLowerCase().includes(q)) && (!color || entryColor(blockText(e)) === color));
-		};
-		const blockText = (e: DrawerEntry) => entryBlock(lines, e)?.text ?? e.text;
-
-		const renderChips = () => {
-			if (!chips) return;
-			chips.empty();
-			const colors = [...new Set(entries.map((e) => entryColor(blockText(e))).filter((c): c is string => !!c))];
-			chips.toggle(colors.length > 0);
-			for (const c of colors) {
-				const chip = chips.createEl("button", { cls: "opc-drawer-chip", attr: { "aria-label": c, "aria-pressed": String(color === c) } });
-				chip.setCssProps({ "--opc-chip": c.startsWith("#") || /^\d/.test(c) ? (/^\d+,\d+,\d+$/.test(c) ? `rgb(${c})` : c) : c });
-				chip.toggleClass("is-on", color === c);
-				chip.addEventListener("click", () => {
-					color = color === c ? null : c;
-					renderList();
+		const shared: Shared = {
+			ctx,
+			sectionsFolder,
+			sectionPath,
+			sections: () => {
+				const folder = app.vault.getFolderByPath(sectionsFolder());
+				return (folder?.children ?? []).filter((f): f is TFile => f instanceof TFile && f.extension === "md").sort((a, b) => a.basename.localeCompare(b.basename));
+			},
+			isSection: (path) => path.startsWith(`${sectionsFolder()}/`),
+			firstSection: () => sectionPath(FIRST_SECTION),
+			usedSet: (path) => new Set(ctx.settings.used[path] ?? []),
+			markUsed: (path, texts) => {
+				const next = new Set(ctx.settings.used[path] ?? []);
+				for (const text of texts) next.add(entryKey(text));
+				void ctx.updateSettings({ used: { ...ctx.settings.used, [path]: [...next] } }).then(() => {
+					for (const p of panels) if (p.notePath() === path) p.renderList();
 				});
-			}
-		};
-
-		const renderList = () => {
-			if (!list) return;
-			component?.unload();
-			component = new Component();
-			component.load();
-			list.empty();
-			renderChips();
-			const used = usedSet();
-			const shown = visible();
-			if (!shown.length) {
-				list.createDiv({ cls: "opc-drawer-empty", text: entries.length ? t("drawer.noMatch") : t("drawer.nothing") });
-				return;
-			}
-			for (const entry of shown) {
-				const row = list.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
-				row.setCssProps({ "--opc-depth": String(entry.depth) });
-				row.toggleClass("is-used", entry.kind !== "heading" && used.has(entryKey(withoutHighlights(blockText(entry)))));
-				row.toggleClass("is-picked", picked.has(entry.line));
-				const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
-				void MarkdownRenderer.render(app, entry.text, body, notePath(), component).catch((err) => logError("[overpowered-canvas] drawer: render", err));
-				wireEntry(row, entry);
-			}
-		};
-
-		const load = async () => {
-			const file = noteFile();
-			titleEl?.setText(isOwn() ? t("drawer.title") : (file?.basename ?? ctx.settings.note));
-			lines = file ? (await app.vault.cachedRead(file)).split("\n") : [];
-			entries = drawerEntries(lines);
-			for (const line of [...picked]) if (!entries.some((e) => e.line === line)) picked.delete(line);
-			renderList();
-		};
-
-		/** What a press on an entry drags: the picked entries (in their order) when it is one of them, else itself. */
-		const dragged = (entry: DrawerEntry): DrawerEntry[] => (picking && picked.has(entry.line) ? entries.filter((e) => picked.has(e.line)) : [entry]);
-
-		const startDrag = (entry: DrawerEntry, x: number, y: number, pointerId: number) => {
-			const drag = noteBlocksHost.drag;
-			if (!drag) return void new Notice(t("drawer.needsNoteBlocks"));
-			const texts = dragged(entry).map((e) => withoutHighlights(blockText(e)));
-			drag(texts, x, y, pointerId, (where) => {
-				if (where !== "canvas" && where !== "note") return;
-				markUsed(texts);
-				picked.clear();
-				renderList();
-			});
-		};
-
-		const wireEntry = (row: HTMLElement, entry: DrawerEntry) => {
-			row.addEventListener("pointerdown", (e) => {
-				if (e.pointerType === "mouse" && e.button !== 0) return;
-				// Links in an entry open as usual.
-				if ((e.target as HTMLElement).closest("a")) return;
-				const x0 = e.clientX;
-				const y0 = e.clientY;
-				const touch = e.pointerType !== "mouse";
-				let started = false;
-				let timer = 0;
-				const begin = (x: number, y: number) => {
-					if (started) return;
-					started = true;
-					window.clearTimeout(timer);
-					cleanup();
-					startDrag(entry, x, y, e.pointerId);
-				};
-				const onMove = (ev: PointerEvent) => {
-					if (ev.pointerId !== e.pointerId) return;
-					const far = Math.hypot(ev.clientX - x0, ev.clientY - y0) > SLOP;
-					// A finger that moves before the hold scrolls the list.
-					if (far && touch) return cleanup();
-					if (far) begin(ev.clientX, ev.clientY);
-				};
-				const onUp = (ev: PointerEvent) => {
-					if (ev.pointerId !== e.pointerId) return;
-					cleanup();
-					if (started || !picking) return;
-					if (picked.has(entry.line)) picked.delete(entry.line);
-					else picked.add(entry.line);
-					row.toggleClass("is-picked", picked.has(entry.line));
-				};
-				const cleanup = () => {
-					window.clearTimeout(timer);
-					row.removeEventListener("pointermove", onMove);
-					row.removeEventListener("pointerup", onUp);
-					row.removeEventListener("pointercancel", cleanup);
-				};
-				row.addEventListener("pointermove", onMove);
-				row.addEventListener("pointerup", onUp);
-				row.addEventListener("pointercancel", cleanup);
-				if (touch) timer = window.setTimeout(() => begin(x0, y0), HOLD_MS);
-			});
-			row.addEventListener("contextmenu", (e) => {
-				e.preventDefault();
-				entryMenu(entry, e);
-			});
-		};
-
-		const entryMenu = (entry: DrawerEntry, e: MouseEvent) => {
-			const menu = new Menu();
-			menu.addItem((i) =>
-				i
-					.setTitle(t("drawer.remove"))
-					.setIcon("trash-2")
-					.onClick(() => void removeEntries(dragged(entry))),
-			);
-			menu.showAtMouseEvent(e);
-		};
-
-		// ---- Changing the note --------------------------------------------------------------
-
-		const removeEntries = async (gone: DrawerEntry[]) => {
-			const file = noteFile();
-			if (!file || !gone.length) return;
-			await app.vault.process(file, (data) => {
-				let out = data.split("\n");
-				// From the bottom up, so earlier lines keep their numbers.
-				for (const e of [...gone].sort((a, b) => b.line - a.line)) {
-					const block = entryBlock(out, e);
-					if (block) out = withoutBlock(out, block.from, block.to);
+			},
+			setNote: async (index, path) => {
+				const notes = [...ctx.settings.notes];
+				notes[index] = path === shared.firstSection() ? "" : path;
+				await ctx.updateSettings({ notes });
+			},
+			touched: (panel) => {
+				last = panel;
+				syncCapture();
+			},
+			openDrawer: (index) => panels[index]?.open(),
+			newDrawer: () => {
+				if (panels.length >= MAX_DRAWERS) return void new Notice(t("drawer.tooMany", { count: MAX_DRAWERS }));
+				const notes = [...ctx.settings.notes, ""];
+				void ctx.updateSettings({ notes }).then(() => {
+					const panel = new DrawerPanel(shared, panels.length);
+					panels.push(panel);
+					panel.open();
+				});
+			},
+			removeDrawer: (index) => {
+				const gone = panels[index];
+				if (!gone || index === 0) return;
+				gone.destroy(true);
+				panels.splice(index, 1);
+				// The drawers after it move up one place (their places and notes with them).
+				for (let i = index; i < panels.length; i++) {
+					savePlace(i + 1, null);
+					panels[i]!.index = i;
+					panels[i]!.applyPlace();
 				}
-				return out.join("\n");
-			});
-			picked.clear();
+				const notes = ctx.settings.notes.filter((_, i) => i !== index);
+				if (last === gone) last = panels[0] ?? null;
+				void ctx.updateSettings({ notes }).then(syncCapture);
+			},
+			colors: () => pdfPlus()?.settings?.colors,
 		};
 
-		const removeUsed = () => {
-			const used = usedSet();
-			void removeEntries(entries.filter((e) => e.kind !== "heading" && used.has(entryKey(withoutHighlights(blockText(e))))));
-		};
-
-		const add = (text: string) => {
-			void (async () => {
-				const file = await ensureNote();
-				if (!file) return void new Notice(t("drawer.noNote"));
-				// A block arrives as a bullet (a list keeps its own bullets).
-				const own = text.split("\n");
-				const bullet = /^[ \t]*([-+*]|\d{1,9}[.)])[ \t]/.test(own[0] ?? "") ? own.join("\n") : own.map((l, i) => (i === 0 ? `- ${l}` : `  ${l}`)).join("\n");
-				await app.vault.process(file, (data) => (data.trim() ? `${data.replace(/\s+$/, "")}\n${bullet}\n` : `${bullet}\n`));
-				if (!place.open || place.collapsed) new Notice(t("drawer.added"));
-			})().catch((e) => logError("[overpowered-canvas] drawer: add", e));
-		};
-
-		const putNote = (file: TFile) => {
-			void ctx.updateSettings({ note: file.path }).then(() => {
-				open();
-				void load();
-			});
-		};
-
-		const empty = () => {
-			const file = noteFile();
-			const own = isOwn();
-			new EmptyModal(app, t, own, file?.basename ?? "", (deleteNote) => {
-				void (async () => {
-					const key = notePath();
-					const used = { ...ctx.settings.used };
-					delete used[key];
-					if (own) {
-						if (file) await app.vault.modify(file, "");
-						await ctx.updateSettings({ used });
-					} else {
-						await ctx.updateSettings({ note: "", used });
-						// Into the system or Obsidian trash, as set in Obsidian: never gone for good here.
-						if (deleteNote && file) await app.fileManager.trashFile(file);
-					}
-					picked.clear();
-					await load();
-				})().catch((e) => logError("[overpowered-canvas] drawer: empty", e));
-			}).open();
-		};
-
-		// ---- The panel ---------------------------------------------------------------------
-
-		const button = (parent: HTMLElement, icon: string, label: string, onClick: (e: MouseEvent) => void) => {
-			const b = parent.createEl("button", { cls: "clickable-icon opc-drawer-button", attr: { "aria-label": label } });
-			setIcon(b, icon);
-			b.addEventListener("click", (e) => {
-				e.stopPropagation();
-				onClick(e);
-			});
-			return b;
-		};
-
-		const moreMenu = (e: MouseEvent) => {
-			const menu = new Menu();
-			const active = app.workspace.getActiveFile();
-			if (active && active.extension === "md" && active.path !== notePath())
-				menu.addItem((i) =>
-					i
-						.setTitle(t("drawer.putNote", { name: active.basename }))
-						.setIcon("file-input")
-						.onClick(() => putNote(active)),
-				);
-			if (!isOwn())
-				menu.addItem((i) =>
-					i
-						.setTitle(t("drawer.ownNote"))
-						.setIcon("archive")
-						.onClick(() => void ctx.updateSettings({ note: "" }).then(load)),
-				);
-			menu.addItem((i) =>
-				i
-					.setTitle(t("drawer.openNote"))
-					.setIcon("file-text")
-					.onClick(() => {
-						void ensureNote().then((f) => f && app.workspace.getLeaf("split").openFile(f));
-					}),
-			);
-			if (picked.size)
-				menu.addItem((i) =>
-					i
-						.setTitle(t("drawer.removePicked", { count: picked.size }))
-						.setIcon("trash-2")
-						.onClick(() => void removeEntries(entries.filter((x) => picked.has(x.line)))),
-				);
-			menu.addItem((i) =>
-				i
-					.setTitle(t("drawer.removeUsed"))
-					.setIcon("eraser")
-					.onClick(removeUsed),
-			);
-			menu.addSeparator();
-			menu.addItem((i) =>
-				i
-					.setTitle(t("drawer.empty.title"))
-					.setIcon("archive-x")
-					.onClick(empty),
-			);
-			menu.showAtMouseEvent(e);
-		};
-
-		const build = () => {
-			const doc = activeDocument;
-			panel = doc.body.createDiv({ cls: "opc-drawer" });
-			const head = panel.createDiv({ cls: "opc-drawer-head" });
-			const grip = head.createDiv({ cls: "opc-drawer-grip" });
-			setIcon(grip.createSpan({ cls: "opc-drawer-icon" }), "archive");
-			titleEl = grip.createSpan({ cls: "opc-drawer-title" });
-			const pickBtn = button(head, "list-checks", t("drawer.pick"), () => {
-				picking = !picking;
-				if (!picking) picked.clear();
-				pickBtn.toggleClass("is-active", picking);
-				panel?.toggleClass("is-picking", picking);
-				renderList();
-			});
-			button(head, "more-horizontal", t("drawer.more"), moreMenu);
-			button(head, "panel-right-close", t("drawer.collapse"), () => {
-				place.collapsed = true;
-				applyPlace();
-			});
-			button(head, "x", t("drawer.close"), () => close());
-			const search = panel.createDiv({ cls: "opc-drawer-search" });
-			const input = search.createEl("input", { attr: { type: "search", placeholder: t("drawer.search"), dir: "auto" } });
-			input.addEventListener("input", () => {
-				query = input.value;
-				renderList();
-			});
-			chips = panel.createDiv({ cls: "opc-drawer-chips" });
-			list = panel.createDiv({ cls: "opc-drawer-list" });
-			// Links in entries (a PDF++ quote's page link) open like in a note.
-			list.addEventListener("click", (e) => {
-				const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
-				if (!a) return;
-				e.preventDefault();
-				const href = a.dataset.href ?? a.getAttribute("href") ?? "";
-				if (href) void app.workspace.openLinkText(href, notePath(), Keymap.isModEvent(e));
-			});
-			const resize = panel.createDiv({ cls: "opc-drawer-resize", attr: { "aria-label": t("drawer.resize") } });
-			// Move by the title, resize by the corner.
-			grip.addEventListener("pointerdown", (e) => {
-				const start = { ...place };
-				e.preventDefault();
-				follow(e, (dx, dy) => {
-					place.x = start.x + dx;
-					place.y = start.y + dy;
-					applyPlace();
-				});
-			});
-			resize.addEventListener("pointerdown", (e) => {
-				const start = { ...place };
-				e.preventDefault();
-				e.stopPropagation();
-				follow(e, (dx, dy) => {
-					place.w = start.w + dx;
-					place.h = start.h + dy;
-					applyPlace();
-				});
-			});
-			tab = doc.body.createDiv({ cls: "opc-drawer-tab", attr: { "aria-label": t("drawer.expand") } });
-			setIcon(tab, "archive");
-			tab.addEventListener("click", () => {
-				place.collapsed = false;
-				applyPlace();
-			});
-		};
-
-		const open = () => {
-			if (!panel) build();
-			place.open = true;
-			place.collapsed = false;
-			applyPlace();
-			void load();
-		};
-		const close = () => {
-			place.open = false;
-			applyPlace();
-		};
-		const toggle = () => (place.open && !place.collapsed ? close() : open());
-
-		drawerHost.isOpen = () => place.open && !!panel;
-		drawerHost.isOver = (x, y) => {
-			for (const el of [panel, tab]) {
-				if (!el || !el.isShown()) continue;
-				const r = el.getBoundingClientRect();
-				if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true;
+		/** The drawer that takes what arrives: the one under the point, else the one used last, else the first open one. */
+		const target = (x?: number, y?: number): DrawerPanel | null => {
+			if (x !== undefined && y !== undefined) {
+				const over = panels.find((p) => p.isOver(x, y));
+				if (over) return over;
 			}
-			return false;
+			if (last?.isShown()) return last;
+			return panels.find((p) => p.isShown()) ?? null;
 		};
-		drawerHost.add = add;
+
+		// ---- PDF++: what is copied from a PDF goes into the drawer while one is open --------------
+		// PDF++ copies a link to the selection (its "auto copy" or a copy command). While a drawer
+		// is open, that copy is added to the drawer, and PDF++'s own auto-paste into a note pauses,
+		// so the quote lands once; it comes back as soon as no drawer is open.
+		let pausedAutoPaste = false;
+		const syncCapture = () => {
+			const settings = pdfPlus()?.settings;
+			if (!settings) return;
+			const capturing = ctx.settings.capture && panels.some((p) => p.isShown());
+			if (capturing && settings.autoPaste) {
+				settings.autoPaste = false;
+				pausedAutoPaste = true;
+			} else if (!capturing && pausedAutoPaste) {
+				settings.autoPaste = true;
+				pausedAutoPaste = false;
+			}
+		};
+		const clipboard = navigator.clipboard as Clipboard | undefined;
+		const writeText = clipboard?.writeText?.bind(clipboard);
+		if (clipboard && writeText) {
+			const wrapped = (text: string): Promise<void> => {
+				const result = writeText(text);
+				try {
+					const into = ctx.settings.capture && pdfPlus() && isPdfCopy(text) ? target() : null;
+					if (into) into.add(text.replace(/\s+$/, ""));
+				} catch (e) {
+					logError("[overpowered-canvas] drawer: capture", e);
+				}
+				return result;
+			};
+			clipboard.writeText = wrapped;
+			ctx.register(() => {
+				if (clipboard.writeText === wrapped) clipboard.writeText = writeText;
+			});
+		}
+
+		// ---- Hosting --------------------------------------------------------------------------
+
+		const toggle = () => {
+			const main = panels[0]!;
+			if (main.isShown() && !main.place.collapsed) main.close();
+			else main.open();
+		};
+		drawerHost.available = true;
+		drawerHost.isOpen = () => panels.some((p) => p.isShown());
+		drawerHost.isOver = (x, y) => panels.some((p) => p.isOver(x, y));
+		drawerHost.add = (text, x, y) => (target(x, y) ?? panels[0]!).add(text);
+		drawerHost.toggle = toggle;
 		ctx.register(() => {
+			drawerHost.available = false;
 			drawerHost.isOpen = () => false;
 			drawerHost.isOver = () => false;
 			drawerHost.add = () => {};
-			component?.unload();
-			panel?.remove();
-			tab?.remove();
+			drawerHost.toggle = () => {};
+			if (pausedAutoPaste) {
+				const settings = pdfPlus()?.settings;
+				if (settings) settings.autoPaste = true;
+			}
+			for (const p of panels) p.destroy(false);
 		});
 
-		// The note changed (here, in another pane, by sync): show it again.
-		ctx.registerEvent(
-			app.vault.on("modify", (f) => {
-				if (panel && f.path === notePath()) void load();
-			}),
-		);
+		const reloadFor = (path: string) => {
+			for (const p of panels) if (p.panel && p.notePath() === path) void p.load();
+		};
+		// A note changed (here, in another pane, by sync): show it again.
+		ctx.registerEvent(app.vault.on("modify", (f) => reloadFor(f.path)));
 		ctx.registerEvent(
 			app.vault.on("rename", (f, old) => {
-				if (ctx.settings.note && old === ctx.settings.note) {
-					const used = { ...ctx.settings.used, [f.path]: ctx.settings.used[old] ?? [] };
+				const notes = ctx.settings.notes.map((n) => (n === old ? f.path : n));
+				const used = { ...ctx.settings.used };
+				if (used[old]) {
+					used[f.path] = used[old]!;
 					delete used[old];
-					void ctx.updateSettings({ note: f.path, used });
 				}
+				void ctx.updateSettings({ notes, used }).then(() => reloadFor(f.path));
 			}),
 		);
 		ctx.registerEvent(
 			app.vault.on("delete", (f) => {
-				if (ctx.settings.note && f.path === ctx.settings.note) void ctx.updateSettings({ note: "" }).then(() => panel && load());
+				if (!ctx.settings.notes.includes(f.path)) return;
+				void ctx.updateSettings({ notes: ctx.settings.notes.map((n) => (n === f.path ? "" : n)) }).then(() => {
+					for (const p of panels) if (p.panel) void p.load();
+				});
 			}),
 		);
 		ctx.registerEvent(
 			app.workspace.on("file-menu", (menu, file) => {
-				if (!(file instanceof TFile) || file.extension !== "md" || file.path === notePath()) return;
+				if (!(file instanceof TFile) || file.extension !== "md") return;
 				menu.addItem((i) =>
 					i
 						.setTitle(t("drawer.putInDrawer"))
 						.setIcon("archive")
-						.onClick(() => putNote(file)),
+						.onClick(() => (target() ?? panels[0]!).show(file.path)),
 				);
 			}),
 		);
-		ctx.registerDomEvent(window, "resize", () => panel && applyPlace());
+		ctx.registerDomEvent(window, "resize", () => {
+			for (const p of panels) if (p.panel) p.applyPlace();
+		});
+
+		// A button in each canvas's side controls.
+		ctx.onCanvas((canvas) => {
+			const group = canvas.wrapperEl.querySelector(".canvas-controls")?.createDiv({ cls: "canvas-control-group mod-raised opc-drawer-control" });
+			if (!group) return;
+			const item = group.createDiv({ cls: "canvas-control-item", attr: { "aria-label": t("drawer.toggle") } });
+			setIcon(item, "archive");
+			setTooltip(item, t("drawer.toggle"), { placement: "left" });
+			item.addEventListener("click", toggle);
+			return () => group.remove();
+		});
 
 		ctx.addRibbonIcon("archive", t("drawer.toggle"), toggle);
 		ctx.addCommand({ id: "toggle", name: t("drawer.toggle"), icon: "archive", callback: toggle });
+		ctx.addCommand({ id: "new", name: t("drawer.newDrawer"), icon: "copy-plus", callback: () => shared.newDrawer() });
 		ctx.addCommand({
 			id: "put-note",
 			name: t("drawer.putInDrawer"),
 			icon: "file-input",
 			checkCallback: (checking) => {
 				const file = app.workspace.getActiveFile();
-				if (!file || file.extension !== "md" || file.path === notePath()) return false;
-				if (!checking) putNote(file);
+				if (!file || file.extension !== "md") return false;
+				if (!checking) (target() ?? panels[0]!).show(file.path);
 				return true;
 			},
 		});
-		ctx.addCommand({ id: "empty", name: t("drawer.empty.title"), icon: "archive-x", callback: empty });
+		ctx.addCommand({
+			id: "empty",
+			name: t("drawer.empty.title"),
+			icon: "archive-x",
+			callback: () => {
+				const panel = target() ?? panels[0]!;
+				panel.open();
+				panel.empty();
+			},
+		});
+		ctx.addCommand({
+			id: "capture",
+			name: t("drawer.capture"),
+			icon: "highlighter",
+			callback: () => void ctx.updateSettings({ capture: !ctx.settings.capture }).then(syncCapture),
+		});
+
+		for (let i = 0; i < ctx.settings.notes.length; i++) panels.push(new DrawerPanel(shared, i));
 
 		app.workspace.onLayoutReady(() => {
-			if (place.open) open();
+			void (async () => {
+				// The one note of the first version becomes the first section.
+				const legacy = app.vault.getFileByPath(normalizePath(`${dataFolder()}/${LEGACY_NOTE}`));
+				const first = shared.firstSection();
+				if (legacy && !app.vault.getFileByPath(first)) {
+					if (!app.vault.getFolderByPath(sectionsFolder())) await app.vault.createFolder(sectionsFolder());
+					const used = { ...ctx.settings.used };
+					if (used[legacy.path]) {
+						used[first] = used[legacy.path]!;
+						delete used[legacy.path];
+					}
+					await app.fileManager.renameFile(legacy, first);
+					await ctx.updateSettings({ used, notes: ctx.settings.notes.map((n) => (n === legacy.path ? "" : n)) });
+				}
+			})()
+				.catch((e) => logError("[overpowered-canvas] drawer: sections", e))
+				.finally(() => {
+					for (const p of panels) if (p.place.open) p.open();
+				});
 		});
 	},
 });

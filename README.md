@@ -87,22 +87,48 @@ very long text wraps at the width of the frame's widest row. Pen marks keep thei
 card through every move and re-layout. A group or sub-group dragged onto the middle of a card goes
 into that card's frame, keeping its layout, outlines and names. A card's background color shows
 in the grid over any card background a CSS snippet sets, and the line under the frame's name takes
-the frame's border color. A level with many cards can be split into several **frames** side by
-side: in the free layout, drag a cell or group past the right edge of the last frame (guide **New
-frame**); the extra frames carry a link icon, cells move between them like anywhere else, and an
-empty frame goes away.
+the frame's border color, at the frame's border thickness. A level with many cards can be split into
+as many **frames** as you like, laid out in lines: in the free layout, start dragging a cell or
+group and drop it on one of the **New frame** boxes (at the end of each line of frames, or on a
+new line below); the extra frames carry a link icon, cells move between them like anywhere else,
+and an empty frame goes away. Frames read left to right, line by line, and that is the order of
+the cards on the board and in the outline (frame 2's cards come after frame 1's).
 
 **Drawer** (Lyndilsaid Extension) — a floating panel over every view (move it by its title, resize
 it by its corner, fold it to a tab on the window's edge) holding phrases, references and quotes
-until you place them. Its content is a normal note: the drawer's own, or a note put in the drawer
-(from the drawer's ⋯, the note's menu or a command), whose headings, bullets and paragraphs show as
-entries with their levels. Drag an entry, or several picked ones, onto a canvas (with the child /
+until you place them. Its content is a normal note, split into named **sections** (each a note in
+the `Drawer` folder of the plugin's files): the title opens the list of sections, makes a new one,
+finds any note to put in the drawer, or opens the note shown. Its headings, bullets and paragraphs
+show as bullet entries with their levels, quotes from PDF++ in their highlight color, and blank
+lines as a space (add or remove one from the picked entries). While a drawer is shown, text you
+select in a PDF with PDF++ goes straight into its current section (the highlighter button turns it
+off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). Entries already
+used get a check and are struck through; the next one is highlighted and scrolled to. Up to six
+drawers can be open at once (the ⧉ button), each with its own section. Its button is in the side
+bar of the canvas, in the grid's bar and on the walking pad of the columns; its commands (new
+section, find a note, empty, capture) are in its own buttons too. Images in entries are dragged as
+the entry, never as a picture. Drag an entry, or several picked ones, onto a canvas (with the child /
 sibling targets) or into a note: it arrives without its highlight and with its links, and stays in
-the drawer, dimmed. With the grid open an entry lands where the guides show (on a card's middle:
-into its frame); with the columns open, dropped on a card it becomes that card's child. Blocks dragged from a note onto the drawer are added to it; with the drawer
+the drawer, marked as used. With the grid open an entry lands where the guides show (on a card's middle:
+into its frame); with the columns open, two pills on the card under the pointer make it that card's
+**child** or its **sibling**. Blocks dragged from a note onto the drawer are added to it; with the drawer
 open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
-the drawer** lets the note go and can delete it (to the trash); used or picked entries can be
-removed.
+the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
+used or picked entries can be removed.
+
+**Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
+grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
+separate background, shown in every view; text turns light on a dark background. **Give colored
+cards their color as background** (command) does it for cards colored before.
+
+**Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
+(it no longer grows back to fit its text). **Column view: tallest card** stops tall cards (their
+text scrolls inside), and **Column view: space after the cut** sets the room between a cut card
+and its children's column. The **lasso** in the bottom-left corner picks cards (tap them or draw a
+loop); a long press, right click or **⋯** opens the same menu as in the grid: cut, copy, paste next
+to a card (as its sibling) or inside it (as its child), background, border, border thickness and
+color, text size, font, delete. A cut card takes its whole branch along. After a drop on a map
+with Auto layout, a card that grows with its text makes room again, so cards never overlap.
 
 **New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
 floating; with keys, the card menu, Column or Grid mode, or at the end of an arrow dragged into
@@ -261,7 +287,9 @@ the plugin's errors and input that you can copy or save to a note on any device 
 across restarts), and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
 explanation under every setting, and every module and option also shows up in Obsidian's
-settings search. A double-click on the empty canvas creates a card at a speed you choose
+settings search. The search box stays at the top with the tabs and suggests matching options; a
+tap jumps to the option. Drag & drop has a tab of its own, sections are clearly separated, and the
+tabs are taller on tablets. A double-click on the empty canvas creates a card at a speed you choose
 (fast, regular, slow or your own); dragging never creates one.
 
 **Data features** — board templates (your own, plus Kanban, SWOT, Retrospective, Weekly plan,
@@ -273,7 +301,8 @@ becomes a card under the pointer, or a linked child or sibling of the card you d
 inbox mode sends clicked blocks into a named group (or the drawer, when it is open). A block can
 also go into another note open beside it (a line shows where; beside a bullet as a bullet), and
 can leave its own note when dropped (setting). Blocks also drop into an open grid (where the
-guides show, or into a card's frame) or onto a card of the column view (as its children). A bullet
+guides show, or into a card's frame) or onto a card of the column view (as its child or its
+sibling, by the pill you drop on). A bullet
 with bullets under it becomes one card, or a card for each bullet linked as in the outline
 (setting **A dropped outline becomes**). The handle shows while a canvas is open
 beside the note (a long press keeps selecting text, and notes on phones are left alone unless you
@@ -342,8 +371,11 @@ Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up th
 **Restore this file from a backup…**) or the command palette.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
-checks) picks several. A new grid frame has no key either: drag a cell past the last frame's
-right edge with a finger, the pen or the mouse.
+checks) picks several; sections, notes, capture and a new drawer are buttons under its title. A
+new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
+the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
+the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long
+press a picked card or tap ⋯.
 Named groups have no keys: name a group with the icon beside its handle in the table of contents,
 tap the name to edit it, hold it to take it out; **Convert to named groups** is in the command
 palette and the tab's ⋮ menu.
