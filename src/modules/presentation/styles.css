@@ -1347,3 +1347,10 @@ body.opc-mod-presentation .opc-toc-frames.is-cascade-child .opc-toc-sheet {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.2);
 }
+/* A card shown from a link in the reader: a flash of the accent color. */
+body.opc-mod-presentation .opc-toc-cell.is-revealed > .opc-toc-card {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	box-shadow: 0 0 0 10px hsla(var(--interactive-accent-hsl), 0.3);
+	transition: box-shadow 300ms ease;
+}

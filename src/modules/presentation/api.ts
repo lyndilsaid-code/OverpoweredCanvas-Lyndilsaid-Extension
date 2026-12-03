@@ -32,3 +32,6 @@ export interface LayerPresentationApi {
 }
 
 export const layerPresentationHost: { api: LayerPresentationApi | null } = { api: null };
+
+/** Shows a card where its canvas is being looked at now (the open grid), for links back from the reader. */
+export const cardRevealHost: { reveal: ((canvas: CanvasLike, id: string) => boolean) | null } = { reveal: null };

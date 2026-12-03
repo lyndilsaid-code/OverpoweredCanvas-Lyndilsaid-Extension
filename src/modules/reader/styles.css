@@ -1,0 +1,512 @@
+/* The reader and the library (Lyndilsaid Extension). */
+body.opc-mod-reader .opc-reader {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	padding: 0 !important;
+	overflow: hidden;
+}
+body.opc-mod-reader .opc-reader-bar {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	flex: 0 0 auto;
+	min-height: 40px;
+}
+body.opc-mod-reader .opc-reader-button.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: var(--font-semibold);
+	padding: 0 var(--size-4-2);
+}
+body.opc-mod-reader .opc-reader-status {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	padding: 0 var(--size-4-2);
+	max-width: 40%;
+}
+body.opc-mod-reader .opc-reader-main {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+}
+body.opc-mod-reader .opc-reader-stage {
+	position: relative;
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+body.opc-mod-reader .opc-reader-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	-webkit-overflow-scrolling: touch;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-reader .opc-reader-error {
+	padding: var(--size-4-8);
+	color: var(--text-error);
+}
+/* While a finger holds a highlight, no text is selected under it. */
+body.opc-mod-reader .opc-reader.is-holding .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-area .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll {
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-reader.is-area .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll {
+	touch-action: pinch-zoom;
+	cursor: crosshair;
+}
+
+/* PDF pages */
+body.opc-mod-reader .opc-pdf-scroll {
+	background: var(--background-secondary);
+}
+body.opc-mod-reader .opc-pdf-pages {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	padding: 12px 0 40vh;
+	width: max-content;
+	min-width: 100%;
+}
+body.opc-mod-reader .opc-pdf-page {
+	position: relative;
+	background: #fff;
+	box-shadow: var(--shadow-s);
+	flex: 0 0 auto;
+}
+body.opc-mod-reader .opc-pdf-canvas {
+	position: absolute;
+	inset: 0;
+}
+body.opc-mod-reader .opc-pdf-text {
+	position: absolute;
+	inset: 0;
+	line-height: 1;
+	overflow: hidden;
+	z-index: 2;
+}
+body.opc-mod-reader .opc-pdf-text > span {
+	position: absolute;
+	white-space: pre;
+	color: transparent;
+	transform-origin: 0 0;
+	cursor: text;
+}
+body.opc-mod-reader .opc-pdf-text ::selection {
+	background: hsla(var(--interactive-accent-hsl), 0.3);
+}
+
+/* Highlights over the text (both kinds of book) */
+body.opc-mod-reader .opc-reader-hl-layer {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 1;
+}
+body.opc-mod-reader .opc-pdf-page .opc-reader-hl-layer {
+	z-index: 1;
+}
+body.opc-mod-reader .opc-reader-hl {
+	position: absolute;
+	background: var(--opc-hl);
+	border-radius: 2px;
+	mix-blend-mode: multiply;
+}
+.theme-dark body.opc-mod-reader .opc-epub-page .opc-reader-hl,
+body.theme-dark.opc-mod-reader .opc-epub-page .opc-reader-hl {
+	mix-blend-mode: normal;
+}
+body.opc-mod-reader .opc-reader-hl.is-area {
+	border: 2px solid var(--opc-hl-line);
+	mix-blend-mode: normal;
+}
+/* Linked from a note: a line under it. */
+body.opc-mod-reader .opc-reader-hl.is-linked {
+	box-shadow: inset 0 -2px 0 var(--opc-hl-line);
+}
+body.opc-mod-reader .opc-reader-hl.is-picked {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+body.opc-mod-reader .opc-reader-flash {
+	position: absolute;
+	z-index: 3;
+	pointer-events: none;
+	border-radius: 3px;
+	animation: opc-reader-flash 1.8s ease-out forwards;
+}
+@keyframes opc-reader-flash {
+	0%, 40% {
+		background: hsla(var(--interactive-accent-hsl), 0.35);
+		box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.35);
+	}
+	100% {
+		background: transparent;
+		box-shadow: 0 0 0 0 transparent;
+	}
+}
+
+/* EPUB page */
+body.opc-mod-reader .opc-epub-page {
+	position: relative;
+	min-height: 100%;
+	padding: 1.5em 1.25em 2em;
+}
+body.opc-mod-reader .opc-epub-body {
+	position: relative;
+	z-index: 2;
+	margin: 0 auto;
+	user-select: text;
+	-webkit-user-select: text;
+}
+body.opc-mod-reader .opc-epub-page .opc-reader-hl-layer {
+	z-index: 1;
+}
+body.opc-mod-reader .opc-epub-nav {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--size-4-2);
+	padding: var(--size-4-4) var(--size-4-6) 30vh;
+}
+
+/* The bar over a selection, the picks, the look */
+body.opc-mod-reader .opc-reader-selbar,
+body.opc-mod-reader .opc-reader-look {
+	position: absolute;
+	z-index: 20;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 6px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-reader .opc-reader-color {
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	padding: 0;
+	border-radius: 50%;
+	border: 2px solid var(--background-modifier-border);
+	background: var(--opc-color) !important;
+	box-shadow: none;
+}
+body.opc-mod-reader .opc-reader-colors {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	align-items: center;
+}
+body.opc-mod-reader .opc-reader-pickbar {
+	position: absolute;
+	z-index: 15;
+	left: 50%;
+	bottom: 16px;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	max-width: calc(100% - 32px);
+	padding: 4px 10px;
+	border-radius: var(--radius-l);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-reader .opc-reader-pick-count {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+	padding: 0 var(--size-4-2);
+}
+body.opc-mod-reader .opc-reader-look {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+	padding: 10px 12px;
+	width: min(360px, calc(100% - 16px));
+}
+body.opc-mod-reader .opc-reader-look-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+body.opc-mod-reader .opc-reader-look-label {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	flex: 0 0 auto;
+}
+body.opc-mod-reader .opc-reader-look-controls {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 4px;
+}
+body.opc-mod-reader .opc-reader-look-value {
+	min-width: 3.5em;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-reader .opc-reader-chip {
+	padding: 2px 8px;
+	height: auto;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-reader .opc-reader-chip.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-theme.is-light:not(.is-active) {
+	background: #fff;
+	color: #1f1f1f;
+}
+body.opc-mod-reader .opc-reader-theme.is-sepia:not(.is-active) {
+	background: #f4ecd8;
+	color: #4b3a2a;
+}
+body.opc-mod-reader .opc-reader-theme.is-dark:not(.is-active) {
+	background: #1b1b1d;
+	color: #d8d8d8;
+}
+
+/* Area and lasso being drawn */
+body.opc-mod-reader .opc-reader-area {
+	position: absolute;
+	z-index: 20;
+	pointer-events: none;
+	border: 2px dashed var(--interactive-accent);
+	background: hsla(var(--interactive-accent-hsl), 0.12);
+}
+body.opc-mod-reader .opc-reader-lasso {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	z-index: 20;
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-reader-lasso polyline {
+	fill: hsla(var(--interactive-accent-hsl), 0.1);
+	stroke: var(--interactive-accent);
+	stroke-width: 2;
+	stroke-dasharray: 6 4;
+}
+
+/* The highlights panel */
+body.opc-mod-reader .opc-reader-panel {
+	flex: 0 0 auto;
+	width: min(320px, 40%);
+	display: flex;
+	flex-direction: column;
+	border-left: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	min-height: 0;
+}
+body.opc-mod-reader .opc-reader-panel-head {
+	padding: var(--size-4-2) var(--size-4-3);
+	font-weight: var(--font-semibold);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-reader .opc-reader-panel-list {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: var(--size-4-1);
+}
+body.opc-mod-reader .opc-reader-panel-empty {
+	padding: var(--size-4-3);
+	color: var(--text-muted);
+}
+body.opc-mod-reader .opc-reader-panel-item {
+	display: flex;
+	gap: 8px;
+	padding: 6px 8px;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+	-webkit-touch-callout: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-reader-panel-item:hover {
+	background: var(--background-modifier-hover);
+}
+body.opc-mod-reader .opc-reader-panel-item.is-picked {
+	background: hsla(var(--interactive-accent-hsl), 0.15);
+	outline: 1px solid var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-dot {
+	flex: 0 0 auto;
+	width: 10px;
+	height: 10px;
+	margin-top: 5px;
+	border-radius: 50%;
+	background: var(--opc-color);
+}
+body.opc-mod-reader .opc-reader-panel-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-size: var(--font-ui-small);
+	overflow-wrap: anywhere;
+}
+body.opc-mod-reader .opc-reader-panel-meta {
+	display: flex;
+	gap: 8px;
+	margin-top: 2px;
+	color: var(--text-faint);
+}
+body.opc-mod-reader .opc-reader-linked {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+body.opc-mod-reader .opc-reader-linked svg {
+	width: 12px;
+	height: 12px;
+}
+body.opc-mod-reader .opc-reader-swatch-item .menu-item-icon {
+	color: var(--opc-color);
+}
+body.opc-mod-reader .opc-reader-swatch-item .menu-item-icon svg {
+	fill: var(--opc-color);
+}
+
+/* The library */
+body.opc-mod-reader .opc-library {
+	padding: 0 !important;
+	display: flex;
+	flex-direction: column;
+}
+body.opc-mod-reader .opc-library-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-2) var(--size-4-4);
+	border-bottom: 1px solid var(--background-modifier-border);
+	position: sticky;
+	top: 0;
+	background: var(--background-primary);
+	z-index: 2;
+}
+body.opc-mod-reader .opc-library-crumbs {
+	flex: 1 1 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	min-width: 0;
+}
+body.opc-mod-reader .opc-library-crumb {
+	background: none;
+	box-shadow: none;
+	padding: 2px 6px;
+	font-size: var(--font-ui-medium);
+	color: var(--text-muted);
+}
+body.opc-mod-reader .opc-library-crumb.is-current {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-reader .opc-library-sep {
+	color: var(--text-faint);
+}
+body.opc-mod-reader .opc-library-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+body.opc-mod-reader .opc-library-search {
+	width: 180px;
+	max-width: 40vw;
+}
+body.opc-mod-reader .opc-library-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+	gap: 18px;
+	padding: var(--size-4-4);
+}
+body.opc-mod-reader .opc-library-empty {
+	grid-column: 1 / -1;
+	color: var(--text-muted);
+	padding: var(--size-4-6) 0;
+	text-align: center;
+}
+body.opc-mod-reader .opc-library-tile {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	cursor: pointer;
+	-webkit-touch-callout: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-library-cover {
+	position: relative;
+	aspect-ratio: 2 / 3;
+	border-radius: var(--radius-m);
+	overflow: hidden;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-faint);
+}
+body.opc-mod-reader .opc-library-tile.is-shelf .opc-library-cover {
+	aspect-ratio: 3 / 2;
+	color: var(--text-accent);
+	background: hsla(var(--interactive-accent-hsl), 0.08);
+}
+body.opc-mod-reader .opc-library-tile.is-shelf .opc-library-cover svg {
+	width: 40px;
+	height: 40px;
+}
+body.opc-mod-reader .opc-library-cover img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+body.opc-mod-reader .opc-library-kind {
+	font-weight: var(--font-bold);
+	letter-spacing: 0.08em;
+}
+body.opc-mod-reader .opc-library-tile:hover .opc-library-cover {
+	outline: 2px solid var(--interactive-accent);
+}
+body.opc-mod-reader .opc-library-name {
+	font-size: var(--font-ui-small);
+	line-height: 1.3;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow-wrap: anywhere;
+}
+body.opc-mod-reader .opc-library-meta {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}

@@ -127,6 +127,20 @@ open, inbox mode sends there. Search and the colors of PDF++ quotes filter the e
 the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
 used or picked entries can be removed.
 
+**Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in
+the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
+import from the device, new shelf, search, covers, and a hold / right-click menu to open in a new
+tab, move, rename or delete. **Open in Reader** (file menu or command) opens any PDF there; PDFs keep
+opening as before unless **Open PDFs in the reader** is on. Select words to highlight them in your
+colors, copy a link or send them to the drawer; a PDF **area** keeps a rectangle as a reference
+(`#page=N&rect=…`, like PDF++). Drag a highlight (or several, picked with the lasso or the
+highlights list) onto the board, the grid, the columns, a note or the drawer: the words arrive with a
+small 📖 link (PDF++ format for PDFs, `#cfi=…` for EPUBs), without highlight marks. The link opens
+the book at those words; from the book, a highlight opens the notes and cards that use it (a card is
+shown in the grid when it is open). EPUBs reflow with your own size, font, line height, line width,
+colors and justification, and highlights stay on their words. Highlights are kept in
+`<book>.highlights.json` beside the book and follow it when it is renamed or moved.
+
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
 separate background, shown in every view (a card with a shape gets it inside its shape); text turns
@@ -402,7 +416,10 @@ Highlighting in a note has no key: the highlighter button in the note's header (
 again turns it off). A4 sheets without keys: the arrows under the sheet, or swipe it sideways; zoom with − / + or a two-finger pinch.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
-checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title. A
+checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title.
+The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
+it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
+pinch to zoom a PDF (Ctrl + wheel with a mouse). A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long

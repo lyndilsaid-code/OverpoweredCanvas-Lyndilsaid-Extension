@@ -469,5 +469,31 @@ const drawer: TutorialDefinition = {
 	],
 };
 
+const reader: TutorialDefinition = {
+	id: "reader",
+	icon: "book-open",
+	title: "tut.reader.title",
+	summary: "tut.reader.summary",
+	modules: ["reader", "drawer", "note-blocks"],
+	board: (t) => ({ nodes: [card("rd-root", t("tut.reader.board.root"), 0, 0, 260, 80, { color: "4" })], edges: [] }),
+	steps: [
+		{ title: "tut.reader.s1.title", body: "tut.reader.s1.body" },
+		{
+			title: "tut.reader.library.title",
+			body: "tut.reader.library.body",
+			task: "tut.reader.library.task",
+			touch: "tut.reader.library.touch",
+			check: (rt) => rt.app.workspace.getLeavesOfType("opc-library").length > 0,
+			demo: (rt) => void rt.command("reader:library"),
+		},
+		{ title: "tut.reader.open.title", body: "tut.reader.open.body" },
+		{ title: "tut.reader.mark.title", body: "tut.reader.mark.body", touch: "tut.reader.mark.touch" },
+		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
+		{ title: "tut.reader.back.title", body: "tut.reader.back.body" },
+		{ title: "tut.reader.epub.title", body: "tut.reader.epub.body" },
+		{ title: "tut.reader.end.title", body: "tut.reader.end.body" },
+	],
+};
+
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader];
