@@ -15,6 +15,8 @@ export interface Highlight {
 	color: string;
 	/** The quoted text ("" for an area). */
 	text: string;
+	/** A picture of an EPUB: its copy in the vault (shown in notes as an embed). */
+	image?: string;
 	at: number;
 }
 

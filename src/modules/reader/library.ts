@@ -347,19 +347,33 @@ export class LibraryView extends ItemView {
 
 	/** Books picked on the device are copied into the shelf shown. */
 	private importBooks(folder: TFolder): void {
-		const input = createEl("input", { attr: { type: "file", multiple: "", accept: ".pdf,.epub,application/pdf,application/epub+zip" } });
-		input.addEventListener("change", () => {
+		// On a tablet the picker needs the field in the page (a field outside it never hears back).
+		document.body.querySelectorAll(".opc-library-file").forEach((el) => el.remove());
+		const input = document.body.createEl("input", { cls: "opc-library-file", attr: { type: "file", multiple: "", accept: ".pdf,.epub,application/pdf,application/epub+zip" } });
+		let taken = false;
+		const picked = () => {
 			const files = Array.from(input.files ?? []);
+			if (taken || !files.length) return;
+			taken = true;
+			input.remove();
 			void (async () => {
 				let added = 0;
+				let skipped = 0;
 				for (const f of files) {
-					if (!/\.(pdf|epub)$/i.test(f.name)) continue;
-					const dot = f.name.lastIndexOf(".");
-					const base = f.name.slice(0, dot).replace(/[\\/:*?"<>|#^[\]]/g, "-");
-					const ext = f.name.slice(dot + 1).toLowerCase();
+					// The kind of book from its name, else from its type (some pickers give no extension).
+					const named = /\.(pdf|epub)$/i.exec(f.name)?.[1]?.toLowerCase();
+					const typed = f.type === "application/pdf" ? "pdf" : f.type === "application/epub+zip" ? "epub" : undefined;
+					const ext = named ?? typed;
+					if (!ext) {
+						skipped++;
+						continue;
+					}
+					const dot = named ? f.name.lastIndexOf(".") : f.name.length;
+					const base = (f.name.slice(0, dot) || "Book").replace(/[\\/:*?"<>|#^[\]]/g, "-");
 					let path = normalizePath(`${folder.path}/${base}.${ext}`);
 					for (let i = 2; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${folder.path}/${base} ${i}.${ext}`);
 					try {
+						if (!this.app.vault.getAbstractFileByPath(folder.path)) await this.app.vault.createFolder(folder.path);
 						await this.app.vault.createBinary(path, await f.arrayBuffer());
 						added++;
 					} catch (e) {
@@ -367,9 +381,12 @@ export class LibraryView extends ItemView {
 					}
 				}
 				if (added) new Notice(this.ctx.t("reader.imported", { n: added }));
+				if (skipped) new Notice(this.ctx.t("reader.importSkipped", { n: skipped }));
 				await this.render();
 			})();
-		});
+		};
+		input.addEventListener("change", picked);
+		input.addEventListener("input", picked);
 		input.click();
 	}
 

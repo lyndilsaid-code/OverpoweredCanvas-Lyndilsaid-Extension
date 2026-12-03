@@ -41,6 +41,8 @@ interface PageView {
 	textEl: HTMLElement;
 	hlEl: HTMLElement;
 	canvas: HTMLCanvasElement | null;
+	/** Dark pages: the pictures of the page, copied over the inverted page as they are. */
+	pictures: HTMLCanvasElement | null;
 	viewport: PdfViewport | null;
 	items: TextItem[] | null;
 	spans: HTMLElement[];
@@ -63,6 +65,8 @@ export class PdfSurface implements Surface {
 	private pages: PageView[] = [];
 	private base = { width: 612, height: 792 };
 	zoom = 1;
+	/** Dark pages: light text on black, pictures as they are. */
+	private dark = false;
 	private scale = 1;
 	private observer: IntersectionObserver | null = null;
 	private shown: readonly ShownHighlight[] = [];
@@ -97,7 +101,7 @@ export class PdfSurface implements Surface {
 			const el = this.pagesEl.createDiv({ cls: "opc-pdf-page", attr: { "data-page": String(n) } });
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
-			this.pages.push({ n, el, textEl, hlEl, canvas: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, boxes: [] });
+			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, boxes: [] });
 		}
 		this.observer = new IntersectionObserver((entries) => {
 			for (const e of entries) if (e.isIntersecting) void this.draw(this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!);
@@ -129,9 +133,19 @@ export class PdfSurface implements Surface {
 		this.relayout();
 	}
 
+	/** Dark pages on or off (pages are drawn again). */
+	setDark(dark: boolean): void {
+		if (dark === this.dark) return;
+		this.dark = dark;
+		this.el.toggleClass("is-dark", dark);
+		if (this.doc) this.relayout();
+	}
+
 	private release(p: PageView): void {
 		p.canvas?.remove();
 		p.canvas = null;
+		p.pictures?.remove();
+		p.pictures = null;
 		p.textEl.empty();
 		p.hlEl.empty();
 		p.spans = [];
@@ -158,7 +172,47 @@ export class PdfSurface implements Surface {
 			if (!ctx) return;
 			p.el.prepend(canvas);
 			p.canvas = canvas;
+			// Where PDF.js paints pictures (dark pages show them as they are).
+			const boxes: { x: number; y: number; w: number; h: number }[] = [];
+			if (this.dark) {
+				const paint = ctx.drawImage;
+				ctx.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
+					try {
+						const m = this.getTransform();
+						const img = a[0] as { width: number; height: number };
+						const [dx, dy, dw, dh] = (a.length >= 9 ? a.slice(5, 9) : a.length >= 5 ? a.slice(1, 5) : [a[1], a[2], img.width, img.height]) as number[];
+						const pts = [[dx!, dy!], [dx! + dw!, dy!], [dx!, dy! + dh!], [dx! + dw!, dy! + dh!]].map(([x, y]) => [m.a * x! + m.c * y! + m.e, m.b * x! + m.d * y! + m.f] as const);
+						const xs = pts.map((q) => q[0]);
+						const ys = pts.map((q) => q[1]);
+						const x = Math.floor(Math.min(...xs));
+						const y = Math.floor(Math.min(...ys));
+						boxes.push({ x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y });
+					} catch {
+						// A picture not found is inverted with the page.
+					}
+					return (paint as (...args: unknown[]) => void).apply(this, a);
+				} as typeof ctx.drawImage;
+			}
 			await page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined }).promise;
+			if (this.dark && boxes.length && p.canvas === canvas) {
+				const pics = createEl("canvas", { cls: "opc-pdf-pictures" });
+				pics.width = canvas.width;
+				pics.height = canvas.height;
+				pics.style.width = canvas.style.width;
+				pics.style.height = canvas.style.height;
+				const pctx = pics.getContext("2d");
+				if (pctx) {
+					for (const b of boxes) {
+						const x = Math.max(0, b.x);
+						const y = Math.max(0, b.y);
+						const w = Math.min(canvas.width, b.x + b.w) - x;
+						const h = Math.min(canvas.height, b.y + b.h) - y;
+						if (w > 0 && h > 0) pctx.drawImage(canvas, x, y, w, h, x, y, w, h);
+					}
+					canvas.after(pics);
+					p.pictures = pics;
+				}
+			}
 			const content = await page.getTextContent();
 			if (this.destroyed || p.canvas !== canvas) return;
 			p.items = content.items.filter((i) => typeof i.str === "string");

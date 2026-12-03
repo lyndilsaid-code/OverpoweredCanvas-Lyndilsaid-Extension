@@ -14,6 +14,7 @@ body.opc-mod-reader .opc-reader-bar {
 	border-bottom: 1px solid var(--background-modifier-border);
 	background: var(--background-primary);
 	flex: 0 0 auto;
+	flex-wrap: wrap;
 	min-height: 40px;
 }
 body.opc-mod-reader .opc-reader-button.is-active {
@@ -70,10 +71,16 @@ body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll {
 	user-select: none;
 	-webkit-user-select: none;
 }
+/* With a tool on, one finger draws (two fingers scroll, by the reader). */
 body.opc-mod-reader .opc-reader.is-area .opc-reader-scroll,
-body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll {
-	touch-action: pinch-zoom;
+body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-mark .opc-reader-scroll {
+	touch-action: none;
 	cursor: crosshair;
+}
+body.opc-mod-reader .opc-reader.is-mark .opc-reader-scroll {
+	cursor: text;
+	-webkit-touch-callout: none;
 }
 
 /* PDF pages */
@@ -105,6 +112,18 @@ body.opc-mod-reader .opc-pdf-text {
 	line-height: 1;
 	overflow: hidden;
 	z-index: 2;
+}
+body.opc-mod-reader .opc-pdf-text,
+body.opc-mod-reader .opc-pdf-text > span {
+	user-select: text;
+	-webkit-user-select: text;
+}
+body.opc-mod-reader .opc-reader.is-holding .opc-pdf-text,
+body.opc-mod-reader .opc-reader.is-holding .opc-pdf-text > span,
+body.opc-mod-reader .opc-reader.is-area .opc-pdf-text > span,
+body.opc-mod-reader .opc-reader.is-lasso .opc-pdf-text > span {
+	user-select: none;
+	-webkit-user-select: none;
 }
 body.opc-mod-reader .opc-pdf-text > span {
 	position: absolute;
@@ -509,4 +528,78 @@ body.opc-mod-reader .opc-library-name {
 body.opc-mod-reader .opc-library-meta {
 	font-size: var(--font-ui-smaller);
 	color: var(--text-faint);
+}
+
+/* Dark PDF pages: the page inverted, its pictures copied over it as they are. */
+body.opc-mod-reader .opc-pdf-pictures {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-pdf-scroll.is-dark {
+	background: #111;
+}
+body.opc-mod-reader .opc-pdf-scroll.is-dark .opc-pdf-page {
+	background: #000;
+}
+body.opc-mod-reader .opc-pdf-scroll.is-dark .opc-pdf-canvas {
+	filter: invert(1) hue-rotate(180deg);
+}
+body.opc-mod-reader .opc-pdf-scroll.is-dark .opc-reader-hl {
+	mix-blend-mode: normal;
+}
+
+/* EPUB pages: one column of the chapter at a time, turned sideways. */
+body.opc-mod-reader .opc-epub-scroll.is-paged {
+	overflow: hidden;
+	touch-action: manipulation;
+}
+body.opc-mod-reader .opc-reader.is-area .opc-epub-scroll.is-paged,
+body.opc-mod-reader .opc-reader.is-lasso .opc-epub-scroll.is-paged,
+body.opc-mod-reader .opc-reader.is-mark .opc-epub-scroll.is-paged {
+	touch-action: none;
+}
+body.opc-mod-reader .opc-epub-scroll.is-paged .opc-epub-page {
+	height: 100%;
+	min-height: 0;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+body.opc-mod-reader .opc-epub-scroll.is-paged .opc-epub-nav {
+	display: none;
+}
+body.opc-mod-reader .opc-reader.is-area .opc-epub-body img,
+body.opc-mod-reader .opc-reader.is-area .opc-epub-body svg {
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: 2px;
+	cursor: copy;
+}
+
+/* The highlighter's colors in the bar. */
+body.opc-mod-reader .opc-reader-bar-colors {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+}
+body.opc-mod-reader .opc-reader-bar-colors .opc-reader-color.is-active {
+	outline: 2px solid var(--text-normal);
+	outline-offset: 1px;
+}
+
+/* The small link beside a picture of a book in a note or a card. */
+.opc-reader-embed-link {
+	display: inline-block;
+	margin-inline-start: 4px;
+	font-size: 0.85em;
+	text-decoration: none !important;
+	cursor: pointer;
+	vertical-align: top;
+}
+.opc-library-file {
+	position: fixed;
+	left: -9999px;
+	top: 0;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
 }
