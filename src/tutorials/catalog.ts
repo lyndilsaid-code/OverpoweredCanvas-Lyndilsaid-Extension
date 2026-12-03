@@ -1768,6 +1768,7 @@ export const toc: TutorialDefinition = {
 		{ module: "presentation", key: "tocMode" },
 		{ module: "presentation", key: "tocPerRow" },
 		{ module: "presentation", key: "tocActualSize" },
+		{ module: "presentation", key: "tocCascade" },
 	],
 	board: (t) => ({
 		nodes: [
@@ -1981,6 +1982,23 @@ export const toc: TutorialDefinition = {
 				// The pen off again for the next steps.
 				if (pen()?.hasClass("is-active")) pen()?.click();
 				await rt.wait(300);
+			},
+		},
+		{
+			title: "tut.toc.cascade.title",
+			body: "tut.toc.cascade.body",
+			task: "tut.toc.cascade.task",
+			touch: "tut.toc.cascade.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-cascade") ?? null,
+			enter: (rt) => void ensureToc(rt),
+			// On, with a grid opened beside the one it came from (its card marked).
+			check: (rt) => rt.setting("presentation", "tocCascade") === true && !!tocEl(rt)?.querySelector(".opc-toc-trail-panel .opc-toc-cell.is-cascade-open"),
+			demo: async (rt) => {
+				await ensureToc(rt);
+				if (rt.setting("presentation", "tocCascade") !== true) tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-cascade")?.click();
+				await rt.wait(600);
+				if (!tocEl(rt)?.querySelector(".opc-toc-trail-panel")) await tocEnter(rt, "t-cells");
+				await rt.wait(400);
 			},
 		},
 		{

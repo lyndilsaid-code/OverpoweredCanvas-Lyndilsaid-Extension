@@ -50,6 +50,9 @@ export interface TocOptions {
 	/** Each frame opens at the zoom and place it was left at (on this device). */
 	rememberView: boolean;
 	openSize: number;
+	/** Cascade view: a card's grid opens beside the grid it is in (to the right or below), which stays. */
+	cascade: boolean;
+	cascadeDir: "right" | "down";
 }
 
 /** An outline preset for groups at one depth (settings). */
@@ -73,6 +76,8 @@ const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
 /** How long a press on a group's name takes it out as a card. */
 const LONG_PRESS_MS = 600;
+/** How long the view glides on to a frame opened in the cascade (ms; see styles.css). */
+const GLIDE_MS = 350;
 /** Board changes are shown this long after the last one. */
 const REFRESH_MS = 80;
 /** Canvas colors offered for a group's outline, with their names. */
@@ -106,6 +111,10 @@ interface Press {
 	lasso?: boolean;
 	/** A press on a picked cell with the lasso on: a drag moves all the picked cells. */
 	many?: string[];
+	/** A press on a frame of the cascade before the current one (its place in the trail). */
+	trail?: number;
+	/** …on a cell there that has a grid of its own. */
+	trailCell?: string | null;
 }
 
 /** Text sizes offered in the lasso menu (px). */
@@ -248,6 +257,11 @@ export class TocView {
 	private readonly el: HTMLElement;
 	private readonly zoomEl: HTMLElement;
 	private readonly sheet: HTMLElement;
+	/** Cascade view: the frames opened before the current one, each with the card opened from it. */
+	private trail: { level: Level; opened: string }[] = [];
+	private readonly trailEl: HTMLElement;
+	/** The cascade view was on when the grid was last drawn. */
+	private cascadeOn = false;
 	/** The frame of each cell's row at this level (see toc-layout's frames). */
 	private frames: TocFrames = {};
 	private readonly guide: HTMLElement;
@@ -271,6 +285,7 @@ export class TocView {
 	private longPress = 0;
 	private timer = 0;
 	private inkTimer = 0;
+	private glideTimer = 0;
 	/** The tool on (pen, highlighter, text color), if any. */
 	private tool: ColumnTool | null = null;
 	/** The pen shows the cells at their size on the board, whatever the setting. */
@@ -302,6 +317,8 @@ export class TocView {
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
 		this.zoomEl = this.el.createDiv({ cls: "opc-toc-zoom" });
+		// Cascade view: the frames opened before this one, then this one beside them.
+		this.trailEl = this.zoomEl.createDiv({ cls: "opc-toc-trail" });
 		// The frames of the level, side by side (one, unless cards were dragged out into new ones).
 		this.sheet = this.zoomEl.createDiv({ cls: "opc-toc-frames" });
 		this.guide = this.el.createDiv({ cls: "opc-toc-guide" });
@@ -338,6 +355,7 @@ export class TocView {
 		this.clearLongPress();
 		this.el.win.clearTimeout(this.inkTimer);
 		this.el.win.clearTimeout(this.timer);
+		this.el.win.clearTimeout(this.glideTimer);
 		this.resizer.disconnect();
 		this.editing?.blur();
 		this.leaveLane();
@@ -374,6 +392,8 @@ export class TocView {
 	/** Another page shown on the board: its top level. */
 	pageShown(page: string): void {
 		if (page === this.level.page) return;
+		this.trail = [];
+		this.cascadeOn = false;
 		this.level = { page, parent: "" };
 		this.render(false);
 	}
@@ -384,8 +404,8 @@ export class TocView {
 
 	// ---------- levels ----------
 
-	private model() {
-		const { nodes, edges, order } = mapModel(this.ctx, this.canvas, this.level.page);
+	private model(page = this.level.page) {
+		const { nodes, edges, order } = mapModel(this.ctx, this.canvas, page);
 		const rtl = canvasDirection(this.canvas) === "rtl";
 		const kids = (id: string) => orderedChildren(nodes, edges, id, rtl, order).map((n) => n.id);
 		const roots = () =>
@@ -412,6 +432,8 @@ export class TocView {
 
 	/** Into the grid of a cell's children (on its page, for a card that leads to a page). */
 	enter(id: string): void {
+		// Cascade view: the grid it is in stays, the card's grid opens beside it.
+		if (this.options().cascade) this.trail.push({ level: this.level, opened: id });
 		const link = this.pageOfAnchor(id);
 		if (link) this.go({ page: link.page, parent: link.root });
 		else this.go({ page: this.level.page, parent: id });
@@ -419,25 +441,40 @@ export class TocView {
 
 	/** One level up: the parent's parent's grid; from a page's first card, back to its page's parent. */
 	back(): void {
-		const { parent, page } = this.level;
-		if (!parent) {
-			// The top of a page: the level its anchor is on.
-			const info = (this.ctx.data.root(this.canvas).get().pages ?? []).find((p) => p.id === page);
-			if (info) return this.backToAnchor(info.anchor, info.parent ?? "");
-			return;
+		// Cascade view: back to the frame before (the current one closes).
+		const before = (this.options().cascade ? this.trail.pop() : undefined) ?? this.levelBefore(this.level);
+		if (before) this.go(before.level);
+	}
+
+	/**
+	 * The level one up from `level` and the card it is opened from there: the parent's parent's grid;
+	 * from a page's first card (or the top of a page), the level of its page's anchor.
+	 */
+	private levelBefore(level: Level): { level: Level; opened: string } | null {
+		const { parent, page } = level;
+		const pages = this.ctx.data.root(this.canvas).get().pages ?? [];
+		const info = parent ? pages.find((p) => p.root === parent && p.id === page) : pages.find((p) => p.id === page);
+		if (info) {
+			const { nodes, edges } = mapModel(this.ctx, this.canvas, info.parent ?? "");
+			return { level: { page: info.parent ?? "", parent: treeParent(nodes, edges, info.anchor, new Map()) ?? "" }, opened: info.anchor };
 		}
-		const info = (this.ctx.data.root(this.canvas).get().pages ?? []).find((p) => p.root === parent && p.id === page);
-		if (info) return this.backToAnchor(info.anchor, info.parent ?? "");
-		const { nodes, edges } = this.model();
+		if (!parent) return null;
+		const { nodes, edges } = this.model(page);
 		let up = treeParent(nodes, edges, parent, new Map());
 		// A named group's box is a level of the hierarchy but not a frame of its own: the frame it is shown in.
 		for (let i = 0; up && nameBox(this.canvas, up) && i < 64; i++) up = treeParent(nodes, edges, up, new Map());
-		this.go({ page, parent: up ?? "" });
+		return { level: { page, parent: up ?? "" }, opened: parent };
 	}
 
-	private backToAnchor(anchor: string, page: string): void {
-		const { nodes, edges } = mapModel(this.ctx, this.canvas, page);
-		this.go({ page, parent: treeParent(nodes, edges, anchor, new Map()) ?? "" });
+	/** Cascade view turned on deep in the map: the frames above the current one, from the top. */
+	private trailFromTop(): { level: Level; opened: string }[] {
+		const trail: { level: Level; opened: string }[] = [];
+		const seen = new Set<string>([tocKey(this.level)]);
+		for (let step = this.levelBefore(this.level); step && trail.length < 32 && !seen.has(tocKey(step.level)); step = this.levelBefore(step.level)) {
+			seen.add(tocKey(step.level));
+			trail.unshift(step);
+		}
+		return trail;
 	}
 
 	private canGoBack(): boolean {
@@ -446,8 +483,8 @@ export class TocView {
 	}
 
 	/** The box's title: the parent card's first line, formatted as on the card (a group's name, the file's name). */
-	private renderTitle(el: HTMLElement): void {
-		const { parent, page } = this.level;
+	private renderTitle(el: HTMLElement, level: Level = this.level): void {
+		const { parent, page } = level;
 		const node = parent ? this.canvas.nodes.get(parent) : undefined;
 		const info = !node && page ? (this.ctx.data.root(this.canvas).get().pages ?? []).find((p) => p.id === page) : undefined;
 		const card = node ?? (info ? this.canvas.nodes.get(info.root) : undefined);
@@ -475,13 +512,10 @@ export class TocView {
 		this.sheet.empty();
 		const model = this.model();
 		if (this.level.parent && !model.nodes.has(this.level.parent)) this.level = { page: this.level.page, parent: "" };
-		const kids = this.level.parent ? model.kids(this.level.parent) : model.roots();
-		const stored = this.ctx.data.root(this.canvas).get().tocLayouts?.[tocKey(this.level)];
-		// Named groups: the name card is the group's title, its children are the group's cells.
-		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
-		const children = levelCells(kids, named, model.kids);
+		const layout = this.levelLayout(this.level, model, opts);
+		const children = layout.children;
 		this.children = children;
-		this.arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color), named, model.kids);
+		this.arrangement = layout.arrangement;
 		// Locked: nothing moves (a drag pans the view); reading, the tools and going in and out still work.
 		const free = opts.mode === "free" && this.editable() && !this.locked() && !this.tool;
 		this.el.toggleClass("is-free", free);
@@ -507,57 +541,20 @@ export class TocView {
 		});
 		this.backEl.toggle(this.canGoBack());
 
-		this.frames = opts.mode === "simple" ? {} : { ...(this.ctx.data.root(this.canvas).get().tocFrames?.[tocKey(this.level)] ?? {}) };
-		const shown = framedRows(this.arrangement, this.frames);
+		this.frames = layout.frames;
 		this.readPresets();
 		const presets = this.presets;
 		const pending: Promise<void>[] = [];
-		// Frames are laid out in lines (frame number = line * FRAME_LINE + place), read left to right
-		// and line by line.
-		const lines = new Map<number, HTMLElement>();
-		const lineEl = (line: number) => {
-			let el = lines.get(line);
-			if (!el) {
-				el = this.sheet.createDiv({ cls: "opc-toc-frame-line", attr: { "data-line": String(line) } });
-				lines.set(line, el);
-			}
-			return el;
-		};
-		for (const { frame, rows } of shown) {
-		const sheetEl = lineEl(frameLine(frame)).createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
-		const head = sheetEl.createDiv({ cls: "opc-toc-head" });
-		// Every frame of the level is named after its card; the others show they are linked to the first.
-		if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
-		this.renderTitle(head.createSpan({ cls: "opc-toc-title" }));
-		if (frame === 0 && this.canGoBack()) {
-			const up = head.createEl("button", { cls: "clickable-icon opc-toc-back", attr: { "aria-label": this.ctx.t("presentation.toc.back") } });
-			setIcon(up, "corner-left-up");
-			up.addEventListener("pointerdown", (e) => e.stopPropagation());
-			up.addEventListener("click", (e) => {
-				e.preventDefault();
-				this.back();
-			});
-		}
-		const grid = sheetEl.createDiv({ cls: "opc-toc-grid", attr: { "data-frame": String(frame) } });
-		if (frame === 0 && !children.length) grid.createDiv({ cls: "opc-toc-empty", text: this.ctx.t("presentation.toc.empty") });
-		for (const r of rows) {
-			const row = this.arrangement.rows[r]!;
-			const rowEl = grid.createDiv({ cls: "opc-toc-row", attr: { "data-row": String(r) } });
-			for (const block of row) {
-				const blockEl = rowEl.createDiv({ cls: "opc-toc-block", attr: { "data-block": block.id } });
-				// A separator alone in its row runs across the grid; beside other blocks, it stands between them.
-				if (typeof block.tree === "string" && isSep(block.tree)) blockEl.addClass("is-sep-block");
-				if (isGroup(block)) {
-					blockEl.addClass("is-group");
-					this.paintGroup(blockEl, block, 0);
-					const grip = free ? blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } }) : null;
-					if (grip) setIcon(grip, "grip-horizontal");
-					this.renderName(blockEl, grip, block.id, block.card, free);
-				}
-				this.renderTree(blockEl, block.tree, { kids: model.kids, opts, font, canvasFont, pending, presets, free, depth: isGroup(block) ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
-			}
-		}
-		}
+		const env: RenderEnv = { kids: model.kids, opts, font, canvasFont, pending, presets, free };
+		// The cascade turned on or off, or cut short: the view goes to the current frame.
+		const trailBefore = this.trail.length;
+		const cascadeBefore = this.cascadeOn;
+		this.renderTrail(opts, env);
+		if (trailBefore !== this.trail.length || cascadeBefore !== this.cascadeOn) keepView = false;
+		const shown = framedRows(this.arrangement, this.frames);
+		const lines = this.renderSheets(this.sheet, this.level, this.arrangement, shown, env, true);
+		// The current frame shows it was opened from the card marked in the frame before.
+		this.sheet.toggleClass("is-cascade-child", this.trail.length > 0);
 		// While a cell is dragged: places for a new frame at the end of each line and on a new line.
 		if (free && shown.length) {
 			const add = (parent: HTMLElement, frame: number, below: boolean) => {
@@ -586,6 +583,131 @@ export class TocView {
 			(e) => logError("[overpowered-canvas] table of contents: render", e),
 		);
 		this.ctx.events.emit("toc-shown", this.canvas, this.level.parent);
+	}
+
+	/** What a level shows: its cells, how they are arranged, and their frames. */
+	private levelLayout(level: Level, model: ReturnType<TocView["model"]>, opts: TocOptions): { children: string[]; arrangement: TocArrangement; frames: TocFrames } {
+		const kids = level.parent ? model.kids(level.parent) : model.roots();
+		const root = this.ctx.data.root(this.canvas).get();
+		const stored = root.tocLayouts?.[tocKey(level)];
+		// Named groups: the name card is the group's title, its children are the group's cells.
+		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
+		const children = levelCells(kids, named, model.kids);
+		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color), named, model.kids);
+		const frames: TocFrames = opts.mode === "simple" ? {} : { ...(root.tocFrames?.[tocKey(level)] ?? {}) };
+		return { children, arrangement, frames };
+	}
+
+	/**
+	 * The frames of a level in `container`, laid out in lines (frame number = line * FRAME_LINE +
+	 * place), read left to right and line by line. `current`: the level worked on (the others are
+	 * frames of the cascade before it).
+	 */
+	private renderSheets(container: HTMLElement, level: Level, arrangement: TocArrangement, shown: ReturnType<typeof framedRows>, env: RenderEnv, current: boolean): Map<number, HTMLElement> {
+		const lines = new Map<number, HTMLElement>();
+		const lineEl = (line: number) => {
+			let el = lines.get(line);
+			if (!el) {
+				el = container.createDiv({ cls: "opc-toc-frame-line", attr: { "data-line": String(line) } });
+				lines.set(line, el);
+			}
+			return el;
+		};
+		for (const { frame, rows } of shown) {
+			const sheetEl = lineEl(frameLine(frame)).createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
+			const head = sheetEl.createDiv({ cls: "opc-toc-head" });
+			// Every frame of the level is named after its card; the others show they are linked to the first.
+			if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
+			this.renderTitle(head.createSpan({ cls: "opc-toc-title" }), level);
+			if (current && frame === 0 && this.canGoBack()) {
+				const up = head.createEl("button", { cls: "clickable-icon opc-toc-back", attr: { "aria-label": this.ctx.t("presentation.toc.back") } });
+				setIcon(up, "corner-left-up");
+				up.addEventListener("pointerdown", (e) => e.stopPropagation());
+				up.addEventListener("click", (e) => {
+					e.preventDefault();
+					this.back();
+				});
+			}
+			const grid = sheetEl.createDiv({ cls: "opc-toc-grid", attr: { "data-frame": String(frame) } });
+			if (current && frame === 0 && !this.children.length) grid.createDiv({ cls: "opc-toc-empty", text: this.ctx.t("presentation.toc.empty") });
+			for (const r of rows) {
+				const row = arrangement.rows[r]!;
+				const rowEl = grid.createDiv({ cls: "opc-toc-row", attr: { "data-row": String(r) } });
+				for (const block of row) {
+					const blockEl = rowEl.createDiv({ cls: "opc-toc-block", attr: { "data-block": block.id } });
+					// A separator alone in its row runs across the grid; beside other blocks, it stands between them.
+					if (typeof block.tree === "string" && isSep(block.tree)) blockEl.addClass("is-sep-block");
+					if (isGroup(block)) {
+						blockEl.addClass("is-group");
+						this.paintGroup(blockEl, block, 0);
+						const grip = env.free ? blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } }) : null;
+						if (grip) setIcon(grip, "grip-horizontal");
+						this.renderName(blockEl, grip, block.id, block.card, env.free);
+					}
+					this.renderTree(blockEl, block.tree, { ...env, depth: isGroup(block) ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
+				}
+			}
+		}
+		return lines;
+	}
+
+	/**
+	 * Cascade view: the frames opened before the current one, in order, each read-only, with the
+	 * card the next frame was opened from marked.
+	 */
+	private renderTrail(opts: TocOptions, env: RenderEnv): void {
+		this.trailEl.empty();
+		this.el.toggleClass("is-cascade", opts.cascade);
+		this.el.toggleClass("is-cascade-down", opts.cascade && opts.cascadeDir === "down");
+		const was = this.cascadeOn;
+		this.cascadeOn = opts.cascade;
+		if (!opts.cascade) {
+			this.trail = [];
+			return;
+		}
+		// Turned on (or the grid opened) deep in the map: the frames above it are shown at once.
+		if (!was) this.trail = this.trailFromTop();
+		for (let i = 0; i < this.trail.length; i++) {
+			const { level, opened } = this.trail[i]!;
+			const model = this.model(level.page);
+			// A frame whose card is gone (deleted, or moved off the page) ends the cascade there.
+			if ((level.parent && !model.nodes.has(level.parent)) || !this.canvas.nodes.has(opened)) {
+				this.trail = this.trail.slice(0, i);
+				break;
+			}
+			const layout = this.levelLayout(level, model, opts);
+			const panel = this.trailEl.createDiv({ cls: "opc-toc-frames opc-toc-trail-panel", attr: { "data-index": String(i) } });
+			this.renderSheets(panel, level, layout.arrangement, framedRows(layout.arrangement, layout.frames), { ...env, kids: model.kids, free: false }, false);
+			const cell = panel.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(opened)}"]`);
+			cell?.addClass("is-cascade-open");
+			cell?.querySelector(".opc-toc-open")?.addClass("is-active");
+		}
+	}
+
+	/** A cell's arrow: its grid (in the cascade, from a frame before the current one: that frame's next one). */
+	private openCell(id: string, from: HTMLElement): void {
+		const panel = from.closest<HTMLElement>(".opc-toc-trail-panel");
+		const i = panel ? Number(panel.dataset.index) : -1;
+		const step = this.trail[i];
+		if (step) {
+			this.trail = this.trail.slice(0, i);
+			this.level = step.level;
+		}
+		this.enter(id);
+	}
+
+	/** A tap on a frame of the cascade before the current one: on a cell with a grid, that grid; else that frame. */
+	private tapTrail(i: number, cell: string | null | undefined): void {
+		const step = this.trail[i];
+		if (!step) return;
+		if (cell && cell !== step.opened && this.el.querySelector(`.opc-toc-trail-panel[data-index="${i}"] .opc-toc-cell[data-id="${CSS.escape(cell)}"].has-children`)) {
+			this.trail = this.trail.slice(0, i);
+			this.level = step.level;
+			return this.enter(cell);
+		}
+		if (cell === step.opened) return this.glideToCurrent();
+		this.trail = this.trail.slice(0, i);
+		this.go(step.level);
 	}
 
 	/**
@@ -650,7 +772,7 @@ export class TocView {
 			open.addEventListener("click", (e) => {
 				e.preventDefault();
 				e.stopPropagation();
-				this.enter(tree);
+				this.openCell(tree, open);
 			});
 		}
 	}
@@ -698,6 +820,8 @@ export class TocView {
 			const locked = this.locked();
 			button("lock", locked ? "lock" : "lock-open", this.ctx.t(locked ? "presentation.toc.unlock" : "presentation.toc.lock"), () => this.toggleLock(), locked);
 		}
+		// Cascade view: a card's grid opens beside the one it is in.
+		button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade }), opts.cascade);
 		button("mode", opts.mode === "free" ? "layout-dashboard" : "layout-grid", this.ctx.t(opts.mode === "free" ? "presentation.toc.toSimple" : "presentation.toc.toFree"), () => this.setOptions({ mode: opts.mode === "free" ? "simple" : "free" }), opts.mode === "free");
 		button("close", "x", this.ctx.t("presentation.toc.close"), () => this.onClose());
 	}
@@ -715,11 +839,37 @@ export class TocView {
 	/** A level shown anew: at the zoom and place it was left at, else centered. */
 	private placeView(keepView: boolean): void {
 		if (keepView) return this.applyView();
+		// Cascade view: the view glides on to the frame just opened.
+		if (this.trail.length) return this.glideToCurrent();
 		const kept = this.options().rememberView ? tocViews.get(this.viewKey()) : undefined;
 		if (!kept) return this.applyView(true);
 		this.view = { ...kept };
 		this.applyView();
 		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
+	}
+
+	/**
+	 * Cascade view: the current frame in sight, at the zoom kept, with as much of the frame before
+	 * (and its marked card) as fits beside it.
+	 */
+	private glideToCurrent(): void {
+		const z = this.view.zoom;
+		const w = this.el.clientWidth;
+		const h = this.el.clientHeight;
+		const sw = this.sheet.offsetWidth * z;
+		const sh = this.sheet.offsetHeight * z;
+		if (!w || !h) return this.applyView();
+		const down = this.options().cascadeDir === "down";
+		const sx = down ? (sw < w ? (w - sw) / 2 : 24) : Math.max(24, Math.min(w - sw - 24, w / 2));
+		const sy = down ? Math.max(64, Math.min(h - sh - 24, h / 2)) : 64;
+		const next = { zoom: z, x: Math.round(sx - this.sheet.offsetLeft * z), y: Math.round(sy - this.sheet.offsetTop * z) };
+		if (Math.abs(next.x - this.view.x) > 1 || Math.abs(next.y - this.view.y) > 1) {
+			this.zoomEl.addClass("is-gliding");
+			this.el.win.clearTimeout(this.glideTimer);
+			this.glideTimer = this.el.win.setTimeout(() => this.zoomEl.removeClass("is-gliding"), GLIDE_MS);
+		}
+		this.view = next;
+		this.applyView();
 	}
 
 	private applyView(center = false): void {
@@ -803,6 +953,14 @@ export class TocView {
 			return;
 		}
 		if (this.pointers.size > 2 || (evt.pointerType === "mouse" && evt.button !== 0)) return;
+		// A frame of the cascade before the current one: a drag moves the view, a tap goes there.
+		const trailPanel = target.closest<HTMLElement>(".opc-toc-trail-panel");
+		if (trailPanel) {
+			this.clearLongPress();
+			const trailCell = target.closest<HTMLElement>(".opc-toc-cell")?.dataset.id ?? null;
+			this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: null, card: null, grip: null, trail: Number(trailPanel.dataset.index), trailCell };
+			return;
+		}
 		const free = this.el.hasClass("is-free");
 		const gripEl = target.closest<HTMLElement>(".opc-toc-grip");
 		const gripSub = gripEl?.dataset.sub ?? null;
@@ -899,7 +1057,8 @@ export class TocView {
 		if (this.drag) return this.endDrag();
 		if (press.lasso && press.moved) return this.endLasso();
 		if (press.moved) return;
-		if (press.open) return this.enter(press.open);
+		if (press.trail !== undefined) return this.tapTrail(press.trail, press.trailCell);
+		if (press.open) return this.openCell(press.open, this.cardEl(press.open) ?? this.sheet);
 		if (press.up) return this.back();
 		if (press.lasso) return this.pick(press.card);
 		if (press.card && isSep(press.card)) return this.editable() && this.el.hasClass("is-free") ? this.sepMenu(press.card, evt) : undefined;
@@ -1818,7 +1977,7 @@ export class TocView {
 
 	/** Bars set to full length run across the whole frame, from its first to its last cell. */
 	private stretchSeps(): void {
-		for (const grid of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.stretchSepsIn(grid);
+		for (const grid of Array.from(this.zoomEl.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.stretchSepsIn(grid);
 	}
 
 	private stretchSepsIn(grid: HTMLElement): void {
@@ -1977,7 +2136,7 @@ export class TocView {
 	 */
 	private wrapLong(): void {
 		if (this.forcedActual) return;
-		for (const grid of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.wrapLongIn(grid);
+		for (const grid of Array.from(this.zoomEl.querySelectorAll<HTMLElement>(".opc-toc-grid"))) this.wrapLongIn(grid);
 	}
 
 	private wrapLongIn(grid: HTMLElement): void {
@@ -2276,7 +2435,8 @@ export class TocView {
 			host: this.el,
 			view: this.viewState(),
 			cardAt: (x, y) => {
-				const card = this.el.doc.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-toc-card");
+				const hit = this.el.doc.elementFromPoint(x, y);
+				const card = hit && this.sheet.contains(hit) ? hit.closest<HTMLElement>(".opc-toc-card") : null;
 				const node = card?.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
 				if (!card || !node || card.hasClass("is-editing")) return null;
 				const root = card.querySelector<HTMLElement>(".markdown-preview-sizer") ?? card.querySelector<HTMLElement>(".opc-columns-body");

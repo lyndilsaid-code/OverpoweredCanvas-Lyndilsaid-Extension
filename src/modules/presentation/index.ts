@@ -72,6 +72,9 @@ interface PresentationSettings {
 	tocOpenSize: number;
 	/** Each grid frame opens at the zoom and place it was left at. */
 	tocRememberView: boolean;
+	/** Grid cascade view: a card's grid opens beside the one it is in (to the right or below). */
+	tocCascade: boolean;
+	tocCascadeDir: "right" | "down";
 	/** Layers that appear or disappear in a presentation fade over this long (ms); 0 = at once. */
 	layerFade: number;
 	/** The presenter's bar shows only the step counter. */
@@ -130,7 +133,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -160,6 +163,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocFrameMinWidth: num(s.tocFrameMinWidth, 120, 4000, defaults.tocFrameMinWidth),
 			tocOpenSize: num(s.tocOpenSize, 16, 72, defaults.tocOpenSize),
 			tocRememberView: typeof s.tocRememberView === "boolean" ? s.tocRememberView : defaults.tocRememberView,
+			tocCascade: typeof s.tocCascade === "boolean" ? s.tocCascade : defaults.tocCascade,
+			tocCascadeDir: s.tocCascadeDir === "down" ? "down" : "right",
 			layerFade: num(s.layerFade, 0, 3000, defaults.layerFade),
 			navMinimized: typeof s.navMinimized === "boolean" ? s.navMinimized : defaults.navMinimized,
 		};
@@ -206,6 +211,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 				},
 				openSize: ctx.settings.tocOpenSize,
 				rememberView: ctx.settings.tocRememberView,
+				cascade: ctx.settings.tocCascade,
+				cascadeDir: ctx.settings.tocCascadeDir,
 			}),
 			(patch) =>
 				void ctx.updateSettings({
@@ -213,6 +220,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 					...(patch.actualSize !== undefined ? { tocActualSize: patch.actualSize } : {}),
 					...(patch.perRow !== undefined ? { tocPerRow: patch.perRow } : {}),
 					...(patch.palette ? { tocGroupColors: patch.palette } : {}),
+					...(patch.cascade !== undefined ? { tocCascade: patch.cascade } : {}),
 				}),
 			(canvas) => {
 				if (walker.walking(canvas)) walker.stop(canvas);
@@ -224,7 +232,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		};
 		ctx.onSettingsChange((next, prev) => {
 			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap) walker.refresh();
-			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize"] as const;
+			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir"] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
 
@@ -825,6 +833,20 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.tocRememberView.name"))
 			.setDesc(ctx.t("presentation.tocRememberView.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.tocRememberView).onChange((v) => ctx.updateSettings({ tocRememberView: v })));
+		new Setting(el)
+			.setName(ctx.t("presentation.tocCascade.name"))
+			.setDesc(ctx.t("presentation.tocCascade.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.tocCascade).onChange((v) => ctx.updateSettings({ tocCascade: v })));
+		new Setting(el)
+			.setName(ctx.t("presentation.tocCascadeDir.name"))
+			.setDesc(ctx.t("presentation.tocCascadeDir.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("right", ctx.t("presentation.tocCascadeDir.right"))
+					.addOption("down", ctx.t("presentation.tocCascadeDir.down"))
+					.setValue(ctx.settings.tocCascadeDir)
+					.onChange((v) => ctx.updateSettings({ tocCascadeDir: v === "down" ? "down" : "right" })),
+			);
 		renderFrameSettings(el, ctx);
 		new Setting(el).setName(ctx.t("presentation.section.groups")).setHeading();
 		new Setting(el)

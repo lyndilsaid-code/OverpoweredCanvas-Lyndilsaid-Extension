@@ -1277,3 +1277,73 @@ body.opc-mod-presentation .opc-columns.is-picking .opc-columns-body {
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
 }
+
+/* ---------- Grid cascade view ---------- */
+/* The frames opened before the current one, then the current one: side by side, or one below the other. */
+body.opc-mod-presentation .opc-toc.is-cascade .opc-toc-zoom {
+	display: flex;
+	align-items: flex-start;
+	gap: 56px;
+}
+body.opc-mod-presentation .opc-toc.is-cascade-down .opc-toc-zoom {
+	flex-direction: column;
+}
+body.opc-mod-presentation .opc-toc-trail {
+	display: flex;
+	align-items: flex-start;
+	gap: 56px;
+}
+body.opc-mod-presentation .opc-toc.is-cascade-down .opc-toc-trail {
+	flex-direction: column;
+}
+body.opc-mod-presentation .opc-toc-trail:empty {
+	display: none;
+}
+/* The view glides on to a frame just opened (GLIDE_MS in toc.ts). */
+body.opc-mod-presentation .opc-toc-zoom.is-gliding {
+	transition: transform 350ms ease;
+}
+/* Frames before the current one: read only, a little quieter, except the card the next one was opened from. */
+body.opc-mod-presentation .opc-toc-trail-panel .opc-toc-sheet {
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-toc-trail-panel .opc-toc-cell:not(.is-cascade-open) > .opc-toc-card {
+	opacity: 0.7;
+}
+/* The card the next frame was opened from: an accent outline and a pointer toward that frame. */
+body.opc-mod-presentation .opc-toc-cell.is-cascade-open {
+	position: relative;
+}
+body.opc-mod-presentation .opc-toc-cell.is-cascade-open > .opc-toc-card {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	box-shadow: 0 0 0 8px hsla(var(--interactive-accent-hsl), 0.25);
+}
+body.opc-mod-presentation .opc-toc-cell.is-cascade-open::after {
+	content: "";
+	position: absolute;
+	z-index: 3;
+	top: 50%;
+	right: -22px;
+	transform: translateY(-50%);
+	border: 10px solid transparent;
+	border-left: 12px solid var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc.is-cascade-down .opc-toc-cell.is-cascade-open::after {
+	top: auto;
+	right: auto;
+	bottom: -22px;
+	left: 50%;
+	transform: translateX(-50%);
+	border: 10px solid transparent;
+	border-top: 12px solid var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-open.is-active {
+	outline: 2px solid var(--text-on-accent);
+	outline-offset: -4px;
+}
+/* The current frame, opened from that card: its border in the same accent color. */
+body.opc-mod-presentation .opc-toc-frames.is-cascade-child .opc-toc-sheet {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.2);
+}
