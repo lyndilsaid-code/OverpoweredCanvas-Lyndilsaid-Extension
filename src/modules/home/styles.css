@@ -234,3 +234,144 @@ body.opc-mod-home .opc-home-meta {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+/* Folder colors: chosen, or automatic (setting). */
+body.opc-mod-home .opc-home-tile.is-folder.has-color .opc-home-face {
+	color: var(--opc-folder-color);
+	border-color: var(--opc-folder-color);
+	background: color-mix(in srgb, var(--opc-folder-color) 14%, var(--background-secondary));
+}
+/* What a folder holds, in a few lines. */
+body.opc-mod-home .opc-home-face.has-list {
+	align-items: stretch;
+	justify-content: flex-start;
+}
+body.opc-mod-home .opc-home-inside {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 8px 10px;
+	width: 100%;
+	overflow: hidden;
+	font-size: calc(var(--opc-home-tile) / 15);
+	color: var(--text-muted);
+}
+body.opc-mod-home .opc-home-inside-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-width: 0;
+	white-space: nowrap;
+}
+body.opc-mod-home .opc-home-inside-row.is-folder {
+	color: var(--text-normal);
+}
+body.opc-mod-home .opc-home-inside-icon {
+	display: inline-flex;
+	flex: none;
+	color: var(--opc-folder-color, var(--text-faint));
+}
+body.opc-mod-home .opc-home-inside-icon svg {
+	width: 1em;
+	height: 1em;
+}
+body.opc-mod-home .opc-home-inside-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+body.opc-mod-home .opc-home-inside-more {
+	color: var(--text-faint);
+	font-size: 0.9em;
+}
+/* Only the name: big, on the folder's color. */
+body.opc-mod-home .opc-home-folder-name {
+	padding: 8px;
+	text-align: center;
+	font-weight: var(--font-bold);
+	font-size: calc(var(--opc-home-tile) / 8);
+	line-height: 1.15;
+	color: var(--opc-folder-color, var(--text-accent));
+	overflow-wrap: anywhere;
+	overflow: hidden;
+}
+
+/* Selection, cut, dragging. */
+body.opc-mod-home .opc-home-tile.is-selected .opc-home-face {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+body.opc-mod-home .opc-home-tile.is-selected .opc-home-name {
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-home .opc-home-tile.is-cut,
+body.opc-mod-home .opc-home-tile.is-dragging {
+	opacity: 0.4;
+}
+body.opc-mod-home .opc-home-tile.is-held .opc-home-face {
+	transform: scale(0.96);
+	box-shadow: 0 0 0 3px var(--interactive-accent);
+}
+body.opc-mod-home .opc-home-tile.is-drop .opc-home-face,
+body.opc-mod-home .opc-home-crumb.is-drop {
+	outline: 3px dashed var(--interactive-accent);
+	outline-offset: 2px;
+}
+body.opc-mod-home .opc-home-grid.is-selecting {
+	min-height: 60vh;
+}
+body.opc-mod-home .opc-home-grid.is-selecting .opc-home-tile {
+	cursor: copy;
+}
+body.opc-mod-home .opc-home-actions .clickable-icon.is-active {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+body.opc-mod-home .opc-home-selbar {
+	flex: 1 0 100%;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border-radius: var(--radius-m);
+	background: hsla(var(--interactive-accent-hsl), 0.12);
+}
+body.opc-mod-home .opc-home-selcount {
+	margin-right: auto;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-home .opc-home-paste {
+	color: var(--text-accent);
+}
+body.opc-mod-home .opc-home-ghost {
+	position: fixed;
+	z-index: var(--layer-dragged-item, 1000);
+	pointer-events: none;
+	opacity: 0.85;
+	transform: rotate(-2deg);
+	filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.35));
+}
+body.opc-mod-home .opc-home-ghost-count {
+	position: absolute;
+	top: -8px;
+	right: -8px;
+	min-width: 24px;
+	height: 24px;
+	padding: 0 6px;
+	border-radius: 12px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent, #fff);
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-home .opc-home-lasso {
+	position: fixed;
+	z-index: var(--layer-dragged-item, 1000);
+	pointer-events: none;
+	border: 1.5px dashed var(--interactive-accent);
+	background: hsla(var(--interactive-accent-hsl), 0.12);
+	border-radius: 4px;
+}

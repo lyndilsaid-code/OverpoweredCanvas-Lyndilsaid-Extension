@@ -152,7 +152,12 @@ canvases, pictures, other files), with a path to go back up and a search in the 
 notes, canvases and folders are made in the folder shown (after asking their name); while the home screen
 is the open tab, Obsidian's own New note and New canvas put the file there too (setting). A long press or a
 right click gives open in a new tab, rename, move to folder and delete; − / + make the tiles smaller or bigger;
-sort by name or newest first. Settings: open at startup, show it in new empty tabs, note previews, tile size.
+sort by name or newest first. Folder tiles show what is inside them or only their name in big letters (setting);
+folders side by side get their own colors (automatic, or chosen in the folder's menu). **Favorites** (menu) show on
+the start page. **Select several** (or a mouse lasso / Ctrl/Cmd or Shift+click; in select mode a finger lassos) picks
+tiles to cut, copy, move, pin or delete together; drag a tile or the picked ones onto a folder or a name of the path
+to move them (a finger holds first); **Paste here** puts what was cut or copied into the folder shown. Settings:
+open at startup, show it in new empty tabs, note previews, tile size, folder tiles, automatic colors.
 
 **Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in
 the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
@@ -465,7 +470,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment for its menu (rename, move, delete); Ctrl/Cmd+click opens a file in a new tab.
+The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the

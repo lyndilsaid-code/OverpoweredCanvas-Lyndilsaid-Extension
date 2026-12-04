@@ -55,3 +55,12 @@ export function previewOf(text: string, max = 220): string {
 export function isInside(path: string, folder: string): boolean {
 	return !folder || folder === "/" || path === folder || path.startsWith(`${folder}/`);
 }
+
+/** Colors folders take by themselves: well apart on the color wheel, the same for the same place. */
+export function autoColor(index: number): string {
+	const hue = Math.round((index * 137.508 + 265) % 360);
+	return `hsl(${hue}, 62%, 58%)`;
+}
+
+/** The colors offered in a folder's menu. */
+export const FOLDER_COLORS = ["#e03131", "#f76707", "#f59f00", "#37b24d", "#1098ad", "#1c7ed6", "#7048e8", "#d6336c", "#868e96"];

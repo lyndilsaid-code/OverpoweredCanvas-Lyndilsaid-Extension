@@ -6,7 +6,7 @@
 import { Setting, TFolder, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
-import { HOME_DEFAULTS, sanitizeHome, type HomeSettings } from "./settings";
+import { HOME_DEFAULTS, afterRename, sanitizeHome, type HomeSettings } from "./settings";
 import { HOME_VIEW, HomeView } from "./view";
 
 type Ctx = ModuleContext<HomeSettings>;
@@ -84,7 +84,14 @@ export const homeModule = defineModule<HomeSettings>({
 		};
 		ctx.registerEvent(app.vault.on("create", (f) => soon(f.path)));
 		ctx.registerEvent(app.vault.on("delete", (f) => soon(f.path)));
-		ctx.registerEvent(app.vault.on("rename", (f, old) => soon(f.path, old)));
+		ctx.registerEvent(
+			app.vault.on("rename", (f, old) => {
+				// Folder colors and favorites follow a rename or a move.
+				const next = afterRename(ctx.settings, old, f.path);
+				if (next) void ctx.updateSettings(next);
+				soon(f.path, old);
+			}),
+		);
 		ctx.register(() => window.clearTimeout(pending));
 
 		ctx.onSettingsChange(() => {
@@ -107,6 +114,20 @@ export const homeModule = defineModule<HomeSettings>({
 			.setName(t("home.tileSize.name"))
 			.setDesc(t("home.tileSize.desc"))
 			.addSlider((x) => x.setLimits(110, 420, 10).setValue(ctx.settings.tileSize).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ tileSize: v })));
+		new Setting(el)
+			.setName(t("home.folderLook.name"))
+			.setDesc(t("home.folderLook.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("contents", t("home.folderLookContents"))
+					.addOption("name", t("home.folderLookName"))
+					.setValue(ctx.settings.folderLook)
+					.onChange((v) => void ctx.updateSettings({ folderLook: v === "name" ? "name" : "contents" })),
+			);
+		new Setting(el)
+			.setName(t("home.autoColors.name"))
+			.setDesc(t("home.autoColors.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.autoColors).onChange((v) => void ctx.updateSettings({ autoColors: v })));
 		new Setting(el).setName(t("home.sort.name")).addDropdown((d) =>
 			d
 				.addOption("name", t("home.sortName"))

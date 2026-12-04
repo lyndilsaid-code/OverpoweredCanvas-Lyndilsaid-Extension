@@ -14,6 +14,14 @@ export interface HomeSettings {
 	preview: boolean;
 	/** Obsidian's own "New note" / "New canvas" create the file in the folder shown in the home screen, when it is the open tab. */
 	newHere: boolean;
+	/** A folder's tile shows what is inside it, or only its name. */
+	folderLook: "contents" | "name";
+	/** Folders side by side get different colors by themselves. */
+	autoColors: boolean;
+	/** Colors chosen for folders, by path (they win over the automatic ones). */
+	folderColors: Record<string, string>;
+	/** Files and folders pinned to the start page, by path. */
+	favorites: string[];
 }
 
 export const TILE_MIN = 110;
@@ -26,6 +34,10 @@ export const HOME_DEFAULTS: HomeSettings = {
 	sort: "name",
 	preview: true,
 	newHere: true,
+	folderLook: "contents",
+	autoColors: true,
+	folderColors: {},
+	favorites: [],
 };
 
 export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings {
@@ -39,5 +51,40 @@ export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings
 		sort: r.sort === "modified" || r.sort === "name" ? r.sort : defaults.sort,
 		preview: bool("preview"),
 		newHere: bool("newHere"),
+		folderLook: r.folderLook === "name" || r.folderLook === "contents" ? r.folderLook : defaults.folderLook,
+		autoColors: bool("autoColors"),
+		folderColors: colorsOf(r.folderColors, defaults.folderColors),
+		// Every pinned path is kept as it is (only non-text values are dropped).
+		favorites: Array.isArray(r.favorites) ? r.favorites.filter((x): x is string => typeof x === "string" && x.length > 0) : [...defaults.favorites],
 	};
+}
+
+function colorsOf(raw: unknown, fallback: Record<string, string>): Record<string, string> {
+	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...fallback };
+	const out: Record<string, string> = {};
+	for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (k && typeof v === "string" && /^#[0-9a-f]{3,8}$/i.test(v)) out[k] = v;
+	return out;
+}
+
+/** Paths kept in the settings after `oldPath` became `path` (a folder takes what is inside along). */
+export function movedPath(p: string, oldPath: string, path: string): string {
+	if (p === oldPath) return path;
+	return p.startsWith(`${oldPath}/`) ? `${path}${p.slice(oldPath.length)}` : p;
+}
+
+/** Folder colors and favorites after a rename or move; null when nothing changed. */
+export function afterRename(s: Pick<HomeSettings, "folderColors" | "favorites">, oldPath: string, path: string): Pick<HomeSettings, "folderColors" | "favorites"> | null {
+	let changed = false;
+	const folderColors: Record<string, string> = {};
+	for (const [k, v] of Object.entries(s.folderColors)) {
+		const n = movedPath(k, oldPath, path);
+		if (n !== k) changed = true;
+		folderColors[n] = v;
+	}
+	const favorites = s.favorites.map((f) => {
+		const n = movedPath(f, oldPath, path);
+		if (n !== f) changed = true;
+		return n;
+	});
+	return changed ? { folderColors, favorites } : null;
 }
