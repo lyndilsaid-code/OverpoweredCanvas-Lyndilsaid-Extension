@@ -99,6 +99,7 @@ interface OpcNode {
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
+  mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
   font?: "hand" | "serif" | "sans" | "mono"; // the card's font; absent = the canvas's own
   header?: number;                        // header card: a heading in the Markdown note; 0 = automatic level,

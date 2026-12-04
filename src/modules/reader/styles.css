@@ -716,6 +716,20 @@ body.opc-mod-reader .workspace-leaf-content.opc-reader-full > .view-content {
 	min-height: 0;
 }
 body.opc-mod-reader.opc-reader-full-on .mobile-navbar,
-body.opc-mod-reader.opc-reader-full-on .mobile-toolbar {
+body.opc-mod-reader.opc-reader-full-on .mobile-toolbar,
+body.opc-mod-reader.opc-reader-full-on .workspace-tab-header-container,
+body.opc-mod-reader.opc-reader-full-on .titlebar,
+body.opc-mod-reader.opc-reader-full-on .workspace-ribbon,
+body.opc-mod-reader.opc-reader-full-on .status-bar {
 	display: none;
+}
+/* A transform, filter or containment on a parent (the mobile drawers, the panes) makes "fixed"
+   relative to that parent instead of the screen: the tabs above stayed visible. Lift them while
+   reading. */
+body.opc-mod-reader.opc-reader-full-on :has(.opc-reader-full) {
+	transform: none !important;
+	filter: none !important;
+	contain: none !important;
+	will-change: auto !important;
+	backdrop-filter: none !important;
 }

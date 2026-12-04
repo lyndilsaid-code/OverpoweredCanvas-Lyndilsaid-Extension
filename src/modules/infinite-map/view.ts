@@ -35,7 +35,7 @@ import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
-import { afterForDir, clampScale, crossGap, layoutTree, pathOf, relative, WORLD, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { afterForDir, clampScale, crossGap, layoutTree, OPPOSITE, pathOf, relative, WORLD, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 
@@ -95,8 +95,13 @@ interface DropTarget {
 	dir: MapDir;
 	after?: string | null;
 	slot?: { ref: string; before: boolean };
-	/** Dropped on the connector to `ref`: the piece hit (screen), the point on it, and the side taken. */
-	wire?: { ref: string; x1: number; y1: number; x2: number; y2: number; x: number; y: number; before: boolean; across: boolean };
+	/**
+	 * Dropped on the connector to `ref`: the piece hit (screen), the point on it, whether the piece
+	 * lies flat, and the side taken (above or left: `before`).
+	 */
+	wire?: { ref: string; x1: number; y1: number; x2: number; y2: number; x: number; y: number; before: boolean; flat: boolean };
+	/** The branch hangs there, across the piece (else it goes beside `ref` as its sibling). */
+	hang?: Hang;
 }
 
 /** A connector on screen: where it leaves the parent, its bend, where it reaches the child. */
@@ -274,6 +279,7 @@ export class InfiniteMap {
 				f,
 				dir: extra.mapDir ?? "right",
 				kids: orderedChildren(nodes, edges, id, rtl, order).map((k) => k.id),
+				...(extra.mapHang ? { hang: extra.mapHang } : {}),
 			});
 		}
 		// A branch without a direction of its own grows as its parent's.
@@ -303,10 +309,43 @@ export class InfiniteMap {
 		}
 		this.items = items;
 		this.roots = roots;
+		const before = this.placed;
 		this.placed = layoutTree(items, roots);
+		// The card the view is held on left the map (an empty new card dropped, an undo, a card
+		// moved away in another pane): the view stays where it is, held on a card still there.
+		// Before 0.50.1 it jumped back to the start of the map.
+		if (this.cam.anchor && !this.placed.has(this.cam.anchor) && before.has(this.cam.anchor)) {
+			const kept = this.keepView(before);
+			if (kept) {
+				this.stopFly();
+				this.cam = kept;
+			}
+		}
 		// Cards no longer on the map leave it.
 		for (const [id, c] of this.cards) if (!this.placed.has(id)) this.dropCard(id, c);
 		if (!this.placed.has(this.cam.anchor)) this.cam = this.startCamera();
+	}
+
+	/**
+	 * The view now, held on a card of the new layout: the nearest card above the one it was held
+	 * on, else the card still on the map nearest the middle of the screen. `before` is the layout
+	 * the camera was set in.
+	 */
+	private keepView(before: ReadonlyMap<string, Placed>): Camera | null {
+		const rels = relative(before, this.cam.anchor, () => true);
+		for (let id = before.get(this.cam.anchor)?.parent; id && id !== WORLD; id = before.get(id)?.parent) {
+			const rel = rels.get(id);
+			if (rel && this.placed.has(id)) return rebase(this.cam, id, rel);
+		}
+		let best: { id: string; rel: Rel; d: number } | null = null;
+		for (const [id, rel] of rels) {
+			if (!this.placed.has(id)) continue;
+			const p = before.get(id);
+			if (!p) continue;
+			const d = Math.hypot(rel.tx + (rel.s * p.w) / 2 - this.cam.cx, rel.ty + (rel.s * p.h) / 2 - this.cam.cy) / Math.max(1e-9, rel.s);
+			if (!best || d < best.d) best = { id, rel, d };
+		}
+		return best ? rebase(this.cam, best.id, best.rel) : null;
 	}
 
 	/** Where the view starts: the card selected on the board, else the first root, at 100%. */
@@ -476,13 +515,21 @@ export class InfiniteMap {
 		const c = onScreen(this.cam, scr, rel);
 		const q = onScreen(this.cam, scr, prel);
 		if (c.k * Math.max(p.w, p.h) < 0.8) return null;
-		const [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
+		let [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
 		const across = p.dir === "right" || p.dir === "left";
-		// The bend sits in the gap before the child's whole branch, not halfway to the card: a
-		// branch reaching back beside its card (a big branch above a small card) would cover it.
+		if (p.from) {
+			// Hanging on a sibling's connector: a straight connector from its point there.
+			ax = q.ox + q.k * p.from.x;
+			ay = q.oy + q.k * p.from.y;
+			[, , bx, by] = this.edgeEnds(p, pp, c, q);
+			return { id, ax, ay, bx, by, mx: (ax + bx) / 2, my: (ay + by) / 2, across, k: c.k };
+		}
+		// The bend (the stem shared with the siblings) sits where the layout put it: in the gap
+		// before the child's whole branch, past the branches hanging before it.
+		const sign = p.dir === "left" || p.dir === "up" ? -1 : 1;
 		const near = p.dir === "right" ? Math.min(bx, c.ox + c.k * p.sub.minX) : p.dir === "left" ? Math.max(bx, c.ox + c.k * p.sub.maxX) : p.dir === "down" ? Math.min(by, c.oy + c.k * p.sub.minY) : Math.max(by, c.oy + c.k * p.sub.maxY);
-		const mx = across ? (ax + near) / 2 : (ax + bx) / 2;
-		const my = across ? (ay + by) / 2 : (ay + near) / 2;
+		const mx = across ? (p.stem !== undefined ? ax + sign * q.k * p.stem : (ax + near) / 2) : (ax + bx) / 2;
+		const my = across ? (ay + by) / 2 : p.stem !== undefined ? ay + sign * q.k * p.stem : (ay + near) / 2;
 		return { id, ax, ay, bx, by, mx, my, across, k: c.k };
 	}
 
@@ -514,36 +561,56 @@ export class InfiniteMap {
 	}
 
 	/**
-	 * A branch held over a connector: it goes beside the card the connector leads to, as its
-	 * sibling (same parent, same side), on the side of the connector the pointer is on: above or
-	 * below a piece that runs toward the card, before or after the card along a piece that runs
-	 * across (the shared stem of the siblings). Every piece after a bend is a place.
+	 * A branch held over a connector. On a right-angled connector it hangs on the piece under the
+	 * pointer, across it, on the side the pointer is on: above or below a piece that runs along
+	 * the growth (out of the parent, or into the card), and back toward the parent beside the stem.
+	 * Its own connector leaves that point of the piece. On the stem's other side (and on curved or
+	 * straight connectors) it goes beside the card the connector leads to, as its sibling.
 	 */
 	private wireTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
 		const scr = this.screen();
 		const REACH = 14;
-		let best: { d: number; target: DropTarget } | null = null;
+		const elbow = this.edgeStyle() === "elbow";
+		let best = null as { d: number; target: DropTarget } | null;
 		for (const s of this.shown) {
 			const p = this.placed.get(s.id);
-			if (!p || p.parent === WORLD || skip.has(s.id) || skip.has(p.parent)) continue;
+			if (!p || p.parent === WORLD || p.from || skip.has(s.id) || skip.has(p.parent)) continue;
 			const w = this.wireOf(s.id, scr);
 			if (!w) continue;
-			for (const [x1, y1, x2, y2] of this.wirePieces(w)) {
+			this.wirePieces(w).forEach(([x1, y1, x2, y2], i, all) => {
 				const len = Math.hypot(x2 - x1, y2 - y1);
-				if (len < 4) continue;
+				if (len < 4) return;
 				const t = Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / (len * len)));
 				const qx = x1 + t * (x2 - x1);
 				const qy = y1 + t * (y2 - y1);
 				const d = Math.hypot(x - qx, y - qy);
-				if (d > REACH || (best && d >= best.d)) continue;
-				// Along the growth (toward the card): the side of the line. Across (the stem): the side of the card.
-				const toward = w.across ? Math.abs(x2 - x1) >= Math.abs(y2 - y1) : Math.abs(y2 - y1) >= Math.abs(x2 - x1);
-				const before = w.across ? (toward ? y < qy : y < w.by) : toward ? x < qx : x < w.bx;
+				if (d > REACH || (best !== null && d >= best.d)) return;
+				const flat = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+				const before = flat ? y < qy : x < qx;
+				const wire = { ref: s.id, x1, y1, x2, y2, x: qx, y: qy, before, flat };
+				// Along the growth or across it (the stem).
+				const alongGrowth = flat === w.across;
+				if (elbow && all.length === 3) {
+					if (alongGrowth) {
+						const dir: MapDir = flat ? (before ? "up" : "down") : before ? "left" : "right";
+						best = { d, target: { card: p.parent, dir, after: s.id, wire, hang: { on: s.id, piece: i === 0 ? 0 : 2, t } } };
+						return;
+					}
+					// The stem: its side toward the parent.
+					const back = OPPOSITE[p.dir];
+					const inner = back === "left" ? x < qx : back === "right" ? x > qx : back === "up" ? y < qy : y > qy;
+					if (inner) {
+						best = { d, target: { card: p.parent, dir: back, after: s.id, wire, hang: { on: s.id, piece: 1, t } } };
+						return;
+					}
+				}
+				// Beside the card, as its sibling: before or after it.
+				const first0 = w.across ? (alongGrowth ? y < qy : y < w.by) : alongGrowth ? x < qx : x < w.bx;
 				const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
-				const i = kids.indexOf(s.id);
-				const first = before !== (p.dir === "down" || p.dir === "left");
-				best = { d, target: { card: p.parent, dir: p.dir, after: first ? (kids[i - 1] ?? null) : s.id, wire: { ref: s.id, x1, y1, x2, y2, x: qx, y: qy, before, across: w.across } } };
-			}
+				const k = kids.indexOf(s.id);
+				const first = first0 !== (p.dir === "down" || p.dir === "left");
+				best = { d, target: { card: p.parent, dir: p.dir, after: first ? (kids[k - 1] ?? null) : s.id, wire } };
+			});
 		}
 		return best?.target ?? null;
 	}
@@ -992,7 +1059,7 @@ export class InfiniteMap {
 			this.endBranchDrag();
 			p.other?.endCross();
 			const target = p.other ? p.cross : p.target;
-			if (target) this.moveBranches(p.moving, target.card, target.dir, target.after);
+			if (target) this.moveBranches(p.moving, target.card, target.dir, target.after, target.hang);
 			this.swallowClick = performance.now() + 300;
 			return;
 		}
@@ -1211,7 +1278,7 @@ export class InfiniteMap {
 	 * same card only change places. With the setting on, a branch that changes level takes the size
 	 * of the cards already there.
 	 */
-	private moveBranches(ids: string[], target: string, dir: MapDir, after?: string | null): void {
+	private moveBranches(ids: string[], target: string, dir: MapDir, after?: string | null, hang?: Hang): void {
 		const parent = this.canvas.nodes.get(target);
 		if (!parent || !ids.length) return;
 		const cards = ids.filter((id) => id !== target && !this.branchOf(id).includes(target));
@@ -1222,10 +1289,24 @@ export class InfiniteMap {
 		const inherited = this.items.get(target)?.dir ?? this.host.settings().dir;
 		const mapDir = dir === inherited && this.placed.get(target)?.parent !== WORLD ? undefined : dir;
 		const size = this.adoptScale(target, moving, first);
+		// A branch that turns (hung across a connector, or moved to another side) turns whole: the
+		// cards in it that grow their own way turn by as much.
+		const turns = new Map(cards.map((id) => [id, turnOf(this.items.get(id)?.dir ?? dir, dir)]));
+		const turnBranch = (id: string) => {
+			const turn = turns.get(id) ?? 0;
+			if (!turn) return;
+			for (const k of this.branchOf(id)) {
+				const node = this.canvas.nodes.get(k);
+				const own = node ? this.ctx.data.node(node).get().mapDir : undefined;
+				if (node && own) this.ctx.data.node(node).set({ mapDir: turned(own, turn) });
+			}
+		};
 		const place = (moved: CanvasNodeLike[], resize: boolean) => {
 			let prev = first;
-			for (const n of moved) {
-				this.ctx.data.node(n).set({ mapDir });
+			for (const [i, n] of moved.entries()) {
+				turnBranch(n.id);
+				// Only the first card hangs there; the others follow it as siblings.
+				this.ctx.data.node(n).set({ mapDir: hang && i > 0 ? dir : mapDir, mapHang: i === 0 ? hang : undefined });
 				if (resize && size !== null) this.ctx.data.node(n).set({ mapScale: Math.abs(size - 1) < 1e-6 ? undefined : size });
 				recordChild(this.ctx, this.canvas, parent, n, prev);
 				prev = n.id;
@@ -1367,8 +1448,8 @@ export class InfiniteMap {
 				seg.setAttribute("y2", String(wire.y2));
 				for (const side of [true, false]) {
 					const off = side ? -18 : 18;
-					const cx = wire.across ? wire.x : wire.x + off;
-					const cy = wire.across ? wire.y + off : wire.y;
+					const cx = wire.flat ? wire.x : wire.x + off;
+					const cy = wire.flat ? wire.y + off : wire.y;
 					const on = side === wire.before;
 					if (on) {
 						const stub = svg.createSvg("line", { cls: "opc-imap-wire-stub" });
@@ -1915,3 +1996,13 @@ function segmentNear(ax: number, ay: number, bx: number, by: number, W: number, 
 }
 
 export { DIRS };
+
+const DIR_TURN: MapDir[] = ["up", "right", "down", "left"];
+/** Quarter turns (clockwise) from one direction to another. */
+function turnOf(from: MapDir, to: MapDir): number {
+	return (DIR_TURN.indexOf(to) - DIR_TURN.indexOf(from) + 4) % 4;
+}
+/** A direction turned by quarter turns (clockwise). */
+function turned(dir: MapDir, turn: number): MapDir {
+	return DIR_TURN[(DIR_TURN.indexOf(dir) + turn) % 4]!;
+}

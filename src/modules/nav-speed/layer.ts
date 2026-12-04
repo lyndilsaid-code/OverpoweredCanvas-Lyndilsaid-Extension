@@ -157,7 +157,9 @@ class Fingers {
 		const f = this.fingers.get(e.pointerId);
 		if (!f) return;
 		f.real = { x: e.clientX, y: e.clientY };
-		const at = this.changed(f) ? f.fake : null;
+		// A cancel passes as it is: where it happened means nothing, and the palm guard's own
+		// cancel must reach the views unchanged (a copy of it would be taken for the palm's).
+		const at = e.type !== "pointercancel" && this.changed(f) ? f.fake : null;
 		this.fingers.delete(e.pointerId);
 		this.rebase();
 		if (at) this.resend(e, at, 0, 0);

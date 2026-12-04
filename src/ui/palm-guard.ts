@@ -32,6 +32,14 @@ export interface ViewState {
 	set(state: unknown): void;
 }
 
+/**
+ * The cancels this guard sends itself. They must reach the views; every other event of a palm
+ * goes nowhere, trusted or not: the navigation speed layer hands the views copies of real touch
+ * events (untrusted), and a palm's copies must be swallowed like the palm itself (0.50.1: a palm
+ * resting while the pen drew scrolled the board when the speed was not ×1).
+ */
+const ownCancels = new WeakSet<Event>();
+
 interface Passed {
 	x: number;
 	y: number;
@@ -136,6 +144,7 @@ export class PalmGuard {
 		// drag): a cancel it handles like the system's own.
 		for (const [id, p] of resting) {
 			const cancel = new PointerEvent("pointercancel", { pointerId: id, pointerType: "touch", isPrimary: true, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true });
+			ownCancels.add(cancel);
 			this.overlay.dispatchEvent(cancel);
 		}
 		// Back to where the view was when the palm came down.
@@ -149,13 +158,13 @@ export class PalmGuard {
 		if (stylus || (this.penActive() && evt.cancelable)) evt.preventDefault();
 	};
 
-	/** Real events of palms go nowhere (our own cancel passes: it is not trusted). */
+	/** Events of palms go nowhere, real ones and copies alike (our own cancel passes). */
 	private onWinPointer = (evt: PointerEvent) => {
 		if (evt.pointerType === "pen" && evt.type !== "pointermove") {
 			this.penDown.delete(evt.pointerId);
 			return;
 		}
-		if (!evt.isTrusted) return;
+		if (ownCancels.has(evt)) return;
 		if (evt.type !== "pointermove") this.passed.delete(evt.pointerId);
 		if (!this.palms.has(evt.pointerId)) return;
 		if (evt.type !== "pointermove") this.palms.delete(evt.pointerId);

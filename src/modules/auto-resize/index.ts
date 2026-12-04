@@ -126,6 +126,17 @@ function neededHeight(node: CanvasNodeLike): number | null {
 	return sizeFor(node, "y", needed - available + 1);
 }
 
+/** A text card with nothing written in it yet (while editing: nothing in the editor). */
+function isEmptyText(node: CanvasNodeLike): boolean {
+	if (nodeType(node) !== "text") return false;
+	if (node.isEditing) {
+		const root = node.contentEl?.querySelector<HTMLIFrameElement>("iframe.embed-iframe")?.contentDocument ?? node.contentEl;
+		const cm = root?.querySelector<HTMLElement>(".cm-content");
+		if (cm) return !cm.textContent?.trim() && !cm.querySelector("img");
+	}
+	return !(node.text ?? "").trim();
+}
+
 /**
  * How wide the node must be for its longest line (lines don't wrap in this mode).
  * Layout sizes (offsetWidth, rects inside the editor iframe) are in canvas units: the canvas
@@ -238,6 +249,12 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 
 		const fit = (node: CanvasNodeLike) => {
 			if (resizing.has(node)) return;
+			// An empty text card keeps its size: a new card that took a "fit" mode from its
+			// neighbours shrank to one short line before anything was written in it.
+			if (isEmptyText(node)) {
+				fittedText.set(node, "");
+				return;
+			}
 			const min = node.canvas.config.minContainerDimension;
 			let width = node.width;
 			let widthChanged = false;
