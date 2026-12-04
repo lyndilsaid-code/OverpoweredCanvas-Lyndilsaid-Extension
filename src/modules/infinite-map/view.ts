@@ -1195,16 +1195,18 @@ export class InfiniteMap {
 		if (over) return this.childTarget(over, x, y);
 		const wire = this.wireTarget(x, y, skip);
 		if (wire) return wire;
+		const slots = this.slots(skip);
 		let best: { slot: Slot; d: number } | null = null;
-		for (const slot of this.slots(skip)) {
+		for (const slot of slots) {
 			const along = slot.across ? y - slot.y : x - slot.x;
 			const cross = slot.across ? x - slot.x : y - slot.y;
 			if (Math.abs(along) > slot.band || Math.abs(cross) > slot.len / 2 + 10) continue;
 			const d = Math.hypot(along, cross / 4);
 			if (!best || d < best.d) best = { slot, d };
 		}
-		if (best) {
-			const { slot } = best;
+		const gap = best ? null : this.gapSlot(x, y, skip, slots);
+		if (best || gap) {
+			const slot = best?.slot ?? gap!;
 			const kids = (this.placed.get(slot.parent)?.kids ?? []).filter((k) => !skip.has(k));
 			const i = kids.indexOf(slot.ref);
 			// Below and on the left the outline runs the other way (clockwise): the place on screen
@@ -1226,6 +1228,45 @@ export class InfiniteMap {
 			}
 		}
 		return near ? this.childTarget(near.id, x, y) : null;
+	}
+
+	/**
+	 * Two siblings far apart (a big branch between them): the whole space between their cards is
+	 * the place between them, not only the thin band at the end of the first one's branch. Close
+	 * to a card (as far as its own height) stays that card's own (a child below or beside it).
+	 */
+	private gapSlot(x: number, y: number, skip: ReadonlySet<string>, slots: Slot[]): Slot | null {
+		const groups = new Map<string, Shown[]>();
+		for (const s of this.shown) {
+			const p = this.placed.get(s.id);
+			if (!p || p.parent === WORLD || skip.has(s.id) || skip.has(p.parent)) continue;
+			const key = `${p.parent}|${p.dir}`;
+			const list = groups.get(key) ?? [];
+			list.push(s);
+			groups.set(key, list);
+		}
+		for (const [key, list] of groups) {
+			if (list.length < 2) continue;
+			const dir = key.slice(key.lastIndexOf("|") + 1);
+			const across = dir === "right" || dir === "left";
+			const start = (s: Shown) => (across ? s.y : s.x);
+			const size = (s: Shown) => (across ? s.h : s.w);
+			list.sort((a, b) => start(a) - start(b));
+			const at = across ? y : x;
+			const side = across ? x : y;
+			for (let i = 0; i + 1 < list.length; i++) {
+				const a = list[i]!;
+				const b = list[i + 1]!;
+				const lo = start(a) + size(a) + Math.max(30, a.h);
+				const hi = start(b) - Math.max(30, b.h);
+				if (at <= lo || at >= hi) continue;
+				const from = Math.min(across ? a.x : a.y, across ? b.x : b.y) - 10;
+				const to = Math.max(across ? a.x + a.w : a.y + a.h, across ? b.x + b.w : b.y + b.h) + 10;
+				if (side < from || side > to) continue;
+				return slots.find((sl) => sl.ref === a.id && !sl.before) ?? null;
+			}
+		}
+		return null;
 	}
 
 	private childTarget(id: string, x: number, y: number): DropTarget {
