@@ -2,6 +2,7 @@ import { setIcon, setTooltip, Setting } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { SCHEMA_KEY, type OpcNode } from "../../data/schema";
 import { unpack } from "../../geometry/ink";
+import { carrierFrame } from "../drawing/carriers";
 import type { CanvasLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { pagesHost } from "../pages/api";
@@ -197,18 +198,20 @@ class Minimap {
 					g.fillRect(p.x, p.y, w, h);
 					continue;
 				}
+				const f = carrierFrame(n, extra);
+				const k = f.s ?? 1;
 				for (const s of extra.strokes) {
 					const pts = unpack(s.pts);
 					if (pts.length === 0) continue;
 					g.strokeStyle = ink(s.color);
 					g.globalAlpha = s.tool === "highlighter" ? 0.35 : 1;
-					g.lineWidth = Math.max(0.75, s.size * t.scale);
+					g.lineWidth = Math.max(0.75, s.size * k * t.scale);
 					g.lineCap = "round";
 					g.beginPath();
-					const first = toMap(t, n.x + pts[0]!.x, n.y + pts[0]!.y);
+					const first = toMap(t, f.x + pts[0]!.x * k, f.y + pts[0]!.y * k);
 					g.moveTo(first.x, first.y);
 					for (let i = 1; i < pts.length; i += 2) {
-						const q = toMap(t, n.x + pts[i]!.x, n.y + pts[i]!.y);
+						const q = toMap(t, f.x + pts[i]!.x * k, f.y + pts[i]!.y * k);
 						g.lineTo(q.x, q.y);
 					}
 					g.stroke();

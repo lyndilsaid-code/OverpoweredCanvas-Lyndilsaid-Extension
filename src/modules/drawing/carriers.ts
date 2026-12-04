@@ -2,7 +2,7 @@
  * Ink carriers: text cards (kind "ink") that hold strokes in x-opc.strokes, with points relative
  * to the card. Pure helpers (unit-tested) plus the canvas operations used by the drawing module.
  */
-import type { Stroke } from "../../data/schema";
+import type { OpcNode, Point, Stroke } from "../../data/schema";
 import { bounds, pack, unpack, type Bounds, type InkPoint } from "../../geometry/ink";
 
 export const CARRIER_TEXT = "✏️";
@@ -15,18 +15,50 @@ export interface Box {
 	height: number;
 }
 
+/**
+ * Where a carrier's strokes sit on the board: board point = (x, y) + stored point × s, widths × s.
+ * Ink drawn on the board has s = 1; ink drawn deep in the Infinite paper's zoom keeps its points
+ * at the size they were drawn on screen, so the stored numbers never get too small to keep.
+ */
+export interface Frame {
+	x: number;
+	y: number;
+	s?: number;
+}
+
+const scaleOf = (f: Frame) => f.s ?? 1;
+
+/** The frame of a carrier card from its data. */
+export function carrierFrame(node: { x: number; y: number }, extra: Pick<OpcNode, "inkScale" | "inkOffset">): Frame {
+	const off = extra.inkOffset;
+	return { x: node.x + (off?.[0] ?? 0), y: node.y + (off?.[1] ?? 0), s: extra.inkScale ?? 1 };
+}
+
 /** Bounds of a stroke in canvas coordinates, given its carrier's origin. */
-export function strokeBounds(s: Stroke, origin: { x: number; y: number }): Bounds {
-	const b = bounds(unpack(s.pts).map((p) => ({ x: p.x + origin.x, y: p.y + origin.y })), s.size / 2);
+export function strokeBounds(s: Stroke, origin: Frame): Bounds {
+	const k = scaleOf(origin);
+	const b = bounds(unpack(s.pts).map((p) => ({ x: p.x * k + origin.x, y: p.y * k + origin.y })), (s.size * k) / 2);
 	return b;
+}
+
+/** A refitted carrier: its box on the board, its strokes, and the data that places them exactly. */
+export interface Fit {
+	box: Box;
+	strokes: Stroke[];
+	/** The strokes' new origin. */
+	frame: Frame;
+	/** `inkScale` and `inkOffset` to store (undefined clears them: plain board ink). */
+	extra: { inkScale: number | undefined; inkOffset: Point | undefined };
 }
 
 /**
  * Re-fits a carrier around its strokes: returns the new box and strokes with points relative
- * to it (the canvas positions of all strokes stay the same).
+ * to it (the canvas positions of all strokes stay the same). Plain ink (s = 1) starts at the
+ * box's whole-number corner, as always; scaled ink keeps its exact origin in `inkOffset`.
  */
-export function refit(strokes: Stroke[], origin: { x: number; y: number }): { box: Box; strokes: Stroke[] } | null {
+export function refit(strokes: Stroke[], origin: Frame): Fit | null {
 	if (strokes.length === 0) return null;
+	const k = scaleOf(origin);
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
@@ -38,12 +70,18 @@ export function refit(strokes: Stroke[], origin: { x: number; y: number }): { bo
 		maxX = Math.max(maxX, b.maxX);
 		maxY = Math.max(maxY, b.maxY);
 	}
-	const x = Math.floor(minX - CARRIER_PAD);
-	const y = Math.floor(minY - CARRIER_PAD);
-	const box = { x, y, width: Math.ceil(maxX + CARRIER_PAD - x), height: Math.ceil(maxY + CARRIER_PAD - y) };
-	const dx = origin.x - x;
-	const dy = origin.y - y;
-	return { box, strokes: dx === 0 && dy === 0 ? strokes : strokes.map((s) => shiftStroke(s, dx, dy)) };
+	const pad = CARRIER_PAD * Math.min(1, k);
+	const x = Math.floor(minX - pad);
+	const y = Math.floor(minY - pad);
+	const box = { x, y, width: Math.max(1, Math.ceil(maxX + pad - x)), height: Math.max(1, Math.ceil(maxY + pad - y)) };
+	// Plain ink: the origin is the box's corner. Scaled ink: just before its strokes.
+	const fx = k === 1 ? x : minX - pad;
+	const fy = k === 1 ? y : minY - pad;
+	const dx = (origin.x - fx) / k;
+	const dy = (origin.y - fy) / k;
+	const frame = { x: fx, y: fy, s: k };
+	const extra = k === 1 ? { inkScale: undefined, inkOffset: undefined } : { inkScale: k, inkOffset: [fx - x, fy - y] as Point };
+	return { box, frame, extra, strokes: dx === 0 && dy === 0 ? strokes : strokes.map((s) => shiftStroke(s, dx, dy)) };
 }
 
 export function shiftStroke(s: Stroke, dx: number, dy: number): Stroke {
@@ -55,9 +93,10 @@ export function shiftStroke(s: Stroke, dx: number, dy: number): Stroke {
 	return { ...s, pts };
 }
 
-/** A stroke from absolute canvas points, relative to `origin`. */
-export function makeStroke(id: string, points: InkPoint[], origin: { x: number; y: number }, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform">): Stroke {
-	const rel = points.map((p) => ({ ...p, x: p.x - origin.x, y: p.y - origin.y }));
+/** A stroke from absolute canvas points, relative to `origin` (style.size: stored units, as the stroke keeps it). */
+export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform">): Stroke {
+	const k = scaleOf(origin);
+	const rel = points.map((p) => ({ ...p, x: (p.x - origin.x) / k, y: (p.y - origin.y) / k }));
 	const packed = pack(rel);
 	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...packed };
 }
@@ -86,18 +125,19 @@ export function scaleStrokes(strokes: Stroke[], from: { width: number; height: n
  * (resized, maybe moved): each point keeps its place relative to the card, widths scale by the
  * smaller of the two factors (as scaleStrokes). Returns the carrier's new box and strokes.
  */
-export function stretchStrokes(strokes: Stroke[], origin: { x: number; y: number }, from: Box, to: Box): { box: Box; strokes: Stroke[] } | null {
+export function stretchStrokes(strokes: Stroke[], origin: Frame, from: Box, to: Box): Fit | null {
 	const sx = to.width / Math.max(1, from.width);
 	const sy = to.height / Math.max(1, from.height);
 	const sw = Math.min(sx, sy);
 	const moved = strokes.map((s) => {
 		const pts = absolutePoints(s, origin).map((p) => ({ ...p, x: to.x + (p.x - from.x) * sx, y: to.y + (p.y - from.y) * sy }));
-		return { ...makeStroke(s.id, pts, to, s), ...(s.opacity !== undefined ? { opacity: s.opacity } : {}), ...(s.locked ? { locked: true } : {}), size: Math.max(0.5, Math.round(s.size * sw * 10) / 10) };
+		return { ...makeStroke(s.id, pts, { ...to, s: origin.s }, s), ...(s.opacity !== undefined ? { opacity: s.opacity } : {}), ...(s.locked ? { locked: true } : {}), size: Math.max(0.5, Math.round(s.size * sw * 10) / 10) };
 	});
-	return refit(moved, to);
+	return refit(moved, { ...to, s: origin.s });
 }
 
 /** Absolute points of a stored stroke. */
-export function absolutePoints(s: Stroke, origin: { x: number; y: number }): InkPoint[] {
-	return unpack(s.pts, s.tilt).map((p) => ({ ...p, x: p.x + origin.x, y: p.y + origin.y }));
+export function absolutePoints(s: Stroke, origin: Frame): InkPoint[] {
+	const k = scaleOf(origin);
+	return unpack(s.pts, s.tilt).map((p) => ({ ...p, x: p.x * k + origin.x, y: p.y * k + origin.y }));
 }

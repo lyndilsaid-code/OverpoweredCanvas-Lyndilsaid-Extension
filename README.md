@@ -161,6 +161,18 @@ in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows th
 panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into
 another lands there by the same rules; each note remembers its panes and their views on this device.
 
+**Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
+canvas made for drawing (the brush button of the side bar, or **Infinite paper: open or close**), with a zoom
+many thousands of times deeper than the board's. It opens ready to draw: the pen and the mouse draw with the
+drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
+even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
+the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. The pen keeps its
+width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
+on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
+screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
+smooth. Each note remembers the view on this device. Phase 1 of Part 3: cards show as plain boxes for now;
+cards at any size, artist tools, bookmarks, panes and speed on very large drawings come next.
+
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): two big tiles, **Notes** and **Library**, and the
 files opened last. If it stays black, **Home screen: check why it is not shown** (or **Check now** in its settings,
@@ -500,6 +512,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
+The infinite paper has no keys you need: the brush button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off.
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;

@@ -407,6 +407,17 @@ export interface OpcNode {
 	query?: QuerySpec;
 	queryOwner?: string;
 	strokes?: Stroke[];
+	/**
+	 * Ink drawn at another zoom (Infinite paper): board units per stored unit. Points and widths
+	 * of `strokes` are multiplied by it. Absent: 1.
+	 */
+	inkScale?: number;
+	/**
+	 * Where the strokes' origin is, from the card's top-left corner (board units, below one).
+	 * The core keeps cards at whole positions; ink drawn deep in the zoom keeps its exact place
+	 * here. Absent: the corner itself.
+	 */
+	inkOffset?: Point;
 	guide?: GuideData;
 	/** Id of the layer the item is on; absent or unknown: the bottom layer. */
 	layer?: string;

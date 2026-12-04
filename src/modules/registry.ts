@@ -74,6 +74,7 @@ import { namedGroupsModule } from "./named-groups";
 import { drawerModule } from "./drawer";
 import { readerModule } from "./reader";
 import { infiniteMapModule } from "./infinite-map";
+import { infinitePaperModule } from "./infinite-paper";
 import { homeModule } from "./home";
 
 /** Every feature module, in display order within its settings group. */
@@ -84,6 +85,7 @@ export const MODULES: readonly AnyModule[] = [
 	homeModule,
 	readerModule,
 	infiniteMapModule,
+	infinitePaperModule,
 	betterDefaultsModule,
 	directionModule,
 	performanceModule,

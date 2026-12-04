@@ -6,6 +6,7 @@
 import { backupsHost } from "../modules/backups/api";
 import { drawerHost } from "../modules/note-blocks/api";
 import { infiniteMapHost } from "../modules/infinite-map/api";
+import { infinitePaperHost } from "../modules/infinite-paper/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
@@ -610,5 +611,52 @@ const infiniteMap: TutorialDefinition = {
 	],
 };
 
+const paperOf = (rt: TutorialRuntime) => infinitePaperHost.paper?.(rt.canvas) ?? null;
+/** Ink drawn deep in the paper (stored at its own scale). */
+const deepInk = (rt: TutorialRuntime) => (rt.now().nodes ?? []).some((n) => ((n as Record<string, unknown>)[SCHEMA_KEY] as { kind?: string; inkScale?: number } | undefined)?.inkScale !== undefined);
+
+const infinitePaper: TutorialDefinition = {
+	id: "infinite-paper",
+	icon: "brush",
+	title: "tut.ipaper.title",
+	summary: "tut.ipaper.summary",
+	modules: ["infinite-paper", "drawing"],
+	board: (t) => ({
+		nodes: [card("ip-card", t("tut.ipaper.board.card"), 0, 0, 300, 120, { color: "5" })],
+		edges: [],
+	}),
+	steps: [
+		{ title: "tut.ipaper.s1.title", body: "tut.ipaper.s1.body" },
+		{
+			title: "tut.ipaper.open.title",
+			body: "tut.ipaper.open.body",
+			task: "tut.ipaper.open.task",
+			touch: "tut.ipaper.open.touch",
+			check: (rt) => !!paperOf(rt),
+			demo: (rt) => void rt.command("infinite-paper:toggle"),
+		},
+		{
+			title: "tut.ipaper.deep.title",
+			body: "tut.ipaper.deep.body",
+			task: "tut.ipaper.deep.task",
+			touch: "tut.ipaper.deep.touch",
+			check: (rt) => (paperOf(rt)?.camera().z ?? 0) >= 100,
+			demo: (rt) => {
+				const p = paperOf(rt);
+				if (p) p.flyTo({ ...p.camera(), cx: 150, cy: 60, z: 200 });
+			},
+		},
+		{
+			title: "tut.ipaper.draw.title",
+			body: "tut.ipaper.draw.body",
+			task: "tut.ipaper.draw.task",
+			touch: "tut.ipaper.draw.touch",
+			check: (rt) => deepInk(rt),
+			demo: (rt) => paperOf(rt)?.demoStroke(),
+		},
+		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
+	],
+};
+
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, home];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, home];

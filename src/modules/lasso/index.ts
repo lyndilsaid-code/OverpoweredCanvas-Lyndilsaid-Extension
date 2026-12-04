@@ -4,7 +4,7 @@ import type { Stroke } from "../../data/schema";
 import { lassoed } from "../../geometry/ink";
 import type { CanvasItemLike, CanvasLike, CanvasNodeLike, SelectionDragLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
-import { absolutePoints, CARRIER_TEXT, refit, scaleStrokes } from "../drawing/carriers";
+import { absolutePoints, CARRIER_TEXT, carrierFrame, refit, scaleStrokes } from "../drawing/carriers";
 import { isNode } from "../../core/canvas-ui";
 import { showPicker } from "../../ui/picker";
 import { NumberPromptModal } from "../../ui/number-prompt";
@@ -55,7 +55,12 @@ export function scaleTogether(ctx: ModuleContext<object>, canvas: CanvasLike, it
 			const extra = ctx.data.node(n).get();
 			const from = { width: n.width, height: n.height };
 			n.moveAndResize(box);
-			if (extra.kind === "ink" && extra.strokes?.length) ctx.data.node(n).set({ strokes: scaleStrokes(extra.strokes, from, box) });
+			if (extra.kind === "ink" && extra.strokes?.length) {
+				// Scaled ink: its exact origin inside the card scales with the card too.
+				const off = extra.inkOffset;
+				const inkOffset = off ? ([(off[0] * box.width) / Math.max(1, from.width), (off[1] * box.height) / Math.max(1, from.height)] as [number, number]) : undefined;
+				ctx.data.node(n).set({ strokes: scaleStrokes(extra.strokes, from, box), ...(off ? { inkOffset } : {}) });
+			}
 		}
 		const picked = new Set(nodes);
 		for (const e of canvas.edges.values()) {
@@ -428,7 +433,7 @@ class LassoSession {
 		const splits: { carrier: CanvasNodeLike; inside: Stroke[]; outside: Stroke[] }[] = [];
 		for (const carrier of visible.filter(isInk)) {
 			const strokes = ctx.data.node(carrier).get().strokes ?? [];
-			const inside = strokes.filter((s) => lassoed(absolutePoints(s, carrier), lasso));
+			const inside = strokes.filter((s) => lassoed(absolutePoints(s, carrierFrame(carrier, ctx.data.node(carrier).get())), lasso));
 			if (!inside.length) continue;
 			if (inside.length === strokes.length) items.add(carrier);
 			else splits.push({ carrier, inside, outside: strokes.filter((s) => !inside.includes(s)) });
@@ -436,14 +441,15 @@ class LassoSession {
 		if (splits.length && !canvas.readonly)
 			mutate(ctx, canvas, () => {
 				for (const { carrier, inside, outside } of splits) {
-					const origin = { x: carrier.x, y: carrier.y };
+					const origin = carrierFrame(carrier, ctx.data.node(carrier).get());
 					const keep = refit(outside, origin);
 					const moved = refit(inside, origin);
 					if (!keep || !moved) continue;
 					const anchor = ctx.data.node(carrier).get().anchor;
 					carrier.moveAndResize(keep.box);
-					ctx.data.node(carrier).set({ strokes: keep.strokes });
-					const created = canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...moved.box, "x-opc": { kind: "ink", strokes: moved.strokes, ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
+					ctx.data.node(carrier).set({ strokes: keep.strokes, ...keep.extra });
+					const scaled = moved.extra.inkScale ? { inkScale: moved.extra.inkScale, inkOffset: moved.extra.inkOffset } : {};
+					const created = canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...moved.box, "x-opc": { kind: "ink", strokes: moved.strokes, ...scaled, ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
 					for (const n of created ?? []) items.add(n);
 				}
 			});

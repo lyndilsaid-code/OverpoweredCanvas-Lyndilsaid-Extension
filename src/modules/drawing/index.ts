@@ -3,7 +3,7 @@ import { syncCanvasRect } from "../../core/canvas-rect";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { I18nKey, Translate } from "../../i18n";
 import type { Stroke } from "../../data/schema";
-import { bounds, eraseFrom, hitsStroke, lassoed, recognize, strokePath, transform, type InkPoint } from "../../geometry/ink";
+import { bounds, eraseFrom, hitsStroke, lassoed, recognize, strokePath, transform, type InkPoint, type RecognizedShape } from "../../geometry/ink";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { attachTarget } from "../free-lines/attach";
@@ -11,7 +11,7 @@ import { cornersOf, lineNodeData, shapeNodeData, snapEnds, type P } from "../fre
 import { capturePointer, claimTool, mutate, nodeType, randomId, releaseTool, selectedNodes } from "../shared";
 import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
-import { absolutePoints, CARRIER_TEXT, makeStroke, refit, scaleStrokes, shiftStroke } from "./carriers";
+import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
 import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError } from "../../core/log";
@@ -269,7 +269,7 @@ class InkSession {
 		}
 		if (evt.pointerType === "touch") {
 			// Palm navigation or the drag button: fingers pan and zoom (the event reaches the view).
-			if (this.ctx.settings.penOnly || this.panning) {
+			if (this.ctx.settings.penOnly || this.panning || this.surface.fingersNavigate) {
 				this.guard.pass(evt);
 				return;
 			}
@@ -499,13 +499,33 @@ class InkSession {
 	private showHover(p: P, evt: PointerEvent): void {
 		if (evt.pointerType === "touch" || this.panning) return;
 		const r = this.tool === "eraser" || eraserInput(evt) ? this.ctx.settings.eraserSize / 2 / this.surface.scale() : this.tool === "select" ? 0 : this.size(this.tool) / 2;
-		this.hover.setAttribute("cx", String(p.x));
-		this.hover.setAttribute("cy", String(p.y));
-		this.hover.setAttribute("r", String(Math.max(0, r)));
+		const lp = this.toLayer(p);
+		this.hover.setAttribute("cx", String(lp.x));
+		this.hover.setAttribute("cy", String(lp.y));
+		this.hover.setAttribute("r", String(Math.max(0, r / this.layerScale())));
 		this.hover.style.setProperty("--opc-hover-color", this.tool === "eraser" ? "var(--text-muted)" : this.ctx.settings.color);
 	}
 
 	// ---------- preview ----------
+
+	/** A board point in the preview layer's units (board units, unless the surface says otherwise). */
+	private toLayer(p: { x: number; y: number }): { x: number; y: number } {
+		const f = this.surface.layerFrame?.();
+		return f ? { x: (p.x - f.x) / f.s, y: (p.y - f.y) / f.s } : { x: p.x, y: p.y };
+	}
+
+	/** Board units per preview layer unit. */
+	private layerScale(): number {
+		return this.surface.layerFrame?.().s ?? 1;
+	}
+
+	private recognizedInLayer(r: RecognizedShape): RecognizedShape {
+		if (!this.surface.layerFrame) return r;
+		if (r.kind === "line" || r.kind === "arrow") return { ...r, from: this.toLayer(r.from), to: this.toLayer(r.to) };
+		const a = this.toLayer({ x: r.box.minX, y: r.box.minY });
+		const b = this.toLayer({ x: r.box.maxX, y: r.box.maxY });
+		return { ...r, box: { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y } };
+	}
 
 	private drawPreview(): void {
 		const cur = this.current;
@@ -514,18 +534,18 @@ class InkSession {
 		const s = this.ctx.settings;
 		if (cur.mode === "lasso") {
 			const pl = this.layer.createSvg("polyline", { cls: ["opc-ink-live", "opc-ink-lasso"] });
-			pl.setAttribute("points", cur.points.map((p) => `${p.x},${p.y}`).join(" "));
+			pl.setAttribute("points", cur.points.map((p) => this.toLayer(p)).map((p) => `${p.x},${p.y}`).join(" "));
 			return;
 		}
 		if (cur.mode === "line") {
 			const l = this.layer.createSvg("polyline", { cls: ["opc-ink-live", "opc-ink-line-preview"] });
 			const pts = this.lineCorners(cur.points, !!cur.straight);
-			l.setAttrs({ points: pts.map((q) => `${q.x},${q.y}`).join(" "), stroke: s.color, "stroke-width": s.sizes.pen, fill: "none" });
+			l.setAttrs({ points: pts.map((q) => this.toLayer(q)).map((q) => `${q.x},${q.y}`).join(" "), stroke: s.color, "stroke-width": s.sizes.pen / this.layerScale(), fill: "none" });
 			return;
 		}
 		if (cur.mode !== "draw") return;
 		if (cur.recognized) {
-			const r = cur.recognized;
+			const r = this.recognizedInLayer(cur.recognized);
 			const el =
 				r.kind === "line" || r.kind === "arrow"
 					? this.layer.createSvg("line", { cls: ["opc-ink-live", "opc-ink-recognized"], attr: { x1: r.from.x, y1: r.from.y, x2: r.to.x, y2: r.to.y } })
@@ -537,12 +557,30 @@ class InkSession {
 		}
 		const tool = this.tool as PenTool;
 		const path = this.layer.createSvg("path", { cls: tool === "highlighter" ? ["opc-ink-live", "is-highlighter"] : "opc-ink-live" });
-		path.setAttribute("d", strokePath(cur.points, tool, this.size(tool), s.smoothing, !s.pressure));
+		const ls = this.layerScale();
+		path.setAttribute("d", strokePath(cur.points.map((p) => ({ ...p, ...this.toLayer(p) })), tool, this.size(tool) / ls, s.smoothing, !s.pressure));
 		path.setAttribute("fill", s.color);
 		path.style.opacity = tool === "highlighter" ? "0.35" : tool === "pencil" ? "0.85" : "1";
 	}
 
 	// ---------- committing ----------
+
+	/** Where a carrier's strokes sit (scaled ink keeps its own frame). */
+	private frame(carrier: CanvasNodeLike): Frame {
+		return carrierFrame(carrier, this.ctx.data.node(carrier).get());
+	}
+
+	/** A carrier takes its refitted box and strokes. */
+	private applyFit(carrier: CanvasNodeLike, fit: Fit, history = true): void {
+		const b = fit.box;
+		if (b.x !== carrier.x || b.y !== carrier.y || b.width !== carrier.width || b.height !== carrier.height) carrier.moveAndResize(b);
+		this.ctx.data.node(carrier).set({ strokes: fit.strokes, ...fit.extra }, history ? undefined : { history: false });
+	}
+
+	/** Board units per stored unit for new ink here (1 on the board; the Infinite paper draws at its zoom). */
+	private inkScale(): number {
+		return this.surface.inkScale?.() ?? 1;
+	}
 
 	private carriersNear(box: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): CanvasNodeLike[] {
 		return this.canvas
@@ -563,20 +601,21 @@ class InkSession {
 		const anchor = own && this.canvas.nodes.has(own) ? own : s.stickToCards ? cardUnder(points, stickyTargets(this.ctx, this.canvas)) : null;
 		mutate(this.ctx, this.canvas, () => {
 			// Each stroke is its own drawing, unless strokes are set to join the drawing nearby.
-			const near = s.groupStrokes ? this.carriersNear(box, 60).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor) : [];
+			// Ink drawn at another zoom joins only ink of the same scale.
+			const k = this.inkScale();
+			const stored = { ...style, size: style.size / k };
+			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k) : [];
 			const carrier = this.lastCarrier && near.includes(this.lastCarrier) ? this.lastCarrier : near.sort((a, b) => b.zIndex - a.zIndex)[0];
 			const id = randomId(8);
 			if (!carrier) {
-				const origin = { x: box.minX, y: box.minY };
-				const fit = refit([makeStroke(id, points, origin, style)], origin)!;
-				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...fit.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
+				const origin = { x: box.minX, y: box.minY, s: k };
+				const fit = refit([makeStroke(id, points, origin, stored)], origin)!;
+				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...fit.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(fit.extra.inkScale ? { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset } : {}), ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
 				this.lastCarrier = created ? [...created][0] ?? null : null;
 			} else {
-				const origin = { x: carrier.x, y: carrier.y };
-				const strokes = [...(this.ctx.data.node(carrier).get().strokes ?? []), makeStroke(id, points, origin, style)];
-				const fit = refit(strokes, origin)!;
-				carrier.moveAndResize(fit.box);
-				this.ctx.data.node(carrier).set({ strokes: fit.strokes });
+				const origin = this.frame(carrier);
+				const strokes = [...(this.ctx.data.node(carrier).get().strokes ?? []), makeStroke(id, points, origin, stored)];
+				this.applyFit(carrier, refit(strokes, origin)!);
 				this.lastCarrier = carrier;
 			}
 			if (this.lastCarrier) this.ctx.events.emit("stroke-added", this.canvas, this.lastCarrier, id);
@@ -628,18 +667,19 @@ class InkSession {
 		const r = this.ctx.settings.eraserSize / 2 / this.surface.scale();
 		const partial = this.ctx.settings.eraserMode === "partial";
 		for (const carrier of this.carriersNear({ minX: p.x, minY: p.y, maxX: p.x, maxY: p.y }, r)) {
-			const origin = { x: carrier.x, y: carrier.y };
+			const origin = this.frame(carrier);
+			const k = origin.s ?? 1;
 			const strokes = this.ctx.data.node(carrier).get().strokes ?? [];
 			let changed = false;
 			const next: Stroke[] = [];
 			for (const s of strokes) {
 				const pts = absolutePoints(s, origin);
-				if (s.locked || !hitsStroke(p, r, pts, s.size)) {
+				if (s.locked || !hitsStroke(p, r, pts, s.size * k)) {
 					next.push(s);
 					continue;
 				}
 				changed = true;
-				if (partial) for (const run of eraseFrom(pts, p, r + s.size / 2)) next.push(makeStroke(randomId(8), run, origin, s));
+				if (partial) for (const run of eraseFrom(pts, p, r + (s.size * k) / 2)) next.push(makeStroke(randomId(8), run, origin, s));
 			}
 			if (!changed) continue;
 			cur.changed = true;
@@ -649,9 +689,7 @@ class InkSession {
 					if (this.lastCarrier === carrier) this.lastCarrier = null;
 					continue;
 				}
-				const fit = refit(next, origin)!;
-				carrier.moveAndResize(fit.box);
-				this.ctx.data.node(carrier).set({ strokes: fit.strokes }, { history: false });
+				this.applyFit(carrier, refit(next, origin)!, false);
 			} catch (error) {
 				logError("[overpowered-canvas] erase failed", error);
 			}
@@ -664,7 +702,7 @@ class InkSession {
 		if (lasso.length < 3) return;
 		const box = bounds(lasso);
 		for (const carrier of this.carriersNear(box)) {
-			const origin = { x: carrier.x, y: carrier.y };
+			const origin = this.frame(carrier);
 			const ids = new Set<string>();
 			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) if (lassoed(absolutePoints(s, origin), lasso)) ids.add(s.id);
 			if (ids.size) this.selection.set(carrier, ids);
@@ -681,7 +719,7 @@ class InkSession {
 		const pts: P[] = [];
 		for (const [carrier, ids] of this.selection) {
 			if (!this.canvas.nodes.has(carrier.id)) continue;
-			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) if (ids.has(s.id)) pts.push(...absolutePoints(s, carrier));
+			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) if (ids.has(s.id)) pts.push(...absolutePoints(s, this.frame(carrier)));
 		}
 		return pts.length ? bounds(pts, 6) : null;
 	}
@@ -690,10 +728,13 @@ class InkSession {
 		this.layer.querySelectorAll(".opc-ink-selection").forEach((el) => el.remove());
 		const box = this.selectionBox();
 		if (!box) return;
-		const rect = this.layer.createSvg("rect", { cls: "opc-ink-selection", attr: { x: box.minX, y: box.minY, width: box.maxX - box.minX, height: box.maxY - box.minY } });
-		rect.style.strokeWidth = `${1.5 / this.surface.scale()}px`;
-		const h = 10 / this.surface.scale();
-		this.layer.createSvg("rect", { cls: ["opc-ink-selection", "opc-ink-handle"], attr: { x: box.maxX - h / 2, y: box.maxY - h / 2, width: h, height: h } });
+		const ls = this.layerScale();
+		const a = this.toLayer({ x: box.minX, y: box.minY });
+		const b = this.toLayer({ x: box.maxX, y: box.maxY });
+		const rect = this.layer.createSvg("rect", { cls: "opc-ink-selection", attr: { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y } });
+		rect.style.strokeWidth = `${1.5 / this.surface.scale() / ls}px`;
+		const h = 10 / this.surface.scale() / ls;
+		this.layer.createSvg("rect", { cls: ["opc-ink-selection", "opc-ink-handle"], attr: { x: b.x - h / 2, y: b.y - h / 2, width: h, height: h } });
 	}
 
 	/** The lasso lets go of its strokes (they were moved into or out of a card). */
@@ -732,7 +773,7 @@ class InkSession {
 		for (const [carrier, strokes] of cur.originals) {
 			const ids = this.selection.get(carrier);
 			if (!ids) continue;
-			const origin = { x: carrier.x, y: carrier.y };
+			const origin = this.frame(carrier);
 			const next = strokes.map((s) => {
 				if (!ids.has(s.id) || s.locked) return s;
 				const pts = transform(absolutePoints(s, origin), dx, dy, scale, { x: box.minX, y: box.minY });
@@ -740,10 +781,10 @@ class InkSession {
 			});
 			const fit = refit(next, origin);
 			if (!fit) continue;
-			carrier.moveAndResize(fit.box);
-			this.ctx.data.node(carrier).set({ strokes: fit.strokes }, { history: false });
+			this.applyFit(carrier, fit, false);
 			// The next frame's originals are relative to the moved carrier.
-			cur.originals.set(carrier, strokes.map((s) => shiftStroke(s, origin.x - fit.box.x, origin.y - fit.box.y)));
+			const k = origin.s ?? 1;
+			cur.originals.set(carrier, strokes.map((s) => shiftStroke(s, (origin.x - fit.frame.x) / k, (origin.y - fit.frame.y) / k)));
 			cur.changed = true;
 		}
 		this.renderSelection();
@@ -755,9 +796,7 @@ class InkSession {
 				const strokes = (this.ctx.data.node(carrier).get().strokes ?? []).filter((s) => !ids.has(s.id) || s.locked);
 				if (strokes.length === 0) this.canvas.removeNode(carrier);
 				else {
-					const fit = refit(strokes, carrier)!;
-					carrier.moveAndResize(fit.box);
-					this.ctx.data.node(carrier).set({ strokes: fit.strokes });
+					this.applyFit(carrier, refit(strokes, this.frame(carrier))!);
 				}
 			}
 		});
@@ -808,7 +847,7 @@ export const drawingModule = defineModule<DrawingSettings>({
 		const resizing = new Map<CanvasNodeLike, { width: number; height: number }>();
 		const rerender = (node: CanvasNodeLike) => {
 			const extra = ctx.data.node(node).get();
-			if (extra.kind === "ink") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node));
+			if (extra.kind === "ink") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
 		};
 		/** Clicking ink selects / drags its carrier like a card (the card box itself is click-through). */
 		const forward = (node: CanvasNodeLike) => (evt: PointerEvent) => (node as unknown as { onPointerdown(e: PointerEvent): void }).onPointerdown(evt);
@@ -852,7 +891,7 @@ export const drawingModule = defineModule<DrawingSettings>({
 		ctx.decorateNodes({
 			apply: (node, extra) => {
 				patchDetach(node);
-				if (extra.kind === "ink" && nodeType(node) === "text") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node));
+				if (extra.kind === "ink" && nodeType(node) === "text") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
 				else if (node.nodeEl.getAttribute("data-opc-kind") === "ink") renderInk(node, undefined, new Set(), forward(node));
 			},
 			clear: (node) => {

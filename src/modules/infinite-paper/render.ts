@@ -1,0 +1,269 @@
+/**
+ * The Infinite paper's renderer: the board's ink (and, for now, its cards as plain boxes) drawn on
+ * one 2D canvas for the camera, however deep it is.
+ *
+ * - Only what is on screen is drawn: a carrier off screen is skipped whole, then each stroke out of
+ *   sight; a stroke smaller than half a pixel is not drawn and one smaller than two pixels is a dot
+ *   (level of detail), so a page with thousands of strokes zoomed out stays fast.
+ * - Each stroke's outline is worked out once (in its carrier's stored units) and kept as a Path2D;
+ *   the canvas places it with one transform per carrier, computed from the carrier's own origin, so
+ *   the numbers the browser gets (it keeps about seven digits) stay small at any depth.
+ * - A stroke many thousands of pixels wide on screen (deep inside a line drawn far out) is placed
+ *   point by point here instead, in full precision.
+ */
+import type { Stroke } from "../../data/schema";
+import { strokeOutline, unpack } from "../../geometry/ink";
+import type { Frame } from "../drawing/carriers";
+
+export interface PaperCamera {
+	/** Board point at the middle of the view. */
+	cx: number;
+	cy: number;
+	/** Screen pixels per board unit. */
+	z: number;
+}
+
+export interface PaperCarrier {
+	id: string;
+	frame: Frame;
+	strokes: Stroke[];
+	/** The carrier card's box on the board (it holds all its strokes). */
+	box: { x: number; y: number; width: number; height: number };
+	zIndex: number;
+}
+
+export interface PaperCard {
+	id: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** Resolved CSS colors, or "" for the theme's. */
+	fill: string;
+	border: string;
+	label: string;
+	group: boolean;
+	zIndex: number;
+}
+
+export interface PaperTheme {
+	dark: boolean;
+	card: string;
+	border: string;
+	text: string;
+	font: string;
+}
+
+export interface DrawStats {
+	carriers: number;
+	strokes: number;
+	dots: number;
+	precise: number;
+	cards: number;
+}
+
+/** Board units under the precision of a double, from this zoom on the view is not sharp: the camera stops there. */
+const DOUBLE_EPS = 2.220446049250313e-16;
+/** Closest zoom kept: a board unit this many pixels at most (0.05 px of rounding where the view is). */
+export function maxZoom(cx: number, cy: number): number {
+	const far = Math.max(1, Math.abs(cx), Math.abs(cy));
+	return 0.05 / (far * DOUBLE_EPS);
+}
+/** Farthest zoom: a million board units in a pixel. */
+export const MIN_ZOOM = 1e-6;
+
+/** Board units per stored unit for ink drawn now: 1/zoom rounded to a power of two (1 at the board's own zoom). */
+export function inkBucket(z: number): number {
+	const e = Math.round(Math.log2(1 / Math.max(1e-300, z)));
+	return Math.abs(e) <= 1 ? 1 : 2 ** e;
+}
+
+interface Geom {
+	/** Outline points, flat [x, y, …], stored units. */
+	outline: Float64Array;
+	minX: number;
+	minY: number;
+	maxX: number;
+	maxY: number;
+	path: Path2D | null;
+}
+
+const geoms = new WeakMap<Stroke, Geom>();
+
+/** A stroke's outline and its bounds (stored units), worked out once per stroke. */
+export function strokeGeom(s: Stroke): Geom {
+	let g = geoms.get(s);
+	if (g) return g;
+	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform);
+	const flat = new Float64Array(outline.length * 2);
+	let minX = Infinity;
+	let minY = Infinity;
+	let maxX = -Infinity;
+	let maxY = -Infinity;
+	outline.forEach((p, i) => {
+		const x = p[0] ?? 0;
+		const y = p[1] ?? 0;
+		flat[i * 2] = x;
+		flat[i * 2 + 1] = y;
+		if (x < minX) minX = x;
+		if (x > maxX) maxX = x;
+		if (y < minY) minY = y;
+		if (y > maxY) maxY = y;
+	});
+	if (!outline.length) {
+		// A single point: a dot of the stroke's size.
+		const x = s.pts[0] ?? 0;
+		const y = s.pts[1] ?? 0;
+		minX = x - s.size / 2;
+		maxX = x + s.size / 2;
+		minY = y - s.size / 2;
+		maxY = y + s.size / 2;
+	}
+	g = { outline: flat, minX, minY, maxX, maxY, path: null };
+	geoms.set(s, g);
+	return g;
+}
+
+/** The outline as a path (the same curves through midpoints as the board's SVG). */
+function tracePath(target: Path2D | CanvasRenderingContext2D, o: Float64Array, map: (v: number, axis: 0 | 1) => number): void {
+	const n = o.length / 2;
+	if (n < 2) return;
+	target.moveTo(map(o[0]!, 0), map(o[1]!, 1));
+	for (let i = 1; i < n; i++) {
+		const x0 = o[(i - 1) * 2]!;
+		const y0 = o[(i - 1) * 2 + 1]!;
+		const x1 = o[i * 2]!;
+		const y1 = o[i * 2 + 1]!;
+		target.quadraticCurveTo(map(x0, 0), map(y0, 1), map((x0 + x1) / 2, 0), map((y0 + y1) / 2, 1));
+	}
+	target.closePath();
+}
+
+const same = (v: number) => v;
+
+export function strokeOpacity(s: Stroke): number {
+	return s.opacity ?? (s.tool === "highlighter" ? 0.35 : s.tool === "pencil" ? 0.85 : 1);
+}
+
+/** The default near-black ink reads as near-white in dark themes (as on the board). */
+export function inkColor(color: string, dark: boolean): string {
+	return dark && color.toLowerCase() === "#1e1e1e" ? "#e8e8e8" : color;
+}
+
+/** Past this size on screen (px) a stroke is placed point by point (see the top). */
+const PRECISE_PX = 20000;
+/** Screen coordinates are kept within this (px): beyond it the browser's own numbers get coarse. */
+const CLAMP_PX = 1e6;
+
+/**
+ * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
+ * and cards must come sorted by zIndex.
+ */
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme): DrawStats {
+	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0 };
+	g.setTransform(1, 0, 0, 1, 0, 0);
+	g.globalAlpha = 1;
+	g.globalCompositeOperation = "source-over";
+	g.clearRect(0, 0, w * dpr, h * dpr);
+	const z = cam.z;
+	const mx = w / 2;
+	const my = h / 2;
+	const sx = (x: number) => (x - cam.cx) * z + mx;
+	const sy = (y: number) => (y - cam.cy) * z + my;
+	const visible = (x0: number, y0: number, x1: number, y1: number) => x1 >= -2 && y1 >= -2 && x0 <= w + 2 && y0 <= h + 2;
+
+	// Cards first (ink lies over them, as on the board).
+	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	for (const c of cards) {
+		const x0 = sx(c.x);
+		const y0 = sy(c.y);
+		const x1 = sx(c.x + c.w);
+		const y1 = sy(c.y + c.h);
+		if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
+		stats.cards++;
+		const bx = Math.max(-CLAMP_PX, x0);
+		const by = Math.max(-CLAMP_PX, y0);
+		const bw = Math.min(CLAMP_PX, x1) - bx;
+		const bh = Math.min(CLAMP_PX, y1) - by;
+		g.globalAlpha = 1;
+		if (!c.group) {
+			g.fillStyle = theme.card;
+			g.fillRect(bx, by, bw, bh);
+			if (c.fill) {
+				g.globalAlpha = 0.18;
+				g.fillStyle = c.fill;
+				g.fillRect(bx, by, bw, bh);
+				g.globalAlpha = 1;
+			}
+		}
+		g.strokeStyle = c.border || theme.border;
+		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
+		g.setLineDash(c.group ? [6, 4] : []);
+		g.strokeRect(bx, by, bw, bh);
+		const fontPx = 16 * z;
+		if (c.label && fontPx >= 5 && fontPx <= 400) {
+			g.fillStyle = theme.text;
+			g.font = `${fontPx}px ${theme.font}`;
+			g.textBaseline = "top";
+			g.save();
+			g.beginPath();
+			g.rect(x0, y0, x1 - x0, y1 - y0);
+			g.clip();
+			g.fillText(c.label, x0 + 12 * z, c.group ? y0 - 0 : y0 + 10 * z);
+			g.restore();
+		}
+	}
+	g.setLineDash([]);
+
+	for (const c of carriers) {
+		const bx0 = sx(c.box.x);
+		const by0 = sy(c.box.y);
+		if (!visible(bx0, by0, sx(c.box.x + c.box.width), sy(c.box.y + c.box.height))) continue;
+		const k = c.frame.s ?? 1;
+		const sk = k * z;
+		const ox = sx(c.frame.x);
+		const oy = sy(c.frame.y);
+		let any = false;
+		for (const s of c.strokes) {
+			const geo = strokeGeom(s);
+			const x0 = ox + geo.minX * sk;
+			const y0 = oy + geo.minY * sk;
+			const x1 = ox + geo.maxX * sk;
+			const y1 = oy + geo.maxY * sk;
+			if (!visible(x0, y0, x1, y1)) continue;
+			const size = Math.max(x1 - x0, y1 - y0);
+			if (size < 0.5) continue;
+			any = true;
+			g.globalAlpha = strokeOpacity(s);
+			g.globalCompositeOperation = s.tool === "highlighter" ? (theme.dark ? "screen" : "multiply") : "source-over";
+			g.fillStyle = inkColor(s.color, theme.dark);
+			if (size < 2) {
+				// Too small to show its shape: a dot.
+				g.setTransform(dpr, 0, 0, dpr, 0, 0);
+				g.fillRect(x0, y0, Math.max(0.75, x1 - x0), Math.max(0.75, y1 - y0));
+				stats.dots++;
+				continue;
+			}
+			stats.strokes++;
+			if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
+				stats.precise++;
+				g.setTransform(dpr, 0, 0, dpr, 0, 0);
+				g.beginPath();
+				tracePath(g, geo.outline, (v, axis) => Math.max(-CLAMP_PX, Math.min(CLAMP_PX, axis === 0 ? ox + v * sk : oy + v * sk)));
+				g.fill("nonzero");
+				continue;
+			}
+			if (!geo.path) {
+				geo.path = new Path2D();
+				tracePath(geo.path, geo.outline, same);
+			}
+			g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
+			g.fill(geo.path, "nonzero");
+		}
+		if (any) stats.carriers++;
+	}
+	g.setTransform(1, 0, 0, 1, 0, 0);
+	g.globalAlpha = 1;
+	g.globalCompositeOperation = "source-over";
+	return stats;
+}

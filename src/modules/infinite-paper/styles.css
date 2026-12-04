@@ -1,0 +1,60 @@
+/* Infinite paper: a view over the board made for drawing, drawn on one 2D canvas (render.ts). */
+body.opc-mod-infinite-paper .opc-paper {
+	position: absolute;
+	inset: 0;
+	z-index: calc(var(--layer-popover) - 2);
+	overflow: hidden;
+	background-color: var(--background-primary);
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	outline: none;
+}
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-controls,
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-card-menu,
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-menu-container {
+	display: none;
+}
+body.opc-mod-infinite-paper .opc-paper-canvas {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 0;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-bar {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	z-index: 4;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: var(--size-2-2);
+	max-width: calc(100% - 24px);
+	padding: var(--size-2-2) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-infinite-paper .opc-paper-button {
+	min-width: 36px;
+	min-height: 36px;
+}
+body.opc-mod-infinite-paper .opc-paper-button.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-infinite-paper .opc-paper-zoom {
+	min-width: 64px;
+	min-height: 36px;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+}

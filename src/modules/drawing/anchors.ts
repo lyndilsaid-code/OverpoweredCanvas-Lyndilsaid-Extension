@@ -7,7 +7,7 @@ import type { ModuleContext } from "../../core/module";
 import type { Stroke } from "../../data/schema";
 import type { CanvasItemLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { isTextBox, nodeType, isHiddenNode, renderedZ } from "../shared";
-import { stretchStrokes, type Box } from "./carriers";
+import { carrierFrame, stretchStrokes, type Box, type Frame } from "./carriers";
 import { remapRefs } from "./stick";
 import type { DrawingSettings } from "./toolbar";
 
@@ -187,7 +187,7 @@ export function enableAnchors(ctx: Ctx): void {
 	 * of a live resize starts from the same strokes, so rounding never adds up. A pause ends the
 	 * resize (the next one starts from the strokes as they are then).
 	 */
-	const stretching = new Map<CanvasNodeLike, { from: Box; strokes: Map<CanvasNodeLike, { origin: { x: number; y: number }; strokes: Stroke[] }>; timer: number }>();
+	const stretching = new Map<CanvasNodeLike, { from: Box; strokes: Map<CanvasNodeLike, { origin: Frame; strokes: Stroke[] }>; timer: number }>();
 	const stretch = (card: CanvasNodeLike, carriers: CanvasNodeLike[], was: Box) => {
 		const win = card.canvas.wrapperEl.win;
 		let run = stretching.get(card);
@@ -197,14 +197,14 @@ export function enableAnchors(ctx: Ctx): void {
 		const to = { x: card.x, y: card.y, width: card.width, height: card.height };
 		for (const c of carriers) {
 			let base = run.strokes.get(c);
-			if (!base) run.strokes.set(c, (base = { origin: { x: c.x, y: c.y }, strokes: ctx.data.node(c).get().strokes ?? [] }));
+			if (!base) run.strokes.set(c, (base = { origin: carrierFrame(c, ctx.data.node(c).get()), strokes: ctx.data.node(c).get().strokes ?? [] }));
 			const fit = stretchStrokes(base.strokes, base.origin, run.from, to);
 			if (!fit) continue;
 			moving.add(c);
 			try {
 				c.moveAndResize(fit.box);
 				remember(c, card);
-				ctx.data.node(c).set({ strokes: fit.strokes }, { history: false });
+				ctx.data.node(c).set({ strokes: fit.strokes, ...fit.extra }, { history: false });
 			} finally {
 				moving.delete(c);
 			}
