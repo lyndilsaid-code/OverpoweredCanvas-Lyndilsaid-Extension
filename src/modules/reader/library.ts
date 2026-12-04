@@ -6,6 +6,7 @@
  */
 import { FuzzySuggestModal, ItemView, Menu, Modal, Notice, Setting, TFile, TFolder, loadPdfJs, normalizePath, setIcon, type App, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { pressable } from "../../ui/press";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { EpubBook } from "./epub-book";
 import { SIDECAR_SUFFIX } from "./highlights";
@@ -70,7 +71,7 @@ async function toDataUrl(src: string): Promise<string | null> {
 	return canvas.toDataURL("image/jpeg", 0.8);
 }
 
-class ShelfPicker extends FuzzySuggestModal<TFolder> {
+export class ShelfPicker extends FuzzySuggestModal<TFolder> {
 	constructor(
 		app: App,
 		placeholder: string,
@@ -285,35 +286,8 @@ export class LibraryView extends ItemView {
 		}
 	}
 
-	/** A tap opens, a long press or a right click shows the menu. */
 	private press(el: HTMLElement, open: (e?: MouseEvent) => void, menu: (x: number, y: number) => void): void {
-		let timer = 0;
-		let held = false;
-		let start = { x: 0, y: 0 };
-		el.addEventListener("pointerdown", (e) => {
-			held = false;
-			start = { x: e.clientX, y: e.clientY };
-			if (e.pointerType === "mouse") return;
-			timer = window.setTimeout(() => {
-				held = true;
-				menu(start.x, start.y);
-			}, HOLD_MS);
-		});
-		el.addEventListener("pointermove", (e) => {
-			if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) window.clearTimeout(timer);
-		});
-		el.addEventListener("pointerup", () => window.clearTimeout(timer));
-		el.addEventListener("pointercancel", () => window.clearTimeout(timer));
-		el.addEventListener("click", (e) => {
-			if (held) return;
-			open(e);
-		});
-		el.addEventListener("contextmenu", (e) => {
-			e.preventDefault();
-			window.clearTimeout(timer);
-			if (!held) menu(e.clientX, e.clientY);
-			held = true;
-		});
+		pressable(el, open, menu, HOLD_MS);
 	}
 
 	go(path: string): void {

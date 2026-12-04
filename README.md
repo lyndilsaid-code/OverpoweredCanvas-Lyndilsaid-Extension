@@ -145,6 +145,15 @@ straight (setting); the pen writes on the cards at their own size (thin like the
 zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight text** and **Color text** in the bar mark words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
 in the canvas (`mapScale`, `mapDir`).
 
+**Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
+Obsidian's empty tab (Obsidian's menus and side bars stay): two big tiles, **Notes** and **Library**, and the
+files opened last. **Notes** shows the vault as big tiles, folder by folder (notes with their first lines,
+canvases, pictures, other files), with a path to go back up and a search in the folder and below it. New
+notes, canvases and folders are made in the folder shown (after asking their name); while the home screen
+is the open tab, Obsidian's own New note and New canvas put the file there too (setting). A long press or a
+right click gives open in a new tab, rename, move to folder and delete; − / + make the tiles smaller or bigger;
+sort by name or newest first. Settings: open at startup, show it in new empty tabs, note previews, tile size.
+
 **Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in
 the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
 import from the device, new shelf, search, covers, and a hold / right-click menu to open in a new
@@ -456,6 +465,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
+The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment for its menu (rename, move, delete); Ctrl/Cmd+click opens a file in a new tab.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the
