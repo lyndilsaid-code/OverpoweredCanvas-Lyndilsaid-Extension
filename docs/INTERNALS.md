@@ -241,3 +241,18 @@ Verified against: **Obsidian 1.14.4 (desktop, Windows)**.
 - The ⋮ (more options) menu of a file view fires `workspace "file-menu"` with source
   "more-options" and the leaf; the button is a `.view-action` in `.view-header` with a
   `lucide-more-vertical` icon.
+
+## Navigation speed (0.49.0, not yet verified in Obsidian)
+
+`src/modules/nav-speed/layer.ts` speeds up every view in a canvas wrapper without patching the
+core: in front of the wrapper it stops the real event and dispatches a copy to the same target.
+
+| What | How | Status |
+|---|---|---|
+| Wheel / trackpad (pan, Ctrl/Cmd zoom) | `WheelEvent` copy with deltas × speed; over an element that scrolls on its own, the native scroll stays and `scrollBy` adds the rest. | 🟡 assumes the core's wheel handler scales with the delta |
+| Two fingers | `PointerEvent` copies with fake positions (`pinchFake`): middle × speed, distance ratio ** speed. Copies carry `getCoalescedEvents` returning themselves. | 🟡 assumes the core pinches from pointer events (readonly-plus blocks pinch through `pointerdown`) |
+| One finger on `.canvas-background` | moves × speed (`panFake`). Our overlays (grid, map) apply the speed in their own pan code instead. | 🟡 |
+| Speed 1 | Nothing is intercepted. | 🟢 |
+
+Copies are untrusted (`isTrusted` false). If a core gesture stops working only with a speed other
+than 1, that is the first suspect.

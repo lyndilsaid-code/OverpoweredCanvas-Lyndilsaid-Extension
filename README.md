@@ -368,6 +368,9 @@ come back exactly as they were when it ends), slides and frames that reveal laye
 presenter's bar (‹ counter › ✕) for touch screens that folds down to the counter, portals into
 other canvases, collapsible groups, focus mode, move a selection to a new canvas, PDF pages as
 cards for annotation, custom style attributes from CSS snippets, a public events API, a minimap,
+one navigation speed for everything (a ×1 chip on every bar, a slider in the settings: the wheel,
+the trackpad, a pinch, two fingers and one finger on the empty board zoom and pan faster on the
+board, in the grid and its panes, the infinite map, the column view and the reader),
 a frames panel to search, reorder and present the groups of a canvas, a line grid behind the
 content (a line every N dots), an adjustable selection toolbar size (separately for computers
 and phones; on phones the card bar joins the controls bar), every canvas action (create cards,
@@ -453,6 +456,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | M                                     | Minimap on/off                                            |
+| ×1 chip on the side bar               | Navigation speed (also the commands Navigate faster / slower) |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
 | Ctrl/Cmd+G / Ctrl/Cmd+Shift+G         | Smart group / ungroup (nothing to group: graph view)      |
 | Tab                                   | Mind map: add a child (on a sticky note: the next sticky) |

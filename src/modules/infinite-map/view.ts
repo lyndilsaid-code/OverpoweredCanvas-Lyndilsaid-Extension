@@ -13,6 +13,8 @@
  * - Editing goes to the board: branch size and direction are x-opc fields of the cards, moving a
  *   branch re-links it (the same paste as the grid), text and ink are the board's own.
  */
+import { navSpeed, navSpeedHost } from "../nav-speed/layer";
+import { fasterFactor } from "../nav-speed/gain";
 import { Component, Menu, Notice, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -662,8 +664,9 @@ export class InfiniteMap {
 		};
 		this.backButton = button("arrow-left", t("infiniteMap.back"), () => this.goBack());
 		this.backButton.toggleClass("is-disabled", !this.history.length);
-		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(1 / 1.6));
-		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(1.6));
+		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(fasterFactor(1 / 1.6, navSpeed.k)));
+		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(fasterFactor(1.6, navSpeed.k)));
+		navSpeedHost.mountChip?.(bar, "clickable-icon opc-imap-button");
 		button("maximize", t("infiniteMap.fit"), () => {
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
 			if (root) this.flyToCamera(this.fitCamera(root));
@@ -863,7 +866,7 @@ export class InfiniteMap {
 				return;
 			}
 		}
-		this.setCamera(panBy(this.cam, x - p.lastX, y - p.lastY));
+		this.setCamera(panBy(this.cam, (x - p.lastX) * navSpeed.k, (y - p.lastY) * navSpeed.k));
 		p.lastX = x;
 		p.lastY = y;
 	};
