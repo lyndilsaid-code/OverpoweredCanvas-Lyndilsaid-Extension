@@ -3,7 +3,7 @@ import { defineModule } from "../../core/module";
 import { BORDER_STYLES, type BorderStyle } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import { showPicker } from "../../ui/picker";
-import { isNode } from "../../core/canvas-ui";
+import { isEdge, isNode } from "../../core/canvas-ui";
 import type { CanvasItemLike } from "../../internals/types";
 import { common, mutate } from "../shared";
 
@@ -227,6 +227,8 @@ export const nodeBordersModule = defineModule({
 							if (id.startsWith("w:")) {
 								const px = id.slice(2) ? Number(id.slice(2)) : undefined;
 								for (const node of nodes) ctx.data.node(node).set({ borderWidth: px });
+								// Picked together (the lasso over everything): the arrows take the same thickness.
+								for (const edge of selection.filter(isEdge)) ctx.data.edge(edge).set({ width: px });
 							} else for (const node of nodes) ctx.data.node(node).set({ border: id as BorderStyle });
 						}),
 				);

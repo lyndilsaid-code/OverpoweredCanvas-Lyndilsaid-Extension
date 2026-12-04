@@ -32,3 +32,8 @@ body.opc-mod-edge-styles .canvas-edges g[data-opc-arrow="thin-triangle"] > path.
 	fill: none;
 	stroke-width: 2px;
 }
+
+/* A line's own thickness. */
+body.opc-mod-edge-styles .canvas-edges g[data-opc-width] path.canvas-display-path {
+	stroke-width: calc(var(--opc-edge-width) * var(--zoom-multiplier));
+}

@@ -4,7 +4,10 @@ import type { Stroke } from "../../data/schema";
 import { lassoed } from "../../geometry/ink";
 import type { CanvasItemLike, CanvasLike, CanvasNodeLike, SelectionDragLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
-import { absolutePoints, CARRIER_TEXT, refit } from "../drawing/carriers";
+import { absolutePoints, CARRIER_TEXT, refit, scaleStrokes } from "../drawing/carriers";
+import { isNode } from "../../core/canvas-ui";
+import { showPicker } from "../../ui/picker";
+import { NumberPromptModal } from "../../ui/number-prompt";
 import { capturePointer, claimTool, mutate, releaseTool, nodeType, isHiddenNode, randomId, selectedNodes } from "../shared";
 import { caught, type P } from "./select";
 
@@ -30,6 +33,39 @@ const LONG_PRESS_MS = 500;
 let menuOpenedAt = 0;
 
 /** Opens the menu of the current selection at a screen point, as a right-click on it would. */
+/** Sizes offered to resize picked cards together (%). */
+const SCALES = [50, 75, 90, 110, 125, 150, 200];
+
+/**
+ * Resizes cards together by `f`, from the top left of the whole selection: sizes and the gaps
+ * between them grow (or shrink) alike, so the layout keeps its look. Ink keeps its strokes in
+ * shape, the bends of arrows between them follow. Guides stay as they are. One undo step.
+ */
+export function scaleTogether(ctx: ModuleContext<object>, canvas: CanvasLike, items: CanvasItemLike[], f: number): void {
+	const nodes = items.filter(isNode).filter((n) => ctx.data.node(n).get().kind !== "guide");
+	if (!nodes.length || !(f > 0) || Math.abs(f - 1) < 1e-3) return;
+	const minX = Math.min(...nodes.map((n) => n.x));
+	const minY = Math.min(...nodes.map((n) => n.y));
+	const at = (x: number, y: number) => ({ x: Math.round(minX + (x - minX) * f), y: Math.round(minY + (y - minY) * f) });
+	mutate(ctx, canvas, () => {
+		for (const n of nodes) {
+			const p = at(n.x, n.y);
+			const box = { x: p.x, y: p.y, width: Math.max(20, Math.round(n.width * f)), height: Math.max(20, Math.round(n.height * f)) };
+			if (box.x === n.x && box.y === n.y && box.width === n.width && box.height === n.height) continue;
+			const extra = ctx.data.node(n).get();
+			const from = { width: n.width, height: n.height };
+			n.moveAndResize(box);
+			if (extra.kind === "ink" && extra.strokes?.length) ctx.data.node(n).set({ strokes: scaleStrokes(extra.strokes, from, box) });
+		}
+		const picked = new Set(nodes);
+		for (const e of canvas.edges.values()) {
+			if (!picked.has(e.from.node) || !picked.has(e.to.node)) continue;
+			const wp = ctx.data.edge(e).get().waypoints;
+			if (wp?.length) ctx.data.edge(e).set({ waypoints: wp.map(([x, y]) => { const q = at(x, y); return [q.x, q.y] as [number, number]; }) });
+		}
+	});
+}
+
 export function openSelectionMenu(canvas: CanvasLike, clientX: number, clientY: number): void {
 	const evt = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY });
 	menuOpenedAt = Date.now();
@@ -477,6 +513,28 @@ export const lassoModule = defineModule<LassoSettings>({
 			},
 		});
 		ctx.addCanvasKey({ shortcut: "lasso.toggle", handle: (canvas) => (toggle(canvas), true) });
+
+		// Several cards picked (with the lasso or by hand): resize them together.
+		const label = (text: string) => `<svg viewBox="0 0 44 16" width="44" height="16"><text x="22" y="12" text-anchor="middle" font-size="11" fill="currentColor">${text}</text></svg>`;
+		ctx.addMenuButton({
+			id: "scale-together",
+			icon: "scaling",
+			tooltip: () => ctx.t("lasso.scale"),
+			order: 13,
+			isVisible: (selection) => selection.filter(isNode).length > 1,
+			onClick: ({ canvas, selection, buttonEl }) => {
+				showPicker(
+					buttonEl,
+					[{ title: ctx.t("lasso.scale"), items: [...SCALES.map((pct) => ({ id: String(pct), label: `${pct}%`, svg: label(`${pct}%`) })), { id: "other", label: ctx.t("lasso.scaleOther"), icon: "percent" }], columns: 4 }],
+					(id) => {
+						if (id !== "other") return scaleTogether(ctx as unknown as ModuleContext<object>, canvas, selection, Number(id) / 100);
+						new NumberPromptModal(ctx.app, ctx.t, { title: ctx.t("lasso.scale"), help: ctx.t("lasso.scaleHelp"), value: 100, min: 10, max: 1000, step: 5 }, (v) => {
+							if (v) scaleTogether(ctx as unknown as ModuleContext<object>, canvas, selection, v / 100);
+						}).open();
+					},
+				);
+			},
+		});
 
 		// Quick move: a pen on a selected item, or a finger on an item of a multi-selection, moves
 		// the selection right away (the core waits for a long press on touch screens).

@@ -48,6 +48,8 @@ describe("readEdge / readRoot", () => {
 			waypoints: [[1, 2]],
 		});
 		expect(readEdge({ labelT: 1.5 })).toEqual({});
+		expect(readEdge({ width: 4 })).toEqual({ width: 4 });
+		expect(readEdge({ width: 0 })).toEqual({});
 	});
 
 	it("requires a version on the root", () => {

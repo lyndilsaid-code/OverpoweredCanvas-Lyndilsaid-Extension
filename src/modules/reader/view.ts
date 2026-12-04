@@ -15,9 +15,10 @@ import { FontPickerModal, familyCss } from "../text-align/fonts";
 import { EpubSurface, type EpubLook } from "./epub-surface";
 import { HighlightStore, type Highlight, type Reference, type References } from "./highlights";
 import { anchorPage, anchorRect, placeLink, splitSubpath, type Anchor } from "./links";
+import { ConfirmModal } from "./library";
 import { PdfSurface } from "./pdf-surface";
 import type { ReaderSettings } from "./settings";
-import type { ShownHighlight, Surface } from "./surface";
+import { highlightFill, type ShownHighlight, type Surface } from "./surface";
 
 export const READER_VIEW = "opc-reader";
 
@@ -91,6 +92,13 @@ export class ReaderView extends FileView {
 	private selBar!: HTMLElement;
 	private pickBar!: HTMLElement;
 	private lookEl: HTMLElement | null = null;
+	/** The highlighter's words shown while dragging (the system may not paint our selection). */
+	private live: HTMLElement | null = null;
+	/** The page bar: a slider over the pages (PDF, EPUB in pages mode). */
+	private scrub!: HTMLElement;
+	private scrubbing = false;
+	/** Highlights made here, newest last, for Undo: the id, and the color it had if it existed. */
+	private made: { id: string; color?: string }[] = [];
 	private press: Press | null = null;
 	private selTimer = 0;
 	private posTimer = 0;
@@ -164,6 +172,9 @@ export class ReaderView extends FileView {
 		this.selBar.hide();
 		this.pickBar = this.contentEl.createDiv({ cls: "opc-reader-pickbar" });
 		this.pickBar.hide();
+		this.scrub = this.contentEl.createDiv({ cls: "opc-reader-scrub" });
+		this.scrub.hide();
+		this.made = [];
 		this.picked.clear();
 		this.mode = "read";
 		this.store = new HighlightStore(this.app, file);
@@ -180,6 +191,7 @@ export class ReaderView extends FileView {
 		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next"), page: this.t("reader.pageShort") };
 		(surface as PdfSurface | EpubSurface).onStatus = () => {
 			this.updateStatus();
+			this.updateScrub();
 			this.savePositionSoon();
 		};
 		this.renderBar();
@@ -203,6 +215,7 @@ export class ReaderView extends FileView {
 		}
 		await this.refreshRefs();
 		this.updateStatus();
+		this.renderScrub();
 		const onSel = () => {
 			window.clearTimeout(this.selTimer);
 			this.selTimer = window.setTimeout(() => this.showSelectionBar(), 250);
@@ -302,6 +315,9 @@ export class ReaderView extends FileView {
 				});
 			}
 		}
+		const undo = this.button(bar, "undo-2", this.t("reader.undoHighlight"), () => this.undoHighlight());
+		undo.addClass("opc-reader-undo");
+		undo.toggleClass("is-disabled", !this.made.length);
 		this.button(bar, "lasso", this.t("reader.lasso"), () => this.setMode(this.mode === "lasso" ? "read" : "lasso"), this.mode === "lasso");
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
@@ -435,13 +451,17 @@ export class ReaderView extends FileView {
 	settingsChanged(next: Readonly<ReaderSettings>, prev: Readonly<ReaderSettings>): void {
 		if (this.surface instanceof EpubSurface && JSON.stringify(next.look) !== JSON.stringify(prev.look)) {
 			this.surface.setLook(next.look);
-			window.setTimeout(() => this.redrawHighlights(), 50);
+			window.setTimeout(() => {
+				this.redrawHighlights();
+				this.renderScrub();
+			}, 50);
 		}
 		if (next.panel !== prev.panel) {
 			this.renderPanel();
 			this.renderBar();
 		}
 		if (next.colors.join() !== prev.colors.join()) this.redrawHighlights();
+		if (next.scrubber !== prev.scrubber) this.renderScrub();
 		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
 			this.surface.setDark(next.pdfDark);
 			this.renderBar();
@@ -509,13 +529,123 @@ export class ReaderView extends FileView {
 	private create(anchor: Anchor, text: string, color: string, image?: string): Entry | null {
 		const store = this.store;
 		if (!store) return null;
+		const before = store.byAnchor(anchor);
+		const was = before ? before.color : undefined;
 		const h = store.add(image ? { anchor, text, color, image } : { anchor, text, color });
+		this.made.push(before ? { id: h.id, color: was } : { id: h.id });
+		if (this.made.length > 100) this.made.shift();
+		this.bar.querySelector(".opc-reader-undo")?.removeClass("is-disabled");
 		void this.ctx.updateSettings({ lastColor: color });
 		this.redrawHighlights();
 		const e = this.entry(h.id) ?? null;
 		// While a drawer is open, new highlights go into it (setting).
 		if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
 		return e;
+	}
+
+	/** Undo the last highlight made here (a color given to an old one goes back). */
+	private undoHighlight(): void {
+		const last = this.made.pop();
+		this.bar.querySelector(".opc-reader-undo")?.toggleClass("is-disabled", !this.made.length);
+		if (!last || !this.store) return;
+		const h = this.store.get(last.id);
+		if (!h) return this.undoHighlight();
+		if (last.color !== undefined) this.store.update(h.id, { color: last.color });
+		else {
+			this.store.remove(h.id);
+			this.picked.delete(h.id);
+		}
+		this.redrawHighlights();
+	}
+
+	/** Deletes highlights (own ones: those that only come from notes stay); says when some were linked. */
+	private deleteHighlights(keys: readonly string[]): void {
+		const list = keys.map((k) => this.entry(k)).filter((e): e is Entry => !!e?.own);
+		for (const e of list) {
+			this.store?.remove(e.own!.id);
+			this.picked.delete(e.key);
+		}
+		if (list.some((e) => e.refs.length)) new Notice(this.t("reader.deleteLinked"));
+		else if (list.length > 1) new Notice(this.t("reader.deleted", { n: list.length }));
+		this.redrawHighlights();
+	}
+
+	/**
+	 * Removes this book's highlights that nothing uses: not linked from any note or canvas (the
+	 * drawer is a note too) . Asks first.
+	 */
+	removeUnused(): void {
+		const unused = this.entries().filter((e) => e.own && !e.refs.length);
+		if (!unused.length) return void new Notice(this.t("reader.unusedNone"));
+		new ConfirmModal(this.app, this.t("reader.unusedAsk", { n: unused.length }), { ok: this.t("reader.deleteUnused"), cancel: this.t("common.cancel") }, () => {
+			void this.refreshRefs().then(() => {
+				// Read again just before: a link made meanwhile keeps its highlight.
+				const still = this.entries().filter((e) => e.own && !e.refs.length);
+				for (const e of still) this.store?.remove(e.own!.id);
+				this.picked.clear();
+				new Notice(this.t("reader.deleted", { n: still.length }));
+				this.redrawHighlights();
+			});
+		}).open();
+	}
+
+	// ---------- the page bar ----------
+
+	/** Where the page bar is: pages of a PDF, or pages of the chapter (EPUB in pages mode). */
+	private scrubState(): { at: number; count: number } | null {
+		const s = this.surface;
+		if (s instanceof PdfSurface) {
+			const n = s.pageCount();
+			return n > 1 ? { at: s.currentPageNumber() - 1, count: n } : null;
+		}
+		if (s instanceof EpubSurface && s.paged()) {
+			const n = s.pageCount();
+			return n > 1 ? { at: s.pageIndex(), count: n } : null;
+		}
+		return null;
+	}
+
+	private renderScrub(): void {
+		const bar = this.scrub;
+		if (!bar) return;
+		bar.empty();
+		const st = this.loaded ? this.scrubState() : null;
+		const on = !!st && this.ctx.settings.scrubber;
+		this.contentEl.toggleClass("has-scrub", on);
+		if (!st || !on) return void bar.hide();
+		bar.show();
+		const input = bar.createEl("input", { cls: "opc-reader-scrub-range", attr: { type: "range", min: "0", max: String(st.count - 1), step: "1", "aria-label": this.t("reader.scrubber") } });
+		input.value = String(st.at);
+		const label = bar.createSpan({ cls: "opc-reader-scrub-label", text: `${st.at + 1} / ${st.count}` });
+		const go = () => {
+			const i = Number(input.value);
+			label.setText(`${i + 1} / ${st.count}`);
+			const s = this.surface;
+			if (s instanceof PdfSurface) s.goToPage(i + 1);
+			else if (s instanceof EpubSurface) s.showPage(i);
+		};
+		input.addEventListener("pointerdown", (e) => {
+			e.stopPropagation();
+			this.scrubbing = true;
+		});
+		input.addEventListener("input", go);
+		input.addEventListener("change", () => {
+			this.scrubbing = false;
+			go();
+			this.updateStatus();
+		});
+		input.addEventListener("pointerup", () => (this.scrubbing = false));
+	}
+
+	/** The page bar follows the reading (not while it is being dragged). */
+	private updateScrub(): void {
+		if (this.scrubbing || !this.scrub) return;
+		const st = this.scrubState();
+		const input = this.scrub.querySelector<HTMLInputElement>("input");
+		const label = this.scrub.querySelector<HTMLElement>(".opc-reader-scrub-label");
+		if (!st || !input || input.max !== String(st.count - 1)) return this.renderScrub();
+		input.value = String(st.at);
+		label?.setText(`${st.at + 1} / ${st.count}`);
 	}
 
 	// ---------- the bar over a selection ----------
@@ -606,11 +736,33 @@ export class ReaderView extends FileView {
 		const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
 		const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
 		const pdf = () => this.surface instanceof PdfSurface;
-		let finger: { x: number; y: number } | null = null;
+		let finger: { x: number; y: number; t: number; vx: number; vy: number } | null = null;
+		let glide = 0;
+		const stopGlide = () => {
+			if (glide) window.cancelAnimationFrame(glide);
+			glide = 0;
+		};
+		// A finger's scroll goes on a moment after it lifts, slowing down (as the system's own).
+		const startGlide = (vx: number, vy: number) => {
+			stopGlide();
+			let last = performance.now();
+			const step = (now: number) => {
+				const dt = Math.min(50, now - last);
+				last = now;
+				el.scrollTop -= vy * dt;
+				el.scrollLeft -= vx * dt;
+				const k = Math.pow(0.995, dt);
+				vx *= k;
+				vy *= k;
+				glide = Math.hypot(vx, vy) > 0.02 ? window.requestAnimationFrame(step) : 0;
+			};
+			glide = window.requestAnimationFrame(step);
+		};
 		const isFinger = (t: Touch) => (t as Touch & { touchType?: string }).touchType !== "stylus";
 		el.addEventListener("touchstart", (e) => {
 			const t = e.touches[0];
-			finger = e.touches.length === 1 && t && isFinger(t) && this.ctx.settings.fingers === "scroll" ? { x: t.clientX, y: t.clientY } : null;
+			stopGlide();
+			finger = e.touches.length === 1 && t && isFinger(t) && this.ctx.settings.fingers === "scroll" ? { x: t.clientX, y: t.clientY, t: performance.now(), vx: 0, vy: 0 } : null;
 			if (e.touches.length === 2) {
 				const m = mid(e.touches);
 				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface instanceof PdfSurface ? this.surface.zoom : 1, x: m.x, y: m.y };
@@ -643,12 +795,22 @@ export class ReaderView extends FileView {
 			e.preventDefault();
 			const t = e.touches[0]!;
 			if (finger && isFinger(t)) {
-				el.scrollTop -= t.clientY - finger.y;
-				el.scrollLeft -= t.clientX - finger.x;
-				finger = { x: t.clientX, y: t.clientY };
+				const dx = t.clientX - finger.x;
+				const dy = t.clientY - finger.y;
+				el.scrollTop -= dy;
+				el.scrollLeft -= dx;
+				const now = performance.now();
+				const dt = Math.max(1, now - finger.t);
+				// Speed in px per ms, smoothed over the last moves.
+				finger = { x: t.clientX, y: t.clientY, t: now, vx: 0.7 * (dx / dt) + 0.3 * finger.vx, vy: 0.7 * (dy / dt) + 0.3 * finger.vy };
 			}
 		}, { passive: false });
 		const end = (e: TouchEvent) => {
+			const f = finger;
+			if (f && e.touches.length === 0) {
+				finger = null;
+				if (this.mode !== "read" && performance.now() - f.t < 80 && Math.hypot(f.vx, f.vy) > 0.15) startGlide(f.vx, f.vy);
+			}
 			if (!pinch || e.touches.length >= 2) return;
 			const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 			if (pages) pages.style.transform = "";
@@ -661,6 +823,7 @@ export class ReaderView extends FileView {
 		};
 		el.addEventListener("touchend", end);
 		el.addEventListener("touchcancel", end);
+		this.cleanups.push(stopGlide);
 	}
 
 	private onDown(e: PointerEvent): void {
@@ -797,10 +960,19 @@ export class ReaderView extends FileView {
 		}
 	}
 
-	/** A text position of the book under a point (null outside its text). */
+	/**
+	 * A text position of the book under a point (null outside its text). On a PDF a point between
+	 * the words (or beside them) is taken to the nearest word of the page: the browser would answer
+	 * with the page's own box, and the highlight would run to the end of the page.
+	 */
 	private caretIn(x: number, y: number): Caret | null {
+		const s = this.surface;
 		const c = caretAt(x, y);
-		return c && this.surface?.el.contains(c.node) ? c : null;
+		if (s instanceof PdfSurface) {
+			const inWord = c && c.node.nodeType === Node.TEXT_NODE && s.el.contains(c.node) && !!c.node.parentElement?.closest("span[data-idx]");
+			return inWord ? c : s.caretNear(x, y);
+		}
+		return c && s?.el.contains(c.node) ? c : null;
 	}
 
 	/** The highlighter: the words from where the press started to (x, y) are selected. */
@@ -823,6 +995,28 @@ export class ReaderView extends FileView {
 		const sel = document.getSelection();
 		sel?.removeAllRanges();
 		sel?.addRange(range);
+		this.drawLive(range);
+	}
+
+	/** The words the highlighter covers so far, in its color, while the pen moves. */
+	private drawLive(range: Range | null): void {
+		if (!range) {
+			this.live?.remove();
+			this.live = null;
+			return;
+		}
+		const box = this.contentEl.getBoundingClientRect();
+		const live = this.live ?? this.contentEl.createDiv({ cls: "opc-reader-live" });
+		this.live = live;
+		live.empty();
+		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.lastColor, 0.42));
+		const view = this.surface?.el.getBoundingClientRect();
+		for (const r of Array.from(range.getClientRects())) {
+			if (r.width < 1 || r.height < 1 || r.width > (view?.width ?? Infinity) * 0.98) continue;
+			if (view && (r.bottom < view.top || r.top > view.bottom)) continue;
+			const d = live.createDiv({ cls: "opc-reader-live-box" });
+			Object.assign(d.style, { left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+		}
 	}
 
 	/** An EPUB picture: a copy goes into the vault (next to the book), and it becomes a highlight. */
@@ -852,6 +1046,7 @@ export class ReaderView extends FileView {
 		window.clearTimeout(p.timer);
 		p.area?.remove();
 		p.lasso?.svg.remove();
+		if (p.mark) this.drawLive(null);
 		this.press = null;
 		this.contentEl.removeClass("is-holding");
 	}
@@ -936,12 +1131,7 @@ export class ReaderView extends FileView {
 				it
 					.setTitle(this.t("reader.delete"))
 					.setIcon("trash-2")
-					.onClick(() => {
-						this.store?.remove(e.own!.id);
-						this.picked.delete(key);
-						if (e.refs.length) new Notice(this.t("reader.deleteLinked"));
-						this.redrawHighlights();
-					}),
+					.onClick(() => this.deleteHighlights([key])),
 			);
 		menu.showAtPosition({ x, y });
 	}
@@ -961,6 +1151,7 @@ export class ReaderView extends FileView {
 			new Notice(this.t("reader.addedToDrawer", { n: picked.length }));
 		});
 		this.button(bar, "link", this.t("reader.copyLinks"), () => void navigator.clipboard.writeText(picked.map((e) => this.linkOf(e)).join("\n")).then(() => new Notice(this.t("reader.copied"))));
+		if (picked.some((e) => e.own)) this.button(bar, "trash-2", this.t("reader.deletePicked"), () => this.deleteHighlights(picked.map((e) => e.key)));
 		this.button(bar, "x", this.t("reader.clearPicks"), () => {
 			this.picked.clear();
 			this.redrawHighlights();
@@ -977,6 +1168,7 @@ export class ReaderView extends FileView {
 		if (!this.ctx.settings.panel) return;
 		const head = panel.createDiv({ cls: "opc-reader-panel-head" });
 		head.createSpan({ text: this.t("reader.panel") });
+		if (this.entries().some((e) => e.own && !e.refs.length)) this.button(head, "eraser", this.t("reader.removeUnused"), () => this.removeUnused());
 		const list = panel.createDiv({ cls: "opc-reader-panel-list" });
 		const entries = this.entries();
 		if (!entries.length) list.createDiv({ cls: "opc-reader-panel-empty", text: this.t("reader.panelEmpty") });

@@ -32,7 +32,8 @@ import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
-import { afterForDir, clampScale, layoutTree, pathOf, relative, WORLD, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { afterForDir, clampScale, crossGap, layoutTree, pathOf, relative, WORLD, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 
 /** A group is shown as its name: a box of this size (card units). */
@@ -74,9 +75,43 @@ interface Shown {
 }
 
 type Press =
-	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean }
+	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
-	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: { card: string; dir: MapDir } | null };
+	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null }
+	| { kind: "plus"; id: number; card: string; add: "child" | "sibling" }
+	| { kind: "scale"; id: number; ids: string[]; cx: number; cy: number; d0: number; box: { x: number; y: number; w: number; h: number }; factor: number };
+
+/**
+ * Where a dragged branch goes: under `card`, growing toward `dir`. `after` places it among the
+ * card's children (undefined: after those that come first in that direction). `slot` is the
+ * sibling it was dropped beside (drawn as a bar), when it was dropped between siblings.
+ */
+interface DropTarget {
+	card: string;
+	dir: MapDir;
+	after?: string | null;
+	slot?: { ref: string; before: boolean };
+}
+
+/** A place between two siblings (or before the first, after the last), on screen. */
+interface Slot {
+	ref: string;
+	before: boolean;
+	parent: string;
+	dir: MapDir;
+	across: boolean;
+	x: number;
+	y: number;
+	len: number;
+	band: number;
+}
+
+/** A "+" button beside the card last tapped: a new child or a new sibling. */
+interface PlusDot {
+	add: "child" | "sibling";
+	x: number;
+	y: number;
+}
 
 export interface InfiniteMapHost {
 	settings(): Readonly<InfiniteMapSettings>;
@@ -106,6 +141,11 @@ export class InfiniteMap {
 	private pinch: { d: number; mx: number; my: number } | null = null;
 	private fly: number | null = null;
 	private lastTap = { id: "", at: 0 };
+	/** The card last tapped: its "+" buttons show beside it. */
+	private focus: string | null = null;
+	/** Where the view was before each jump (a tap, Fit, a new card): the Back button returns there. */
+	private history: Camera[] = [];
+	private backButton: HTMLElement | null = null;
 	private swallowClick = 0;
 	private picking = false;
 	private readonly picked = new Set<string>();
@@ -156,6 +196,16 @@ export class InfiniteMap {
 		if (id) {
 			const c = this.cards.get(id);
 			if (c) c.dirty = true;
+		}
+		this.request();
+	}
+
+	/** A stroke was drawn, changed or erased in this board box: the cards under it are drawn again. */
+	inkChanged(box: { x: number; y: number; width: number; height: number }): void {
+		for (const [id, c] of this.cards) {
+			const n = this.canvas.nodes.get(id);
+			if (!n) continue;
+			if (n.x < box.x + box.width && n.x + n.width > box.x && n.y < box.y + box.height && n.y + n.height > box.y) c.dirty = true;
 		}
 		this.request();
 	}
@@ -349,6 +399,8 @@ export class InfiniteMap {
 		const byId = new Map(shown.map((s) => [s.id, s]));
 		// Edges: from every card drawn (or its parent) to its children drawn.
 		g.lineCap = "round";
+		g.lineJoin = "round";
+		const edges = this.edgeStyle();
 		for (const [id, rel] of this.rels) {
 			const p = this.placed.get(id);
 			if (!p || p.parent === WORLD) continue;
@@ -364,13 +416,23 @@ export class InfiniteMap {
 			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * c.k));
 			g.beginPath();
 			g.moveTo(ax, ay);
-			if (p.dir === "right" || p.dir === "left") {
-				const mx = (ax + bx) / 2;
-				g.bezierCurveTo(mx, ay, mx, by, bx, by);
-			} else {
-				const my = (ay + by) / 2;
-				g.bezierCurveTo(ax, my, bx, my, bx, by);
-			}
+			const across = p.dir === "right" || p.dir === "left";
+			const mx = (ax + bx) / 2;
+			const my = (ay + by) / 2;
+			if (edges === "straight") g.lineTo(bx, by);
+			else if (edges === "elbow") {
+				// Right angles, the corners rounded a little (as the board's own connectors).
+				const r = Math.max(0, Math.min(10 * c.k, Math.abs(across ? by - ay : bx - ax) / 2, Math.abs(across ? mx - ax : my - ay)));
+				if (across) {
+					g.arcTo(mx, ay, mx, by, r);
+					g.arcTo(mx, by, bx, by, r);
+				} else {
+					g.arcTo(ax, my, bx, my, r);
+					g.arcTo(bx, my, bx, by, r);
+				}
+				g.lineTo(bx, by);
+			} else if (across) g.bezierCurveTo(mx, ay, mx, by, bx, by);
+			else g.bezierCurveTo(ax, my, bx, my, bx, by);
 			g.stroke();
 		}
 		for (const s of shown) {
@@ -382,6 +444,14 @@ export class InfiniteMap {
 			g.fill();
 			g.globalAlpha = 1;
 		}
+	}
+
+	/** How connectors are drawn: the setting, or as the board draws its own by default. */
+	private edgeStyle(): "curve" | "elbow" | "straight" {
+		const own = this.host.settings().edges;
+		if (own !== "board") return own;
+		const route = routingState.defaultRoute;
+		return route === "orthogonal" || route === "astar" ? "elbow" : route === "straight" ? "straight" : "curve";
 	}
 
 	/** Where an edge leaves its parent and reaches its child (screen). */
@@ -517,6 +587,7 @@ export class InfiniteMap {
 		// 100%, unless the card is bigger than the screen: then it fits.
 		const z = Math.min(1, (0.92 * W) / p.w, (0.85 * H) / p.h);
 		const to = cameraOn(id, p.w, p.h, z);
+		this.remember();
 		this.stopFly();
 		const t0 = performance.now();
 		const step = () => {
@@ -582,6 +653,8 @@ export class InfiniteMap {
 			});
 			return b;
 		};
+		this.backButton = button("arrow-left", t("infiniteMap.back"), () => this.goBack());
+		this.backButton.toggleClass("is-disabled", !this.history.length);
 		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(1 / 1.6));
 		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(1.6));
 		button("maximize", t("infiniteMap.fit"), () => {
@@ -591,6 +664,8 @@ export class InfiniteMap {
 		const grid = this.gridMode();
 		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
 		if (!grid && !this.canvas.readonly) {
+			button("undo-2", t("infiniteMap.undo"), () => this.canvas.undo());
+			button("redo-2", t("infiniteMap.redo"), () => this.canvas.redo());
 			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
 		}
@@ -617,8 +692,27 @@ export class InfiniteMap {
 		return cur;
 	}
 
+	/** The view now, kept for the Back button (before a jump). */
+	private remember(): void {
+		if (!this.placed.has(this.cam.anchor)) return;
+		const last = this.history[this.history.length - 1];
+		if (last && last.anchor === this.cam.anchor && Math.abs(last.cx - this.cam.cx) < 1 && Math.abs(last.cy - this.cam.cy) < 1 && Math.abs(last.z / this.cam.z - 1) < 0.01) return;
+		this.history.push({ ...this.cam });
+		if (this.history.length > 60) this.history.shift();
+		this.backButton?.toggleClass("is-disabled", false);
+	}
+
+	/** Back to where the view was before the last jump. */
+	goBack(): void {
+		let cam: Camera | undefined;
+		while ((cam = this.history.pop()) && !this.placed.has(cam.anchor));
+		this.backButton?.toggleClass("is-disabled", !this.history.length);
+		if (cam) this.flyToCamera(cam, false);
+	}
+
 	/** Glides to a camera given in any card's units. */
-	private flyToCamera(target: Camera): void {
+	private flyToCamera(target: Camera, keep = true): void {
+		if (keep) this.remember();
 		const rel = this.rels.get(target.anchor) ?? relative(this.placed, this.cam.anchor, () => true).get(target.anchor);
 		if (!rel) return void this.setCamera(target);
 		const from = rebase(this.cam, target.anchor, rel);
@@ -666,18 +760,35 @@ export class InfiniteMap {
 		}
 		if (this.pointers.size > 2) return;
 		capturePointer(this.el, e.pointerId);
+		const reach = e.pointerType === "mouse" ? 13 : 22;
+		const plus = this.plusDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
+		if (plus && this.focus) {
+			this.press = { kind: "plus", id: e.pointerId, card: this.focus, add: plus.add };
+			return;
+		}
+		const handle = this.picking ? this.scaleHandle() : null;
+		if (handle && Math.hypot(handle.box.x + handle.box.w - x, handle.box.y + handle.box.h - y) <= reach) {
+			const cx = handle.box.x + handle.box.w / 2;
+			const cy = handle.box.y + handle.box.h / 2;
+			this.press = { kind: "scale", id: e.pointerId, ids: handle.ids, cx, cy, d0: Math.max(8, Math.hypot(x - cx, y - cy)), box: handle.box, factor: 1 };
+			return;
+		}
 		if (this.picking) {
 			const card = this.cardAt(x, y);
 			if (card && this.picked.has(card) && !this.gridMode()) {
-				// A picked card held and dragged carries all the picked ones.
-				this.press = { kind: "card", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: e.pointerType === "mouse" };
+				// A picked card dragged carries all the picked ones at once (no hold first); held
+				// still, its menu opens for all of them.
+				const press: Press = { kind: "card", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: e.pointerType === "mouse", now: true };
+				this.press = press;
+				if (e.pointerType !== "mouse") press.timer = this.el.win.setTimeout(() => this.press === press && !press.moved && (press.held = true), HOLD_MS);
 				return;
 			}
 			this.press = { kind: "lasso", id: e.pointerId, points: [{ x, y }] };
 			return;
 		}
 		const card = this.cardAt(x, y);
-		const press: Press = { kind: card ? "card" : "pan", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: false };
+		// The pen moves a card's branch at once (fingers pan the view, or hold a card to move it).
+		const press: Press = { kind: card ? "card" : "pan", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: false, now: !!card && e.pointerType === "pen" };
 		this.press = press;
 		if (card && e.pointerType !== "mouse")
 			press.timer = this.el.win.setTimeout(() => {
@@ -711,6 +822,12 @@ export class InfiniteMap {
 			this.drawOverlay();
 			return;
 		}
+		if (p.kind === "plus") return;
+		if (p.kind === "scale") {
+			p.factor = Math.min(20, Math.max(0.05, Math.hypot(x - p.cx, y - p.cy) / p.d0));
+			this.drawOverlay();
+			return;
+		}
 		if (p.kind === "branch") {
 			p.x = x;
 			p.y = y;
@@ -724,7 +841,7 @@ export class InfiniteMap {
 			p.moved = true;
 			this.el.win.clearTimeout(p.timer);
 			// A held card (finger, pen) or a card dragged with the mouse: its branch moves.
-			const canMove = p.kind === "card" && p.card && !this.gridMode() && !this.canvas.readonly && (p.held || p.type === "mouse");
+			const canMove = p.kind === "card" && p.card && !this.gridMode() && !this.canvas.readonly && (p.held || p.now || p.type === "mouse");
 			if (canMove) {
 				const moving = this.picked.has(p.card!) && this.picked.size > 1 ? this.topPicked() : [p.card!];
 				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
@@ -755,8 +872,19 @@ export class InfiniteMap {
 		}
 		if (p.kind === "branch") {
 			this.endBranchDrag();
-			if (p.target) this.moveBranches(p.moving, p.target.card, p.target.dir);
+			if (p.target) this.moveBranches(p.moving, p.target.card, p.target.dir, p.target.after);
 			this.swallowClick = performance.now() + 300;
+			return;
+		}
+		if (p.kind === "plus") {
+			this.swallowClick = performance.now() + 300;
+			this.addCard(p.card, p.add);
+			return;
+		}
+		if (p.kind === "scale") {
+			this.swallowClick = performance.now() + 300;
+			if (Math.abs(p.factor - 1) > 0.01) this.scaleBy(p.ids, p.factor);
+			this.drawOverlay();
 			return;
 		}
 		this.el.win.clearTimeout(p.timer);
@@ -765,7 +893,14 @@ export class InfiniteMap {
 			this.swallowClick = performance.now() + 300;
 			return;
 		}
-		if (p.kind !== "card" || !p.card) return;
+		if (p.kind !== "card" || !p.card) {
+			// A tap on the background: the "+" buttons go.
+			if (this.focus) {
+				this.focus = null;
+				this.drawOverlay();
+			}
+			return;
+		}
 		// A hold without moving: the card's menu.
 		if (p.held) return this.cardMenu(p.card, e.clientX, e.clientY);
 		const now = performance.now();
@@ -775,6 +910,7 @@ export class InfiniteMap {
 			return;
 		}
 		this.lastTap = { id: p.card, at: now };
+		this.focus = p.card;
 		this.flyTo(p.card);
 	};
 
@@ -828,7 +964,11 @@ export class InfiniteMap {
 			e.preventDefault();
 			if (this.picking) this.togglePicking();
 			else this.host.close();
-		} else if (e.key === "+" || e.key === "=") this.zoomBy(1.4);
+		} else if (e.key === "Backspace") {
+			e.preventDefault();
+			this.goBack();
+		}
+		else if (e.key === "+" || e.key === "=") this.zoomBy(1.4);
 		else if (e.key === "-") this.zoomBy(1 / 1.4);
 	};
 
@@ -851,31 +991,76 @@ export class InfiniteMap {
 		return all.filter((id) => !all.some((o) => o !== id && this.branchOf(o).includes(id)));
 	}
 
-	/** Where a branch dragged to (x, y) would go: under the card there, growing toward the side nearest the pointer. */
-	private dropTarget(x: number, y: number, skip: ReadonlySet<string>): { card: string; dir: MapDir } | null {
-		let id = this.cardAt(x, y, skip);
-		if (!id) {
-			// Near a card (within its own height) counts too.
-			let best: Shown | null = null;
-			let dist = Infinity;
-			for (const s of this.shown) {
-				if (skip.has(s.id)) continue;
-				const dx = Math.max(s.x - x, 0, x - (s.x + s.w));
-				const dy = Math.max(s.y - y, 0, y - (s.y + s.h));
-				const d = Math.hypot(dx, dy);
-				if (d < Math.max(30, s.h) && d < dist) {
-					dist = d;
-					best = s;
-				}
-			}
-			id = best?.id ?? null;
+	/**
+	 * Where a branch dragged to (x, y) would go. Over a card: under it, growing toward the side
+	 * nearest the pointer. In the gap before or after a card: beside it, among its siblings (so a
+	 * branch can also go up a level, next to its old parent). Near a card: under it.
+	 */
+	private dropTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
+		const over = this.cardAt(x, y, skip);
+		if (over) return this.childTarget(over, x, y);
+		let best: { slot: Slot; d: number } | null = null;
+		for (const slot of this.slots(skip)) {
+			const along = slot.across ? y - slot.y : x - slot.x;
+			const cross = slot.across ? x - slot.x : y - slot.y;
+			if (Math.abs(along) > slot.band || Math.abs(cross) > slot.len / 2 + 10) continue;
+			const d = Math.hypot(along, cross / 4);
+			if (!best || d < best.d) best = { slot, d };
 		}
-		if (!id) return null;
+		if (best) {
+			const { slot } = best;
+			const kids = (this.placed.get(slot.parent)?.kids ?? []).filter((k) => !skip.has(k));
+			const i = kids.indexOf(slot.ref);
+			return { card: slot.parent, dir: slot.dir, after: slot.before ? (kids[i - 1] ?? null) : slot.ref, slot: { ref: slot.ref, before: slot.before } };
+		}
+		// Near a card (within its own height) counts too.
+		let near: Shown | null = null;
+		let dist = Infinity;
+		for (const s of this.shown) {
+			if (skip.has(s.id)) continue;
+			const dx = Math.max(s.x - x, 0, x - (s.x + s.w));
+			const dy = Math.max(s.y - y, 0, y - (s.y + s.h));
+			const d = Math.hypot(dx, dy);
+			if (d < Math.max(30, s.h) && d < dist) {
+				dist = d;
+				near = s;
+			}
+		}
+		return near ? this.childTarget(near.id, x, y) : null;
+	}
+
+	private childTarget(id: string, x: number, y: number): DropTarget {
 		const s = this.shown.find((v) => v.id === id)!;
 		const nx = (x - (s.x + s.w / 2)) / Math.max(1, s.w / 2);
 		const ny = (y - (s.y + s.h / 2)) / Math.max(1, s.h / 2);
 		const dir: MapDir = Math.abs(nx) >= Math.abs(ny) ? (nx >= 0 ? "right" : "left") : ny >= 0 ? "down" : "up";
 		return { card: id, dir };
+	}
+
+	/**
+	 * The places between siblings on screen: before and after every card that has a parent, in the
+	 * gap beside its branch. `across`: siblings stacked top to bottom (the slot is a horizontal bar).
+	 */
+	private slots(skip: ReadonlySet<string>): Slot[] {
+		const out: Slot[] = [];
+		for (const s of this.shown) {
+			const p = this.placed.get(s.id);
+			if (!p || p.parent === WORLD || skip.has(s.id) || skip.has(p.parent) || Math.max(s.w, s.h) < 12) continue;
+			const k = s.sr.k;
+			const gap = (crossGap(p.f) * k) / Math.max(1e-9, p.f);
+			const band = Math.max(9, gap / 2 + 2);
+			const across = p.dir === "right" || p.dir === "left";
+			if (across) {
+				const x = s.x + s.w / 2;
+				out.push({ ref: s.id, before: true, parent: p.parent, dir: p.dir, across, x, y: s.y + p.sub.minY * k - gap / 2, len: s.w, band });
+				out.push({ ref: s.id, before: false, parent: p.parent, dir: p.dir, across, x, y: s.y + p.sub.maxY * k + gap / 2, len: s.w, band });
+			} else {
+				const y = s.y + s.h / 2;
+				out.push({ ref: s.id, before: true, parent: p.parent, dir: p.dir, across, x: s.x + p.sub.minX * k - gap / 2, y, len: s.h, band });
+				out.push({ ref: s.id, before: false, parent: p.parent, dir: p.dir, across, x: s.x + p.sub.maxX * k + gap / 2, y, len: s.h, band });
+			}
+		}
+		return out;
 	}
 
 	private endBranchDrag(): void {
@@ -886,26 +1071,119 @@ export class InfiniteMap {
 
 	/**
 	 * Moves branches under `target`, growing toward `dir`: re-linked on the board (one undo step,
-	 * the grid's own paste), placed among the target's children after those growing up or left
-	 * first (the outline reads them first).
+	 * the grid's own paste), placed among the target's children after `after` (by default after
+	 * those growing up or left first: the outline reads them first). Branches that stay under the
+	 * same card only change places. With the setting on, a branch that changes level takes the size
+	 * of the cards already there.
 	 */
-	private moveBranches(ids: string[], target: string, dir: MapDir): void {
+	private moveBranches(ids: string[], target: string, dir: MapDir, after?: string | null): void {
 		const parent = this.canvas.nodes.get(target);
 		if (!parent || !ids.length) return;
 		const cards = ids.filter((id) => id !== target && !this.branchOf(id).includes(target));
 		if (!cards.length) return void new Notice(this.ctx.t("infiniteMap.cannotMove"));
-		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: cards, cut: true }, parent, true, null, (moved) => {
-			const siblings = (this.placed.get(target)?.kids ?? []).filter((k) => !cards.includes(k)).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
-			let after = afterForDir(siblings, dir);
+		const moving = new Set(cards);
+		const siblings = (this.placed.get(target)?.kids ?? []).filter((k) => !moving.has(k)).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
+		const first = after !== undefined ? after : afterForDir(siblings, dir);
+		const inherited = this.items.get(target)?.dir ?? this.host.settings().dir;
+		const mapDir = dir === inherited && this.placed.get(target)?.parent !== WORLD ? undefined : dir;
+		const size = this.adoptScale(target, moving, first);
+		const place = (moved: CanvasNodeLike[], resize: boolean) => {
+			let prev = first;
 			for (const n of moved) {
-				this.ctx.data.node(n).set({ mapDir: dir === (this.items.get(target)?.dir ?? this.host.settings().dir) ? undefined : dir });
-				recordChild(this.ctx, this.canvas, parent, n, after);
-				after = n.id;
+				this.ctx.data.node(n).set({ mapDir });
+				if (resize && size !== null) this.ctx.data.node(n).set({ mapScale: Math.abs(size - 1) < 1e-6 ? undefined : size });
+				recordChild(this.ctx, this.canvas, parent, n, prev);
+				prev = n.id;
 			}
-		});
-		if (!placed.length) return void new Notice(this.ctx.t("infiniteMap.cannotMove"));
+		};
+		if (cards.every((id) => this.placed.get(id)?.parent === target)) {
+			// Same parent: only the order and the direction change.
+			const nodes = cards.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+			mutate(this.ctx, this.canvas, () => place(nodes, false));
+		} else {
+			const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: cards, cut: true }, parent, true, null, (moved) => place(moved, true));
+			if (!placed.length) return void new Notice(this.ctx.t("infiniteMap.cannotMove"));
+		}
 		this.picked.clear();
 		this.renderBar();
+		this.boardChanged();
+	}
+
+	/**
+	 * The size a card takes under `parent` (setting on): that of the sibling beside it, else of the
+	 * parent's other children, else the parent's own (a level the size of the one above it). Null:
+	 * it keeps its own.
+	 */
+	private adoptScale(parent: string, exclude: ReadonlySet<string>, beside?: string | null): number | null {
+		if (!this.host.settings().adoptSize || this.gridMode()) return null;
+		const pp = this.placed.get(parent);
+		if (!pp) return null;
+		const kid = beside && !exclude.has(beside) && pp.kids.includes(beside) ? beside : pp.kids.find((k) => !exclude.has(k));
+		if (kid) return this.items.get(kid)?.f ?? null;
+		return pp.parent === WORLD ? null : (this.items.get(parent)?.f ?? null);
+	}
+
+	/** The "+" buttons beside the card last tapped: a child where its children grow, a sibling after it. */
+	private plusDots(): PlusDot[] {
+		const id = this.focus;
+		if (!id || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return [];
+		const s = this.shown.find((v) => v.id === id && v.dom);
+		const p = this.placed.get(id);
+		const node = this.canvas.nodes.get(id);
+		if (!s || !p || !node || nodeType(node) === "group") return [];
+		const kid = p.kids[0] ? this.placed.get(p.kids[0]) : undefined;
+		const childDir: MapDir = kid?.dir ?? (p.parent === WORLD ? this.host.settings().dir : p.dir);
+		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
+		const clash = sibDir === childDir;
+		const at = (dir: MapDir, along: number): [number, number] => {
+			const o = 20;
+			if (dir === "right") return [s.x + s.w + o, s.y + s.h * along];
+			if (dir === "left") return [s.x - o, s.y + s.h * along];
+			if (dir === "up") return [s.x + s.w * along, s.y - o];
+			return [s.x + s.w * along, s.y + s.h + o];
+		};
+		const [cx, cy] = at(childDir, clash ? 0.3 : 0.5);
+		const out: PlusDot[] = [{ add: "child", x: cx, y: cy }];
+		if (sibDir) {
+			const [sx, sy] = at(sibDir, clash ? 0.7 : 0.5);
+			out.push({ add: "sibling", x: sx, y: sy });
+		}
+		return out;
+	}
+
+	/** Free resizing: the picked branches (not roots) on screen, their frame and its corner handle. */
+	private scaleHandle(): { ids: string[]; box: { x: number; y: number; w: number; h: number } } | null {
+		if (!this.picking || !this.picked.size || this.gridMode() || this.canvas.readonly) return null;
+		const ids = this.topPicked().filter((id) => {
+			const p = this.placed.get(id);
+			return p && p.parent !== WORLD;
+		});
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+		for (const id of ids) {
+			const s = this.shown.find((v) => v.id === id);
+			if (!s) continue;
+			minX = Math.min(minX, s.x);
+			minY = Math.min(minY, s.y);
+			maxX = Math.max(maxX, s.x + s.w);
+			maxY = Math.max(maxY, s.y + s.h);
+		}
+		if (!ids.length || !Number.isFinite(minX)) return null;
+		return { ids, box: { x: minX - 6, y: minY - 6, w: maxX - minX + 12, h: maxY - minY + 12 } };
+	}
+
+	/** Every branch's own size times `factor` (free resizing). */
+	private scaleBy(ids: string[], factor: number): void {
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				if (!n) continue;
+				const v = clampScale((this.items.get(id)?.f ?? 1) * factor);
+				this.ctx.data.node(n).set({ mapScale: Math.abs(v - 1) < 0.005 ? undefined : v });
+			}
+		});
 		this.boardChanged();
 	}
 
@@ -924,7 +1202,25 @@ export class InfiniteMap {
 			ghost.setAttribute("cx", String(p.x));
 			ghost.setAttribute("cy", String(p.y));
 			ghost.setAttribute("r", "10");
-			const t = p.target ? this.shown.find((s) => s.id === p.target!.card) : null;
+			// The places between siblings near the pointer; the one taken is a bar.
+			const skip = new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)]));
+			for (const slot of this.slots(skip)) {
+				const on = p.target?.slot && p.target.slot.ref === slot.ref && p.target.slot.before === slot.before;
+				if (on) {
+					const bar = svg.createSvg("line", { cls: "opc-imap-slot-bar" });
+					const half = Math.max(14, slot.len / 2);
+					bar.setAttribute("x1", String(slot.across ? slot.x - half : slot.x));
+					bar.setAttribute("x2", String(slot.across ? slot.x + half : slot.x));
+					bar.setAttribute("y1", String(slot.across ? slot.y : slot.y - half));
+					bar.setAttribute("y2", String(slot.across ? slot.y : slot.y + half));
+				} else if (Math.hypot(slot.x - p.x, slot.y - p.y) < 260) {
+					const dot = svg.createSvg("circle", { cls: "opc-imap-slot" });
+					dot.setAttribute("cx", String(slot.x));
+					dot.setAttribute("cy", String(slot.y));
+					dot.setAttribute("r", "4");
+				}
+			}
+			const t = p.target && !p.target.slot ? this.shown.find((s) => s.id === p.target!.card) : null;
 			if (t && p.target) {
 				const frame = svg.createSvg("rect", { cls: "opc-imap-drop-card" });
 				frame.setAttribute("x", String(t.x - 3));
@@ -935,11 +1231,47 @@ export class InfiniteMap {
 				// The four places around it; the one taken is lit.
 				for (const dir of DIRS) {
 					const [cx, cy] = dir === "right" ? [t.x + t.w + 22, t.y + t.h / 2] : dir === "left" ? [t.x - 22, t.y + t.h / 2] : dir === "up" ? [t.x + t.w / 2, t.y - 22] : [t.x + t.w / 2, t.y + t.h + 22];
-					const dot = svg.createSvg("circle", { cls: `opc-imap-drop-dot${dir === p.target.dir ? " is-on" : ""}` });
+					const dot = svg.createSvg("circle", { cls: dir === p.target.dir ? ["opc-imap-drop-dot", "is-on"] : "opc-imap-drop-dot" });
 					dot.setAttribute("cx", String(cx));
 					dot.setAttribute("cy", String(cy));
 					dot.setAttribute("r", dir === p.target.dir ? "11" : "7");
 				}
+			}
+		}
+		for (const d of this.plusDots()) {
+			const g = svg.createSvg("g", { cls: d.add === "sibling" ? ["opc-imap-plus", "is-sibling"] : "opc-imap-plus" });
+			const c = g.createSvg("circle");
+			c.setAttribute("cx", String(d.x));
+			c.setAttribute("cy", String(d.y));
+			c.setAttribute("r", "11");
+			const plus = g.createSvg("path");
+			plus.setAttribute("d", `M${d.x - 5} ${d.y}H${d.x + 5}M${d.x} ${d.y - 5}V${d.y + 5}`);
+		}
+		const handle = this.scaleHandle();
+		if (handle) {
+			const sc = p?.kind === "scale" ? p : null;
+			const f = sc?.factor ?? 1;
+			const b = handle.box;
+			const w = b.w * f;
+			const h = b.h * f;
+			const x = sc ? b.x + b.w / 2 - w / 2 : b.x;
+			const y = sc ? b.y + b.h / 2 - h / 2 : b.y;
+			const frame = svg.createSvg("rect", { cls: "opc-imap-scale-box" });
+			frame.setAttribute("x", String(x));
+			frame.setAttribute("y", String(y));
+			frame.setAttribute("width", String(w));
+			frame.setAttribute("height", String(h));
+			const knob = svg.createSvg("rect", { cls: "opc-imap-scale-handle" });
+			knob.setAttribute("x", String(x + w - 9));
+			knob.setAttribute("y", String(y + h - 9));
+			knob.setAttribute("width", "18");
+			knob.setAttribute("height", "18");
+			knob.setAttribute("rx", "4");
+			if (sc) {
+				const label = svg.createSvg("text", { cls: "opc-imap-scale-label" });
+				label.setAttribute("x", String(x + w + 14));
+				label.setAttribute("y", String(y + h + 4));
+				label.textContent = `${Math.round(f * 100)}%`;
 			}
 		}
 	}
@@ -1140,15 +1472,20 @@ export class InfiniteMap {
 		const parentId = kind === "child" ? id : p?.parent;
 		const parent = parentId && parentId !== WORLD ? this.canvas.nodes.get(parentId) : undefined;
 		if (!parent) return;
+		// Its size (setting): a sibling's is the card's own, a child's that of the level it starts.
+		const size = kind === "sibling" ? (this.host.settings().adoptSize && !this.gridMode() ? (this.items.get(id)?.f ?? null) : null) : this.adoptScale(id, new Set());
 		const card = createCard(this.ctx, this.canvas, parent, [], kind === "sibling" ? node : null);
 		if (!card) return;
 		// A sibling keeps the direction of the card it was added from.
-		if (kind === "sibling") {
-			const dir = this.ctx.data.node(node).get().mapDir;
-			if (dir) mutate(this.ctx, this.canvas, () => this.ctx.data.node(card).set({ mapDir: dir }));
-		}
+		const dir = kind === "sibling" ? this.ctx.data.node(node).get().mapDir : undefined;
+		if (dir || (size !== null && Math.abs(size - 1) > 1e-6))
+			mutate(this.ctx, this.canvas, () => {
+				if (dir) this.ctx.data.node(card).set({ mapDir: dir });
+				if (size !== null && Math.abs(size - 1) > 1e-6) this.ctx.data.node(card).set({ mapScale: size });
+			});
 		this.boardChanged();
 		this.build();
+		this.focus = card.id;
 		this.flyTo(card.id, () => this.edit(card.id, true));
 	}
 
@@ -1278,6 +1615,10 @@ export class InfiniteMap {
 			},
 			settled: () => new Promise<void>((resolve) => this.settleWaiters.push(resolve)),
 			pan: (dx, dy) => this.setCamera(panBy(this.cam, dx, dy)),
+			zoom: (factor, x, y) => {
+				const box = this.el.getBoundingClientRect();
+				this.setCamera(zoomAt(this.cam, this.screen(), x - box.left, y - box.top, this.zoomRoom(this.cam, factor)));
+			},
 		};
 	}
 

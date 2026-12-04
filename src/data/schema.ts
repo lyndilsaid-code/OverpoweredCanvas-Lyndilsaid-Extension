@@ -432,6 +432,8 @@ export interface OpcEdge {
 	waypoints?: Point[];
 	/** Label position along the path, 0–1. */
 	labelT?: number;
+	/** Line thickness (px at 100% zoom); unset: the theme's. */
+	width?: number;
 	floating?: { from?: boolean; to?: boolean };
 	/** Presentation order among a node's outgoing edges. */
 	order?: number;

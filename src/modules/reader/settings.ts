@@ -33,6 +33,8 @@ export interface ReaderSettings {
 	linkTab: "reuse" | "new";
 	/** With a tool on (highlighter, area, lasso): one finger scrolls and only the pen draws, or one finger draws too. */
 	fingers: "scroll" | "draw";
+	/** The page bar at the bottom: a slider to move quickly through the pages. */
+	scrubber: boolean;
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -54,6 +56,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	linksInReader: true,
 	linkTab: "reuse",
 	fingers: "scroll",
+	scrubber: true,
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -89,5 +92,6 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		pdfDark: typeof s.pdfDark === "boolean" ? s.pdfDark : d.pdfDark,
 		linksInReader: typeof s.linksInReader === "boolean" ? s.linksInReader : d.linksInReader,
 		linkTab: s.linkTab === "new" ? "new" : "reuse",
+		scrubber: typeof s.scrubber === "boolean" ? s.scrubber : d.scrubber,
 	};
 }

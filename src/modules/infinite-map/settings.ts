@@ -15,7 +15,14 @@ export interface InfiniteMapSettings {
 	gridRatio: number;
 	/** A card smaller than this on screen (px wide) is drawn as a mark. */
 	minCard: number;
+	/** A card made or moved into a branch takes the size of the cards already there. */
+	adoptSize: boolean;
+	/** How the map draws its connectors: as the board does (its default route), or its own way. */
+	edges: MapEdges;
 }
+
+export type MapEdges = "board" | "curve" | "elbow" | "straight";
+export const MAP_EDGES: readonly MapEdges[] = ["board", "curve", "elbow", "straight"];
 
 export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	steps: [75, 50, 25],
@@ -25,6 +32,8 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	gridSizes: false,
 	gridRatio: 50,
 	minCard: 24,
+	adoptSize: true,
+	edges: "board",
 };
 
 const DIRS: readonly MapDir[] = ["right", "left", "up", "down"];
@@ -55,5 +64,7 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 		gridSizes: typeof s.gridSizes === "boolean" ? s.gridSizes : d.gridSizes,
 		gridRatio: num(s.gridRatio, 5, 100, d.gridRatio),
 		minCard: num(s.minCard, 4, 200, d.minCard),
+		adoptSize: typeof s.adoptSize === "boolean" ? s.adoptSize : d.adoptSize,
+		edges: MAP_EDGES.includes(s.edges as MapEdges) ? (s.edges as MapEdges) : d.edges,
 	};
 }

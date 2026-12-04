@@ -91,7 +91,7 @@ class ShelfPicker extends FuzzySuggestModal<TFolder> {
 	}
 }
 
-class ConfirmModal extends Modal {
+export class ConfirmModal extends Modal {
 	constructor(
 		app: App,
 		private readonly text: string,

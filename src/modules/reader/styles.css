@@ -630,3 +630,69 @@ body.opc-mod-reader .opc-reader-color-add input[type="color"] {
 	border: 0;
 	padding: 0;
 }
+
+/* The highlighter's words while the pen moves (drawn by the reader: the system may not show them). */
+body.opc-mod-reader .opc-reader-live {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 12;
+}
+body.opc-mod-reader .opc-reader-live-box {
+	position: absolute;
+	background: var(--opc-hl);
+	border-radius: 2px;
+	mix-blend-mode: multiply;
+}
+.theme-dark body.opc-mod-reader .opc-reader-live-box,
+body.theme-dark.opc-mod-reader .opc-reader-live-box {
+	mix-blend-mode: normal;
+}
+body.opc-mod-reader .opc-reader-button.is-disabled {
+	opacity: 0.4;
+}
+
+/* The page bar: a slider over the pages, under the book. */
+body.opc-mod-reader .opc-reader-scrub {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	padding: var(--size-4-1) var(--size-4-4) calc(var(--size-4-1) + env(safe-area-inset-bottom, 0px));
+	border-top: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+body.opc-mod-reader .opc-reader-scrub-range {
+	flex: 1 1 auto;
+	min-width: 0;
+	height: 28px;
+	touch-action: none;
+}
+body.opc-mod-reader .opc-reader-scrub-label {
+	flex: 0 0 auto;
+	min-width: 5.5em;
+	text-align: end;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-reader .opc-reader.has-scrub .opc-reader-pickbar {
+	bottom: 56px;
+}
+
+/* A PDF page's "end" block: under the words, it keeps a selection from running to the end of the page. */
+body.opc-mod-reader .opc-pdf-scroll {
+	position: relative;
+}
+body.opc-mod-reader .opc-pdf-text > .opc-pdf-end {
+	display: block;
+	position: absolute;
+	inset: 100% 0 0;
+	z-index: -1;
+	cursor: default;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-pdf-text.is-selecting > .opc-pdf-end {
+	top: 0;
+}

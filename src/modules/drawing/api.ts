@@ -25,6 +25,11 @@ export interface InkSurface {
 	placePreview(svg: SVGSVGElement, layer: SVGGElement, x: number, y: number): void;
 	/** Moves the view by a screen distance (the drag button). */
 	pan(dx: number, dy: number): void;
+	/**
+	 * Zooms the view by `factor` around a screen point. When given, two fingers on the drawing
+	 * overlay pinch and pan the view (a stroke the first finger began is dropped).
+	 */
+	zoom?(factor: number, x: number, y: number): void;
 	/** The view's position and zoom, so a palm's pan can be undone when the pen lands. */
 	view?: ViewState;
 	/** The card the stroke being drawn belongs to, when the surface knows it (a cell of the grid): the ink sticks to it. */

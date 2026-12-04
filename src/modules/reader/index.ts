@@ -213,6 +213,17 @@ export const readerModule = defineModule<ReaderSettings>({
 		ctx.addRibbonIcon("library", ctx.t("reader.library"), () => openLibrary());
 		ctx.addCommand({ id: "library", name: ctx.t("reader.openLibrary"), icon: "library", callback: () => openLibrary() });
 		ctx.addCommand({
+			id: "remove-unused",
+			name: ctx.t("reader.removeUnused"),
+			icon: "eraser",
+			checkCallback: (checking) => {
+				const view = app.workspace.getActiveViewOfType(ReaderView);
+				if (!view) return false;
+				if (!checking) view.removeUnused();
+				return true;
+			},
+		});
+		ctx.addCommand({
 			id: "open-in-reader",
 			name: ctx.t("reader.openInReader"),
 			icon: "book-open",
@@ -303,6 +314,10 @@ export const readerModule = defineModule<ReaderSettings>({
 					.setValue(ctx.settings.fingers)
 					.onChange((v) => void ctx.updateSettings({ fingers: v === "draw" ? "draw" : "scroll" })),
 			);
+		new Setting(el)
+			.setName(t("reader.scrubber"))
+			.setDesc(t("reader.scrubberDesc"))
+			.addToggle((x) => x.setValue(ctx.settings.scrubber).onChange((v) => void ctx.updateSettings({ scrubber: v })));
 		new Setting(el)
 			.setName(t("reader.holdMs.name"))
 			.setDesc(t("reader.holdMs.desc"))
