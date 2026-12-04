@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { freePath, isInside, previewOf, safeName, sortEntries } from "./items";
-import { HOME_DEFAULTS, sanitizeHome } from "./settings";
+import { HOME_DEFAULTS, afterRename, sanitizeHome } from "./settings";
+import { autoColor } from "./items";
 
 const e = (name: string, folder = false, mtime = 0) => ({ name, path: name, folder, mtime });
 
@@ -33,5 +34,21 @@ describe("home items", () => {
 	it("repairs settings", () => {
 		expect(sanitizeHome({ tileSize: 9999, sort: "size", newTabs: "no" }, HOME_DEFAULTS)).toMatchObject({ tileSize: 420, sort: "name", newTabs: true });
 		expect(sanitizeHome(undefined, HOME_DEFAULTS)).toEqual(HOME_DEFAULTS);
+	});
+
+	it("keeps colors and favorites through a rename", () => {
+		const s = { folderColors: { "Uni/Storia": "#ff0000", Diario: "#00ff00" }, favorites: ["Uni/Storia/a.md", "x.md"] };
+		expect(afterRename(s, "Uni", "Scuola")).toEqual({ folderColors: { "Scuola/Storia": "#ff0000", Diario: "#00ff00" }, favorites: ["Scuola/Storia/a.md", "x.md"] });
+		expect(afterRename(s, "Un", "X")).toBeNull();
+	});
+	it("repairs folder colors and keeps every favorite", () => {
+		const r = sanitizeHome({ folderColors: { a: "#123456", b: "red", "": "#fff" }, favorites: ["a", "a", 3, "b"], folderLook: "big" }, HOME_DEFAULTS);
+		expect(r.folderColors).toEqual({ a: "#123456" });
+		expect(r.favorites).toEqual(["a", "a", "b"]);
+		expect(r.folderLook).toBe("contents");
+	});
+	it("gives neighbours different automatic colors", () => {
+		expect(autoColor(0)).not.toBe(autoColor(1));
+		expect(autoColor(3)).toBe(autoColor(3));
 	});
 });

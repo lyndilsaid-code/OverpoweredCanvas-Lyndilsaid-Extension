@@ -527,6 +527,7 @@ const home: TutorialDefinition = {
 		},
 		{ title: "tut.home.new.title", body: "tut.home.new.body" },
 		{ title: "tut.home.menu.title", body: "tut.home.menu.body", touch: "tut.home.menu.touch" },
+		{ title: "tut.home.select.title", body: "tut.home.select.body", touch: "tut.home.select.touch" },
 		{ title: "tut.home.size.title", body: "tut.home.size.body" },
 		{ title: "tut.home.end.title", body: "tut.home.end.body" },
 	],
