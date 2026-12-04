@@ -81,7 +81,7 @@ interface Shown {
 type Press =
 	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
-	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null }
+	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null }
 	| { kind: "plus"; id: number; card: string; add: "child" | "sibling" }
 	| { kind: "scale"; id: number; ids: string[]; cx: number; cy: number; d0: number; box: { x: number; y: number; w: number; h: number }; factor: number };
 
@@ -95,6 +95,21 @@ interface DropTarget {
 	dir: MapDir;
 	after?: string | null;
 	slot?: { ref: string; before: boolean };
+	/** Dropped on the connector to `ref`: the piece hit (screen), the point on it, and the side taken. */
+	wire?: { ref: string; x1: number; y1: number; x2: number; y2: number; x: number; y: number; before: boolean; across: boolean };
+}
+
+/** A connector on screen: where it leaves the parent, its bend, where it reaches the child. */
+interface Wire {
+	id: string;
+	ax: number;
+	ay: number;
+	bx: number;
+	by: number;
+	mx: number;
+	my: number;
+	across: boolean;
+	k: number;
 }
 
 /** A place between two siblings (or before the first, after the last), on screen. */
@@ -121,6 +136,9 @@ export interface InfiniteMapHost {
 	settings(): Readonly<InfiniteMapSettings>;
 	updateSettings(patch: Partial<InfiniteMapSettings>): void;
 	close(): void;
+	/** Panes (set while the map can show several): the layout menu, and the pane under a screen point. */
+	panesMenu?(from: InfiniteMap, at: { x: number; y: number }): void;
+	paneAt?(x: number, y: number, from: InfiniteMap): InfiniteMap | null;
 }
 
 export class InfiniteMap {
@@ -162,6 +180,8 @@ export class InfiniteMap {
 	private canvasFont = 16;
 	private resizer: ResizeObserver;
 	private destroyed = false;
+	/** A branch dragged in from another pane: where it is over here and where it would go. */
+	private crossing: { x: number; y: number; skip: Set<string>; target: DropTarget | null } | null = null;
 
 	constructor(
 		private readonly app: App,
@@ -407,31 +427,21 @@ export class InfiniteMap {
 		g.lineCap = "round";
 		g.lineJoin = "round";
 		const edges = this.edgeStyle();
-		for (const [id, rel] of this.rels) {
+		for (const id of this.rels.keys()) {
 			const p = this.placed.get(id);
 			if (!p || p.parent === WORLD) continue;
-			const prel = this.rels.get(p.parent);
-			const pp = this.placed.get(p.parent);
-			if (!prel || !pp) continue;
-			const c = onScreen(this.cam, scr, rel);
-			const q = onScreen(this.cam, scr, prel);
-			if (c.k * Math.max(p.w, p.h) < 0.8) continue;
-			const [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
+			const w = this.wireOf(id, scr);
+			if (!w) continue;
+			const { ax, ay, bx, by, mx, my, across } = w;
 			if (!byId.has(id) && !byId.has(p.parent) && !segmentNear(ax, ay, bx, by, scr.W, scr.H)) continue;
 			g.strokeStyle = this.cardColor(id) ?? line;
-			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * c.k));
+			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * w.k));
 			g.beginPath();
 			g.moveTo(ax, ay);
-			const across = p.dir === "right" || p.dir === "left";
-			// The bend sits in the gap before the child's whole branch, not halfway to the card: a
-			// branch reaching back beside its card (a big branch above a small card) would cover it.
-			const near = p.dir === "right" ? Math.min(bx, c.ox + c.k * p.sub.minX) : p.dir === "left" ? Math.max(bx, c.ox + c.k * p.sub.maxX) : p.dir === "down" ? Math.min(by, c.oy + c.k * p.sub.minY) : Math.max(by, c.oy + c.k * p.sub.maxY);
-			const mx = across ? (ax + near) / 2 : (ax + bx) / 2;
-			const my = across ? (ay + by) / 2 : (ay + near) / 2;
 			if (edges === "straight") g.lineTo(bx, by);
 			else if (edges === "elbow") {
 				// Right angles, the corners rounded a little (as the board's own connectors).
-				const r = Math.max(0, Math.min(10 * c.k, Math.abs(across ? by - ay : bx - ax) / 2, Math.abs(across ? mx - ax : my - ay)));
+				const r = Math.max(0, Math.min(10 * w.k, Math.abs(across ? by - ay : bx - ax) / 2, Math.abs(across ? mx - ax : my - ay)));
 				if (across) {
 					g.arcTo(mx, ay, mx, by, r);
 					g.arcTo(mx, by, bx, by, r);
@@ -453,6 +463,89 @@ export class InfiniteMap {
 			g.fill();
 			g.globalAlpha = 1;
 		}
+	}
+
+	/** The connector to card `id` on screen (null for a root, or one too small to draw). */
+	private wireOf(id: string, scr: Screen & { W: number; H: number }): Wire | null {
+		const p = this.placed.get(id);
+		const rel = this.rels.get(id);
+		if (!p || !rel || p.parent === WORLD) return null;
+		const prel = this.rels.get(p.parent);
+		const pp = this.placed.get(p.parent);
+		if (!prel || !pp) return null;
+		const c = onScreen(this.cam, scr, rel);
+		const q = onScreen(this.cam, scr, prel);
+		if (c.k * Math.max(p.w, p.h) < 0.8) return null;
+		const [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
+		const across = p.dir === "right" || p.dir === "left";
+		// The bend sits in the gap before the child's whole branch, not halfway to the card: a
+		// branch reaching back beside its card (a big branch above a small card) would cover it.
+		const near = p.dir === "right" ? Math.min(bx, c.ox + c.k * p.sub.minX) : p.dir === "left" ? Math.max(bx, c.ox + c.k * p.sub.maxX) : p.dir === "down" ? Math.min(by, c.oy + c.k * p.sub.minY) : Math.max(by, c.oy + c.k * p.sub.maxY);
+		const mx = across ? (ax + near) / 2 : (ax + bx) / 2;
+		const my = across ? (ay + by) / 2 : (ay + near) / 2;
+		return { id, ax, ay, bx, by, mx, my, across, k: c.k };
+	}
+
+	/** The pieces of a connector as drawn (straight lines; a curve as short pieces along it). */
+	private wirePieces(w: Wire): [number, number, number, number][] {
+		const { ax, ay, bx, by, mx, my, across } = w;
+		const style = this.edgeStyle();
+		if (style === "straight") return [[ax, ay, bx, by]];
+		if (style === "elbow")
+			return across
+				? [
+						[ax, ay, mx, ay],
+						[mx, ay, mx, by],
+						[mx, by, bx, by],
+					]
+				: [
+						[ax, ay, ax, my],
+						[ax, my, bx, my],
+						[bx, my, bx, by],
+					];
+		const pts: [number, number][] = [];
+		for (let i = 0; i <= 12; i++) {
+			const t = i / 12;
+			const u = 1 - t;
+			const [c1x, c1y, c2x, c2y] = across ? [mx, ay, mx, by] : [ax, my, bx, my];
+			pts.push([u * u * u * ax + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * bx, u * u * u * ay + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * by]);
+		}
+		return pts.slice(1).map((q, i) => [pts[i]![0], pts[i]![1], q[0], q[1]]);
+	}
+
+	/**
+	 * A branch held over a connector: it goes beside the card the connector leads to, as its
+	 * sibling (same parent, same side), on the side of the connector the pointer is on: above or
+	 * below a piece that runs toward the card, before or after the card along a piece that runs
+	 * across (the shared stem of the siblings). Every piece after a bend is a place.
+	 */
+	private wireTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
+		const scr = this.screen();
+		const REACH = 14;
+		let best: { d: number; target: DropTarget } | null = null;
+		for (const s of this.shown) {
+			const p = this.placed.get(s.id);
+			if (!p || p.parent === WORLD || skip.has(s.id) || skip.has(p.parent)) continue;
+			const w = this.wireOf(s.id, scr);
+			if (!w) continue;
+			for (const [x1, y1, x2, y2] of this.wirePieces(w)) {
+				const len = Math.hypot(x2 - x1, y2 - y1);
+				if (len < 4) continue;
+				const t = Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / (len * len)));
+				const qx = x1 + t * (x2 - x1);
+				const qy = y1 + t * (y2 - y1);
+				const d = Math.hypot(x - qx, y - qy);
+				if (d > REACH || (best && d >= best.d)) continue;
+				// Along the growth (toward the card): the side of the line. Across (the stem): the side of the card.
+				const toward = w.across ? Math.abs(x2 - x1) >= Math.abs(y2 - y1) : Math.abs(y2 - y1) >= Math.abs(x2 - x1);
+				const before = w.across ? (toward ? y < qy : y < w.by) : toward ? x < qx : x < w.bx;
+				const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
+				const i = kids.indexOf(s.id);
+				const first = before !== (p.dir === "down" || p.dir === "left");
+				best = { d, target: { card: p.parent, dir: p.dir, after: first ? (kids[i - 1] ?? null) : s.id, wire: { ref: s.id, x1, y1, x2, y2, x: qx, y: qy, before, across: w.across } } };
+			}
+		}
+		return best?.target ?? null;
 	}
 
 	/** How connectors are drawn: the setting, or as the board draws its own by default. */
@@ -683,6 +776,11 @@ export class InfiniteMap {
 				button("baseline", t("textHighlight.color.button"), () => this.toggleMark("color"), this.marking === "color");
 			}
 		}
+		if (this.host.panesMenu)
+			button("layout-panel-left", t("infiniteMap.panes"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.host.panesMenu?.(this, { x: r.left, y: r.bottom });
+			});
 		button("x", t("infiniteMap.close"), () => this.host.close());
 		if (this.picking) {
 			bar.createSpan({ cls: "opc-imap-hint", text: this.picked.size ? t("infiniteMap.picked", { n: this.picked.size }) : t("infiniteMap.lassoHelp") });
@@ -845,7 +943,13 @@ export class InfiniteMap {
 		if (p.kind === "branch") {
 			p.x = x;
 			p.y = y;
-			p.target = this.dropTarget(x, y, new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])));
+			const skip = new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)]));
+			// Over another pane: that pane shows where the branch would go there.
+			const other = this.host.paneAt?.(e.clientX, e.clientY, this) ?? null;
+			if (p.other && p.other !== other) p.other.endCross();
+			p.other = other;
+			p.cross = other ? other.crossAt(e.clientX, e.clientY, skip) : null;
+			p.target = other ? null : this.dropTarget(x, y, skip);
 			this.drawOverlay();
 			return;
 		}
@@ -886,7 +990,9 @@ export class InfiniteMap {
 		}
 		if (p.kind === "branch") {
 			this.endBranchDrag();
-			if (p.target) this.moveBranches(p.moving, p.target.card, p.target.dir, p.target.after);
+			p.other?.endCross();
+			const target = p.other ? p.cross : p.target;
+			if (target) this.moveBranches(p.moving, target.card, target.dir, target.after);
 			this.swallowClick = performance.now() + 300;
 			return;
 		}
@@ -1013,6 +1119,8 @@ export class InfiniteMap {
 	private dropTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
 		const over = this.cardAt(x, y, skip);
 		if (over) return this.childTarget(over, x, y);
+		const wire = this.wireTarget(x, y, skip);
+		if (wire) return wire;
 		let best: { slot: Slot; d: number } | null = null;
 		for (const slot of this.slots(skip)) {
 			const along = slot.across ? y - slot.y : x - slot.x;
@@ -1224,13 +1332,15 @@ export class InfiniteMap {
 			const line = svg.createSvg("polyline", { cls: "opc-imap-lasso" });
 			line.setAttribute("points", p.points.map((q) => `${q.x},${q.y}`).join(" "));
 		}
-		if (p?.kind === "branch") {
+		const drag = p?.kind === "branch" && !p.other ? { x: p.x, y: p.y, target: p.target, skip: new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])) } : this.crossing;
+		if (drag) {
+			const p = drag;
 			const ghost = svg.createSvg("circle", { cls: "opc-imap-ghost" });
 			ghost.setAttribute("cx", String(p.x));
 			ghost.setAttribute("cy", String(p.y));
 			ghost.setAttribute("r", "10");
 			// The places between siblings near the pointer; the one taken is a bar.
-			const skip = new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)]));
+			const skip = p.skip;
 			for (const slot of this.slots(skip)) {
 				const on = p.target?.slot && p.target.slot.ref === slot.ref && p.target.slot.before === slot.before;
 				if (on) {
@@ -1247,7 +1357,33 @@ export class InfiniteMap {
 					dot.setAttribute("r", "4");
 				}
 			}
-			const t = p.target && !p.target.slot ? this.shown.find((s) => s.id === p.target!.card) : null;
+			const wire = p.target?.wire;
+			if (wire) {
+				// The piece of connector taken, and the two sides: the lit one is where the branch goes.
+				const seg = svg.createSvg("line", { cls: "opc-imap-wire-on" });
+				seg.setAttribute("x1", String(wire.x1));
+				seg.setAttribute("y1", String(wire.y1));
+				seg.setAttribute("x2", String(wire.x2));
+				seg.setAttribute("y2", String(wire.y2));
+				for (const side of [true, false]) {
+					const off = side ? -18 : 18;
+					const cx = wire.across ? wire.x : wire.x + off;
+					const cy = wire.across ? wire.y + off : wire.y;
+					const on = side === wire.before;
+					if (on) {
+						const stub = svg.createSvg("line", { cls: "opc-imap-wire-stub" });
+						stub.setAttribute("x1", String(wire.x));
+						stub.setAttribute("y1", String(wire.y));
+						stub.setAttribute("x2", String(cx));
+						stub.setAttribute("y2", String(cy));
+					}
+					const dot = svg.createSvg("circle", { cls: on ? ["opc-imap-drop-dot", "is-on"] : "opc-imap-drop-dot" });
+					dot.setAttribute("cx", String(cx));
+					dot.setAttribute("cy", String(cy));
+					dot.setAttribute("r", on ? "9" : "6");
+				}
+			}
+			const t = p.target && !p.target.slot && !wire ? this.shown.find((s) => s.id === p.target!.card) : null;
 			if (t && p.target) {
 				const frame = svg.createSvg("rect", { cls: "opc-imap-drop-card" });
 				frame.setAttribute("x", String(t.x - 3));
@@ -1693,6 +1829,48 @@ export class InfiniteMap {
 				this.setCamera(zoomAt(this.cam, this.screen(), x - box.left, y - box.top, this.zoomRoom(this.cam, factor)));
 			},
 		};
+	}
+
+	// ---------- panes ----------
+
+	/** A branch from another pane is over (x, y) on screen: shows where it would go here. */
+	crossAt(clientX: number, clientY: number, skip: Set<string>): DropTarget | null {
+		if (this.canvas.readonly || this.gridMode()) return this.endCross(), null;
+		const box = this.el.getBoundingClientRect();
+		const x = clientX - box.left;
+		const y = clientY - box.top;
+		const target = this.dropTarget(x, y, skip);
+		this.crossing = { x, y, skip, target };
+		this.drawOverlay();
+		return target;
+	}
+
+	endCross(): void {
+		if (!this.crossing) return;
+		this.crossing = null;
+		this.drawOverlay();
+	}
+
+	/** Where this pane sits (fractions of the board; null: the whole board) and whether it is the one in use. */
+	place(rect: { x: number; y: number; w: number; h: number } | null, active = false): void {
+		const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+		this.el.toggleClass("is-pane", !!rect);
+		this.el.toggleClass("is-active-pane", !!rect && active);
+		if (rect) this.el.setCssStyles({ inset: "auto", left: pct(rect.x), top: pct(rect.y), width: pct(rect.w), height: pct(rect.h) });
+		else this.el.setCssStyles({ inset: "", left: "", top: "", width: "", height: "" });
+		this.renderBar();
+		this.request();
+	}
+
+	/** The view, to keep and restore (panes remember theirs). */
+	camera(): Camera {
+		return { ...this.cam };
+	}
+
+	showCamera(cam: Camera): void {
+		if (!this.placed.has(cam.anchor) || ![cam.cx, cam.cy, cam.z].every(Number.isFinite) || cam.z <= 0) return;
+		this.cam = { ...cam };
+		this.request();
 	}
 
 	// ---------- the end ----------

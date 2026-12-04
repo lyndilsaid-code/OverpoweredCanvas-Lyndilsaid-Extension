@@ -6,6 +6,7 @@
  */
 import { ItemView, Menu, Notice, TFile, TFolder, normalizePath, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { logError } from "../../core/log";
 import { pressable, type PressDrag } from "../../ui/press";
 import { addSubmenu } from "../../ui/submenu";
 import { TextPromptModal } from "../../ui/text-prompt";
@@ -124,12 +125,23 @@ export class HomeView extends ItemView {
 		const scroll = el.scrollTop;
 		el.empty();
 		el.addClass("opc-home");
-		el.style.setProperty("--opc-home-tile", `${this.ctx.settings.tileSize}px`);
-		this.observer?.disconnect();
-		(this.leaf as unknown as { updateHeader?(): void }).updateHeader?.();
-		if (this.page === "notes") this.renderNotes();
-		else this.renderStart();
-		el.scrollTop = scroll;
+		try {
+			el.style.setProperty("--opc-home-tile", `${this.ctx.settings.tileSize}px`);
+			this.observer?.disconnect();
+			(this.leaf as unknown as { updateHeader?(): void }).updateHeader?.();
+			if (this.page === "notes") this.renderNotes();
+			else this.renderStart();
+			el.scrollTop = scroll;
+		} catch (e) {
+			// Never a blank tab: say what failed, and keep a way out.
+			logError("[overpowered-canvas] home: drawing the home screen failed", e);
+			el.empty();
+			const box = el.createDiv({ cls: "opc-home-failed" });
+			box.createEl("p", { text: this.ctx.t("home.failed") });
+			box.createEl("pre", { text: e instanceof Error ? `${e.message}\n${e.stack ?? ""}` : String(e) });
+			const again = box.createEl("button", { cls: "mod-cta", text: this.ctx.t("home.retry") });
+			again.addEventListener("click", () => this.show("start", ""));
+		}
 	}
 
 	// ---------- start page ----------

@@ -117,6 +117,16 @@ export class ReaderView extends FileView {
 		this.navigation = true;
 	}
 
+	override onload(): void {
+		super.onload();
+		this.registerDomEvent(activeWindow, "keydown", this.fullKey);
+	}
+
+	override onunload(): void {
+		this.setFull(false);
+		super.onunload();
+	}
+
 	private get ctx() {
 		return this.host.ctx;
 	}
@@ -228,6 +238,7 @@ export class ReaderView extends FileView {
 	}
 
 	override async onUnloadFile(_file: TFile): Promise<void> {
+		this.setFull(false);
 		this.savePosition();
 		for (const c of this.cleanups) c();
 		this.cleanups = [];
@@ -325,8 +336,25 @@ export class ReaderView extends FileView {
 		this.button(bar, "lasso", this.t("reader.lasso"), () => this.setMode(this.mode === "lasso" ? "read" : "lasso"), this.mode === "lasso");
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
+		this.button(bar, this.full ? "minimize" : "maximize", this.t(this.full ? "reader.fullExit" : "reader.full"), () => this.setFull(!this.full), this.full).addClass("opc-reader-full-button");
 		this.updateStatus();
 	}
+
+	/** Reading mode: the book over the whole screen, only this bar left (Esc or the button ends it). */
+	private full = false;
+	private setFull(on: boolean): void {
+		if (this.full === on) return;
+		this.full = on;
+		this.containerEl.toggleClass("opc-reader-full", on);
+		activeDocument.body.toggleClass("opc-reader-full-on", on);
+		this.renderBar();
+	}
+	private fullKey = (e: KeyboardEvent) => {
+		if (this.full && e.key === "Escape" && !activeDocument.querySelector(".modal, .menu")) {
+			e.preventDefault();
+			this.setFull(false);
+		}
+	};
 
 	private updateStatus(): void {
 		if (!this.statusEl || !this.surface) return;

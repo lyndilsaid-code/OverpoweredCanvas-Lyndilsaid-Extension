@@ -3,13 +3,17 @@
  * limit, where every branch has its own size relative to the level above. It is a mode of the same
  * canvas, like the grid and the columns: everything it changes is written to the board.
  */
-import { Setting, setIcon, setTooltip } from "obsidian";
+import { Menu, Setting, setIcon, setTooltip } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
 import { infiniteMapHost } from "./api";
 import { InfiniteMap } from "./view";
+import type { Camera } from "./camera";
+import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "../presentation/panes";
+
+const LAYOUT_ICONS: Record<PaneLayout, string> = { "1": "square", "2v": "columns-2", "2h": "rows-2", "1+2": "layout-panel-left", "3": "columns-3", "4": "layout-grid" };
 
 type Ctx = ModuleContext<InfiniteMapSettings>;
 
@@ -24,45 +28,205 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 	sanitizeSettings: (raw, defaults) => sanitizeInfiniteMap(raw, defaults),
 
 	enable(ctx: Ctx) {
-		const maps = new Map<CanvasLike, InfiniteMap>();
+		/** The map open on a canvas, in one pane or several (same tab, each with its own view). */
+		interface MapSet {
+			maps: InfiniteMap[];
+			layout: PaneLayout;
+			splits: number[];
+			active: number;
+			lines: HTMLElement[];
+		}
+		const sets = new Map<CanvasLike, MapSet>();
+		const allMaps = () => [...sets.values()].flatMap((s) => s.maps);
+		const activeOf = (canvas: CanvasLike) => {
+			const set = sets.get(canvas);
+			return set ? (set.maps[set.active] ?? set.maps[0] ?? null) : null;
+		};
+
+		/** The layout of the panes of a note is kept on this device, with each pane's view. */
+		const paneKey = (canvas: CanvasLike) => `opc-imap-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
+		const storePanes = (canvas: CanvasLike) => {
+			const set = sets.get(canvas);
+			if (!set) return;
+			try {
+				if (set.layout === "1") window.localStorage.removeItem(paneKey(canvas));
+				else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: set.layout, splits: set.splits, cams: set.maps.map((m) => m.camera()) }));
+			} catch {
+				// Storage can be off (private mode): the panes just aren't remembered.
+			}
+		};
+		const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cams: Camera[] } | null => {
+			try {
+				const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cams?: unknown } | null;
+				if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;
+				const splits = Array.isArray(raw.splits) ? raw.splits.filter((v): v is number => typeof v === "number") : [];
+				const cams = Array.isArray(raw.cams) ? (raw.cams as Camera[]) : [];
+				return { layout: raw.layout, splits: clampSplits(raw.layout, splits), cams };
+			} catch {
+				return null;
+			}
+		};
+
+		const placePanes = (canvas: CanvasLike) => {
+			const set = sets.get(canvas);
+			if (!set) return;
+			for (const line of set.lines) line.remove();
+			set.lines = [];
+			if (set.layout === "1") {
+				set.maps[0]?.place(null);
+				return;
+			}
+			const rects = paneRects(set.layout, set.splits);
+			set.maps.forEach((m, i) => m.place(rects[i] ?? null, i === set.active));
+			const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+			set.lines = paneDividers(set.layout, set.splits).map((div, index) => {
+				const line = canvas.wrapperEl.createDiv({ cls: `opc-toc-pane-line opc-imap-pane-line is-${div.axis}` });
+				line.setCssStyles({ left: pct(div.x), top: pct(div.y), width: div.axis === "x" ? "" : pct(div.w), height: div.axis === "y" ? "" : pct(div.h) });
+				line.addEventListener("pointerdown", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					try {
+						line.setPointerCapture(e.pointerId);
+					} catch {
+						// Synthetic pointers can't be captured.
+					}
+					line.addClass("is-dragging");
+					const box = canvas.wrapperEl.getBoundingClientRect();
+					const move = (ev: PointerEvent) => {
+						const at = div.axis === "x" ? (ev.clientX - box.left) / Math.max(1, box.width) : (ev.clientY - box.top) / Math.max(1, box.height);
+						set.splits = moveSplit(set.layout, set.splits, div.split, at);
+						const next = paneRects(set.layout, set.splits);
+						set.maps.forEach((m, i) => m.place(next[i] ?? null, i === set.active));
+						const d = paneDividers(set.layout, set.splits)[index];
+						if (d) line.setCssStyles({ left: pct(d.x), top: pct(d.y), width: d.axis === "x" ? "" : pct(d.w), height: d.axis === "y" ? "" : pct(d.h) });
+					};
+					const up = () => {
+						line.removeEventListener("pointermove", move);
+						line.removeEventListener("pointerup", up);
+						line.removeEventListener("pointercancel", up);
+						line.removeClass("is-dragging");
+						placePanes(canvas);
+						storePanes(canvas);
+					};
+					line.addEventListener("pointermove", move);
+					line.addEventListener("pointerup", up);
+					line.addEventListener("pointercancel", up);
+				});
+				return line;
+			});
+		};
 
 		const close = (canvas: CanvasLike) => {
-			const map = maps.get(canvas);
-			if (!map) return;
-			maps.delete(canvas);
-			map.destroy();
+			const set = sets.get(canvas);
+			if (!set) return;
+			storePanes(canvas);
+			sets.delete(canvas);
+			for (const line of set.lines) line.remove();
+			for (const m of set.maps) m.destroy();
 			canvas.wrapperEl.removeClass("opc-imap-open");
 		};
 
+		const makeMap = (canvas: CanvasLike): InfiniteMap => {
+			const map = new InfiniteMap(ctx.app, ctx as unknown as ModuleContext<object>, canvas, {
+				settings: () => ctx.settings,
+				updateSettings: (patch) => void ctx.updateSettings(patch),
+				close: () => close(canvas),
+				panesMenu: (_from, at) => panesMenu(canvas, at),
+				paneAt: (x, y, from) => {
+					const set = sets.get(canvas);
+					if (!set || set.maps.length < 2) return null;
+					for (const m of set.maps) {
+						if (m === from) continue;
+						const r = m.el.getBoundingClientRect();
+						if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return m;
+					}
+					return null;
+				},
+			});
+			// The pane touched last is the one keys and commands act on.
+			map.el.addEventListener(
+				"pointerdown",
+				() => {
+					const set = sets.get(canvas);
+					if (!set) return;
+					const i = set.maps.indexOf(map);
+					if (i < 0 || i === set.active) return;
+					set.active = i;
+					set.maps.forEach((m, k) => m.el.toggleClass("is-active-pane", set.layout !== "1" && k === i));
+				},
+				true,
+			);
+			return map;
+		};
+
+		/** Shows the map in `layout`: panes are added (each starting at the view of the one in use) or removed. */
+		const setLayout = (canvas: CanvasLike, layout: PaneLayout, cams: Camera[] = [], splits?: number[]) => {
+			const set = sets.get(canvas);
+			if (!set) return;
+			const n = paneCount(layout);
+			const from = set.maps[set.active] ?? set.maps[0];
+			while (set.maps.length > n) set.maps.pop()?.destroy();
+			while (set.maps.length < n) {
+				const m = makeMap(canvas);
+				const cam = cams[set.maps.length] ?? from?.camera();
+				if (cam) m.showCamera(cam);
+				set.maps.push(m);
+			}
+			cams.forEach((c, i) => c && set.maps[i]?.showCamera(c));
+			set.splits = clampSplits(layout, splits ?? (layout === set.layout ? set.splits : defaultSplits(layout)));
+			set.layout = layout;
+			set.active = Math.min(set.active, n - 1);
+			placePanes(canvas);
+			storePanes(canvas);
+		};
+
+		const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => {
+			const set = sets.get(canvas);
+			if (!set) return;
+			const menu = new Menu();
+			for (const layout of PANE_LAYOUTS)
+				menu.addItem((item) =>
+					item
+						.setTitle(ctx.t(`presentation.toc.panes.${layout}`))
+						.setIcon(LAYOUT_ICONS[layout])
+						.setChecked(layout === set.layout)
+						.onClick(() => setLayout(canvas, layout, [], defaultSplits(layout))),
+				);
+			menu.showAtPosition(at);
+		};
+
 		const open = (canvas: CanvasLike) => {
-			if (maps.has(canvas)) return;
+			if (sets.has(canvas)) return;
 			try {
 				canvas.wrapperEl.addClass("opc-imap-open");
-				const map = new InfiniteMap(ctx.app, ctx as unknown as ModuleContext<object>, canvas, {
-					settings: () => ctx.settings,
-					updateSettings: (patch) => void ctx.updateSettings(patch),
-					close: () => close(canvas),
-				});
-				maps.set(canvas, map);
+				const set: MapSet = { maps: [], layout: "1", splits: [], active: 0, lines: [] };
+				sets.set(canvas, set);
+				set.maps.push(makeMap(canvas));
+				const kept = loadPanes(canvas);
+				if (kept) setLayout(canvas, kept.layout, kept.cams, kept.splits);
 			} catch (e) {
+				close(canvas);
 				canvas.wrapperEl.removeClass("opc-imap-open");
 				logError("infinite-map: open", e);
 			}
 		};
 
-		const toggle = (canvas: CanvasLike) => (maps.has(canvas) ? close(canvas) : open(canvas));
+		const toggle = (canvas: CanvasLike) => (sets.has(canvas) ? close(canvas) : open(canvas));
 
 		// Board changes: the map is laid out again (on the next frame, once for many changes).
 		const changed = (canvas: CanvasLike | undefined, id?: string) => {
-			if (canvas) maps.get(canvas)?.boardChanged(id);
+			if (canvas) for (const m of sets.get(canvas)?.maps ?? []) m.boardChanged(id);
 		};
 		// A stroke is its own card on the board, drawn on the cards it lies on: those are drawn again.
 		const isInk = (n: CanvasNodeLike) => ctx.data.node(n).get().kind === "ink";
 		const node = (n: CanvasNodeLike, own: boolean) => {
-			const map = n.canvas ? maps.get(n.canvas) : undefined;
-			if (!map) return;
-			if (isInk(n)) map.inkChanged({ x: n.x, y: n.y, width: n.width, height: n.height });
-			map.boardChanged(own ? n.id : undefined);
+			const list = n.canvas ? (sets.get(n.canvas)?.maps ?? []) : [];
+			if (!list.length) return;
+			const ink = isInk(n);
+			for (const map of list) {
+				if (ink) map.inkChanged({ x: n.x, y: n.y, width: n.width, height: n.height });
+				map.boardChanged(own ? n.id : undefined);
+			}
 		};
 		ctx.on("node-set-data", (n) => node(n, true));
 		ctx.on("node-extra-change", (n) => node(n, true));
@@ -74,11 +238,15 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		ctx.on("data-load", (c) => changed(c));
 		ctx.on("history-apply", (c) => changed(c));
 		ctx.on("root-extra-change", (c) => changed(c));
-		ctx.onSettingsChange(() => maps.forEach((m) => m.refreshAll()));
+		ctx.onSettingsChange(() => allMaps().forEach((m) => m.refreshAll()));
 
-		ctx.register(() => [...maps.keys()].forEach(close));
-		infiniteMapHost.map = (canvas) => maps.get(canvas) ?? null;
-		ctx.register(() => (infiniteMapHost.map = null));
+		ctx.register(() => [...sets.keys()].forEach(close));
+		infiniteMapHost.map = (canvas) => activeOf(canvas);
+		infiniteMapHost.setLayout = (canvas, layout) => setLayout(canvas, layout, [], defaultSplits(layout));
+		ctx.register(() => {
+			infiniteMapHost.map = null;
+			infiniteMapHost.setLayout = null;
+		});
 
 		ctx.addCommand({
 			id: "toggle",
