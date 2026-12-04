@@ -3,13 +3,17 @@
  * and the notes of the vault as big tiles, folder by folder. It can open when Obsidian starts and
  * in every new empty tab, and new files made while it shows a folder go into that folder.
  */
-import { Setting, TFolder, type WorkspaceLeaf } from "obsidian";
+import { Notice, normalizePath, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { logError, logWarn } from "../../core/log";
+import { logError } from "../../core/log";
+import { homeReport } from "./check";
 import { HOME_DEFAULTS, afterRename, sanitizeHome, type HomeSettings } from "./settings";
 import { HOME_VIEW, HomeView } from "./view";
 
 type Ctx = ModuleContext<HomeSettings>;
+
+/** The check, for the settings button (set while the module is on). */
+const homeCheck: { run: (() => Promise<void>) | null } = { run: null };
 
 export const homeModule = defineModule<HomeSettings>({
 	id: "home",
@@ -24,16 +28,76 @@ export const homeModule = defineModule<HomeSettings>({
 		const app = ctx.app;
 		const homes = () => app.workspace.getLeavesOfType(HOME_VIEW).map((l) => l.view).filter((v): v is HomeView => v instanceof HomeView);
 
+		// ---- The home screen check: a note with everything that decides whether a home tab is drawn.
+		const saveReport = async (leaf: WorkspaceLeaf | null, why: string): Promise<TFile | null> => {
+			const text = homeReport(app, leaf, { why, settings: ctx.settings, modules: ctx.inspect.activeModules().join(", ") });
+			const folder = normalizePath(ctx.filesFolder());
+			if (!app.vault.getAbstractFileByPath(folder)) await app.vault.createFolder(folder).catch(() => undefined);
+			const path = normalizePath(`${folder}/Home check.md`);
+			const file = app.vault.getAbstractFileByPath(path);
+			if (file instanceof TFile) await app.vault.modify(file, text);
+			else await app.vault.create(path, text);
+			const saved = app.vault.getAbstractFileByPath(path);
+			return saved instanceof TFile ? saved : null;
+		};
+		/** The home tab is on screen and drawn: shown, with content, and nothing drawn over its middle. */
+		const drawn = (view: HomeView): boolean => {
+			const el = view.containerEl;
+			if (!el.isShown() || !view.contentEl.childElementCount) return false;
+			const r = el.getBoundingClientRect();
+			if (r.width < 2 || r.height < 2) return false;
+			const hit = el.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+			return !hit || el.contains(hit) || !!hit.closest(".menu, .modal-container, .notice-container, .tooltip");
+		};
+		/** The tab in front of its group. */
+		const inFront = (leaf: WorkspaceLeaf) => {
+			const group = (leaf as unknown as { parent?: { children?: unknown[]; currentTab?: number } }).parent;
+			return !group?.children || group.children[group.currentTab ?? -1] === leaf;
+		};
+		// A home tab that should be on screen but is not drawn: the check runs by itself (once per
+		// start), the note is saved and a notice says where.
+		let reported = false;
+		const watch = (leaf: WorkspaceLeaf) => {
+			window.setTimeout(() => {
+				const view = leaf.view;
+				if (reported || !(view instanceof HomeView) || !inFront(leaf) || drawn(view)) return;
+				reported = true;
+				logError("[overpowered-canvas] home: the home tab is not drawn; see the Home check note");
+				void saveReport(leaf, "automatic: the home tab was not drawn")
+					.then((file) => file && new Notice(ctx.t("home.check.auto", { path: file.path }), 15000))
+					.catch((e) => logError("[overpowered-canvas] home: check", e));
+			}, 900);
+		};
+		const runCheck = async () => {
+			let leaf = app.workspace.getMostRecentLeaf();
+			if (!(leaf?.view instanceof HomeView)) leaf = app.workspace.getLeavesOfType(HOME_VIEW).find(inFront) ?? app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? null;
+			if (!leaf) {
+				openHome();
+				await new Promise((r) => window.setTimeout(r, 900));
+				leaf = app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? null;
+			}
+			const file = await saveReport(leaf, "asked");
+			if (!file) return;
+			new Notice(ctx.t("home.check.saved", { path: file.path }));
+			await app.workspace.getLeaf("tab").openFile(file);
+		};
+
 		/** The home screen in `leaf`, else in its open tab, else in a new tab. */
 		const openHome = (leaf?: WorkspaceLeaf, page: "start" | "notes" = "start") => {
 			const target = leaf ?? app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? app.workspace.getLeaf("tab");
-			void target.setViewState({ type: HOME_VIEW, state: { page, folder: "" }, active: true }).then(() => app.workspace.revealLeaf(target));
+			void target
+				.setViewState({ type: HOME_VIEW, state: { page, folder: "" }, active: true })
+				.then(() => app.workspace.revealLeaf(target))
+				.then(() => watch(target));
 		};
 
 		ctx.registerView(HOME_VIEW, (leaf) => new HomeView(leaf, ctx));
 		ctx.addRibbonIcon("home", ctx.t("home.title"), () => openHome());
 		ctx.addCommand({ id: "open", name: ctx.t("home.open.command"), icon: "home", callback: () => openHome() });
 		ctx.addCommand({ id: "notes", name: ctx.t("home.notes.command"), icon: "files", callback: () => openHome(undefined, "notes") });
+		ctx.addCommand({ id: "check", name: ctx.t("home.check.command"), icon: "stethoscope", callback: () => void runCheck().catch((e) => logError("[overpowered-canvas] home: check", e)) });
+		homeCheck.run = runCheck;
+		ctx.register(() => (homeCheck.run = null));
 
 		// New files from Obsidian's own commands go into the folder the home screen shows.
 		const fm = app.fileManager as unknown as { getNewFileParent(sourcePath: string, newFilePath?: string): TFolder };
@@ -103,18 +167,13 @@ export const homeModule = defineModule<HomeSettings>({
 							if (!shown) return;
 							await app.workspace.revealLeaf(leaf);
 							app.workspace.setActiveLeaf(leaf, { focus: true });
-							// Still not drawn: say what the tab looks like (Diagnostics debug log) and show it again.
+							// Still not drawn: shown again, and the check saves its note.
 							window.setTimeout(() => {
 								if (leaf.view !== view || view.containerEl.isShown()) return;
-								const box = view.containerEl.getBoundingClientRect();
-								const parent = view.containerEl.parentElement;
-								logWarn(
-									"[overpowered-canvas] home: new tab not drawn",
-									JSON.stringify({ connected: view.containerEl.isConnected, w: Math.round(box.width), h: Math.round(box.height), display: parent ? getComputedStyle(parent).display : "none", parent: parent?.className ?? "", leafShown: (leaf as unknown as { containerEl?: HTMLElement }).containerEl?.isShown() ?? null }),
-								);
 								void app.workspace.revealLeaf(leaf);
 								view.render();
 							}, 400);
+							watch(leaf);
 						})
 						.catch((e) => logError("[overpowered-canvas] home: new tab", e))
 						.finally(() => taking.delete(leaf));
@@ -157,6 +216,10 @@ export const homeModule = defineModule<HomeSettings>({
 
 	renderSettings(el, ctx) {
 		const t = ctx.t;
+		new Setting(el)
+			.setName(t("home.check.name"))
+			.setDesc(t("home.check.desc"))
+			.addButton((b) => b.setButtonText(t("home.check.button")).onClick(() => void homeCheck.run?.()));
 		const toggle = (key: "atStartup" | "newTabs" | "preview" | "newHere") =>
 			new Setting(el)
 				.setName(t(`home.${key}.name`))

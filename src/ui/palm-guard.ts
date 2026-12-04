@@ -19,9 +19,9 @@
 /** A pen keeps fingers out for this long after its last event. */
 export const PEN_GRACE_MS = 800;
 /** A pen pressed but silent this long lost its release (it happens on tablets): it no longer counts. */
-const PEN_STALE_MS = 3000;
+export const PEN_STALE_MS = 3000;
 /** A contact this large (CSS px, either side) is a palm, not a finger (once a pen was seen). */
-const PALM_SIZE = 64;
+export const PALM_SIZE = 64;
 /** A long-press menu opened this soon after a palm's gesture was cancelled is its own: dropped. */
 const MENU_GUARD_MS = 400;
 

@@ -25,7 +25,7 @@ import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
-import type { ViewState } from "../../ui/palm-guard";
+import { PALM_SIZE, PEN_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "./panes";
 
@@ -115,6 +115,8 @@ export function tocKey(level: Level): string {
 
 interface Press {
 	id: number;
+	/** The pointer's kind (mouse, pen, touch). */
+	type?: string;
 	x: number;
 	y: number;
 	moved: boolean;
@@ -313,6 +315,8 @@ export class TocView {
 	private arrangement: TocArrangement = { rows: [] };
 	private children: string[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
+	/** When a pen last pressed or moved over this view (0: never). */
+	private penLast = 0;
 	private press: Press | null = null;
 	private pinch: { dist: number; zoom: number; mid: { x: number; y: number } } | null = null;
 	private drag: Drag | null = null;
@@ -1056,6 +1060,16 @@ export class TocView {
 			target = this.underOverlays(evt.clientX, evt.clientY) ?? target;
 		}
 		if (target.closest("textarea, .opc-toc-controls")) return;
+		if (evt.pointerType === "pen") this.penLast = Date.now();
+		// A palm resting while the pen works (pressed, or just lifted between two moves): ignored.
+		// Its touch was the first one, so it counted as a new gesture and took the pen's press: the
+		// palm then moved the view instead of the card the pen was moving.
+		// A pen press silent for seconds lost its release: fingers work again.
+		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_GRACE_MS);
+		if (evt.pointerType === "touch" && (penBusy || (this.penLast > 0 && (evt.width > PALM_SIZE || evt.height > PALM_SIZE)))) {
+			evt.preventDefault();
+			return;
+		}
 		// A primary press starts a new gesture: a pointer whose release never came (a pen or finger
 		// lifted over another pane, or outside the view) would make this one a pinch, which moves
 		// the view instead of the card and stops the lasso's picks from moving.
@@ -1109,7 +1123,7 @@ export class TocView {
 		const lasso = this.selecting && !many && !open && !up;
 		if (lasso) moving = null;
 		if (many) moving = { kind: "card", card: cell! };
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
+		this.press = { id: evt.pointerId, type: evt.pointerType, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
 		this.clearLongPress();
 		// A long press on a card: its menu (cut, copy, paste, look, delete), with the cells picked.
 		if (cell && !isSep(cell) && this.editable() && (free || this.selecting) && evt.pointerType !== "mouse") {
@@ -1133,6 +1147,7 @@ export class TocView {
 	};
 
 	private onMove = (evt: PointerEvent) => {
+		if (evt.pointerType === "pen") this.penLast = Date.now();
 		const prev = this.pointers.get(evt.pointerId);
 		if (!prev) return;
 		const now = { x: evt.clientX, y: evt.clientY };
@@ -1729,7 +1744,7 @@ export class TocView {
 		if (!hit || !this.el.contains(hit) || hit.closest(".opc-toc-controls, .opc-toc-back")) return none();
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
 		const moved = new Set(ids);
-		let into = this.intoAt(x, y, moving, SUB_ZONE);
+		let into = this.intoAt(x, y, moving, ids.length === 1 && !group ? INTO_ZONE : SUB_ZONE);
 		if (into && moved.has(into)) into = null;
 		let drop = into || !this.el.hasClass("is-free") ? null : this.dropAt(x, y, moving);
 		if (drop && "card" in drop && moved.has(drop.card)) drop = null;
@@ -1859,7 +1874,9 @@ export class TocView {
 		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
 		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
-		const into = this.intoAt(x, y, moving, SUB_ZONE);
+		// As for a card moved in the grid: only the very middle of a card takes it into its frame,
+		// the rest of the middle makes a group with it (the wider zone left no room for groups).
+		const into = this.intoAt(x, y, moving, INTO_ZONE);
 		const free = this.options().mode === "free";
 		const drop = into || !free ? null : this.dropAt(x, y, moving);
 		return {
