@@ -303,6 +303,11 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	query,
 	queryOwner: nonEmptyStr,
 	strokes: arrayOf(stroke),
+	inkScale: (raw) => {
+		const n = finite(raw);
+		return n !== undefined && n > 0 && n <= 1e6 ? n : undefined;
+	},
+	inkOffset: point,
 	guide: objectOf<GuideData>({ axis: oneOf(["h", "v"] as const), angle: inRange(0, 180), width: inRange(0.5, 200) }, { required: ["axis", "width"] }),
 	layer: nonEmptyStr,
 	page: nonEmptyStr,

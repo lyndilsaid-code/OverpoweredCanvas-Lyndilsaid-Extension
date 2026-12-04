@@ -40,6 +40,19 @@ export interface InkSurface {
 	 * screen").
 	 */
 	penScale?(): number;
+	/**
+	 * Board units per stored unit for new ink (the Infinite paper: ink drawn deep in the zoom keeps
+	 * its numbers at screen size). Absent: 1, plain board ink.
+	 */
+	inkScale?(): number;
+	/**
+	 * What the preview layer's units are: layer point = (board point − (x, y)) / s. Absent: board
+	 * units. A view that zooms very deep keeps the live stroke's numbers small with it (an SVG
+	 * keeps only about seven digits, so board numbers far in would lose the stroke's shape).
+	 */
+	layerFrame?(): { x: number; y: number; s: number };
+	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
+	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */
 	inkOnly?: boolean;
 	/**

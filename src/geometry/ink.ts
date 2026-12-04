@@ -69,6 +69,22 @@ function pressure(p: InkPoint, brush: BrushPreset): number {
 
 /** SVG path of the filled stroke outline. */
 export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): string {
+	const outline = strokeOutline(points, tool, size, smoothing, uniform);
+	if (outline.length < 2) return "";
+	let d = `M${round(outline[0]![0]!)} ${round(outline[0]![1]!)}`;
+	for (let i = 1; i < outline.length; i++) {
+		const [x0 = 0, y0 = 0] = outline[i - 1]!;
+		const [x1 = 0, y1 = 0] = outline[i]!;
+		d += ` Q${round(x0)} ${round(y0)} ${round((x0 + x1) / 2)} ${round((y0 + y1) / 2)}`;
+	}
+	return `${d} Z`;
+}
+
+/**
+ * The filled stroke outline as points (the path above joins them with curves through their
+ * midpoints). Views that draw ink on a 2D canvas use it directly.
+ */
+export function strokeOutline(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
 	// Without pressure sensitivity the stroke keeps one width.
 	const brush = uniform ? { ...BRUSHES[tool], thinning: 0, simulatePressure: false, tiltWidth: 0 } : BRUSHES[tool];
 	const allSame = points.every((p) => p.p === points[0]?.p);
@@ -84,14 +100,7 @@ export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, s
 			last: true,
 		},
 	);
-	if (outline.length < 2) return "";
-	let d = `M${round(outline[0]![0])} ${round(outline[0]![1])}`;
-	for (let i = 1; i < outline.length; i++) {
-		const [x0, y0] = outline[i - 1]!;
-		const [x1, y1] = outline[i]!;
-		d += ` Q${round(x0)} ${round(y0)} ${round((x0 + x1) / 2)} ${round((y0 + y1) / 2)}`;
-	}
-	return `${d} Z`;
+	return outline;
 }
 
 export interface Bounds {

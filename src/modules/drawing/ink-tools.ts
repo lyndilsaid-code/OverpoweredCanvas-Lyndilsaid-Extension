@@ -15,6 +15,7 @@ import { logError } from "../../core/log";
 import { mutate, nodeType, randomId, selectedNodes } from "../shared";
 import type { ModuleContext } from "../../core/module";
 import { strokeD } from "./render";
+import { carrierFrame } from "./carriers";
 import { unpack } from "../../geometry/ink";
 import { TUTORIAL_KEY } from "../../tutorials/runner";
 
@@ -126,8 +127,8 @@ export function canRecognize(win: Window): boolean {
 }
 
 /** Strokes of drawings in reading order (top to bottom, then along the line), in board coordinates. */
-export function strokesForReading(drawings: { x: number; y: number; strokes: Stroke[] }[], rtl: boolean): { x: number; y: number }[][] {
-	const all = drawings.flatMap((d) => d.strokes.map((s) => unpack(s.pts).map((p) => ({ x: d.x + p.x, y: d.y + p.y }))));
+export function strokesForReading(drawings: { x: number; y: number; s?: number; strokes: Stroke[] }[], rtl: boolean): { x: number; y: number }[][] {
+	const all = drawings.flatMap((d) => d.strokes.map((s) => unpack(s.pts).map((p) => ({ x: d.x + p.x * (d.s ?? 1), y: d.y + p.y * (d.s ?? 1) }))));
 	const lineHeight = 40;
 	return all
 		.filter((pts) => pts.length > 0)
@@ -166,7 +167,7 @@ export async function recognize(win: Window, strokes: { x: number; y: number }[]
 // ---------- drawing embeds ----------
 
 /** An SVG of drawings (their strokes, at board size), with what made it written inside. */
-export function drawingSvg(drawings: { id: string; x: number; y: number; width: number; height: number; strokes: Stroke[] }[], source: string): string {
+export function drawingSvg(drawings: { id: string; x: number; y: number; width: number; height: number; strokes: Stroke[]; ink?: { x: number; y: number; s?: number } }[], source: string): string {
 	const pad = 8;
 	const minX = Math.min(...drawings.map((d) => d.x)) - pad;
 	const minY = Math.min(...drawings.map((d) => d.y)) - pad;
@@ -183,7 +184,9 @@ export function drawingSvg(drawings: { id: string; x: number; y: number; width: 
 					return `<path d="${esc(strokeD(s))}" fill="${esc(s.color)}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ""}/>`;
 				})
 				.join("");
-			return `<g transform="translate(${Math.round((d.x - minX) * 100) / 100} ${Math.round((d.y - minY) * 100) / 100})">${paths}</g>`;
+			const o = d.ink ?? d;
+			const k = d.ink?.s ?? 1;
+			return `<g transform="translate(${Math.round((o.x - minX) * 100) / 100} ${Math.round((o.y - minY) * 100) / 100})${k !== 1 ? ` scale(${k})` : ""}">${paths}</g>`;
 		})
 		.join("\n");
 	// The default ink color is dark: light on a dark background, like on the board.
@@ -224,7 +227,7 @@ export function enableInkTools(ctx: Ctx, lastPress: (canvas: CanvasLike) => { x:
 		const win = canvas.wrapperEl.win;
 		try {
 			const strokes = strokesForReading(
-				drawings.map((d) => ({ x: d.x, y: d.y, strokes: ctx.data.node(d).get().strokes ?? [] })),
+				drawings.map((d) => ({ ...carrierFrame(d, ctx.data.node(d).get()), strokes: ctx.data.node(d).get().strokes ?? [] })),
 				getComputedStyle(canvas.wrapperEl).direction === "rtl",
 			);
 			const text = await recognize(win, strokes, win.navigator.language || "en");
@@ -247,7 +250,7 @@ export function enableInkTools(ctx: Ctx, lastPress: (canvas: CanvasLike) => { x:
 		const drawings = ids
 			.map((id) => canvas.nodes.get(id))
 			.filter((n): n is CanvasNodeLike => !!n && isInk(ctx, n))
-			.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, strokes: ctx.data.node(n).get().strokes ?? [] }))
+			.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, strokes: ctx.data.node(n).get().strokes ?? [], ink: carrierFrame(n, ctx.data.node(n).get()) }))
 			.filter((d) => d.strokes.length > 0);
 		if (!drawings.length) return false;
 		const svg = drawingSvg(drawings, canvas.view.file?.path ?? "");

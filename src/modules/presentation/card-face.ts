@@ -5,6 +5,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
 import { borderCss, colorAt, darkFill, withFillOpacity } from "../node-borders";
 import { strokeD } from "../drawing/render";
+import { carrierFrame } from "../drawing/carriers";
 import { familyCss } from "../text-align/fonts";
 import { clampRect, isFull } from "../image-crop/crop";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
@@ -237,6 +238,7 @@ export class CardFaces {
 			return cx >= node.x && cx <= node.x + node.width && cy >= node.y && cy <= node.y + node.height;
 		});
 		if (!carriers.length) return;
+		const frames = new Map(carriers.map((c) => [c, carrierFrame(c, this.ctx.data.node(c).get())]));
 		const minX = Math.min(node.x, ...carriers.map((c) => c.x));
 		const minY = Math.min(node.y, ...carriers.map((c) => c.y));
 		const maxX = Math.max(node.x + node.width, ...carriers.map((c) => c.x + c.width));
@@ -248,7 +250,8 @@ export class CardFaces {
 		svg.setCssProps({ "--opc-ink-left": `${minX - node.x}px`, "--opc-ink-top": `${minY - node.y}px` });
 		for (const carrier of carriers) {
 			const g = svg.createSvg("g");
-			g.setAttribute("transform", `translate(${carrier.x - minX} ${carrier.y - minY})`);
+			const f = frames.get(carrier)!;
+			g.setAttribute("transform", `translate(${f.x - minX} ${f.y - minY})${f.s !== 1 ? ` scale(${f.s})` : ""}`);
 			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) {
 				const path = g.createSvg("path");
 				path.setAttribute("d", strokeD(s));

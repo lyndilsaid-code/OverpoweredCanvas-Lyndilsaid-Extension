@@ -126,6 +126,8 @@ interface OpcNode {
   query?: { tags?: string[]; folder?: string; properties?: { key: string; value?: string }[]; linksTo?: string[]; auto?: boolean };
   queryOwner?: string;
   strokes?: Stroke[];                     // only on kind: "ink"
+  inkScale?: number;                      // ink drawn in the Infinite paper: board units per stored unit (a power of two); absent = 1
+  inkOffset?: [number, number];           // with inkScale: exact origin of the strokes from the node's corner (board units)
   guide?: { axis: "h" | "v"; angle?: number; width: number };  // only on kind: "guide"; angle 0–180°, clockwise
   layer?: string;                         // layer id; absent or unknown = bottom layer
   page?: string;                          // page id (root `pages`); absent = the main page

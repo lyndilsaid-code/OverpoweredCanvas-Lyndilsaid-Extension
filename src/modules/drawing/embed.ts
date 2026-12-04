@@ -12,7 +12,7 @@ import type { Stroke } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mutate, nodeType, randomId } from "../shared";
 import { anchorOf, isInk, stickyTargets } from "./anchors";
-import { absolutePoints, CARRIER_TEXT, refit, type Box } from "./carriers";
+import { absolutePoints, CARRIER_TEXT, CARRIER_PAD, carrierFrame, refit, strokeBounds, type Box, type Fit } from "./carriers";
 import { cardUnder, cardUnderMost } from "./stick";
 import type { DrawingSettings } from "./toolbar";
 
@@ -40,6 +40,9 @@ export interface EmbedApi {
 export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], picked: (canvas: CanvasLike) => void): EmbedApi {
 	const { t } = ctx;
 	const strokesOf = (c: CanvasNodeLike): Stroke[] => ctx.data.node(c).get().strokes ?? [];
+	const frameOf = (c: CanvasNodeLike) => carrierFrame(c, ctx.data.node(c).get());
+	/** The data that places scaled ink (none for plain ink). */
+	const scaledExtra = (fit: Fit) => (fit.extra.inkScale ? { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset } : {});
 	const chosen = (pick: InkPick): Stroke[] => strokesOf(pick.carrier).filter((s) => !pick.ids || pick.ids.has(s.id));
 
 	/** The lasso's strokes, else the drawings selected on the board (and the ink on selected cards). */
@@ -63,7 +66,7 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 	const cardFor = (canvas: CanvasLike, list: InkPick[]): CanvasNodeLike | null => {
 		const sel = selectedCard(canvas);
 		if (sel && lasso(canvas).length === 0) return sel;
-		const points = list.flatMap((p) => chosen(p).flatMap((s) => absolutePoints(s, p.carrier)));
+		const points = list.flatMap((p) => chosen(p).flatMap((s) => absolutePoints(s, frameOf(p.carrier))));
 		const id = cardUnderMost(points, stickyTargets(ctx, canvas));
 		return id ? (canvas.nodes.get(id) ?? null) : null;
 	};
@@ -84,11 +87,11 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 				if (anchorOf(ctx, carrier) !== anchor) ctx.data.node(carrier).set({ anchor });
 				continue;
 			}
-			const origin = { x: carrier.x, y: carrier.y };
+			const origin = frameOf(carrier);
 			const groups = ctx.settings.groupStrokes ? [take] : take.map((s) => [s]);
 			for (const group of groups) {
 				const fit = refit(group, origin);
-				if (fit) canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...fit.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
+				if (fit) canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...fit.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...scaledExtra(fit), ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
 			}
 			const rest = refit(
 				all.filter((s) => !take.includes(s)),
@@ -97,7 +100,7 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 			if (!rest) canvas.removeNode(carrier);
 			else {
 				carrier.moveAndResize(rest.box);
-				ctx.data.node(carrier).set({ strokes: rest.strokes });
+				ctx.data.node(carrier).set({ strokes: rest.strokes, ...rest.extra });
 			}
 		}
 		return count;
@@ -105,11 +108,13 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 
 	/** The box around the picked strokes (padded like a drawing's card). */
 	const boxOf = (list: InkPick[]): Box | null => {
-		const all = list.flatMap((p) => chosen(p).map((s) => ({ s, origin: { x: p.carrier.x, y: p.carrier.y } })));
+		const all = list.flatMap((p) => chosen(p).map((s) => strokeBounds(s, frameOf(p.carrier))));
 		if (!all.length) return null;
-		// Strokes relative to (0, 0): refit gives their box on the board.
-		const abs = all.map(({ s, origin }) => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 0 ? v + origin.x : i % 3 === 1 ? v + origin.y : v)) }));
-		return refit(abs, { x: 0, y: 0 })?.box ?? null;
+		const minX = Math.floor(Math.min(...all.map((b) => b.minX)) - CARRIER_PAD);
+		const minY = Math.floor(Math.min(...all.map((b) => b.minY)) - CARRIER_PAD);
+		const maxX = Math.max(...all.map((b) => b.maxX)) + CARRIER_PAD;
+		const maxY = Math.max(...all.map((b) => b.maxY)) + CARRIER_PAD;
+		return { x: minX, y: minY, width: Math.max(1, Math.ceil(maxX - minX)), height: Math.max(1, Math.ceil(maxY - minY)) };
 	};
 
 	const embed = (canvas: CanvasLike, target: EmbedTarget): boolean => {
@@ -182,7 +187,7 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 			for (const carrier of carriers) {
 				const byCard = new Map<string, Set<string>>();
 				for (const s of strokesOf(carrier)) {
-					const card = cardUnder(absolutePoints(s, carrier), cards);
+					const card = cardUnder(absolutePoints(s, frameOf(carrier)), cards);
 					if (card) byCard.set(card, (byCard.get(card) ?? new Set()).add(s.id));
 				}
 				// The carrier may go away once its strokes moved: each card takes its strokes in turn.

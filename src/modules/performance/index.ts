@@ -2,6 +2,7 @@ import { Setting, type EventRef } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { SCHEMA_KEY, type OpcNode, type Stroke } from "../../data/schema";
 import { unpack } from "../../geometry/ink";
+import { carrierFrame } from "../drawing/carriers";
 import type { CanvasEdgeLike, CanvasLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { cssColor } from "../minimap/logic";
@@ -378,13 +379,16 @@ class LodLayer {
 			const color = cssColor(n.color, presets);
 			if (extra.kind === "ink" && Array.isArray(extra.strokes)) {
 				g.save();
-				g.translate(n.x, n.y);
+				const f = carrierFrame(n, extra);
+				const k = f.s ?? 1;
+				g.translate(f.x, f.y);
+				if (k !== 1) g.scale(k, k);
 				g.lineCap = "round";
 				g.lineJoin = "round";
 				for (const s of extra.strokes) {
 					g.strokeStyle = ink(s.color);
 					g.globalAlpha = s.tool === "highlighter" ? 0.35 : 1;
-					g.lineWidth = Math.max(s.size, px);
+					g.lineWidth = Math.max(s.size, px / k);
 					g.stroke(strokePath(s));
 				}
 				g.restore();
