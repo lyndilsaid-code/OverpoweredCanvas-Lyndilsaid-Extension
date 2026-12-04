@@ -81,6 +81,15 @@ and a pointer toward it, and that grid's border takes the same color. Tap a grid
 to it, or a card there with an arrow to open its grid instead; the back button closes the last one.
 Turned on deep in a map, it shows the grids above at once.
 
+**Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
+note's grid in several panes of the same tab (two side by side, two stacked, one plus two, three,
+or two by two); the tab bar stays on top. Each pane has its own level and zoom, so a card's grid
+can sit next to the level above it. Drag a card (or the lasso's picks) from one pane into another
+in the free layout: it lands by the rules of that pane (into a card's grid on its middle, beside a
+card, in a new row), with its branch. Drag the line between panes to resize them. The pane touched
+last has an accent border, and keys act on it. The drawer drops into any pane. Each note remembers
+its panes on this device.
+
 **Grid tools** (Lyndilsaid Extension) — in the grid's bottom bar: **+** adds a card to the frame
 (a child of the frame's card, edited at once); separator **bars** (across the whole frame on a row
 of their own, as tall as their row between cells, stopping at a group's border) and separator
@@ -486,7 +495,8 @@ palette and the tab's ⋮ menu.
 Adding a child or a sibling without keys: the "+" beside a selected card. Moving to the parent, a
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
-button in the grid's bottom bar. The grid's lasso menu: long press a picked
+button in the grid's bottom bar. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
+drag on the line between panes. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the

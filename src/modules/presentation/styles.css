@@ -1354,3 +1354,65 @@ body.opc-mod-presentation .opc-toc-cell.is-revealed > .opc-toc-card {
 	box-shadow: 0 0 0 10px hsla(var(--interactive-accent-hsl), 0.3);
 	transition: box-shadow 300ms ease;
 }
+
+/* ---------- Grid panes: one note's grid in several panes of the same tab ---------- */
+body.opc-mod-presentation .opc-toc-clip {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+}
+body.opc-mod-presentation .opc-toc.is-pane {
+	/* A cell dragged out of the pane shows over the pane next to it (the frames stay clipped). */
+	overflow: visible;
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+}
+body.opc-mod-presentation .opc-toc.is-pane.is-active-pane {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc.is-pane.is-dragging-cell {
+	z-index: calc(var(--layer-popover) - 1);
+}
+/* A small pane: its buttons wrap and stay inside it. */
+body.opc-mod-presentation .opc-toc.is-pane .opc-toc-controls {
+	max-width: calc(100% - 2 * var(--size-4-2));
+	right: var(--size-4-2);
+	bottom: var(--size-4-2);
+}
+/* The line between two panes: drag it to change their sizes (a wide grip for a finger). */
+body.opc-mod-presentation .opc-toc-pane-line {
+	position: absolute;
+	z-index: calc(var(--layer-popover) - 1);
+	touch-action: none;
+}
+body.opc-mod-presentation .opc-toc-pane-line.is-x {
+	width: 24px;
+	margin-left: -12px;
+	cursor: col-resize;
+}
+body.opc-mod-presentation .opc-toc-pane-line.is-y {
+	height: 24px;
+	margin-top: -12px;
+	cursor: row-resize;
+}
+body.opc-mod-presentation .opc-toc-pane-line::after {
+	content: "";
+	position: absolute;
+	background-color: var(--background-modifier-border);
+	border-radius: 2px;
+}
+body.opc-mod-presentation .opc-toc-pane-line.is-x::after {
+	left: 10px;
+	width: 4px;
+	top: 0;
+	bottom: 0;
+}
+body.opc-mod-presentation .opc-toc-pane-line.is-y::after {
+	top: 10px;
+	height: 4px;
+	left: 0;
+	right: 0;
+}
+body.opc-mod-presentation .opc-toc-pane-line:hover::after,
+body.opc-mod-presentation .opc-toc-pane-line.is-dragging::after {
+	background-color: var(--interactive-accent);
+}

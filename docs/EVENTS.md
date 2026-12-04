@@ -85,6 +85,7 @@ read-only unless you know the internals. Payloads are listed below; types are in
 | `toc-closed` | canvas |
 | `toc-tool` | canvas, tool (`"ink"`, `"highlight"` or `"color"` turned on in the table of contents) |
 | `toc-locked` | canvas, locked (the table of contents' layout was locked or unlocked) |
+| `toc-panes` | canvas, layout (the grid was split into panes: `1`, `2v`, `2h`, `1+2`, `3`, `4`) |
 | `handwriting-to-text` | canvas, node (a text card made from handwriting: the writing box, or reading drawings) |
 | `drawing-embedded` | canvas, path (a drawing put into an SVG file for notes; the file follows the drawing) |
 | `ink-embedded` | canvas, card, strokes (strokes moved into a card: a new card made around them, or the card under them) |

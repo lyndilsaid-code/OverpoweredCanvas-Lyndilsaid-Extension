@@ -13,6 +13,7 @@ import { CHILD_SHAPES } from "../modules/mindmap";
 import { parseFontSize } from "../modules/note-font-size/logic";
 import { reviewSnapshot } from "../modules/flowchart-review";
 import { BARS_TUTORIAL } from "./runner";
+import { tocPanesHost } from "../modules/presentation/panes";
 import { added, addedEdges, arrow, card, count, edge, edgesOf, ellipsePoints, extraOf, findNode, group, ink, kindOf, nodesOf, practicePdf, randomId, shape, sticky, strokeCount, title } from "./board";
 import type { Translate } from "../i18n";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
@@ -2013,6 +2014,32 @@ export const toc: TutorialDefinition = {
 				await ensureToc(rt);
 				if (rt.setting("presentation", "tocActualSize") !== true) tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-actual")?.click();
 				await rt.wait(500);
+			},
+		},
+		{
+			title: "tut.toc.panes.title",
+			body: "tut.toc.panes.body",
+			task: "tut.toc.panes.task",
+			touch: "tut.toc.panes.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-panes") ?? null,
+			enter: (rt) => void ensureToc(rt),
+			// Two panes or more, and Genetics dragged into the grid of Cells.
+			check: (rt) => rt.canvas.wrapperEl.querySelectorAll(".opc-toc.is-pane").length >= 2 && edgesOf(rt.now()).some((e) => e.fromNode === "t-cells" && e.toNode === "t-gen"),
+			demo: async (rt) => {
+				await ensureToc(rt);
+				if (rt.canvas.wrapperEl.querySelectorAll(".opc-toc.is-pane").length < 2) tocPanesHost.setLayout?.(rt.canvas, "2v");
+				await rt.wait(700);
+				const panes = () => [...rt.canvas.wrapperEl.querySelectorAll<HTMLElement>(".opc-toc")];
+				const right = () => panes()[1] ?? null;
+				// The right pane: the grid of Cells.
+				if (!right()?.querySelector('.opc-toc-cell[data-id="t-nuc"]')) right()?.querySelector<HTMLElement>('.opc-toc-open[data-id="t-cells"]')?.click();
+				await rt.wait(700);
+				// Genetics, from the left pane, beside Membrane in the right one.
+				const gen = panes()[0]?.querySelector<HTMLElement>('.opc-toc-cell[data-id="t-gen"]');
+				const mem = right()?.querySelector<HTMLElement>('.opc-toc-cell[data-id="t-mem"]');
+				if (!gen || !mem) return;
+				const r = mem.getBoundingClientRect();
+				await tocDragTo(rt, gen, r.right + 4, r.top + r.height / 2);
 			},
 		},
 		{ title: "tut.toc.end.title", body: "tut.toc.end.body" },
