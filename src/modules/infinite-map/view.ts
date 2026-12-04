@@ -54,6 +54,7 @@ const MAX_CLOSE = 8;
 /** Farthest zoom: the whole map this big on screen (px). */
 const MIN_MAP_PX = 60;
 const DIRS: MapDir[] = ["right", "left", "up", "down"];
+const OPPOSITE_DIR: Record<MapDir, MapDir> = { right: "left", left: "right", up: "down", down: "up" };
 const DIR_ICONS: Record<MapDir, string> = { right: "arrow-right", left: "arrow-left", up: "arrow-up", down: "arrow-down" };
 
 interface DomCard {
@@ -420,8 +421,11 @@ export class InfiniteMap {
 			g.beginPath();
 			g.moveTo(ax, ay);
 			const across = p.dir === "right" || p.dir === "left";
-			const mx = (ax + bx) / 2;
-			const my = (ay + by) / 2;
+			// The bend sits in the gap before the child's whole branch, not halfway to the card: a
+			// branch reaching back beside its card (a big branch above a small card) would cover it.
+			const near = p.dir === "right" ? Math.min(bx, c.ox + c.k * p.sub.minX) : p.dir === "left" ? Math.max(bx, c.ox + c.k * p.sub.maxX) : p.dir === "down" ? Math.min(by, c.oy + c.k * p.sub.minY) : Math.max(by, c.oy + c.k * p.sub.maxY);
+			const mx = across ? (ax + near) / 2 : (ax + bx) / 2;
+			const my = across ? (ay + by) / 2 : (ay + near) / 2;
 			if (edges === "straight") g.lineTo(bx, by);
 			else if (edges === "elbow") {
 				// Right angles, the corners rounded a little (as the board's own connectors).
@@ -1043,8 +1047,18 @@ export class InfiniteMap {
 		const s = this.shown.find((v) => v.id === id)!;
 		const nx = (x - (s.x + s.w / 2)) / Math.max(1, s.w / 2);
 		const ny = (y - (s.y + s.h / 2)) / Math.max(1, s.h / 2);
-		const dir: MapDir = Math.abs(nx) >= Math.abs(ny) ? (nx >= 0 ? "right" : "left") : ny >= 0 ? "down" : "up";
+		let dir: MapDir = Math.abs(nx) >= Math.abs(ny) ? (nx >= 0 ? "right" : "left") : ny >= 0 ? "down" : "up";
+		// The side the card's own connector comes in from is not a place: a branch there would sit
+		// over that connector. Up or down (left or right) beside it instead, by the pointer.
+		if (dir === this.backSide(id)) dir = dir === "left" || dir === "right" ? (ny >= 0 ? "down" : "up") : nx >= 0 ? "right" : "left";
 		return { card: id, dir };
+	}
+
+	/** The side of a card its connector from the parent comes in on (null for a root). */
+	private backSide(id: string): MapDir | null {
+		const p = this.placed.get(id);
+		if (!p || p.parent === WORLD) return null;
+		return OPPOSITE_DIR[p.dir];
 	}
 
 	/**
@@ -1239,7 +1253,9 @@ export class InfiniteMap {
 				frame.setAttribute("height", String(t.h + 6));
 				frame.setAttribute("rx", "6");
 				// The four places around it; the one taken is lit.
+				const back = this.backSide(t.id);
 				for (const dir of DIRS) {
+					if (dir === back) continue;
 					const [cx, cy] = dir === "right" ? [t.x + t.w + 22, t.y + t.h / 2] : dir === "left" ? [t.x - 22, t.y + t.h / 2] : dir === "up" ? [t.x + t.w / 2, t.y - 22] : [t.x + t.w / 2, t.y + t.h + 22];
 					const dot = svg.createSvg("circle", { cls: dir === p.target.dir ? ["opc-imap-drop-dot", "is-on"] : "opc-imap-drop-dot" });
 					dot.setAttribute("cx", String(cx));
