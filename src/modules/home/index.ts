@@ -1,0 +1,118 @@
+/**
+ * Home screen (Lyndilsaid Extension): a start page to choose between the notes and the library,
+ * and the notes of the vault as big tiles, folder by folder. It can open when Obsidian starts and
+ * in every new empty tab, and new files made while it shows a folder go into that folder.
+ */
+import { Setting, TFolder, type WorkspaceLeaf } from "obsidian";
+import { defineModule, type ModuleContext } from "../../core/module";
+import { logError } from "../../core/log";
+import { HOME_DEFAULTS, sanitizeHome, type HomeSettings } from "./settings";
+import { HOME_VIEW, HomeView } from "./view";
+
+type Ctx = ModuleContext<HomeSettings>;
+
+export const homeModule = defineModule<HomeSettings>({
+	id: "home",
+	name: "home.name",
+	description: "home.desc",
+	group: "extension",
+	defaultEnabled: false,
+	defaultSettings: HOME_DEFAULTS,
+	sanitizeSettings: (raw, defaults) => sanitizeHome(raw, defaults),
+
+	enable(ctx: Ctx) {
+		const app = ctx.app;
+		const homes = () => app.workspace.getLeavesOfType(HOME_VIEW).map((l) => l.view).filter((v): v is HomeView => v instanceof HomeView);
+
+		/** The home screen in `leaf`, else in its open tab, else in a new tab. */
+		const openHome = (leaf?: WorkspaceLeaf, page: "start" | "notes" = "start") => {
+			const target = leaf ?? app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? app.workspace.getLeaf("tab");
+			void target.setViewState({ type: HOME_VIEW, state: { page, folder: "" }, active: true }).then(() => app.workspace.revealLeaf(target));
+		};
+
+		ctx.registerView(HOME_VIEW, (leaf) => new HomeView(leaf, ctx));
+		ctx.addRibbonIcon("home", ctx.t("home.title"), () => openHome());
+		ctx.addCommand({ id: "open", name: ctx.t("home.open.command"), icon: "home", callback: () => openHome() });
+		ctx.addCommand({ id: "notes", name: ctx.t("home.notes.command"), icon: "files", callback: () => openHome(undefined, "notes") });
+
+		// New files from Obsidian's own commands go into the folder the home screen shows.
+		const fm = app.fileManager as unknown as { getNewFileParent(sourcePath: string, newFilePath?: string): TFolder };
+		ctx.patch("fileManager.getNewFileParent (home screen folder)", fm, {
+			getNewFileParent: (next) =>
+				function (this: unknown, sourcePath: string, newFilePath?: string) {
+					try {
+						if (ctx.settings.newHere) {
+							const view = app.workspace.getActiveViewOfType(HomeView);
+							const folder = view?.newFileFolder();
+							if (folder) return folder;
+						}
+					} catch (e) {
+						logError("[overpowered-canvas] home: new file folder", e);
+					}
+					return next.call(this, sourcePath, newFilePath);
+				},
+		});
+
+		// Empty tabs show the home screen. The core makes an empty tab first and fills it right after
+		// when it opens a file, so wait a moment and look again before taking the tab.
+		const takeEmpty = () => {
+			if (!ctx.settings.newTabs) return;
+			app.workspace.iterateRootLeaves((leaf) => {
+				if (leaf.view?.getViewType() !== "empty") return;
+				window.setTimeout(() => {
+					if (!ctx.settings.newTabs || leaf.view?.getViewType() !== "empty" || !(leaf as unknown as { parent?: unknown }).parent) return;
+					void leaf.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" }, active: app.workspace.getMostRecentLeaf() === leaf });
+				}, 250);
+			});
+		};
+
+		app.workspace.onLayoutReady(() => {
+			ctx.registerEvent(app.workspace.on("layout-change", takeEmpty));
+			ctx.registerEvent(app.workspace.on("active-leaf-change", takeEmpty));
+			if (ctx.settings.atStartup) openHome();
+			else takeEmpty();
+		});
+
+		// The folder on screen follows the vault.
+		const changed = (path: string, oldPath?: string) => {
+			for (const v of homes()) v.changed(path, oldPath);
+		};
+		let pending = 0;
+		const soon = (path: string, oldPath?: string) => {
+			window.clearTimeout(pending);
+			pending = window.setTimeout(() => changed(path, oldPath), 120);
+		};
+		ctx.registerEvent(app.vault.on("create", (f) => soon(f.path)));
+		ctx.registerEvent(app.vault.on("delete", (f) => soon(f.path)));
+		ctx.registerEvent(app.vault.on("rename", (f, old) => soon(f.path, old)));
+		ctx.register(() => window.clearTimeout(pending));
+
+		ctx.onSettingsChange(() => {
+			for (const v of homes()) v.render();
+		});
+	},
+
+	renderSettings(el, ctx) {
+		const t = ctx.t;
+		const toggle = (key: "atStartup" | "newTabs" | "preview" | "newHere") =>
+			new Setting(el)
+				.setName(t(`home.${key}.name`))
+				.setDesc(t(`home.${key}.desc`))
+				.addToggle((x) => x.setValue(ctx.settings[key]).onChange((v) => void ctx.updateSettings({ [key]: v })));
+		toggle("atStartup");
+		toggle("newTabs");
+		toggle("newHere");
+		toggle("preview");
+		new Setting(el)
+			.setName(t("home.tileSize.name"))
+			.setDesc(t("home.tileSize.desc"))
+			.addSlider((x) => x.setLimits(110, 420, 10).setValue(ctx.settings.tileSize).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ tileSize: v })));
+		new Setting(el).setName(t("home.sort.name")).addDropdown((d) =>
+			d
+				.addOption("name", t("home.sortName"))
+				.addOption("modified", t("home.sortModified"))
+				.setValue(ctx.settings.sort)
+				.onChange((v) => void ctx.updateSettings({ sort: v === "modified" ? "modified" : "name" })),
+		);
+	},
+});

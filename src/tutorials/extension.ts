@@ -497,6 +497,41 @@ const reader: TutorialDefinition = {
 	],
 };
 
+const homeOpen = (rt: TutorialRuntime, page?: "start" | "notes") =>
+	rt.app.workspace.getLeavesOfType("opc-home").some((l) => !page || (l.view.getState() as { page?: string }).page === page);
+
+const home: TutorialDefinition = {
+	id: "home",
+	icon: "home",
+	title: "tut.home.title",
+	summary: "tut.home.summary",
+	modules: ["home"],
+	board: (t) => ({ nodes: [card("hm-root", t("tut.home.board.root"), 0, 0, 260, 80, { color: "5" })], edges: [] }),
+	steps: [
+		{ title: "tut.home.s1.title", body: "tut.home.s1.body" },
+		{
+			title: "tut.home.open.title",
+			body: "tut.home.open.body",
+			task: "tut.home.open.task",
+			touch: "tut.home.open.touch",
+			check: (rt) => homeOpen(rt),
+			demo: (rt) => void rt.command("home:open"),
+		},
+		{
+			title: "tut.home.notes.title",
+			body: "tut.home.notes.body",
+			task: "tut.home.notes.task",
+			touch: "tut.home.notes.touch",
+			check: (rt) => homeOpen(rt, "notes"),
+			demo: (rt) => void rt.command("home:notes"),
+		},
+		{ title: "tut.home.new.title", body: "tut.home.new.body" },
+		{ title: "tut.home.menu.title", body: "tut.home.menu.body", touch: "tut.home.menu.touch" },
+		{ title: "tut.home.size.title", body: "tut.home.size.body" },
+		{ title: "tut.home.end.title", body: "tut.home.end.body" },
+	],
+};
+
 /** The infinite map open on the practice canvas, if any. */
 const imap = (rt: TutorialRuntime) => infiniteMapHost.map?.(rt.canvas) ?? null;
 
@@ -565,4 +600,4 @@ const infiniteMap: TutorialDefinition = {
 };
 
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, home];
