@@ -85,7 +85,9 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 			groups[p.dir].push({ id: kid, p });
 		}
 		for (const dir of ["up", "left", "right", "down"] as MapDir[]) {
-			const list = groups[dir];
+			// The outline goes round clockwise: above left to right, right top to bottom, below right
+			// to left, left bottom to top. Below and left are laid out from the other end.
+			const list = dir === "down" || dir === "left" ? groups[dir].slice().reverse() : groups[dir];
 			if (!list.length) continue;
 			const along = horizontal(dir);
 			// Extent of each child's branch across the direction, in this card's units.
@@ -228,11 +230,11 @@ export function depthScale(placed: ReadonlyMap<string, Placed>, id: string): num
 	return pathOf(placed, id).reduce((s, c) => s * (placed.get(c)?.parent === WORLD ? 1 : (placed.get(c)?.f ?? 1)), 1);
 }
 
-const DIR_RANK: Record<MapDir, number> = { up: 0, left: 1, right: 2, down: 3 };
+const DIR_RANK: Record<MapDir, number> = { up: 0, right: 1, down: 2, left: 3 };
 
 /**
  * Where a card growing toward `dir` goes in its parent's outline, so the outline follows the map
- * (branches above and to the left come first): after the last sibling whose direction comes no
+ * clockwise (above, then right, below, left): after the last sibling whose direction comes no
  * later, or first (null) when there is none.
  */
 export function afterForDir(siblings: readonly { id: string; dir: MapDir }[], dir: MapDir): string | null {
