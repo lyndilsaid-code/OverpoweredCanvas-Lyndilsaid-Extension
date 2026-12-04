@@ -115,7 +115,7 @@ lines as a space (add or remove one from the picked entries). While a drawer is 
 select in a PDF with PDF++ goes straight into its current section (the highlighter button turns it
 off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). A tap on an entry makes it the insertion point: what comes in goes right below it, in order, instead of at the end (tap it again to go back to the end). Entries already
 used get a check and are struck through; the next one is highlighted and scrolled to. Up to six
-drawers can be open at once (the ⧉ button), each with its own section. Its button is in the side
+drawers can be open at once (the ⧉ button), each with its own section. The first drawer can also be a **column** at the left or right (the button next to ×, or the settings): the rest of the window gets narrower instead of being covered; drag its inner edge for its width. **A− / A+** (and a setting) make the entries' text smaller or bigger. Its button is in the side
 bar of the canvas, in the grid's bar and on the walking pad of the columns; its commands (new
 section, find a note, empty, capture) are in its own buttons too. Images in entries are dragged as
 the entry, never as a picture. Drag an entry, or several picked ones, onto a canvas (with the child /
@@ -168,7 +168,7 @@ pages (light text on black, pictures as they are). Select words to highlight the
 colors, copy a link or send them to the drawer, or turn on the **highlighter** (a color stays
 picked, **+** adds a color; dragging over words with the pen or the mouse colors them as you go and
 highlights them at once (on a PDF a stroke into the margin stops at the nearest word), **Undo** takes the
-last highlight back, one finger scrolls with a glide
+last highlight back (its copy in the drawer goes too, as with a lasso delete; a PDF selection takes whole words), one finger scrolls with a glide
 (or draws too: setting), two fingers scroll; with the drawer open each
 highlight goes into the drawer touched last, below its insertion point). Highlights picked with the
 lasso can be deleted together; **Remove unused highlights** deletes (after asking) those no note,
@@ -203,7 +203,7 @@ loop); a long press, right click or **⋯** opens the same menu as in the grid: 
 to a card (as its sibling) or inside it (as its child), background, border, border thickness and
 color, text size, font (handwriting, serif, sans-serif or monospace), text alignment (justified
 too), delete. A cut card takes its whole branch along. After a drop on a map
-with Auto layout, a card that grows with its text makes room again, so cards never overlap.
+with Auto layout, a card that grows with its text makes room again, so cards never overlap. Colored cards' borders are drawn in the full color, the same tone as their arrows (Obsidian fades them a little; setting **Borders in the full color**).
 
 **New cards in a map** (Lyndilsaid Extension) — a card added from another one (child, sibling or
 floating; with keys, the card menu, Column or Grid mode, or at the end of an arrow dragged into

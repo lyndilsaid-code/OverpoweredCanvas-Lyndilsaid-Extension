@@ -14,9 +14,10 @@ import { drawerHost, noteBlocksHost } from "../note-blocks/api";
 import { FontPickerModal, familyCss } from "../text-align/fonts";
 import { EpubSurface, type EpubLook } from "./epub-surface";
 import { HighlightStore, type Highlight, type Reference, type References } from "./highlights";
-import { anchorPage, anchorRect, placeLink, splitSubpath, type Anchor } from "./links";
+import { anchorPage, anchorRect, findPlaceLinks, placeLink, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
 import { PdfSurface } from "./pdf-surface";
+import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { highlightFill, type ShownHighlight, type Surface } from "./surface";
 
@@ -554,8 +555,26 @@ export class ReaderView extends FileView {
 		else {
 			this.store.remove(h.id);
 			this.picked.delete(h.id);
+			// The drawer took it at once (setting): it leaves the drawer too, or its link keeps it marked.
+			void this.takeBackFromDrawer([h.anchor]);
 		}
 		this.redrawHighlights();
+	}
+
+	/**
+	 * Removes the drawer entries that link to these places of this book. The drawer is a scratch
+	 * list: a highlight taken back must not stay marked because the drawer got a copy of it.
+	 */
+	private async takeBackFromDrawer(anchors: readonly Anchor[]): Promise<number> {
+		const file = this.file;
+		if (!file || !anchors.length || !drawerHost.available) return 0;
+		const n = await drawerHost.removeMatching((text) => findPlaceLinks(text).some((l) => anchors.includes(l.anchor) && this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file));
+		if (n) {
+			// The notes' links are read again once the drawer note is saved.
+			await new Promise((r) => window.setTimeout(r, 250));
+			await this.refreshRefs();
+		}
+		return n;
 	}
 
 	/** Deletes highlights (own ones: those that only come from notes stay); says when some were linked. */
@@ -565,9 +584,13 @@ export class ReaderView extends FileView {
 			this.store?.remove(e.own!.id);
 			this.picked.delete(e.key);
 		}
-		if (list.some((e) => e.refs.length)) new Notice(this.t("reader.deleteLinked"));
-		else if (list.length > 1) new Notice(this.t("reader.deleted", { n: list.length }));
 		this.redrawHighlights();
+		// Copies in the drawer go too; only links from other notes keep a place marked.
+		void this.takeBackFromDrawer(list.map((e) => e.anchor)).then(() => {
+			const kept = list.filter((e) => this.entries().some((x) => x.anchor === e.anchor && x.refs.length));
+			if (kept.length) new Notice(this.t("reader.deleteLinked"));
+			else if (list.length > 1) new Notice(this.t("reader.deleted", { n: list.length }));
+		});
 	}
 
 	/**
@@ -1011,7 +1034,7 @@ export class ReaderView extends FileView {
 		live.empty();
 		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.lastColor, 0.42));
 		const view = this.surface?.el.getBoundingClientRect();
-		for (const r of Array.from(range.getClientRects())) {
+		for (const r of textRects(range)) {
 			if (r.width < 1 || r.height < 1 || r.width > (view?.width ?? Infinity) * 0.98) continue;
 			if (view && (r.bottom < view.top || r.top > view.bottom)) continue;
 			const d = live.createDiv({ cls: "opc-reader-live-box" });

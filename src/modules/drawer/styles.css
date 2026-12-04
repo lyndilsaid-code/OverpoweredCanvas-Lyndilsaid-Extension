@@ -262,3 +262,58 @@ body.opc-mod-drawer .opc-drawer-anchor svg {
 	width: 16px;
 	height: 16px;
 }
+
+/* Entry text size (setting, A− / A+). */
+body.opc-mod-drawer .opc-drawer-list {
+	font-size: calc(var(--font-text-size, 16px) * var(--opc-drawer-text, 1));
+}
+
+/* The drawer as a column at the left or right: the app gets narrower, nothing is covered. */
+body.opc-mod-drawer.opc-drawer-docked-right .app-container {
+	margin-right: var(--opc-drawer-dock-w);
+	width: auto;
+}
+body.opc-mod-drawer.opc-drawer-docked-left .app-container {
+	margin-left: var(--opc-drawer-dock-w);
+	width: auto;
+}
+body.opc-mod-drawer .opc-drawer.is-docked {
+	top: env(safe-area-inset-top, 0px);
+	bottom: 0;
+	right: 0;
+	left: auto;
+	height: auto;
+	width: var(--opc-drawer-dock-w);
+	border-radius: 0;
+	border-width: 0 0 0 1px;
+	box-shadow: none;
+}
+body.opc-mod-drawer .opc-drawer.is-docked.is-left {
+	left: 0;
+	right: auto;
+	border-width: 0 1px 0 0;
+}
+body.opc-mod-drawer .opc-drawer.is-docked .opc-drawer-resize {
+	display: none;
+}
+body.opc-mod-drawer .opc-drawer.is-docked .opc-drawer-grip {
+	cursor: default;
+}
+body.opc-mod-drawer .opc-drawer-dock-edge {
+	display: none;
+}
+body.opc-mod-drawer .opc-drawer.is-docked .opc-drawer-dock-edge {
+	display: block;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -6px;
+	width: 14px;
+	cursor: col-resize;
+	touch-action: none;
+	z-index: 2;
+}
+body.opc-mod-drawer .opc-drawer.is-docked.is-left .opc-drawer-dock-edge {
+	left: auto;
+	right: -6px;
+}

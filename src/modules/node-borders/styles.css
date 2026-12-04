@@ -73,3 +73,8 @@ body.opc-mod-node-borders .canvas-node.opc-fill-light > .canvas-node-container {
 	--text-muted: #444444;
 	color: #1b1b1b;
 }
+
+/* Full-strength borders (setting): the same color expression as the arrows, so both have one tone. */
+body.opc-mod-node-borders.opc-full-borders .canvas-node.is-themed:not(.opc-has-border-color) > .canvas-node-container {
+	border-color: rgb(var(--canvas-color));
+}
