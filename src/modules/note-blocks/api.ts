@@ -32,7 +32,9 @@ export const drawerHost: {
 	add: (text: string, x?: number, y?: number) => void;
 	/** Shows or hides the drawer. */
 	toggle: () => void;
-} = { available: false, isOpen: () => false, isOver: () => false, add: () => {}, toggle: () => {} };
+	/** Removes the drawer entries whose text passes `test`, in every drawer; resolves to how many. */
+	removeMatching: (test: (text: string) => boolean) => Promise<number>;
+} = { available: false, isOpen: () => false, isOver: () => false, add: () => {}, toggle: () => {}, removeMatching: async () => 0 };
 
 /** A dropped block as cards: its text, and (outline as a hierarchy) the cards under it. */
 export interface DropItem {

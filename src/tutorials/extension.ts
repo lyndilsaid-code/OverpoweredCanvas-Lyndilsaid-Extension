@@ -442,6 +442,7 @@ const drawer: TutorialDefinition = {
 			check: () => drawerHost.isOpen(),
 			demo: (rt) => void rt.command("drawer:toggle"),
 		},
+		{ title: "tut.drawer.dock.title", body: "tut.drawer.dock.body", touch: "tut.drawer.dock.touch" },
 		{ title: "tut.drawer.fill.title", body: "tut.drawer.fill.body" },
 		{ title: "tut.drawer.pdf.title", body: "tut.drawer.pdf.body" },
 		{

@@ -5,6 +5,7 @@
  * areas in PDF units), so links work both ways with PDF++.
  */
 import { loadPdfJs, type App, type TFile } from "obsidian";
+import { snapToWords, textRects } from "./text-rects";
 import { anchorPage, anchorRect, anchorSelection, type Anchor } from "./links";
 import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 
@@ -403,7 +404,7 @@ export class PdfSurface implements Surface {
 			if (sel) {
 				const range = this.rangeOf(p, sel);
 				if (!range) continue;
-				for (const r of Array.from(range.getClientRects())) {
+				for (const r of textRects(range)) {
 					if (r.width < 0.5 || r.height < 0.5) continue;
 					boxes.push({ x: (r.left - pageBox.left) / k, y: (r.top - pageBox.top) / k, w: r.width / k, h: r.height / k });
 				}
@@ -488,6 +489,7 @@ export class PdfSurface implements Surface {
 		const end: [number, number] | null = this.pageOfNode(range.endContainer) === p ? this.spanPoint(p, range.endContainer, range.endOffset, true) : [p.spans.length - 1, p.spans[p.spans.length - 1]?.textContent?.length ?? 0];
 		if (!start || !end) return null;
 		if (end[0] < start[0] || (end[0] === start[0] && end[1] <= start[1])) return null;
+		[start[1], end[1]] = snapToWords(p.items[start[0]]?.str ?? "", start[1], p.items[end[0]]?.str ?? "", end[1]);
 		const parts: string[] = [];
 		for (let i = start[0]; i <= end[0]; i++) {
 			const item = p.items[i];
@@ -607,7 +609,7 @@ export class PdfSurface implements Surface {
 			const range = this.rangeOf(p, sel);
 			const box = p.el.getBoundingClientRect();
 			const k = box.width / Math.max(1, p.el.offsetWidth);
-			for (const r of Array.from(range?.getClientRects() ?? [])) {
+			for (const r of range ? textRects(range) : []) {
 				const m = p.el.createDiv({ cls: "opc-reader-flash" });
 				Object.assign(m.style, { left: `${(r.left - box.left) / k}px`, top: `${(r.top - box.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
 				marks.push(m);

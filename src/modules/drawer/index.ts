@@ -23,6 +23,12 @@ interface DrawerSettings {
 	used: Record<string, string[]>;
 	/** While a drawer is open, what PDF++ copies goes into it (and not into a note). */
 	capture: boolean;
+	/** The first drawer floats over the views, or is a column at the left or right that narrows them. */
+	dock: "float" | "left" | "right";
+	/** Width of that column, in pixels. */
+	dockWidth: number;
+	/** Size of the entries' text, in percent. */
+	textSize: number;
 }
 
 type Ctx = ModuleContext<DrawerSettings>;
@@ -31,7 +37,11 @@ type Ctx = ModuleContext<DrawerSettings>;
 const CAPTURE_SETTLE_MS = 700;
 /** The same quote again within this time is not added a second time. */
 const CAPTURE_REPEAT_MS = 60_000;
-const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true };
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100 };
+const DOCK_MIN = 220;
+const DOCK_MAX = 900;
+const TEXT_MIN = 60;
+const TEXT_MAX = 160;
 const SECTIONS = "Drawer";
 const FIRST_SECTION = "Drawer";
 /** Where the drawer's note was before sections (moved into the sections folder once). */
@@ -152,6 +162,8 @@ interface Shared {
 	newDrawer: () => void;
 	removeDrawer: (index: number) => void;
 	colors: () => Record<string, string> | undefined;
+	/** Every drawer takes its place again (after a change of the docking or text settings). */
+	placeAll: () => void;
 }
 
 class DrawerPanel {
@@ -231,9 +243,26 @@ class DrawerPanel {
 		p.y = Math.min(Math.max(8, p.y), H - p.h - 8);
 	}
 
+	/** Only the first drawer can be a column (two columns on one side would cover each other). */
+	docked(): "left" | "right" | null {
+		const d = this.ctx.settings.dock;
+		return this.index === 0 && d !== "float" ? d : null;
+	}
+
 	applyPlace(): void {
 		this.keepOnScreen();
 		const p = this.place;
+		const dock = this.docked();
+		const body = activeDocument.body;
+		const shown = p.open && !p.collapsed && !!this.panel;
+		if (this.index === 0) {
+			body.toggleClass("opc-drawer-docked-left", shown && dock === "left");
+			body.toggleClass("opc-drawer-docked-right", shown && dock === "right");
+			body.style.setProperty("--opc-drawer-dock-w", `${Math.min(this.ctx.settings.dockWidth, Math.round(window.innerWidth * 0.7))}px`);
+		}
+		this.panel?.toggleClass("is-docked", !!dock);
+		this.panel?.toggleClass("is-left", dock === "left");
+		this.panel?.style.setProperty("--opc-drawer-text", `${this.ctx.settings.textSize / 100}`);
 		this.panel?.setCssProps({ "--opc-drawer-x": `${p.x}px`, "--opc-drawer-y": `${p.y}px`, "--opc-drawer-w": `${p.w}px`, "--opc-drawer-h": `${p.h}px` });
 		this.panel?.toggle(p.open && !p.collapsed);
 		this.tab?.toggle(p.open && p.collapsed);
@@ -519,6 +548,26 @@ class DrawerPanel {
 		this.picked.clear();
 	}
 
+	/** Removes the entries whose text passes `test` (the reader takes back a highlight); returns how many. */
+	async removeMatching(test: (text: string) => boolean): Promise<number> {
+		const file = this.noteFile();
+		if (!file) return 0;
+		let n = 0;
+		await this.ctx.app.vault.process(file, (data) => {
+			let lines = data.split("\n");
+			const gone = drawerEntries(lines).filter((e) => (e.kind === "item" || e.kind === "para") && test(entryBlock(lines, e)?.text ?? e.text));
+			if (!gone.length) return data;
+			for (const e of gone.sort((x, y) => y.line - x.line)) {
+				const block = entryBlock(lines, e);
+				if (!block) continue;
+				lines = withoutBlock(lines, block.from, block.to);
+				n++;
+			}
+			return lines.join("\n");
+		});
+		return n;
+	}
+
 	private removeEntries(gone: DrawerEntry[]): Promise<void> {
 		if (!gone.length) return Promise.resolve();
 		return this.edit((lines) => {
@@ -783,6 +832,22 @@ class DrawerPanel {
 			this.place.collapsed = true;
 			this.applyPlace();
 		});
+		if (this.index === 0)
+			this.button(head, "panel-right", t("drawer.dock.button"), (e) => {
+				const menu = new Menu();
+				const pick = (dock: DrawerSettings["dock"], label: string, icon: string) =>
+					menu.addItem((i) =>
+						i
+							.setTitle(label)
+							.setIcon(icon)
+							.setChecked(this.ctx.settings.dock === dock)
+							.onClick(() => void this.ctx.updateSettings({ dock }).then(() => this.s.placeAll())),
+					);
+				pick("float", t("drawer.dock.float"), "picture-in-picture-2");
+				pick("left", t("drawer.dock.left"), "panel-left");
+				pick("right", t("drawer.dock.right"), "panel-right");
+				menu.showAtMouseEvent(e);
+			});
 		this.button(head, "x", t("drawer.close"), () => this.close());
 		// Everything the drawer does, on buttons (no menus to look for).
 		const tools = panel.createDiv({ cls: "opc-drawer-tools" });
@@ -804,6 +869,12 @@ class DrawerPanel {
 			});
 		});
 		capture.toggleClass("is-active", this.ctx.settings.capture);
+		const textBy = (d: number) => {
+			const v = Math.min(TEXT_MAX, Math.max(TEXT_MIN, this.ctx.settings.textSize + d));
+			void this.ctx.updateSettings({ textSize: v }).then(() => this.s.placeAll());
+		};
+		this.button(tools, "a-arrow-down", t("drawer.textSmaller"), () => textBy(-10));
+		this.button(tools, "a-arrow-up", t("drawer.textBigger"), () => textBy(10));
 		tools.createDiv({ cls: "opc-drawer-spacer" });
 		this.button(tools, "copy-plus", t("drawer.newDrawer"), () => this.s.newDrawer());
 		this.actions = panel.createDiv({ cls: "opc-drawer-actions" });
@@ -826,7 +897,29 @@ class DrawerPanel {
 		});
 		const resize = panel.createDiv({ cls: "opc-drawer-resize", attr: { "aria-label": t("drawer.resize") } });
 		// Move by the title bar, resize by the corner.
+		// A column's inner edge sets its width.
+		const edge = panel.createDiv({ cls: "opc-drawer-dock-edge", attr: { "aria-label": t("drawer.resize") } });
+		edge.addEventListener("pointerdown", (e) => {
+			const dock = this.docked();
+			if (!dock) return;
+			e.preventDefault();
+			e.stopPropagation();
+			const start = this.ctx.settings.dockWidth;
+			let w = start;
+			this.follow(e, (dx) => {
+				w = Math.min(DOCK_MAX, Math.max(DOCK_MIN, start + (dock === "right" ? -dx : dx)));
+				activeDocument.body.style.setProperty("--opc-drawer-dock-w", `${w}px`);
+			});
+			const done = () => {
+				activeDocument.removeEventListener("pointerup", done, true);
+				activeDocument.removeEventListener("pointercancel", done, true);
+				if (w !== start) void this.ctx.updateSettings({ dockWidth: w }).then(() => this.s.placeAll());
+			};
+			activeDocument.addEventListener("pointerup", done, true);
+			activeDocument.addEventListener("pointercancel", done, true);
+		});
 		grip.addEventListener("pointerdown", (e) => {
+			if (this.docked()) return;
 			const start = { ...this.place };
 			e.preventDefault();
 			this.follow(e, (dx, dy) => {
@@ -873,6 +966,7 @@ class DrawerPanel {
 
 	/** Takes the panel away (an extra drawer closed, or the module turned off). */
 	destroy(forget: boolean): void {
+		if (this.index === 0) activeDocument.body.removeClass("opc-drawer-docked-left", "opc-drawer-docked-right");
 		this.component?.unload();
 		this.panel?.remove();
 		this.tab?.remove();
@@ -910,9 +1004,40 @@ export const drawerModule = defineModule<DrawerSettings>({
 			for (const [k, v] of Object.entries(r.used)) if (Array.isArray(v)) used[k] = v.filter((x): x is string => typeof x === "string").slice(-2000);
 		// Before several drawers there was one note.
 		const notes = Array.isArray(r.notes) ? r.notes.map((n) => (typeof n === "string" ? n : "")).slice(0, MAX_DRAWERS) : [typeof r.note === "string" ? r.note : ""];
-		return { notes: notes.length ? notes : [""], used, capture: r.capture !== false };
+		const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v))) : d);
+		return {
+			notes: notes.length ? notes : [""],
+			used,
+			capture: r.capture !== false,
+			dock: r.dock === "left" || r.dock === "right" ? r.dock : "float",
+			dockWidth: num(r.dockWidth, DOCK_MIN, DOCK_MAX, DEFAULTS.dockWidth),
+			textSize: num(r.textSize, TEXT_MIN, TEXT_MAX, DEFAULTS.textSize),
+		};
 	},
 
+
+	renderSettings(el, ctx) {
+		const t = ctx.t;
+		new Setting(el)
+			.setName(t("drawer.dock.name"))
+			.setDesc(t("drawer.dock.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("float", t("drawer.dock.float"))
+					.addOption("left", t("drawer.dock.left"))
+					.addOption("right", t("drawer.dock.right"))
+					.setValue(ctx.settings.dock)
+					.onChange((v) => void ctx.updateSettings({ dock: v === "left" || v === "right" ? v : "float" })),
+			);
+		new Setting(el)
+			.setName(t("drawer.dockWidth.name"))
+			.setDesc(t("drawer.dockWidth.desc"))
+			.addSlider((x) => x.setLimits(DOCK_MIN, DOCK_MAX, 10).setValue(ctx.settings.dockWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ dockWidth: v })));
+		new Setting(el)
+			.setName(t("drawer.textSize.name"))
+			.setDesc(t("drawer.textSize.desc"))
+			.addSlider((x) => x.setLimits(TEXT_MIN, TEXT_MAX, 10).setValue(ctx.settings.textSize).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ textSize: v })));
+	},
 	enable(ctx) {
 		const { app, t } = ctx;
 		const panels: DrawerPanel[] = [];
@@ -923,8 +1048,14 @@ export const drawerModule = defineModule<DrawerSettings>({
 		const sectionPath = (name: string) => normalizePath(`${sectionsFolder()}/${name}.md`);
 		const pdfPlus = (): PdfPlus | null => ((app as unknown as { plugins?: { plugins?: Record<string, PdfPlus> } }).plugins?.plugins?.["pdf-plus"] ?? null);
 
+		ctx.onSettingsChange((next, prev) => {
+			if (next.dock !== prev.dock || next.dockWidth !== prev.dockWidth || next.textSize !== prev.textSize) for (const p of panels) p.applyPlace();
+		});
 		const shared: Shared = {
 			ctx,
+			placeAll: () => {
+				for (const p of panels) p.applyPlace();
+			},
 			sectionsFolder,
 			sectionPath,
 			sections: () => {
@@ -1056,12 +1187,24 @@ export const drawerModule = defineModule<DrawerSettings>({
 		drawerHost.isOver = (x, y) => panels.some((p) => p.isOver(x, y));
 		drawerHost.add = (text, x, y) => (target(x, y) ?? panels[0]!).add(text);
 		drawerHost.toggle = toggle;
+		drawerHost.removeMatching = async (test) => {
+			let n = 0;
+			const seen = new Set<string>();
+			for (const p of panels) {
+				const path = p.notePath();
+				if (seen.has(path)) continue;
+				seen.add(path);
+				n += await p.removeMatching(test);
+			}
+			return n;
+		};
 		ctx.register(() => {
 			drawerHost.available = false;
 			drawerHost.isOpen = () => false;
 			drawerHost.isOver = () => false;
 			drawerHost.add = () => {};
 			drawerHost.toggle = () => {};
+			drawerHost.removeMatching = async () => 0;
 			if (pausedAutoPaste) {
 				const settings = pdfPlus()?.settings;
 				if (settings) settings.autoPaste = true;

@@ -137,6 +137,8 @@ function paintNode(nodeEl: HTMLElement, fill: string | undefined, board: HTMLEle
 interface NodeBordersSettings {
 	/** How opaque backgrounds are, in percent (10–100). */
 	fillOpacity: number;
+	/** Card borders in the full color, the same tone as the arrows (Obsidian draws them a bit faded). */
+	fullBorders: boolean;
 }
 
 /** Solid / dotted / dashed / invisible borders on any node, groups included; and backgrounds. */
@@ -146,16 +148,23 @@ export const nodeBordersModule = defineModule({
 	description: "nodeBorders.desc",
 	group: "nodes",
 	defaultEnabled: true,
-	defaultSettings: { fillOpacity: 100 } as NodeBordersSettings,
+	defaultSettings: { fillOpacity: 100, fullBorders: true } as NodeBordersSettings,
 	overlapsWith: ["advanced-canvas"],
 	sanitizeSettings: (raw, defaults) => {
-		const v = Number((raw as Partial<NodeBordersSettings> | undefined)?.fillOpacity);
-		return { fillOpacity: Number.isFinite(v) ? Math.min(100, Math.max(10, Math.round(v))) : defaults.fillOpacity };
+		const r = raw as Partial<NodeBordersSettings> | undefined;
+		const v = Number(r?.fillOpacity);
+		return {
+			fillOpacity: Number.isFinite(v) ? Math.min(100, Math.max(10, Math.round(v))) : defaults.fillOpacity,
+			fullBorders: typeof r?.fullBorders === "boolean" ? r.fullBorders : defaults.fullBorders,
+		};
 	},
 
 	enable(ctx) {
 		fillHost.opacity = ctx.settings.fillOpacity;
 		ctx.register(() => (fillHost.opacity = 100));
+		const body = activeDocument.body;
+		body.toggleClass("opc-full-borders", ctx.settings.fullBorders);
+		ctx.register(() => body.removeClass("opc-full-borders"));
 		const repaint = () => {
 			for (const canvas of ctx.canvases())
 				for (const node of canvas.nodes.values()) {
@@ -164,6 +173,7 @@ export const nodeBordersModule = defineModule({
 				}
 		};
 		ctx.onSettingsChange((next, prev) => {
+			body.toggleClass("opc-full-borders", next.fullBorders);
 			if (next.fillOpacity === prev.fillOpacity) return;
 			fillHost.opacity = next.fillOpacity;
 			repaint();
@@ -295,5 +305,9 @@ export const nodeBordersModule = defineModule({
 			.setName(ctx.t("nodeBorders.fillOpacity.name"))
 			.setDesc(ctx.t("nodeBorders.fillOpacity.desc"))
 			.addSlider((s) => s.setLimits(10, 100, 5).setDynamicTooltip().setValue(ctx.settings.fillOpacity).onChange((v) => void ctx.updateSettings({ fillOpacity: v })));
+		new Setting(el)
+			.setName(ctx.t("nodeBorders.fullBorders.name"))
+			.setDesc(ctx.t("nodeBorders.fullBorders.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.fullBorders).onChange((v) => void ctx.updateSettings({ fullBorders: v })));
 	},
 });
