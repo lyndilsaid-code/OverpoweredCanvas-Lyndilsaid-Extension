@@ -25,6 +25,7 @@ import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
+import { autoResizeHost } from "../auto-resize/api";
 import { PALM_SIZE, PEN_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "./panes";
@@ -1896,6 +1897,11 @@ export class TocView {
 		const parent = into ? (this.canvas.nodes.get(into) ?? null) : this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
 		if (into && !parent) return false;
 		const tops: string[] = [];
+		const all: CanvasNodeLike[] = [];
+		// Their look and size mode: the card they are dropped beside, else the last card of this
+		// level (siblings look alike), over what they took from the card they hang under.
+		const beside = drop && "card" in drop ? this.canvas.nodes.get(drop.card) : undefined;
+		const look = into ? null : (beside ?? this.children.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) === "text").pop() ?? null);
 		const ok = mutate(this.ctx, this.canvas, () => {
 			const size = this.canvas.config.defaultTextNodeDimensions;
 			for (const item of items) {
@@ -1909,6 +1915,8 @@ export class TocView {
 				const made = place(this.canvas, item, parent ? { kind: "child", node: parent } : null, pos);
 				if (!made.length) continue;
 				tops.push(made[0]!.id);
+				all.push(...made);
+				if (look) copyCardStyle(this.ctx, look, made[0]!);
 				if (this.level.page) for (const n of made) this.ctx.data.node(n).set({ page: this.level.page });
 			}
 			if (into || !drop || !tops.length) return;
@@ -1927,8 +1935,27 @@ export class TocView {
 		});
 		if (!ok || !tops.length) return false;
 		this.render(true);
+		this.settleNew(all);
 		this.ctx.events.emit("view-blocks-dropped", this.canvas, "grid", tops.length);
 		return true;
+	}
+
+	/**
+	 * New cards that fit themselves to their text: the board under the grid is hidden, so they
+	 * would keep the new-card size until shown on the board. The auto-resize module sizes them
+	 * now and the grid draws again.
+	 */
+	private settleNew(nodes: CanvasNodeLike[]): void {
+		const api = autoResizeHost.api;
+		if (!api || !nodes.length) return;
+		const sized = () => nodes.map((n) => `${n.width}x${n.height}`).join();
+		const before = sized();
+		api.settle(this.canvas, nodes).then(
+			() => {
+				if (sized() !== before) this.render(true);
+			},
+			(e) => logError("[overpowered-canvas] grid: size new cards", e),
+		);
 	}
 
 	/** Stores this level's arrangement with the canvas (one undo step). */

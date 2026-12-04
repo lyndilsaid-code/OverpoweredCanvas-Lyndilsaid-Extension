@@ -68,6 +68,9 @@ export function homeReport(app: App, leaf: WorkspaceLeaf | null, info: Record<st
 	out.push(`tab header: ${l.tabHeaderEl ? describeEl(l.tabHeaderEl) : "none"}`);
 	const content = l.view?.contentEl;
 	out.push(`content: ${content ? `${content.childElementCount} children, ${content.textContent?.length ?? 0} characters of text` : "none"}`);
+	const viewEl = l.view?.containerEl;
+	out.push(`view in the page: ${viewEl?.isConnected ?? "none"} · view inside its tab: ${!!viewEl && !!l.containerEl && l.containerEl.contains(viewEl)}`);
+	out.push(`tab holds: ${l.containerEl ? Array.from(l.containerEl.children).map((c) => describeEl(c)).join(" | ") || "nothing" : "none"}`);
 	out.push(`body: ${document.body.className}`);
 	out.push("```", "");
 

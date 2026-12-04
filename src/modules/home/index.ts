@@ -28,6 +28,9 @@ export const homeModule = defineModule<HomeSettings>({
 		const app = ctx.app;
 		const homes = () => app.workspace.getLeavesOfType(HOME_VIEW).map((l) => l.view).filter((v): v is HomeView => v instanceof HomeView);
 
+		/** Tabs being opened as home screens right now. */
+		const taking = new WeakSet<WorkspaceLeaf>();
+
 		// ---- The home screen check: a note with everything that decides whether a home tab is drawn.
 		const saveReport = async (leaf: WorkspaceLeaf | null, why: string): Promise<TFile | null> => {
 			const text = homeReport(app, leaf, { why, settings: ctx.settings, modules: ctx.inspect.activeModules().join(", ") });
@@ -54,11 +57,31 @@ export const homeModule = defineModule<HomeSettings>({
 			const group = (leaf as unknown as { parent?: { children?: unknown[]; currentTab?: number } }).parent;
 			return !group?.children || group.children[group.currentTab ?? -1] === leaf;
 		};
-		// A home tab that should be on screen but is not drawn: the check runs by itself (once per
-		// start), the note is saved and a notice says where.
+		/**
+		 * A home tab whose view is not in the tab (the Home check of 4 Dec showed it: the view's
+		 * element hung outside the page, the tab was empty, so black). Two openings of the same tab
+		 * at once leave the tab holding the view that won while its element was taken out by the
+		 * other. The view's element is put back into its tab. True when it had to be.
+		 */
+		const heal = (leaf: WorkspaceLeaf): boolean => {
+			const view = leaf.view;
+			const box = (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
+			if (!(view instanceof HomeView) || !box || view.containerEl.parentElement === box) return false;
+			for (const child of Array.from(box.children)) if (child.hasClass("workspace-leaf-content")) child.detach();
+			box.appendChild(view.containerEl);
+			view.render();
+			logError("[overpowered-canvas] home: the home tab was empty (its view was outside the tab); put back");
+			return true;
+		};
+		const healAll = () => {
+			for (const leaf of app.workspace.getLeavesOfType(HOME_VIEW)) heal(leaf);
+		};
+		// A home tab that should be on screen but is not drawn: put back if it can be, else the check
+		// runs by itself (once per start), the note is saved and a notice says where.
 		let reported = false;
 		const watch = (leaf: WorkspaceLeaf) => {
 			window.setTimeout(() => {
+				heal(leaf);
 				const view = leaf.view;
 				if (reported || !(view instanceof HomeView) || !inFront(leaf) || drawn(view)) return;
 				reported = true;
@@ -85,10 +108,17 @@ export const homeModule = defineModule<HomeSettings>({
 		/** The home screen in `leaf`, else in its open tab, else in a new tab. */
 		const openHome = (leaf?: WorkspaceLeaf, page: "start" | "notes" = "start") => {
 			const target = leaf ?? app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? app.workspace.getLeaf("tab");
+			// One opening at a time per tab: the new-tab take must not open it a second time meanwhile.
+			taking.add(target);
 			void target
 				.setViewState({ type: HOME_VIEW, state: { page, folder: "" }, active: true })
 				.then(() => app.workspace.revealLeaf(target))
-				.then(() => watch(target));
+				.then(() => {
+					heal(target);
+					watch(target);
+				})
+				.catch((e) => logError("[overpowered-canvas] home: open", e))
+				.finally(() => window.setTimeout(() => taking.delete(target), 400));
 		};
 
 		ctx.registerView(HOME_VIEW, (leaf) => new HomeView(leaf, ctx));
@@ -121,7 +151,6 @@ export const homeModule = defineModule<HomeSettings>({
 		// when it opens a file, so wait a moment and look again before taking the tab.
 		// One take per tab: a new tab fires several workspace events at once, and two view changes
 		// running together on the same tab left it black (iPad, 0.48.1).
-		const taking = new WeakSet<WorkspaceLeaf>();
 		// Each tab is taken once. If the home screen did not stay in it (the view failed and the core
 		// put the empty view back), taking it again would loop and freeze the app: never retry.
 		const tried = new WeakSet<WorkspaceLeaf>();
@@ -131,10 +160,10 @@ export const homeModule = defineModule<HomeSettings>({
 		const takeEmpty = () => {
 			if (!ctx.settings.newTabs || braked) return;
 			app.workspace.iterateRootLeaves((leaf) => {
-				if (leaf.view?.getViewType() !== "empty" || taking.has(leaf) || tried.has(leaf)) return;
+				if (leaf.view?.getViewType() !== "empty" || taking.has(leaf) || tried.has(leaf) || (leaf as unknown as { working?: boolean }).working) return;
 				taking.add(leaf);
 				window.setTimeout(() => {
-					const still = ctx.settings.newTabs && !braked && leaf.view?.getViewType() === "empty" && !!(leaf as unknown as { parent?: unknown }).parent;
+					const still = ctx.settings.newTabs && !braked && leaf.view?.getViewType() === "empty" && !!(leaf as unknown as { parent?: unknown }).parent && !(leaf as unknown as { working?: boolean }).working;
 					if (!still) {
 						taking.delete(leaf);
 						return;
@@ -184,6 +213,10 @@ export const homeModule = defineModule<HomeSettings>({
 		app.workspace.onLayoutReady(() => {
 			ctx.registerEvent(app.workspace.on("layout-change", takeEmpty));
 			ctx.registerEvent(app.workspace.on("active-leaf-change", takeEmpty));
+			// A home tab found empty when it comes to the front is put back.
+			ctx.registerEvent(app.workspace.on("layout-change", healAll));
+			ctx.registerEvent(app.workspace.on("active-leaf-change", healAll));
+			healAll();
 			if (ctx.settings.atStartup) openHome();
 			else takeEmpty();
 		});
