@@ -25,6 +25,7 @@ import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot }
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import type { ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
+import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "./panes";
 
 export type TocMode = "simple" | "free";
 
@@ -67,6 +68,24 @@ export interface TocLevelStyle {
 interface Level {
 	page: string;
 	parent: string;
+}
+
+/** Panes of a canvas's grid: the panes after the first, the layout and the lines between panes. */
+interface PaneSet {
+	layout: PaneLayout;
+	splits: number[];
+	views: TocView[];
+	lines: HTMLElement[];
+	/** The pane last touched (0 = the first). */
+	active: number;
+	stop: () => void;
+}
+
+/** Panes remembered per note on this device. */
+interface StoredPanes {
+	layout: PaneLayout;
+	splits: number[];
+	levels: Level[];
 }
 
 const MIN_ZOOM = 0.25;
@@ -204,6 +223,9 @@ interface Drag {
 	many?: string[];
 	/** Over the middle of a card while moving picked cells: they go into that card's frame (its children). */
 	into?: string | null;
+	/** Over another pane of the same note: that pane, and what a release there does. */
+	other?: TocView | null;
+	cross?: (() => void) | null;
 }
 
 /**
@@ -303,6 +325,10 @@ export class TocView {
 	/** Waiting for committed ink to show (see InkSurface.settled). */
 	private settleWaiters: (() => void)[] = [];
 	private readonly leaveLane: () => void;
+	/** Panes: another grid of this note under (x, y), for cells dragged out of this one. */
+	paneAt: ((x: number, y: number, from: TocView) => TocView | null) | null = null;
+	/** Panes: the menu of layouts (set while panes are available). */
+	panesMenu: ((at: { x: number; y: number }) => void) | null = null;
 
 	constructor(
 		private readonly app: App,
@@ -316,7 +342,9 @@ export class TocView {
 		this.level = start;
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
-		this.zoomEl = this.el.createDiv({ cls: "opc-toc-zoom" });
+		// The frames scroll and zoom inside a clip of their own, so a cell dragged out of a pane can
+		// show over the pane next to it.
+		this.zoomEl = this.el.createDiv({ cls: "opc-toc-clip" }).createDiv({ cls: "opc-toc-zoom" });
 		// Cascade view: the frames opened before this one, then this one beside them.
 		this.trailEl = this.zoomEl.createDiv({ cls: "opc-toc-trail" });
 		// The frames of the level, side by side (one, unless cards were dragged out into new ones).
@@ -365,6 +393,32 @@ export class TocView {
 
 	isEditing(): boolean {
 		return !!this.editing;
+	}
+
+	/** The level shown (its page and the card whose grid it is). */
+	shownLevel(): Level {
+		return { ...this.level };
+	}
+
+	/** The view's element (a pane's place, focus). */
+	element(): HTMLElement {
+		return this.el;
+	}
+
+	/** Panes: this view's place on the board (fractions), or the whole board. */
+	place(rect: { x: number; y: number; w: number; h: number } | null, active = false): void {
+		this.el.toggleClass("is-pane", !!rect);
+		this.el.toggleClass("is-active-pane", !!rect && active);
+		if (!rect) {
+			for (const k of ["left", "top", "width", "height", "right", "bottom"]) this.el.style.removeProperty(k);
+			return;
+		}
+		const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+		this.el.setCssStyles({ left: pct(rect.x), top: pct(rect.y), width: pct(rect.w), height: pct(rect.h), right: "auto", bottom: "auto" });
+	}
+
+	hideGuide(): void {
+		this.guide.hide();
 	}
 
 	/** The board changed: draw again soon (not while a card is edited or a cell dragged). */
@@ -848,6 +902,12 @@ export class TocView {
 		// Cascade view: a card's grid opens beside the one it is in.
 		button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade }), opts.cascade);
 		button("mode", opts.mode === "free" ? "layout-dashboard" : "layout-grid", this.ctx.t(opts.mode === "free" ? "presentation.toc.toSimple" : "presentation.toc.toFree"), () => this.setOptions({ mode: opts.mode === "free" ? "simple" : "free" }), opts.mode === "free");
+		const panes = this.panesMenu;
+		if (panes)
+			button("panes", "layout-panel-left", this.ctx.t("presentation.toc.panes"), (b) => {
+				const r = b.getBoundingClientRect();
+				panes({ x: r.left, y: r.top });
+			});
 		button("close", "x", this.ctx.t("presentation.toc.close"), () => this.onClose());
 	}
 
@@ -1180,6 +1240,16 @@ export class TocView {
 		if (!d) return;
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
+		// Over another pane of the same note: that pane says where the cells would land.
+		const other = this.paneAt?.(x, y, this) ?? null;
+		if (d.other && d.other !== other) d.other.hideGuide();
+		d.other = other;
+		d.cross = null;
+		if (other) {
+			this.guide.hide();
+			d.cross = other.crossSpot(x, y, this.draggedCells(d), this.level.page);
+			return;
+		}
 		if (d.many) return this.moveMany(d, x, y);
 		// A group or sub-group held over the middle of a card (a single card: over its very middle,
 		// the rest of the middle makes a sub-group): into that card's frame.
@@ -1560,12 +1630,19 @@ export class TocView {
 		this.el.removeClass("is-dragging-cell");
 		d.ghost.remove();
 		this.guide.hide();
+		d.other?.hideGuide();
 		this.sheet.querySelectorAll(".is-dragged").forEach((el) => el.removeClass("is-dragged"));
 	}
 
 	private endDrag(): void {
 		const d = this.drag;
 		this.cancelDrag();
+		if (d?.other) {
+			d.cross?.();
+			// The cells left this grid: draw it again now (the board's events follow).
+			this.picked.clear();
+			return this.render(true);
+		}
 		if (d?.many) return this.endMany(d);
 		if (d?.into && d.moving.kind !== "card") return this.groupInto(d.moving, d.into);
 		if (d?.into && d.moving.kind === "card") return this.cardsInto([d.moving.card], d.into);
@@ -1577,6 +1654,76 @@ export class TocView {
 		const frames = withFrame(next, this.frames, moved, frame);
 		if (next === this.arrangement && sameFrames(frames, this.frames)) return;
 		this.save(next, frames);
+	}
+
+	/** The cards a drag moves (bars and arrows stay in their grid). */
+	private draggedCells(d: Drag): string[] {
+		return (d.many ?? this.movedCells(d.moving)).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
+	}
+
+	/**
+	 * Panes: cells dragged in from another pane of the same note, over (x, y). Shows where they
+	 * would land (the same rules as a drag inside this grid) and returns what the release does, or
+	 * null when they can't land here (a grid that can't change, another page).
+	 */
+	crossSpot(x: number, y: number, ids: string[], page: string): (() => void) | null {
+		const none = () => {
+			this.guide.hide();
+			return null;
+		};
+		if (!ids.length || !this.editable() || this.locked() || page !== this.level.page) return none();
+		const hit = this.el.doc.elementFromPoint(x, y);
+		if (!hit || !this.el.contains(hit) || hit.closest(".opc-toc-controls, .opc-toc-back")) return none();
+		const moving: TocMoving = { kind: "card", card: DROP_ID };
+		const moved = new Set(ids);
+		let into = this.intoAt(x, y, moving, SUB_ZONE);
+		if (into && moved.has(into)) into = null;
+		let drop = into || !this.el.hasClass("is-free") ? null : this.dropAt(x, y, moving);
+		if (drop && "card" in drop && moved.has(drop.card)) drop = null;
+		if (drop?.kind === "sub") drop = { kind: "cell", card: drop.card, side: drop.side };
+		if (into) this.showIntoGuide(into);
+		else this.showGuide(drop);
+		return () => {
+			this.guide.hide();
+			this.takeCells(ids, into, drop);
+		};
+	}
+
+	/**
+	 * Panes: cells from another pane land here, with their branches: into a card's frame, or in this
+	 * grid (where they were dropped in the free layout, else at the end). One undo step.
+	 */
+	private takeCells(ids: string[], into: string | null, drop: TocDrop | null): void {
+		if (into) return this.cardsInto(ids, into);
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		const place = (tops: string[]) => {
+			if (!drop) return;
+			const set = new Set(tops);
+			const children = [...this.children.filter((c) => !set.has(c)), ...tops];
+			const base = withoutCells(this.arrangement, set);
+			let arr: TocArrangement = { ...base, rows: [...base.rows, tops.map((id) => ({ id: `b-${id}`, tree: id }))] };
+			let prev: string | null = null;
+			const stamp = Date.now().toString(36);
+			tops.forEach((id, i) => {
+				const at: TocDrop = prev === null ? drop : { kind: "cell", card: prev, side: "bottom", stack: true };
+				arr = moveIn(arr, { kind: "card", card: id }, at, children, `b-${stamp}-${i}`);
+				prev = id;
+			});
+			this.save(arr, withFrame(arr, this.frames, tops, frameOfDrop(this.arrangement, this.frames, drop)));
+		};
+		// Already cards of this grid (two panes on the same level): only the arrangement changes.
+		if (ids.every((id) => this.children.includes(id))) {
+			place(ids);
+			this.picked.clear();
+			return this.render(true);
+		}
+		// A page's top level has no card above it: they go next to a card of this grid.
+		const anchorId = parent ? null : ((drop && "card" in drop ? drop.card : null) ?? this.children.find((c) => !isSep(c) && !ids.includes(c)) ?? null);
+		const target = parent ?? (anchorId ? (this.canvas.nodes.get(anchorId) ?? null) : null);
+		const placed = target ? pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids, cut: true }, target, !!parent, parent, (cards) => place(cards.map((c) => c.id))) : [];
+		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		this.picked.clear();
+		this.render(true);
 	}
 
 	/** The cells a drag moves. */
@@ -2540,15 +2687,195 @@ export class TocView {
  * and its pages, keys (Esc closes, Backspace goes up a level).
  */
 export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions, setOptions: (patch: Partial<TocOptions>) => void, beforeOpen: (canvas: CanvasLike) => void) {
+	/** The grid of each canvas (its first pane). */
 	const views = new Map<CanvasLike, TocView>();
+	/** Panes: the other panes of a canvas's grid, the layout and the lines between panes. */
+	const paneSets = new Map<CanvasLike, PaneSet>();
+
+	/** Every grid view of a canvas: the first pane, then the others. */
+	const allOf = (canvas: CanvasLike): TocView[] => {
+		const first = views.get(canvas);
+		return first ? [first, ...(paneSets.get(canvas)?.views ?? [])] : [];
+	};
+	/** The pane last touched (keys, reveal), else the first. */
+	const activeOf = (canvas: CanvasLike): TocView | undefined => {
+		const set = paneSets.get(canvas);
+		const all = allOf(canvas);
+		return (set && all[set.active]) ?? all[0];
+	};
+
+	const removePanes = (canvas: CanvasLike) => {
+		const set = paneSets.get(canvas);
+		if (!set) return;
+		paneSets.delete(canvas);
+		for (const v of set.views) v.destroy();
+		for (const d of set.lines) d.remove();
+		set.stop();
+	};
 
 	const close = (canvas: CanvasLike) => {
 		const view = views.get(canvas);
 		if (!view) return;
+		removePanes(canvas);
 		views.delete(canvas);
 		view.destroy();
 		canvas.wrapperEl.removeClass("opc-in-toc");
 		ctx.events.emit("toc-closed", canvas);
+	};
+
+	// ---------- panes ----------
+
+	const paneKey = (canvas: CanvasLike) => `opc-toc-panes|${ctx.app.vault.getName()}|${canvas.view.file?.path ?? ""}`;
+	const loadPanes = (canvas: CanvasLike): StoredPanes | null => {
+		try {
+			const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as Partial<StoredPanes> | null;
+			if (!raw || !isPaneLayout(raw.layout)) return null;
+			const levels = Array.isArray(raw.levels) ? raw.levels.filter((l): l is Level => !!l && typeof l.page === "string" && typeof l.parent === "string") : [];
+			return { layout: raw.layout, splits: Array.isArray(raw.splits) ? raw.splits.map(Number) : [], levels };
+		} catch {
+			return null;
+		}
+	};
+	const storePanes = (canvas: CanvasLike) => {
+		const set = paneSets.get(canvas);
+		try {
+			if (!set || set.layout === "1") window.localStorage.removeItem(paneKey(canvas));
+			else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: set.layout, splits: set.splits, levels: allOf(canvas).map((v) => v.shownLevel()) } satisfies StoredPanes));
+		} catch {
+			// Storage full or blocked: the panes just aren't remembered.
+		}
+	};
+
+	/** Places every pane and the lines between them. */
+	const placePanes = (canvas: CanvasLike) => {
+		const set = paneSets.get(canvas);
+		const all = allOf(canvas);
+		if (!set) {
+			all[0]?.place(null);
+			return;
+		}
+		const rects = paneRects(set.layout, set.splits);
+		all.forEach((v, i) => v.place(rects[i] ?? null, i === set.active));
+		for (const d of set.lines) d.remove();
+		set.lines = paneDividers(set.layout, set.splits).map((div) => {
+			const line = canvas.wrapperEl.createDiv({ cls: `opc-toc-pane-line is-${div.axis}` });
+			const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+			line.setCssStyles({ left: pct(div.x), top: pct(div.y), width: div.axis === "x" ? "" : pct(div.w), height: div.axis === "y" ? "" : pct(div.h) });
+			line.addEventListener("pointerdown", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				try {
+					line.setPointerCapture(e.pointerId);
+				} catch {
+					// Synthetic pointers can't be captured.
+				}
+				line.addClass("is-dragging");
+				const box = canvas.wrapperEl.getBoundingClientRect();
+				const move = (ev: PointerEvent) => {
+					const at = div.axis === "x" ? (ev.clientX - box.left) / Math.max(1, box.width) : (ev.clientY - box.top) / Math.max(1, box.height);
+					set.splits = moveSplit(set.layout, set.splits, div.split, at);
+					const rects = paneRects(set.layout, set.splits);
+					allOf(canvas).forEach((v, i) => v.place(rects[i] ?? null, i === set.active));
+					const next = paneDividers(set.layout, set.splits)[set.lines.indexOf(line)];
+					if (next) line.setCssStyles({ left: pct(next.x), top: pct(next.y), width: next.axis === "x" ? "" : pct(next.w), height: next.axis === "y" ? "" : pct(next.h) });
+				};
+				const up = () => {
+					line.removeEventListener("pointermove", move);
+					line.removeEventListener("pointerup", up);
+					line.removeEventListener("pointercancel", up);
+					line.removeClass("is-dragging");
+					placePanes(canvas);
+					storePanes(canvas);
+				};
+				line.addEventListener("pointermove", move);
+				line.addEventListener("pointerup", up);
+				line.addEventListener("pointercancel", up);
+			});
+			return line;
+		});
+	};
+
+	/** The pane under a point, for cells dragged out of `from`. */
+	const paneAt = (canvas: CanvasLike) => (x: number, y: number, from: TocView): TocView | null => {
+		if (!paneSets.has(canvas)) return null;
+		for (const v of allOf(canvas)) {
+			if (v === from) continue;
+			const r = v.element().getBoundingClientRect();
+			if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return v;
+		}
+		return null;
+	};
+
+	/** A grid view of `canvas` wired for panes (the first pane or another). */
+	const wire = (canvas: CanvasLike, view: TocView) => {
+		view.paneAt = paneAt(canvas);
+		view.panesMenu = (at) => panesMenu(canvas, at);
+		// The pane touched last is the one keys and the pages bar act on.
+		view.element().addEventListener(
+			"pointerdown",
+			() => {
+				const set = paneSets.get(canvas);
+				if (!set) return;
+				const i = allOf(canvas).indexOf(view);
+				if (i < 0 || i === set.active) return;
+				set.active = i;
+				allOf(canvas).forEach((v, k) => v.element().toggleClass("is-active-pane", k === i));
+			},
+			true,
+		);
+		return view;
+	};
+
+	/** Shows the grid in `layout` (one pane: the panes close). New panes open at the level of the active one. */
+	const setLayout = (canvas: CanvasLike, layout: PaneLayout, stored?: StoredPanes) => {
+		const first = views.get(canvas);
+		if (!first) return;
+		if (layout === "1") {
+			removePanes(canvas);
+			first.place(null);
+			storePanes(canvas);
+			first.refresh();
+			return;
+		}
+		let set = paneSets.get(canvas);
+		if (!set) {
+			const stop = () => undefined;
+			set = { layout, splits: defaultSplits(layout), views: [], lines: [], active: 0, stop };
+			paneSets.set(canvas, set);
+		}
+		const from = (activeOf(canvas) ?? first).shownLevel();
+		if (set.layout !== layout) set.splits = defaultSplits(layout);
+		set.layout = layout;
+		if (stored) set.splits = clampSplits(layout, stored.splits);
+		const want = paneCount(layout) - 1;
+		while (set.views.length > want) set.views.pop()?.destroy();
+		while (set.views.length < want) {
+			const level = stored?.levels[set.views.length + 1];
+			const start = level && validLevel(canvas, level) ? level : from;
+			set.views.push(wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), start)));
+		}
+		if (set.active >= paneCount(layout)) set.active = 0;
+		placePanes(canvas);
+		storePanes(canvas);
+		ctx.events.emit("toc-panes", canvas, layout);
+	};
+
+	/** A stored level still exists (its card is on the board, on its page). */
+	const validLevel = (canvas: CanvasLike, level: Level) => !level.parent || canvas.nodes.has(level.parent);
+
+	const LAYOUT_ICONS: Record<PaneLayout, string> = { "1": "square", "2v": "columns-2", "2h": "rows-2", "1+2": "layout-panel-left", "3": "columns-3", "4": "layout-grid" };
+	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => {
+		const menu = new Menu();
+		const current = paneSets.get(canvas)?.layout ?? "1";
+		for (const layout of PANE_LAYOUTS)
+			menu.addItem((item) =>
+				item
+					.setTitle(ctx.t(`presentation.toc.panes.${layout}`))
+					.setIcon(LAYOUT_ICONS[layout])
+					.setChecked(layout === current)
+					.onClick(() => setLayout(canvas, layout)),
+			);
+		menu.showAtPosition(at);
 	};
 
 	const open = (canvas: CanvasLike, from?: CanvasNodeLike) => {
@@ -2566,32 +2893,36 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		}
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");
-		views.set(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent }));
+		views.set(canvas, wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent })));
+		// The panes this note had last time (on this device), the first one at the level just opened.
+		const stored = loadPanes(canvas);
+		if (stored && stored.layout !== "1") setLayout(canvas, stored.layout, stored);
 	};
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
 
 	// Blocks dragged from a note or the drawer can land in an open grid.
 	const target = (x: number, y: number): ViewSpot | null => {
-		for (const view of views.values()) {
-			const spot = view.spotAt(x, y);
-			if (spot) return spot;
-		}
+		for (const canvas of views.keys())
+			for (const view of allOf(canvas)) {
+				const spot = view.spotAt(x, y);
+				if (spot) return spot;
+			}
 		return null;
 	};
 	viewTargets.add(target);
 	ctx.register(() => viewTargets.delete(target));
 
-	const schedule = (canvas: CanvasLike) => views.get(canvas)?.schedule();
+	const schedule = (canvas: CanvasLike) => allOf(canvas).forEach((v) => v.schedule());
 	// Ink changes only draw the ink again (fast, the pen's stroke stays until it shows); the rest redraws.
 	const isInk = (node: CanvasNodeLike) => ctx.data.node(node).get().kind === "ink";
-	const changed = (node: CanvasNodeLike) => (isInk(node) ? views.get(node.canvas)?.scheduleInk() : schedule(node.canvas));
+	const changed = (node: CanvasNodeLike) => (isInk(node) ? allOf(node.canvas).forEach((v) => v.scheduleInk()) : schedule(node.canvas));
 	ctx.on("node-set-data", changed);
 	ctx.on("node-extra-change", changed);
 	ctx.on("node-added", changed);
 	ctx.on("node-removed", changed);
 	ctx.on("node-moved", (node) => {
-		if (isInk(node)) views.get(node.canvas)?.scheduleInk();
+		if (isInk(node)) allOf(node.canvas).forEach((v) => v.scheduleInk());
 	});
 	ctx.on("edge-added", (edge) => schedule(edge.canvas));
 	ctx.on("edge-removed", (edge) => schedule(edge.canvas));
@@ -2601,13 +2932,13 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 	});
 	ctx.on("data-load", close);
 	const workspace = ctx.app.workspace as unknown as { on(name: string, cb: (canvas: CanvasLike, page: string) => void): EventRef };
-	ctx.registerEvent(workspace.on("overpowered-canvas:page-shown", (canvas, page) => views.get(canvas)?.pageShown(page)));
+	ctx.registerEvent(workspace.on("overpowered-canvas:page-shown", (canvas, page) => activeOf(canvas)?.pageShown(page)));
 
 	ctx.onCanvas((canvas) => {
 		const win = canvas.wrapperEl.win;
 		const onKey = (evt: KeyboardEvent) => {
-			const view = views.get(canvas);
-			if (!view || ctx.activeCanvas() !== canvas || view.isEditing()) return;
+			const view = activeOf(canvas);
+			if (!view || ctx.activeCanvas() !== canvas || allOf(canvas).some((v) => v.isEditing())) return;
 			if ((evt.target as HTMLElement | null)?.closest?.("textarea, input, [contenteditable=true]")) return;
 			// Esc with a tool on ends the tool (the tool handles it), not the view.
 			if (evt.key === "Escape" && view.hasTool()) return;
@@ -2636,8 +2967,14 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		toggle,
 		isOpen: (canvas: CanvasLike) => views.has(canvas),
 		/** Shows a card in the open grid of its canvas (its frame, the card flashing); false when no grid is open. */
-		reveal: (canvas: CanvasLike, id: string) => views.get(canvas)?.revealCard(id) ?? false,
-		toggleLock: (canvas: CanvasLike) => views.get(canvas)?.toggleLock(),
-		refresh: () => views.forEach((v) => v.refresh()),
+		reveal: (canvas: CanvasLike, id: string) => activeOf(canvas)?.revealCard(id) ?? false,
+		toggleLock: (canvas: CanvasLike) => activeOf(canvas)?.toggleLock(),
+		refresh: () => views.forEach((_, canvas) => allOf(canvas).forEach((v) => v.refresh())),
+		/** Panes: shows the grid of `canvas` in a layout (opening the grid first if needed). */
+		setLayout: (canvas: CanvasLike, layout: PaneLayout) => {
+			if (!views.has(canvas)) open(canvas);
+			setLayout(canvas, layout);
+		},
+		layoutOf: (canvas: CanvasLike): PaneLayout => paneSets.get(canvas)?.layout ?? "1",
 	};
 }

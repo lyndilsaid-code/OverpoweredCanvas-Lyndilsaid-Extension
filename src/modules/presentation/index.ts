@@ -1,3 +1,4 @@
+import { tocPanesHost } from "./panes";
 import { namedGroupsHost } from "./named-groups";
 import { fillHost } from "../node-borders";
 import { submenuOf } from "../../ui/submenu";
@@ -227,6 +228,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 			},
 		);
 		cardRevealHost.reveal = (canvas, id) => toc.reveal(canvas, id);
+		tocPanesHost.setLayout = (canvas, layout) => toc.setLayout(canvas, layout);
+		ctx.register(() => (tocPanesHost.setLayout = null));
 		ctx.register(() => (cardRevealHost.reveal = null));
 		const startWalk = (canvas: CanvasLike, from?: CanvasNodeLike, inColumns = false) => {
 			toc.close(canvas);
