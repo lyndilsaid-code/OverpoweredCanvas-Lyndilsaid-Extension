@@ -55,13 +55,31 @@ export const homeModule = defineModule<HomeSettings>({
 
 		// Empty tabs show the home screen. The core makes an empty tab first and fills it right after
 		// when it opens a file, so wait a moment and look again before taking the tab.
+		// One take per tab: a new tab fires several workspace events at once, and two view changes
+		// running together on the same tab left it black (iPad, 0.48.1).
+		const taking = new WeakSet<WorkspaceLeaf>();
 		const takeEmpty = () => {
 			if (!ctx.settings.newTabs) return;
 			app.workspace.iterateRootLeaves((leaf) => {
-				if (leaf.view?.getViewType() !== "empty") return;
+				if (leaf.view?.getViewType() !== "empty" || taking.has(leaf)) return;
+				taking.add(leaf);
 				window.setTimeout(() => {
-					if (!ctx.settings.newTabs || leaf.view?.getViewType() !== "empty" || !(leaf as unknown as { parent?: unknown }).parent) return;
-					void leaf.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" }, active: app.workspace.getMostRecentLeaf() === leaf });
+					const still = ctx.settings.newTabs && leaf.view?.getViewType() === "empty" && !!(leaf as unknown as { parent?: unknown }).parent;
+					if (!still) {
+						taking.delete(leaf);
+						return;
+					}
+					const wasActive = app.workspace.getMostRecentLeaf() === leaf;
+					void leaf
+						.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" } })
+						.then(() => {
+							// The tab on screen shows its new view (and stays the one in use).
+							if (wasActive) app.workspace.setActiveLeaf(leaf, { focus: true });
+							const view = leaf.view;
+							if (view instanceof HomeView) view.render();
+						})
+						.catch((e) => logError("[overpowered-canvas] home: new tab", e))
+						.finally(() => taking.delete(leaf));
 				}, 250);
 			});
 		};

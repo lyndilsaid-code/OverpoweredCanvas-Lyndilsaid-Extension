@@ -143,7 +143,7 @@ or any value; **Bigger / Smaller level** by a set step), so details can sit as d
 stay sharp: positions are kept relative to the card in view, never in one global system. Tap a card
 to fly to it at its own size (**Back** returns to where you were before each jump); pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
 are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
-(**Grow toward**, or drag a card onto one of the four dots of another card, or into the gap between two
+(**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from, or into the gap between two
 siblings to place it among them, also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).

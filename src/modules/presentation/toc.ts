@@ -930,6 +930,8 @@ export class TocView {
 		if (!kept) return this.applyView(true);
 		this.view = { ...kept };
 		this.applyView();
+		// Left where it can't be seen (in a smaller pane, or left far off): in sight again.
+		if (!this.frameInSight()) this.applyView(true);
 		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
 	}
 
@@ -955,6 +957,16 @@ export class TocView {
 		}
 		this.view = next;
 		this.applyView();
+	}
+
+	/** A good part of the frame shows in the view (a third of it, or of the view). */
+	private frameInSight(): boolean {
+		const v = this.el.getBoundingClientRect();
+		const f = this.sheet.getBoundingClientRect();
+		if (!v.width || !v.height || !f.width || !f.height) return true;
+		const w = Math.max(0, Math.min(v.right, f.right) - Math.max(v.left, f.left));
+		const h = Math.max(0, Math.min(v.bottom, f.bottom) - Math.max(v.top, f.top));
+		return w * h >= Math.min(f.width * f.height, v.width * v.height) / 3;
 	}
 
 	private applyView(center = false): void {
@@ -1029,6 +1041,18 @@ export class TocView {
 			target = this.underOverlays(evt.clientX, evt.clientY) ?? target;
 		}
 		if (target.closest("textarea, .opc-toc-controls")) return;
+		// A primary press starts a new gesture: a pointer whose release never came (a pen or finger
+		// lifted over another pane, or outside the view) would make this one a pinch, which moves
+		// the view instead of the card and stops the lasso's picks from moving.
+		if (evt.isPrimary) {
+			this.pointers.clear();
+			this.pinch = null;
+			if (this.press && this.press.id !== evt.pointerId) {
+				if (this.drag) this.cancelDrag();
+				this.press = null;
+				this.el.removeClass("is-panning");
+			}
+		}
 		this.pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
