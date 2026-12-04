@@ -29,6 +29,20 @@ export function borderCss(color: string): string {
 	return !value || /^\d+(\.\d+)?\s*,?\s+\d|^\d+(\.\d+)?\s*,/.test(value) ? `rgb(var(--canvas-color-${color}))` : `var(--canvas-color-${color})`;
 }
 
+/** The color slots a card can have (Obsidian's 6 and the custom palette's). */
+const MAX_COLOR_SLOT = 32;
+
+/**
+ * A color slot as a CSS color for a card's border: the card's `--canvas-color` (or the slot's own
+ * variable), wrapped in `rgb()` only when it is an "r, g, b" triple. Null when the slot has no color.
+ */
+export function slotColor(cardValue: string, slotValue: string): string | null {
+	const raw = cardValue || slotValue;
+	if (!raw) return null;
+	if (/[;{}<>]/.test(raw)) return null;
+	return isTriple(raw) ? `rgb(${raw})` : raw;
+}
+
 /** A stored background ("fill") as CSS: a canvas color slot or "#rrggbb". */
 export const fillCss = borderCss;
 
@@ -202,8 +216,36 @@ export const nodeBordersModule = defineModule({
 				paintFill(node.nodeEl, null);
 			},
 		});
-		// A theme or snippet that changes the colors: the backgrounds follow.
-		ctx.registerEvent(ctx.app.workspace.on("css-change", repaint));
+		// Full-color borders: the color each color slot really has on a card, measured with a hidden
+		// card, so a theme that gives the slots as whole colors (not "r, g, b") still gets them.
+		const fullStyle = body.createEl("style", { attr: { id: "opc-full-borders-colors" } });
+		ctx.register(() => fullStyle.remove());
+		const measureSlots = () => {
+			// A stand-in board (themes often set the colors on the board), outside every real one.
+			const host = body.createDiv({ cls: "canvas-wrapper" });
+			host.setCssStyles({ position: "absolute", visibility: "hidden", pointerEvents: "none", width: "0", height: "0", overflow: "hidden" });
+			const probe = host.createDiv({ cls: "canvas canvas-node is-themed" });
+			const rules: string[] = [];
+			for (let i = 1; i <= MAX_COLOR_SLOT; i++) {
+				probe.className = `canvas-node is-themed mod-canvas-color-${i}`;
+				const css = slotColor(getComputedStyle(probe).getPropertyValue("--canvas-color").trim(), getComputedStyle(probe).getPropertyValue(`--canvas-color-${i}`).trim());
+				if (css) rules.push(`body.opc-mod-node-borders.opc-full-borders .canvas-node.is-themed.mod-canvas-color-${i}:not(.opc-has-border-color) > .canvas-node-container { border-color: ${css}; }`);
+			}
+			host.remove();
+			fullStyle.textContent = rules.join("\n");
+		};
+		measureSlots();
+		ctx.app.workspace.onLayoutReady(measureSlots);
+		ctx.onCanvas(() => {
+			measureSlots();
+		});
+		// A theme or snippet that changes the colors: the backgrounds and the borders follow.
+		ctx.registerEvent(
+			ctx.app.workspace.on("css-change", () => {
+				repaint();
+				measureSlots();
+			}),
+		);
 
 		// The cards a border or background applies to: with the lasso over everything, the arrows,
 		// guides and ink picked with them are left out instead of hiding the buttons.

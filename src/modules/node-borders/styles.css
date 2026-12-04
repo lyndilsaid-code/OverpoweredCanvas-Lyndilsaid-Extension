@@ -74,7 +74,9 @@ body.opc-mod-node-borders .canvas-node.opc-fill-light > .canvas-node-container {
 	color: #1b1b1b;
 }
 
-/* Full-strength borders (setting): the same color expression as the arrows, so both have one tone. */
+/* Full-strength borders (setting), for a card with its own color (Obsidian gives it as "r, g, b").
+   Cards in a color slot get a rule per slot with the measured color (index.ts), because themes
+   may give the slots as whole colors, where rgb() would be no color at all. */
 body.opc-mod-node-borders.opc-full-borders .canvas-node.is-themed:not(.opc-has-border-color) > .canvas-node-container {
 	border-color: rgb(var(--canvas-color));
 }

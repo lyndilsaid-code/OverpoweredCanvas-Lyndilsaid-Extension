@@ -99,6 +99,9 @@ Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas-
 - **Text mapping:** to map rendered text back to Markdown, skip what is not shown (tags, link
   targets, comments) and never match greedily. Refuse an edit that would change more than the
   intended marks.
+- **Never write `rgb(var(--canvas-color…))` in CSS.** The owner's theme gives the color slots as
+  whole colors, so `rgb()` around them is invalid and the border fell back to the text color (all
+  borders white, 0.47.0). Resolve a slot's value first (`slotColor`, `colorAt`, `borderCss`).
 - **Settings sanitizing can eat user data.** Removing repeated values dropped a second highlight
   color the user had just added.
 - **Navigation keeps the user's zoom** when the view is already in use. Only move to the target.
