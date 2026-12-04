@@ -12,9 +12,8 @@ import { infiniteMapHost } from "./api";
 import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
-import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "../presentation/panes";
+import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "../presentation/panes";
 
-const LAYOUT_ICONS: Record<PaneLayout, string> = { "1": "square", "2v": "columns-2", "2h": "rows-2", "1+2": "layout-panel-left", "3": "columns-3", "4": "layout-grid" };
 
 type Ctx = ModuleContext<InfiniteMapSettings>;
 
@@ -183,17 +182,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 
 		const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => {
 			const set = sets.get(canvas);
-			if (!set) return;
-			const menu = new Menu();
-			for (const layout of PANE_LAYOUTS)
-				menu.addItem((item) =>
-					item
-						.setTitle(ctx.t(`presentation.toc.panes.${layout}`))
-						.setIcon(LAYOUT_ICONS[layout])
-						.setChecked(layout === set.layout)
-						.onClick(() => setLayout(canvas, layout, [], defaultSplits(layout))),
-				);
-			menu.showAtPosition(at);
+			if (set) showPanesMenu((k) => ctx.t(k), set.layout, at, (layout) => setLayout(canvas, layout, [], defaultSplits(layout)));
 		};
 
 		const open = (canvas: CanvasLike) => {

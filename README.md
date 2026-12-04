@@ -131,7 +131,7 @@ the entry, never as a picture. Drag an entry, or several picked ones, onto a can
 sibling targets) or into a note: it arrives without its highlight and with its links, and stays in
 the drawer, marked as used. With the grid open an entry lands where the guides show (on a card's very middle:
 into its frame; around it: a group with that card); with the infinite map open it lands where a moved branch would
-(under a card, beside it, or hanging from a connector); with the columns open, two pills on the card under the pointer make it that card's
+(under a card, beside it, or hanging from a connector), with the look, size mode and map size of the cards around it, fitted to its text; with the columns open, two pills on the card under the pointer make it that card's
 **child** or its **sibling**. Blocks dragged from a note onto the drawer are added to it; with the drawer
 open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
 the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
@@ -210,6 +210,14 @@ separate background, shown in every view (a card with a shape gets it inside its
 light on a dark background. **Background opacity** (setting) softens every background, and your own
 colors (Presentations → your group colors) are offered in every Background menu. **Give colored
 cards their color as background** (command) does it for cards colored before.
+
+**Column view panes** (Lyndilsaid Extension) — the panes button with the column tools (bottom
+left) shows the column view in several panes of the same tab (two side by side, two stacked, one
+plus two, three, four), each at its own place in the map and its own zoom. The pane touched last
+has an accent border, and the walking pad, keys and tools act on it; blocks from a note or the
+drawer land in the pane they are dropped on. While drawing or highlighting, a hand resting on
+another pane does nothing there. Drag the line between panes to resize them. Each note remembers
+its panes and their cards on this device.
 
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
 (it no longer grows back to fit its text). **Column view: longest card** cuts cards longer than
@@ -509,7 +517,7 @@ Adding a child or a sibling without keys: the "+" beside a selected card. Moving
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
 button in the grid's bottom bar. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
-drag on the line between panes (the infinite map's panes: the panes button in its bar). The reader's reading mode
+drag on the line between panes (the infinite map's panes: the panes button in its bar; the column view's panes: the panes button with its tools, bottom left). The reader's reading mode
 without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 

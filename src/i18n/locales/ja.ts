@@ -2149,6 +2149,7 @@ export const ja: Record<I18nKey, string> = {
 	"presentation.toc.drop.inside": "このカードのフレームの中へ",
 	"presentation.toc.redo": "やり直す",
 	"presentation.toc.panes": "ペイン：このグリッドを複数のペインで表示",
+	"presentation.columns.panes": "ペイン：列ビューを複数のペインで表示",
 	"presentation.toc.panes.1": "1つのペイン",
 	"presentation.toc.panes.2v": "2つを横に並べる",
 	"presentation.toc.panes.2h": "2つを上下に",

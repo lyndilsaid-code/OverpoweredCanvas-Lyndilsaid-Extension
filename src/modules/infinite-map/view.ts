@@ -33,6 +33,7 @@ import { createCard } from "../presentation/walker";
 import { autoResizeHost } from "../auto-resize/api";
 import { drawerHost, noteBlocksHost, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { recordChild } from "../mindmap/order-store";
+import { copyCardStyle } from "../mindmap/new-card";
 import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
@@ -1965,11 +1966,20 @@ export class InfiniteMap {
 		if (!place || !parent || !items.length) return false;
 		const tops: string[] = [];
 		const all: CanvasNodeLike[] = [];
+		// Like the cards around them: the look and size mode of the card beside them (or of the
+		// parent's last child, or of the parent), and the size their siblings have on the map.
+		const kids = this.placed.get(target.card)?.kids ?? [];
+		const besideId = target.hang?.on ?? target.after ?? kids[kids.length - 1] ?? null;
+		const beside = (besideId ? this.canvas.nodes.get(besideId) : undefined) ?? parent;
+		const scale = this.adoptScale(target.card, new Set(), besideId);
 		const ok = mutate(this.ctx, this.canvas, () => {
 			for (const item of items) {
 				const made = place(this.canvas, item, { kind: "child", node: parent }, { x: parent.x + parent.width + 200, y: parent.y + parent.height / 2 });
-				if (made.length) tops.push(made[0]!.id);
+				if (!made.length) continue;
+				tops.push(made[0]!.id);
 				all.push(...made);
+				if (beside && nodeType(beside) === "text") copyCardStyle(this.ctx, beside, made[0]!);
+				if (scale !== null && Math.abs(scale - 1) > 1e-6) this.ctx.data.node(made[0]!).set({ mapScale: scale });
 			}
 		});
 		if (!ok || !tops.length) return false;

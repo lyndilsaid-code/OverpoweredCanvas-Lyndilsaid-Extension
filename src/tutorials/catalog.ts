@@ -13,7 +13,7 @@ import { CHILD_SHAPES } from "../modules/mindmap";
 import { parseFontSize } from "../modules/note-font-size/logic";
 import { reviewSnapshot } from "../modules/flowchart-review";
 import { BARS_TUTORIAL } from "./runner";
-import { tocPanesHost } from "../modules/presentation/panes";
+import { columnPanesHost, tocPanesHost } from "../modules/presentation/panes";
 import { added, addedEdges, arrow, card, count, edge, edgesOf, ellipsePoints, extraOf, findNode, group, ink, kindOf, nodesOf, practicePdf, randomId, shape, sticky, strokeCount, title } from "./board";
 import type { Translate } from "../i18n";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
@@ -1339,6 +1339,11 @@ async function ensureColumns(rt: TutorialRuntime, from = "c-root"): Promise<void
 	rt.select([from]);
 	rt.command("presentation:walk-columns");
 	await rt.wait(900);
+	// Panes kept from an earlier run: the steps start in one pane.
+	if (rt.canvas.wrapperEl.querySelectorAll(".opc-columns").length > 1) {
+		columnPanesHost.setLayout?.(rt.canvas, "1");
+		await rt.wait(300);
+	}
 }
 
 /** Taps a card of the column view, as a finger would. */
@@ -1639,6 +1644,29 @@ export const columns: TutorialDefinition = {
 				setExtra(rt, "c-car", { background: "3" });
 				await rt.wait(400);
 				lasso?.click();
+			},
+		},
+		{
+			title: "tut.columns.panes.title",
+			body: "tut.columns.panes.body",
+			task: "tut.columns.panes.task",
+			touch: "tut.columns.panes.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-panes") ?? null,
+			enter: (rt) => void ensureColumns(rt),
+			// Two panes or more, each at its own card, one of them at Tomatoes.
+			check: (rt) => {
+				const cur = [...rt.canvas.wrapperEl.querySelectorAll<HTMLElement>(".opc-columns.is-pane")].map((p) => p.querySelector<HTMLElement>(".opc-columns-card.is-current")?.dataset.id ?? "");
+				return cur.length >= 2 && cur.includes("c-tom") && new Set(cur).size > 1;
+			},
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (rt.canvas.wrapperEl.querySelectorAll(".opc-columns.is-pane").length < 2) columnPanesHost.setLayout?.(rt.canvas, "2v");
+				await rt.wait(700);
+				const right = () => rt.canvas.wrapperEl.querySelectorAll<HTMLElement>(".opc-columns")[1] ?? null;
+				for (const id of ["c-veg", "c-tom"]) {
+					right()?.querySelector<HTMLElement>(`.opc-columns-card[data-id="${id}"]`)?.click();
+					await rt.wait(500);
+				}
 			},
 		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },

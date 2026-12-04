@@ -1416,3 +1416,15 @@ body.opc-mod-presentation .opc-toc-pane-line:hover::after,
 body.opc-mod-presentation .opc-toc-pane-line.is-dragging::after {
 	background-color: var(--interactive-accent);
 }
+
+/* ---------- Column view panes: the column view in several panes of the same tab ---------- */
+body.opc-mod-presentation .opc-columns.is-pane {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+}
+body.opc-mod-presentation .opc-columns.is-pane.is-active-pane {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+/* Lines between the panes sit above the panes (the pad stays above them). */
+body.opc-mod-presentation .opc-columns-pane-line {
+	z-index: calc(var(--layer-popover) - 1);
+}

@@ -69,6 +69,8 @@ export interface ColumnHost {
 	palette(): readonly string[];
 	/** Keeps a color picked among your own colors. */
 	keepColor(hex: string): void;
+	/** The menu of pane layouts, at a point (the view in panes). */
+	panesMenu?(at: { x: number; y: number }): void;
 }
 
 const TOOL_ICONS: Record<ColumnTool, string> = { ink: "pen-tool", highlight: "highlighter", color: "baseline" };
@@ -119,7 +121,7 @@ interface Placed {
  * card goes there, a second tap edits it. The walk drives it.
  */
 export class ColumnView {
-	private readonly el: HTMLElement;
+	readonly el: HTMLElement;
 	private readonly zoomEl: HTMLElement;
 	private readonly track: HTMLElement;
 	private component = new Component();
@@ -349,6 +351,18 @@ export class ColumnView {
 			e.stopPropagation();
 			this.host.flip();
 		});
+		const panesMenu = this.host.panesMenu;
+		if (panesMenu) {
+			const panes = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool opc-columns-panes", attr: { "aria-label": this.ctx.t("presentation.columns.panes") } });
+			setIcon(panes, "layout-grid");
+			panes.addEventListener("pointerdown", (e) => e.stopPropagation());
+			panes.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				const r = panes.getBoundingClientRect();
+				panesMenu.call(this.host, { x: r.left, y: r.top });
+			});
+		}
 		if (this.host.editable()) {
 			const lasso = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t("presentation.columns.pick"), "data-tool": "pick" } });
 			setIcon(lasso, "lasso-select");
@@ -707,6 +721,13 @@ export class ColumnView {
 	private onDown = (evt: PointerEvent) => {
 		evt.stopPropagation();
 		if (this.editing && (evt.target as HTMLElement).closest(".opc-columns-editor")) return;
+		// The first contact of a new gesture: a contact whose release never came (it happens on
+		// tablets, or the release landed in another pane) is forgotten, or the next finger would pinch.
+		if (evt.isPrimary && this.pointers.size) {
+			this.pointers.clear();
+			this.pinch = null;
+			this.press = null;
+		}
 		// A drag by touch fires no click: only a click right after a drag is dropped.
 		if (this.pointers.size === 0) this.swallowUntil = 0;
 		this.pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
@@ -1085,6 +1106,16 @@ export class ColumnView {
 	/** True while a card is being edited here (keys go to the editor). */
 	isEditing(): boolean {
 		return !!this.editing;
+	}
+
+	/** In panes: where the view sits, as fractions of the board (null: the whole board). */
+	place(rect: { x: number; y: number; w: number; h: number } | null, active = false): void {
+		const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+		this.el.toggleClass("is-pane", !!rect);
+		this.el.toggleClass("is-active-pane", !!rect && active);
+		if (rect) this.el.setCssStyles({ inset: "auto", left: pct(rect.x), top: pct(rect.y), width: pct(rect.w), height: pct(rect.h) });
+		else this.el.setCssStyles({ inset: "", left: "", top: "", width: "", height: "" });
+		this.renderTools();
 	}
 
 	destroy(): void {

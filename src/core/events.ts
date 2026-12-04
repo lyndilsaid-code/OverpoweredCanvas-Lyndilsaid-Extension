@@ -92,6 +92,7 @@ export interface PublicEventMap {
 	"drawing-embedded": [canvas: CanvasLike, path: string];
 	"toc-locked": [canvas: CanvasLike, locked: boolean];
 	"toc-panes": [canvas: CanvasLike, layout: string];
+	"column-panes": [canvas: CanvasLike, layout: string];
 	"toc-tool": [canvas: CanvasLike, tool: "ink" | "highlight" | "color"];
 	"ink-embedded": [canvas: CanvasLike, card: CanvasNodeLike, strokes: number];
 	"ink-taken-out": [canvas: CanvasLike, strokes: number];

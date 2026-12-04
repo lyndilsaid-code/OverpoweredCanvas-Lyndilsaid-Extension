@@ -104,6 +104,10 @@ Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas-
   borders white, 0.47.0). Resolve a slot's value first (`slotColor`, `colorAt`, `borderCss`).
 - **Settings sanitizing can eat user data.** Removing repeated values dropped a second highlight
   color the user had just added.
+- **Panes are taken on `pointerdown` (capture), but `element.click()` sends no pointerdown.**
+  Tutorials and some code click cards directly, so every host callback that acts (open, add,
+  tools) must take its own pane too. Background callbacks (an editor losing focus discards an
+  empty card) work in their pane without taking it.
 - **Navigation keeps the user's zoom** when the view is already in use. Only move to the target.
 
 ### Start-up time

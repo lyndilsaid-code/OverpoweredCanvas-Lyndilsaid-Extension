@@ -16,6 +16,7 @@ import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } 
 import { marksHost, type MarkMode } from "../text-highlight/api";
 import { ColumnView, type ColumnOptions, type ColumnTool } from "./columns";
 import { mapModel, shownInMap as shown } from "./map-model";
+import { clampSplits, columnPanesHost, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 import { largestRoot, orderedChildren, pathTo, tapDirection, treeParent, treeStep, walkStep } from "./walk";
 
 /** What the arrow keys follow: the map's hierarchy, or where the cards sit. */
@@ -50,7 +51,26 @@ interface Walk {
 	pending: { ink: boolean; all: boolean; timer: number };
 	/** The card just added from the column view, and the undo step before it. */
 	fresh: { id: string; step: number; back: string } | null;
+	/**
+	 * The column view in panes: each pane has its own view and its own way through the map. The
+	 * pane in use keeps its way in the walk itself (`columns`, `current`, `visited`, `path`,
+	 * `fresh`), so everything else acts on it; its entry here is brought up to date when another
+	 * pane is taken.
+	 */
+	panes: ColumnPane[];
+	layout: PaneLayout;
+	splits: number[];
+	active: number;
+	lines: HTMLElement[];
 	cleanup: () => void;
+}
+
+interface ColumnPane {
+	view: ColumnView;
+	current: string;
+	visited: Map<string, string>;
+	path: string[];
+	fresh: Walk["fresh"];
 }
 
 const WALK_KEYS = ["walk.up", "walk.down", "walk.left", "walk.right", "walk.end", "walk.start", "walk.zoomIn", "walk.zoomOut"] as const;
@@ -188,16 +208,162 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 
 	/** What the column view shows for the current card. `keep`: same zoom and scroll (a refresh). */
 	const drawColumns = (canvas: CanvasLike, walk: Walk, keep = false) => {
-		if (!walk.columns) return;
-		const { nodes, edges, order } = modelFor(canvas, walk);
+		if (walk.columns) walk.path = drawPane(canvas, walk.columns, walk.current, walk.visited, keep);
+	};
+	/** Draws one view of the column view at `current`; returns the way down to it. */
+	const drawPane = (canvas: CanvasLike, view: ColumnView, current: string, visited: Map<string, string>, keep: boolean): string[] => {
+		const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(current)));
 		const rtl = canvasDirection(canvas) === "rtl";
-		const path = pathTo(nodes, edges, walk.current, walk.visited);
-		walk.path = path;
+		const path = pathTo(nodes, edges, current, visited);
 		const ids = (list: { id: string }[]) => list.map((n) => n.id);
 		const columns = path.map((id, i) => ({ ids: i === 0 ? [id] : ids(orderedChildren(nodes, edges, path[i - 1]!, rtl, order)), active: id }));
-		const children = ids(orderedChildren(nodes, edges, walk.current, rtl, order));
+		const children = ids(orderedChildren(nodes, edges, current, rtl, order));
 		if (children.length) columns.push({ ids: children, active: "" });
-		walk.columns.show(columns, walk.current, path, keep);
+		view.show(columns, current, path, keep);
+		return path;
+	};
+
+	// ---------- the column view in panes ----------
+
+	/** The panes that are not in use, with their own way through the map. */
+	const otherPanes = (walk: Walk) => walk.panes.filter((_, i) => i !== walk.active);
+	const allViews = (walk: Walk) => walk.panes.map((p, i) => (i === walk.active && walk.columns ? walk.columns : p.view));
+
+	/** The layout of the panes of a note is kept on this device, with each pane's card. */
+	const paneKey = (canvas: CanvasLike) => `opc-columns-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
+	const storePanes = (canvas: CanvasLike, walk: Walk) => {
+		try {
+			if (walk.layout === "1") window.localStorage.removeItem(paneKey(canvas));
+			else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: walk.layout, splits: walk.splits, cards: walk.panes.map((p, i) => (i === walk.active ? walk.current : p.current)) }));
+		} catch {
+			// Storage can be off (private mode): the panes just aren't remembered.
+		}
+	};
+	const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cards: string[] } | null => {
+		try {
+			const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cards?: unknown } | null;
+			if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;
+			const splits = Array.isArray(raw.splits) ? raw.splits.filter((v): v is number => typeof v === "number") : [];
+			const cards = Array.isArray(raw.cards) ? raw.cards.map((v) => (typeof v === "string" ? v : "")) : [];
+			return { layout: raw.layout, splits: clampSplits(raw.layout, splits), cards };
+		} catch {
+			return null;
+		}
+	};
+
+	/** Takes the pane showing `view`: its way through the map becomes the walk's. */
+	const activate = (canvas: CanvasLike, walk: Walk, view: ColumnView, endTools = true): boolean => {
+		const i = walk.panes.findIndex((p) => p.view === view);
+		if (i < 0 || i === walk.active || !walk.columns) return false;
+		// Tools belong to the pane they were taken in.
+		if (endTools) {
+			endTool(canvas, walk);
+			walk.columns.setTool(null);
+		}
+		walk.panes[walk.active] = { view: walk.columns, current: walk.current, visited: walk.visited, path: walk.path, fresh: walk.fresh };
+		const next = walk.panes[i]!;
+		canvas.nodes.get(walk.current)?.nodeEl.removeClass("opc-walk-current");
+		walk.active = i;
+		walk.columns = next.view;
+		walk.current = next.current;
+		walk.visited = next.visited;
+		walk.path = next.path;
+		walk.fresh = next.fresh;
+		canvas.nodes.get(walk.current)?.nodeEl.addClass("opc-walk-current");
+		for (const [k, p] of walk.panes.entries()) p.view.el.toggleClass("is-active-pane", walk.layout !== "1" && k === i);
+		return true;
+	};
+	/** Runs `fn` on the pane showing `view` (taking it), as the user acts there. */
+	const inPane = (canvas: CanvasLike, view: ColumnView) => {
+		const walk = walks.get(canvas);
+		if (walk) activate(canvas, walk, view);
+	};
+
+	const placePanes = (canvas: CanvasLike, walk: Walk) => {
+		for (const line of walk.lines) line.remove();
+		walk.lines = [];
+		if (walk.layout === "1") {
+			walk.panes[0]?.view.place(null);
+			return;
+		}
+		const rects = paneRects(walk.layout, walk.splits);
+		walk.panes.forEach((p, i) => p.view.place(rects[i] ?? null, i === walk.active));
+		const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+		walk.lines = paneDividers(walk.layout, walk.splits).map((div, index) => {
+			const line = canvas.wrapperEl.createDiv({ cls: `opc-toc-pane-line opc-columns-pane-line is-${div.axis}` });
+			line.setCssStyles({ left: pct(div.x), top: pct(div.y), width: div.axis === "x" ? "" : pct(div.w), height: div.axis === "y" ? "" : pct(div.h) });
+			line.addEventListener("pointerdown", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				try {
+					line.setPointerCapture(e.pointerId);
+				} catch {
+					// Synthetic pointers can't be captured.
+				}
+				line.addClass("is-dragging");
+				const box = canvas.wrapperEl.getBoundingClientRect();
+				const move = (ev: PointerEvent) => {
+					const at = div.axis === "x" ? (ev.clientX - box.left) / Math.max(1, box.width) : (ev.clientY - box.top) / Math.max(1, box.height);
+					walk.splits = moveSplit(walk.layout, walk.splits, div.split, at);
+					const next = paneRects(walk.layout, walk.splits);
+					walk.panes.forEach((p, i) => p.view.place(next[i] ?? null, i === walk.active));
+					const d = paneDividers(walk.layout, walk.splits)[index];
+					if (d) line.setCssStyles({ left: pct(d.x), top: pct(d.y), width: d.axis === "x" ? "" : pct(d.w), height: d.axis === "y" ? "" : pct(d.h) });
+				};
+				const up = () => {
+					line.removeEventListener("pointermove", move);
+					line.removeEventListener("pointerup", up);
+					line.removeEventListener("pointercancel", up);
+					line.removeClass("is-dragging");
+					placePanes(canvas, walk);
+					storePanes(canvas, walk);
+				};
+				line.addEventListener("pointermove", move);
+				line.addEventListener("pointerup", up);
+				line.addEventListener("pointercancel", up);
+			});
+			return line;
+		});
+	};
+
+	/** Shows the column view in `layout`: panes are added (each at its kept card, or the card in use) or removed. */
+	const setLayout = (canvas: CanvasLike, layout: PaneLayout, cards: string[] = [], splits?: number[]) => {
+		const walk = walks.get(canvas);
+		if (!walk?.columns) return;
+		const n = paneCount(layout);
+		// The pane in use stays: the last pane kept is taken if it goes.
+		if (walk.active >= n) activate(canvas, walk, walk.panes[n - 1]!.view);
+		while (walk.panes.length > n) walk.panes.pop()?.view.destroy();
+		const added: ColumnPane[] = [];
+		while (walk.panes.length < n) {
+			const kept = cards[walk.panes.length];
+			const pane: ColumnPane = { view: makeView(canvas), current: kept && canvas.nodes.has(kept) ? kept : walk.current, visited: new Map(walk.visited), path: [], fresh: null };
+			walk.panes.push(pane);
+			added.push(pane);
+		}
+		walk.splits = clampSplits(layout, splits ?? (layout === walk.layout ? walk.splits : defaultSplits(layout)));
+		walk.layout = layout;
+		placePanes(canvas, walk);
+		for (const pane of added) pane.path = drawPane(canvas, pane.view, pane.current, pane.visited, false);
+		storePanes(canvas, walk);
+		ctx.events.emit("column-panes", canvas, layout);
+	};
+
+	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => {
+		const walk = walks.get(canvas);
+		if (walk?.columns) showPanesMenu((k) => ctx.t(k), walk.layout, at, (layout) => setLayout(canvas, layout, [], defaultSplits(layout)));
+	};
+
+	/** Closes every pane of the column view (it is turned off, or the walk ends). */
+	const closePanes = (canvas: CanvasLike, walk: Walk) => {
+		if (walk.columns) storePanes(canvas, walk);
+		for (const line of walk.lines) line.remove();
+		walk.lines = [];
+		for (const view of allViews(walk)) view.destroy();
+		walk.panes = [];
+		walk.active = 0;
+		walk.layout = "1";
+		walk.columns = null;
 	};
 
 	const go = (canvas: CanvasLike, walk: Walk, id: string, from?: string, how?: "tap") => {
@@ -369,7 +535,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		const walk = walks.get(canvas);
 		const view = walk?.columns;
 		if (!walk || !view) return;
-		if (view.isEditing()) {
+		if (allViews(walk).some((v) => v.isEditing())) {
 			walk.pending.timer = canvas.wrapperEl.win.setTimeout(() => flush(canvas), REFRESH_MS * 4);
 			return;
 		}
@@ -384,6 +550,12 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		}
 		if (all) drawColumns(canvas, walk, true);
 		else if (ink) view.refreshInk();
+		// The other panes follow the board too (a card gone: back to the nearest one still there).
+		for (const pane of otherPanes(walk)) {
+			if (!canvas.nodes.has(pane.current)) pane.current = [...pane.path].reverse().find((id) => canvas.nodes.has(id)) ?? walk.current;
+			if (all || !canvas.nodes.has(pane.current)) pane.path = drawPane(canvas, pane.view, pane.current, pane.visited, true);
+			else if (ink) pane.view.refreshInk();
+		}
 	};
 	const isInk = (node: CanvasNodeLike) => ctx.data.node(node).get().kind === "ink";
 	ctx.on("node-set-data", (node) => schedule(node.canvas, isInk(node)));
@@ -418,7 +590,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		canvas.wrapperEl.win.clearTimeout(walk.pending.timer);
 		walk.cleanup();
 		walk.hints?.remove();
-		walk.columns?.destroy();
+		closePanes(canvas, walk);
 		canvas.nodes.get(walk.current)?.nodeEl.removeClass("opc-walk-current");
 		canvas.setReadonly(walk.wasReadonly);
 		const node = canvas.nodes.get(walk.current);
@@ -426,13 +598,94 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		ctx.events.emit("map-walk-ended", canvas);
 	};
 
+	/** A view of the column view (one per pane): what the user does in it happens in its pane. */
+	const makeView = (canvas: CanvasLike): ColumnView => {
+		// eslint-disable-next-line prefer-const
+		let view: ColumnView;
+		const mine = () => inPane(canvas, view);
+		view = new ColumnView(ctx.app, ctx, canvas, {
+			open: (id) => {
+				mine();
+				const w = walks.get(canvas);
+				if (w && id !== w.current) go(canvas, w, id);
+			},
+			sibling: (delta) => {
+				mine();
+				step(canvas, delta > 0 ? "down" : "up");
+			},
+			options: () => options().columns,
+			save: (id, text) => {
+				const node = canvas.nodes.get(id);
+				const w = walks.get(canvas);
+				if (!node || !w || w.wasReadonly) return false;
+				return mutate(ctx, canvas, () => node.setData({ ...node.getData(), text }));
+			},
+			editable: () => !walks.get(canvas)?.wasReadonly,
+			add: (kind) => {
+				mine();
+				addCard(canvas, kind);
+			},
+			discard: (id) => {
+				// An empty new card left (its editor lost the focus, often to a press in another
+				// pane): taken away in its own pane, and the pane in use stays in use.
+				const w = walks.get(canvas);
+				const back = w?.columns;
+				if (w && back && back !== view && activate(canvas, w, view, false)) {
+					discard(canvas, id);
+					activate(canvas, w, back, false);
+				} else discard(canvas, id);
+			},
+			tools: () => {
+				const w = walks.get(canvas);
+				return w ? tools(w) : [];
+			},
+			useTool: (tool) => {
+				mine();
+				useTool(canvas, tool);
+			},
+			resize: (id, size) => resizeCard(canvas, id, size),
+			flip: flipColumns,
+			parentOf: (id) => {
+				const w = walks.get(canvas);
+				if (!w) return null;
+				const pane = w.panes.find((p) => p.view === view);
+				const visited = !pane || w.columns === view ? w.visited : pane.visited;
+				const current = !pane || w.columns === view ? w.current : pane.current;
+				const { nodes, edges } = model(canvas, pageOf(canvas.nodes.get(current)));
+				return treeParent(nodes, edges, id, visited);
+			},
+			palette: () => options().palette,
+			keepColor,
+			panesMenu: (at) => {
+				mine();
+				panesMenu(canvas, at);
+			},
+		});
+		// The pane touched last is the one the pad, the keys and the tools act on. While a tool is
+		// on, a finger on another pane is a resting hand: it does nothing there.
+		view.el.addEventListener(
+			"pointerdown",
+			(evt) => {
+				const w = walks.get(canvas);
+				if (!w || w.columns === view) return;
+				if (w.tool && evt.pointerType === "touch") {
+					evt.preventDefault();
+					evt.stopImmediatePropagation();
+					return;
+				}
+				activate(canvas, w, view);
+			},
+			true,
+		);
+		return view;
+	};
+
 	const toggleColumns = (canvas: CanvasLike) => {
 		const walk = walks.get(canvas);
 		if (!walk) return;
 		if (walk.columns) {
 			endTool(canvas, walk);
-			walk.columns.destroy();
-			walk.columns = null;
+			closePanes(canvas, walk);
 			// Walking on the board is for reading.
 			canvas.setReadonly(true);
 		} else {
@@ -440,42 +693,18 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			// unless it was read-only before the walk.
 			canvas.setReadonly(walk.wasReadonly);
 			canvas.deselectAll();
-			walk.columns = new ColumnView(ctx.app, ctx, canvas, {
-				open: (id) => {
-					const w = walks.get(canvas);
-					if (w && id !== w.current) go(canvas, w, id);
-				},
-				sibling: (delta) => step(canvas, delta > 0 ? "down" : "up"),
-				options: () => options().columns,
-				save: (id, text) => {
-					const node = canvas.nodes.get(id);
-					const w = walks.get(canvas);
-					if (!node || !w || w.wasReadonly) return false;
-					return mutate(ctx, canvas, () => node.setData({ ...node.getData(), text }));
-				},
-				editable: () => !walks.get(canvas)?.wasReadonly,
-				add: (kind) => addCard(canvas, kind),
-				discard: (id) => discard(canvas, id),
-				tools: () => {
-					const w = walks.get(canvas);
-					return w ? tools(w) : [];
-				},
-				useTool: (tool) => useTool(canvas, tool),
-				resize: (id, size) => resizeCard(canvas, id, size),
-				flip: flipColumns,
-				parentOf: (id) => {
-					const w = walks.get(canvas);
-					if (!w) return null;
-					const { nodes, edges } = modelFor(canvas, w);
-					return treeParent(nodes, edges, id, w.visited);
-				},
-				palette: () => options().palette,
-				keepColor,
-			});
+			walk.columns = makeView(canvas);
+			walk.panes = [{ view: walk.columns, current: walk.current, visited: walk.visited, path: walk.path, fresh: walk.fresh }];
+			walk.active = 0;
+			walk.layout = "1";
+			walk.splits = [];
 		}
 		go(canvas, walk, walk.current);
 		canvas.wrapperEl.querySelector(".opc-walk-columns")?.toggleClass("is-active", !!walk.columns);
 		canvas.wrapperEl.toggleClass("opc-walk-in-columns", !!walk.columns);
+		// The panes this note had last time on this device.
+		const kept = walk.columns ? loadPanes(canvas) : null;
+		if (kept) setLayout(canvas, kept.layout, kept.cards, kept.splits);
 	};
 
 	const start = (canvas: CanvasLike, from?: CanvasNodeLike, inColumns = false) => {
@@ -524,9 +753,9 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			if (ctx.activeCanvas() !== canvas) return;
 			// Typing in a card edited from the column view.
 			const typing = evt.target as HTMLElement | null;
-			if (typing?.closest?.("textarea, input, [contenteditable=true]") || walks.get(canvas)?.columns?.isEditing()) return;
 			const walk = walks.get(canvas);
 			if (!walk) return;
+			if (typing?.closest?.("textarea, input, [contenteditable=true]") || allViews(walk).some((v) => v.isEditing())) return;
 			// Keys from the Shortcuts window. The column view's own keys first (they take Tab and Enter).
 			const inColumns = !!walk.columns;
 			const action = (inColumns ? ctx.shortcutOf(evt, COLUMN_KEYS) : null) ?? ctx.shortcutOf(evt, WALK_KEYS);
@@ -594,6 +823,11 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			tool: null,
 			pending: { ink: false, all: false, timer: 0 },
 			fresh: null,
+			panes: [],
+			layout: "1",
+			splits: [],
+			active: 0,
+			lines: [],
 			cleanup: () => {
 				win.removeEventListener("keydown", onKey, true);
 				win.removeEventListener("paste", onPaste, true);
@@ -636,9 +870,9 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 	};
 	const columnsSpot = (x: number, y: number): ViewSpot | null => {
 		for (const [canvas, walk] of walks) {
-			const view = walk.columns ? canvas.wrapperEl.querySelector<HTMLElement>(":scope > .opc-columns") : null;
-			const hit = view ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
-			if (!view || !hit || !view.contains(hit)) continue;
+			const hit = walk.columns ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
+			const pane = hit ? allViews(walk).find((v) => v.el.contains(hit)) : undefined;
+			if (!hit || !pane) continue;
 			const card = hit.closest<HTMLElement>(".opc-columns-card");
 			const node = card?.dataset.id ? canvas.nodes.get(card.dataset.id) : undefined;
 			const place = noteBlocksHost.place;
@@ -675,6 +909,8 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				drop: (items) => {
 					clearZones();
 					if (!ok || !node || !place) return false;
+					// Dropped in a pane: that pane is the one in use.
+					activate(canvas, walk, pane);
 					let first: CanvasNodeLike | null = null;
 					let prev: CanvasNodeLike = node;
 					mutate(ctx, canvas, () => {
@@ -703,8 +939,14 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 
 	/** Settings changed: the column views draw again. */
 	const refresh = () => {
-		for (const [canvas, walk] of walks) if (walk.columns) drawColumns(canvas, walk, true);
+		for (const [canvas, walk] of walks) {
+			if (!walk.columns) continue;
+			drawColumns(canvas, walk, true);
+			for (const pane of otherPanes(walk)) pane.path = drawPane(canvas, pane.view, pane.current, pane.visited, true);
+		}
 	};
+	columnPanesHost.setLayout = (canvas, layout) => setLayout(canvas, layout, [], defaultSplits(layout));
+	ctx.register(() => (columnPanesHost.setLayout = null));
 
 	return { start, stop, refresh, walking: (canvas: CanvasLike) => walks.has(canvas) };
 }
