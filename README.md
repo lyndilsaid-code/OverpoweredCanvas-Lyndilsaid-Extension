@@ -132,13 +132,17 @@ the side bar, or **Infinite mind map: open or close**) with a zoom that has no l
 Each branch has its own size compared with the level above (**Branch size**: 100%, 75%, 50%, 25%
 or any value; **Bigger / Smaller level** by a set step), so details can sit as deep as you like and
 stay sharp: positions are kept relative to the card in view, never in one global system. Tap a card
-to fly to it at its own size; pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
+to fly to it at its own size (**Back** returns to where you were before each jump); pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
 are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
-(**Grow toward**, or hold a card and drag it onto one of the four dots of another card: the branch
-really moves there on the board, arrow and outline order included). Double-tap to edit, the card
-menu adds a child or a sibling, the lasso picks several branches for size, level and direction, and
-the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
-zoom). **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
+(**Grow toward**, or drag a card onto one of the four dots of another card, or into the gap between two
+siblings to place it among them, also beside its old parent one level up: the branch
+really moves there on the board, arrow and outline order included; a finger holds first, the pen and the
+mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
+Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling; the
+lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
+the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
+straight (setting); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
+zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
 in the canvas (`mapScale`, `mapDir`).
 
 **Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in
@@ -148,9 +152,14 @@ tab, move, rename or delete. **Open in Reader** (file menu or command) opens any
 opening as before unless **Open PDFs in the reader** is on; the moon button shows a PDF with dark
 pages (light text on black, pictures as they are). Select words to highlight them in your
 colors, copy a link or send them to the drawer, or turn on the **highlighter** (a color stays
-picked, **+** adds a color; dragging over words with the pen or the mouse highlights them at once, one finger scrolls
+picked, **+** adds a color; dragging over words with the pen or the mouse colors them as you go and
+highlights them at once (on a PDF a stroke into the margin stops at the nearest word), **Undo** takes the
+last highlight back, one finger scrolls with a glide
 (or draws too: setting), two fingers scroll; with the drawer open each
-highlight goes into the drawer touched last, below its insertion point). A PDF **area** keeps a
+highlight goes into the drawer touched last, below its insertion point). Highlights picked with the
+lasso can be deleted together; **Remove unused highlights** deletes (after asking) those no note,
+canvas or drawer links to. A **page bar** under a PDF (or an EPUB in pages mode) moves quickly
+through the pages (setting). Big PDFs keep fewer pages drawn at once so the tablet stays fast. A PDF **area** keeps a
 rectangle as a reference (`#page=N&rect=…`, like PDF++); in an EPUB the **picture** button keeps a
 picture of the book (a copy goes into a folder next to the book, and it drops as an embed with its
 📖 link). Drag a highlight (or several, picked with the lasso or the
@@ -216,8 +225,8 @@ minimum card sizes, labels and line widths that keep their size at every zoom, a
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
 rename, reorder, hide, lock and delete them; new items go to the active layer; move the
 selection to a layer or one layer up or down; present a canvas layer by layer), custom colors from CSS, card templates in the bottom bar, empty groups, card
-content at any zoom level (always, below your own zoom, or per card), text that doesn't jump between reading and editing; edge line styles and
-arrowheads, routing (curved, straight, right-angle, A\* around cards), floating edge ends, flip /
+content at any zoom level (always, below your own zoom, or per card), text that doesn't jump between reading and editing; edge line styles,
+thickness and arrowheads, routing (curved, straight, right-angle, A\* around cards), floating edge ends, flip /
 highlight / select connected edges, draggable bend points and labels.
 
 **Drawing** — pen, pencil, marker and highlighter with pressure and tilt (perfect-freehand),
@@ -326,7 +335,9 @@ edges, ink strokes) and stays on: press inside the selection to move it, press a
 selected to pick it and move it at once (a loop drawn from empty space still selects), and once a pen has
 been used, fingers move and zoom the board; on touch screens a selection moves right away,
 without a long press; cut in one undo step and paste under the pointer, with Cut / Copy / Paste
-buttons on tablets; coloring several cards colors the edges between them; presentations along edges or through frames
+buttons on tablets; coloring several cards colors the edges between them, and a border thickness
+given to everything selected goes to the selected edges too; **Resize together** makes several
+selected cards and the room between them bigger or smaller (50%–200% or any size); presentations along edges or through frames
 (click a slide's name to hide or show its frame), presentations by layers (each step reveals a layer, building up or
 replacing the one before; base layers stay visible; per step the view stays, fits the layer or fits the whole canvas;
 layers fade in and out; the order is set in a sequence editor or from the Layers panel and saved in the canvas; the layers
@@ -442,12 +453,14 @@ it; with a finger or the pen, hold an entry a moment, then drag; the pick button
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title.
 The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
 fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
-or hold and drag it to move its branch (+ / − and Esc work with a keyboard).
+or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
+to add a child or a sibling, **Back** in the bar returns to the last place (+ / −, Backspace for Back
+and Esc work with a keyboard).
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the
 pen draws, one finger scrolls (or draws too, in the settings) and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
-wheel with a mouse). A
+wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long
