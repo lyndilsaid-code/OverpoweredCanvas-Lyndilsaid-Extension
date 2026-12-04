@@ -193,3 +193,27 @@ body.opc-mod-infinite-map .opc-imap-scale-label {
 body.opc-mod-infinite-map .opc-imap-button.is-disabled {
 	opacity: 0.4;
 }
+
+/* A branch held over a connector: the piece taken, and a stub toward the side it goes on. */
+body.opc-mod-infinite-map .opc-imap-wire-on {
+	stroke: var(--interactive-accent);
+	stroke-width: 6;
+	stroke-linecap: round;
+	opacity: 0.55;
+}
+body.opc-mod-infinite-map .opc-imap-wire-stub {
+	stroke: var(--interactive-accent);
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+
+/* Panes: the map of one note in several panes of the same tab, each with its own view. */
+body.opc-mod-infinite-map .opc-imap.is-pane {
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+}
+body.opc-mod-infinite-map .opc-imap.is-pane.is-active-pane {
+	box-shadow: inset 0 0 0 2px var(--interactive-accent);
+}
+body.opc-mod-infinite-map .opc-imap.is-pane .opc-imap-bar {
+	max-width: calc(100% - 2 * var(--size-4-2));
+}

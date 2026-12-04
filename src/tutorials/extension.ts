@@ -491,6 +491,7 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.open.title", body: "tut.reader.open.body" },
 		{ title: "tut.reader.mark.title", body: "tut.reader.mark.body", touch: "tut.reader.mark.touch" },
 		{ title: "tut.reader.highlighter.title", body: "tut.reader.highlighter.body", touch: "tut.reader.highlighter.touch" },
+		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
 		{ title: "tut.reader.back.title", body: "tut.reader.back.body" },
 		{ title: "tut.reader.epub.title", body: "tut.reader.epub.body" },
@@ -597,6 +598,14 @@ const infiniteMap: TutorialDefinition = {
 		{ title: "tut.imap.edit.title", body: "tut.imap.edit.body", touch: "tut.imap.edit.touch" },
 		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
 		{ title: "tut.imap.pen.title", body: "tut.imap.pen.body" },
+		{
+			title: "tut.imap.panes.title",
+			body: "tut.imap.panes.body",
+			task: "tut.imap.panes.task",
+			touch: "tut.imap.panes.touch",
+			check: (rt) => rt.canvas.wrapperEl.querySelectorAll(".opc-imap.is-pane").length >= 2,
+			demo: (rt) => infiniteMapHost.setLayout?.(rt.canvas, "2v"),
+		},
 		{ title: "tut.imap.end.title", body: "tut.imap.end.body" },
 	],
 };

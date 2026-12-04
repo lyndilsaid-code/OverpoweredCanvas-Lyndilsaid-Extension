@@ -58,25 +58,45 @@ export const homeModule = defineModule<HomeSettings>({
 		// One take per tab: a new tab fires several workspace events at once, and two view changes
 		// running together on the same tab left it black (iPad, 0.48.1).
 		const taking = new WeakSet<WorkspaceLeaf>();
+		// Each tab is taken once. If the home screen did not stay in it (the view failed and the core
+		// put the empty view back), taking it again would loop and freeze the app: never retry.
+		const tried = new WeakSet<WorkspaceLeaf>();
+		// And a brake: many takes in a short time mean something keeps undoing them.
+		const recent: number[] = [];
+		let braked = false;
 		const takeEmpty = () => {
-			if (!ctx.settings.newTabs) return;
+			if (!ctx.settings.newTabs || braked) return;
 			app.workspace.iterateRootLeaves((leaf) => {
-				if (leaf.view?.getViewType() !== "empty" || taking.has(leaf)) return;
+				if (leaf.view?.getViewType() !== "empty" || taking.has(leaf) || tried.has(leaf)) return;
 				taking.add(leaf);
 				window.setTimeout(() => {
-					const still = ctx.settings.newTabs && leaf.view?.getViewType() === "empty" && !!(leaf as unknown as { parent?: unknown }).parent;
+					const still = ctx.settings.newTabs && !braked && leaf.view?.getViewType() === "empty" && !!(leaf as unknown as { parent?: unknown }).parent;
 					if (!still) {
 						taking.delete(leaf);
 						return;
 					}
+					const now = Date.now();
+					recent.push(now);
+					while (recent.length && now - recent[0]! > 10_000) recent.shift();
+					if (recent.length > 6) {
+						braked = true;
+						logError("[overpowered-canvas] home: new tabs keep turning empty again; stopped taking them until restart");
+						taking.delete(leaf);
+						return;
+					}
+					tried.add(leaf);
 					const wasActive = app.workspace.getMostRecentLeaf() === leaf;
 					void leaf
 						.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" } })
 						.then(() => {
+							const view = leaf.view;
+							if (!(view instanceof HomeView)) {
+								logError("[overpowered-canvas] home: the home screen did not open in the new tab", view?.getViewType());
+								return;
+							}
 							// The tab on screen shows its new view (and stays the one in use).
 							if (wasActive) app.workspace.setActiveLeaf(leaf, { focus: true });
-							const view = leaf.view;
-							if (view instanceof HomeView) view.render();
+							view.render();
 						})
 						.catch((e) => logError("[overpowered-canvas] home: new tab", e))
 						.finally(() => taking.delete(leaf));

@@ -696,3 +696,26 @@ body.opc-mod-reader .opc-pdf-text > .opc-pdf-end {
 body.opc-mod-reader .opc-pdf-text.is-selecting > .opc-pdf-end {
 	top: 0;
 }
+
+/* Reading mode: the book over the whole screen (tabs, sidebars and status bar hidden behind),
+   only the reader's own bar left on top. */
+body.opc-mod-reader .workspace-leaf-content.opc-reader-full {
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--layer-popover, 30) - 1);
+	background: var(--background-primary);
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+	display: flex;
+	flex-direction: column;
+}
+body.opc-mod-reader .workspace-leaf-content.opc-reader-full > .view-header {
+	display: none;
+}
+body.opc-mod-reader .workspace-leaf-content.opc-reader-full > .view-content {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+body.opc-mod-reader.opc-reader-full-on .mobile-navbar,
+body.opc-mod-reader.opc-reader-full-on .mobile-toolbar {
+	display: none;
+}

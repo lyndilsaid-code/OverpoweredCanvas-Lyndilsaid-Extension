@@ -86,7 +86,7 @@ note's grid in several panes of the same tab (two side by side, two stacked, one
 or two by two); the tab bar stays on top. Each pane has its own level and zoom, so a card's grid
 can sit next to the level above it. Drag a card (or the lasso's picks) from one pane into another
 in the free layout: it lands by the rules of that pane (into a card's grid on its middle, beside a
-card, in a new row), with its branch. Drag the line between panes to resize them. The pane touched
+card, in a new row), with its branch; a group arrives whole, with its sub-groups, outlines and names. Drag the line between panes to resize them. The pane touched
 last has an accent border, and keys act on it. The drawer drops into any pane. Each note remembers
 its panes on this device.
 
@@ -143,7 +143,9 @@ or any value; **Bigger / Smaller level** by a set step), so details can sit as d
 stay sharp: positions are kept relative to the card in view, never in one global system. Tap a card
 to fly to it at its own size (**Back** returns to where you were before each jump); pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
 are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
-(**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from, or into the gap between two
+(**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from,
+or onto any piece of a connector, which lights up with a dot on each side: the branch becomes the sibling of the card
+that connector leads to, on the lit side, never a parent in between, or into the gap between two
 siblings to place it among them, also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
@@ -152,7 +154,9 @@ lasso picks several branches for size, level and direction, and its corner handl
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
 zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight text** and **Color text** in the bar mark words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
-in the canvas (`mapScale`, `mapDir`).
+in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows the same map in several
+panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into
+another lands there by the same rules; each note remembers its panes and their views on this device.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): two big tiles, **Notes** and **Library**, and the
@@ -172,7 +176,8 @@ open at startup, show it in new empty tabs, note previews, tile size, folder til
 the **library** (a vault folder, `Library` by default; sub-folders are shelves, shelves hold shelves):
 import from the device, new shelf, search, covers, and a hold / right-click menu to open in a new
 tab, move, rename or delete. **Open in Reader** (file menu or command) opens any PDF there; PDFs keep
-opening as before unless **Open PDFs in the reader** is on; the moon button shows a PDF with dark
+opening as before unless **Open PDFs in the reader** is on; the full screen button at the end of the
+bar is a reading mode (only the reader's bar stays; the button again or Esc leaves it); the moon button shows a PDF with dark
 pages (light text on black, pictures as they are). Select words to highlight them in your
 colors, copy a link or send them to the drawer, or turn on the **highlighter** (a color stays
 picked, **+** adds a color; dragging over words with the pen or the mouse colors them as you go and
@@ -500,7 +505,8 @@ Adding a child or a sibling without keys: the "+" beside a selected card. Moving
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
 button in the grid's bottom bar. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
-drag on the line between panes. The grid's lasso menu: long press a picked
+drag on the line between panes (the infinite map's panes: the panes button in its bar). The reader's reading mode
+without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
 
 These are the defaults. Every key can be changed, switched off or given a second key in the

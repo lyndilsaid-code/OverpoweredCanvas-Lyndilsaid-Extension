@@ -213,6 +213,18 @@ function nearestSide(fx: number, fy: number): Side {
 	return sides[0]![0];
 }
 
+/** A group dragged out of a pane: what it carries, and its drop into a card (by the pane it left). */
+interface GroupPayload {
+	cells: string[];
+	tree: TocTree;
+	style: TocGroupStyle;
+	labels: Map<string, string>;
+}
+interface CrossGroup {
+	payload: () => GroupPayload | null;
+	into: (card: string) => void;
+}
+
 interface Drag {
 	moving: TocMoving;
 	ghost: HTMLElement;
@@ -1275,7 +1287,7 @@ export class TocView {
 		d.cross = null;
 		if (other) {
 			this.guide.hide();
-			d.cross = other.crossSpot(x, y, this.draggedCells(d), this.level.page);
+			d.cross = other.crossSpot(x, y, this.draggedCells(d), this.level.page, this.draggedGroup(d));
 			return;
 		}
 		if (d.many) return this.moveMany(d, x, y);
@@ -1355,12 +1367,34 @@ export class TocView {
 	 */
 	private groupInto(moving: TocMoving, into: string): void {
 		const target = this.canvas.nodes.get(into);
+		const p = this.groupPayload(moving);
+		if (!target || !p) return;
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		const stamp = Date.now().toString(36);
+		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: p.cells, cut: true }, target, true, parent, () => {
+			const block = this.groupBlock(p, stamp);
+			if (!block) return;
+			const key = tocKey({ page: this.level.page, parent: target.id });
+			const root = this.ctx.data.root(this.canvas);
+			const all = { ...(root.get().tocLayouts ?? {}) };
+			const before = all[key];
+			const arr: TocArrangement = before ? { ...before, rows: [...withoutCells(before, new Set(p.cells)).rows, [block]] } : { rows: [[block]] };
+			all[key] = arr;
+			root.set({ tocLayouts: all });
+			if (namedGroups(arr).size) syncBoard(this.canvas, arr, before);
+		});
+		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		this.render(true);
+	}
+
+	/** What a group or sub-group of this grid carries when it moves: cells, shape, outline, names. */
+	private groupPayload(moving: TocMoving): GroupPayload | null {
 		const source = moving.kind === "block" ? this.arrangement.rows.flat().find((b) => b.id === moving.block) : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : undefined;
-		if (!target || !source || !this.editable()) return;
+		if (!source || !this.editable()) return null;
 		const tree: TocTree = "tree" in source ? source.tree : { dir: source.dir, items: source.items };
 		const style: TocGroupStyle = "tree" in source ? styleOf(source) : styleOf(source.group ?? {});
 		const cells = cardsOf(tree).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
-		if (!cells.length) return;
+		if (!cells.length) return null;
 		// The names go with the group: read now, the old boxes go away when the cards leave.
 		const labels = new Map<string, string>();
 		const boxes = [style.card, ...subGroupsOf(tree).map((g) => g.group?.card)];
@@ -1368,40 +1402,31 @@ export class TocView {
 			const box = nameBox(this.canvas, card);
 			if (box) labels.set(box.id, nameOf(box));
 		}
-		const labelOf = (card: string | undefined) => (card ? (labels.get(card) ?? null) : null);
-		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
-		const stamp = Date.now().toString(36);
+		return { cells, tree, style, labels };
+	}
+
+	/** The group as a block of a grid, with new name boxes (inside the paste's undo step). */
+	private groupBlock(p: GroupPayload, stamp: string): TocBlock | null {
+		const labelOf = (card: string | undefined) => (card ? (p.labels.get(card) ?? null) : null);
 		let n = 0;
-		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: cells, cut: true }, target, true, parent, () => {
-			const named = (style: TocGroupStyle, inner: TocTree): TocGroupStyle => {
-				const label = labelOf(style.card);
-				const { card: _old, ...rest } = style;
-				if (label === null || !namedGroupsHost.enabled) return rest;
-				const box = createNameBox(this.canvas, cardsOf(inner).map((c) => this.canvas.nodes.get(c)).filter((c): c is CanvasNodeLike => !!c), label);
-				return box ? { ...rest, card: box.id } : rest;
-			};
-			const copy = (t: TocTree): TocTree | null => {
-				if (typeof t === "string") return cells.includes(t) ? t : null;
-				const items = t.items.map(copy).filter((i): i is TocTree => i !== null);
-				if (!items.length) return null;
-				const out: TocSplit = { dir: t.dir, items };
-				if (t.group) out.group = { ...named(t.group, out), id: `g-${stamp}-${n++}` };
-				return out;
-			};
-			const inner = copy(tree);
-			if (!inner) return;
-			const block: TocBlock = { id: `b-${stamp}`, tree: inner, ...named(style, inner) };
-			const key = tocKey({ page: this.level.page, parent: target.id });
-			const root = this.ctx.data.root(this.canvas);
-			const all = { ...(root.get().tocLayouts ?? {}) };
-			const before = all[key];
-			const arr: TocArrangement = before ? { ...before, rows: [...withoutCells(before, new Set(cells)).rows, [block]] } : { rows: [[block]] };
-			all[key] = arr;
-			root.set({ tocLayouts: all });
-			if (namedGroups(arr).size) syncBoard(this.canvas, arr, before);
-		});
-		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
-		this.render(true);
+		const named = (style: TocGroupStyle, inner: TocTree): TocGroupStyle => {
+			const label = labelOf(style.card);
+			const { card: _old, ...rest } = style;
+			if (label === null || !namedGroupsHost.enabled) return rest;
+			const box = createNameBox(this.canvas, cardsOf(inner).map((c) => this.canvas.nodes.get(c)).filter((c): c is CanvasNodeLike => !!c), label);
+			return box ? { ...rest, card: box.id } : rest;
+		};
+		const copy = (t: TocTree): TocTree | null => {
+			if (typeof t === "string") return p.cells.includes(t) ? t : null;
+			const items = t.items.map(copy).filter((i): i is TocTree => i !== null);
+			if (!items.length) return null;
+			const out: TocSplit = { dir: t.dir, items };
+			if (t.group) out.group = { ...named(t.group, out), id: `g-${stamp}-${n++}` };
+			return out;
+		};
+		const inner = copy(p.tree);
+		if (!inner) return null;
+		return { id: `b-${stamp}`, tree: inner, ...named(p.style, inner) };
 	}
 
 	/** The outline around a card the picked cells go into. */
@@ -1694,7 +1719,7 @@ export class TocView {
 	 * would land (the same rules as a drag inside this grid) and returns what the release does, or
 	 * null when they can't land here (a grid that can't change, another page).
 	 */
-	crossSpot(x: number, y: number, ids: string[], page: string): (() => void) | null {
+	crossSpot(x: number, y: number, ids: string[], page: string, group: CrossGroup | null = null): (() => void) | null {
 		const none = () => {
 			this.guide.hide();
 			return null;
@@ -1713,8 +1738,48 @@ export class TocView {
 		else this.showGuide(drop);
 		return () => {
 			this.guide.hide();
+			// A group (or sub-group) keeps its shape, outlines and names in the other pane too.
+			if (group) {
+				if (into) group.into(into);
+				else this.takeGroup(group.payload(), drop);
+				return this.render(true);
+			}
 			this.takeCells(ids, into, drop);
 		};
+	}
+
+	/** A dragged group, for another pane: what it carries, and its drop into a card (done here). */
+	private draggedGroup(d: Drag): CrossGroup | null {
+		const moving = d.moving;
+		if (d.many || moving.kind === "card") return null;
+		return { payload: () => this.groupPayload(moving), into: (card) => this.groupInto(moving, card) };
+	}
+
+	/**
+	 * Panes: a group from another pane lands in this grid, whole: its cards come to this level (cut
+	 * and pasted, with their branches) and the group is placed where it was dropped (at the end
+	 * without a place). One undo step.
+	 */
+	private takeGroup(p: GroupPayload | null, drop: TocDrop | null): void {
+		if (!p) return;
+		const parent = this.level.parent ? (this.canvas.nodes.get(this.level.parent) ?? null) : null;
+		const anchorId = parent ? null : ((drop && "card" in drop ? drop.card : null) ?? this.children.find((c) => !isSep(c) && !p.cells.includes(c)) ?? null);
+		const target = parent ?? (anchorId ? (this.canvas.nodes.get(anchorId) ?? null) : null);
+		if (!target) return void new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		const stamp = Date.now().toString(36);
+		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: p.cells, cut: true }, target, !!parent, parent, () => {
+			const block = this.groupBlock(p, stamp);
+			if (!block) return;
+			const set = new Set(p.cells);
+			const children = [...this.children.filter((c) => !set.has(c)), ...p.cells];
+			const base = withoutCells(this.arrangement, set);
+			let arr: TocArrangement = { ...base, rows: [...base.rows, [block]] };
+			if (drop) arr = moveIn(arr, { kind: "block", block: block.id }, drop, children, `b-${stamp}-m`);
+			const frame = drop ? frameOfDrop(this.arrangement, this.frames, drop) : 0;
+			this.save(arr, withFrame(arr, this.frames, p.cells, frame));
+		});
+		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+		this.picked.clear();
 	}
 
 	/**
