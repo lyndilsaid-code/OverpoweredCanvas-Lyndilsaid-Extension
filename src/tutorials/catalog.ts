@@ -2272,10 +2272,11 @@ const navigate: TutorialDefinition = {
 	icon: "compass",
 	title: "tut.navigate.title",
 	summary: "tut.navigate.summary",
-	modules: ["minimap", "grid", "frames", "canvas-search", "focus-mode"],
+	modules: ["minimap", "grid", "frames", "canvas-search", "focus-mode", "nav-speed"],
 	restoreSettings: [
 		{ module: "minimap", key: "visible" },
 		{ module: "grid", key: "visible" },
+		{ module: "nav-speed", key: "speed" },
 	],
 	board: (t) => {
 		const camp = (id: string, key: "north" | "south" | "east" | "west", x: number, y: number, color: string) => group(id, t(`tut.navigate.board.${key}`), x, y, CAMP.w, CAMP.h, { color });
@@ -2311,6 +2312,22 @@ const navigate: TutorialDefinition = {
 			target: ".opc-minimap",
 			check: (rt) => viewingNode(rt, "v-s"),
 			demo: (rt) => rt.look(["v-s"], 200),
+		},
+		{
+			title: "tut.navigate.speed.title",
+			body: "tut.navigate.speed.body",
+			task: "tut.navigate.speed.task",
+			touch: "tut.navigate.speed.touch",
+			target: ".opc-speed-control",
+			check: (rt) => rt.setting("nav-speed", "speed") === 2,
+			demo: async (rt) => {
+				const chip = rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-speed-control .opc-speed-chip");
+				chip?.click();
+				await rt.wait(400);
+				const item = [...activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item")].find((el) => el.textContent?.trim() === "×2");
+				if (item) item.click();
+				else rt.setSetting("nav-speed", "speed", 2);
+			},
 		},
 		{
 			title: "tut.navigate.s3.title",

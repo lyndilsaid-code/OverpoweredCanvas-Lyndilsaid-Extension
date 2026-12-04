@@ -335,7 +335,7 @@ export const tutorialsZh: Record<keyof typeof tutorialsEn, string> = {
 
 	// ---------- 9. Navigation ----------
 	"tut.navigate.title": "找到方向",
-	"tut.navigate.summary": "在大画布上使用小地图、搜索、框架面板、专注模式和网格。",
+	"tut.navigate.summary": "在大画布上使用小地图、导航速度、搜索、框架面板、专注模式和网格。",
 	"tut.navigate.board.here": "📍 你在这里。这块画布的远处藏着四个营地……",
 	"tut.navigate.board.north": "北营地",
 	"tut.navigate.board.south": "南营地",
@@ -352,6 +352,10 @@ export const tutorialsZh: Record<keyof typeof tutorialsEn, string> = {
 	"tut.navigate.s2.title": "飞来飞去",
 	"tut.navigate.s2.body": "点击小地图上的任意位置即可飞过去，也可以拖动其中的框。",
 	"tut.navigate.s2.task": "用小地图飞到 **南营地**（最下面那个）。",
+	"tut.navigate.speed.title": "导航速度",
+	"tut.navigate.speed.body": "速度调高后,大画板更快就能穿越。侧边栏上的小标签(**×1**)设置所有地方缩放、平移和滚动的速度:画板、网格及其窗格、无限导图、列视图和阅读器。\n\n- 它会加快滚轮、触控板、双指捏合与拖动,以及空白画板上的单指拖动。\n- 设为 **×2** 时,一次捏合的缩放相当于两次,缩放按钮的步子也更大。\n- 同样的小标签也在网格、导图、列视图和阅读器的工具栏上。设置 → **导航速度** 中还有滑块。",
+	"tut.navigate.speed.task": "点击侧边栏上的 **×1** 小标签并选择 **×2**。然后试试滚轮或双指捏合。",
+	"tut.navigate.speed.touch": "点按侧边栏上的 **×1** 小标签并选择 **×2**,然后用两根手指捏合。",
 	"tut.navigate.s3.title": "搜索画布",
 	"tut.navigate.s3.body": "`Ctrl/Cmd+F` 搜索卡片、笔记、分组、链接和箭头标签。`Enter` 和 `Shift+Enter` 在结果之间跳转。",
 	"tut.navigate.s3.task": "搜索 **宝藏** 并跳到它那里。",

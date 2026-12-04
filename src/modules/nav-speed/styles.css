@@ -1,0 +1,21 @@
+/* The speed chip on the bars: a short label ("×1.5") instead of an icon. */
+body.opc-mod-nav-speed .opc-speed-chip {
+	width: auto;
+	min-width: var(--icon-size, 18px);
+	padding-inline: 6px;
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	font-weight: var(--font-semibold);
+	white-space: nowrap;
+	color: var(--icon-color);
+}
+
+body.opc-mod-nav-speed .opc-speed-chip.is-active {
+	color: var(--interactive-accent);
+}
+
+body.opc-mod-nav-speed .canvas-control-item.opc-speed-chip {
+	background: transparent;
+	border: none;
+	box-shadow: none;
+}

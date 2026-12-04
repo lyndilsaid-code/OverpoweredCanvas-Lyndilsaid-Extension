@@ -335,7 +335,7 @@ export const tutorialsJa: Record<keyof typeof tutorialsEn, string> = {
 
 	// ---------- 9. Navigation ----------
 	"tut.navigate.title": "迷わず移動する",
-	"tut.navigate.summary": "大きなキャンバスでのミニマップ、検索、フレームパネル、フォーカスモード、グリッド。",
+	"tut.navigate.summary": "大きなキャンバスでのミニマップ、移動の速さ、検索、フレームパネル、フォーカスモード、グリッド。",
 	"tut.navigate.board.here": "📍 現在地。このキャンバスの遠くに 4 つのキャンプが隠れています…",
 	"tut.navigate.board.north": "北キャンプ",
 	"tut.navigate.board.south": "南キャンプ",
@@ -352,6 +352,10 @@ export const tutorialsJa: Record<keyof typeof tutorialsEn, string> = {
 	"tut.navigate.s2.title": "飛んでいく",
 	"tut.navigate.s2.body": "ミニマップのどこかをクリックするとそこへ飛び、中の枠をドラッグしても移動できます。",
 	"tut.navigate.s2.task": "ミニマップで **南キャンプ**（いちばん下）へ飛んでください。",
+	"tut.navigate.speed.title": "移動の速さ",
+	"tut.navigate.speed.body": "大きなボードは速さを上げると早く横切れます。サイドバーのチップ(**×1**)で、ズーム・パン・スクロールの速さをすべての場所で設定します:ボード、グリッドとそのペイン、無限マップ、カラムビュー、リーダー。\n\n- ホイール、トラックパッド、ピンチ、2本指、空いたボード上の1本指が速くなります。\n- **×2** では1回のピンチで2回分ズームし、ズームボタンも大きく進みます。\n- 同じチップがグリッド、マップ、カラムビュー、リーダーのバーにもあります。設定 → **移動の速さ** にはスライダーもあります。",
+	"tut.navigate.speed.task": "サイドバーの **×1** チップをクリックして **×2** を選びます。それからホイールかピンチを試してください。",
+	"tut.navigate.speed.touch": "サイドバーの **×1** チップをタップして **×2** を選び、2本指でピンチしてください。",
 	"tut.navigate.s3.title": "キャンバスを検索",
 	"tut.navigate.s3.body": "`Ctrl/Cmd+F` でカード、ノート、グループ、リンク、矢印のラベルを検索します。`Enter` と `Shift+Enter` で結果の間を移動します。",
 	"tut.navigate.s3.task": "**宝物** を検索して、そこへ移動してください。",

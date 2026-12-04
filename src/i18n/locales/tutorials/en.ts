@@ -336,7 +336,7 @@ export const tutorialsEn = {
 
 	// ---------- 9. Navigation ----------
 	"tut.navigate.title": "Finding your way",
-	"tut.navigate.summary": "Minimap, search, the frames panel, focus mode and the grid on a big board.",
+	"tut.navigate.summary": "Minimap, navigation speed, search, the frames panel, focus mode and the grid on a big board.",
 	"tut.navigate.board.here": "📍 You are here. Four camps are hidden far away on this board…",
 	"tut.navigate.board.north": "North camp",
 	"tut.navigate.board.south": "South camp",
@@ -353,6 +353,10 @@ export const tutorialsEn = {
 	"tut.navigate.s2.title": "Fly around",
 	"tut.navigate.s2.body": "Click anywhere on the minimap to fly there, or drag the frame inside it.",
 	"tut.navigate.s2.task": "Use the minimap to fly to **South camp** (the bottom one).",
+	"tut.navigate.speed.title": "Navigation speed",
+	"tut.navigate.speed.body": "Big boards are faster to cross at a higher speed. The chip on the side bar (**×1**) sets how fast zooming, panning and scrolling go, everywhere: on the board, in the grid and its panes, in the infinite map, in the column view and in the reader.\n\n- It speeds up the wheel, the trackpad, a pinch, two fingers and one finger on the empty board.\n- At **×2** a pinch zooms as far as two pinches, and the zoom buttons take bigger steps.\n- The same chip is on the bars of the grid, the map, the column view and the reader. Settings → **Navigation speed** has a slider too.",
+	"tut.navigate.speed.task": "Click the **×1** chip on the side bar and pick **×2**. Then try the wheel or a pinch.",
+	"tut.navigate.speed.touch": "Tap the **×1** chip on the side bar and pick **×2**, then pinch with two fingers.",
 	"tut.navigate.s3.title": "Search the board",
 	"tut.navigate.s3.body": "`Ctrl/Cmd+F` searches cards, notes, groups, links and arrow labels. `Enter` and `Shift+Enter` jump between the results.",
 	"tut.navigate.s3.task": "Search for **treasure** and jump to it.",

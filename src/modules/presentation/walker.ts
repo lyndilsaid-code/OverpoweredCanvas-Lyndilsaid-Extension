@@ -1,4 +1,5 @@
 import { Notice, setIcon, type EventRef } from "obsidian";
+import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { EdgeSide } from "../../data/json-canvas";
@@ -505,8 +506,9 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		button("left", "arrow-left", ctx.t("presentation.walk.left"), () => step(canvas, "left"));
 		button("right", "arrow-right", ctx.t("presentation.walk.right"), () => step(canvas, "right"));
 		button("down", "arrow-down", ctx.t("presentation.walk.down"), () => step(canvas, "down"));
-		button("zoom-in", "zoom-in", ctx.t("presentation.walk.zoomIn"), () => zoom(canvas, ZOOM_STEP));
-		button("zoom-out", "zoom-out", ctx.t("presentation.walk.zoomOut"), () => zoom(canvas, -ZOOM_STEP));
+		button("zoom-in", "zoom-in", ctx.t("presentation.walk.zoomIn"), () => zoom(canvas, ZOOM_STEP * navSpeed.k));
+		button("zoom-out", "zoom-out", ctx.t("presentation.walk.zoomOut"), () => zoom(canvas, -ZOOM_STEP * navSpeed.k));
+		navSpeedHost.mountChip?.(pad, "clickable-icon opc-walk-speed");
 		button("close", "x", ctx.t("presentation.walk.end"), () => stop(canvas));
 		button("columns", "columns-3", ctx.t("presentation.walk.columns"), () => toggleColumns(canvas));
 		if (drawerHost.available) button("drawer", "archive", ctx.t("drawer.toggle"), () => drawerHost.toggle());

@@ -6,6 +6,8 @@
  */
 import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { navSpeed, navSpeedHost } from "../nav-speed/layer";
+import { fasterFactor } from "../nav-speed/gain";
 import type { I18nKey } from "../../i18n";
 import { inPolygon } from "../../geometry/ink";
 import { addSubmenu } from "../../ui/submenu";
@@ -286,8 +288,9 @@ export class ReaderView extends FileView {
 		bar.createDiv({ cls: "opc-reader-title", text: this.file?.basename ?? "" });
 		this.statusEl = bar.createDiv({ cls: "opc-reader-status" });
 		if (s instanceof PdfSurface) {
-			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(1 / 1.2));
-			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(1.2));
+			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(fasterFactor(1 / 1.2, navSpeed.k)));
+			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(fasterFactor(1.2, navSpeed.k)));
+			navSpeedHost.mountChip?.(bar, "clickable-icon opc-reader-button");
 			this.button(bar, this.ctx.settings.pdfDark ? "sun" : "moon", this.t("reader.pdfDark"), () => void this.ctx.updateSettings({ pdfDark: !this.ctx.settings.pdfDark }), this.ctx.settings.pdfDark);
 			this.button(bar, "square-dashed", this.t("reader.area"), () => this.setMode(this.mode === "area" ? "read" : "area"), this.mode === "area");
 		}
@@ -739,6 +742,9 @@ export class ReaderView extends FileView {
 			this.zoomPdf(Math.exp(-e.deltaY / 300));
 		};
 		el.addEventListener("wheel", wheel, { passive: false });
+		// Navigation speed: the wheel only (the fingers are sped up below, the pages scroll natively).
+		const detachSpeed = navSpeedHost.attach?.(el, { pointers: false });
+		if (detachSpeed) this.cleanups.push(detachSpeed);
 		this.attachPinch(el);
 		this.cleanups.push(() => {
 			window.removeEventListener("pointermove", move);
@@ -800,12 +806,12 @@ export class ReaderView extends FileView {
 				e.preventDefault();
 				const m = mid(e.touches);
 				// The pages follow the fingers (scroll by hand: with a tool on, the browser does not).
-				el.scrollTop -= m.y - pinch.y;
-				el.scrollLeft -= m.x - pinch.x;
+				el.scrollTop -= (m.y - pinch.y) * navSpeed.k;
+				el.scrollLeft -= (m.x - pinch.x) * navSpeed.k;
 				pinch.x = m.x;
 				pinch.y = m.y;
 				if (!pdf()) return;
-				factor = dist(e.touches) / pinch.d;
+				factor = fasterFactor(dist(e.touches) / pinch.d, navSpeed.k);
 				const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 				if (pages) {
 					pages.style.transformOrigin = `50% ${el.scrollTop + el.clientHeight / 2}px`;
@@ -820,8 +826,8 @@ export class ReaderView extends FileView {
 			if (finger && isFinger(t)) {
 				const dx = t.clientX - finger.x;
 				const dy = t.clientY - finger.y;
-				el.scrollTop -= dy;
-				el.scrollLeft -= dx;
+				el.scrollTop -= dy * navSpeed.k;
+				el.scrollLeft -= dx * navSpeed.k;
 				const now = performance.now();
 				const dt = Math.max(1, now - finger.t);
 				// Speed in px per ms, smoothed over the last moves.

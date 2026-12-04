@@ -1,4 +1,6 @@
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
+import { navSpeed, navSpeedHost } from "../nav-speed/layer";
+import { fasterFactor } from "../nav-speed/gain";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -890,8 +892,9 @@ export class TocView {
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
 		if (drawerHost.available) button("drawer", "archive", this.ctx.t("drawer.toggle"), () => drawerHost.toggle());
-		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(1.25));
-		button("zoom-out", "zoom-out", this.ctx.t("presentation.walk.zoomOut"), () => this.zoomBy(0.8));
+		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(fasterFactor(1.25, navSpeed.k)));
+		button("zoom-out", "zoom-out", this.ctx.t("presentation.walk.zoomOut"), () => this.zoomBy(fasterFactor(0.8, navSpeed.k)));
+		navSpeedHost.mountChip?.(this.controls, "clickable-icon opc-toc-speed");
 		// The setting itself (the pen shows real size anyway while it is on).
 		const actual = this.options().actualSize;
 		button("actual", "scan", this.ctx.t("presentation.tocActualSize.name"), () => this.setOptions({ actualSize: !actual }), actual);
@@ -1151,7 +1154,8 @@ export class TocView {
 		}
 		if (press.lasso) return this.moveLasso(now.x, now.y);
 		if (this.drag) return this.moveDrag(now.x, now.y);
-		this.view = { ...this.view, x: this.view.x + now.x - prev.x, y: this.view.y + now.y - prev.y };
+		const k = navSpeed.k;
+		this.view = { ...this.view, x: this.view.x + (now.x - prev.x) * k, y: this.view.y + (now.y - prev.y) * k };
 		this.applyView();
 	};
 

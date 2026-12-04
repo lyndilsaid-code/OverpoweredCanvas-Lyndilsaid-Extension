@@ -35,6 +35,7 @@ import { imageCropModule } from "./image-crop";
 import { edgeEditingModule } from "./edge-editing";
 import { lockItemsModule } from "./lock-items";
 import { minimapModule } from "./minimap";
+import { navSpeedModule } from "./nav-speed";
 import { gridModule } from "./grid";
 import { framesModule } from "./frames";
 import { boardTemplatesModule } from "./board-templates";
@@ -141,6 +142,7 @@ export const MODULES: readonly AnyModule[] = [
 	lockItemsModule,
 	smartGroupsModule,
 	minimapModule,
+	navSpeedModule,
 	gridModule,
 	framesModule,
 	boardTemplatesModule,

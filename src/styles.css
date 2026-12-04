@@ -52,6 +52,7 @@
 @import "./modules/note-font-size/styles.css";
 @import "./modules/paragraph-indent/styles.css";
 @import "./modules/minimap/styles.css";
+@import "./modules/nav-speed/styles.css";
 @import "./modules/grid/styles.css";
 @import "./modules/frames/styles.css";
 @import "./modules/board-templates/styles.css";
