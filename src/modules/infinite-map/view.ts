@@ -612,6 +612,27 @@ export class InfiniteMap {
 						best = { d, target: { card: p.parent, dir: back, after: afterFor(ahead), wire, hang: { on: s.id, piece: 1, t } } };
 						return;
 					}
+					// The stem's outer side: among the siblings on that stem, where the point is (the
+					// siblings' connectors before it come before the card, the others after), whichever
+					// sibling's stem was found under the pointer.
+					const along = w.across ? qy : qx;
+					const onStem = kids
+						.filter((id) => (this.placed.get(id)?.dir ?? p.dir) === p.dir && !this.placed.get(id)?.from)
+						.map((id) => {
+							const sw = this.wireOf(id, scr);
+							return sw ? { id, at: w.across ? sw.by : sw.bx } : null;
+						})
+						.filter((v): v is { id: string; at: number } => !!v)
+						.sort((a, b) => a.at - b.at);
+					if (onStem.length) {
+						const next = onStem.find((v) => v.at > along);
+						const ref = next ?? onStem[onStem.length - 1]!;
+						const i = kids.indexOf(ref.id);
+						const placeFirst = !!next;
+						const after = placeFirst !== (p.dir === "down" || p.dir === "left") ? (kids[i - 1] ?? null) : ref.id;
+						best = { d, target: { card: p.parent, dir: p.dir, after, wire } };
+						return;
+					}
 				}
 				// Beside the card, as its sibling: before or after it.
 				const first0 = w.across ? (alongGrowth ? y < qy : y < w.by) : alongGrowth ? x < qx : x < w.bx;
