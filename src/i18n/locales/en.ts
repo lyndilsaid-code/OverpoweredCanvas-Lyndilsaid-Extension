@@ -2151,6 +2151,7 @@ export const en = {
 	"presentation.toc.drop.inside": "Into this card's frame",
 	"presentation.toc.redo": "Redo",
 	"presentation.toc.panes": "Panes: show this grid in several panes",
+	"presentation.columns.panes": "Panes: show the column view in several panes",
 	"presentation.toc.panes.1": "One pane",
 	"presentation.toc.panes.2v": "Two side by side",
 	"presentation.toc.panes.2h": "Two, one above the other",

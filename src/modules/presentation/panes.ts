@@ -4,10 +4,13 @@
  * as fractions of the board (0..1), and the lines between panes that a drag moves.
  */
 
+import { Menu } from "obsidian";
 import type { CanvasLike } from "../../internals/types";
 
 /** For tutorials: shows a canvas's grid in a layout of panes (set while the module is on). */
 export const tocPanesHost: { setLayout: ((canvas: CanvasLike, layout: PaneLayout) => void) | null } = { setLayout: null };
+/** For tutorials: shows a canvas's column view in a layout of panes (set while the module is on). */
+export const columnPanesHost: { setLayout: ((canvas: CanvasLike, layout: PaneLayout) => void) | null } = { setLayout: null };
 
 export const PANE_LAYOUTS = ["1", "2v", "2h", "1+2", "3", "4"] as const;
 export type PaneLayout = (typeof PANE_LAYOUTS)[number];
@@ -29,6 +32,22 @@ export interface PaneDivider extends PaneRect {
 
 /** The smallest a pane gets (fraction of the board). */
 export const MIN_PANE = 0.15;
+
+export const LAYOUT_ICONS: Record<PaneLayout, string> = { "1": "square", "2v": "columns-2", "2h": "rows-2", "1+2": "layout-panel-left", "3": "columns-3", "4": "layout-grid" };
+
+/** The menu of layouts (the grid, the column view and the map share it). */
+export function showPanesMenu(t: (key: `presentation.toc.panes.${PaneLayout}`) => string, current: PaneLayout, at: { x: number; y: number }, pick: (layout: PaneLayout) => void): void {
+	const menu = new Menu();
+	for (const layout of PANE_LAYOUTS)
+		menu.addItem((item) =>
+			item
+				.setTitle(t(`presentation.toc.panes.${layout}`))
+				.setIcon(LAYOUT_ICONS[layout])
+				.setChecked(layout === current)
+				.onClick(() => pick(layout)),
+		);
+	menu.showAtPosition(at);
+}
 
 export const paneCount = (layout: PaneLayout): number => ({ "1": 1, "2v": 2, "2h": 2, "1+2": 3, "3": 3, "4": 4 })[layout];
 

@@ -28,7 +28,7 @@ import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/ap
 import { autoResizeHost } from "../auto-resize/api";
 import { PALM_SIZE, PEN_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
-import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "./panes";
+import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 
 export type TocMode = "simple" | "free";
 
@@ -3003,20 +3003,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 	/** A stored level still exists (its card is on the board, on its page). */
 	const validLevel = (canvas: CanvasLike, level: Level) => !level.parent || canvas.nodes.has(level.parent);
 
-	const LAYOUT_ICONS: Record<PaneLayout, string> = { "1": "square", "2v": "columns-2", "2h": "rows-2", "1+2": "layout-panel-left", "3": "columns-3", "4": "layout-grid" };
-	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => {
-		const menu = new Menu();
-		const current = paneSets.get(canvas)?.layout ?? "1";
-		for (const layout of PANE_LAYOUTS)
-			menu.addItem((item) =>
-				item
-					.setTitle(ctx.t(`presentation.toc.panes.${layout}`))
-					.setIcon(LAYOUT_ICONS[layout])
-					.setChecked(layout === current)
-					.onClick(() => setLayout(canvas, layout)),
-			);
-		menu.showAtPosition(at);
-	};
+	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => showPanesMenu((k) => ctx.t(k), paneSets.get(canvas)?.layout ?? "1", at, (layout) => setLayout(canvas, layout));
 
 	const open = (canvas: CanvasLike, from?: CanvasNodeLike) => {
 		if (views.has(canvas)) return;

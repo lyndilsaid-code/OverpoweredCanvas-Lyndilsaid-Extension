@@ -2149,6 +2149,7 @@ export const hi: Record<I18nKey, string> = {
 	"presentation.toc.drop.inside": "इस कार्ड के फ़्रेम में",
 	"presentation.toc.redo": "फिर से करें",
 	"presentation.toc.panes": "पैन: इस ग्रिड को कई पैन में दिखाएँ",
+	"presentation.columns.panes": "पैन: कॉलम दृश्य को कई पैन में दिखाएँ",
 	"presentation.toc.panes.1": "एक पैन",
 	"presentation.toc.panes.2v": "दो, अगल-बगल",
 	"presentation.toc.panes.2h": "दो, एक के ऊपर एक",

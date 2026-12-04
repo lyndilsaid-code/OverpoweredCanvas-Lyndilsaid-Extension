@@ -2149,6 +2149,7 @@ export const ru: Record<I18nKey, string> = {
 	"presentation.toc.drop.inside": "В рамку этой карточки",
 	"presentation.toc.redo": "Повторить",
 	"presentation.toc.panes": "Панели: показать эту сетку в нескольких панелях",
+	"presentation.columns.panes": "Панели: показать вид колонок в нескольких панелях",
 	"presentation.toc.panes.1": "Одна панель",
 	"presentation.toc.panes.2v": "Две рядом",
 	"presentation.toc.panes.2h": "Две, одна над другой",

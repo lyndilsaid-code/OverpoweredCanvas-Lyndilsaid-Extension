@@ -2149,6 +2149,7 @@ export const zh: Record<I18nKey, string> = {
 	"presentation.toc.drop.inside": "放入此卡片的框中",
 	"presentation.toc.redo": "重做",
 	"presentation.toc.panes": "窗格：在多个窗格中显示此网格",
+	"presentation.columns.panes": "窗格：在多个窗格中显示列视图",
 	"presentation.toc.panes.1": "一个窗格",
 	"presentation.toc.panes.2v": "两个并排",
 	"presentation.toc.panes.2h": "两个上下排列",
