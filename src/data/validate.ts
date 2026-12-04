@@ -319,6 +319,7 @@ export const EDGE_SHAPE: Shape<OpcEdge> = {
 	route: oneOf(EDGE_ROUTES),
 	waypoints: arrayOf(point, { min: 1, dropInvalid: false }),
 	labelT: unit,
+	width: inRange(0.5, 48),
 	floating: objectOf<{ from?: boolean; to?: boolean }>({ from: bool, to: bool }),
 	order: finite,
 	portalTarget: objectOf<{ end: "from" | "to"; nodeId: string }>(

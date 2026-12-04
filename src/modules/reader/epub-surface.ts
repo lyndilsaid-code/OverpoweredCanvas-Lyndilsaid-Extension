@@ -178,6 +178,16 @@ export class EpubSurface implements Surface {
 		}
 	}
 
+	/** Pages mode: the page of the chapter shown (from 0). */
+	pageIndex(): number {
+		return this.pageAt;
+	}
+
+	/** Pages mode: shows page `n` of the chapter (from 0). */
+	showPage(n: number): void {
+		if (this.paged()) this.goPage(n);
+	}
+
 	/** The page of the chapter a box on screen is on. */
 	private pageOfRect(r: DOMRect): number {
 		const b = this.body.getBoundingClientRect();

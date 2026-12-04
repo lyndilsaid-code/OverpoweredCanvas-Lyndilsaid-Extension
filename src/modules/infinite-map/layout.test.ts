@@ -148,5 +148,9 @@ describe("settings", () => {
 		expect(s.penSize).toBe("screen");
 		expect(s.minCard).toBe(4);
 		expect(sanitizeInfiniteMap(undefined, INFINITE_MAP_DEFAULTS)).toEqual(INFINITE_MAP_DEFAULTS);
+		const t = sanitizeInfiniteMap({ adoptSize: false, edges: "elbow" }, INFINITE_MAP_DEFAULTS);
+		expect(t.adoptSize).toBe(false);
+		expect(t.edges).toBe("elbow");
+		expect(sanitizeInfiniteMap({ adoptSize: "yes", edges: "zigzag" }, INFINITE_MAP_DEFAULTS)).toMatchObject({ adoptSize: true, edges: "board" });
 	});
 });

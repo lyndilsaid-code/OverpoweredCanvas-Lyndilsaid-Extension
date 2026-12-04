@@ -32,7 +32,24 @@ function renderArrow(end: { el: SVGGElement } | null | undefined, style: ArrowSt
 	end.el.setAttribute("data-opc-arrow", style);
 }
 
+/** A line's own thickness, or the theme's. */
+function renderWidth(edge: CanvasEdgeLike, width: number | undefined): void {
+	for (const el of [edge.lineGroupEl, edge.lineEndGroupEl]) {
+		if (width) {
+			el.setAttribute("data-opc-width", "");
+			el.style.setProperty("--opc-edge-width", `${width}px`);
+		} else {
+			el.removeAttribute("data-opc-width");
+			el.style.removeProperty("--opc-edge-width");
+		}
+	}
+}
+
+/** Line thicknesses offered (px). */
+export const EDGE_WIDTHS = [1, 2, 3, 4, 6, 8, 10, 12, 16];
+
 function clearEdge(edge: CanvasEdgeLike): void {
+	renderWidth(edge, undefined);
 	edge.lineGroupEl.removeAttribute("data-opc-path");
 	edge.lineEndGroupEl.removeAttribute("data-opc-path");
 	renderArrow(edge.fromLineEnd, undefined);
@@ -61,6 +78,7 @@ export const edgeStylesModule = defineModule({
 				}
 				renderArrow(edge.fromLineEnd, extra.arrows?.from);
 				renderArrow(edge.toLineEnd, extra.arrows?.to);
+				renderWidth(edge, extra.width);
 			},
 			clear: clearEdge,
 		});
@@ -80,12 +98,27 @@ export const edgeStylesModule = defineModule({
 			onClick: ({ canvas, selection, buttonEl }) => {
 				const edges = onlyEdges(selection) ?? [];
 				const current = common(edges, (e) => ctx.data.edge(e).get().path ?? "solid");
+				const width = common(edges, (e) => ctx.data.edge(e).get().width);
+				const line = (px: number) => `<svg viewBox="0 0 22 16" width="22" height="16"><line x1="2" y1="8" x2="20" y2="8" stroke="currentColor" stroke-width="${Math.min(12, px)}"/></svg>`;
 				showPicker(
 					buttonEl,
-					[{ items: EDGE_PATH_STYLES.map((style) => ({ id: style, label: ctx.t(`edgeStyles.path.${style}` as I18nKey), svg: pathPreview(style), active: current === style })), columns: 4 }],
+					[
+						{ items: EDGE_PATH_STYLES.map((style) => ({ id: style, label: ctx.t(`edgeStyles.path.${style}` as I18nKey), svg: pathPreview(style), active: current === style })), columns: 4 },
+						{
+							title: ctx.t("edgeStyles.width"),
+							items: [
+								{ id: "w:", label: ctx.t("nodeBorders.widthDefault"), svg: line(2), active: width === undefined },
+								...EDGE_WIDTHS.map((px) => ({ id: `w:${px}`, label: ctx.t("nodeBorders.width", { px }), svg: line(px), active: width === px })),
+							],
+							columns: 5,
+						},
+					],
 					(id) =>
 						mutate(ctx, canvas, () => {
-							for (const edge of edges) ctx.data.edge(edge).set({ path: id as EdgePathStyle });
+							if (id.startsWith("w:")) {
+								const px = id.slice(2) ? Number(id.slice(2)) : undefined;
+								for (const edge of edges) ctx.data.edge(edge).set({ width: px });
+							} else for (const edge of edges) ctx.data.edge(edge).set({ path: id as EdgePathStyle });
 						}),
 				);
 			},

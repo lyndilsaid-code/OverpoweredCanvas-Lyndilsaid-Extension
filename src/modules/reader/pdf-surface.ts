@@ -56,6 +56,13 @@ const mul = (a: number[], b: number[]) => [a[0]! * b[0]! + a[2]! * b[1]!, a[1]! 
 
 /** Most pages kept drawn at once (an iPad has little memory for canvases). */
 const KEEP_DRAWN = 10;
+/**
+ * Canvas memory: a page's picture never has more pixels than this (a page zoomed in is drawn a
+ * little softer instead of failing), and the pages kept drawn share a budget. Ten sharp pages of
+ * an iPad screen took ~300 MB, and the system slowed everything down to make room.
+ */
+const MAX_PAGE_PX = 12e6;
+const DRAWN_BUDGET_PX = 40e6;
 const GAP = 12;
 
 export class PdfSurface implements Surface {
@@ -74,6 +81,8 @@ export class PdfSurface implements Surface {
 	private destroyed = false;
 	private resizeObs: ResizeObserver;
 	private lastWidth = 0;
+	private cleanups: (() => void)[] = [];
+	private lastRange: Range | null = null;
 	onStatus: () => void = () => {};
 
 	constructor(
@@ -83,7 +92,31 @@ export class PdfSurface implements Surface {
 	) {
 		this.el = parent.createDiv({ cls: "opc-reader-scroll opc-pdf-scroll" });
 		this.pagesEl = this.el.createDiv({ cls: "opc-pdf-pages" });
-		this.el.addEventListener("scroll", () => this.onStatus(), { passive: true });
+		// Once a frame at most: the place is worked out from the pages' positions.
+		let statusFrame = 0;
+		this.el.addEventListener(
+			"scroll",
+			() => {
+				if (statusFrame) return;
+				statusFrame = window.requestAnimationFrame(() => {
+					statusFrame = 0;
+					if (!this.destroyed) this.onStatus();
+				});
+			},
+			{ passive: true },
+		);
+		// Selecting with the system: a point between the words stays near the last word instead of
+		// running to the end of the page (the way PDF.js keeps its selections tidy).
+		const onSelection = () => this.keepSelectionTidy();
+		document.addEventListener("selectionchange", onSelection);
+		this.cleanups.push(() => document.removeEventListener("selectionchange", onSelection));
+		const up = () => this.endSelecting();
+		window.addEventListener("pointerup", up);
+		window.addEventListener("pointercancel", up);
+		this.cleanups.push(() => {
+			window.removeEventListener("pointerup", up);
+			window.removeEventListener("pointercancel", up);
+		});
 		this.resizeObs = new ResizeObserver(() => {
 			const w = this.el.clientWidth;
 			if (this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
@@ -100,6 +133,7 @@ export class PdfSurface implements Surface {
 		for (let n = 1; n <= this.doc.numPages; n++) {
 			const el = this.pagesEl.createDiv({ cls: "opc-pdf-page", attr: { "data-page": String(n) } });
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
+			textEl.addEventListener("pointerdown", () => textEl.addClass("is-selecting"));
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
 			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, boxes: [] });
 		}
@@ -142,9 +176,14 @@ export class PdfSurface implements Surface {
 	}
 
 	private release(p: PageView): void {
-		p.canvas?.remove();
+		// A canvas's memory is given back at once only when it is emptied first (iPad).
+		for (const c of [p.canvas, p.pictures]) {
+			if (!c) continue;
+			c.width = 0;
+			c.height = 0;
+			c.remove();
+		}
 		p.canvas = null;
-		p.pictures?.remove();
 		p.pictures = null;
 		p.textEl.empty();
 		p.hlEl.empty();
@@ -162,7 +201,9 @@ export class PdfSurface implements Surface {
 			p.viewport = vp;
 			p.el.style.width = `${Math.round(vp.width)}px`;
 			p.el.style.height = `${Math.round(vp.height)}px`;
-			const dpr = Math.min(2, window.devicePixelRatio || 1);
+			let dpr = Math.min(2, window.devicePixelRatio || 1);
+			const area = Math.max(1, vp.width * vp.height);
+			if (area * dpr * dpr > MAX_PAGE_PX) dpr = Math.sqrt(MAX_PAGE_PX / area);
 			const canvas = createEl("canvas", { cls: "opc-pdf-canvas" });
 			canvas.width = Math.floor(vp.width * dpr);
 			canvas.height = Math.floor(vp.height * dpr);
@@ -226,12 +267,15 @@ export class PdfSurface implements Surface {
 		return p.drawing;
 	}
 
-	/** Only the pages near the one just drawn stay drawn. */
+	/** Only the pages near the one just drawn stay drawn (as many as the memory budget allows). */
 	private keepFew(near: PageView): void {
 		const drawn = this.pages.filter((p) => p.drawn);
-		if (drawn.length <= KEEP_DRAWN) return;
+		const px = (p: PageView) => (p.canvas ? p.canvas.width * p.canvas.height : 0) + (p.pictures ? p.pictures.width * p.pictures.height : 0);
+		const each = Math.max(1, px(near));
+		const keep = Math.max(3, Math.min(KEEP_DRAWN, Math.floor(DRAWN_BUDGET_PX / each)));
+		if (drawn.length <= keep) return;
 		drawn.sort((a, b) => Math.abs(b.n - near.n) - Math.abs(a.n - near.n));
-		for (const p of drawn.slice(0, drawn.length - KEEP_DRAWN)) this.release(p);
+		for (const p of drawn.slice(0, drawn.length - keep)) this.release(p);
 	}
 
 	/** One span per text item, where PDF.js puts the text, stretched to the item's width (selection follows the words). */
@@ -239,6 +283,7 @@ export class PdfSurface implements Surface {
 		const vp = p.viewport!;
 		p.textEl.empty();
 		p.spans = [];
+		const ends = (): void => void p.textEl.createDiv({ cls: "opc-pdf-end" });
 		for (const [i, item] of (p.items ?? []).entries()) {
 			const span = p.textEl.createSpan({ attr: { "data-idx": String(i) } });
 			span.appendChild(document.createTextNode(item.str ?? ""));
@@ -266,6 +311,76 @@ export class PdfSurface implements Surface {
 			}
 			span.style.transform = `rotate(${angle}rad) scaleX(${sx})`;
 		}
+		ends();
+	}
+
+	/**
+	 * While the system selects, the page's "end" block (it can't be selected) follows the moving end
+	 * of the selection: a finger between the words hits it there, so the selection stops at that
+	 * word instead of taking everything up to the end of the page.
+	 */
+	private keepSelectionTidy(): void {
+		const sel = document.getSelection();
+		if (!sel || !sel.rangeCount) return;
+		const range = sel.getRangeAt(0);
+		const prev = this.lastRange;
+		this.lastRange = range.cloneRange();
+		if (!this.el.contains(range.commonAncestorContainer) && !this.el.contains(range.startContainer)) return;
+		let startMoved = false;
+		try {
+			startMoved = !!prev && (range.compareBoundaryPoints(Range.END_TO_END, prev) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prev) === 0);
+		} catch {
+			startMoved = false;
+		}
+		let anchor: Node | null = startMoved ? range.startContainer : range.endContainer;
+		if (anchor?.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+		const span = (anchor as HTMLElement | null)?.closest?.("span[data-idx]");
+		const layer = span?.parentElement;
+		if (!span || !layer?.hasClass("opc-pdf-text")) return;
+		const end = layer.querySelector<HTMLElement>(":scope > .opc-pdf-end");
+		if (!end) return;
+		const at = startMoved ? span : span.nextSibling;
+		if (end !== at && end.nextSibling !== at) layer.insertBefore(end, at);
+	}
+
+	/** The selection is over: each page's "end" goes back to the end of its words. */
+	private endSelecting(): void {
+		for (const p of this.pages) {
+			if (!p.textEl.hasClass("is-selecting")) continue;
+			p.textEl.removeClass("is-selecting");
+			const end = p.textEl.querySelector<HTMLElement>(":scope > .opc-pdf-end");
+			if (end && end !== p.textEl.lastElementChild) p.textEl.appendChild(end);
+		}
+	}
+
+	/**
+	 * The text position nearest a screen point on the page under it: the word on that line (or the
+	 * nearest line), at the letter under the point. Null off the pages or on a page not drawn yet.
+	 */
+	caretNear(x: number, y: number): { node: Node; offset: number } | null {
+		for (const p of this.pages) {
+			if (!p.drawn || !p.spans.length) continue;
+			const box = p.el.getBoundingClientRect();
+			if (y < box.top - 4 || y > box.bottom + 4 || x < box.left - 40 || x > box.right + 40) continue;
+			let best: { span: HTMLElement; r: DOMRect; d: number } | null = null;
+			for (const span of p.spans) {
+				const text = span.firstChild;
+				if (!text?.textContent) continue;
+				const r = span.getBoundingClientRect();
+				if (r.width < 0.5 || r.height < 0.5) continue;
+				const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+				const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+				// The line first: a word on the same line beats a nearer one above or below.
+				const d = dy * 1000 + dx;
+				if (!best || d < best.d) best = { span, r, d };
+			}
+			if (!best) return null;
+			const text = best.span.firstChild!;
+			const len = text.textContent?.length ?? 0;
+			const f = (x - best.r.left) / Math.max(1, best.r.width);
+			return { node: text, offset: Math.max(0, Math.min(len, Math.round(f * len))) };
+		}
+		return null;
 	}
 
 	show(list: readonly ShownHighlight[]): void {
@@ -338,17 +453,25 @@ export class PdfSurface implements Surface {
 			const span = node.parentElement?.closest<HTMLElement>("span[data-idx]");
 			return span ? [Number(span.dataset.idx), offset] : null;
 		}
-		// An element: the child at the offset (or the one before, for an end).
+		// An element: the nearest word before the offset (an end) or after it (a start); the page's
+		// "end" block and other things in between are skipped.
 		const kids = node.childNodes;
+		const spanOf = (k: Node | undefined): HTMLElement | null => {
+			const h = k instanceof HTMLElement ? k : null;
+			return (h?.matches("span[data-idx]") ? h : (h?.closest("span[data-idx]") as HTMLElement | null)) ?? null;
+		};
 		if (isEnd) {
-			el = kids[offset - 1] ?? null;
-			const span = (el as HTMLElement | null)?.closest?.("span[data-idx]") as HTMLElement | null;
-			if (span) return [Number(span.dataset.idx), span.textContent?.length ?? 0];
+			for (let i = offset - 1; i >= 0; i--) {
+				const span = spanOf(kids[i]);
+				if (span) return [Number(span.dataset.idx), span.textContent?.length ?? 0];
+			}
 		} else {
-			el = kids[offset] ?? null;
-			const span = (el as HTMLElement | null)?.closest?.("span[data-idx]") as HTMLElement | null;
-			if (span) return [Number(span.dataset.idx), 0];
+			for (let i = offset; i < kids.length; i++) {
+				const span = spanOf(kids[i]);
+				if (span) return [Number(span.dataset.idx), 0];
+			}
 		}
+		el = null;
 		const own = (node as HTMLElement).closest?.("span[data-idx]") as HTMLElement | null;
 		if (own) return [Number(own.dataset.idx), isEnd ? (own.textContent?.length ?? 0) : 0];
 		return isEnd ? [p.spans.length - 1, p.spans[p.spans.length - 1]?.textContent?.length ?? 0] : [0, 0];
@@ -432,13 +555,27 @@ export class PdfSurface implements Surface {
 		return Array.from(this.pagesEl.querySelectorAll<HTMLElement>(`.opc-reader-hl[data-key="${CSS.escape(key)}"]`)).map((e) => e.getBoundingClientRect());
 	}
 
+	/** The page at the top of the view (found by halves: a book can have a thousand pages). */
 	private currentPage(): { p: PageView; frac: number } | null {
-		const top = this.el.getBoundingClientRect().top;
-		for (const p of this.pages) {
-			const r = p.el.getBoundingClientRect();
-			if (r.bottom > top + 1) return { p, frac: Math.max(0, (top - r.top) / Math.max(1, r.height)) };
+		const top = this.el.scrollTop;
+		let lo = 0;
+		let hi = this.pages.length - 1;
+		let found = -1;
+		while (lo <= hi) {
+			const mid = (lo + hi) >> 1;
+			const el = this.pages[mid]!.el;
+			if (el.offsetTop + el.offsetHeight > top + 1) {
+				found = mid;
+				hi = mid - 1;
+			} else lo = mid + 1;
 		}
-		return null;
+		const p = this.pages[found];
+		return p ? { p, frac: Math.max(0, (top - p.el.offsetTop) / Math.max(1, p.el.offsetHeight)) } : null;
+	}
+
+	/** The number of the page at the top of the view (1 when none). */
+	currentPageNumber(): number {
+		return this.currentPage()?.p.n ?? 1;
 	}
 
 	position(): string | null {
@@ -511,6 +648,8 @@ export class PdfSurface implements Surface {
 
 	destroy(): void {
 		this.destroyed = true;
+		for (const c of this.cleanups) c();
+		this.cleanups = [];
 		this.observer?.disconnect();
 		this.resizeObs.disconnect();
 		for (const p of this.pages) this.release(p);
