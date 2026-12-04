@@ -118,6 +118,14 @@ describe("camera", () => {
 	});
 });
 
+describe("clockwise layout", () => {
+	it("lays siblings below right to left and on the left bottom to top", () => {
+		const placed = layoutTree(mapOf(item("r", ["d1", "d2", "l1", "l2"]), item("d1", [], 1, "down"), item("d2", [], 1, "down"), item("l1", [], 1, "left"), item("l2", [], 1, "left")), ["r"]);
+		expect(placed.get("d1")!.x).toBeGreaterThan(placed.get("d2")!.x);
+		expect(placed.get("l1")!.y).toBeGreaterThan(placed.get("l2")!.y);
+	});
+});
+
 describe("afterForDir", () => {
 	const sibs = [
 		{ id: "u", dir: "up" as const },
@@ -125,11 +133,11 @@ describe("afterForDir", () => {
 		{ id: "r2", dir: "right" as const },
 		{ id: "d", dir: "down" as const },
 	];
-	it("keeps the outline in the map's order: up, left, right, down", () => {
+	it("keeps the outline clockwise: up, right, down, left", () => {
 		expect(afterForDir(sibs, "up")).toBe("u");
-		expect(afterForDir(sibs, "left")).toBe("u");
 		expect(afterForDir(sibs, "right")).toBe("r2");
 		expect(afterForDir(sibs, "down")).toBe("d");
+		expect(afterForDir(sibs, "left")).toBe("d");
 		expect(afterForDir(sibs.slice(1), "up")).toBeNull();
 		expect(afterForDir([], "right")).toBeNull();
 	});

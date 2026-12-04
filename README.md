@@ -136,13 +136,13 @@ to fly to it at its own size (**Back** returns to where you were before each jum
 are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
 (**Grow toward**, or drag a card onto one of the four dots of another card, or into the gap between two
 siblings to place it among them, also beside its old parent one level up: the branch
-really moves there on the board, arrow and outline order included; a finger holds first, the pen and the
+really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling; the
 lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
-zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
+zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight text** and **Color text** in the bar mark words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
 in the canvas (`mapScale`, `mapDir`).
 
 **Reader and library** (Lyndilsaid Extension) — PDFs and EPUBs open in a reader tab. Books live in

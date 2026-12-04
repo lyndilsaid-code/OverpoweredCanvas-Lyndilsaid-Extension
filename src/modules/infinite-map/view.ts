@@ -19,6 +19,7 @@ import { logError } from "../../core/log";
 import { inPolygon } from "../../geometry/ink";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSurface } from "../drawing/api";
+import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import { fillHost } from "../node-borders";
 import { CardFaces } from "../presentation/card-face";
 import { showCardMenu } from "../presentation/card-menu";
@@ -150,6 +151,8 @@ export class InfiniteMap {
 	private picking = false;
 	private readonly picked = new Set<string>();
 	private inking = false;
+	/** The text highlighter or text color tool, on the cards here (the board's own tool). */
+	private marking: MarkMode | null = null;
 	private inkCard: string | null = null;
 	private settleWaiters: (() => void)[] = [];
 	private editing: { id: string; input: HTMLTextAreaElement } | null = null;
@@ -668,6 +671,10 @@ export class InfiniteMap {
 			button("redo-2", t("infiniteMap.redo"), () => this.canvas.redo());
 			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
+			if (marksHost.api) {
+				button("highlighter", t("textHighlight.button"), () => this.toggleMark("highlight"), this.marking === "highlight");
+				button("baseline", t("textHighlight.color.button"), () => this.toggleMark("color"), this.marking === "color");
+			}
 		}
 		button("x", t("infiniteMap.close"), () => this.host.close());
 		if (this.picking) {
@@ -1011,7 +1018,10 @@ export class InfiniteMap {
 			const { slot } = best;
 			const kids = (this.placed.get(slot.parent)?.kids ?? []).filter((k) => !skip.has(k));
 			const i = kids.indexOf(slot.ref);
-			return { card: slot.parent, dir: slot.dir, after: slot.before ? (kids[i - 1] ?? null) : slot.ref, slot: { ref: slot.ref, before: slot.before } };
+			// Below and on the left the outline runs the other way (clockwise): the place on screen
+			// before a card is after it in the outline.
+			const first = slot.before !== (slot.dir === "down" || slot.dir === "left");
+			return { card: slot.parent, dir: slot.dir, after: first ? (kids[i - 1] ?? null) : slot.ref, slot: { ref: slot.ref, before: slot.before } };
 		}
 		// Near a card (within its own height) counts too.
 		let near: Shown | null = null;
@@ -1280,6 +1290,7 @@ export class InfiniteMap {
 
 	private togglePicking(): void {
 		if (this.inking) this.toggleInk();
+		if (this.marking) marksHost.api?.stop(this.canvas);
 		this.picking = !this.picking;
 		if (!this.picking) this.picked.clear();
 		this.el.toggleClass("is-picking", this.picking);
@@ -1554,6 +1565,7 @@ export class InfiniteMap {
 			return;
 		}
 		if (this.picking) this.togglePicking();
+		if (this.marking) marksHost.api?.stop(this.canvas);
 		this.inking = true;
 		this.el.addClass("is-inking");
 		this.renderBar();
@@ -1563,6 +1575,48 @@ export class InfiniteMap {
 			this.el.removeClass("is-inking");
 			this.renderBar();
 		});
+	}
+
+	/**
+	 * The text highlighter (or text color) on the cards of the map: the board's own tool, bar and
+	 * colors; the marks go into the cards' text. Tools are exclusive.
+	 */
+	private toggleMark(mode: MarkMode): void {
+		const api = marksHost.api;
+		if (!api) return;
+		if (this.marking === mode) return api.stop(this.canvas);
+		if (this.picking) this.togglePicking();
+		if (this.inking) inkHost.api?.stop(this.canvas);
+		if (this.marking) api.stop(this.canvas);
+		this.marking = mode;
+		this.el.addClass("is-marking");
+		this.renderBar();
+		api.start(this.canvas, mode, this.markSurface(), () => {
+			if (this.marking !== mode) return;
+			this.marking = null;
+			this.el.removeClass("is-marking");
+			this.renderBar();
+		});
+		if (!api.active(this.canvas)) {
+			this.marking = null;
+			this.el.removeClass("is-marking");
+			this.renderBar();
+		}
+	}
+
+	/** Where the text tools mark: the readable cards of the map. */
+	private markSurface(): MarkSurface {
+		return {
+			host: this.el,
+			cardAt: (x, y) => {
+				const hit = this.el.doc.elementFromPoint(x, y);
+				const card = hit && this.stage.contains(hit) ? hit.closest<HTMLElement>(".opc-imap-card") : null;
+				const node = card?.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
+				if (!card || !node || card.hasClass("is-editing")) return null;
+				const root = card.querySelector<HTMLElement>(".markdown-preview-sizer") ?? card.querySelector<HTMLElement>(".opc-columns-body");
+				return root ? { node, root } : null;
+			},
+		};
 	}
 
 	/** The board point of a screen point on card `id` (board units of that card). */
@@ -1629,6 +1683,7 @@ export class InfiniteMap {
 		this.stopFly();
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
 		if (this.inking) inkHost.api?.stop(this.canvas);
+		if (this.marking) marksHost.api?.stop(this.canvas);
 		this.editing?.input.blur();
 		this.resizer.disconnect();
 		this.component.unload();
