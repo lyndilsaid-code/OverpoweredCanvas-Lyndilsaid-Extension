@@ -157,6 +157,9 @@ class InkSession {
 	} | null = null;
 	/** Palm rejection (pen contacts claimed from the system, palms refused or cancelled). */
 	private readonly guard: PalmGuard;
+	/** Fingers on the overlay, and the pinch two of them make (surfaces that can zoom). */
+	private readonly fingers = new Map<number, { x: number; y: number }>();
+	private pinch: { d: number; mx: number; my: number } | null = null;
 	/** The drag button: until it is pressed again or a tool is picked, input moves the view. */
 	private panning = false;
 	private lastCarrier: CanvasNodeLike | null = null;
@@ -270,6 +273,7 @@ class InkSession {
 				this.guard.pass(evt);
 				return;
 			}
+			if (this.startPinch(evt)) return;
 		}
 		if (evt.pointerType === "mouse" && evt.button !== 0) return; // middle/right: core panning
 		// A pen or mouse can't press twice: the last stroke lost its release (it happens on
@@ -315,7 +319,60 @@ class InkSession {
 		this.drawPreview();
 	};
 
+	/**
+	 * A second finger on a surface that can zoom: the two pinch and pan the view, and what the first
+	 * one began (a stroke, an erase) is dropped. Returns true when the press is part of a pinch.
+	 */
+	private startPinch(evt: PointerEvent): boolean {
+		if (!this.surface.zoom) return false;
+		const cur = this.current;
+		// Only a finger that is drawing here can be joined by a second one. Anything else known is
+		// stale (a release that never arrived, or a pinch that lost its fingers): forgotten.
+		if (this.pinch || !cur || cur.pointerType !== "touch" || !this.fingers.has(cur.pointerId)) {
+			this.pinch = null;
+			this.fingers.clear();
+			this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+			return false;
+		}
+		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+		this.current = null;
+		window.clearTimeout(cur.holdTimer);
+		this.layer.querySelectorAll(".opc-ink-live").forEach((el) => el.remove());
+		if (cur.changed) this.canvas.requestSave();
+		evt.preventDefault();
+		evt.stopPropagation();
+		capturePointer(this.overlay, evt.pointerId);
+		const [a, b] = [...this.fingers.values()];
+		this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
+		return true;
+	}
+
+	/** A finger moved: the pinch follows. Returns true when the move belongs to the pinch. */
+	private movePinch(evt: PointerEvent): boolean {
+		if (!this.fingers.has(evt.pointerId)) return false;
+		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+		if (!this.pinch || this.fingers.size < 2) return false;
+		evt.preventDefault();
+		const [a, b] = [...this.fingers.values()];
+		const d = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
+		const mx = (a!.x + b!.x) / 2;
+		const my = (a!.y + b!.y) / 2;
+		this.surface.pan(mx - this.pinch.mx, my - this.pinch.my);
+		this.surface.zoom?.(d / this.pinch.d, mx, my);
+		this.pinch = { d, mx, my };
+		return true;
+	}
+
+	/** A finger lifted: a pinch ends when fewer than two are left (the last one does nothing). */
+	private endFinger(evt: PointerEvent): boolean {
+		if (!this.fingers.delete(evt.pointerId)) return false;
+		if (!this.pinch) return false;
+		if (this.fingers.size < 2) this.pinch = null;
+		return true;
+	}
+
 	private onMove = (evt: PointerEvent) => {
+		if (this.movePinch(evt)) return;
 		this.guard.move(evt);
 		const cur = this.current;
 		if (!cur) this.surface.placePreview(this.preview, this.layer, evt.clientX, evt.clientY);
@@ -354,6 +411,7 @@ class InkSession {
 
 	private onUp = (evt: PointerEvent) => {
 		this.guard.up(evt);
+		if (this.endFinger(evt) || (evt.pointerType === "touch" && this.pinch)) return;
 		const cur = this.current;
 		if (!cur || evt.pointerId !== cur.pointerId) return;
 		this.current = null;

@@ -6,8 +6,8 @@
 import { Setting, setIcon, setTooltip } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
-import type { CanvasLike } from "../../internals/types";
-import { INFINITE_MAP_DEFAULTS, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
 import { infiniteMapHost } from "./api";
 import { InfiniteMap } from "./view";
 
@@ -56,11 +56,19 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		const changed = (canvas: CanvasLike | undefined, id?: string) => {
 			if (canvas) maps.get(canvas)?.boardChanged(id);
 		};
-		ctx.on("node-set-data", (n) => changed(n.canvas, n.id));
-		ctx.on("node-extra-change", (n) => changed(n.canvas, n.id));
-		ctx.on("node-added", (n) => changed(n.canvas));
-		ctx.on("node-removed", (n) => changed(n.canvas));
-		ctx.on("node-moved", (n) => changed(n.canvas));
+		// A stroke is its own card on the board, drawn on the cards it lies on: those are drawn again.
+		const isInk = (n: CanvasNodeLike) => ctx.data.node(n).get().kind === "ink";
+		const node = (n: CanvasNodeLike, own: boolean) => {
+			const map = n.canvas ? maps.get(n.canvas) : undefined;
+			if (!map) return;
+			if (isInk(n)) map.inkChanged({ x: n.x, y: n.y, width: n.width, height: n.height });
+			map.boardChanged(own ? n.id : undefined);
+		};
+		ctx.on("node-set-data", (n) => node(n, true));
+		ctx.on("node-extra-change", (n) => node(n, true));
+		ctx.on("node-added", (n) => node(n, false));
+		ctx.on("node-removed", (n) => node(n, false));
+		ctx.on("node-moved", (n) => node(n, false));
 		ctx.on("edge-added", (e) => changed(e.canvas));
 		ctx.on("edge-removed", (e) => changed(e.canvas));
 		ctx.on("data-load", (c) => changed(c));
@@ -128,6 +136,17 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 					.setValue(ctx.settings.dir)
 					.onChange((v) => void ctx.updateSettings({ dir: v === "left" || v === "up" || v === "down" ? v : "right" })),
 			);
+		new Setting(el)
+			.setName(t("infiniteMap.adoptSize.name"))
+			.setDesc(t("infiniteMap.adoptSize.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.adoptSize).onChange((v) => void ctx.updateSettings({ adoptSize: v })));
+		new Setting(el)
+			.setName(t("infiniteMap.edges.name"))
+			.setDesc(t("infiniteMap.edges.desc"))
+			.addDropdown((d) => {
+				for (const e of MAP_EDGES) d.addOption(e, t(`infiniteMap.edges.${e}`));
+				d.setValue(ctx.settings.edges).onChange((v) => void ctx.updateSettings({ edges: MAP_EDGES.find((e) => e === v) ?? "board" }));
+			});
 		new Setting(el)
 			.setName(t("infiniteMap.penSize.name"))
 			.setDesc(t("infiniteMap.penSize.desc"))
