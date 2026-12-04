@@ -422,6 +422,12 @@ export interface OpcNode {
 	mapScale?: number;
 	/** Infinite map: where this card's branch grows from its parent (absent: as its parent's branch). */
 	mapDir?: "right" | "left" | "up" | "down";
+	/**
+	 * Infinite map: the branch hangs on the connector to a sibling (`on`) instead of leaving its
+	 * parent: on piece `piece` of that connector (0 = out of the parent, 1 = the shared stem,
+	 * 2 = into the sibling), at `t` (0…1) along it, growing toward `mapDir` (across the piece).
+	 */
+	mapHang?: { on: string; piece: 0 | 1 | 2; t: number };
 }
 
 export interface OpcEdge {

@@ -5,7 +5,7 @@
  */
 import { Setting, TFolder, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { logError } from "../../core/log";
+import { logError, logWarn } from "../../core/log";
 import { HOME_DEFAULTS, afterRename, sanitizeHome, type HomeSettings } from "./settings";
 import { HOME_VIEW, HomeView } from "./view";
 
@@ -85,18 +85,36 @@ export const homeModule = defineModule<HomeSettings>({
 						return;
 					}
 					tried.add(leaf);
-					const wasActive = app.workspace.getMostRecentLeaf() === leaf;
+					// The tab on screen in its group (a new tab is): opened exactly as the Home button
+					// opens it (active, then revealed). Opened in the background, the iPad showed the tab
+					// as current but drew nothing in it, not even its header (black tab, up to 0.50.0).
+					const group = (leaf as unknown as { parent?: { children?: unknown[]; currentTab?: number } }).parent;
+					const current = !!group?.children && group.children[group.currentTab ?? -1] === leaf;
+					const shown = current || app.workspace.getMostRecentLeaf() === leaf;
 					void leaf
-						.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" } })
-						.then(() => {
+						.setViewState({ type: HOME_VIEW, state: { page: "start", folder: "" }, active: shown })
+						.then(async () => {
 							const view = leaf.view;
 							if (!(view instanceof HomeView)) {
 								logError("[overpowered-canvas] home: the home screen did not open in the new tab", view?.getViewType());
 								return;
 							}
-							// The tab on screen shows its new view (and stays the one in use).
-							if (wasActive) app.workspace.setActiveLeaf(leaf, { focus: true });
 							view.render();
+							if (!shown) return;
+							await app.workspace.revealLeaf(leaf);
+							app.workspace.setActiveLeaf(leaf, { focus: true });
+							// Still not drawn: say what the tab looks like (Diagnostics debug log) and show it again.
+							window.setTimeout(() => {
+								if (leaf.view !== view || view.containerEl.isShown()) return;
+								const box = view.containerEl.getBoundingClientRect();
+								const parent = view.containerEl.parentElement;
+								logWarn(
+									"[overpowered-canvas] home: new tab not drawn",
+									JSON.stringify({ connected: view.containerEl.isConnected, w: Math.round(box.width), h: Math.round(box.height), display: parent ? getComputedStyle(parent).display : "none", parent: parent?.className ?? "", leafShown: (leaf as unknown as { containerEl?: HTMLElement }).containerEl?.isShown() ?? null }),
+								);
+								void app.workspace.revealLeaf(leaf);
+								view.render();
+							}, 400);
 						})
 						.catch((e) => logError("[overpowered-canvas] home: new tab", e))
 						.finally(() => taking.delete(leaf));

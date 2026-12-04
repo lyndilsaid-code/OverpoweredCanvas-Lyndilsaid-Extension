@@ -1768,6 +1768,9 @@ export class TocView {
 		if (!target) return void new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
 		const stamp = Date.now().toString(36);
 		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: p.cells, cut: true }, target, !!parent, parent, () => {
+			// Room for the group's name boxes: they must not reach over the cards already there
+			// (a box drawn over the card above took it in, and it showed squashed, 0.50.0).
+			clearOf(this.canvas, p.cells);
 			const block = this.groupBlock(p, stamp);
 			if (!block) return;
 			const set = new Set(p.cells);
@@ -3070,4 +3073,34 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		},
 		layoutOf: (canvas: CanvasLike): PaneLayout => paneSets.get(canvas)?.layout ?? "1",
 	};
+}
+
+/**
+ * Moves `ids` (with their branches) down on the board until the box around them, with room for
+ * named group boxes, is clear of every other card. Run inside the caller's undo step.
+ */
+function clearOf(canvas: CanvasLike, ids: readonly string[]): void {
+	const ROOM = 72;
+	const edges = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id }));
+	const moving = new Set<string>();
+	const add = (id: string) => {
+		if (moving.has(id)) return;
+		moving.add(id);
+		for (const e of edges) if (e.from === id) add(e.to);
+	};
+	for (const id of ids) add(id);
+	const nodes = [...moving].map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+	if (!nodes.length) return;
+	const others = [...canvas.nodes.values()].filter((n) => !moving.has(n.id) && nodeType(n) !== "group");
+	for (let round = 0; round < 8; round++) {
+		const minX = Math.min(...nodes.map((n) => n.x)) - ROOM;
+		const minY = Math.min(...nodes.map((n) => n.y)) - ROOM;
+		const maxX = Math.max(...nodes.map((n) => n.x + n.width)) + ROOM;
+		const maxY = Math.max(...nodes.map((n) => n.y + n.height)) + ROOM;
+		const hit = others.filter((o) => o.x < maxX && o.x + o.width > minX && o.y < maxY && o.y + o.height > minY);
+		if (!hit.length) return;
+		const dy = Math.max(...hit.map((o) => o.y + o.height)) + ROOM - minY;
+		if (dy <= 0) return;
+		for (const n of nodes) n.moveTo({ x: n.x, y: Math.round(n.y + dy) });
+	}
 }

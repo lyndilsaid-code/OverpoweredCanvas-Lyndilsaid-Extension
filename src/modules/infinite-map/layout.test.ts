@@ -162,3 +162,60 @@ describe("settings", () => {
 		expect(sanitizeInfiniteMap({ adoptSize: "yes", edges: "zigzag" }, INFINITE_MAP_DEFAULTS)).toMatchObject({ adoptSize: true, edges: "board" });
 	});
 });
+
+describe("branches hanging on a connector", () => {
+	const hang = (id: string, on: string, piece: 0 | 1 | 2, t: number, dir: MapItem["dir"], kids: string[] = []): MapItem => ({ ...item(id, kids, 1, dir), hang: { on, piece, t } });
+	const boxOf = (p: { x: number; y: number; f: number; w: number; h: number }) => ({ minX: p.x, minY: p.y, maxX: p.x + p.f * p.w, maxY: p.y + p.f * p.h });
+	const overlap = (a: ReturnType<typeof boxOf>, b: ReturnType<typeof boxOf>) => a.minX < b.maxX && b.minX < a.maxX && a.minY < b.maxY && b.minY < a.maxY;
+	const noOverlap = (placed: Map<string, { x: number; y: number; f: number; w: number; h: number }>, ids: string[]) => {
+		for (const a of ids) for (const b of ids) if (a < b) expect(overlap(boxOf(placed.get(a)!), boxOf(placed.get(b)!)), `${a} × ${b}`).toBe(false);
+	};
+
+	it("hangs above the piece into its card, and the siblings make room", () => {
+		const placed = layoutTree(mapOf(item("r", ["a", "b", "k"]), item("a"), item("b"), hang("k", "b", 2, 0.5, "up")), ["r"]);
+		const b = placed.get("b")!;
+		const k = placed.get("k")!;
+		const [, by] = [b.x, b.y + b.h / 2];
+		// Its connector leaves the piece into b (at b's middle height), straight up to it.
+		expect(k.from!.y).toBeCloseTo(by);
+		expect(k.y + k.h).toBeLessThan(by);
+		expect(k.from!.x).toBeCloseTo(k.x + k.w / 2);
+		expect(k.from!.x).toBeLessThanOrEqual(b.x);
+		noOverlap(placed as never, ["r", "a", "b", "k"]);
+	});
+
+	it("hangs below the piece out of the parent, between the parent and the stem", () => {
+		const placed = layoutTree(mapOf(item("r", ["a", "b", "k"]), item("a"), item("b"), hang("k", "a", 0, 0.5, "down")), ["r"]);
+		const r = placed.get("r")!;
+		const a = placed.get("a")!;
+		const k = placed.get("k")!;
+		expect(k.from!.y).toBeCloseTo(r.h / 2);
+		expect(k.y).toBeGreaterThan(r.h / 2);
+		expect(k.x).toBeGreaterThan(r.w);
+		expect(k.x + k.w).toBeLessThan(a.x);
+		noOverlap(placed as never, ["r", "a", "b", "k"]);
+	});
+
+	it("hangs on the stem's inner side, growing back toward the parent", () => {
+		const placed = layoutTree(mapOf(item("r", ["a", "b", "k"]), item("a"), item("b"), hang("k", "b", 1, 0.8, "left")), ["r"]);
+		const r = placed.get("r")!;
+		const b = placed.get("b")!;
+		const k = placed.get("k")!;
+		expect(k.x).toBeGreaterThan(r.w);
+		expect(k.x + k.w).toBeLessThan(k.from!.x);
+		expect(k.from!.x).toBeLessThan(b.x);
+		noOverlap(placed as never, ["r", "a", "b", "k"]);
+	});
+
+	it("turns its own children with it", () => {
+		const placed = layoutTree(mapOf(item("r", ["a", "k"]), item("a"), hang("k", "a", 2, 0.5, "down", ["c"]), item("c", [], 1, "down")), ["r"]);
+		const k = placed.get("k")!;
+		const c = placed.get("c")!;
+		expect(c.y).toBeGreaterThan(k.h);
+	});
+
+	it("is a usual child when it cannot hang there", () => {
+		const placed = layoutTree(mapOf(item("r", ["a", "k"]), item("a"), hang("k", "a", 2, 0.5, "right")), ["r"]);
+		expect(placed.get("k")!.from).toBeUndefined();
+	});
+});

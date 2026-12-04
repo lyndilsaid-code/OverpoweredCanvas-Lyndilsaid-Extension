@@ -144,8 +144,10 @@ stay sharp: positions are kept relative to the card in view, never in one global
 to fly to it at its own size (**Back** returns to where you were before each jump); pinch, Ctrl + wheel or the bar's buttons zoom; cards too small to read
 are colored marks and branches out of sight are not drawn. Branches grow right, left, up or down
 (**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from,
-or onto any piece of a connector, which lights up with a dot on each side: the branch becomes the sibling of the card
-that connector leads to, on the lit side, never a parent in between, or into the gap between two
+or onto any piece of a right-angled connector, which lights up with a dot on each side: the branch hangs on that piece
+at that point, on the lit side, on a short connector across the piece, turned to grow that way with its children, and the
+map makes room so nothing overlaps; on the stem's outer side, or on a curved or straight connector, it becomes the sibling
+of the card that connector leads to; never a parent in between; or into the gap between two
 siblings to place it among them, also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).

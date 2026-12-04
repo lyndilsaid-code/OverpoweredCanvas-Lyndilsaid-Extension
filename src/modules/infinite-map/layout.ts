@@ -25,6 +25,15 @@ export interface MapItem {
 	dir: MapDir;
 	/** Children, in outline order. */
 	kids: string[];
+	/** Hangs on the connector to a sibling (see OpcNode.mapHang) instead of leaving the parent. */
+	hang?: Hang;
+}
+
+/** A branch on a piece of the connector to sibling `on`: 0 out of the parent, 1 the stem, 2 into `on`. */
+export interface Hang {
+	on: string;
+	piece: 0 | 1 | 2;
+	t: number;
 }
 
 export interface Box {
@@ -48,6 +57,13 @@ export interface Placed {
 	h: number;
 	dir: MapDir;
 	kids: string[];
+	/**
+	 * A branch hanging on a sibling's connector: the point of that connector its own connector
+	 * leaves from (parent units), and where it hangs.
+	 */
+	from?: { x: number; y: number; hang: Hang };
+	/** A usual child: how far along its growth from the parent's side its connector bends (parent units). */
+	stem?: number;
 }
 
 /** The map's own frame: roots are placed in it. */
@@ -61,6 +77,119 @@ export const crossGap = (f: number): number => 26 * Math.sqrt(f);
 const ROOT_GAP = 160;
 
 const horizontal = (d: MapDir) => d === "right" || d === "left";
+
+export const OPPOSITE: Record<MapDir, MapDir> = { right: "left", left: "right", up: "down", down: "up" };
+const DIR_VEC: Record<MapDir, { x: number; y: number }> = { right: { x: 1, y: 0 }, left: { x: -1, y: 0 }, down: { x: 0, y: 1 }, up: { x: 0, y: -1 } };
+/** Room kept around a branch hanging on a connector (its parent's units, for a branch of size f). */
+const HANG_MARGIN = 16;
+/** Length of the short connector from a connector to a branch hanging on it. */
+export const stubGap = (f: number): number => 50 * Math.sqrt(f);
+
+/**
+ * The connector from a parent to a child laid out the usual way, as an elbow, in the parent's
+ * units: it leaves the parent at (ax, ay), runs `stem` along the growth `D` (piece 0), across to
+ * the child's level (piece 1, the stem) and along again into the child (piece 2).
+ */
+export function elbowPieces(c: Placed, ax: number, ay: number, stem: number, D: { x: number; y: number }): [number, number, number, number][] {
+	const [bx, by] = childEnd(c);
+	const m0x = D.x ? ax + D.x * stem : ax;
+	const m0y = D.y ? ay + D.y * stem : ay;
+	const m1x = D.x ? m0x : bx;
+	const m1y = D.x ? by : m0y;
+	return [
+		[ax, ay, m0x, m0y],
+		[m0x, m0y, m1x, m1y],
+		[m1x, m1y, bx, by],
+	];
+}
+
+/** Where a child's connector reaches it (its parent's units). */
+export function childEnd(c: Placed): [number, number] {
+	const f = c.f;
+	if (c.dir === "left") return [c.x + f * c.w, c.y + (f * c.h) / 2];
+	if (c.dir === "up") return [c.x + (f * c.w) / 2, c.y + f * c.h];
+	if (c.dir === "down") return [c.x + (f * c.w) / 2, c.y];
+	return [c.x, c.y + (f * c.h) / 2];
+}
+
+/**
+ * Places a branch hanging on the connector to its host (the host already placed) and returns its
+ * box (parent units). It hangs `stubGap` away from its point of the piece, across the piece, its
+ * card's connector end in line with the point. On the pieces along the growth it stays between
+ * the parent and the stem (piece 0) or past the stem (piece 2): its point moves along the piece as
+ * far as needed.
+ */
+function hangBox(h: { p: Placed; hang: Hang }, host: Placed, ax: number, ay: number, stem: number, D: { x: number; y: number }): Box {
+	const { p, hang } = h;
+	const pieces = elbowPieces(host, ax, ay, stem, D);
+	const [x1, y1, x2, y2] = pieces[hang.piece]!;
+	let qx = x1 + (x2 - x1) * hang.t;
+	let qy = y1 + (y2 - y1) * hang.t;
+	const f = p.f;
+	const gk = stubGap(f);
+	const m = HANG_MARGIN * Math.sqrt(f);
+	const endX = p.dir === "right" ? 0 : p.dir === "left" ? f * p.w : (f * p.w) / 2;
+	const endY = p.dir === "down" ? 0 : p.dir === "up" ? f * p.h : (f * p.h) / 2;
+	const put = () => {
+		if (p.dir === "up") {
+			p.y = qy - gk - p.sub.maxY * f;
+			p.x = qx - endX;
+		} else if (p.dir === "down") {
+			p.y = qy + gk - p.sub.minY * f;
+			p.x = qx - endX;
+		} else if (p.dir === "right") {
+			p.x = qx + gk - p.sub.minX * f;
+			p.y = qy - endY;
+		} else {
+			p.x = qx - gk - p.sub.maxX * f;
+			p.y = qy - endY;
+		}
+	};
+	put();
+	if (hang.piece === 1) {
+		// Beside the stem, off the piece that leaves the parent: on the stem's side of it.
+		const aCross = D.x ? y1 : x1;
+		const end = D.x ? y2 : x2;
+		const bLo = D.x ? p.y + p.sub.minY * f : p.x + p.sub.minX * f;
+		const bHi = D.x ? p.y + p.sub.maxY * f : p.x + p.sub.maxX * f;
+		let shift = 0;
+		if (end >= aCross && bLo < aCross + m) shift = aCross + m - bLo;
+		else if (end < aCross && bHi > aCross - m) shift = aCross - m - bHi;
+		if (shift) {
+			if (D.x) qy += shift;
+			else qx += shift;
+			put();
+		}
+	} else {
+		// Along the growth, the branch stays inside its stretch of the connector: between the
+		// parent and the stem (piece 0), past the stem (piece 2).
+		const lo = D.x ? Math.min(x1, x2) : Math.min(y1, y2);
+		const hi = D.x ? Math.max(x1, x2) : Math.max(y1, y2);
+		const bLo = D.x ? p.x + p.sub.minX * f : p.y + p.sub.minY * f;
+		const bHi = D.x ? p.x + p.sub.maxX * f : p.y + p.sub.maxY * f;
+		const stem = hang.piece === 0 ? (D.x + D.y > 0 ? hi : lo) : D.x + D.y > 0 ? lo : hi;
+		let shift = 0;
+		if (hang.piece === 0) {
+			// Between the parent's side and the stem.
+			const minAt = (D.x + D.y > 0 ? lo : stem) + m;
+			const maxAt = (D.x + D.y > 0 ? stem : hi) - m;
+			if (bLo < minAt) shift = minAt - bLo;
+			else if (bHi > maxAt) shift = maxAt - bHi;
+		} else {
+			// Past the stem and before the card it leads to.
+			const end = D.x + D.y > 0 ? hi : lo;
+			if (D.x + D.y > 0) shift = bLo < stem + m ? stem + m - bLo : bHi > end - m ? Math.max(stem + m - bLo, end - m - bHi) : 0;
+			else shift = bHi > stem - m ? stem - m - bHi : bLo < end + m ? Math.min(stem - m - bHi, end + m - bLo) : 0;
+		}
+		if (shift) {
+			if (D.x) qx += shift;
+			else qy += shift;
+			put();
+		}
+	}
+	p.from = { x: qx, y: qy, hang };
+	return { minX: p.x + p.sub.minX * f, minY: p.y + p.sub.minY * f, maxX: p.x + p.sub.maxX * f, maxY: p.y + p.sub.maxY * f };
+}
 
 /**
  * Lays the map out: every card's place in its parent's units and the box of its branch. Roots are
@@ -78,47 +207,99 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 		const sub: Box = { minX: 0, minY: 0, maxX: it.w, maxY: it.h };
 		const placedKids: string[] = [];
 		const groups: Record<MapDir, { id: string; p: Placed }[]> = { right: [], left: [], up: [], down: [] };
+		const hung: { id: string; p: Placed; hang: Hang }[] = [];
 		for (const kid of it.kids) {
 			const p = place(kid, id);
 			if (!p) continue;
 			placedKids.push(kid);
-			groups[p.dir].push({ id: kid, p });
+			const hang = items.get(kid)?.hang;
+			if (hang && hang.on !== kid && it.kids.includes(hang.on) && !items.get(hang.on)?.hang) hung.push({ id: kid, p, hang });
+			else groups[p.dir].push({ id: kid, p });
 		}
+		// A branch hangs only across its piece (0 and 2 run along the growth, 1 across it) and only
+		// on a sibling laid out the usual way; any other is laid out as a usual child.
+		const hosts = new Map<string, { id: string; p: Placed; hang: Hang }[]>();
+		for (const h of hung) {
+			const host = Object.values(groups).flat().find((g) => g.id === h.hang.on);
+			const fits = host && (h.hang.piece === 1 ? h.p.dir === OPPOSITE[host.p.dir] : horizontal(h.p.dir) !== horizontal(host.p.dir));
+			if (!host || !fits) {
+				groups[h.p.dir].push({ id: h.id, p: h.p });
+				continue;
+			}
+			(hosts.get(h.hang.on) ?? hosts.set(h.hang.on, []).get(h.hang.on)!).push(h);
+		}
+		const grow = (b: Box) => {
+			sub.minX = Math.min(sub.minX, b.minX);
+			sub.minY = Math.min(sub.minY, b.minY);
+			sub.maxX = Math.max(sub.maxX, b.maxX);
+			sub.maxY = Math.max(sub.maxY, b.maxY);
+		};
 		for (const dir of ["up", "left", "right", "down"] as MapDir[]) {
 			// The outline goes round clockwise: above left to right, right top to bottom, below right
 			// to left, left bottom to top. Below and left are laid out from the other end.
 			const list = dir === "down" || dir === "left" ? groups[dir].slice().reverse() : groups[dir];
 			if (!list.length) continue;
 			const along = horizontal(dir);
-			// Extent of each child's branch across the direction, in this card's units.
-			const sizes = list.map(({ p }) => (along ? (p.sub.maxY - p.sub.minY) * p.f : (p.sub.maxX - p.sub.minX) * p.f));
+			const D = DIR_VEC[dir];
+			// Where the connectors leave this card, and the room before the stem: wide enough for
+			// the branches hanging there (out of this card, or on the stem's inner side).
+			const ax = dir === "right" ? it.w : dir === "left" ? 0 : it.w / 2;
+			const ay = dir === "down" ? it.h : dir === "up" ? 0 : it.h / 2;
+			let inner = 0;
+			for (const { id: host } of list)
+				for (const h of hosts.get(host) ?? []) {
+					if (h.hang.piece === 2) continue;
+					const lenD = (along ? h.p.sub.maxX - h.p.sub.minX : h.p.sub.maxY - h.p.sub.minY) * h.p.f;
+					const m = HANG_MARGIN * Math.sqrt(h.p.f);
+					inner = Math.max(inner, h.hang.piece === 0 ? lenD + 2 * m : lenD + stubGap(h.p.f) + m);
+				}
+			// The stem stays at half the usual gap, further when branches hang before it; the child
+			// sits as far again past it, further when branches hang on its last piece.
+			const stemOf = (p: Placed) => Math.max(mainGap(p.f) / 2, inner);
+			const past = (kid: string, p: Placed) => {
+				let need = mainGap(p.f) / 2;
+				for (const h of hosts.get(kid) ?? []) {
+					if (h.hang.piece !== 2) continue;
+					const lenD = (along ? h.p.sub.maxX - h.p.sub.minX : h.p.sub.maxY - h.p.sub.minY) * h.p.f;
+					need = Math.max(need, lenD + 2 * HANG_MARGIN * Math.sqrt(h.p.f));
+				}
+				return need;
+			};
+			const gapOf = (kid: string, p: Placed) => stemOf(p) + past(kid, p);
+			// Each child's branch across the direction (its slot), with what hangs on its connector
+			// close to it, relative to its own place. Its place along the direction comes first.
+			const slots = list.map(({ id: kid, p }) => {
+				const g = gapOf(kid, p);
+				p.stem = stemOf(p);
+				if (dir === "right") p.x = it.w + g - p.sub.minX * p.f;
+				else if (dir === "left") p.x = -g - p.sub.maxX * p.f;
+				else if (dir === "down") p.y = it.h + g - p.sub.minY * p.f;
+				else p.y = -g - p.sub.maxY * p.f;
+				if (along) p.y = 0;
+				else p.x = 0;
+				let lo = along ? p.sub.minY * p.f : p.sub.minX * p.f;
+				let hi = along ? p.sub.maxY * p.f : p.sub.maxX * p.f;
+				for (const h of hosts.get(kid) ?? []) {
+					if (h.hang.piece !== 2) continue;
+					const b = hangBox(h, p, ax, ay, p.stem, D);
+					lo = Math.min(lo, along ? b.minY : b.minX);
+					hi = Math.max(hi, along ? b.maxY : b.maxX);
+				}
+				return { lo, hi };
+			});
 			let total = 0;
 			list.forEach(({ p }, i) => {
-				total += sizes[i]!;
+				total += slots[i]!.hi - slots[i]!.lo;
 				if (i) total += crossGap(Math.max(p.f, list[i - 1]!.p.f));
 			});
 			let cursor = along ? it.h / 2 - total / 2 : it.w / 2 - total / 2;
-			list.forEach(({ p }, i) => {
+			list.forEach(({ id: kid, p }, i) => {
 				if (i) cursor += crossGap(Math.max(p.f, list[i - 1]!.p.f));
-				const g = mainGap(p.f);
-				if (dir === "right") {
-					p.x = it.w + g - p.sub.minX * p.f;
-					p.y = cursor - p.sub.minY * p.f;
-				} else if (dir === "left") {
-					p.x = -g - p.sub.maxX * p.f;
-					p.y = cursor - p.sub.minY * p.f;
-				} else if (dir === "down") {
-					p.x = cursor - p.sub.minX * p.f;
-					p.y = it.h + g - p.sub.minY * p.f;
-				} else {
-					p.x = cursor - p.sub.minX * p.f;
-					p.y = -g - p.sub.maxY * p.f;
-				}
-				cursor += sizes[i]!;
-				sub.minX = Math.min(sub.minX, p.x + p.sub.minX * p.f);
-				sub.minY = Math.min(sub.minY, p.y + p.sub.minY * p.f);
-				sub.maxX = Math.max(sub.maxX, p.x + p.sub.maxX * p.f);
-				sub.maxY = Math.max(sub.maxY, p.y + p.sub.maxY * p.f);
+				if (along) p.y = cursor - slots[i]!.lo;
+				else p.x = cursor - slots[i]!.lo;
+				cursor += slots[i]!.hi - slots[i]!.lo;
+				grow({ minX: p.x + p.sub.minX * p.f, minY: p.y + p.sub.minY * p.f, maxX: p.x + p.sub.maxX * p.f, maxY: p.y + p.sub.maxY * p.f });
+				for (const h of hosts.get(kid) ?? []) grow(hangBox(h, p, ax, ay, p.stem ?? 0, D));
 			});
 		}
 		const placed: Placed = { parent, x: 0, y: 0, f, sub, w: it.w, h: it.h, dir: it.dir, kids: placedKids };

@@ -111,6 +111,11 @@ export function enableAnchors(ctx: Ctx): void {
 			} else remember(moved, card);
 			return;
 		}
+		follow(moved);
+	});
+
+	/** The card moved or was resized: its ink goes to its spot on it (or stretches with it). */
+	const follow = (moved: CanvasNodeLike) => {
 		const carriers = byCard.has(moved.id) ? carriersOf(moved) : [];
 		const was = lastPos.get(moved);
 		lastPos.set(moved, { x: moved.x, y: moved.y, width: moved.width, height: moved.height });
@@ -130,6 +135,50 @@ export function enableAnchors(ctx: Ctx): void {
 				moving.delete(c);
 			}
 			offsets.set(c, off);
+		}
+	};
+
+	const movedSinceSeen = (card: CanvasNodeLike) => {
+		const was = lastPos.get(card);
+		return !was || Math.abs(was.x - card.x) > 0.01 || Math.abs(was.y - card.y) > 0.01 || Math.abs(was.width - card.width) > 0.01 || Math.abs(was.height - card.height) > 0.01;
+	};
+	/**
+	 * Cards can move without passing through moveAndResize (the core's own paths, a layout
+	 * written while another view was open): once per frame, every card with ink that is no longer
+	 * where it was last seen takes its ink along. Ink left behind on the board after a card was
+	 * added from the infinite map (0.50.0) came from such a move.
+	 */
+	ctx.on("canvas-frame", (canvas) => {
+		for (const id of byCard.keys()) {
+			const card = canvas.nodes.get(id);
+			if (!card) continue;
+			if (lastPos.has(card) && movedSinceSeen(card)) follow(card);
+		}
+	});
+
+	/**
+	 * An undo or a redo: a card it moved takes its ink to its spot on it (a step written while the
+	 * ink lagged behind must not bring the lag back); ink it moved on a card that stayed is where
+	 * the step put it.
+	 */
+	ctx.on("history-apply", (canvas) => {
+		for (const id of byCard.keys()) {
+			const card = canvas.nodes.get(id);
+			if (!card) continue;
+			if (lastPos.has(card) && movedSinceSeen(card)) follow(card);
+			else {
+				lastPos.set(card, { x: card.x, y: card.y, width: card.width, height: card.height });
+				for (const c of carriersOf(card)) remember(c, card);
+			}
+		}
+	});
+	/** A reload: cards and ink are where the file has them. */
+	ctx.on("data-load", (canvas) => {
+		for (const id of byCard.keys()) {
+			const card = canvas.nodes.get(id);
+			if (!card) continue;
+			lastPos.set(card, { x: card.x, y: card.y, width: card.width, height: card.height });
+			for (const c of carriersOf(card)) remember(c, card);
 		}
 	});
 
