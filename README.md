@@ -147,7 +147,7 @@ are colored marks and branches out of sight are not drawn. Branches grow right, 
 (**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from,
 or onto any piece of a right-angled connector, which lights up with a dot on each side: the branch hangs on that piece
 at that point, on the lit side, on a short connector across the piece, turned to grow that way with its children, and the
-map makes room so nothing overlaps (among the siblings it comes before or after that card, as the map shows it); on the stem's outer side, or on a curved or straight connector, it becomes the sibling
+map makes room so nothing overlaps (among the siblings it comes before or after that card, as the map shows it); on the stem's outer side it goes among the siblings at the point where it is dropped (after the connectors above that point, before those below); on a curved or straight connector it becomes the sibling
 of the card that connector leads to; never a parent in between; or into the gap between two
 siblings to place it among them (between siblings far apart, anywhere in the empty space between their cards), also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
