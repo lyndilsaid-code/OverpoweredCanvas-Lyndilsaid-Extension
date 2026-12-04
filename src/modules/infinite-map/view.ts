@@ -30,6 +30,7 @@ import { mapModel } from "../presentation/map-model";
 import { namedGroups } from "../presentation/toc-layout";
 import { orderedChildren } from "../presentation/walk";
 import { createCard } from "../presentation/walker";
+import { autoResizeHost } from "../auto-resize/api";
 import { drawerHost, noteBlocksHost, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { recordChild } from "../mindmap/order-store";
 import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
@@ -1963,13 +1964,20 @@ export class InfiniteMap {
 		const parent = this.canvas.nodes.get(target.card);
 		if (!place || !parent || !items.length) return false;
 		const tops: string[] = [];
+		const all: CanvasNodeLike[] = [];
 		const ok = mutate(this.ctx, this.canvas, () => {
 			for (const item of items) {
 				const made = place(this.canvas, item, { kind: "child", node: parent }, { x: parent.x + parent.width + 200, y: parent.y + parent.height / 2 });
 				if (made.length) tops.push(made[0]!.id);
+				all.push(...made);
 			}
 		});
 		if (!ok || !tops.length) return false;
+		// Cards that fit their text get their size now (the board under the map is hidden).
+		void autoResizeHost.api?.settle(this.canvas, all).then(
+			() => this.boardChanged(),
+			(e) => logError("[overpowered-canvas] map: size new cards", e),
+		);
 		// Their place among the card's children, their side, a hang on a connector.
 		this.moveBranches(tops, target.card, target.dir, target.after, target.hang);
 		this.ctx.events.emit("view-blocks-dropped", this.canvas, "map", tops.length);
