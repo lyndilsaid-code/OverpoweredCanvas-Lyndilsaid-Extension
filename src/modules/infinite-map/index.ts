@@ -9,6 +9,7 @@ import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
 import { infiniteMapHost } from "./api";
+import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, PANE_LAYOUTS, type PaneLayout } from "../presentation/panes";
@@ -241,6 +242,16 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		ctx.onSettingsChange(() => allMaps().forEach((m) => m.refreshAll()));
 
 		ctx.register(() => [...sets.keys()].forEach(close));
+		// Blocks dragged from a note or the drawer can land on an open map.
+		const target = (x: number, y: number) => {
+			for (const m of allMaps()) {
+				const spot = m.spotAt(x, y);
+				if (spot) return spot;
+			}
+			return null;
+		};
+		viewTargets.add(target);
+		ctx.register(() => viewTargets.delete(target));
 		infiniteMapHost.map = (canvas) => activeOf(canvas);
 		infiniteMapHost.setLayout = (canvas, layout) => setLayout(canvas, layout, [], defaultSplits(layout));
 		ctx.register(() => {

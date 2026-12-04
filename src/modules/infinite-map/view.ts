@@ -30,6 +30,7 @@ import { mapModel } from "../presentation/map-model";
 import { namedGroups } from "../presentation/toc-layout";
 import { orderedChildren } from "../presentation/walk";
 import { createCard } from "../presentation/walker";
+import { drawerHost, noteBlocksHost, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { recordChild } from "../mindmap/order-store";
 import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
@@ -590,26 +591,29 @@ export class InfiniteMap {
 				const wire = { ref: s.id, x1, y1, x2, y2, x: qx, y: qy, before, flat };
 				// Along the growth or across it (the stem).
 				const alongGrowth = flat === w.across;
+				const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
+				const k = kids.indexOf(s.id);
+				/** Among the siblings (the order the board and the outline read): before the card or after it. */
+				const afterFor = (first0: boolean) => (first0 !== (p.dir === "down" || p.dir === "left") ? (kids[k - 1] ?? null) : s.id);
 				if (elbow && all.length === 3) {
 					if (alongGrowth) {
 						const dir: MapDir = flat ? (before ? "up" : "down") : before ? "left" : "right";
-						best = { d, target: { card: p.parent, dir, after: s.id, wire, hang: { on: s.id, piece: i === 0 ? 0 : 2, t } } };
+						// A branch hung on the side read first comes before the card, as the map shows it.
+						best = { d, target: { card: p.parent, dir, after: afterFor(before), wire, hang: { on: s.id, piece: i === 0 ? 0 : 2, t } } };
 						return;
 					}
 					// The stem: its side toward the parent.
 					const back = OPPOSITE[p.dir];
 					const inner = back === "left" ? x < qx : back === "right" ? x > qx : back === "up" ? y < qy : y > qy;
 					if (inner) {
-						best = { d, target: { card: p.parent, dir: back, after: s.id, wire, hang: { on: s.id, piece: 1, t } } };
+						const ahead = w.across ? qy < w.by : qx < w.bx;
+						best = { d, target: { card: p.parent, dir: back, after: afterFor(ahead), wire, hang: { on: s.id, piece: 1, t } } };
 						return;
 					}
 				}
 				// Beside the card, as its sibling: before or after it.
 				const first0 = w.across ? (alongGrowth ? y < qy : y < w.by) : alongGrowth ? x < qx : x < w.bx;
-				const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
-				const k = kids.indexOf(s.id);
-				const first = first0 !== (p.dir === "down" || p.dir === "left");
-				best = { d, target: { card: p.parent, dir: p.dir, after: first ? (kids[k - 1] ?? null) : s.id, wire } };
+				best = { d, target: { card: p.parent, dir: p.dir, after: afterFor(first0), wire } };
 			});
 		}
 		return best?.target ?? null;
@@ -848,6 +852,7 @@ export class InfiniteMap {
 				const r = this.bar.getBoundingClientRect();
 				this.host.panesMenu?.(this, { x: r.left, y: r.bottom });
 			});
+		if (drawerHost.available) button("archive", t("drawer.toggle"), () => drawerHost.toggle());
 		button("x", t("infiniteMap.close"), () => this.host.close());
 		if (this.picking) {
 			bar.createSpan({ cls: "opc-imap-hint", text: this.picked.size ? t("infiniteMap.picked", { n: this.picked.size }) : t("infiniteMap.lassoHelp") });
@@ -1924,6 +1929,51 @@ export class InfiniteMap {
 		this.crossing = { x, y, skip, target };
 		this.drawOverlay();
 		return target;
+	}
+
+	/**
+	 * Blocks dragged from a note or the drawer over this map: they land where a branch moved there
+	 * would (under a card, beside one, on a connector), with the same guides.
+	 */
+	spotAt(clientX: number, clientY: number): ViewSpot | null {
+		if (!this.el.isShown()) return null;
+		const hit = this.el.doc.elementFromPoint(clientX, clientY);
+		if (!hit || !this.el.contains(hit) || hit.closest(".opc-imap-bar")) return null;
+		// Over the map, never on the board hidden under it.
+		const none: ViewSpot = { show: () => this.endCross(), hide: () => this.endCross(), drop: () => false };
+		if (this.canvas.readonly || this.gridMode() || !noteBlocksHost.place) return none;
+		const box = this.el.getBoundingClientRect();
+		const x = clientX - box.left;
+		const y = clientY - box.top;
+		const target = this.dropTarget(x, y, new Set());
+		if (!target || !this.canvas.nodes.has(target.card)) return none;
+		return {
+			show: () => {
+				this.crossing = { x, y, skip: new Set(), target };
+				this.drawOverlay();
+			},
+			hide: () => this.endCross(),
+			drop: (items) => this.dropBlocks(items, target),
+		};
+	}
+
+	/** Cards for dropped blocks, placed as a branch dropped on `target` would be. */
+	private dropBlocks(items: readonly DropItem[], target: DropTarget): boolean {
+		const place = noteBlocksHost.place;
+		const parent = this.canvas.nodes.get(target.card);
+		if (!place || !parent || !items.length) return false;
+		const tops: string[] = [];
+		const ok = mutate(this.ctx, this.canvas, () => {
+			for (const item of items) {
+				const made = place(this.canvas, item, { kind: "child", node: parent }, { x: parent.x + parent.width + 200, y: parent.y + parent.height / 2 });
+				if (made.length) tops.push(made[0]!.id);
+			}
+		});
+		if (!ok || !tops.length) return false;
+		// Their place among the card's children, their side, a hang on a connector.
+		this.moveBranches(tops, target.card, target.dir, target.after, target.hang);
+		this.ctx.events.emit("view-blocks-dropped", this.canvas, "map", tops.length);
+		return true;
 	}
 
 	endCross(): void {

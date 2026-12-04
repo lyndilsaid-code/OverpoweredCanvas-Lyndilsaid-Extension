@@ -125,12 +125,13 @@ select in a PDF with PDF++ goes straight into its current section (the highlight
 off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). A tap on an entry makes it the insertion point: what comes in goes right below it, in order, instead of at the end (tap it again to go back to the end). Entries already
 used get a check and are struck through; the next one is highlighted and scrolled to. Up to six
 drawers can be open at once (the ⧉ button), each with its own section. The first drawer can also be a **column** at the left or right (the button next to ×, or the settings): the rest of the window gets narrower instead of being covered; drag its inner edge for its width. **A− / A+** (and a setting) make the entries' text smaller or bigger. Its button is in the side
-bar of the canvas, in the grid's bar and on the walking pad of the columns; its commands (new
+bar of the canvas, in the grid's bar, in the infinite map's bar and on the walking pad of the columns; its commands (new
 section, find a note, empty, capture) are in its own buttons too. Images in entries are dragged as
 the entry, never as a picture. Drag an entry, or several picked ones, onto a canvas (with the child /
 sibling targets) or into a note: it arrives without its highlight and with its links, and stays in
-the drawer, marked as used. With the grid open an entry lands where the guides show (on a card's middle:
-into its frame); with the columns open, two pills on the card under the pointer make it that card's
+the drawer, marked as used. With the grid open an entry lands where the guides show (on a card's very middle:
+into its frame; around it: a group with that card); with the infinite map open it lands where a moved branch would
+(under a card, beside it, or hanging from a connector); with the columns open, two pills on the card under the pointer make it that card's
 **child** or its **sibling**. Blocks dragged from a note onto the drawer are added to it; with the drawer
 open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
 the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
@@ -146,7 +147,7 @@ are colored marks and branches out of sight are not drawn. Branches grow right, 
 (**Grow toward**, or drag a card onto one of the dots of another card, none on the side its own arrow comes in from,
 or onto any piece of a right-angled connector, which lights up with a dot on each side: the branch hangs on that piece
 at that point, on the lit side, on a short connector across the piece, turned to grow that way with its children, and the
-map makes room so nothing overlaps; on the stem's outer side, or on a curved or straight connector, it becomes the sibling
+map makes room so nothing overlaps (among the siblings it comes before or after that card, as the map shows it); on the stem's outer side, or on a curved or straight connector, it becomes the sibling
 of the card that connector leads to; never a parent in between; or into the gap between two
 siblings to place it among them, also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
@@ -162,7 +163,8 @@ another lands there by the same rules; each note remembers its panes and their v
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): two big tiles, **Notes** and **Library**, and the
-files opened last. **Notes** shows the vault as big tiles, folder by folder (notes with their first lines,
+files opened last. If it stays black, **Home screen: check why it is not shown** (or **Check now** in its settings,
+and by itself when a home tab is not drawn) saves a note, *Home check*, to send with a report. **Notes** shows the vault as big tiles, folder by folder (notes with their first lines,
 canvases, pictures, other files), with a path to go back up and a search in the folder and below it. New
 notes, canvases and folders are made in the folder shown (after asking their name); while the home screen
 is the open tab, Obsidian's own New note and New canvas put the file there too (setting). A long press or a
