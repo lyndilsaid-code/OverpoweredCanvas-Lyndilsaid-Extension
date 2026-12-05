@@ -179,7 +179,8 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			const id = `${e.pointerType}#${e.pointerId}${e.isTrusted ? "" : " copy"}`;
 			if (e.type === "pointermove") {
 				const p = presses.get(e.pointerId);
-				if (p && e.isTrusted) {
+				// Navigation speed swallows the real moves and ups of fingers and sends copies: count those too.
+				if (p) {
 					p.moves++;
 					p.lastX = e.clientX;
 					p.lastY = e.clientY;
@@ -193,7 +194,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				return;
 			}
 			const p = presses.get(e.pointerId);
-			if (e.isTrusted) presses.delete(e.pointerId);
+			presses.delete(e.pointerId);
 			const went = p ? `after ${Date.now() - p.at} ms, ${p.moves} moves, moved ${Math.round(p.lastX - p.x)},${Math.round(p.lastY - p.y)}` : "";
 			record("input", [e.type === "pointerup" ? "up" : "CANCEL", id, where(target), went]);
 		};
