@@ -28,6 +28,8 @@ export interface HomeSettings {
 	recent: string[];
 	/** Presets and their folders. */
 	presets: PresetNode[];
+	/** The notes show only notes, canvases and their folders (other files are in By file type). */
+	notesOnly: boolean;
 	/** Folders shown inside the "System" folder of the notes instead of among the others, by path. */
 	systemFolders: string[];
 }
@@ -51,6 +53,7 @@ export const HOME_DEFAULTS: HomeSettings = {
 	recent: [],
 	presets: [],
 	systemFolders: [],
+	notesOnly: true,
 };
 
 export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings {
@@ -72,6 +75,7 @@ export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings
 		recent: paths(r.recent, defaults.recent).slice(0, RECENT_MAX),
 		presets: Array.isArray(r.presets) ? sanitizePresets(r.presets) : [...defaults.presets],
 		systemFolders: paths(r.systemFolders, defaults.systemFolders),
+		notesOnly: bool("notesOnly"),
 	};
 }
 

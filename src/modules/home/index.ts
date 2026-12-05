@@ -293,7 +293,7 @@ export const homeModule = defineModule<HomeSettings>({
 			.setName(t("home.check.name"))
 			.setDesc(t("home.check.desc"))
 			.addButton((b) => b.setButtonText(t("home.check.button")).onClick(() => void homeCheck.run?.()));
-		const toggle = (key: "atStartup" | "newTabs" | "preview" | "newHere") =>
+		const toggle = (key: "atStartup" | "newTabs" | "preview" | "newHere" | "notesOnly") =>
 			new Setting(el)
 				.setName(t(`home.${key}.name`))
 				.setDesc(t(`home.${key}.desc`))
@@ -302,6 +302,7 @@ export const homeModule = defineModule<HomeSettings>({
 		toggle("newTabs");
 		toggle("newHere");
 		toggle("preview");
+		toggle("notesOnly");
 		new Setting(el)
 			.setName(t("home.tileSize.name"))
 			.setDesc(t("home.tileSize.desc"))

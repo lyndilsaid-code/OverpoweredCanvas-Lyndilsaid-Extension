@@ -85,7 +85,7 @@ type Press =
 	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
 	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null }
-	| { kind: "plus"; id: number; card: string; add: "child" | "sibling" }
+	| { kind: "plus"; id: number; card: string; add: "child" | "sibling"; dir?: MapDir }
 	| { kind: "scale"; id: number; ids: string[]; cx: number; cy: number; d0: number; box: { x: number; y: number; w: number; h: number }; factor: number };
 
 /**
@@ -138,6 +138,8 @@ interface PlusDot {
 	add: "child" | "sibling";
 	x: number;
 	y: number;
+	/** For a child: the way it grows, when not the way the card's children already grow. */
+	dir?: MapDir;
 }
 
 export interface InfiniteMapHost {
@@ -231,11 +233,21 @@ export class InfiniteMap {
 	/** The board changed: the map is laid out again on the next frame. */
 	boardChanged(id?: string): void {
 		this.modelDirty = true;
+		this.edited = true;
 		if (id) {
 			const c = this.cards.get(id);
 			if (c) c.dirty = true;
 		}
 		this.request();
+	}
+
+	/** Something on the board was changed from this map since it opened. */
+	private edited = false;
+
+	/** The roots of the maps shown, when something was changed from here (the board lays them out again on close). */
+	editedRoots(): string[] {
+		if (!this.edited) return [];
+		return [...this.placed].filter(([, p]) => p.parent === WORLD).map(([id]) => id);
 	}
 
 	/** A stroke was drawn, changed or erased in this board box: the cards under it are drawn again. */
@@ -1012,7 +1024,7 @@ export class InfiniteMap {
 		}
 		const plus = this.plusDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
 		if (plus && this.focus) {
-			this.press = { kind: "plus", id: e.pointerId, card: this.focus, add: plus.add };
+			this.press = { kind: "plus", id: e.pointerId, card: this.focus, add: plus.add, dir: plus.dir };
 			return;
 		}
 		const handle = this.picking ? this.scaleHandle() : null;
@@ -1135,7 +1147,7 @@ export class InfiniteMap {
 		}
 		if (p.kind === "plus") {
 			this.swallowClick = performance.now() + 300;
-			this.addCard(p.card, p.add);
+			this.addCard(p.card, p.add, p.dir);
 			return;
 		}
 		if (p.kind === "scale") {
@@ -1502,8 +1514,16 @@ export class InfiniteMap {
 		const node = this.canvas.nodes.get(id);
 		if (!s || !p || !node || nodeType(node) === "group") return [];
 		const kid = p.kids[0] ? this.placed.get(p.kids[0]) : undefined;
-		const childDir: MapDir = kid?.dir ?? (p.parent === WORLD ? this.host.settings().dir : p.dir);
 		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
+		let childDir: MapDir = kid?.dir ?? (p.parent === WORLD ? this.host.settings().dir : p.dir);
+		// Children moved to the siblings' side (a child hung below a card of a branch growing right):
+		// the new child goes on with the branch's own way, so the two "+" never share a side (5 Dec).
+		let turned: MapDir | undefined;
+		if (sibDir && childDir === sibDir) {
+			turned = p.dir !== sibDir ? p.dir : this.host.settings().dir !== sibDir ? this.host.settings().dir : childDir;
+			if (turned === childDir) turned = undefined;
+			else childDir = turned;
+		}
 		const clash = sibDir === childDir;
 		const at = (dir: MapDir, along: number): [number, number] => {
 			// Past the collapse button, which sits on the card's edge.
@@ -1514,7 +1534,7 @@ export class InfiniteMap {
 			return [s.x + s.w * along, s.y + s.h + o];
 		};
 		const [cx, cy] = at(childDir, clash ? 0.3 : 0.5);
-		const out: PlusDot[] = [{ add: "child", x: cx, y: cy }];
+		const out: PlusDot[] = [{ add: "child", x: cx, y: cy, ...(turned ? { dir: turned } : {}) }];
 		if (sibDir) {
 			const [sx, sy] = at(sibDir, clash ? 0.7 : 0.5);
 			out.push({ add: "sibling", x: sx, y: sy });
@@ -1892,7 +1912,7 @@ export class InfiniteMap {
 		this.boardChanged();
 	}
 
-	private addCard(id: string, kind: "child" | "sibling"): void {
+	private addCard(id: string, kind: "child" | "sibling", grow?: MapDir): void {
 		const node = this.canvas.nodes.get(id);
 		if (!node) return;
 		const p = this.placed.get(id);
@@ -1910,7 +1930,7 @@ export class InfiniteMap {
 		const lastKid = kids.length ? this.canvas.nodes.get(kids[kids.length - 1]!) : undefined;
 		const look = kind === "sibling" ? node : (lastKid ?? node);
 		// A sibling keeps the direction of the card it was added from.
-		const dir = kind === "sibling" ? this.ctx.data.node(node).get().mapDir : undefined;
+		const dir = kind === "sibling" ? this.ctx.data.node(node).get().mapDir : grow;
 		mutate(this.ctx, this.canvas, () => {
 			if (nodeType(look) === "text") copyCardStyle(this.ctx, look, card, true, true);
 			if (dir) this.ctx.data.node(card).set({ mapDir: dir });
