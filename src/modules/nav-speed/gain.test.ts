@@ -18,10 +18,10 @@ describe("nav speed", () => {
 		expect(q.x).toBeCloseTo(100);
 	});
 
-	it("zooms ratio ** k and pans k times as far", () => {
+	it("zooms ratio ** k and pans as far as the fingers", () => {
 		const [p, q] = pinchFake({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 0 }, { x: 100, y: 0 }, { x: -50, y: 10 }, { x: 150, y: 10 }, 2);
 		expect(dist(p, q)).toBeCloseTo(400);
-		expect((p.y + q.y) / 2).toBeCloseTo(20);
+		expect((p.y + q.y) / 2).toBeCloseTo(10);
 		expect((p.x + q.x) / 2).toBeCloseTo(50);
 	});
 

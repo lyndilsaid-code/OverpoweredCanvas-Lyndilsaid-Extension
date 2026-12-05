@@ -26,7 +26,7 @@ export function panFake(real0: Pt, fake0: Pt, real: Pt, k: number): Pt {
 }
 
 /**
- * Two fingers: the middle moves `k` times as far and the distance between them grows or shrinks
+ * Two fingers: the middle moves as the fingers do and the distance between them grows or shrinks
  * as `ratio ** k` (a pinch that doubles the distance zooms 2 ** k). Turning stays as it is. Starts
  * from the fake positions the views saw when the pinch started, so nothing jumps.
  */
@@ -41,7 +41,9 @@ export function pinchFake(a0: Pt, b0: Pt, fa0: Pt, fb0: Pt, a: Pt, b: Pt, k: num
 	const sin = Math.sin(turn);
 	const hx = ((vx * cos - vy * sin) * scale) / 2;
 	const hy = ((vx * sin + vy * cos) * scale) / 2;
-	const mid = panFake({ x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 }, { x: (fa0.x + fb0.x) / 2, y: (fa0.y + fb0.y) / 2 }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, k);
+	// The middle follows the fingers as they are: sped up, every small sway of a pinch moved the
+	// view sideways and a zoom looked like a pan (5 Dec). Only the zoom is faster.
+	const mid = panFake({ x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 }, { x: (fa0.x + fb0.x) / 2, y: (fa0.y + fb0.y) / 2 }, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, 1);
 	return [
 		{ x: mid.x - hx, y: mid.y - hy },
 		{ x: mid.x + hx, y: mid.y + hy },
