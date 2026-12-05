@@ -16,8 +16,16 @@
  * - Text fields that have the focus lose it when the pen lands (nothing to write into).
  */
 
-/** A pen keeps fingers out for this long after its last event. */
+import { logTrace } from "../core/log";
+
+/** A pen keeps fingers out for this long after its last event (moving or hovering). */
 export const PEN_GRACE_MS = 800;
+/**
+ * Once the pen is lifted, fingers are kept out only this long. A palm resting while the pen
+ * writes is already refused (and stays refused until it lifts); a longer wait only ate the first
+ * finger of a pinch made right after writing, and the other finger panned alone (5 Dec).
+ */
+export const PEN_LIFT_GRACE_MS = 250;
 /** A pen pressed but silent this long lost its release (it happens on tablets): it no longer counts. */
 export const PEN_STALE_MS = 3000;
 /** A contact this large (CSS px, either side) is a palm, not a finger (once a pen was seen). */
@@ -110,6 +118,7 @@ export class PalmGuard {
 		if (evt.pointerType !== "touch") return false;
 		const large = this.penSeen && (evt.width > PALM_SIZE || evt.height > PALM_SIZE);
 		if (this.penActive() || large) {
+			logTrace("pen tools: finger", `#${evt.pointerId}`, "IGNORED as palm", large ? `(size ${Math.round(evt.width)}x${Math.round(evt.height)})` : `(pen ${Date.now() - this.penLast} ms ago${this.penDown.size ? ", pen down" : ""})`);
 			this.palms.add(evt.pointerId);
 			evt.preventDefault();
 			evt.stopPropagation();
@@ -130,7 +139,7 @@ export class PalmGuard {
 	up(evt: PointerEvent): void {
 		if (evt.pointerType === "pen") {
 			this.penDown.delete(evt.pointerId);
-			this.penUntil = Date.now() + PEN_GRACE_MS;
+			this.penUntil = Date.now() + PEN_LIFT_GRACE_MS;
 		}
 	}
 

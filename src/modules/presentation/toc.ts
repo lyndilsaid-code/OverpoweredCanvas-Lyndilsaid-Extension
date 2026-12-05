@@ -26,7 +26,7 @@ import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import { autoResizeHost } from "../auto-resize/api";
-import { PALM_SIZE, PEN_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
+import { PALM_SIZE, PEN_LIFT_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 
@@ -1071,7 +1071,9 @@ export class TocView {
 	/** A touch to leave alone: a palm while the pen works, or (just after the pen) a touch as large as a palm. */
 	private palmTouch(evt: PointerEvent): boolean {
 		if (evt.pointerType !== "touch") return false;
-		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_GRACE_MS);
+		// The pen pressed: fingers wait (a press silent for seconds lost its release). Lifted: only a
+		// moment, or a pinch right after a pen tap lost its fingers and nothing zoomed (5 Dec).
+		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_LIFT_GRACE_MS);
 		if (penBusy) return true;
 		// The size alone only counts right after the pen: long after it, a thumb pressed flat in a
 		// pinch was taken for a palm, and the other finger panned alone.
