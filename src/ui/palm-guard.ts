@@ -66,6 +66,8 @@ export class PalmGuard {
 	/** Touches found to be palms: their events are swallowed until they end. */
 	private readonly palms = new Set<number>();
 	private menuGuardUntil = 0;
+	/** Fingers move and zoom the view now (palm navigation, or a view where they always do). */
+	fingersMove: () => boolean = () => !this.hoverKeepsOut;
 	private readonly win: Window;
 
 	constructor(
@@ -116,7 +118,9 @@ export class PalmGuard {
 			return false;
 		}
 		if (evt.pointerType !== "touch") return false;
-		const large = this.penSeen && (evt.width > PALM_SIZE || evt.height > PALM_SIZE);
+		// Where fingers move and zoom the view, a thumb is as large as a palm (104 to 125 px on the
+		// tester's iPad): size alone refused it, and the pinch's other finger panned alone (5 Dec).
+		const large = !this.fingersMove() && this.penSeen && (evt.width > PALM_SIZE || evt.height > PALM_SIZE);
 		if (this.penActive() || large) {
 			logTrace("pen tools: finger", `#${evt.pointerId}`, "IGNORED as palm", large ? `(size ${Math.round(evt.width)}x${Math.round(evt.height)})` : `(pen ${Date.now() - this.penLast} ms ago${this.penDown.size ? ", pen down" : ""})`);
 			this.palms.add(evt.pointerId);
@@ -139,7 +143,9 @@ export class PalmGuard {
 	up(evt: PointerEvent): void {
 		if (evt.pointerType === "pen") {
 			this.penDown.delete(evt.pointerId);
-			this.penUntil = Date.now() + PEN_LIFT_GRACE_MS;
+			// Where fingers move the view, none at all: a pinch made right after writing (the tester's
+			// came 130 to 250 ms after) lost its first finger and the other one panned (5 Dec).
+			this.penUntil = Date.now() + (this.fingersMove() ? 0 : PEN_LIFT_GRACE_MS);
 		}
 	}
 

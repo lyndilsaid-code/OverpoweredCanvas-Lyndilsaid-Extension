@@ -26,7 +26,7 @@ import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/api";
 import { autoResizeHost } from "../auto-resize/api";
-import { PALM_SIZE, PEN_LIFT_GRACE_MS, PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
+import { PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 
@@ -98,8 +98,6 @@ const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
 /** How long a press on a group's name takes it out as a card. */
 const LONG_PRESS_MS = 600;
-/** How long after the pen a touch as large as a palm is still taken for one. */
-const PALM_AFTER_PEN_MS = 10_000;
 /** How long the view glides on to a frame opened in the cascade (ms; see styles.css). */
 const GLIDE_MS = 350;
 /** Board changes are shown this long after the last one. */
@@ -321,6 +319,8 @@ export class TocView {
 	/** Every finger on the view, wherever it landed (buttons and handles keep their presses to themselves). */
 	private fingers = new Map<number, { x: number; y: number }>();
 	private fingerWin: Window = window;
+	/** Pens pressed now, anywhere (the ink tool's overlay keeps its presses to itself). */
+	private pensDown = new Set<number>();
 	/** When a pen last pressed or moved over this view (0: never). */
 	private penLast = 0;
 	private press: Press | null = null;
@@ -1073,12 +1073,10 @@ export class TocView {
 		if (evt.pointerType !== "touch") return false;
 		// The pen pressed: fingers wait (a press silent for seconds lost its release). Lifted: only a
 		// moment, or a pinch right after a pen tap lost its fingers and nothing zoomed (5 Dec).
-		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_LIFT_GRACE_MS);
-		if (penBusy) return true;
-		// The size alone only counts right after the pen: long after it, a thumb pressed flat in a
-		// pinch was taken for a palm, and the other finger panned alone.
-		const large = evt.width > PALM_SIZE || evt.height > PALM_SIZE;
-		return large && this.penLast > 0 && Date.now() - this.penLast < PALM_AFTER_PEN_MS && this.fingers.size === 0;
+		// Fingers always move the grid, so once the pen is lifted they work at once, and a touch is
+		// never a palm by its size alone: the tester's thumbs measure 104 to 125 px, and a pinch
+		// right after the pen (or seconds later, by size) lost a finger and panned (5 Dec).
+		return this.pensDown.size > 0 && Date.now() - this.penLast < PEN_STALE_MS;
 	}
 
 	private startPinch(a: { x: number; y: number }, b: { x: number; y: number }): void {
@@ -1102,6 +1100,10 @@ export class TocView {
 	}
 
 	private onFingerDown = (evt: PointerEvent) => {
+		if (evt.pointerType === "pen") {
+			this.pensDown.add(evt.pointerId);
+			this.penLast = Date.now();
+		}
 		if (evt.pointerType !== "touch") return;
 		const inside = this.el.isConnected && this.el.contains(evt.target as Node);
 		// A first finger starts afresh (a finger whose release never came is forgotten).
@@ -1129,6 +1131,7 @@ export class TocView {
 	};
 
 	private onFingerMove = (evt: PointerEvent) => {
+		if (evt.pointerType === "pen" && this.pensDown.has(evt.pointerId)) this.penLast = Date.now();
 		if (evt.pointerType !== "touch" || !this.fingers.has(evt.pointerId)) return;
 		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.fingers.size < 2) return;
@@ -1140,6 +1143,7 @@ export class TocView {
 	};
 
 	private onFingerUp = (evt: PointerEvent) => {
+		if (evt.pointerType === "pen") this.pensDown.delete(evt.pointerId);
 		if (evt.pointerType !== "touch" || !this.fingers.delete(evt.pointerId)) return;
 		if (this.fingers.size < 2 && this.pinch) logTrace("grid: pinch end", `#${evt.pointerId} lifted`, `zoom ${this.view.zoom.toFixed(2)}`);
 		if (this.fingers.size < 2) this.pinch = null;
