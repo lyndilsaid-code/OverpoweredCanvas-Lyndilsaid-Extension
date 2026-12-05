@@ -98,6 +98,8 @@ const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
 /** How long a press on a group's name takes it out as a card. */
 const LONG_PRESS_MS = 600;
+/** How long after the pen a touch as large as a palm is still taken for one. */
+const PALM_AFTER_PEN_MS = 10_000;
 /** How long the view glides on to a frame opened in the cascade (ms; see styles.css). */
 const GLIDE_MS = 350;
 /** Board changes are shown this long after the last one. */
@@ -316,6 +318,8 @@ export class TocView {
 	private arrangement: TocArrangement = { rows: [] };
 	private children: string[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
+	/** Every finger on the view, wherever it landed (buttons and handles keep their presses to themselves). */
+	private fingers = new Map<number, { x: number; y: number }>();
 	/** When a pen last pressed or moved over this view (0: never). */
 	private penLast = 0;
 	private press: Press | null = null;
@@ -381,6 +385,12 @@ export class TocView {
 		});
 		this.leaveLane = joinTopLane(this.el, this.backEl, LANE_RANK.palette);
 		this.controls = this.el.createDiv({ cls: "opc-toc-controls" });
+		// Two fingers zoom wherever they land: watched on the way down, before any button or handle
+		// keeps the press to itself (a finger on a cell's arrow was lost, and the other one panned).
+		this.el.addEventListener("pointerdown", this.onFingerDown, true);
+		this.el.addEventListener("pointermove", this.onFingerMove, true);
+		this.el.addEventListener("pointerup", this.onFingerUp, true);
+		this.el.addEventListener("pointercancel", this.onFingerUp, true);
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -1050,6 +1060,72 @@ export class TocView {
 
 	// ---------- pointer ----------
 
+	/** A touch to leave alone: a palm while the pen works, or (just after the pen) a touch as large as a palm. */
+	private palmTouch(evt: PointerEvent): boolean {
+		if (evt.pointerType !== "touch") return false;
+		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_GRACE_MS);
+		if (penBusy) return true;
+		// The size alone only counts right after the pen: long after it, a thumb pressed flat in a
+		// pinch was taken for a palm, and the other finger panned alone.
+		const large = evt.width > PALM_SIZE || evt.height > PALM_SIZE;
+		return large && this.penLast > 0 && Date.now() - this.penLast < PALM_AFTER_PEN_MS && this.fingers.size === 0;
+	}
+
+	private startPinch(a: { x: number; y: number }, b: { x: number; y: number }): void {
+		this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.view.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+		this.clearLongPress();
+		this.cancelDrag();
+		this.dropLasso();
+		this.press = null;
+		this.el.removeClass("is-panning");
+	}
+
+	private pinchTo(a: { x: number; y: number }, b: { x: number; y: number }): void {
+		const pinch = this.pinch;
+		if (!pinch) return;
+		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		// Two fingers move the view as well as zoom it.
+		this.view = { ...this.view, x: this.view.x + mid.x - pinch.mid.x, y: this.view.y + mid.y - pinch.mid.y };
+		pinch.mid = mid;
+		const target = (pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.dist;
+		this.zoomBy(target / this.view.zoom, mid);
+	}
+
+	private onFingerDown = (evt: PointerEvent) => {
+		if (evt.pointerType !== "touch") return;
+		// A first finger starts afresh (a finger whose release never came is forgotten).
+		if (evt.isPrimary) {
+			this.fingers.clear();
+			this.pinch = null;
+		}
+		if (this.palmTouch(evt)) return;
+		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+		if (this.fingers.size < 2) return;
+		// The second finger (or more): the view zooms, and nothing under the fingers takes the press.
+		evt.stopPropagation();
+		evt.preventDefault();
+		if (this.fingers.size === 2) {
+			const [a, b] = [...this.fingers.values()];
+			this.startPinch(a!, b!);
+		}
+	};
+
+	private onFingerMove = (evt: PointerEvent) => {
+		if (evt.pointerType !== "touch" || !this.fingers.has(evt.pointerId)) return;
+		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
+		if (this.fingers.size < 2) return;
+		evt.stopPropagation();
+		evt.preventDefault();
+		if (!this.pinch) return;
+		const [a, b] = [...this.fingers.values()];
+		this.pinchTo(a!, b!);
+	};
+
+	private onFingerUp = (evt: PointerEvent) => {
+		if (evt.pointerType !== "touch" || !this.fingers.delete(evt.pointerId)) return;
+		if (this.fingers.size < 2) this.pinch = null;
+	};
+
 	private onDown = (evt: PointerEvent) => {
 		evt.stopPropagation();
 		let target = evt.target as HTMLElement;
@@ -1066,8 +1142,7 @@ export class TocView {
 		// Its touch was the first one, so it counted as a new gesture and took the pen's press: the
 		// palm then moved the view instead of the card the pen was moving.
 		// A pen press silent for seconds lost its release: fingers work again.
-		const penBusy = Date.now() - this.penLast < (this.press?.type === "pen" && this.pointers.has(this.press.id) ? PEN_STALE_MS : PEN_GRACE_MS);
-		if (evt.pointerType === "touch" && (penBusy || (this.penLast > 0 && (evt.width > PALM_SIZE || evt.height > PALM_SIZE)))) {
+		if (evt.pointerType === "touch" && !this.fingers.has(evt.pointerId) && this.palmTouch(evt)) {
 			evt.preventDefault();
 			return;
 		}
@@ -1086,9 +1161,7 @@ export class TocView {
 		this.pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
-			this.pinch = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1, zoom: this.view.zoom, mid: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 } };
-			this.cancelDrag();
-			this.press = null;
+			this.startPinch(a!, b!);
 			return;
 		}
 		if (this.pointers.size > 2 || (evt.pointerType === "mouse" && evt.button !== 0)) return;
@@ -1156,14 +1229,11 @@ export class TocView {
 		if (this.pinch && this.pointers.size >= 2) {
 			evt.preventDefault();
 			const [a, b] = [...this.pointers.values()];
-			const mid = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
-			// Two fingers move the view as well as zoom it.
-			this.view = { ...this.view, x: this.view.x + mid.x - this.pinch.mid.x, y: this.view.y + mid.y - this.pinch.mid.y };
-			this.pinch.mid = mid;
-			const target = (this.pinch.zoom * Math.hypot(a!.x - b!.x, a!.y - b!.y)) / this.pinch.dist;
-			this.zoomBy(target / this.view.zoom, mid);
+			this.pinchTo(a!, b!);
 			return;
 		}
+		// The other finger of a pinch is still down: no pan from this one.
+		if (this.fingers.size >= 2) return;
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < DRAG_START) return;
