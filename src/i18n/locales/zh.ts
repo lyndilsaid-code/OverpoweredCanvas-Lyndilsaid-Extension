@@ -2203,6 +2203,8 @@ export const zh: Record<I18nKey, string> = {
 	"presentation.toc.lasso.cut": "剪切（{n}）",
 	"presentation.toc.lasso.copy": "复制（{n}）",
 	"presentation.toc.lasso.pasteNear": "粘贴到此卡片旁边",
+	"presentation.toc.lasso.levelUp": "上移一级（{n}）",
+	"presentation.toc.lasso.cannotMove": "这些卡片无法从这里上移。",
 	"presentation.toc.lasso.pasteInside": "粘贴到此卡片内部",
 	"presentation.toc.lasso.cannotPaste": "未粘贴：卡片不能放进自身或自己的分支。",
 	"presentation.toc.lasso.background": "背景",

@@ -9,6 +9,7 @@ import { pagesHost } from "../pages/api";
 import { canvasDirection, mutate, nodeType, randomId } from "../shared";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { renderTitle, titleMarkdown } from "../../ui/card-title";
+import { plainTitle } from "../../ui/title-text";
 import { addSubmenu } from "../../ui/submenu";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
@@ -306,6 +307,8 @@ export class TocView {
 	private readonly guide: HTMLElement;
 	/** Says what a drop there does (new sub-group, join a group, move here, new row). */
 	private readonly guideLabel: HTMLElement;
+	/** Over the middle of a card while dragging: "into its frame" and "group with it", the one in use lit. */
+	private readonly dropIcons: HTMLElement;
 	private readonly backEl: HTMLElement;
 	private readonly controls: HTMLElement;
 	private readonly faces: CardFaces;
@@ -375,6 +378,10 @@ export class TocView {
 		this.sheet = this.zoomEl.createDiv({ cls: "opc-toc-frames" });
 		this.guide = this.el.createDiv({ cls: "opc-toc-guide" });
 		this.guideLabel = this.guide.createSpan({ cls: "opc-toc-guide-label" });
+		this.dropIcons = this.el.createDiv({ cls: "opc-toc-drop-icons" });
+		setIcon(this.dropIcons.createSpan({ cls: "opc-toc-drop-icon is-into", attr: { "aria-label": ctx.t("presentation.toc.drop.inside") } }), "log-in");
+		setIcon(this.dropIcons.createSpan({ cls: "opc-toc-drop-icon is-group", attr: { "aria-label": ctx.t("presentation.toc.drop.group") } }), "group");
+		this.dropIcons.hide();
 		this.guide.hide();
 		// The way back up, always at hand whatever the zoom (top right, below the pages bar).
 		this.backEl = this.el.createEl("button", { cls: "clickable-icon opc-toc-back is-fixed", attr: { "aria-label": ctx.t("presentation.toc.back") } });
@@ -1368,14 +1375,17 @@ export class TocView {
 	private startDrag(moving: TocMoving, x: number, y: number, many?: string[]): void {
 		const source = this.elementOf(moving);
 		if (!source) return;
-		const r = source.getBoundingClientRect();
 		const root = this.el.getBoundingClientRect();
-		const ghost = source.cloneNode(true) as HTMLElement;
-		ghost.addClass("opc-toc-ghost");
-		ghost.setCssProps({ "--opc-ghost-w": `${source.offsetWidth}px`, "--opc-ghost-scale": String(this.view.zoom) });
-		this.el.appendChild(ghost);
+		// A small token above the finger stands for what moves, so the cards under it stay in
+		// sight (a whole card's copy hid where it would land, 5 Dec).
+		const ghost = this.el.createDiv({ cls: "opc-toc-ghost is-compact" });
+		const cells = many ?? this.movedCells(moving);
+		setIcon(ghost.createSpan({ cls: "opc-toc-ghost-icon" }), cells.length > 1 || moving.kind !== "card" ? "layers" : "square");
+		const first = cells[0] ? this.canvas.nodes.get(cells[0]) : undefined;
+		const name = first ? plainTitle(nodeText(first.getData())) : "";
+		ghost.createSpan({ cls: "opc-toc-ghost-label", text: name.length > 28 ? `${name.slice(0, 27)}…` : name || "…" });
 		source.addClass("is-dragged");
-		this.drag = { moving, ghost, dx: x - r.left, dy: y - r.top, drop: null, ...(many ? { many } : {}) };
+		this.drag = { moving, ghost, dx: 0, dy: 0, drop: null, ...(many ? { many } : {}) };
 		this.el.addClass("is-dragging-cell");
 		if (many && many.length > 1) {
 			// The picked cells go together: a badge says how many.
@@ -1406,10 +1416,23 @@ export class TocView {
 			d.cross = other.crossSpot(x, y, this.draggedCells(d), this.level.page, this.draggedGroup(d));
 			return;
 		}
+		this.dropIcons.hide();
 		if (d.many) return this.moveMany(d, x, y);
-		// A group or sub-group held over the middle of a card (a single card: over its very middle,
-		// the rest of the middle makes a sub-group): into that card's frame.
-		d.into = d.moving.kind === "card" && isSep(d.moving.card) ? null : this.intoAt(x, y, d.moving, d.moving.kind === "card" ? INTO_ZONE : SUB_ZONE);
+		// Over the middle of a card two icons show: the left half takes what moves into that
+		// card's frame, the right half groups a single card with it. A group or sub-group only
+		// goes into the frame (the whole middle).
+		const card = d.moving.kind === "card";
+		d.into = d.moving.kind === "card" && isSep(d.moving.card) ? null : this.intoAt(x, y, d.moving, SUB_ZONE);
+		if (d.into && card) {
+			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(d.into)}"]`);
+			const r = cell?.getBoundingClientRect();
+			const left = !!r && x < r.left + r.width / 2;
+			if (cell) this.showDropIcons(cell, left ? "into" : "group", true);
+			if (!left) d.into = null;
+		} else if (d.into) {
+			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(d.into)}"]`);
+			if (cell) this.showDropIcons(cell, "into", false);
+		}
 		if (d.into) {
 			d.drop = null;
 			d.name = null;
@@ -1441,6 +1464,7 @@ export class TocView {
 			const inner = (1 - SUB_ZONE) / 2;
 			if (fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner) {
 				d.into = id;
+				this.showDropIcons(cell, "into", false);
 				return this.showIntoGuide(id);
 			}
 		}
@@ -1546,6 +1570,17 @@ export class TocView {
 	}
 
 	/** The outline around a card the picked cells go into. */
+	/** The two drop icons over the middle of `cell` (only "into" when `both` is off), `on` lit. */
+	private showDropIcons(cell: HTMLElement, on: "into" | "group", both: boolean): void {
+		const r = cell.getBoundingClientRect();
+		const root = this.el.getBoundingClientRect();
+		const icons = this.dropIcons;
+		icons.toggleClass("is-single", !both);
+		icons.dataset.on = on;
+		icons.show();
+		icons.setCssProps({ "--opc-drop-x": `${Math.round(r.left + r.width / 2 - root.left)}px`, "--opc-drop-y": `${Math.round(r.top + r.height / 2 - root.top)}px` });
+	}
+
 	private showIntoGuide(id: string): void {
 		const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
 		if (!r) return void this.guide.hide();
@@ -1799,6 +1834,7 @@ export class TocView {
 		this.el.removeClass("is-dragging-cell");
 		d.ghost.remove();
 		this.guide.hide();
+		this.dropIcons.hide();
 		d.other?.hideGuide();
 		this.sheet.querySelectorAll(".is-dragged").forEach((el) => el.removeClass("is-dragged"));
 	}

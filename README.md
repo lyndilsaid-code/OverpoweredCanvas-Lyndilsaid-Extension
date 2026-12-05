@@ -97,17 +97,20 @@ of their own, as tall as their row between cells, stopping at a group's border) 
 direction, full length (across the whole frame, also from a column) and delete in their menu,
 and no place in the hierarchy; the **lasso** (stays on until turned off) picks cards by drawing
 around them or tapping them, and a long press, right click or **⋯** opens their menu: cut, copy,
-paste next to a card (also inside its group) or inside it (as its children), background, border,
+move up one level (out of the card above, next to it), paste next to a card (also inside its group) or inside it (as its children), background, border,
 border thickness, border color, text size, font, delete. Dragging a picked card moves all the picks
 (a badge counts them): next to a card, below a group in its cell, or into a card's frame. Any card
 can be dropped below a group, in the same cell. At real size a round handle resizes a card (the
 board card follows and keeps that size), an empty new card stays for pen writing, and a card with
 very long text wraps at the width of the frame's widest row. Pen marks keep their spot on their
 card through every move and re-layout. A group or sub-group dragged onto the middle of a card goes
-into that card's frame, keeping its layout, outlines and names; a single card held over the very
-center of another card goes into its frame too (also inside a sub-group). A card's background color shows
+into that card's frame, keeping its layout, outlines and names. While dragging, a small token above
+the finger stands for what moves (the cards stay in sight), and over the middle of a card two icons
+appear: the left one (an arrow into a box) puts a single card into that card's frame (also inside a
+sub-group), the right one (two joined boxes) forms a group with it. A card's background color shows
 in the grid over any card background a CSS snippet sets, and the line under the frame's name takes
-the frame's border color, at the frame's border thickness. A level with many cards can be split into
+the frame's border color, at the frame's border thickness. A long frame name wraps: the frame
+stays as wide as its cards. A level with many cards can be split into
 as many **frames** as you like, laid out in lines: in the free layout, start dragging a cell or
 group and drop it on one of the **New frame** boxes (at the end of each line of frames, or on a
 new line below); the extra frames carry a link icon, cells move between them like anywhere else,
