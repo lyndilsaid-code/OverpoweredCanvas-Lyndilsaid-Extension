@@ -89,6 +89,10 @@ interface Finger {
 	fake0: Pt;
 	/** One finger on the empty board pans faster. */
 	board: boolean;
+	/** Where the views were last told this finger is, and what it pressed. */
+	sent: Pt;
+	target: EventTarget | null;
+	primary: boolean;
 }
 
 /** The core board's own background, where one finger pans. */
@@ -118,7 +122,7 @@ class Fingers {
 		}
 		if (!this.el.contains(e.target as Node)) return;
 		const at = { x: e.clientX, y: e.clientY };
-		this.fingers.set(e.pointerId, { real: at, fake: at, real0: at, fake0: at, board: onBoard(e.target) });
+		this.fingers.set(e.pointerId, { real: at, fake: at, real0: at, fake0: at, board: onBoard(e.target), sent: at, target: e.target, primary: e.isPrimary });
 		this.rebase();
 	};
 
@@ -150,6 +154,19 @@ class Fingers {
 		const at = this.place(e.pointerId);
 		if (!at || (this.k === 1 && !this.changed(f))) return;
 		this.resend(e, at, at.x - fromX, at.y - fromY);
+		f.sent = at;
+		// In a pinch the other finger's place changed too (the spread and middle are worked out
+		// from both): the views hear it now. Told only when it moved itself, they saw its old place
+		// against this one's new place, and the view jumped sideways instead of zooming (5 Dec).
+		const ids = [...this.fingers.keys()];
+		if (ids.length < 2 || (e.pointerId !== ids[0] && e.pointerId !== ids[1])) return;
+		const otherId = e.pointerId === ids[0] ? ids[1]! : ids[0]!;
+		const o = this.fingers.get(otherId)!;
+		if (Math.abs(o.fake.x - o.sent.x) < 0.5 && Math.abs(o.fake.y - o.sent.y) < 0.5) return;
+		const mx = o.fake.x - o.sent.x;
+		const my = o.fake.y - o.sent.y;
+		o.sent = o.fake;
+		this.resend(e, o.fake, mx, my, { id: otherId, primary: o.primary, target: o.target });
 	};
 
 	up = (e: PointerEvent): void => {
@@ -166,14 +183,14 @@ class Fingers {
 	};
 
 	/** Hands the views the event with the finger at `at` instead. */
-	private resend(e: PointerEvent, at: Pt, mx: number, my: number): void {
-		const target = e.target;
+	private resend(e: PointerEvent, at: Pt, mx: number, my: number, as?: { id: number; primary: boolean; target: EventTarget | null }): void {
+		const target = as ? as.target : e.target;
 		if (!target) return;
-		e.stopImmediatePropagation();
+		if (!as) e.stopImmediatePropagation();
 		const copy = new PointerEvent(e.type, {
-			pointerId: e.pointerId,
+			pointerId: as ? as.id : e.pointerId,
 			pointerType: e.pointerType,
-			isPrimary: e.isPrimary,
+			isPrimary: as ? as.primary : e.isPrimary,
 			width: e.width,
 			height: e.height,
 			pressure: e.pressure,
@@ -202,7 +219,9 @@ class Fingers {
 		// Views that read the coalesced moves (the pen, the lasso) get this one.
 		Object.defineProperty(copy, "getCoalescedEvents", { value: () => [copy] });
 		ours.add(copy);
-		target.dispatchEvent(copy);
+		// A view that captured the finger gets it where the capture sends it.
+		const to = as && target instanceof Element && target.isConnected ? target : as ? this.el : target;
+		to.dispatchEvent(copy);
 		if (copy.defaultPrevented) e.preventDefault();
 	}
 }
