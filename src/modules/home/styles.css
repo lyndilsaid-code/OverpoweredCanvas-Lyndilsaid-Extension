@@ -430,9 +430,12 @@ body.opc-mod-home .opc-home-quick-label {
 	color: var(--text-normal);
 }
 /* The home screen's own folders (last opened, presets, system, by type) and presets. */
-body.opc-mod-home .opc-home-folders {
-	width: 100%;
-	max-width: 760px;
+/* Last opened and Presets: in the middle, under Notes and Library. */
+body.opc-mod-home .opc-home-start .opc-home-grid.opc-home-folders {
+	align-self: center;
+	width: auto;
+	grid-template-columns: repeat(2, min(var(--opc-home-tile), 42vw));
+	justify-content: center;
 }
 body.opc-mod-home .opc-home-tile.is-virtual .opc-home-face {
 	display: flex;

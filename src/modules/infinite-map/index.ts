@@ -10,6 +10,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
 import { infiniteMapHost } from "./api";
 import { autoResizeHost } from "../auto-resize/api";
+import { relayoutMap } from "../auto-layout/arrange";
 import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
@@ -117,10 +118,22 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			});
 		};
 
-		const close = (canvas: CanvasLike) => {
+		const close = (canvas: CanvasLike, relayout = true) => {
 			const set = sets.get(canvas);
 			if (!set) return;
 			storePanes(canvas);
+			// Cards changed in the map (new, written, sized, moved) may overlap on the board: maps with a
+			// recorded layout arrange themselves again, once the map is closed (5 Dec).
+			const roots = relayout ? [...new Set(set.maps.flatMap((m) => m.editedRoots()))] : [];
+			if (roots.length)
+				window.setTimeout(() => {
+					void (async () => {
+						for (const id of roots) {
+							const node = canvas.nodes.get(id);
+							if (node) await relayoutMap(ctx, canvas, node);
+						}
+					})().catch((e) => logError("infinite-map: board layout after closing", e));
+				}, 50);
 			sets.delete(canvas);
 			for (const line of set.lines) line.remove();
 			for (const m of set.maps) m.destroy();
@@ -236,7 +249,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		ctx.on("root-extra-change", (c) => changed(c));
 		ctx.onSettingsChange(() => allMaps().forEach((m) => m.refreshAll()));
 
-		ctx.register(() => [...sets.keys()].forEach(close));
+		ctx.register(() => [...sets.keys()].forEach((c) => close(c, false)));
 		// Blocks dragged from a note or the drawer can land on an open map.
 		const target = (x: number, y: number) => {
 			for (const m of allMaps()) {
@@ -278,7 +291,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			}
 			return () => {
 				group?.remove();
-				close(canvas);
+				close(canvas, false);
 			};
 		});
 	},

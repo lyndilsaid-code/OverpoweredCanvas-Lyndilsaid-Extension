@@ -152,7 +152,9 @@ of the card that connector leads to; never a parent in between; or into the gap 
 siblings to place it among them (between siblings far apart, anywhere in the empty space between their cards), also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
-Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling; the
+Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
+hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
+recorded layout arranges itself again on the board; the
 **−** button on a tapped card's edge, on its children's side (or **Collapse branch** in its menu), folds the whole branch away
 and then shows how many cards are hidden (tap it to expand; the board folds the same branch, `collapsed`); the
 lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
@@ -184,12 +186,13 @@ its notes); presets sit in folders of presets and sub-folders; a preset's menu o
 to another preset, removed; add a note or folder, add the open tabs), replaces with the open tabs, renames, moves or
 deletes it. Commands: **Home screen: create a preset from the open tabs** (tab order), **Home screen: add this note to
 a preset…** (with a search), **Home screen: open a preset…**; a tile's menu has **Add to a preset…**. The last opened
-list, the presets and the System folders are kept in the plugin's settings (`data.json`), so they travel with the
+list, the presets and the Plugins and system folders are kept in the plugin's settings (`data.json`), so they travel with the
 vault and its sync. If it stays black, **Home screen: check why it is not shown** (or **Check now** in its settings,
 and by itself when a home tab is not drawn) saves a note, *Home check*, to send with a report. **Notes** shows the vault as big tiles, folder by folder (notes with their first lines,
 canvases, pictures, other files), with a path to go back up and a search in the folder and below it. At the top
-of the notes, **System** groups the plugin's own files folder and the folders put there from their menu (**Put in the
-System folder**), and **By file type** shows every file of the vault by kind (notes, canvases, bases, PDF, EPUB,
+of the notes, **Plugins and system** groups the plugin's own files folder, the top folders with no note inside that
+hold scripts, styles or data, and the folders put there from their menu; the notes show only notes, canvases and their
+folders (setting **Only notes and canvases in Notes**), and **By file type** shows every file of the vault by kind (notes, canvases, bases, PDF, EPUB,
 pictures, videos, audio, CSS, code and data, other files). New
 notes, canvases and folders are made in the folder shown (after asking their name); while the home screen
 is the open tab, Obsidian's own New note and New canvas put the file there too (setting). A long press or a

@@ -22,6 +22,9 @@ export const HOME_VIEW = "opc-home";
 const IMAGE = /^(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 const BOOK = /^(pdf|epub)$/i;
 const SIZE_STEP = 30;
+/** Kinds that are someone's own content even in a folder without notes. */
+const MEDIA = new Set(["pdf", "epub", "images", "video", "audio"]);
+const isNoteFile = (f: TFile) => /^(md|canvas)$/i.test(f.extension);
 
 /** start, notes (folder = vault path), recent, presets (folder = folder of presets id), preset (folder = preset id), types (folder = kind), system. */
 type Page = "start" | "notes" | "recent" | "presets" | "preset" | "types" | "system";
@@ -160,6 +163,8 @@ export class HomeView extends ItemView {
 	}
 
 	render(): void {
+		this.systemCache = null;
+		this.notesCache.clear();
 		const el = this.contentEl;
 		const scroll = el.scrollTop;
 		el.empty();
@@ -542,12 +547,65 @@ export class HomeView extends ItemView {
 
 	/** Folders kept in the System folder: the plugin's own files folder, and those put there from their menu. */
 	private isSystem(path: string): boolean {
-		return this.ctx.settings.systemFolders.includes(path) || path === normalizePath(this.ctx.filesFolder());
+		return this.systemSet().has(path);
+	}
+
+	/** Paths of the System folders, worked out once per drawing. */
+	private systemCache: Set<string> | null = null;
+	/** Whether a folder holds a note or a canvas (at any depth), once per drawing. */
+	private notesCache = new Map<string, boolean>();
+
+	private systemSet(): Set<string> {
+		if (this.systemCache) return this.systemCache;
+		const set = new Set<string>([normalizePath(this.ctx.filesFolder()), ...this.ctx.settings.systemFolders]);
+		// By themselves: folders at the top of the vault with no note or canvas inside and files that
+		// are not pictures, books, videos or sounds (plugin folders: scripts, snippets, data).
+		if (this.ctx.settings.notesOnly)
+			for (const c of this.app.vault.getRoot().children) {
+				if (!(c instanceof TFolder) || !this.shown(c) || this.hasNotes(c)) continue;
+				if (this.hasOtherFiles(c)) set.add(c.path);
+			}
+		this.systemCache = set;
+		return set;
+	}
+
+	private hasNotes(f: TFolder): boolean {
+		const known = this.notesCache.get(f.path);
+		if (known !== undefined) return known;
+		let yes = false;
+		for (const c of f.children) {
+			if (!this.shown(c)) continue;
+			if (c instanceof TFile ? isNoteFile(c) : c instanceof TFolder && this.hasNotes(c)) {
+				yes = true;
+				break;
+			}
+		}
+		this.notesCache.set(f.path, yes);
+		return yes;
+	}
+
+	private hasOtherFiles(f: TFolder): boolean {
+		for (const c of f.children) {
+			if (!this.shown(c)) continue;
+			if (c instanceof TFile && !MEDIA.has(kindOf(c.extension))) return true;
+			if (c instanceof TFolder && this.hasOtherFiles(c)) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * What a folder shows. In the notes (setting on): only notes, canvases and the folders that hold
+	 * some, without the System folders; pictures, books and other files are in By file type. Inside a
+	 * System folder (or a folder without notes), everything.
+	 */
+	private kidsOf(f: TFolder): TAbstractFile[] {
+		const all = f.children.filter((c) => this.shown(c));
+		if (!this.ctx.settings.notesOnly || this.isSystem(f.path) || (!f.isRoot() && !this.hasNotes(f))) return all;
+		return all.filter((c) => (c instanceof TFile ? isNoteFile(c) : c instanceof TFolder && this.hasNotes(c) && !this.isSystem(c.path)));
 	}
 
 	private systemFolders(): TFolder[] {
-		const paths = [normalizePath(this.ctx.filesFolder()), ...this.ctx.settings.systemFolders];
-		return [...new Set(paths)].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f): f is TFolder => f instanceof TFolder);
+		return [...this.systemSet()].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f): f is TFolder => f instanceof TFolder);
 	}
 
 	private renderSystem(): void {
@@ -663,14 +721,13 @@ export class HomeView extends ItemView {
 		const found: Item[] = [];
 		if (q) {
 			const walk = (f: TFolder) => {
-				for (const c of f.children) {
-					if (!this.shown(c)) continue;
+				for (const c of this.kidsOf(f)) {
 					if (c.name.toLocaleLowerCase().includes(q)) found.push(this.entry(c));
 					if (c instanceof TFolder) walk(c);
 				}
 			};
 			walk(folder);
-		} else for (const c of folder.children) if (this.shown(c) && !(c instanceof TFolder && this.isSystem(c.path))) found.push(this.entry(c));
+		} else for (const c of this.kidsOf(folder)) found.push(this.entry(c));
 		const items = sortEntries(found, this.ctx.settings.sort);
 		// At the top of the notes: the System folder (plugin folders) and the files by type.
 		if (!q && folder.isRoot()) {
@@ -744,7 +801,7 @@ export class HomeView extends ItemView {
 			if (ext !== "md") face.createDiv({ cls: "opc-home-kind", text: ext.toUpperCase() });
 		}
 		if (!tile.hasClass("is-name-only")) tile.createDiv({ cls: "opc-home-name", text: it.name });
-		const meta = [opts.meta ?? "", f instanceof TFolder ? t("home.items", { n: f.children.filter((c) => this.shown(c)).length }) : ""].filter(Boolean).join(" · ");
+		const meta = [opts.meta ?? "", f instanceof TFolder ? t("home.items", { n: this.kidsOf(f).length }) : ""].filter(Boolean).join(" · ");
 		const place = where && f.parent && !f.parent.isRoot() ? f.parent.path : "";
 		if (meta || place) tile.createDiv({ cls: "opc-home-meta", text: [place, meta].filter(Boolean).join(" · ") });
 		pressable(
@@ -771,7 +828,7 @@ export class HomeView extends ItemView {
 
 	/** What a folder holds, in a few lines on its tile. */
 	private folderContents(face: HTMLElement, f: TFolder): void {
-		const kids = sortEntries(f.children.filter((c) => this.shown(c)).map((c) => this.entry(c)), this.ctx.settings.sort);
+		const kids = sortEntries(this.kidsOf(f).map((c) => this.entry(c)), this.ctx.settings.sort);
 		if (!kids.length) {
 			setIcon(face, "folder");
 			return;
