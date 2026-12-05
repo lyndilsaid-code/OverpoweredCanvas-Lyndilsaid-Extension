@@ -32,10 +32,12 @@ body.opc-mod-branch-collapse .canvas-node > .opc-branch-toggle.is-collapsed {
 	background-color: var(--interactive-accent);
 	border-color: var(--interactive-accent);
 }
-body.opc-mod-branch-collapse .opc-branch-toggle[data-side="right"] { left: 100%; top: 50%; transform: translate(6px, -50%); }
-body.opc-mod-branch-collapse .opc-branch-toggle[data-side="left"] { right: 100%; top: 50%; transform: translate(-6px, -50%); }
-body.opc-mod-branch-collapse .opc-branch-toggle[data-side="down"] { top: 100%; left: 50%; transform: translate(-50%, 6px); }
-body.opc-mod-branch-collapse .opc-branch-toggle[data-side="up"] { bottom: 100%; left: 50%; transform: translate(-50%, -6px); }
+/* On the card's edge, half in and half out: the mind map's "+" dots sit outside the card, past it,
+   so the two never cover each other (before 0.55.0 the badge sat where the child "+" is). */
+body.opc-mod-branch-collapse .opc-branch-toggle[data-side="right"] { left: 100%; top: 50%; transform: translate(-50%, -50%); }
+body.opc-mod-branch-collapse .opc-branch-toggle[data-side="left"] { left: 0; top: 50%; transform: translate(-50%, -50%); }
+body.opc-mod-branch-collapse .opc-branch-toggle[data-side="down"] { top: 100%; left: 50%; transform: translate(-50%, -50%); }
+body.opc-mod-branch-collapse .opc-branch-toggle[data-side="up"] { top: 0; left: 50%; transform: translate(-50%, -50%); }
 /* Zoomed far out the hover toggles can't be used anyway; leaving them out of the layout keeps panning fast. */
 body.opc-mod-branch-collapse .canvas-wrapper.mod-zoomed-out .canvas-node > .opc-branch-toggle:not(.is-collapsed) {
 	display: none;

@@ -181,7 +181,7 @@ class InkSession {
 		// A hovering pen shows its brush before any press.
 		syncCanvasRect(canvas);
 		this.overlay = host.createDiv({ cls: "opc-ink-overlay" });
-		this.guard = new PalmGuard(this.overlay, surface.view);
+		this.guard = new PalmGuard(this.overlay, surface.view, !surface.fingersNavigate);
 		// Nothing to write text into under the pen (the system's handwriting input would take it).
 		blurTextFields(host.doc);
 		this.preview = host.createSvg("svg", { cls: "opc-ink-preview" });

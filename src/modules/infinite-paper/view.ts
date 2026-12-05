@@ -356,8 +356,9 @@ export class InfinitePaper {
 			const d = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
 			const mx = (a!.x + b!.x) / 2;
 			const my = (a!.y + b!.y) / 2;
-			this.panBy((mx - this.pinch.mx) * navSpeed.k, (my - this.pinch.my) * navSpeed.k);
-			this.zoomAt(fasterFactor(d / this.pinch.d, navSpeed.k), mx, my);
+			// The navigation speed is already in the fingers' positions (the speed layer moves them).
+			this.panBy(mx - this.pinch.mx, my - this.pinch.my);
+			this.zoomAt(d / this.pinch.d, mx, my);
 			this.pinch = { d, mx, my };
 			return;
 		}

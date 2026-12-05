@@ -63,6 +63,12 @@ export class PalmGuard {
 	constructor(
 		private readonly overlay: HTMLElement,
 		private readonly view?: ViewState,
+		/**
+		 * A hovering pen (one held near the screen, not touching it) keeps fingers out too. Views
+		 * where fingers always move and zoom turn it off: the hand holding the pen near the screen
+		 * would block every pinch (the Infinite paper, 0.55.0).
+		 */
+		private readonly hoverKeepsOut = true,
 	) {
 		this.win = overlay.win;
 		overlay.addEventListener("touchstart", this.onTouch, { passive: false });
@@ -115,6 +121,7 @@ export class PalmGuard {
 	/** Call on the overlay's pointermove (pen hover keeps fingers out too). */
 	move(evt: PointerEvent): void {
 		if (evt.pointerType !== "pen") return;
+		if (!this.hoverKeepsOut && !this.penDown.has(evt.pointerId)) return;
 		this.penLast = Date.now();
 		this.penUntil = this.penLast + PEN_GRACE_MS;
 	}

@@ -4,15 +4,18 @@
  * press or a right click gives the menu (open in a new tab, rename, move, delete). New notes,
  * canvases and folders are made in the folder shown.
  */
-import { ItemView, Menu, Notice, TFile, TFolder, normalizePath, setIcon, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { FuzzySuggestModal, ItemView, Menu, Notice, TFile, TFolder, normalizePath, setIcon, type App, type TAbstractFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { pressable, type PressDrag } from "../../ui/press";
+import { commandRunner } from "../../internals/app";
 import { addSubmenu } from "../../ui/submenu";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { ConfirmModal, LIBRARY_VIEW, ShelfPicker } from "../reader/library";
 import { SIDECAR_SUFFIX } from "../reader/highlights";
-import { FOLDER_COLORS, autoColor, freePath, isInside, previewOf, safeName, sortEntries, type Entry } from "./items";
+import { FILE_KINDS, FOLDER_COLORS, autoColor, freePath, isInside, kindOf, previewOf, safeName, sortEntries, type Entry } from "./items";
+import { PathPicker, PresetPicker, addToPreset, openPreset, openTabFiles, presetFromTabs, vaultItems, visibleFile } from "./preset-actions";
+import { addNode, allFolders, editNode, findNode, itemsOf, moveNode, newId, removeNode, shift, trail, type Preset, type PresetNode } from "./presets";
 import { TILE_MAX, TILE_MIN, type HomeSettings } from "./settings";
 
 export const HOME_VIEW = "opc-home";
@@ -20,7 +23,25 @@ const IMAGE = /^(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 const BOOK = /^(pdf|epub)$/i;
 const SIZE_STEP = 30;
 
-type Page = "start" | "notes";
+/** start, notes (folder = vault path), recent, presets (folder = folder of presets id), preset (folder = preset id), types (folder = kind), system. */
+type Page = "start" | "notes" | "recent" | "presets" | "preset" | "types" | "system";
+const PAGES: readonly Page[] = ["start", "notes", "recent", "presets", "preset", "types", "system"];
+
+interface TileOptions {
+	open?: () => void;
+	menu?: (x: number, y: number) => void;
+	meta?: string;
+}
+
+interface VirtualTile {
+	icon: string;
+	name: string;
+	meta?: string;
+	color?: string;
+	cls?: string;
+	open: () => void;
+	menu?: (x: number, y: number) => void;
+}
 
 interface Item extends Entry {
 	file: TAbstractFile;
@@ -51,7 +72,25 @@ export class HomeView extends ItemView {
 		return HOME_VIEW;
 	}
 	getDisplayText(): string {
-		return this.ctx.t(this.page === "notes" ? "home.notes" : "home.title");
+		const t = this.ctx.t;
+		switch (this.page) {
+			case "notes":
+				return t("home.notes");
+			case "recent":
+				return t("home.lastOpened");
+			case "presets":
+				return t("home.presets");
+			case "preset": {
+				const hit = findNode(this.ctx.settings.presets, this.folder);
+				return hit?.node.name ?? t("home.presets");
+			}
+			case "types":
+				return t("home.byType");
+			case "system":
+				return t("home.system");
+			default:
+				return t("home.title");
+		}
 	}
 	override getIcon(): string {
 		return "home";
@@ -63,7 +102,7 @@ export class HomeView extends ItemView {
 
 	override async setState(state: unknown, result: ViewStateResult): Promise<void> {
 		const s = (state ?? {}) as { page?: unknown; folder?: unknown };
-		if (s.page === "start" || s.page === "notes") this.page = s.page;
+		if (PAGES.includes(s.page as Page)) this.page = s.page as Page;
 		if (typeof s.folder === "string") this.folder = s.folder;
 		await super.setState(state, result);
 		this.render();
@@ -130,6 +169,11 @@ export class HomeView extends ItemView {
 			this.observer?.disconnect();
 			(this.leaf as unknown as { updateHeader?(): void }).updateHeader?.();
 			if (this.page === "notes") this.renderNotes();
+			else if (this.page === "recent") this.renderRecent();
+			else if (this.page === "presets") this.renderPresets();
+			else if (this.page === "preset") this.renderPreset();
+			else if (this.page === "types") this.renderTypes();
+			else if (this.page === "system") this.renderSystem();
 			else this.renderStart();
 			el.scrollTop = scroll;
 		} catch (e) {
@@ -150,6 +194,21 @@ export class HomeView extends ItemView {
 		const t = this.ctx.t;
 		const el = this.contentEl.createDiv({ cls: "opc-home-start" });
 		el.createEl("h1", { cls: "opc-home-hello", text: this.app.vault.getName() });
+		// Quick actions: new note, search, open a PDF, new canvas, new base, the settings.
+		const row = el.createDiv({ cls: "opc-home-quick" });
+		const quick = (icon: string, label: string, run: () => void) => {
+			const b = row.createEl("button", { cls: "opc-home-quick-btn", attr: { "aria-label": label } });
+			setIcon(b.createSpan({ cls: "opc-home-quick-icon" }), icon);
+			b.createSpan({ cls: "opc-home-quick-label", text: label });
+			b.addEventListener("click", run);
+		};
+		const here = () => this.newFileParent();
+		quick("file-plus", t("home.quick.note"), () => this.create(here(), "md"));
+		quick("search", t("home.searchNote"), () => this.searchNote());
+		quick("book-open", t("home.openPdf"), () => this.openPdf());
+		quick("layout-dashboard", t("home.quick.canvas"), () => this.create(here(), "canvas"));
+		quick("table", t("home.newBase"), () => this.create(here(), "base"));
+		quick("settings", t("home.settings"), () => this.ctx.openPluginSettings());
 		const big = el.createDiv({ cls: "opc-home-big" });
 		const choice = (icon: string, label: string, run: () => void) => {
 			const b = big.createDiv({ cls: "opc-home-choice", attr: { role: "button", tabindex: "0" } });
@@ -160,7 +219,7 @@ export class HomeView extends ItemView {
 				if (e.key === "Enter" || e.key === " ") run();
 			});
 		};
-		choice("files", t("home.notes"), () => this.show("notes"));
+		choice("files", t("home.notes"), () => this.show("notes", ""));
 		if (activeDocument.body.hasClass("opc-mod-reader")) choice("library", t("reader.library"), () => void this.leaf.setViewState({ type: LIBRARY_VIEW, active: true }));
 		const favorites = this.ctx.settings.favorites.map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f): f is TAbstractFile => !!f && this.shown(f));
 		this.watchPreviews();
@@ -169,15 +228,335 @@ export class HomeView extends ItemView {
 			const grid = el.createDiv({ cls: "opc-home-grid" });
 			for (const f of favorites) this.tile(grid, this.entry(f), true);
 		}
-		const recent = this.app.workspace
-			.getLastOpenFiles()
-			.map((p) => this.app.vault.getAbstractFileByPath(p))
-			.filter((f): f is TFile => f instanceof TFile)
-			.slice(0, 8);
-		if (!recent.length) return;
-		el.createDiv({ cls: "opc-home-section", text: t("home.recent") });
-		const grid = el.createDiv({ cls: "opc-home-grid" });
-		for (const f of recent) this.tile(grid, { name: f.basename, path: f.path, folder: false, mtime: f.stat.mtime, file: f }, true);
+		// Two folders: the files opened last, and the presets.
+		const grid = el.createDiv({ cls: "opc-home-grid opc-home-folders" });
+		this.virtualTile(grid, { icon: "history", name: t("home.lastOpened"), meta: t("home.items", { n: this.recentFiles().length }), color: "#1098ad", open: () => this.show("recent", "") });
+		this.virtualTile(grid, { icon: "layers", name: t("home.presets"), meta: t("home.items", { n: this.ctx.settings.presets.length }), color: "#7048e8", open: () => this.show("presets", "") });
+	}
+
+	/** Where new files from the start page go (Obsidian's own setting for new files). */
+	private newFileParent(): TFolder {
+		try {
+			return this.app.fileManager.getNewFileParent("");
+		} catch {
+			return this.app.vault.getRoot();
+		}
+	}
+
+	private searchNote(): void {
+		// Obsidian's quick switcher; without it, a picker of the vault's files.
+		const runner = commandRunner(this.app);
+		if (runner?.executeCommandById("switcher:open")) return;
+		new PathPicker(this.app, this.ctx.t("home.pickFile"), vaultItems(this.app, false), (f) => this.open(f, false)).open();
+	}
+
+	private openPdf(): void {
+		const pdfs = vaultItems(this.app, false, (f) => f.extension.toLowerCase() === "pdf");
+		if (!pdfs.length) return void new Notice(this.ctx.t("home.noPdf"));
+		new PathPicker(this.app, this.ctx.t("home.pickFile"), pdfs, (f) => this.open(f, false)).open();
+	}
+
+	/** The files opened last that still exist, newest first. */
+	private recentFiles(): TFile[] {
+		const seen = new Set<string>();
+		const out: TFile[] = [];
+		for (const p of [...this.ctx.settings.recent, ...this.app.workspace.getLastOpenFiles()]) {
+			if (seen.has(p)) continue;
+			seen.add(p);
+			const f = this.app.vault.getAbstractFileByPath(p);
+			if (f instanceof TFile && this.shown(f)) out.push(f);
+		}
+		return out;
+	}
+
+	/** A tile that is not a vault file: one of the home screen's own folders. */
+	private virtualTile(grid: HTMLElement, v: VirtualTile): HTMLElement {
+		const tile = grid.createDiv({ cls: `opc-home-tile is-folder is-virtual ${v.cls ?? ""}`.trim() });
+		if (v.color) {
+			tile.addClass("has-color");
+			tile.style.setProperty("--opc-folder-color", v.color);
+		}
+		const face = tile.createDiv({ cls: "opc-home-face" });
+		setIcon(face.createDiv({ cls: "opc-home-virtual-icon" }), v.icon);
+		tile.createDiv({ cls: "opc-home-name", text: v.name });
+		if (v.meta) tile.createDiv({ cls: "opc-home-meta", text: v.meta });
+		pressable(tile, () => v.open(), (x, y) => (v.menu ? v.menu(x, y) : v.open()), 550);
+		return tile;
+	}
+
+	/** The bar of the home screen's own pages: the way back and the page's buttons. */
+	private pageHead(path: { label: string; run?: () => void }[]): { actions: HTMLElement; button: (icon: string, label: string, run: () => void) => HTMLElement } {
+		const t = this.ctx.t;
+		const head = this.contentEl.createDiv({ cls: "opc-home-head" });
+		const make = (parent: HTMLElement, icon: string, label: string, run: () => void) => {
+			const b = parent.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			b.addEventListener("click", run);
+			return b;
+		};
+		make(head, "home", t("home.title"), () => this.show("start", "")).addClass("opc-home-homebtn");
+		const crumbs = head.createDiv({ cls: "opc-home-crumbs" });
+		path.forEach((p, i) => {
+			if (i) crumbs.createSpan({ cls: "opc-home-sep", text: "›" });
+			const b = crumbs.createEl("button", { cls: `opc-home-crumb${i === path.length - 1 ? " is-current" : ""}`, text: p.label });
+			if (p.run) b.addEventListener("click", p.run);
+		});
+		const actions = head.createDiv({ cls: "opc-home-actions" });
+		return { actions, button: (icon, label, run) => make(actions, icon, label, run) };
+	}
+
+	// ---------- last opened ----------
+
+	private renderRecent(): void {
+		const t = this.ctx.t;
+		const { button } = this.pageHead([{ label: t("home.lastOpened") }]);
+		button("eraser", t("home.clearRecent"), () => void this.ctx.updateSettings({ recent: [] }));
+		const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+		this.watchPreviews();
+		const files = this.recentFiles();
+		if (!files.length) grid.createDiv({ cls: "opc-home-empty", text: t("home.recentEmpty") });
+		for (const f of files) this.tile(grid, this.entry(f), true);
+	}
+
+	// ---------- presets ----------
+
+	private presetTrail(folderId: string): { label: string; run?: () => void }[] {
+		const t = this.ctx.t;
+		return [{ label: t("home.presets"), run: () => this.show("presets", "") }, ...trail(this.ctx.settings.presets, folderId).map((f) => ({ label: f.name, run: () => this.show("presets", f.id) }))];
+	}
+
+	private setPresets(presets: PresetNode[]): void {
+		void this.ctx.updateSettings({ presets });
+	}
+
+	private renderPresets(): void {
+		const t = this.ctx.t;
+		const tree = this.ctx.settings.presets;
+		if (this.folder && findNode(tree, this.folder)?.node.kind !== "folder") this.folder = "";
+		const here = this.folder;
+		const { button } = this.pageHead(this.presetTrail(here));
+		button("copy-plus", t("home.preset.new"), () => presetFromTabs(this.app, this.ctx, here));
+		button("file-plus", t("home.preset.newEmpty"), () =>
+			new TextPromptModal(this.app, t, { title: t("home.preset.newEmpty"), placeholder: t("home.preset.name") }, (name) => {
+				const preset: Preset = { kind: "preset", id: newId(), name, entries: [] };
+				this.setPresets(addNode(this.ctx.settings.presets, preset, here));
+			}).open(),
+		);
+		button("folder-plus", t("home.preset.newFolder"), () =>
+			new TextPromptModal(this.app, t, { title: t("home.preset.newFolder"), placeholder: t("home.folderName") }, (name) => {
+				this.setPresets(addNode(this.ctx.settings.presets, { kind: "folder", id: newId(), name, items: [] }, here));
+			}).open(),
+		);
+		const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+		const items = itemsOf(tree, here);
+		if (!items.length) grid.createDiv({ cls: "opc-home-empty", text: t("home.preset.empty") });
+		items.forEach((n, i) => {
+			if (n.kind !== "folder") return;
+			this.virtualTile(grid, { icon: "folder", name: n.name, meta: t("home.items", { n: n.items.length }), color: autoColor(i), open: () => this.show("presets", n.id), menu: (x, y) => this.presetMenu(n, x, y) });
+		});
+		for (const n of items) {
+			if (n.kind !== "preset") continue;
+			this.virtualTile(grid, { icon: "layers", name: n.name, meta: t("home.preset.count", { n: n.entries.length }), cls: "is-preset", open: () => openPreset(this.app, this.ctx, n), menu: (x, y) => this.presetMenu(n, x, y) });
+		}
+	}
+
+	/** The menu of a preset or of a folder of presets. */
+	private presetMenu(n: PresetNode, x: number, y: number): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		if (n.kind === "preset") {
+			menu.addItem((i) => i.setTitle(t("home.preset.open")).setIcon("play").onClick(() => openPreset(this.app, this.ctx, n)));
+			menu.addItem((i) => i.setTitle(t("home.preset.edit")).setIcon("pencil-line").onClick(() => this.show("preset", n.id)));
+			menu.addItem((i) =>
+				i
+					.setTitle(t("home.preset.replace"))
+					.setIcon("refresh-cw")
+					.onClick(() => {
+						const tabs = openTabFiles(this.app);
+						if (!tabs.length) return void new Notice(t("home.preset.noTabs"));
+						this.setPresets(
+							editNode(this.ctx.settings.presets, n.id, (m) => {
+								if (m.kind === "preset") m.entries = tabs;
+							}),
+						);
+					}),
+			);
+		} else menu.addItem((i) => i.setTitle(t("home.open")).setIcon("folder-open").onClick(() => this.show("presets", n.id)));
+		menu.addSeparator();
+		menu.addItem((i) =>
+			i
+				.setTitle(t("home.rename"))
+				.setIcon("pencil")
+				.onClick(() =>
+					new TextPromptModal(this.app, t, { title: t("home.rename"), value: n.name }, (name) =>
+						this.setPresets(
+							editNode(this.ctx.settings.presets, n.id, (m) => {
+								m.name = name;
+							}),
+						),
+					).open(),
+				),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("home.preset.moveTo"))
+				.setIcon("folder-input")
+				.onClick(() => {
+					const places = allFolders(this.ctx.settings.presets, t("home.presets")).filter((f) => !!moveNode(this.ctx.settings.presets, n.id, f.id));
+					new LabelPicker(this.app, t("home.preset.moveTo"), places, (f) => {
+						const moved = moveNode(this.ctx.settings.presets, n.id, f.id);
+						if (moved) this.setPresets(moved);
+					}).open();
+				}),
+		);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("home.delete"))
+				.setIcon("trash-2")
+				.onClick(() =>
+					new ConfirmModal(this.app, t(n.kind === "preset" ? "home.preset.deleteConfirm" : "home.preset.deleteFolderConfirm", { name: n.name }), { ok: t("home.delete"), cancel: t("common.cancel") }, () =>
+						this.setPresets(removeNode(this.ctx.settings.presets, n.id)),
+					).open(),
+				),
+		);
+		menu.showAtPosition({ x, y });
+	}
+
+	private renderPreset(): void {
+		const t = this.ctx.t;
+		const hit = findNode(this.ctx.settings.presets, this.folder);
+		if (hit?.node.kind !== "preset") {
+			this.page = "presets";
+			this.folder = "";
+			return this.renderPresets();
+		}
+		const preset = hit.node;
+		const { button } = this.pageHead([...this.presetTrail(hit.parent?.id ?? ""), { label: preset.name }]);
+		button("play", t("home.preset.open"), () => openPreset(this.app, this.ctx, preset));
+		button("file-plus", t("home.preset.addNote"), () => new PathPicker(this.app, t("home.pickFile"), vaultItems(this.app, true), (f) => addToPreset(this.ctx, preset.id, [f.path])).open());
+		button("copy-plus", t("home.preset.addTabs"), () => {
+			const tabs = openTabFiles(this.app);
+			if (!tabs.length) return void new Notice(t("home.preset.noTabs"));
+			addToPreset(this.ctx, preset.id, tabs);
+		});
+		button("pencil", t("home.rename"), () =>
+			new TextPromptModal(this.app, t, { title: t("home.rename"), value: preset.name }, (name) =>
+				this.setPresets(
+					editNode(this.ctx.settings.presets, preset.id, (m) => {
+						m.name = name;
+					}),
+				),
+			).open(),
+		);
+		const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+		this.watchPreviews();
+		if (!preset.entries.length) grid.createDiv({ cls: "opc-home-empty", text: t("home.preset.emptyOne") });
+		preset.entries.forEach((path, index) => {
+			const menu = (x: number, y: number) => this.entryMenu(preset, index, x, y);
+			const f = this.app.vault.getAbstractFileByPath(path);
+			const meta = `${index + 1}`;
+			if (f) this.tile(grid, this.entry(f), true, { menu, meta });
+			else this.virtualTile(grid, { icon: "file-x", name: path.split("/").pop() ?? path, meta: t("home.preset.missing", { path }), cls: "is-missing", open: () => undefined, menu });
+		});
+	}
+
+	/** The menu of one entry of a preset: its place in the order, another preset, out. */
+	private entryMenu(preset: Preset, index: number, x: number, y: number): void {
+		const t = this.ctx.t;
+		const path = preset.entries[index];
+		if (path === undefined) return;
+		const setEntries = (entries: string[]) =>
+			this.setPresets(
+				editNode(this.ctx.settings.presets, preset.id, (m) => {
+					if (m.kind === "preset") m.entries = entries;
+				}),
+			);
+		const menu = new Menu();
+		const f = this.app.vault.getAbstractFileByPath(path);
+		if (f) menu.addItem((i) => i.setTitle(t("home.open")).setIcon("file").onClick(() => this.open(f, false)));
+		if (index > 0) menu.addItem((i) => i.setTitle(t("home.preset.earlier")).setIcon("arrow-left").onClick(() => setEntries(shift(preset.entries, index, -1))));
+		if (index < preset.entries.length - 1) menu.addItem((i) => i.setTitle(t("home.preset.later")).setIcon("arrow-right").onClick(() => setEntries(shift(preset.entries, index, 1))));
+		menu.addItem((i) =>
+			i
+				.setTitle(t("home.preset.moveEntry"))
+				.setIcon("folder-input")
+				.onClick(() =>
+					new PresetPicker(
+						this.app,
+						this.ctx,
+						t("home.preset.pick"),
+						(to) => {
+							let next = editNode(this.ctx.settings.presets, preset.id, (m) => {
+								if (m.kind === "preset") m.entries.splice(index, 1);
+							});
+							next = editNode(next, to.id, (m) => {
+								if (m.kind === "preset" && !m.entries.includes(path)) m.entries.push(path);
+							});
+							this.setPresets(next);
+						},
+						preset.id,
+					).open(),
+				),
+		);
+		menu.addItem((i) => i.setTitle(t("home.preset.remove")).setIcon("x").onClick(() => setEntries(preset.entries.filter((_, k) => k !== index))));
+		menu.showAtPosition({ x, y });
+	}
+
+	// ---------- by file type, system folders ----------
+
+	private renderTypes(): void {
+		const t = this.ctx.t;
+		const kind = FILE_KINDS.find((k) => k.key === this.folder);
+		const root = { label: t("home.notes"), run: () => this.show("notes", "") };
+		const files = this.app.vault.getFiles().filter((f) => visibleFile(f));
+		if (!kind) {
+			this.pageHead([root, { label: t("home.byType") }]);
+			const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+			FILE_KINDS.forEach((k, i) => {
+				const n = files.filter((f) => kindOf(f.extension) === k.key).length;
+				if (n) this.virtualTile(grid, { icon: k.icon, name: t(`home.kind.${k.key}` as "home.kind.notes"), meta: t("home.files", { n }), color: autoColor(i), open: () => this.show("types", k.key) });
+			});
+			return;
+		}
+		const { actions } = this.pageHead([root, { label: t("home.byType"), run: () => this.show("types", "") }, { label: t(`home.kind.${kind.key}` as "home.kind.notes") }]);
+		const search = actions.createEl("input", { cls: "opc-home-search", attr: { type: "search", placeholder: t("home.search") } });
+		search.value = this.query;
+		const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+		const fill = () => {
+			grid.empty();
+			this.watchPreviews();
+			const q = this.query.trim().toLocaleLowerCase();
+			const list = sortEntries(
+				files.filter((f) => kindOf(f.extension) === kind.key && (!q || f.path.toLocaleLowerCase().includes(q))).map((f) => this.entry(f)),
+				this.ctx.settings.sort,
+			);
+			if (!list.length) grid.createDiv({ cls: "opc-home-empty", text: t("home.noMatch") });
+			for (const it of list) this.tile(grid, it, true);
+		};
+		search.addEventListener("input", () => {
+			this.query = search.value;
+			fill();
+		});
+		fill();
+	}
+
+	/** Folders kept in the System folder: the plugin's own files folder, and those put there from their menu. */
+	private isSystem(path: string): boolean {
+		return this.ctx.settings.systemFolders.includes(path) || path === normalizePath(this.ctx.filesFolder());
+	}
+
+	private systemFolders(): TFolder[] {
+		const paths = [normalizePath(this.ctx.filesFolder()), ...this.ctx.settings.systemFolders];
+		return [...new Set(paths)].map((p) => this.app.vault.getAbstractFileByPath(p)).filter((f): f is TFolder => f instanceof TFolder);
+	}
+
+	private renderSystem(): void {
+		const t = this.ctx.t;
+		this.pageHead([{ label: t("home.notes"), run: () => this.show("notes", "") }, { label: t("home.system") }]);
+		const grid = this.contentEl.createDiv({ cls: "opc-home-grid" });
+		const folders = this.systemFolders();
+		if (!folders.length) grid.createDiv({ cls: "opc-home-empty", text: t("home.system.empty") });
+		for (const f of sortEntries(folders.map((d) => this.entry(d)), "name")) this.tile(grid, f, true);
 	}
 
 	// ---------- notes ----------
@@ -291,8 +670,15 @@ export class HomeView extends ItemView {
 				}
 			};
 			walk(folder);
-		} else for (const c of folder.children) if (this.shown(c)) found.push(this.entry(c));
+		} else for (const c of folder.children) if (this.shown(c) && !(c instanceof TFolder && this.isSystem(c.path))) found.push(this.entry(c));
 		const items = sortEntries(found, this.ctx.settings.sort);
+		// At the top of the notes: the System folder (plugin folders) and the files by type.
+		if (!q && folder.isRoot()) {
+			const t = this.ctx.t;
+			const system = this.systemFolders();
+			if (system.length) this.virtualTile(grid, { icon: "cog", name: t("home.system"), meta: t("home.items", { n: system.length }), color: "#868e96", open: () => this.show("system", "") });
+			this.virtualTile(grid, { icon: "shapes", name: t("home.byType"), meta: t("home.files", { n: this.app.vault.getFiles().filter((f) => visibleFile(f)).length }), color: "#f59f00", open: () => this.show("types", "") });
+		}
 		if (!items.length) grid.createDiv({ cls: "opc-home-empty", text: this.ctx.t(q ? "home.noMatch" : "home.emptyFolder") });
 		for (const it of items) this.tile(grid, it, !!q);
 	}
@@ -317,7 +703,7 @@ export class HomeView extends ItemView {
 		);
 	}
 
-	private tile(grid: HTMLElement, it: Item, where: boolean): void {
+	private tile(grid: HTMLElement, it: Item, where: boolean, opts: TileOptions = {}): void {
 		const t = this.ctx.t;
 		const f = it.file;
 		const tile = grid.createDiv({ cls: "opc-home-tile", attr: { "data-path": f.path } });
@@ -358,16 +744,17 @@ export class HomeView extends ItemView {
 			if (ext !== "md") face.createDiv({ cls: "opc-home-kind", text: ext.toUpperCase() });
 		}
 		if (!tile.hasClass("is-name-only")) tile.createDiv({ cls: "opc-home-name", text: it.name });
-		const meta = f instanceof TFolder ? t("home.items", { n: f.children.filter((c) => this.shown(c)).length }) : "";
+		const meta = [opts.meta ?? "", f instanceof TFolder ? t("home.items", { n: f.children.filter((c) => this.shown(c)).length }) : ""].filter(Boolean).join(" · ");
 		const place = where && f.parent && !f.parent.isRoot() ? f.parent.path : "";
 		if (meta || place) tile.createDiv({ cls: "opc-home-meta", text: [place, meta].filter(Boolean).join(" · ") });
 		pressable(
 			tile,
 			(e) => {
 				if (this.page === "notes" && (this.selecting || e?.shiftKey || e?.ctrlKey || e?.metaKey)) this.toggleSelected(f.path);
+				else if (opts.open) opts.open();
 				else this.open(f, false);
 			},
-			(x, y) => this.menu(f, x, y),
+			(x, y) => (opts.menu ? opts.menu(x, y) : this.menu(f, x, y)),
 			550,
 			this.dragOf(tile, f),
 		);
@@ -657,6 +1044,26 @@ export class HomeView extends ItemView {
 			menu.addItem((i) => i.setTitle(t("home.newNote")).setIcon("file-plus").onClick(() => this.create(f, "md")));
 			menu.addItem((i) => i.setTitle(t("home.newCanvas")).setIcon("layout-dashboard").onClick(() => this.create(f, "canvas")));
 		}
+		menu.addItem((i) =>
+			i
+				.setTitle(t("home.preset.addTo"))
+				.setIcon("layers")
+				.onClick(() =>
+					new PresetPicker(this.app, this.ctx, t("home.preset.pick"), (p) => {
+						addToPreset(this.ctx, p.id, [f.path]);
+						new Notice(t("home.preset.added", { name: p.name }));
+					}).open(),
+				),
+		);
+		if (f instanceof TFolder && f.path !== normalizePath(this.ctx.filesFolder())) {
+			const sys = this.ctx.settings.systemFolders.includes(f.path);
+			menu.addItem((i) =>
+				i
+					.setTitle(t(sys ? "home.system.remove" : "home.system.add"))
+					.setIcon("cog")
+					.onClick(() => void this.ctx.updateSettings({ systemFolders: sys ? this.ctx.settings.systemFolders.filter((p) => p !== f.path) : [...this.ctx.settings.systemFolders, f.path] })),
+			);
+		}
 		const fav = this.ctx.settings.favorites.includes(f.path);
 		menu.addItem((i) => i.setTitle(t(fav ? "home.unpin" : "home.pin")).setIcon(fav ? "star-off" : "star").onClick(() => this.pin([f.path], !fav)));
 		if (this.page === "notes") {
@@ -699,14 +1106,14 @@ export class HomeView extends ItemView {
 	private exists = (path: string) => !!this.app.vault.getAbstractFileByPath(normalizePath(path));
 
 	/** A new note or canvas in `folder`: its name is asked first, then it opens in this tab. */
-	create(folder: TFolder, ext: "md" | "canvas"): void {
+	create(folder: TFolder, ext: "md" | "canvas" | "base"): void {
 		const t = this.ctx.t;
-		const base = t(ext === "md" ? "home.untitled" : "home.untitledCanvas");
+		const base = t(ext === "md" ? "home.untitled" : ext === "base" ? "home.untitledBase" : "home.untitledCanvas");
 		const dir = folder.isRoot() ? "" : folder.path;
-		new TextPromptModal(this.app, t, { title: t(ext === "md" ? "home.newNote" : "home.newCanvas"), value: base }, (name) => {
+		new TextPromptModal(this.app, t, { title: t(ext === "md" ? "home.newNote" : ext === "base" ? "home.newBase" : "home.newCanvas"), value: base }, (name) => {
 			const clean = safeName(name) || base;
 			const path = normalizePath(freePath(this.exists, dir, clean, ext));
-			const content = ext === "canvas" ? JSON.stringify({ nodes: [], edges: [] }) : "";
+			const content = ext === "canvas" ? JSON.stringify({ nodes: [], edges: [] }) : ext === "base" ? "views:\n  - type: table\n    name: Table\n" : "";
 			void this.app.vault.create(path, content).then(
 				(file) => this.leaf.openFile(file, { active: true, state: ext === "md" ? { mode: "source" } : undefined }),
 				(e) => new Notice(t("home.failed", { error: e instanceof Error ? e.message : String(e) })),
@@ -763,5 +1170,27 @@ export class HomeView extends ItemView {
 		new ConfirmModal(this.app, t(f instanceof TFolder ? "home.deleteFolderConfirm" : "home.deleteConfirm", { name }), { ok: t("home.delete"), cancel: t("common.cancel") }, () => {
 			void this.app.fileManager.trashFile(f).then(() => this.render());
 		}).open();
+	}
+}
+
+/** Chooses one of a few labelled places (folders of presets). */
+class LabelPicker extends FuzzySuggestModal<{ id: string; label: string }> {
+	constructor(
+		app: App,
+		placeholder: string,
+		private readonly items: { id: string; label: string }[],
+		private readonly pick: (item: { id: string; label: string }) => void,
+	) {
+		super(app);
+		this.setPlaceholder(placeholder);
+	}
+	getItems(): { id: string; label: string }[] {
+		return this.items;
+	}
+	getItemText(item: { id: string; label: string }): string {
+		return item.label;
+	}
+	onChooseItem(item: { id: string; label: string }): void {
+		this.pick(item);
 	}
 }

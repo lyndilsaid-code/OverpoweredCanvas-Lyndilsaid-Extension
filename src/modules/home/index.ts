@@ -7,7 +7,10 @@ import { Notice, normalizePath, Setting, TFile, TFolder, type WorkspaceLeaf } fr
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { homeReport } from "./check";
-import { HOME_DEFAULTS, afterRename, sanitizeHome, type HomeSettings } from "./settings";
+import { HOME_DEFAULTS, RECENT_MAX, afterRename, sanitizeHome, type HomeSettings } from "./settings";
+import { pushRecent } from "./items";
+import { PresetPicker, addToPreset, openPreset, presetFromTabs } from "./preset-actions";
+import { presetsAfterRename } from "./presets";
 import { HOME_VIEW, HomeView } from "./view";
 
 type Ctx = ModuleContext<HomeSettings>;
@@ -126,6 +129,24 @@ export const homeModule = defineModule<HomeSettings>({
 		ctx.addCommand({ id: "open", name: ctx.t("home.open.command"), icon: "home", callback: () => openHome() });
 		ctx.addCommand({ id: "notes", name: ctx.t("home.notes.command"), icon: "files", callback: () => openHome(undefined, "notes") });
 		ctx.addCommand({ id: "check", name: ctx.t("home.check.command"), icon: "stethoscope", callback: () => void runCheck().catch((e) => logError("[overpowered-canvas] home: check", e)) });
+		// Presets: from the open tabs, add the open note, open one.
+		ctx.addCommand({ id: "preset-from-tabs", name: ctx.t("home.preset.command.fromTabs"), icon: "layers", callback: () => presetFromTabs(app, ctx) });
+		ctx.addCommand({
+			id: "preset-add",
+			name: ctx.t("home.preset.command.add"),
+			icon: "layers",
+			checkCallback: (checking) => {
+				const file = app.workspace.getActiveFile();
+				if (!file) return false;
+				if (!checking)
+					new PresetPicker(app, ctx, ctx.t("home.preset.pick"), (p) => {
+						addToPreset(ctx, p.id, [file.path]);
+						new Notice(ctx.t("home.preset.added", { name: p.name }));
+					}).open();
+				return true;
+			},
+		});
+		ctx.addCommand({ id: "preset-open", name: ctx.t("home.preset.command.open"), icon: "layers", callback: () => new PresetPicker(app, ctx, ctx.t("home.preset.pick"), (p) => openPreset(app, ctx, p)).open() });
 		homeCheck.run = runCheck;
 		ctx.register(() => (homeCheck.run = null));
 
@@ -221,6 +242,24 @@ export const homeModule = defineModule<HomeSettings>({
 			else takeEmpty();
 		});
 
+		// The files opened last, kept in the settings (data.json) so they travel with the vault.
+		let recentTimer = 0;
+		let recentNext: string[] | null = null;
+		ctx.registerEvent(
+			app.workspace.on("file-open", (file) => {
+				if (!file) return;
+				const base = recentNext ?? (ctx.settings.recent.length ? ctx.settings.recent : app.workspace.getLastOpenFiles());
+				recentNext = pushRecent(base, file.path, RECENT_MAX);
+				window.clearTimeout(recentTimer);
+				recentTimer = window.setTimeout(() => {
+					const next = recentNext;
+					recentNext = null;
+					if (next && next.join("\n") !== ctx.settings.recent.join("\n")) void ctx.updateSettings({ recent: next });
+				}, 1500);
+			}),
+		);
+		ctx.register(() => window.clearTimeout(recentTimer));
+
 		// The folder on screen follows the vault.
 		const changed = (path: string, oldPath?: string) => {
 			for (const v of homes()) v.changed(path, oldPath);
@@ -236,7 +275,8 @@ export const homeModule = defineModule<HomeSettings>({
 			app.vault.on("rename", (f, old) => {
 				// Folder colors and favorites follow a rename or a move.
 				const next = afterRename(ctx.settings, old, f.path);
-				if (next) void ctx.updateSettings(next);
+				const presets = presetsAfterRename(ctx.settings.presets, old, f.path);
+				if (next || presets) void ctx.updateSettings({ ...(next ?? {}), ...(presets ? { presets } : {}) });
 				soon(f.path, old);
 			}),
 		);

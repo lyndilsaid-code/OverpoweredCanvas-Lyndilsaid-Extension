@@ -153,6 +153,8 @@ siblings to place it among them (between siblings far apart, anywhere in the emp
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling; the
+**−** button on a tapped card's edge, on its children's side (or **Collapse branch** in its menu), folds the whole branch away
+and then shows how many cards are hidden (tap it to expand; the board folds the same branch, `collapsed`); the
 lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
@@ -162,7 +164,7 @@ panes of the tab, as the grid does, each with its own view; a branch dragged fro
 another lands there by the same rules; each note remembers its panes and their views on this device.
 
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
-canvas made for drawing (the brush button of the side bar, or **Infinite paper: open or close**), with a zoom
+canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
 many thousands of times deeper than the board's. It opens ready to draw: the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
@@ -170,14 +172,25 @@ the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
-smooth. Each note remembers the view on this device. Phase 1 of Part 3: cards show as plain boxes for now;
+smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers the view on this device. Phase 1 of Part 3: cards show as plain boxes for now;
 cards at any size, artist tools, bookmarks, panes and speed on very large drawings come next.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
-Obsidian's empty tab (Obsidian's menus and side bars stay): two big tiles, **Notes** and **Library**, and the
-files opened last. If it stays black, **Home screen: check why it is not shown** (or **Check now** in its settings,
+Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
+open a PDF, new canvas, new base, the settings gear), two big tiles, **Notes** and **Library**, the favorites, and two
+folders: **Last opened** (the files opened last, newest first) and **Presets**. A preset is a named list of notes and
+folders that open together: tapping it asks, closes every tab and opens its files in order (a folder entry opens all
+its notes); presets sit in folders of presets and sub-folders; a preset's menu opens, edits (entries earlier / later,
+to another preset, removed; add a note or folder, add the open tabs), replaces with the open tabs, renames, moves or
+deletes it. Commands: **Home screen: create a preset from the open tabs** (tab order), **Home screen: add this note to
+a preset…** (with a search), **Home screen: open a preset…**; a tile's menu has **Add to a preset…**. The last opened
+list, the presets and the System folders are kept in the plugin's settings (`data.json`), so they travel with the
+vault and its sync. If it stays black, **Home screen: check why it is not shown** (or **Check now** in its settings,
 and by itself when a home tab is not drawn) saves a note, *Home check*, to send with a report. **Notes** shows the vault as big tiles, folder by folder (notes with their first lines,
-canvases, pictures, other files), with a path to go back up and a search in the folder and below it. New
+canvases, pictures, other files), with a path to go back up and a search in the folder and below it. At the top
+of the notes, **System** groups the plugin's own files folder and the folders put there from their menu (**Put in the
+System folder**), and **By file type** shows every file of the vault by kind (notes, canvases, bases, PDF, EPUB,
+pictures, videos, audio, CSS, code and data, other files). New
 notes, canvases and folders are made in the folder shown (after asking their name); while the home screen
 is the open tab, Obsidian's own New note and New canvas put the file there too (setting). A long press or a
 right click gives open in a new tab, rename, move to folder and delete; − / + make the tiles smaller or bigger;
@@ -510,10 +523,10 @@ checks) picks several; a tap on an entry makes it the insertion point (tap it ag
 The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
 fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
-to add a child or a sibling, **Back** in the bar returns to the last place (+ / −, Backspace for Back
+to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The infinite paper has no keys you need: the brush button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off.
-The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
+The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off.
+The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the

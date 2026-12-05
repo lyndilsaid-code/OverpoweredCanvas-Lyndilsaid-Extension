@@ -528,6 +528,9 @@ const home: TutorialDefinition = {
 			check: (rt) => homeOpen(rt, "notes"),
 			demo: (rt) => void rt.command("home:notes"),
 		},
+		{ title: "tut.home.quick.title", body: "tut.home.quick.body" },
+		{ title: "tut.home.presets.title", body: "tut.home.presets.body", touch: "tut.home.presets.touch" },
+		{ title: "tut.home.types.title", body: "tut.home.types.body" },
 		{ title: "tut.home.new.title", body: "tut.home.new.body" },
 		{ title: "tut.home.menu.title", body: "tut.home.menu.body", touch: "tut.home.menu.touch" },
 		{ title: "tut.home.select.title", body: "tut.home.select.body", touch: "tut.home.select.touch" },
@@ -596,6 +599,14 @@ const infiniteMap: TutorialDefinition = {
 			check: (rt) => rt.extra("im-a").mapDir === "up",
 			demo: (rt) => imap(rt)?.setDir(["im-a"], "up"),
 		},
+		{
+			title: "tut.imap.fold.title",
+			body: "tut.imap.fold.body",
+			task: "tut.imap.fold.task",
+			touch: "tut.imap.fold.touch",
+			check: (rt) => !!imap(rt)?.isFolded("im-b"),
+			demo: (rt) => imap(rt)?.toggleFold(["im-b"]),
+		},
 		{ title: "tut.imap.edit.title", body: "tut.imap.edit.body", touch: "tut.imap.edit.touch" },
 		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
 		{ title: "tut.imap.pen.title", body: "tut.imap.pen.body" },
@@ -617,7 +628,7 @@ const deepInk = (rt: TutorialRuntime) => (rt.now().nodes ?? []).some((n) => ((n 
 
 const infinitePaper: TutorialDefinition = {
 	id: "infinite-paper",
-	icon: "brush",
+	icon: "presentation",
 	title: "tut.ipaper.title",
 	summary: "tut.ipaper.summary",
 	modules: ["infinite-paper", "drawing"],
