@@ -10,6 +10,7 @@ import { canvasDirection, mutate, nodeType, randomId } from "../shared";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { renderTitle, titleMarkdown } from "../../ui/card-title";
 import { plainTitle } from "../../ui/title-text";
+import { parentOf } from "../mindmap/tree";
 import { addSubmenu } from "../../ui/submenu";
 import { CardFaces } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
@@ -696,6 +697,22 @@ export class TocView {
 		this.renderControls(opts);
 		this.placeView(keepView);
 		if (this.tool && !keepView) this.clearToolBar();
+		// For the debug log: how the cards were drawn (a grid opened right after the Infinite paper
+		// sometimes showed them plain, without their colors, until it was drawn again).
+		if (!keepView) {
+			const cards = Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card"));
+			const nodes = children.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+			logTrace(
+				"grid: drawn",
+				`level ${this.level.parent || "top"}`,
+				`cards ${cards.length}`,
+				`colored ${cards.filter((c) => c.hasClass("has-color") || c.hasClass("has-fill")).length}/${nodes.filter((n) => !!n.color || !!this.ctx.data.node(n).get().background).length}`,
+				`on board ${nodes.filter((n) => n.nodeEl.isConnected).length}`,
+				`font ${Math.round(font)} (board ${Math.round(canvasFont)})`,
+				`mode ${opts.mode}${opts.actualSize ? " actual" : ""}${this.tool ? ` tool ${this.tool}` : ""}`,
+				`board zoom ${this.canvas.zoom?.toFixed?.(2) ?? "?"}`,
+			);
+		}
 		this.settle();
 		Promise.all(pending).then(
 			() => {
@@ -1527,6 +1544,35 @@ export class TocView {
 		this.render(true);
 	}
 
+	/**
+	 * A group or sub-group goes up one level: its cards leave the card above and go next to it
+	 * (with their branches), and the group keeps its shape, outlines and names in the grid above,
+	 * at its end. One undo step.
+	 */
+	private groupUp(moving: TocMoving): void {
+		const above = this.level.parent ? this.canvas.nodes.get(this.level.parent) : undefined;
+		const p = this.groupPayload(moving);
+		if (!above || !p) return;
+		const edges = [...this.canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id }));
+		const upId = parentOf(edges, above.id);
+		const up = upId ? (this.canvas.nodes.get(upId) ?? null) : null;
+		const stamp = Date.now().toString(36);
+		const placed = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: p.cells, cut: true }, above, false, up, () => {
+			const block = this.groupBlock(p, stamp);
+			if (!block) return;
+			const key = tocKey({ page: this.level.page, parent: up?.id ?? "" });
+			const root = this.ctx.data.root(this.canvas);
+			const all = { ...(root.get().tocLayouts ?? {}) };
+			const before = all[key];
+			const arr: TocArrangement = before ? { ...before, rows: [...withoutCells(before, new Set(p.cells)).rows, [block]] } : { rows: [[block]] };
+			all[key] = arr;
+			root.set({ tocLayouts: all });
+			if (namedGroups(arr).size) syncBoard(this.canvas, arr, before);
+		});
+		if (!placed.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotMove"));
+		this.render(true);
+	}
+
 	/** What a group or sub-group of this grid carries when it moves: cells, shape, outline, names. */
 	private groupPayload(moving: TocMoving): GroupPayload | null {
 		const source = moving.kind === "block" ? this.arrangement.rows.flat().find((b) => b.id === moving.block) : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : undefined;
@@ -2234,6 +2280,15 @@ export class TocView {
 			for (const px of RADII) m.addItem((i) => i.setTitle(t("presentation.toc.style.radius", { px })).setIcon("square-round-corner").setChecked(style.radius === px).onClick(() => set({ radius: px })));
 		});
 		menu.addSeparator();
+		if (this.level.parent && this.editable() && !this.locked()) {
+			const moving: TocMoving = findSub(this.arrangement, id) ? { kind: "sub", sub: id } : { kind: "block", block: id };
+			menu.addItem((i) =>
+				i
+					.setTitle(t("presentation.toc.levelUp"))
+					.setIcon("corner-left-up")
+					.onClick(() => this.groupUp(moving)),
+			);
+		}
 		this.nameItems(menu, id, style.card);
 		menu.addItem((i) =>
 			i

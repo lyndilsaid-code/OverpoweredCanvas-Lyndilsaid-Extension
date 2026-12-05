@@ -97,7 +97,8 @@ of their own, as tall as their row between cells, stopping at a group's border) 
 direction, full length (across the whole frame, also from a column) and delete in their menu,
 and no place in the hierarchy; the **lasso** (stays on until turned off) picks cards by drawing
 around them or tapping them, and a long press, right click or **⋯** opens their menu: cut, copy,
-move up one level (out of the card above, next to it), paste next to a card (also inside its group) or inside it (as its children), background, border,
+move up one level (out of the card above, next to it; a group's handle menu moves a whole group or
+sub-group up the same way, keeping its shape and names), paste next to a card (also inside its group) or inside it (as its children), background, border,
 border thickness, border color, text size, font, delete. Dragging a picked card moves all the picks
 (a badge counts them): next to a card, below a group in its cell, or into a card's frame. Any card
 can be dropped below a group, in the same cell. At real size a round handle resizes a card (the

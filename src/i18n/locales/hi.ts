@@ -2203,6 +2203,7 @@ export const hi: Record<I18nKey, string> = {
 	"presentation.toc.lasso.cut": "काटें ({n})",
 	"presentation.toc.lasso.copy": "कॉपी करें ({n})",
 	"presentation.toc.lasso.pasteNear": "इस कार्ड के पास चिपकाएँ",
+	"presentation.toc.levelUp": "एक स्तर ऊपर ले जाएँ",
 	"presentation.toc.lasso.levelUp": "एक स्तर ऊपर ले जाएँ ({n})",
 	"presentation.toc.lasso.cannotMove": "ये कार्ड यहाँ से ऊपर नहीं जा सकते।",
 	"presentation.toc.lasso.pasteInside": "इस कार्ड के अंदर चिपकाएँ",
