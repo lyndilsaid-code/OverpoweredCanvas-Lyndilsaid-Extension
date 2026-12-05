@@ -428,7 +428,8 @@ tutorial practice boards); Apply moves the files already there. **Debug mode** (
 an on-screen message for every press on a page-navigation control and every page change, for
 checking problems on tablets and phones. **Diagnostics** (also off by default) keeps a debug log of
 the plugin's errors and input that you can copy or save to a note on any device (optionally kept
-across restarts), and has a report of the canvas internals, the list of active patches and a
+across restarts), an optional on-screen touch panel (every pen and finger press, and whether a
+gesture was taken for a pinch, a pan or a palm), and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
 explanation under every setting, and every module and option also shows up in Obsidian's
 settings search. The search box stays at the top with the tabs and suggests matching options; a
