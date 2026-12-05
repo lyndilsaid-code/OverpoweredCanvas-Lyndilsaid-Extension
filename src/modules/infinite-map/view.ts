@@ -158,6 +158,10 @@ export class InfiniteMap {
 	private readonly faces: CardFaces;
 	private readonly component = new Component();
 	private items = new Map<string, MapItem>();
+	/** Collapsed branches: how many cards each hides, and the side its children grow to. */
+	private folded = new Map<string, { count: number; dir: MapDir }>();
+	/** Cards with children (shown or folded away): they get a collapse button. */
+	private parents = new Set<string>();
 	private placed = new Map<string, Placed>();
 	private roots: string[] = [];
 	private cam: Camera = { anchor: "", cx: 0, cy: 0, z: 1 };
@@ -267,8 +271,32 @@ export class InfiniteMap {
 		// The grid's named groups: their cards and contents are one level (the same size).
 		const named = new Set<string>();
 		if (grid) for (const arr of Object.values(this.ctx.data.root(this.canvas).get().tocLayouts ?? {})) for (const card of namedGroups(arr).keys()) named.add(card);
+		// Collapsed branches (the board's own "collapsed", shared with it): their cards stay out.
+		const kidsOf = new Map<string, string[]>();
+		for (const id of nodes.keys()) kidsOf.set(id, orderedChildren(nodes, edges, id, rtl, order).map((k) => k.id));
+		const hidden = new Set<string>();
+		const folded = new Map<string, { count: number; dir: MapDir }>();
+		const parents = new Set<string>();
+		for (const [id, kids] of kidsOf) {
+			if (!kids.length) continue;
+			parents.add(id);
+			const node = this.canvas.nodes.get(id);
+			if (!node || nodeType(node) === "group" || !this.ctx.data.node(node).get().collapsed) continue;
+			const under = new Set<string>();
+			const stack = [...kids];
+			while (stack.length) {
+				const k = stack.pop()!;
+				if (k === id || under.has(k)) continue;
+				under.add(k);
+				stack.push(...(kidsOf.get(k) ?? []));
+			}
+			for (const k of under) hidden.add(k);
+			const first = this.canvas.nodes.get(kids[0]!);
+			folded.set(id, { count: under.size, dir: (first ? this.ctx.data.node(first).get().mapDir : undefined) ?? "right" });
+		}
 		const items = new Map<string, MapItem>();
 		for (const [id, n] of nodes) {
+			if (hidden.has(id)) continue;
 			const node = this.canvas.nodes.get(id);
 			const extra = node ? this.ctx.data.node(node).get() : {};
 			const group = node ? nodeType(node) === "group" : false;
@@ -281,12 +309,12 @@ export class InfiniteMap {
 				h: group ? GROUP_BOX.h : Math.max(20, n.height),
 				f,
 				dir: extra.mapDir ?? "right",
-				kids: orderedChildren(nodes, edges, id, rtl, order).map((k) => k.id),
+				kids: folded.has(id) || hidden.has(id) ? [] : (kidsOf.get(id) ?? []),
 				...(extra.mapHang ? { hang: extra.mapHang } : {}),
 			});
 		}
 		// A branch without a direction of its own grows as its parent's.
-		const roots = [...nodes.keys()].filter((id) => !parentOf.has(id));
+		const roots = [...items.keys()].filter((id) => !parentOf.has(id));
 		roots.sort((a, b) => (nodes.get(a)!.y - nodes.get(b)!.y) || (nodes.get(a)!.x - nodes.get(b)!.x));
 		const inherit = (id: string, dir: MapDir, seen: Set<string>) => {
 			if (seen.has(id)) return;
@@ -310,8 +338,16 @@ export class InfiniteMap {
 			roots.push(id);
 			inherit(id, settings.dir, seen);
 		}
+		// A folded branch opens toward where its children grew (their own direction, else the card's).
+		for (const [id, f] of folded) {
+			const first = kidsOf.get(id)?.[0];
+			const own = first ? this.canvas.nodes.get(first) : undefined;
+			f.dir = (own ? this.ctx.data.node(own).get().mapDir : undefined) ?? (parentOf.has(id) ? (items.get(id)?.dir ?? settings.dir) : settings.dir);
+		}
 		this.items = items;
 		this.roots = roots;
+		this.folded = folded;
+		this.parents = parents;
 		const before = this.placed;
 		this.placed = layoutTree(items, roots);
 		// The card the view is held on left the map (an empty new card dropped, an undo, a card
@@ -968,6 +1004,12 @@ export class InfiniteMap {
 		if (this.pointers.size > 2) return;
 		capturePointer(this.el, e.pointerId);
 		const reach = e.pointerType === "mouse" ? 13 : 22;
+		const fold = this.foldButtons().find((b) => Math.abs(b.x - x) <= Math.max(reach, 14) && Math.abs(b.y - y) <= reach);
+		if (fold) {
+			this.swallowClick = performance.now() + 300;
+			this.toggleFold([fold.id]);
+			return;
+		}
 		const plus = this.plusDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
 		if (plus && this.focus) {
 			this.press = { kind: "plus", id: e.pointerId, card: this.focus, add: plus.add };
@@ -1409,6 +1451,49 @@ export class InfiniteMap {
 	}
 
 	/** The "+" buttons beside the card last tapped: a child where its children grow, a sibling after it. */
+	/**
+	 * Collapse buttons: on the edge of a card with children, on the side they grow to (always on a
+	 * collapsed card, with the number of cards it hides; on the tapped card otherwise). They sit on
+	 * the edge, the "+" dots past it, so the two never cover each other.
+	 */
+	private foldButtons(): { id: string; x: number; y: number; count: number | null }[] {
+		if (this.picking || this.inking || this.editing || this.canvas.readonly || this.press?.kind === "branch") return [];
+		const out: { id: string; x: number; y: number; count: number | null }[] = [];
+		for (const s of this.shown) {
+			if (!s.dom || !this.parents.has(s.id)) continue;
+			const f = this.folded.get(s.id);
+			if (!f && this.focus !== s.id) continue;
+			const p = this.placed.get(s.id);
+			const kid = p?.kids[0] ? this.placed.get(p.kids[0]) : undefined;
+			const dir: MapDir = f?.dir ?? kid?.dir ?? "right";
+			const [x, y] = dir === "right" ? [s.x + s.w, s.y + s.h / 2] : dir === "left" ? [s.x, s.y + s.h / 2] : dir === "up" ? [s.x + s.w / 2, s.y] : [s.x + s.w / 2, s.y + s.h];
+			out.push({ id: s.id, x, y, count: f ? f.count : null });
+		}
+		return out;
+	}
+
+	/** Collapses or expands the branches of `ids` (all collapse unless all are collapsed already). */
+	toggleFold(ids: string[]): void {
+		const nodes = ids.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && this.parents.has(n.id));
+		if (!nodes.length) return;
+		const value = !nodes.every((n) => this.ctx.data.node(n).get().collapsed);
+		mutate(this.ctx, this.canvas, () => {
+			for (const n of nodes) this.ctx.data.node(n).set({ collapsed: value });
+		});
+		for (const n of nodes) this.ctx.events.emit(value ? "branch-collapsed" : "branch-expanded", n);
+		this.boardChanged();
+	}
+
+	/** The text highlighter or text color tool is on here. */
+	isMarking(): boolean {
+		return this.marking !== null;
+	}
+
+	/** Whether the branch of `id` is collapsed here (tests, tutorial). */
+	isFolded(id: string): boolean {
+		return this.folded.has(id);
+	}
+
 	private plusDots(): PlusDot[] {
 		const id = this.focus;
 		if (!id || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return [];
@@ -1421,7 +1506,8 @@ export class InfiniteMap {
 		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
 		const clash = sibDir === childDir;
 		const at = (dir: MapDir, along: number): [number, number] => {
-			const o = 20;
+			// Past the collapse button, which sits on the card's edge.
+			const o = this.parents.has(id) ? 26 : 20;
 			if (dir === "right") return [s.x + s.w + o, s.y + s.h * along];
 			if (dir === "left") return [s.x - o, s.y + s.h * along];
 			if (dir === "up") return [s.x + s.w * along, s.y - o];
@@ -1553,6 +1639,26 @@ export class InfiniteMap {
 				}
 			}
 		}
+		for (const b of this.foldButtons()) {
+			const g = svg.createSvg("g", { cls: b.count !== null ? ["opc-imap-fold", "is-folded"] : "opc-imap-fold" });
+			const w = b.count !== null ? Math.max(20, 10 + String(b.count).length * 7) : 20;
+			const r = g.createSvg("rect");
+			r.setAttribute("x", String(b.x - w / 2));
+			r.setAttribute("y", String(b.y - 10));
+			r.setAttribute("width", String(w));
+			r.setAttribute("height", "20");
+			r.setAttribute("rx", "10");
+			if (b.count !== null) {
+				const tx = g.createSvg("text");
+				tx.setAttribute("x", String(b.x));
+				tx.setAttribute("y", String(b.y + 4));
+				tx.setAttribute("text-anchor", "middle");
+				tx.textContent = String(b.count);
+			} else {
+				const minus = g.createSvg("path");
+				minus.setAttribute("d", `M${b.x - 5} ${b.y}H${b.x + 5}`);
+			}
+		}
 		for (const d of this.plusDots()) {
 			const g = svg.createSvg("g", { cls: d.add === "sibling" ? ["opc-imap-plus", "is-sibling"] : "opc-imap-plus" });
 			const c = g.createSvg("circle");
@@ -1663,6 +1769,11 @@ export class InfiniteMap {
 		if (ids.length === 1) {
 			menu.addItem((i) => i.setTitle(t("infiniteMap.addChild")).setIcon("corner-down-right").onClick(() => this.addCard(id, "child")));
 			if (this.placed.get(id)?.parent !== WORLD) menu.addItem((i) => i.setTitle(t("infiniteMap.addSibling")).setIcon("list-plus").onClick(() => this.addCard(id, "sibling")));
+		}
+		const withKids = ids.filter((i) => this.parents.has(i));
+		if (withKids.length) {
+			const all = withKids.every((i) => this.folded.has(i));
+			menu.addItem((i) => i.setTitle(t(all ? "branchCollapse.expand" : "branchCollapse.collapse")).setIcon(all ? "list-tree" : "list-collapse").onClick(() => this.toggleFold(withKids)));
 		}
 		const current = ids.length === 1 ? (this.items.get(id)?.f ?? 1) : null;
 		addSubmenu(
@@ -1792,13 +1903,19 @@ export class InfiniteMap {
 		const size = kind === "sibling" ? (this.host.settings().adoptSize && !this.gridMode() ? (this.items.get(id)?.f ?? null) : null) : this.adoptScale(id, new Set());
 		const card = createCard(this.ctx, this.canvas, parent, [], kind === "sibling" ? node : null);
 		if (!card) return;
+		// The look of the cards around it, always in the map (5 Dec: a sibling came out plain, gray
+		// and not fitting its text): a sibling's from the card it was added from, a child's from the
+		// last child already there, else from its parent.
+		const kids = kind === "child" ? (this.placed.get(id)?.kids ?? []).filter((k) => k !== card.id) : [];
+		const lastKid = kids.length ? this.canvas.nodes.get(kids[kids.length - 1]!) : undefined;
+		const look = kind === "sibling" ? node : (lastKid ?? node);
 		// A sibling keeps the direction of the card it was added from.
 		const dir = kind === "sibling" ? this.ctx.data.node(node).get().mapDir : undefined;
-		if (dir || (size !== null && Math.abs(size - 1) > 1e-6))
-			mutate(this.ctx, this.canvas, () => {
-				if (dir) this.ctx.data.node(card).set({ mapDir: dir });
-				if (size !== null && Math.abs(size - 1) > 1e-6) this.ctx.data.node(card).set({ mapScale: size });
-			});
+		mutate(this.ctx, this.canvas, () => {
+			if (nodeType(look) === "text") copyCardStyle(this.ctx, look, card, true, true);
+			if (dir) this.ctx.data.node(card).set({ mapDir: dir });
+			if (size !== null && Math.abs(size - 1) > 1e-6) this.ctx.data.node(card).set({ mapScale: size });
+		});
 		this.boardChanged();
 		this.build();
 		this.focus = card.id;
@@ -1851,6 +1968,11 @@ export class InfiniteMap {
 			if (cancelled || input.value === before) return;
 			if (!mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text: input.value }))) new Notice(this.ctx.t("presentation.columns.saveFailed"));
 			this.boardChanged(id);
+			// The board under the map is hidden, so a card that fits its text gets its size now.
+			void autoResizeHost.api?.settle(this.canvas, [node]).then(
+				() => this.boardChanged(id),
+				(e) => logError("[overpowered-canvas] map: size edited card", e),
+			);
 		});
 		this.editing = { id, input };
 		input.focus();
@@ -2040,7 +2162,7 @@ export class InfiniteMap {
 				if (!made.length) continue;
 				tops.push(made[0]!.id);
 				all.push(...made);
-				if (beside && nodeType(beside) === "text") copyCardStyle(this.ctx, beside, made[0]!);
+				if (beside && nodeType(beside) === "text") copyCardStyle(this.ctx, beside, made[0]!, true, true);
 				if (scale !== null && Math.abs(scale - 1) > 1e-6) this.ctx.data.node(made[0]!).set({ mapScale: scale });
 			}
 		});

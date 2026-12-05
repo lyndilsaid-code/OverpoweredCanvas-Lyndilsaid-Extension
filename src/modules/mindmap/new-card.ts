@@ -18,8 +18,8 @@ const STYLE_KEYS = ["fontSize", "font", "fontFamily", "styles", "border", "borde
 const SIZE_KEYS = ["autoResize", "autoWidth", "autoFit", "autoWrap"] as const satisfies readonly (keyof OpcNode)[];
 
 /** Gives `to` the color, text size, font and style attributes of `from` (not a group's). Run inside the undo step. */
-export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undefined, to: CanvasNodeLike, history = true): void {
-	if (!newCardHost.inherit || !from || nodeType(from) === "group") return;
+export function copyCardStyle(ctx: DataHost, from: CanvasNodeLike | null | undefined, to: CanvasNodeLike, history = true, always = false): void {
+	if ((!newCardHost.inherit && !always) || !from || nodeType(from) === "group") return;
 	if (from.color && to.color !== from.color) to.setColor(from.color);
 	const extra = ctx.data.node(from).get();
 	const patch: Record<string, unknown> = {};

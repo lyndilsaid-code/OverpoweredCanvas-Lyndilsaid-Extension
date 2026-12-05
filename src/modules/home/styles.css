@@ -391,3 +391,71 @@ body.opc-mod-home .opc-home-failed pre {
 	user-select: text;
 	-webkit-user-select: text;
 }
+
+/* Quick actions of the start page: new note, search, PDF, canvas, base, settings. */
+body.opc-mod-home .opc-home-quick {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--size-4-2);
+	max-width: 760px;
+}
+body.opc-mod-home .opc-home-quick-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	width: 92px;
+	height: auto;
+	padding: var(--size-4-2) var(--size-4-1);
+	border-radius: var(--radius-l);
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
+	cursor: pointer;
+}
+body.opc-mod-home .opc-home-quick-btn:hover {
+	background: hsla(var(--interactive-accent-hsl), 0.14);
+}
+body.opc-mod-home .opc-home-quick-icon svg {
+	width: 24px;
+	height: 24px;
+	color: var(--interactive-accent);
+}
+body.opc-mod-home .opc-home-quick-label {
+	font-size: var(--font-ui-smaller);
+	line-height: 1.2;
+	white-space: normal;
+	text-align: center;
+	color: var(--text-normal);
+}
+/* The home screen's own folders (last opened, presets, system, by type) and presets. */
+body.opc-mod-home .opc-home-folders {
+	width: 100%;
+	max-width: 760px;
+}
+body.opc-mod-home .opc-home-tile.is-virtual .opc-home-face {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-home .opc-home-virtual-icon svg {
+	width: 44%;
+	height: 44%;
+	min-width: 40px;
+	min-height: 40px;
+	color: var(--opc-folder-color, var(--interactive-accent));
+}
+body.opc-mod-home .opc-home-tile.is-preset .opc-home-face {
+	border-style: dashed;
+}
+body.opc-mod-home .opc-home-tile.is-missing {
+	opacity: 0.55;
+}
+body.opc-mod-home .opc-home-virtual-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	height: 100%;
+}

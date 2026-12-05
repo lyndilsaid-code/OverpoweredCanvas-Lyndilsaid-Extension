@@ -9,6 +9,7 @@ import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
 import { infiniteMapHost } from "./api";
+import { autoResizeHost } from "../auto-resize/api";
 import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
@@ -218,7 +219,12 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 				map.boardChanged(own ? n.id : undefined);
 			}
 		};
-		ctx.on("node-set-data", (n) => node(n, true));
+		ctx.on("node-set-data", (n) => {
+			node(n, true);
+			// Words marked here may wrap to one more line (a theme can pad highlights): the card
+			// takes its new size at once, as on the board, or the last words would be cut off.
+			if (n.canvas && sets.get(n.canvas)?.maps.some((m) => m.isMarking())) void autoResizeHost.api?.settle(n.canvas, [n]);
+		});
 		ctx.on("node-extra-change", (n) => node(n, true));
 		ctx.on("node-added", (n) => node(n, false));
 		ctx.on("node-removed", (n) => node(n, false));

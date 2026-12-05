@@ -1,4 +1,6 @@
 /** Settings of the home screen (Lyndilsaid Extension). */
+import { sanitizePresets, type PresetNode } from "./presets";
+
 export type HomeSort = "name" | "modified";
 
 export interface HomeSettings {
@@ -22,7 +24,15 @@ export interface HomeSettings {
 	folderColors: Record<string, string>;
 	/** Files and folders pinned to the start page, by path. */
 	favorites: string[];
+	/** Files opened last, newest first (kept here so they travel with the vault and its sync). */
+	recent: string[];
+	/** Presets and their folders. */
+	presets: PresetNode[];
+	/** Folders shown inside the "System" folder of the notes instead of among the others, by path. */
+	systemFolders: string[];
 }
+
+export const RECENT_MAX = 60;
 
 export const TILE_MIN = 110;
 export const TILE_MAX = 420;
@@ -38,6 +48,9 @@ export const HOME_DEFAULTS: HomeSettings = {
 	autoColors: true,
 	folderColors: {},
 	favorites: [],
+	recent: [],
+	presets: [],
+	systemFolders: [],
 };
 
 export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings {
@@ -55,8 +68,16 @@ export function sanitizeHome(raw: unknown, defaults: HomeSettings): HomeSettings
 		autoColors: bool("autoColors"),
 		folderColors: colorsOf(r.folderColors, defaults.folderColors),
 		// Every pinned path is kept as it is (only non-text values are dropped).
-		favorites: Array.isArray(r.favorites) ? r.favorites.filter((x): x is string => typeof x === "string" && x.length > 0) : [...defaults.favorites],
+		favorites: paths(r.favorites, defaults.favorites),
+		recent: paths(r.recent, defaults.recent).slice(0, RECENT_MAX),
+		presets: Array.isArray(r.presets) ? sanitizePresets(r.presets) : [...defaults.presets],
+		systemFolders: paths(r.systemFolders, defaults.systemFolders),
 	};
+}
+
+/** Every path kept as it is (only non-text values are dropped). */
+function paths(raw: unknown, fallback: readonly string[]): string[] {
+	return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.length > 0) : [...fallback];
 }
 
 function colorsOf(raw: unknown, fallback: Record<string, string>): Record<string, string> {
@@ -73,7 +94,11 @@ export function movedPath(p: string, oldPath: string, path: string): string {
 }
 
 /** Folder colors and favorites after a rename or move; null when nothing changed. */
-export function afterRename(s: Pick<HomeSettings, "folderColors" | "favorites">, oldPath: string, path: string): Pick<HomeSettings, "folderColors" | "favorites"> | null {
+export function afterRename(
+	s: Pick<HomeSettings, "folderColors" | "favorites" | "recent" | "systemFolders">,
+	oldPath: string,
+	path: string,
+): Pick<HomeSettings, "folderColors" | "favorites" | "recent" | "systemFolders"> | null {
 	let changed = false;
 	const folderColors: Record<string, string> = {};
 	for (const [k, v] of Object.entries(s.folderColors)) {
@@ -81,10 +106,14 @@ export function afterRename(s: Pick<HomeSettings, "folderColors" | "favorites">,
 		if (n !== k) changed = true;
 		folderColors[n] = v;
 	}
-	const favorites = s.favorites.map((f) => {
-		const n = movedPath(f, oldPath, path);
-		if (n !== f) changed = true;
-		return n;
-	});
-	return changed ? { folderColors, favorites } : null;
+	const move = (list: readonly string[]) =>
+		list.map((f) => {
+			const n = movedPath(f, oldPath, path);
+			if (n !== f) changed = true;
+			return n;
+		});
+	const favorites = move(s.favorites);
+	const recent = move(s.recent);
+	const systemFolders = move(s.systemFolders);
+	return changed ? { folderColors, favorites, recent, systemFolders } : null;
 }

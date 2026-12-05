@@ -37,8 +37,13 @@ describe("home items", () => {
 	});
 
 	it("keeps colors and favorites through a rename", () => {
-		const s = { folderColors: { "Uni/Storia": "#ff0000", Diario: "#00ff00" }, favorites: ["Uni/Storia/a.md", "x.md"] };
-		expect(afterRename(s, "Uni", "Scuola")).toEqual({ folderColors: { "Scuola/Storia": "#ff0000", Diario: "#00ff00" }, favorites: ["Scuola/Storia/a.md", "x.md"] });
+		const s = { folderColors: { "Uni/Storia": "#ff0000", Diario: "#00ff00" }, favorites: ["Uni/Storia/a.md", "x.md"], recent: ["Uni/b.md"], systemFolders: ["Uni/Sys"] };
+		expect(afterRename(s, "Uni", "Scuola")).toEqual({
+			folderColors: { "Scuola/Storia": "#ff0000", Diario: "#00ff00" },
+			favorites: ["Scuola/Storia/a.md", "x.md"],
+			recent: ["Scuola/b.md"],
+			systemFolders: ["Scuola/Sys"],
+		});
 		expect(afterRename(s, "Un", "X")).toBeNull();
 	});
 	it("repairs folder colors and keeps every favorite", () => {

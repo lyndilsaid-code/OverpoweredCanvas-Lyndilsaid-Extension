@@ -3,7 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
-import { setIcon, setTooltip } from "obsidian";
+import { addIcon, setIcon, setTooltip } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike } from "../../internals/types";
@@ -12,6 +12,11 @@ import type { PaperCamera } from "./render";
 import { InfinitePaper } from "./view";
 
 type Settings = Record<string, never>;
+
+/** Its icon: a board with the infinity sign on it (a place to work without edges, not only to draw). */
+export const PAPER_ICON = "opc-infinite-board";
+const PAPER_SVG =
+	'<g fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="10" width="84" height="62" rx="7"/><path d="M50 72v12M34 92l16-8 16 8"/><path d="M50 41c-5-7-9-11-15-11a11 11 0 0 0 0 22c6 0 10-4 15-11s9-11 15-11a11 11 0 0 1 0 22c-6 0-10-4-15-11z" stroke-width="7"/></g>';
 
 export const infinitePaperModule = defineModule<Settings>({
 	id: "infinite-paper",
@@ -23,6 +28,7 @@ export const infinitePaperModule = defineModule<Settings>({
 	dependsOn: ["drawing"],
 
 	enable(ctx: ModuleContext<Settings>) {
+		addIcon(PAPER_ICON, PAPER_SVG);
 		const papers = new Map<CanvasLike, InfinitePaper>();
 
 		/** The view of each note is kept on this device. */
@@ -102,7 +108,7 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.addCommand({
 			id: "toggle",
 			name: ctx.t("infinitePaper.toggle"),
-			icon: "brush",
+			icon: PAPER_ICON,
 			checkCallback: (checking) => {
 				const canvas = ctx.activeCanvas();
 				if (!canvas) return false;
@@ -117,7 +123,7 @@ export const infinitePaperModule = defineModule<Settings>({
 			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-paper-control" });
 			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("infinitePaper.toggle"), "data-tooltip-position": "left" } });
 			if (item) {
-				setIcon(item, "brush");
+				setIcon(item, PAPER_ICON);
 				setTooltip(item, ctx.t("infinitePaper.toggle"), { placement: "left" });
 				item.addEventListener("click", () => toggle(canvas));
 			}

@@ -172,8 +172,12 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	const sy = (y: number) => (y - cam.cy) * z + my;
 	const visible = (x0: number, y0: number, x1: number, y1: number) => x1 >= -2 && y1 >= -2 && x0 <= w + 2 && y0 <= h + 2;
 
-	// Cards first (ink lies over them, as on the board).
+	// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
+	// the browser keeps its own numbers in single precision, so a card millions of pixels wide is
+	// drawn as the part on screen, with its edges exactly where they are.
 	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	const M = 64;
+	const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
 	for (const c of cards) {
 		const x0 = sx(c.x);
 		const y0 = sy(c.y);
@@ -181,10 +185,10 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		const y1 = sy(c.y + c.h);
 		if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
 		stats.cards++;
-		const bx = Math.max(-CLAMP_PX, x0);
-		const by = Math.max(-CLAMP_PX, y0);
-		const bw = Math.min(CLAMP_PX, x1) - bx;
-		const bh = Math.min(CLAMP_PX, y1) - by;
+		const bx = cut(x0, w);
+		const by = cut(y0, h);
+		const bw = cut(x1, w) - bx;
+		const bh = cut(y1, h) - by;
 		g.globalAlpha = 1;
 		if (!c.group) {
 			g.fillStyle = theme.card;
@@ -200,16 +204,12 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
 		g.setLineDash(c.group ? [6, 4] : []);
 		g.strokeRect(bx, by, bw, bh);
-		const fontPx = 16 * z;
-		if (c.label && fontPx >= 5 && fontPx <= 400) {
-			g.fillStyle = theme.text;
-			g.font = `${fontPx}px ${theme.font}`;
-			g.textBaseline = "top";
+		if (c.label && 16 * z >= 5) {
 			g.save();
 			g.beginPath();
-			g.rect(x0, y0, x1 - x0, y1 - y0);
+			g.rect(bx, by, bw, bh);
 			g.clip();
-			g.fillText(c.label, x0 + 12 * z, c.group ? y0 - 0 : y0 + 10 * z);
+			drawLabel(g, c.label, x0 + 12 * z, c.group ? y0 : y0 + 10 * z, 16 * z, w, h, theme, dpr);
 			g.restore();
 		}
 	}
@@ -266,4 +266,48 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
 	return stats;
+}
+
+/** Letters are drawn at this size and scaled: a font size of millions of pixels is not drawn at all. */
+const BASE_FONT = 128;
+const advances = new Map<string, number[]>();
+
+/**
+ * A card's label at any size: each letter is placed on its own from its advance (worked out once at
+ * BASE_FONT), letters off screen are skipped, and each is drawn scaled from a point near it, so the
+ * edge between a letter and the card stays where it is however far in the view goes.
+ */
+function drawLabel(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, w: number, h: number, theme: PaperTheme, dpr: number): void {
+	g.fillStyle = theme.text;
+	g.textBaseline = "top";
+	if (size <= BASE_FONT * 2) {
+		g.font = `${size}px ${theme.font}`;
+		g.fillText(text, x, y);
+		return;
+	}
+	g.font = `${BASE_FONT}px ${theme.font}`;
+	const key = `${theme.font}|${text}`;
+	let adv = advances.get(key);
+	const chars = Array.from(text);
+	if (!adv) {
+		adv = [];
+		let at = 0;
+		for (let i = 0; i <= chars.length; i++) {
+			adv.push(at);
+			if (i < chars.length) at = g.measureText(chars.slice(0, i + 1).join("")).width;
+		}
+		if (advances.size > 2000) advances.clear();
+		advances.set(key, adv);
+	}
+	const k = size / BASE_FONT;
+	// A letter's box: its advance across, about 1.3 em down (and a little to each side).
+	if (y > h || y + size * 1.3 < 0) return;
+	for (let i = 0; i < chars.length; i++) {
+		const cx0 = x + adv[i]! * k;
+		const cx1 = x + adv[i + 1]! * k;
+		if (cx1 < -size * 0.2 || cx0 > w + size * 0.2) continue;
+		g.setTransform(dpr * k, 0, 0, dpr * k, dpr * cx0, dpr * y);
+		g.fillText(chars[i]!, 0, 0);
+	}
+	g.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
