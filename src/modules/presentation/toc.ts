@@ -2,7 +2,7 @@ import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } fro
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import type { ModuleContext } from "../../core/module";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
 import { pagesHost } from "../pages/api";
@@ -320,6 +320,7 @@ export class TocView {
 	private pointers = new Map<number, { x: number; y: number }>();
 	/** Every finger on the view, wherever it landed (buttons and handles keep their presses to themselves). */
 	private fingers = new Map<number, { x: number; y: number }>();
+	private fingerWin: Window = window;
 	/** When a pen last pressed or moved over this view (0: never). */
 	private penLast = 0;
 	private press: Press | null = null;
@@ -385,12 +386,15 @@ export class TocView {
 		});
 		this.leaveLane = joinTopLane(this.el, this.backEl, LANE_RANK.palette);
 		this.controls = this.el.createDiv({ cls: "opc-toc-controls" });
-		// Two fingers zoom wherever they land: watched on the way down, before any button or handle
-		// keeps the press to itself (a finger on a cell's arrow was lost, and the other one panned).
-		this.el.addEventListener("pointerdown", this.onFingerDown, true);
-		this.el.addEventListener("pointermove", this.onFingerMove, true);
-		this.el.addEventListener("pointerup", this.onFingerUp, true);
-		this.el.addEventListener("pointercancel", this.onFingerUp, true);
+		// Two fingers zoom wherever they land: watched on the window, before any button or handle
+		// keeps the press to itself (a finger on a cell's arrow was lost, and the other one panned)
+		// and even on a bar over the grid, once the first finger is in the grid.
+		// (Not on the component: it is unloaded on every redraw.)
+		this.fingerWin = this.el.win;
+		this.fingerWin.addEventListener("pointerdown", this.onFingerDown, true);
+		this.fingerWin.addEventListener("pointermove", this.onFingerMove, true);
+		this.fingerWin.addEventListener("pointerup", this.onFingerUp, true);
+		this.fingerWin.addEventListener("pointercancel", this.onFingerUp, true);
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -408,6 +412,10 @@ export class TocView {
 	}
 
 	destroy(): void {
+		this.fingerWin.removeEventListener("pointerdown", this.onFingerDown, true);
+		this.fingerWin.removeEventListener("pointermove", this.onFingerMove, true);
+		this.fingerWin.removeEventListener("pointerup", this.onFingerUp, true);
+		this.fingerWin.removeEventListener("pointercancel", this.onFingerUp, true);
 		this.endTool();
 		this.clearLongPress();
 		this.el.win.clearTimeout(this.inkTimer);
@@ -1093,14 +1101,22 @@ export class TocView {
 
 	private onFingerDown = (evt: PointerEvent) => {
 		if (evt.pointerType !== "touch") return;
+		const inside = this.el.isConnected && this.el.contains(evt.target as Node);
 		// A first finger starts afresh (a finger whose release never came is forgotten).
 		if (evt.isPrimary) {
 			this.fingers.clear();
 			this.pinch = null;
 		}
-		if (this.palmTouch(evt)) return;
+		// Only gestures that start in the grid; then a second finger counts wherever it lands.
+		if (!inside && this.fingers.size === 0) return;
+		if (this.palmTouch(evt)) {
+			const penAgo = Date.now() - this.penLast;
+			logTrace("grid: finger", `#${evt.pointerId}`, "IGNORED as palm", `(pen ${penAgo} ms ago, size ${Math.round(evt.width)}x${Math.round(evt.height)})`);
+			return;
+		}
 		this.fingers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.fingers.size < 2) return;
+		logTrace("grid: PINCH", [...this.fingers.keys()].map((id) => `#${id}`).join(" "), `zoom ${this.view.zoom.toFixed(2)}`);
 		// The second finger (or more): the view zooms, and nothing under the fingers takes the press.
 		evt.stopPropagation();
 		evt.preventDefault();
@@ -1123,6 +1139,7 @@ export class TocView {
 
 	private onFingerUp = (evt: PointerEvent) => {
 		if (evt.pointerType !== "touch" || !this.fingers.delete(evt.pointerId)) return;
+		if (this.fingers.size < 2 && this.pinch) logTrace("grid: pinch end", `#${evt.pointerId} lifted`, `zoom ${this.view.zoom.toFixed(2)}`);
 		if (this.fingers.size < 2) this.pinch = null;
 	};
 
@@ -1136,7 +1153,10 @@ export class TocView {
 			evt.preventDefault();
 			target = this.underOverlays(evt.clientX, evt.clientY) ?? target;
 		}
-		if (target.closest("textarea, .opc-toc-controls")) return;
+		if (target.closest("textarea, .opc-toc-controls")) {
+			if (evt.pointerType !== "mouse") logTrace("grid: press on a text box or the bar, left to it", `${evt.pointerType} #${evt.pointerId}`);
+			return;
+		}
 		if (evt.pointerType === "pen") this.penLast = Date.now();
 		// A palm resting while the pen works (pressed, or just lifted between two moves): ignored.
 		// Its touch was the first one, so it counted as a new gesture and took the pen's press: the
@@ -1161,6 +1181,7 @@ export class TocView {
 		this.pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
+			logTrace("grid: PINCH (two presses)", [...this.pointers.keys()].map((id) => `#${id}`).join(" "));
 			this.startPinch(a!, b!);
 			return;
 		}
@@ -1248,7 +1269,10 @@ export class TocView {
 			}
 			if (press.lasso) this.startLasso(press.x, press.y);
 			else if (press.target) this.startDrag(press.target, press.x, press.y, press.many);
-			else this.el.addClass("is-panning");
+			else {
+				this.el.addClass("is-panning");
+				logTrace("grid: PAN", `${evt.pointerType} #${evt.pointerId}`, `fingers ${this.fingers.size}`, `presses ${this.pointers.size}`);
+			}
 		}
 		if (press.lasso) return this.moveLasso(now.x, now.y);
 		if (this.drag) return this.moveDrag(now.x, now.y);

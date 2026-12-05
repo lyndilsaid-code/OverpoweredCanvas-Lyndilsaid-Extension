@@ -14,9 +14,13 @@ interface DiagnosticsSettings {
 	log: boolean;
 	/** Also write the log to a note every few seconds, so it survives a restart. */
 	persist: boolean;
+	/** A small panel on screen with the latest touches and what each gesture was taken for. */
+	touchPanel: boolean;
 }
 
 const LOG_SIZE = 3000;
+/** Lines the on-screen touch panel shows. */
+const PANEL_LINES = 10;
 /** Events that fire for every frame of a drag: left out of the log. */
 const NOISY = new Set(["node-moved", "node-changed", "edge-changed", "viewport-changed", "data-requested"]);
 const LOG_NOTE = "Debug log.md";
@@ -32,7 +36,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 	description: "diagnostics.desc",
 	group: "developer",
 	defaultEnabled: false,
-	defaultSettings: { benchmarkFrames: 300, log: true, persist: false },
+	defaultSettings: { benchmarkFrames: 300, log: true, persist: false, touchPanel: false },
 	sanitizeSettings: (raw, defaults) => {
 		const r = (raw ?? {}) as Partial<DiagnosticsSettings>;
 		const frames = r.benchmarkFrames;
@@ -40,6 +44,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			benchmarkFrames: typeof frames === "number" && frames >= 30 && frames <= 5000 ? Math.round(frames) : defaults.benchmarkFrames,
 			log: typeof r.log === "boolean" ? r.log : defaults.log,
 			persist: typeof r.persist === "boolean" ? r.persist : defaults.persist,
+			touchPanel: typeof r.touchPanel === "boolean" ? r.touchPanel : defaults.touchPanel,
 		};
 	},
 
@@ -100,9 +105,33 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				void writeNote(notePath(LOG_NOTE), formatLog(buffer.all(), header())).catch(() => undefined);
 			}, 5000);
 		};
+		// The touch panel: the latest touches and gesture decisions, on screen, never in the way of a finger.
+		let panel: HTMLElement | null = null;
+		const panelLines: string[] = [];
+		const showPanel = (line: string) => {
+			if (!ctx.settings.touchPanel) {
+				panel?.remove();
+				panel = null;
+				return;
+			}
+			if (!panel) panel = document.body.createDiv({ cls: "opc-touch-panel" });
+			const d = new Date();
+			panelLines.push(`${String(d.getSeconds()).padStart(2, "0")}.${String(Math.floor(d.getMilliseconds() / 100))} ${line}`);
+			if (panelLines.length > PANEL_LINES) panelLines.splice(0, panelLines.length - PANEL_LINES);
+			panel.setText(panelLines.join("\n"));
+		};
+		ctx.register(() => panel?.remove());
 		let inside = false;
 		const record = (level: string, args: unknown[]) => {
-			if (!ctx.settings.log || inside) return;
+			if (inside) return;
+			if (level === "input" || level === "trace") {
+				try {
+					showPanel(args.map((a) => describe(a)).join(" "));
+				} catch {
+					// The panel must never break the caller.
+				}
+			}
+			if (!ctx.settings.log) return;
 			inside = true;
 			try {
 				buffer.add(level, args.map((a) => describe(a)).join(" "));
@@ -134,15 +163,44 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 					return next.call(this, name, ...data);
 				},
 		});
-		// Pointer input on canvases: what reached the board, with which pointer.
+		// Pen and finger input, wherever it lands: where each press landed (and how large it was),
+		// how it ended and how far it moved. "copy" marks the copies sent by navigation speed.
+		const presses = new Map<number, { x: number; y: number; at: number; moves: number; lastX: number; lastY: number }>();
+		const VIEWS: [string, string][] = [
+			[".opc-toc", "grid"],
+			[".opc-columns", "columns"],
+			[".opc-imap", "map"],
+			[".canvas-wrapper", "board"],
+			[".workspace-leaf-content", "view"],
+		];
+		const where = (target: HTMLElement | null) => VIEWS.find(([sel]) => target?.closest?.(sel))?.[1] ?? "outside";
 		const onPointer = (e: PointerEvent) => {
+			if (e.pointerType === "mouse") return;
+			const id = `${e.pointerType}#${e.pointerId}${e.isTrusted ? "" : " copy"}`;
+			if (e.type === "pointermove") {
+				const p = presses.get(e.pointerId);
+				if (p && e.isTrusted) {
+					p.moves++;
+					p.lastX = e.clientX;
+					p.lastY = e.clientY;
+				}
+				return;
+			}
 			const target = e.target as HTMLElement | null;
-			if (!target?.closest?.(".canvas-wrapper")) return;
-			record("input", [e.type, `${e.pointerType}#${e.pointerId}`, `on ${describe(target)}`, `classes: ${target.closest(".canvas-wrapper")?.className ?? ""}`]);
+			if (e.type === "pointerdown") {
+				if (e.isTrusted) presses.set(e.pointerId, { x: e.clientX, y: e.clientY, at: Date.now(), moves: 0, lastX: e.clientX, lastY: e.clientY });
+				record("input", ["down", id, e.isPrimary ? "first" : "more", `size ${Math.round(e.width)}x${Math.round(e.height)}`, `at ${Math.round(e.clientX)},${Math.round(e.clientY)}`, where(target), `on ${describe(target)}`, `fingers ${presses.size}`]);
+				return;
+			}
+			const p = presses.get(e.pointerId);
+			if (e.isTrusted) presses.delete(e.pointerId);
+			const went = p ? `after ${Date.now() - p.at} ms, ${p.moves} moves, moved ${Math.round(p.lastX - p.x)},${Math.round(p.lastY - p.y)}` : "";
+			record("input", [e.type === "pointerup" ? "up" : "CANCEL", id, where(target), went]);
 		};
-		for (const type of ["pointerdown", "pointercancel"]) window.addEventListener(type, onPointer as EventListener, true);
+		const POINTER_TYPES = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
+		for (const type of POINTER_TYPES) window.addEventListener(type, onPointer as EventListener, true);
 		ctx.register(() => {
-			for (const type of ["pointerdown", "pointercancel"]) window.removeEventListener(type, onPointer as EventListener, true);
+			for (const type of POINTER_TYPES) window.removeEventListener(type, onPointer as EventListener, true);
 		});
 		// A log kept from before this start (for example, before a restart).
 		if (ctx.settings.persist) {
@@ -171,6 +229,16 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				const file = await writeNote(notePath(`Debug log ${stamp}.md`), formatLog(buffer.all(), header()));
 				if (file instanceof TFile) await app.workspace.getLeaf("tab").openFile(file);
 				new Notice(ctx.t("diagnostics.log.saved"));
+			},
+		});
+		ctx.addCommand({
+			id: "toggle-touch-panel",
+			name: ctx.t("diagnostics.cmd.touchPanel"),
+			callback: async () => {
+				const on = !ctx.settings.touchPanel;
+				await ctx.updateSettings({ touchPanel: on });
+				if (!on) showPanel("");
+				else showPanel(ctx.t("diagnostics.touchPanel.ready"));
 			},
 		});
 		ctx.addCommand({
@@ -221,6 +289,10 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			.setName(ctx.t("diagnostics.persist.name"))
 			.setDesc(ctx.t("diagnostics.persist.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.persist).onChange((v) => ctx.updateSettings({ persist: v })));
+		new Setting(containerEl)
+			.setName(ctx.t("diagnostics.touchPanel.name"))
+			.setDesc(ctx.t("diagnostics.touchPanel.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.touchPanel).onChange((v) => ctx.updateSettings({ touchPanel: v })));
 		new Setting(containerEl)
 			.setName(ctx.t("diagnostics.frames.name"))
 			.setDesc(ctx.t("diagnostics.frames.desc"))
