@@ -2203,6 +2203,7 @@ export const ru: Record<I18nKey, string> = {
 	"presentation.toc.lasso.cut": "Вырезать ({n})",
 	"presentation.toc.lasso.copy": "Копировать ({n})",
 	"presentation.toc.lasso.pasteNear": "Вставить рядом с этой карточкой",
+	"presentation.toc.levelUp": "Переместить на уровень выше",
 	"presentation.toc.lasso.levelUp": "Переместить на уровень выше ({n})",
 	"presentation.toc.lasso.cannotMove": "Эти карточки нельзя переместить выше отсюда.",
 	"presentation.toc.lasso.pasteInside": "Вставить внутрь этой карточки",

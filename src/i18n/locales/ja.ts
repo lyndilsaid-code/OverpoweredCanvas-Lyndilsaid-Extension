@@ -2203,6 +2203,7 @@ export const ja: Record<I18nKey, string> = {
 	"presentation.toc.lasso.cut": "切り取り（{n}）",
 	"presentation.toc.lasso.copy": "コピー（{n}）",
 	"presentation.toc.lasso.pasteNear": "このカードの隣に貼り付け",
+	"presentation.toc.levelUp": "1つ上の階層へ移動",
 	"presentation.toc.lasso.levelUp": "1つ上の階層へ移動（{n}）",
 	"presentation.toc.lasso.cannotMove": "これらのカードはここから上に移動できません。",
 	"presentation.toc.lasso.pasteInside": "このカードの中に貼り付け",
