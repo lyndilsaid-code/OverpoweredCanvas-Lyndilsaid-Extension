@@ -1904,7 +1904,7 @@ export const toc: TutorialDefinition = {
 				if (!tocCell(rt, "t-nuc")) await tocEnter(rt, "t-cells");
 				const mem = tocCell(rt, "t-mem");
 				const nuc = tocCell(rt, "t-nuc")?.getBoundingClientRect();
-				if (mem && nuc) await tocDragTo(rt, mem, nuc.left + nuc.width / 2, nuc.top + nuc.height / 2);
+				if (mem && nuc) await tocDragTo(rt, mem, nuc.left + nuc.width * 0.6, nuc.top + nuc.height / 2);
 			},
 		},
 		{
@@ -1947,7 +1947,7 @@ export const toc: TutorialDefinition = {
 				if (mit && mem) await tocDragTo(rt, mit, mem.right - 4, mem.top + mem.height / 2);
 				const again = tocCell(rt, "t-mit");
 				const target = tocCell(rt, "t-mem")?.getBoundingClientRect();
-				if (again && target) await tocDragTo(rt, again, target.left + target.width / 2, target.top + target.height / 2);
+				if (again && target) await tocDragTo(rt, again, target.left + target.width * 0.6, target.top + target.height / 2);
 			},
 		},
 		{

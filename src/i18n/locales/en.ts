@@ -2205,6 +2205,8 @@ export const en = {
 	"presentation.toc.lasso.cut": "Cut ({n})",
 	"presentation.toc.lasso.copy": "Copy ({n})",
 	"presentation.toc.lasso.pasteNear": "Paste next to this card",
+	"presentation.toc.lasso.levelUp": "Move up one level ({n})",
+	"presentation.toc.lasso.cannotMove": "These cards can't move up from here.",
 	"presentation.toc.lasso.pasteInside": "Paste inside this card",
 	"presentation.toc.lasso.cannotPaste": "Nothing pasted: a card can't go inside itself or its own branch.",
 	"presentation.toc.lasso.background": "Background",

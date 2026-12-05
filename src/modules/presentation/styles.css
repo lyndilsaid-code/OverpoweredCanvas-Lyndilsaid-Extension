@@ -697,13 +697,16 @@ body.opc-mod-presentation .opc-toc-head {
 	border-bottom: var(--opc-toc-frame-bw, 2px) solid var(--opc-toc-frame-border, var(--background-modifier-border));
 	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.4);
 	font-weight: var(--font-semibold);
+	/* The box is as wide as its cards: the name takes that width and wraps, it never widens the box. */
+	box-sizing: border-box;
+	width: 0;
+	min-width: 100%;
 }
 body.opc-mod-presentation .opc-toc-title {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 body.opc-mod-presentation .opc-toc-grid {
 	position: relative;
@@ -889,6 +892,64 @@ body.opc-mod-presentation .opc-toc-ghost {
 	opacity: 0.8;
 	pointer-events: none;
 	box-shadow: var(--shadow-l);
+}
+/* The small token that follows the finger above it (the cards under it stay in sight). */
+body.opc-mod-presentation .opc-toc-ghost.is-compact {
+	width: auto;
+	max-width: 240px;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	border-radius: 18px;
+	transform: translate(-50%, calc(-100% - 28px));
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+	opacity: 0.95;
+}
+body.opc-mod-presentation .opc-toc-ghost.is-compact .opc-toc-ghost-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+body.opc-mod-presentation .opc-toc-ghost.is-compact .svg-icon {
+	width: 16px;
+	height: 16px;
+}
+/* Over the middle of a card: left icon = into its frame, right icon = group with it. */
+body.opc-mod-presentation .opc-toc-drop-icons {
+	position: absolute;
+	z-index: 5;
+	left: var(--opc-drop-x);
+	top: var(--opc-drop-y);
+	display: flex;
+	gap: 8px;
+	transform: translate(-50%, -50%);
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-toc-drop-icons.is-single .opc-toc-drop-icon.is-group {
+	display: none;
+}
+body.opc-mod-presentation .opc-toc-drop-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	border: 2px solid var(--interactive-accent);
+	background-color: var(--background-primary);
+	color: var(--interactive-accent);
+	box-shadow: var(--shadow-s);
+	opacity: 0.75;
+}
+body.opc-mod-presentation .opc-toc-drop-icons[data-on="into"] .opc-toc-drop-icon.is-into,
+body.opc-mod-presentation .opc-toc-drop-icons[data-on="group"] .opc-toc-drop-icon.is-group {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	opacity: 1;
+	transform: scale(1.12);
 }
 body.opc-mod-presentation .opc-toc-guide {
 	position: absolute;

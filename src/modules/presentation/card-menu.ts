@@ -13,6 +13,7 @@ import { FONT_ICONS } from "../text-align";
 import { addSubmenu } from "../../ui/submenu";
 import { BORDER_WIDTHS } from "../node-borders";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
+import { parentOf } from "../mindmap/tree";
 
 export const COLOR_NAMES = { "1": "drawing.color.red", "2": "drawing.color.orange", "3": "drawing.color.yellow", "4": "drawing.color.green", "5": "drawing.color.blue", "6": "drawing.color.purple" } as const;
 export const MAX_SLOT = 32;
@@ -126,6 +127,25 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 				host.done();
 			}),
 	);
+	// Up one level: the cards leave the card above them and go next to it, after it (with their branches).
+	const above = host.levelParent(target);
+	if (above && !ids.includes(above.id)) {
+		menu.addItem((i) =>
+			i
+				.setTitle(t("presentation.toc.lasso.levelUp", { n: count }))
+				.setIcon("corner-left-up")
+				.onClick(() => {
+					const kept = gridClip.value;
+					const edges = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id }));
+					const up = parentOf(edges, above.id);
+					const upCard = up ? (canvas.nodes.get(up) ?? null) : null;
+					const moved = pasteClip(ctx, canvas, { canvas, ids, cut: true }, above, false, upCard);
+					gridClip.value = kept;
+					if (!moved.length) new Notice(t("presentation.toc.lasso.cannotMove"));
+					host.done();
+				}),
+		);
+	}
 	const clip = gridClip.value;
 	if (clip && clip.canvas === canvas && clip.ids.some((id) => canvas.nodes.has(id))) {
 		const paste = (inside: boolean) => {
