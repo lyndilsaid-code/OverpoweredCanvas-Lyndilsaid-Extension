@@ -654,3 +654,45 @@ export function withFrame(arr: TocArrangement, frames: TocFrames, cells: readonl
 	}
 	return out;
 }
+
+/** `tree` with the first of `cells` replaced by `split` and the other cells left out (null when empty). */
+function gatherCells(tree: TocTree, cells: ReadonlySet<string>, split: TocSplit, state: { placed: boolean }): TocTree | null {
+	if (typeof tree === "string") {
+		if (!cells.has(tree)) return tree;
+		if (state.placed) return null;
+		state.placed = true;
+		return split;
+	}
+	const items = tree.items.map((t) => gatherCells(t, cells, split, state)).filter((t): t is TocTree => t !== null);
+	if (!items.length) return null;
+	return { ...tree, items };
+}
+
+/**
+ * The cells `cells` made into a group where the first of them is: a sub-group when they all are
+ * in the same group (and are not the whole group), else a new group of the grid (in the cell of
+ * the grid of the first one). `children` as for moveIn. Unchanged when fewer than two cells.
+ */
+export function groupCells(arr: TocArrangement, cells: readonly string[], children: readonly string[], newId: string): TocArrangement {
+	const all = arr.rows.flatMap((row) => row.flatMap((b) => cardsOf(b.tree)));
+	const ordered = all.filter((c) => cells.includes(c));
+	if (ordered.length < 2) return arr;
+	const set = new Set(ordered);
+	const first = findBlock(arr, (b) => cardsOf(b.tree).includes(ordered[0]!));
+	if (!first) return arr;
+	const own = cardsOf(first.block.tree);
+	const sameBlock = ordered.every((c) => own.includes(c));
+	if (sameBlock && isGroup(first.block) && own.length > ordered.length) {
+		const split: TocSplit = { dir: "col", items: [...ordered], group: { id: newId } };
+		const tree = gatherCells(first.block.tree, set, split, { placed: false });
+		if (!tree) return arr;
+		const rows = arr.rows.map((row, r) => (r !== first.row ? row : row.map((b, i) => (i === first.index ? { ...b, tree } : b))));
+		return normalize({ rows }, children, Number.POSITIVE_INFINITY);
+	}
+	const placed: TocBlock = { id: newId, tree: { dir: "col", items: [...ordered] } };
+	const rows = arr.rows.map((row) => [...row]);
+	rows[first.row]!.splice(first.index, 0, placed);
+	const out = withoutCards({ rows }, set, placed);
+	const clean = { rows: out.rows.map((row) => row.map((b) => ({ id: b.id, tree: b.tree, ...metaOf(b) }))) };
+	return normalize(clean, children, Number.POSITIVE_INFINITY);
+}

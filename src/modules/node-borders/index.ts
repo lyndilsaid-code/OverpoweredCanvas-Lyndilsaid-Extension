@@ -1,10 +1,13 @@
+import { levelBackgrounds } from "./level-colors";
+import { nodeType } from "../shared";
+import { autoResizeHost } from "../auto-resize/api";
 import { Setting } from "obsidian";
 import { defineModule } from "../../core/module";
 import { BORDER_STYLES, type BorderStyle } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import { showPicker } from "../../ui/picker";
 import { isEdge, isNode } from "../../core/canvas-ui";
-import type { CanvasItemLike } from "../../internals/types";
+import type { CanvasItemLike, CanvasLike } from "../../internals/types";
 import { common, mutate } from "../shared";
 
 const preview = (style: BorderStyle) => {
@@ -153,6 +156,8 @@ interface NodeBordersSettings {
 	fillOpacity: number;
 	/** Card borders in the full color, the same tone as the arrows (Obsidian draws them a bit faded). */
 	fullBorders: boolean;
+	/** Backgrounds by hierarchy: off, the palette in turn, or a stable random pick. */
+	levelColors: "off" | "order" | "random";
 }
 
 /** Solid / dotted / dashed / invisible borders on any node, groups included; and backgrounds. */
@@ -162,7 +167,7 @@ export const nodeBordersModule = defineModule({
 	description: "nodeBorders.desc",
 	group: "nodes",
 	defaultEnabled: true,
-	defaultSettings: { fillOpacity: 100, fullBorders: true } as NodeBordersSettings,
+	defaultSettings: { fillOpacity: 100, fullBorders: true, levelColors: "off" } as NodeBordersSettings,
 	overlapsWith: ["advanced-canvas"],
 	sanitizeSettings: (raw, defaults) => {
 		const r = raw as Partial<NodeBordersSettings> | undefined;
@@ -170,6 +175,7 @@ export const nodeBordersModule = defineModule({
 		return {
 			fillOpacity: Number.isFinite(v) ? Math.min(100, Math.max(10, Math.round(v))) : defaults.fillOpacity,
 			fullBorders: typeof r?.fullBorders === "boolean" ? r.fullBorders : defaults.fullBorders,
+			levelColors: (r?.levelColors === "order" || r?.levelColors === "random" ? r.levelColors : "off") as NodeBordersSettings["levelColors"],
 		};
 	},
 
@@ -249,7 +255,13 @@ export const nodeBordersModule = defineModule({
 
 		// The cards a border or background applies to: with the lasso over everything, the arrows,
 		// guides and ink picked with them are left out instead of hiding the buttons.
-		const styled = (selection: CanvasItemLike[]) => selection.filter(isNode).filter((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? ""));
+		// Groups only when nothing else is picked: "select all, thicker border" must not restyle the
+		// group boxes (the grid's named groups lost their color and looked white).
+		const styled = (selection: CanvasItemLike[]) => {
+			const nodes = selection.filter(isNode).filter((n) => !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? ""));
+			const cards = nodes.filter((n) => nodeType(n) !== "group");
+			return cards.length ? cards : nodes;
+		};
 
 		ctx.addMenuButton({
 			id: "border",
@@ -281,6 +293,9 @@ export const nodeBordersModule = defineModule({
 								for (const node of nodes) ctx.data.node(node).set({ borderWidth: px });
 								// Picked together (the lasso over everything): the arrows take the same thickness.
 								for (const edge of selection.filter(isEdge)) ctx.data.edge(edge).set({ width: px });
+								// A thicker border leaves less room for the text: cards that fit their text fit again
+								// (and the auto layout follows their new size).
+								window.setTimeout(() => void autoResizeHost.api?.settle(canvas, nodes), 50);
 							} else for (const node of nodes) ctx.data.node(node).set({ border: id as BorderStyle });
 						}),
 				);
@@ -324,6 +339,69 @@ export const nodeBordersModule = defineModule({
 			},
 		});
 
+		// Backgrounds by hierarchy: the children of a card share a background, each family its own.
+		// A background picked by hand is never changed; the ones given here follow the map.
+		const levelColor = (canvas: CanvasLike, mode: "order" | "random", history: boolean): number => {
+			const cards = [...canvas.nodes.values()].filter((n) => nodeType(n) !== "group" && !["guide", "ink"].includes(ctx.data.node(n).get().kind ?? ""));
+			const ids = new Set(cards.map((n) => n.id));
+			const kidsOf = new Map<string, string[]>();
+			const hasParent = new Set<string>();
+			for (const e of canvas.edges.values()) {
+				const a = e.from.node.id;
+				const b = e.to.node.id;
+				if (!ids.has(a) || !ids.has(b) || a === b) continue;
+				kidsOf.set(a, [...(kidsOf.get(a) ?? []), b]);
+				hasParent.add(b);
+			}
+			const at = (id: string) => {
+				const n = canvas.nodes.get(id)!;
+				return { id, x: n.x, y: n.y };
+			};
+			const roots = cards.filter((n) => !hasParent.has(n.id) && kidsOf.has(n.id)).map((n) => at(n.id));
+			const palette = fillHost.palette().length ? [...fillHost.palette()] : ["1", "2", "3", "4", "5", "6"];
+			const colors = levelBackgrounds(roots, (id) => (kidsOf.get(id) ?? []).map(at), palette, mode);
+			let changed = 0;
+			const write = () => {
+				for (const n of cards) {
+					const extra = ctx.data.node(n).get();
+					const own = extra.background !== undefined && !extra.autoBackground;
+					if (own) continue;
+					const c = colors.get(n.id);
+					if (c === extra.background) continue;
+					ctx.data.node(n).set(c ? { background: c, autoBackground: true } : { background: undefined, autoBackground: undefined }, { history });
+					changed++;
+				}
+			};
+			if (history) mutate(ctx, canvas, write);
+			else write();
+			return changed;
+		};
+		ctx.addCommand({
+			id: "level-backgrounds",
+			name: ctx.t("nodeBorders.levelColors.cmd"),
+			icon: "palette",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas || canvas.readonly) return false;
+				if (!checking) levelColor(canvas, ctx.settings.levelColors === "random" ? "random" : "order", true);
+				return true;
+			},
+		});
+		// On: the map keeps its family colors as cards and connectors come and go.
+		const timers = new WeakMap<CanvasLike, number>();
+		const soon = (canvas: CanvasLike) => {
+			const mode = ctx.settings.levelColors;
+			if (mode === "off" || canvas.readonly) return;
+			window.clearTimeout(timers.get(canvas));
+			timers.set(
+				canvas,
+				window.setTimeout(() => levelColor(canvas, mode, false), 400),
+			);
+		};
+		ctx.on("edge-added", (e) => soon(e.canvas));
+		ctx.on("edge-removed", (e) => soon(e.canvas));
+		ctx.on("data-load", (canvas) => soon(canvas));
+
 		// Cards colored before backgrounds existed: their color also becomes their background.
 		ctx.addCommand({
 			id: "fill-from-color",
@@ -351,5 +429,16 @@ export const nodeBordersModule = defineModule({
 			.setName(ctx.t("nodeBorders.fullBorders.name"))
 			.setDesc(ctx.t("nodeBorders.fullBorders.desc"))
 			.addToggle((x) => x.setValue(ctx.settings.fullBorders).onChange((v) => void ctx.updateSettings({ fullBorders: v })));
+		new Setting(el)
+			.setName(ctx.t("nodeBorders.levelColors.name"))
+			.setDesc(ctx.t("nodeBorders.levelColors.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("off", ctx.t("nodeBorders.levelColors.off"))
+					.addOption("order", ctx.t("nodeBorders.levelColors.order"))
+					.addOption("random", ctx.t("nodeBorders.levelColors.random"))
+					.setValue(ctx.settings.levelColors)
+					.onChange((v) => void ctx.updateSettings({ levelColors: v as NodeBordersSettings["levelColors"] })),
+			);
 	},
 });

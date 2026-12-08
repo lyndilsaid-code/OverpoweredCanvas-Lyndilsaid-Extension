@@ -299,8 +299,8 @@ export class ReaderView extends FileView {
 		bar.createDiv({ cls: "opc-reader-title", text: this.file?.basename ?? "" });
 		this.statusEl = bar.createDiv({ cls: "opc-reader-status" });
 		if (s instanceof PdfSurface) {
-			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(fasterFactor(1 / 1.2, navSpeed.k)));
-			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(fasterFactor(1.2, navSpeed.k)));
+			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(fasterFactor(1 / 1.2, navSpeed.z)));
+			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(fasterFactor(1.2, navSpeed.z)));
 			navSpeedHost.mountChip?.(bar, "clickable-icon opc-reader-button");
 			this.button(bar, this.ctx.settings.pdfDark ? "sun" : "moon", this.t("reader.pdfDark"), () => void this.ctx.updateSettings({ pdfDark: !this.ctx.settings.pdfDark }), this.ctx.settings.pdfDark);
 			this.button(bar, "square-dashed", this.t("reader.area"), () => this.setMode(this.mode === "area" ? "read" : "area"), this.mode === "area");
@@ -839,7 +839,7 @@ export class ReaderView extends FileView {
 				pinch.x = m.x;
 				pinch.y = m.y;
 				if (!pdf()) return;
-				factor = fasterFactor(dist(e.touches) / pinch.d, navSpeed.k);
+				factor = fasterFactor(dist(e.touches) / pinch.d, navSpeed.z);
 				const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 				if (pages) {
 					pages.style.transformOrigin = `50% ${el.scrollTop + el.clientHeight / 2}px`;

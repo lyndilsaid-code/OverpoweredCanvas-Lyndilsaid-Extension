@@ -301,7 +301,7 @@ export class InfinitePaper {
 			});
 			return b;
 		};
-		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / ZOOM_STEP, navSpeed.k)));
+		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / ZOOM_STEP, navSpeed.z)));
 		this.zoomLabel = bar.createEl("button", { cls: "opc-paper-zoom", attr: { "aria-label": t("infinitePaper.actualSize") } });
 		this.zoomLabel.addEventListener("pointerdown", (e) => e.stopPropagation());
 		this.zoomLabel.addEventListener("click", (e) => {
@@ -309,7 +309,7 @@ export class InfinitePaper {
 			e.stopPropagation();
 			this.actualSize();
 		});
-		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(ZOOM_STEP, navSpeed.k)));
+		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(ZOOM_STEP, navSpeed.z)));
 		navSpeedHost.mountChip?.(bar, "clickable-icon opc-paper-button");
 		button("maximize", t("infinitePaper.fit"), () => this.fitAll());
 		if (!this.canvas.readonly) {
@@ -391,7 +391,7 @@ export class InfinitePaper {
 		e.preventDefault();
 		this.stopFly();
 		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-		if (e.ctrlKey || e.metaKey) this.zoomAt(fasterFactor(Math.exp((-e.deltaY * unit) / 200), navSpeed.k), e.clientX, e.clientY);
+		if (e.ctrlKey || e.metaKey) this.zoomAt(fasterFactor(Math.exp((-e.deltaY * unit) / 200), navSpeed.z), e.clientX, e.clientY);
 		else this.panBy(-e.deltaX * unit * navSpeed.k, -e.deltaY * unit * navSpeed.k);
 	};
 

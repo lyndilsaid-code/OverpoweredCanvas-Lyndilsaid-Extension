@@ -12,7 +12,7 @@ export interface Pt {
 /** The speeds offered on the bar (the setting itself can be anything in range). */
 export const SPEEDS = [0.5, 1, 1.5, 2, 3, 4] as const;
 export const MIN_SPEED = 0.5;
-export const MAX_SPEED = 4;
+export const MAX_SPEED = 8;
 export const DEFAULT_SPEED = 1;
 
 export const clampSpeed = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(v * 100) / 100)) : DEFAULT_SPEED);

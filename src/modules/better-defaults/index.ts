@@ -1,6 +1,9 @@
 import { Setting, type Menu } from "obsidian";
 import { defineModule } from "../../core/module";
-import type { CanvasLike } from "../../internals/types";
+import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { BORDER_STYLES, CARD_FONTS, TEXT_ALIGNS, type OpcNode } from "../../data/schema";
+import { nodeType } from "../shared";
+import type { I18nKey } from "../../i18n";
 import { mergeWithDefaults } from "../../settings/settings";
 import { BackgroundDoubleClick, clampDoubleClickMs, DOUBLE_CLICK_PRESETS, type DoubleClickSpeed } from "./double-click";
 
@@ -14,7 +17,23 @@ interface BetterDefaultsSettings {
 	disableFontScaling: boolean;
 	doubleClickSpeed: DoubleClickSpeed;
 	doubleClickMs: number;
+	/** How new cards look (empty: as the board makes them). Anything chosen later wins. */
+	newColor: string;
+	newBackground: string;
+	newBorder: string;
+	newBorderWidth: number;
+	newBorderColor: string;
+	newFontSize: number;
+	newFont: string;
+	newAlign: string;
+	/** New connectors: color slot and thickness (0: the theme's). */
+	newEdgeColor: string;
+	newEdgeWidth: number;
 }
+
+const SLOTS = ["1", "2", "3", "4", "5", "6"];
+const slotOr = (v: unknown, extra: readonly string[] = []): string => (typeof v === "string" && (SLOTS.includes(v) || extra.includes(v) || /^#[0-9a-f]{6}$/i.test(v)) ? v : "");
+const numIn = (v: unknown, min: number, max: number): number => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : 0);
 
 const DEFAULTS: BetterDefaultsSettings = {
 	alignToGrid: true,
@@ -26,6 +45,16 @@ const DEFAULTS: BetterDefaultsSettings = {
 	disableFontScaling: false,
 	doubleClickSpeed: "regular",
 	doubleClickMs: DOUBLE_CLICK_PRESETS.regular,
+	newColor: "",
+	newBackground: "",
+	newBorder: "",
+	newBorderWidth: 0,
+	newBorderColor: "",
+	newFontSize: 0,
+	newFont: "",
+	newAlign: "",
+	newEdgeColor: "",
+	newEdgeWidth: 0,
 };
 
 const SPEEDS: readonly DoubleClickSpeed[] = ["fast", "regular", "slow", "custom"];
@@ -59,6 +88,16 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 			minNodeSize: clampSize(s.minNodeSize, 5),
 			doubleClickSpeed: SPEEDS.includes(s.doubleClickSpeed) ? s.doubleClickSpeed : defaults.doubleClickSpeed,
 			doubleClickMs: clampDoubleClickMs(s.doubleClickMs),
+			newColor: slotOr(s.newColor),
+			newBackground: slotOr(s.newBackground),
+			newBorder: slotOr(s.newBorder, BORDER_STYLES),
+			newBorderWidth: numIn(s.newBorderWidth, 1, 40),
+			newBorderColor: slotOr(s.newBorderColor),
+			newFontSize: numIn(s.newFontSize, 6, 200),
+			newFont: slotOr(s.newFont, CARD_FONTS),
+			newAlign: slotOr(s.newAlign, TEXT_ALIGNS),
+			newEdgeColor: slotOr(s.newEdgeColor),
+			newEdgeWidth: numIn(s.newEdgeWidth, 1, 40),
 		};
 	},
 
@@ -195,6 +234,55 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 			});
 		});
 
+		// New cards and connectors get the look chosen in the settings, only where nothing set one
+		// (a card made beside another copies that one's look first, and that wins). Cards a board
+		// loads come with their own look: a load right after skips them.
+		const loads = new WeakMap<CanvasLike, number>();
+		ctx.on("data-load", (canvas) => loads.set(canvas, (loads.get(canvas) ?? 0) + 1));
+		const styleNew = (node: CanvasNodeLike) => {
+			const s = ctx.settings;
+			if (nodeType(node) !== "text" && nodeType(node) !== "file") return;
+			if (node.canvas.nodes.get(node.id) !== node || node.canvas.readonly) return;
+			const extra = ctx.data.node(node).get();
+			if (extra.kind) return;
+			const patch: Partial<OpcNode> = {};
+			if (s.newBackground && extra.background === undefined) patch.background = s.newBackground;
+			if (s.newBorder && extra.border === undefined) patch.border = s.newBorder as OpcNode["border"];
+			if (s.newBorderWidth && extra.borderWidth === undefined) patch.borderWidth = s.newBorderWidth;
+			if (s.newBorderColor && extra.borderColor === undefined) patch.borderColor = s.newBorderColor;
+			if (nodeType(node) === "text") {
+				if (s.newFontSize && extra.fontSize === undefined) patch.fontSize = s.newFontSize;
+				if (s.newFont && extra.font === undefined && extra.fontFamily === undefined) patch.font = s.newFont as OpcNode["font"];
+				if (s.newAlign && extra.align === undefined) patch.align = s.newAlign as OpcNode["align"];
+			}
+			if (s.newColor && !node.color) node.setColor(s.newColor);
+			if (Object.keys(patch).length) ctx.data.node(node).set(patch, { history: false });
+		};
+		const lookWanted = () => {
+			const s = ctx.settings;
+			return !!(s.newColor || s.newBackground || s.newBorder || s.newBorderWidth || s.newBorderColor || s.newFontSize || s.newFont || s.newAlign);
+		};
+		ctx.on("node-added", (node) => {
+			if (!lookWanted()) return;
+			const load = loads.get(node.canvas) ?? 0;
+			const text = nodeType(node) === "text" ? (node.getData().text ?? "") : "";
+			if (text) return;
+			window.setTimeout(() => {
+				if ((loads.get(node.canvas) ?? 0) !== load) return;
+				styleNew(node);
+			}, 0);
+		});
+		ctx.on("edge-added", (edge: CanvasEdgeLike) => {
+			const s = ctx.settings;
+			if (!s.newEdgeColor && !s.newEdgeWidth) return;
+			const load = loads.get(edge.canvas) ?? 0;
+			window.setTimeout(() => {
+				if ((loads.get(edge.canvas) ?? 0) !== load || edge.canvas.edges.get(edge.id) !== edge) return;
+				if (s.newEdgeColor && !edge.color) edge.setColor?.(s.newEdgeColor);
+				if (s.newEdgeWidth && ctx.data.edge(edge).get().width === undefined) ctx.data.edge(edge).set({ width: s.newEdgeWidth }, { history: false });
+			}, 0);
+		});
+
 		// Nodes created by the user (not loaded or pasted: those get their position from setData right after).
 		ctx.on("node-added", (node) => {
 			if (!ctx.settings.alignToGrid) return;
@@ -207,6 +295,25 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 
 	renderSettings(el, ctx) {
 		const t = ctx.t;
+		// How new cards and connectors look.
+		new Setting(el).setName(t("betterDefaults.newLook.heading")).setDesc(t("betterDefaults.newLook.desc")).setHeading();
+		const pick = (name: I18nKey, key: keyof BetterDefaultsSettings, options: [string, string][]) =>
+			new Setting(el).setName(t(name)).addDropdown((d) => {
+				d.addOption("", t("betterDefaults.newLook.default"));
+				for (const [v, label] of options) d.addOption(v, label);
+				d.setValue(String(ctx.settings[key] || "")).onChange((v) => ctx.updateSettings({ [key]: typeof DEFAULTS[key] === "number" ? Number(v) || 0 : v }));
+			});
+		const slots: [string, string][] = SLOTS.map((n) => [n, t("betterDefaults.newLook.slot", { n })]);
+		pick("betterDefaults.newLook.color", "newColor", slots);
+		pick("betterDefaults.newLook.background", "newBackground", slots);
+		pick("betterDefaults.newLook.border", "newBorder", BORDER_STYLES.map((b) => [b, t(`nodeBorders.${b}` as I18nKey)]));
+		pick("betterDefaults.newLook.borderWidth", "newBorderWidth", [1, 2, 3, 4, 6, 8, 10, 12].map((px) => [String(px), `${px} px`]));
+		pick("betterDefaults.newLook.borderColor", "newBorderColor", slots);
+		pick("betterDefaults.newLook.fontSize", "newFontSize", [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((px) => [String(px), `${px} px`]));
+		pick("betterDefaults.newLook.font", "newFont", CARD_FONTS.map((f) => [f, t(`textAlign.font.${f}` as I18nKey)]));
+		pick("betterDefaults.newLook.align", "newAlign", TEXT_ALIGNS.map((a) => [a, t(`textAlign.${a}` as I18nKey)]));
+		pick("betterDefaults.newLook.edgeColor", "newEdgeColor", slots);
+		pick("betterDefaults.newLook.edgeWidth", "newEdgeWidth", [1, 2, 3, 4, 6, 8, 12].map((px) => [String(px), `${px} px`]));
 		new Setting(el)
 			.setName(t("betterDefaults.alignToGrid.name"))
 			.setDesc(t("betterDefaults.alignToGrid.desc"))

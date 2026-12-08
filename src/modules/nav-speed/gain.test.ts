@@ -40,7 +40,7 @@ describe("nav speed", () => {
 	});
 
 	it("keeps the setting in range", () => {
-		expect(clampSpeed(9)).toBe(4);
+		expect(clampSpeed(9)).toBe(8);
 		expect(clampSpeed("x")).toBe(1);
 		expect(clampSpeed(1.5)).toBe(1.5);
 		expect(speedLabel(1.5)).toBe("×1.5");

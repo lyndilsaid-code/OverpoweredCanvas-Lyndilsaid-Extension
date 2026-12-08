@@ -52,8 +52,18 @@ export const homeModule = defineModule<HomeSettings>({
 			if (!el.isShown() || !view.contentEl.childElementCount) return false;
 			const r = el.getBoundingClientRect();
 			if (r.width < 2 || r.height < 2) return false;
-			const hit = el.doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-			return !hit || el.contains(hit) || !!hit.closest(".menu, .modal-container, .notice-container, .tooltip");
+			// Several points: a floating window (the drawer, a panel) over the middle is not "not drawn".
+			const points = [
+				[0.5, 0.5],
+				[0.15, 0.15],
+				[0.85, 0.15],
+				[0.15, 0.85],
+				[0.85, 0.85],
+			];
+			return points.some(([fx, fy]) => {
+				const hit = el.doc.elementFromPoint(r.left + r.width * fx!, r.top + r.height * fy!);
+				return !hit || el.contains(hit) || !!hit.closest(".menu, .modal-container, .notice-container, .tooltip, [class^='opc-drawer'], [class*=' opc-drawer']");
+			});
 		};
 		/** The tab in front of its group. */
 		const inFront = (leaf: WorkspaceLeaf) => {

@@ -87,6 +87,8 @@ export interface CardMenuHost {
 	placePasted?(placed: CanvasNodeLike[], inside: boolean): void;
 	/** The menu did something: drop the picks and draw again. */
 	done(): void;
+	/** Makes the picked cards a group where they are (the grid: a group, or a sub-group in theirs). */
+	group?(ids: string[]): void;
 	/** Items of the view's own, first in the menu (the infinite map: branch size, direction). */
 	extra?(menu: Menu): void;
 }
@@ -127,6 +129,16 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 				host.done();
 			}),
 	);
+	if (host.group && ids.length > 1)
+		menu.addItem((i) =>
+			i
+				.setTitle(t("presentation.toc.lasso.group", { n: count }))
+				.setIcon("group")
+				.onClick(() => {
+					host.group!(ids);
+					host.done();
+				}),
+		);
 	// Up one level: the cards leave the card above them and go next to it, after it (with their branches).
 	const above = host.levelParent(target);
 	if (above && !ids.includes(above.id)) {
