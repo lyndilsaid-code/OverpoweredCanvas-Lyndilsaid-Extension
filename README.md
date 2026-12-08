@@ -207,7 +207,9 @@ shows only on paper. A page link is a sign: a round link icon that is part of th
 with the zoom like the writing; setting **Page link icon size**), on the board too, without the name unless the setting
 **Show the page's name beside link icons** is on; drag it with a finger to move it; following it keeps the zoom last
 used on that page. A stroke that goes past its sheet's edge asks **Continue on a new page?** (next page or a new linked
-page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**). The bar's **lasso** button
+page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**). Cards show with their whole text and connectors with their arrows and labels; hold a finger for **New card
+here** (made as big on the paper as a card looks at that zoom: deep in the zoom it is tiny on the board, `cardScale`)
+and tap a card twice to edit its text. The bar's **lasso** button
 picks the pen bar's lasso: circle strokes, then move, resize, delete, lock or **Move to another page** them. **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a

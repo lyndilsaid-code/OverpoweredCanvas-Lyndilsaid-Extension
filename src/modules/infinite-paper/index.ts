@@ -182,6 +182,19 @@ export const infinitePaperModule = defineModule<Settings>({
 				close(canvas);
 			};
 		});
+		// Cards made deep in the paper's zoom: on the board too their content is that much smaller.
+		ctx.decorateNodes({
+			apply: (node, extra) => {
+				const k = extra.cardScale;
+				node.nodeEl.toggleClass("opc-card-scaled", !!k);
+				if (k) node.nodeEl.style.setProperty("--opc-card-scale", String(k));
+				else node.nodeEl.style.removeProperty("--opc-card-scale");
+			},
+			clear: (node) => {
+				node.nodeEl.removeClass("opc-card-scaled");
+				node.nodeEl.style.removeProperty("--opc-card-scale");
+			},
+		});
 	},
 
 	renderSettings(el, ctx) {

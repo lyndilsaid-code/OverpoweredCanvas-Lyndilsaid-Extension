@@ -16,7 +16,7 @@
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { Menu, Notice, setIcon, type App } from "obsidian";
-import { MarksPanel, NameModal } from "./marks";
+import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
@@ -29,7 +29,7 @@ import { pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { Stroke } from "../../data/schema";
 import { logError } from "../../core/log";
-import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
+import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -109,6 +109,16 @@ function boxIn(from: string, b: { x: number; y: number; width: number; height: n
 	return { x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y };
 }
 
+/** A text card's text as read (marks, link targets and comments taken out), line by line. */
+function plainText(text: string): string {
+	return text
+		.replace(/%%[\s\S]*?%%/g, "")
+		.split("\n")
+		.map((raw) => raw.replace(/!?\[\[[^\]|]*\|([^\]]*)\]\]/g, "$1").replace(/!?\[\[([^\]#|]*)[^\]]*\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/, (m) => (/^\s*[-*+]\s+$/.test(m) ? "• " : "")).replace(/[*_`~=]{1,3}/g, "").trimEnd())
+		.join("\n")
+		.trim();
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -121,6 +131,7 @@ export class InfinitePaper {
 	private carriers: (PaperCarrier & { f: string })[] = [];
 	/** The same in its own units: cards and sheets on the board, each carrier in its frame. */
 	private native: { cards: PaperCard[]; carriers: (PaperCarrier & { f: string })[]; sheets: PaperSheet[] } = { cards: [], carriers: [], sheets: [] };
+	private edges: PaperEdge[] = [];
 	/** The frame the lists above were converted to (null: to do). */
 	private localFor: string | null = null;
 	private modelDirty = true;
@@ -255,11 +266,22 @@ export class InfinitePaper {
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
 			const fill = n.color ? colorAt(n.nodeEl, n.color) : "";
 			const usable = fill && !fill.includes("var(");
-			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(pages?.isLink(this.canvas, n.id) ? { link: true } : {}) });
+			const isLink = !!pages?.isLink(this.canvas, n.id);
+			const text = type === "text" && !isLink ? plainText(n.text ?? "") : "";
+			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
 		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
 		carriers.sort((a, b) => a.zIndex - b.zIndex);
+		// Connectors between cards shown (drawn from the cards' places, in any frame).
+		const shown = new Set(cards.map((c) => c.id));
+		const edges: PaperEdge[] = [];
+		for (const e of this.canvas.edges.values()) {
+			if (!shown.has(e.from.node.id) || !shown.has(e.to.node.id)) continue;
+			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : "";
+			edges.push({ from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "" });
+		}
+		this.edges = edges;
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
 		this.localFor = null;
 		this.localize();
@@ -350,7 +372,7 @@ export class InfinitePaper {
 		}
 		this.theme ??= this.readTheme();
 		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
-		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling);
+		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges);
 		this.placeLayer();
 		this.updateZoomLabel();
 		this.updateSheetLabel();
@@ -892,6 +914,11 @@ export class InfinitePaper {
 		const menu = new Menu();
 		const link = this.linkAt(clientX, clientY);
 		if (link) menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.follow")).setIcon("arrow-right-from-line").onClick(() => this.follow(link)));
+		if (!this.canvas.readonly) {
+			const card = this.cardAt(clientX, clientY);
+			if (card) menu.addItem((i) => i.setTitle(t("infinitePaper.card.edit")).setIcon("pencil").onClick(() => this.editCard(card)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.card.new")).setIcon("square-plus").onClick(() => this.newCardAt(clientX, clientY)));
+		}
 		if (pagesHost.api && !this.canvas.readonly) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
@@ -1040,6 +1067,55 @@ export class InfinitePaper {
 		}
 	};
 
+	private lastTap: { t: number; x: number; y: number } | null = null;
+
+	/** The text card under a point on screen (the topmost), if any. */
+	private cardAt(clientX: number, clientY: number): string | null {
+		if (this.modelDirty) this.build();
+		this.localize();
+		const p = this.toLocal(clientX, clientY);
+		for (let i = this.cards.length - 1; i >= 0; i--) {
+			const c = this.cards[i]!;
+			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+			const n = this.canvas.nodes.get(c.id);
+			if (n && nodeType(n) === "text" && this.ctx.data.node(n).get().kind !== "ink") return c.id;
+		}
+		return null;
+	}
+
+	/** Edits a card's text in a box (one undo step). */
+	editCard(id: string): void {
+		const node = this.canvas.nodes.get(id);
+		if (!node) return;
+		const t = this.ctx.t;
+		new CardTextModal(this.app, t("infinitePaper.card.edit"), node.text ?? "", t("infinitePaper.card.save"), (text) => {
+			if (text === null || text === node.text) return;
+			mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text } as never));
+			this.boardChanged();
+		}).open();
+	}
+
+	/**
+	 * A new text card where the finger is, as big on the paper as a card looks at 100% (made deep,
+	 * its content is drawn smaller: `cardScale`). Typed in a box; left empty, no card is made.
+	 */
+	newCardAt(clientX: number, clientY: number): void {
+		const t = this.ctx.t;
+		const at = this.toBoard(clientX, clientY);
+		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
+		new CardTextModal(this.app, t("infinitePaper.card.new"), "", t("infinitePaper.card.save"), (text) => {
+			if (!text?.trim()) return;
+			const width = 260 * k;
+			const height = Math.max(60, 26 + 24 * Math.min(12, text.split("\n").length + Math.floor(text.length / 28))) * k;
+			const id = randomId();
+			const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+			mutate(this.ctx, this.canvas, () => {
+				this.canvas.importData({ nodes: [{ id, type: "text", text, x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+			});
+			this.boardChanged();
+		}).open();
+	}
+
 	/** Moves the dragged link with the finger (on screen only until it is dropped). */
 	private dragLink(press: NonNullable<InfinitePaper["press"]>, x: number, y: number): void {
 		const card = this.cards.find((c) => c.id === press.link);
@@ -1111,6 +1187,17 @@ export class InfinitePaper {
 			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);
+				else {
+					// A second tap on the same card: edit its text.
+					const now = performance.now();
+					const last = this.lastTap;
+					this.lastTap = { t: now, x: e.clientX, y: e.clientY };
+					if (last && now - last.t < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) {
+						this.lastTap = null;
+						const card = this.cardAt(e.clientX, e.clientY);
+						if (card && !this.canvas.readonly) this.editCard(card);
+					}
+				}
 			}
 		}
 		this.pointers.delete(e.pointerId);

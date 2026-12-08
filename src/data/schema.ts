@@ -466,6 +466,12 @@ export interface OpcNode {
 	 * board since moves its ink by as much.
 	 */
 	inkAt?: Point;
+	/**
+	 * A card made deep in the Infinite paper's zoom: board units per unit of its content (text
+	 * size, padding). The card's box is its real size on the board; its content is drawn this much
+	 * smaller, so it reads the same at the zoom it was made at. Absent: 1.
+	 */
+	cardScale?: number;
 	guide?: GuideData;
 	/** Id of the layer the item is on; absent or unknown: the bottom layer. */
 	layer?: string;
