@@ -27,6 +27,9 @@ type BBoxLike = { minX: number; minY: number; maxX: number; maxY: number };
 type HitTestingCanvas = CanvasLike & { hitTestNode(pos: { x: number; y: number }, margin?: number): CanvasNodeLike | null; nodeIndex: { search(bbox: BBoxLike): CanvasNodeLike[] } };
 
 const HIDDEN = "opc-page-hidden";
+const SIGN = "opc-link-sign";
+/** A link sign's card: as wide as its name, one line high. */
+const signSize = (title: string) => ({ width: Math.round(Math.min(420, Math.max(120, 56 + title.length * 9))), height: 44 });
 /** Extra height for the link line added under a card's text (a blank line and the link). */
 const LINK_ROOM = 48;
 
@@ -115,8 +118,36 @@ export const pagesModule = defineModule<PagesSettings>({
 				if (view instanceof PagesView) view.refresh(canvas);
 			}
 		};
+		/**
+		 * Links to a new page made by the first versions were a card with the name and a "Link" line:
+		 * they become signs like the new ones (the link keeps its target, the name becomes its text).
+		 */
+		const upgradeSigns = (canvas: CanvasLike) => {
+			if (canvas.readonly) return;
+			let changed = false;
+			for (const p of pagesOf(canvas)) {
+				for (const [id, to] of [[p.anchor, p.root], [p.root, p.anchor]] as const) {
+					const n = canvas.nodes.get(id);
+					if (!n || nodeType(n) !== "text" || ctx.data.node(n).get().linkSign || n.width !== 260 || n.height !== 60 + LINK_ROOM) continue;
+					const m = /^([^\n]+)\n\n(\[\[[^\]|#]*#)([^\]|]+)\|[^\]]*\]\]$/.exec(n.text ?? "");
+					if (!m || m[3] !== to) continue;
+					const title = m[1]!.replace(/[\[\]|]+/g, " ").trim();
+					if (!title) continue;
+					const { width, height } = signSize(title);
+					n.setData({ ...n.getData(), text: `${m[2]}${to}|${title}]]`, width, height, y: Math.round(n.y + (n.height - height) / 2) });
+					ctx.data.node(n).set({ linkSign: true });
+					changed = true;
+				}
+			}
+			if (changed) canvas.requestSave();
+		};
+
 		const decorate = (canvas: CanvasLike) => {
-			for (const n of canvas.nodes.values()) n.nodeEl.toggleClass(HIDDEN, offPage(n));
+			upgradeSigns(canvas);
+			for (const n of canvas.nodes.values()) {
+				n.nodeEl.toggleClass(HIDDEN, offPage(n));
+				n.nodeEl.toggleClass(SIGN, !!ctx.data.node(n).get().linkSign);
+			}
 			for (const e of canvas.edges.values()) {
 				const hidden = isHidden(e.from.node) || isHidden(e.to.node);
 				e.lineGroupEl.toggleClass(HIDDEN, hidden);
@@ -383,7 +414,7 @@ export const pagesModule = defineModule<PagesSettings>({
 		 * page"): a card there leads to the new page, whose first card (same title) leads back. One undo
 		 * step. Returns the new page and its first card.
 		 */
-		const newLinkedPage = (canvas: CanvasLike, at: { x: number; y: number }, title: string, size = { width: 260, height: 60 }): { page: string; root: CanvasNodeLike } | null => {
+		const newLinkedPage = (canvas: CanvasLike, at: { x: number; y: number }, title: string): { page: string; root: CanvasNodeLike } | null => {
 			if (canvas.readonly) return null;
 			const pageId = randomId(8);
 			const parentPage = current(canvas);
@@ -391,10 +422,11 @@ export const pagesModule = defineModule<PagesSettings>({
 			const rootId = randomId();
 			const linktext = linktextOf(canvas);
 			const region = freeRegion(planNodes(canvas));
-			const height = size.height + LINK_ROOM;
+			// A sign: only the link, named after the page (the round icon and the name, in the paper and on the board).
+			const { width, height } = signSize(title);
 			const card = (id: string, x: number, y: number, to: string, page: string): CanvasNodeData =>
-				({ id, type: "text", x: Math.round(x), y: Math.round(y), width: size.width, height, text: withLink(title, cardLink(linktext, to, label())), "x-opc": { v: 1, ...(page ? { page } : {}) } }) as CanvasNodeData;
-			const anchorData = card(anchorId, at.x - size.width / 2, at.y - height / 2, rootId, parentPage);
+				({ id, type: "text", x: Math.round(x), y: Math.round(y), width, height, text: cardLink(linktext, to, title.replace(/[\[\]|\n]+/g, " ").trim() || label()), "x-opc": { v: 1, linkSign: true, ...(page ? { page } : {}) } }) as CanvasNodeData;
+			const anchorData = card(anchorId, at.x - 14, at.y - height / 2, rootId, parentPage);
 			const rootData = card(rootId, region.x, region.y, anchorId, pageId);
 			let root: CanvasNodeLike | undefined;
 			ours.add(anchorId);
@@ -653,8 +685,11 @@ export const pagesModule = defineModule<PagesSettings>({
 		});
 
 		ctx.decorateNodes({
-			apply: (node) => node.nodeEl.toggleClass(HIDDEN, offPage(node)),
-			clear: (node) => node.nodeEl.removeClass(HIDDEN),
+			apply: (node) => {
+				node.nodeEl.toggleClass(HIDDEN, offPage(node));
+				node.nodeEl.toggleClass(SIGN, !!ctx.data.node(node).get().linkSign);
+			},
+			clear: (node) => node.nodeEl.removeClasses([HIDDEN, SIGN]),
 		});
 		ctx.onCanvas((canvas) => {
 			decorate(canvas);

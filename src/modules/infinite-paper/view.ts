@@ -27,12 +27,39 @@ import { pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { Stroke } from "../../data/schema";
 import { logError } from "../../core/log";
-import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, strokeGeom, type DrawStats, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
+import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
 	/** The view moved: remember it (debounced by the host). */
-	moved(cam: PaperCamera): void;
+	moved(state: PaperState): void;
+}
+
+/** What a note's paper remembers on this device: the view, the page shown, each page's last view, the pen's size mode. */
+export interface PaperState {
+	cam: PaperCamera;
+	page?: string;
+	pages?: Record<string, PaperCamera>;
+	/** The pen keeps its size on the paper (as at zoom `fixedZ`) instead of on the screen. */
+	fixedZ?: number;
+}
+
+const okCam = (c: Partial<PaperCamera> | null | undefined): c is PaperCamera => !!c && [c.cx, c.cy, c.z].every((v) => typeof v === "number" && Number.isFinite(v)) && (c.z ?? 0) > 0;
+
+/** A saved state, also from the first versions that kept only the camera. */
+export function readState(raw: unknown): PaperState | null {
+	if (!raw || typeof raw !== "object") return null;
+	const r = raw as Partial<PaperState> & Partial<PaperCamera>;
+	if (okCam(r)) return { cam: { cx: r.cx, cy: r.cy, z: r.z } };
+	if (!okCam(r.cam)) return null;
+	const pages: Record<string, PaperCamera> = {};
+	if (r.pages && typeof r.pages === "object") for (const [k, v] of Object.entries(r.pages)) if (okCam(v)) pages[k] = { cx: v.cx, cy: v.cy, z: v.z };
+	return {
+		cam: { cx: r.cam.cx, cy: r.cam.cy, z: r.cam.z },
+		...(typeof r.page === "string" && r.page ? { page: r.page } : {}),
+		...(Object.keys(pages).length ? { pages } : {}),
+		...(typeof r.fixedZ === "number" && Number.isFinite(r.fixedZ) && r.fixedZ > 0 ? { fixedZ: r.fixedZ } : {}),
+	};
 }
 
 /** Zoom steps of the bar's buttons and of the wheel. */
@@ -45,7 +72,7 @@ const TAP_SLOP = 8;
 /** A card's first line of text, as a label. */
 function firstLine(text: string): string {
 	for (const raw of text.split("\n")) {
-		const line = raw.replace(/^[#>\-*+\s]+|[*_`~=]+/g, "").trim();
+		const line = raw.replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, "$1").replace(/\[\[([^\]#|]*)[^\]]*\]\]/g, "$1").replace(/^[#>\-*+\s]+|[*_`~=]+/g, "").trim();
 		if (line) return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 	}
 	return "";
@@ -76,12 +103,15 @@ export class InfinitePaper {
 	private sheets: PaperSheet[] = [];
 	private single = false;
 	private pattern: "grid" | "lines" | "dots" | undefined;
+	private ruling: Ruling = {};
 	/** One page at a time: how far a finger pushed past the sheet's top or bottom (px); far enough turns the page. */
 	private overscroll = 0;
 	private sheetIdx = 0;
 	/** The page (Pages) shown and the view last used on each page. */
 	private page = "";
 	private pageCams = new Map<string, PaperCamera>();
+	/** The pen's size is kept on the paper (as drawn at this zoom); null: the same on screen at every zoom. */
+	private fixedZ: number | null = null;
 	/** Strokes there before the stroke being drawn, and the sheet it started on (edge question). */
 	private seen = new WeakSet<Stroke>();
 	private strokeSheet = -1;
@@ -105,16 +135,24 @@ export class InfinitePaper {
 		private readonly ctx: ModuleContext<object>,
 		private readonly canvas: CanvasLike,
 		private readonly host: PaperHost,
-		start: PaperCamera | null,
+		start: PaperState | null,
 	) {
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-paper" });
 		this.board = this.el.createEl("canvas", { cls: "opc-paper-canvas" });
 		this.g = this.board.getContext("2d");
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
-		this.page = pagesHost.api?.current(canvas) ?? "";
+		// Back where the note was left on this device: its page, its view, each page's view.
+		const pages = pagesHost.api;
+		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
+		this.page = pages?.current(canvas) ?? "";
+		for (const [k, v] of Object.entries(start?.pages ?? {})) this.pageCams.set(k, v);
+		this.fixedZ = start?.fixedZ ?? null;
 		this.build();
 		for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
-		this.cam = start && [start.cx, start.cy, start.z].every(Number.isFinite) && start.z > 0 ? { ...start } : { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
+		const saved = start && (start.page ?? "") === this.page ? start.cam : this.pageCams.get(this.page);
+		this.cam = saved ? { ...saved } : { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
+		// One page at a time: the sheet the view was on.
+		if (this.single) this.sheetIdx = this.nearestSheet(this.cam.cy);
 		this.cam = this.clamp(this.cam);
 		// "Write at this size": the tap goes to the picker before the pen can draw.
 		this.el.addEventListener("pointerdown", this.onPick, true);
@@ -186,6 +224,9 @@ export class InfinitePaper {
 		const spec = this.ctx.data.root(this.canvas).get().paper;
 		this.single = !!spec?.single && this.sheets.length > 0;
 		this.pattern = spec?.pattern;
+		this.ruling = { ...(spec?.ruleColor ? { color: spec.ruleColor } : {}), ...(spec?.ruleWidth ? { width: spec.ruleWidth } : {}), ...(spec?.ruleGap ? { gap: spec.ruleGap } : {}) };
+		// The desk's color is the note's own (read on every build: the theme is read once).
+		if (this.theme) this.theme.desk = spec?.desk;
 		if (this.sheetIdx >= this.sheets.length) this.sheetIdx = Math.max(0, this.sheets.length - 1);
 		// Sheets turned on or off: the bar's sheet buttons follow.
 		const sig = `${this.sheets.length > 0}|${this.single}`;
@@ -196,7 +237,11 @@ export class InfinitePaper {
 	private readTheme(): PaperTheme {
 		const s = getComputedStyle(this.el);
 		const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
+		const spec = this.ctx.data.root(this.canvas).get().paper;
+		const link = Number((this.ctx.settings as { linkSize?: number }).linkSize);
 		return {
+			...(spec?.desk ? { desk: spec.desk } : {}),
+			...(Number.isFinite(link) && link > 0 ? { linkSize: link } : {}),
 			dark: this.el.doc.body.hasClass("theme-dark"),
 			card: v("--background-primary-alt", "#f5f5f5"),
 			border: v("--background-modifier-border", "#ccc"),
@@ -235,7 +280,7 @@ export class InfinitePaper {
 		}
 		this.theme ??= this.readTheme();
 		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
-		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern);
+		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling);
 		this.placeLayer();
 		this.updateZoomLabel();
 		this.updateSheetLabel();
@@ -256,8 +301,9 @@ export class InfinitePaper {
 		const w = Math.max(1, r.width);
 		const h = Math.max(1, r.height);
 		z = Math.max(z, Math.min(w / sheet.width, h / sheet.height) * 0.96);
-		const keep = (c: number, start: number, size: number, half: number) => (size <= 2 * half ? start + size / 2 : Math.min(start + size - half, Math.max(start + half, c)));
-		return { z, cx: keep(cam.cx, sheet.x, sheet.width, w / 2 / z), cy: keep(cam.cy, sheet.y, sheet.height, h / 2 / z) };
+		// It moves freely over the sheet, up to an edge in the middle of the view (more turns the page).
+		const keep = (c: number, start: number, size: number) => Math.min(start + size, Math.max(start, c));
+		return { z, cx: keep(cam.cx, sheet.x, sheet.width), cy: keep(cam.cy, sheet.y, sheet.height) };
 	}
 
 	private mid(): { x: number; y: number } {
@@ -275,10 +321,28 @@ export class InfinitePaper {
 		return { ...this.cam };
 	}
 
+	/** What the note remembers on this device. */
+	state(): PaperState {
+		const pages: Record<string, PaperCamera> = {};
+		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ } : {}) };
+	}
+
+	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
+	penFixed(): boolean {
+		return this.fixedZ !== null;
+	}
+
+	setPenFixed(on: boolean): void {
+		this.fixedZ = on ? this.cam.z : null;
+		this.host.moved(this.state());
+		this.renderBar();
+	}
+
 	setCamera(cam: PaperCamera): void {
 		if (![cam.cx, cam.cy, cam.z].every(Number.isFinite) || cam.z <= 0) return;
 		this.cam = this.clamp(cam);
-		this.host.moved(this.cam);
+		this.host.moved(this.state());
 		this.request();
 	}
 
@@ -400,6 +464,12 @@ export class InfinitePaper {
 			this.linking = false;
 			this.renderBar();
 		}, this.picking);
+		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
+		const fixed = this.penFixed();
+		button(fixed ? "lock" : "scan", t(fixed ? "infinitePaper.penFixed.on" : "infinitePaper.penFixed"), () => {
+			this.setPenFixed(!fixed);
+			new Notice(t(fixed ? "infinitePaper.penFixed.offDone" : "infinitePaper.penFixed.onDone"));
+		}, fixed);
 		// Sheets of paper: turn them (the last "next" adds one), and the page format.
 		this.sheetLabel = null;
 		if (this.sheets.length) {
@@ -522,10 +592,14 @@ export class InfinitePaper {
 	sheetAt(): number {
 		if (!this.sheets.length) return -1;
 		if (this.single) return this.sheetIdx;
+		return this.nearestSheet(this.cam.cy);
+	}
+
+	private nearestSheet(cy: number): number {
 		let best = 0;
 		let bestD = Infinity;
 		this.sheets.forEach((s, i) => {
-			const d = this.cam.cy < s.y ? s.y - this.cam.cy : this.cam.cy > s.y + s.height ? this.cam.cy - s.y - s.height : 0;
+			const d = cy < s.y ? s.y - cy : cy > s.y + s.height ? cy - s.y - s.height : 0;
 			if (d < bestD) {
 				bestD = d;
 				best = i;
@@ -576,22 +650,24 @@ export class InfinitePaper {
 		this.build();
 		this.renderBar();
 		const saved = this.pageCams.get(page);
+		if (saved && this.single) this.sheetIdx = this.nearestSheet(saved.cy);
 		if (saved) this.setCamera(saved);
 		else if (this.sheets.length) this.goSheet(0);
 		else this.fitAll();
 		this.request();
 	}
 
-	/** Follows a page link (the card at the other end), keeping the zoom when the card shows well at it. */
+	/** Follows a page link to the card at the other end, at the zoom last used on that page (else this one). */
 	follow(id: string): boolean {
+		const z0 = this.cam.z;
 		const target = pagesHost.api?.follow(this.canvas, id);
 		if (!target) return false;
 		this.pageShown();
-		const r = this.el.getBoundingClientRect();
-		const shown = target.width * this.cam.z;
-		const z = shown >= 40 && shown <= r.width * 0.9 ? this.cam.z : (r.width * 0.4) / Math.max(1, target.width);
+		const z = this.pageCams.get(this.page)?.z ?? z0;
+		const at = { cx: target.x + target.width / 2, cy: target.y + target.height / 2 };
+		if (this.single) this.sheetIdx = this.nearestSheet(at.cy);
 		this.stopFly();
-		this.flyTo({ cx: target.x + target.width / 2, cy: target.y + target.height / 2, z });
+		this.setCamera({ ...at, z });
 		return true;
 	}
 
@@ -745,6 +821,8 @@ export class InfinitePaper {
 		const want = hit.width * this.cam.z;
 		const set = api?.setPenSize?.(this.canvas, hit.tool, want);
 		if (set === undefined) return;
+		// Size kept on the paper: from now on the pen draws the stroke's own width at any zoom.
+		if (this.fixedZ !== null) this.fixedZ = set / hit.width;
 		if (Math.abs(set - want) > 0.05 * want + 0.05) {
 			this.stopFly();
 			this.zoomAt(set / hit.width / this.cam.z, e.clientX, e.clientY);
@@ -914,7 +992,7 @@ export class InfinitePaper {
 				return p;
 			},
 			scale: () => this.cam.z,
-			penScale: () => 1 / this.cam.z,
+			penScale: () => 1 / (this.fixedZ ?? this.cam.z),
 			inkScale: () => inkBucket(this.cam.z),
 			layerFrame: () => this.preview?.frame ?? { x: this.cam.cx, y: this.cam.cy, s: inkBucket(this.cam.z) },
 			placePreview: (svg, layer, x, y) => {

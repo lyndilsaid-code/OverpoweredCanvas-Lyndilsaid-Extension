@@ -1576,3 +1576,24 @@ body.opc-mod-presentation .opc-toc-branch-panel.is-child .opc-toc-cell > .opc-to
 body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-cell.is-off-path > .opc-toc-card {
 	opacity: 0.4;
 }
+
+/*
+ * All frames with a frame in focus: as the column view cuts the cards that are not current, the
+ * dimmed cards (the mother's sisters, the frames beside the path) are cut short, so a very long or
+ * wide sister never pushes the mother away from her children.
+ */
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-cell.is-off-path > .opc-toc-card,
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-branch-panel.is-dim .opc-toc-card {
+	max-height: var(--opc-toc-cut, 120px) !important;
+	max-width: var(--opc-toc-cut-w, 320px) !important;
+	overflow: hidden;
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+/* A dimmed frame's name keeps to two lines (a long card name made the whole row tall). */
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-branch-panel.is-dim .opc-toc-head {
+	max-height: 3em;
+	overflow: hidden;
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 0.8em), transparent);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 0.8em), transparent);
+}

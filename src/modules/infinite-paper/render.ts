@@ -58,7 +58,13 @@ export interface PaperSheet {
 
 /** Ruling of the sheets: squares or dots 5 mm apart, lines 7.5 mm apart (board px, 96 dpi). */
 export type SheetPattern = "grid" | "lines" | "dots" | undefined;
-const RULE = (5 * 96) / 25.4;
+const MM = 96 / 25.4;
+/** The ruling's look: color, line width (screen px) and gap (mm). */
+export interface Ruling {
+	color?: string;
+	width?: number;
+	gap?: number;
+}
 
 export interface PaperTheme {
 	dark: boolean;
@@ -66,6 +72,8 @@ export interface PaperTheme {
 	page?: string;
 	desk?: string;
 	accent?: string;
+	/** Page link icons: their size on screen (px), the same at every zoom. */
+	linkSize?: number;
 	card: string;
 	border: string;
 	text: string;
@@ -180,7 +188,7 @@ const CLAMP_PX = 1e6;
  * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
  * and cards must come sorted by zIndex.
  */
-export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern): DrawStats {
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}): DrawStats {
 	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0, links: [] };
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
@@ -213,7 +221,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			const bh = cut(y1, h) - by;
 			g.fillStyle = theme.page ?? (theme.dark ? "#2a2a2a" : "#ffffff");
 			g.fillRect(bx, by, bw, bh);
-			if (pattern) drawRuling(g, pattern, s, bx, by, bw, bh, sx, sy, z, theme);
+			if (pattern) drawRuling(g, pattern, ruling, s, bx, by, bw, bh, sx, sy, z, theme);
 			g.strokeStyle = theme.border;
 			g.lineWidth = 1;
 			g.strokeRect(bx, by, bw, bh);
@@ -346,7 +354,8 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
  * box): about 32 board px across, kept between 18 and 40 px on screen.
  */
 function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, z: number, w: number, h: number, theme: PaperTheme, stats: DrawStats): void {
-	const d = Math.max(18, Math.min(40, 32 * z));
+	// The same size on screen at every zoom (a sign, not a card).
+	const d = theme.linkSize ?? 28;
 	const r = d / 2;
 	const cx = x0 + r;
 	const cy = y0 + r;
@@ -376,7 +385,7 @@ function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0:
 	g.restore();
 	let x1 = cx + r;
 	if (c.label) {
-		const size = Math.max(11, Math.min(18, 14 * z));
+		const size = Math.max(11, Math.min(20, d * 0.5));
 		g.font = `${size}px ${theme.font}`;
 		g.textBaseline = "middle";
 		g.fillStyle = theme.text;
@@ -388,18 +397,21 @@ function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0:
 }
 
 /** The ruling of one sheet's visible part (skipped when lines would be closer than 4 px). */
-function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPattern>, s: PaperSheet, bx: number, by: number, bw: number, bh: number, sx: (x: number) => number, sy: (y: number) => number, z: number, theme: PaperTheme): void {
-	const stepY = (pattern === "lines" ? RULE * 1.5 : RULE) * z;
-	const stepX = RULE * z;
+function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPattern>, ruling: Ruling, s: PaperSheet, bx: number, by: number, bw: number, bh: number, sx: (x: number) => number, sy: (y: number) => number, z: number, theme: PaperTheme): void {
+	const rule = (ruling.gap ?? 5) * MM;
+	const stepY = (pattern === "lines" ? rule * 1.5 : rule) * z;
+	const stepX = rule * z;
 	if (stepX < (pattern === "dots" ? 8 : 4)) return;
 	g.save();
 	g.beginPath();
 	g.rect(bx, by, bw, bh);
 	g.clip();
-	g.strokeStyle = theme.border;
-	g.fillStyle = theme.border;
-	g.lineWidth = 1;
-	g.globalAlpha = pattern === "dots" ? 0.9 : 0.6;
+	const color = ruling.color ?? theme.border;
+	const lw = ruling.width ?? 1;
+	g.strokeStyle = color;
+	g.fillStyle = color;
+	g.lineWidth = lw;
+	g.globalAlpha = ruling.color ? 1 : pattern === "dots" ? 0.9 : 0.6;
 	const ox = sx(s.x);
 	const oy = sy(s.y);
 	const i0 = Math.max(1, Math.ceil((by - oy) / stepY));
@@ -407,18 +419,18 @@ function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPatte
 	const j0 = Math.max(1, Math.ceil((bx - ox) / stepX));
 	const j1 = Math.floor((bx + bw - ox) / stepX);
 	if (pattern === "dots") {
-		const r = Math.max(0.8, Math.min(2, stepX / 14));
+		const r = Math.max(0.8, Math.min(2, stepX / 14)) * lw;
 		for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) g.fillRect(ox + j * stepX - r / 2, oy + i * stepY - r / 2, r, r);
 	} else {
 		g.beginPath();
 		for (let i = i0; i <= i1; i++) {
-			const y = Math.round(oy + i * stepY) + 0.5;
+			const y = Math.round(oy + i * stepY) + (Math.round(lw) % 2 ? 0.5 : 0);
 			g.moveTo(bx, y);
 			g.lineTo(bx + bw, y);
 		}
 		if (pattern === "grid")
 			for (let j = j0; j <= j1; j++) {
-				const x = Math.round(ox + j * stepX) + 0.5;
+				const x = Math.round(ox + j * stepX) + (Math.round(lw) % 2 ? 0.5 : 0);
 				g.moveTo(x, by);
 				g.lineTo(x, by + bh);
 			}

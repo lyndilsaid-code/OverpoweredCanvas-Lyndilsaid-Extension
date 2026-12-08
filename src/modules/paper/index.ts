@@ -115,7 +115,15 @@ class PaperLayer {
 		this.sheets = this.compute(spec);
 		this.sheets.forEach((s, i) => {
 			const sheet = this.el.createDiv({ cls: ["opc-paper-sheet", ...(spec.pattern ? [`opc-paper-${spec.pattern}`] : [])] });
-			sheet.setCssProps({ "--opc-sheet-x": `${s.x}px`, "--opc-sheet-y": `${s.y}px`, "--opc-sheet-w": `${s.width}px`, "--opc-sheet-h": `${s.height}px` });
+			sheet.setCssProps({
+				"--opc-sheet-x": `${s.x}px`,
+				"--opc-sheet-y": `${s.y}px`,
+				"--opc-sheet-w": `${s.width}px`,
+				"--opc-sheet-h": `${s.height}px`,
+				...(spec.ruleColor ? { "--opc-rule-color": spec.ruleColor } : {}),
+				...(spec.ruleWidth ? { "--opc-rule-w": `${spec.ruleWidth}px` } : {}),
+				...(spec.ruleGap ? { "--opc-rule-gap": `${(spec.ruleGap * 96) / 25.4}px` } : {}),
+			});
 			sheet.createDiv({ cls: "opc-paper-number", text: String(i + 1) });
 		});
 		const last = this.sheets[this.sheets.length - 1]!;
@@ -145,7 +153,8 @@ class PaperModal extends Modal {
 		private readonly onDone: (spec: PaperSpec | null) => void,
 	) {
 		super(app);
-		this.spec = { format: current?.format ?? "A4", ...(current?.single ? { single: true } : {}), ...(current?.pattern ? { pattern: current.pattern } : {}), ...(current?.landscape ? { landscape: true } : {}), ...(current?.width ? { width: current.width } : {}), ...(current?.height ? { height: current.height } : {}) };
+		const { stacks: _stacks, ...rest } = current ?? { format: "A4" as const };
+		this.spec = { ...rest, format: current?.format ?? "A4" };
 	}
 
 	override onOpen(): void {
@@ -174,8 +183,44 @@ class PaperModal extends Modal {
 			for (const id of PAPER_PATTERNS) d.addOption(id, t(`paper.pattern.${id}`));
 			d.setValue(this.spec.pattern ?? "").onChange((v) => {
 				this.spec = { ...this.spec, pattern: (v || undefined) as PaperPattern | undefined };
+				this.render();
 			});
 		});
+		// Colors and size of the ruling, and the desk around the sheets in the Infinite paper.
+		const color = (key: "ruleColor" | "desk", label: string, fallback: string) =>
+			new Setting(this.contentEl)
+				.setName(label)
+				.addColorPicker((c) =>
+					c.setValue(this.spec[key] ?? fallback).onChange((v) => {
+						this.spec = { ...this.spec, [key]: v };
+					}),
+				)
+				.addExtraButton((b) =>
+					b
+						.setIcon("rotate-ccw")
+						.setTooltip(t("paper.themeColor"))
+						.onClick(() => {
+							const { [key]: _drop, ...rest } = this.spec;
+							this.spec = rest as PaperSpec;
+							this.render();
+						}),
+				);
+		if (this.spec.pattern) {
+			color("ruleColor", t("paper.ruleColor"), "#b0b0b0");
+			const slider = (key: "ruleWidth" | "ruleGap", label: string, min: number, max: number, step: number, fallback: number) =>
+				new Setting(this.contentEl).setName(label).addSlider((sl) =>
+					sl
+						.setLimits(min, max, step)
+						.setDynamicTooltip()
+						.setValue(this.spec[key] ?? fallback)
+						.onChange((v) => {
+							this.spec = { ...this.spec, [key]: v };
+						}),
+				);
+			slider("ruleWidth", t("paper.ruleWidth"), 0.5, 6, 0.5, 1);
+			slider("ruleGap", t("paper.ruleGap"), 2, 30, 1, 5);
+		}
+		color("desk", t("paper.desk"), "#c9c9c9");
 		new Setting(this.contentEl)
 			.setName(t("paper.single"))
 			.setDesc(t("paper.single.desc"))

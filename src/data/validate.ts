@@ -221,6 +221,7 @@ function tocTree(raw: unknown, depth = 12): TocTree | undefined {
 	const group = tocSubGroup(raw.group);
 	return group ? { dir: raw.dir, items, group } : { dir: raw.dir, items };
 }
+const hexColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : undefined);
 const tocColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^(?:[1-9]|[12][0-9]|3[0-2]|#[0-9a-fA-F]{6})$/.test(raw) ? raw : undefined);
 const tocStyle = { color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES), radius: inRange(0, 48), card: nonEmptyStr, colorSet: bool };
 const tocSubGroup = objectOf<TocSubGroup>({ id: nonEmptyStr, ...tocStyle }, { required: ["id"] });
@@ -230,7 +231,7 @@ const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });
 const paperSpec = objectOf<PaperSpec>(
-	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack), single: bool, pattern: oneOf(PAPER_PATTERNS) },
+	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack), single: bool, pattern: oneOf(PAPER_PATTERNS), desk: hexColor, ruleColor: hexColor, ruleWidth: inRange(0.5, 6), ruleGap: inRange(2, 30) },
 	{ required: ["format"] },
 );
 
@@ -291,6 +292,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	sizedByHand: bool,
 	anchor: str,
 	drawingCard: bool,
+	linkSign: bool,
 	locked: bool,
 	breakpoint: finite,
 	collapsed: bool,
