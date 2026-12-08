@@ -156,7 +156,7 @@ export class InfinitePaper {
 	private sheetLabel: HTMLElement | null = null;
 	private barSig: string | null = null;
 	/** A finger press that may turn into a tap or a long press. */
-	private press: { id: number; x: number; y: number; t: number; moved: boolean; long: boolean; timer: number } | null = null;
+	private press: { id: number; x: number; y: number; t: number; moved: boolean; long: boolean; timer: number; link?: string | null; lx?: number; ly?: number; dx?: number; dy?: number } | null = null;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
 	private preview: { layer: SVGGElement; frame: { x: number; y: number; s: number } } | null = null;
@@ -646,6 +646,16 @@ export class InfinitePaper {
 			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
 			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
+			// The lasso (the pen bar's first tool) here too: select strokes, then move, resize, delete
+			// or send them to another page from the pen bar.
+			const api = inkHost.api;
+			if (api?.setTool)
+				button("lasso", t("infinitePaper.lasso"), () => {
+					if (!this.inking) this.toggleInk();
+					api.setTool?.(this.canvas, "select");
+					new Notice(t("infinitePaper.lasso.hint"));
+					this.renderBar();
+				}, this.inking && api.tool?.() === "select");
 		}
 		button("x", t("infinitePaper.close"), () => this.host.close());
 		this.updateZoomLabel();
@@ -853,7 +863,8 @@ export class InfinitePaper {
 		const pages = pagesHost.api;
 		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
 		const make = (title: string) => {
-			const made = pages.newLinkedPage(this.canvas, at, title);
+			// The sign is as big on the paper as it looks now (28 px at this zoom).
+			const made = pages.newLinkedPage(this.canvas, at, title, 1 / InfinitePaper.zoomIn(this.cam, ""));
 			if (!made) return;
 			// Where it was asked from, the link card sits at the size of the writing there.
 			pages.show(this.canvas, made.page);
@@ -918,7 +929,10 @@ export class InfinitePaper {
 				const y1 = c.frame.y + g.maxY * k;
 				if (x0 < sheet.x - pad || y0 < sheet.y - pad || x1 > sheet.x + sheet.width + pad || y1 > sheet.y + sheet.height + pad) {
 					const n = st.pts.length;
-					out = n >= 2 ? { x: c.frame.x + (st.pts[n - 3] ?? st.pts[0]!) * k, y: c.frame.y + (st.pts[n - 2] ?? st.pts[1]!) * k } : { x: x1, y: y1 };
+					const end = n >= 2 ? { x: c.frame.x + (st.pts[n - 3] ?? st.pts[0]!) * k, y: c.frame.y + (st.pts[n - 2] ?? st.pts[1]!) * k } : { x: x1, y: y1 };
+					// The link goes on the sheet, by the edge the stroke crossed (not out on the desk).
+					const m = Math.min(24 / this.cam.z, sheet.width / 2, sheet.height / 2);
+					out = { x: Math.min(sheet.x + sheet.width - m, Math.max(sheet.x + m, end.x)), y: Math.min(sheet.y + sheet.height - m, Math.max(sheet.y + m, end.y)) };
 				}
 			}
 		}
@@ -1015,7 +1029,8 @@ export class InfinitePaper {
 		if (e.pointerType !== "pen") {
 			const x = e.clientX;
 			const y = e.clientY;
-			const press = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0 };
+			// On a page link the finger can drag it (a tap still follows it).
+			const press = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link: this.canvas.readonly ? null : this.linkAt(x, y), lx: x, ly: y, dx: 0, dy: 0 };
 			press.timer = this.el.win.setTimeout(() => {
 				if (this.press !== press || press.moved || this.pointers.size !== 1) return;
 				press.long = true;
@@ -1024,6 +1039,33 @@ export class InfinitePaper {
 			this.press = press;
 		}
 	};
+
+	/** Moves the dragged link with the finger (on screen only until it is dropped). */
+	private dragLink(press: NonNullable<InfinitePaper["press"]>, x: number, y: number): void {
+		const card = this.cards.find((c) => c.id === press.link);
+		const ddx = (x - (press.lx ?? x)) / this.cam.z;
+		const ddy = (y - (press.ly ?? y)) / this.cam.z;
+		press.lx = x;
+		press.ly = y;
+		if (!card) return;
+		card.x += ddx;
+		card.y += ddy;
+		// In board units, for the drop (the frame may change while dragging: kept per step).
+		const per = scaleBetween(this.cam.f ?? "", "");
+		press.dx = (press.dx ?? 0) + ddx * per;
+		press.dy = (press.dy ?? 0) + ddy * per;
+		this.request();
+	}
+
+	/** The dragged link takes its new place on the board (one undo step). */
+	private dropLink(press: NonNullable<InfinitePaper["press"]>): void {
+		const node = press.link ? this.canvas.nodes.get(press.link) : undefined;
+		const dx = press.dx ?? 0;
+		const dy = press.dy ?? 0;
+		if (!node || (!dx && !dy)) return;
+		mutate(this.ctx, this.canvas, () => node.moveAndResize({ x: node.x + dx, y: node.y + dy, width: node.width, height: node.height }));
+		this.boardChanged();
+	}
 
 	private cancelPress(): void {
 		if (this.press) this.el.win.clearTimeout(this.press.timer);
@@ -1038,6 +1080,11 @@ export class InfinitePaper {
 			this.el.win.clearTimeout(press.timer);
 		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (press?.link && press.id === e.pointerId && this.pointers.size === 1) {
+			// Dragging a page link: it follows the finger (saved when the finger lifts).
+			if (press.moved) this.dragLink(press, e.clientX, e.clientY);
+			return;
+		}
 		if (this.pinch && this.pointers.size >= 2) {
 			const [a, b] = [...this.pointers.values()];
 			const d = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
@@ -1060,7 +1107,8 @@ export class InfinitePaper {
 		const press = this.press;
 		if (press && press.id === e.pointerId) {
 			this.cancelPress();
-			if (!press.moved && !press.long && performance.now() - press.t < 450) {
+			if (press.link && press.moved) this.dropLink(press);
+			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);
 			}
@@ -1076,7 +1124,11 @@ export class InfinitePaper {
 	};
 
 	private onCancel = (e: PointerEvent) => {
-		if (this.press?.id === e.pointerId) this.cancelPress();
+		if (this.press?.id === e.pointerId) {
+			// A link dragged then cancelled goes back where it was.
+			if (this.press.link && this.press.moved) this.boardChanged();
+			this.cancelPress();
+		}
 		this.pointers.delete(e.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.pan?.id === e.pointerId) this.pan = null;

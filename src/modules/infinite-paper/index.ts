@@ -135,9 +135,16 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.register(() => [...papers.keys()].forEach(close));
 		infinitePaperHost.paper = (canvas) => papers.get(canvas) ?? null;
 		// The board shows link signs with or without their names too (pages' styles read this class).
-		const names = () => document.body.toggleClass("opc-link-sign-names", ctx.settings.linkNames);
+		// …and at the size set here (28 = as made).
+		const names = () => {
+			document.body.toggleClass("opc-link-sign-names", ctx.settings.linkNames);
+			document.body.style.setProperty("--opc-sign-k", String(ctx.settings.linkSize / 28));
+		};
 		names();
-		ctx.register(() => document.body.removeClass("opc-link-sign-names"));
+		ctx.register(() => {
+			document.body.removeClass("opc-link-sign-names");
+			document.body.style.removeProperty("--opc-sign-k");
+		});
 		infinitePaperHost.refreshAll = () => {
 			names();
 			papers.forEach((p) => p.refresh());

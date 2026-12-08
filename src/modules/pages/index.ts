@@ -415,7 +415,7 @@ export const pagesModule = defineModule<PagesSettings>({
 		 * page"): a card there leads to the new page, whose first card (same title) leads back. One undo
 		 * step. Returns the new page and its first card.
 		 */
-		const newLinkedPage = (canvas: CanvasLike, at: { x: number; y: number }, title: string): { page: string; root: CanvasNodeLike } | null => {
+		const newLinkedPage = (canvas: CanvasLike, at: { x: number; y: number }, title: string, scale = 1): { page: string; root: CanvasNodeLike } | null => {
 			if (canvas.readonly) return null;
 			const pageId = randomId(8);
 			const parentPage = current(canvas);
@@ -424,10 +424,16 @@ export const pagesModule = defineModule<PagesSettings>({
 			const linktext = linktextOf(canvas);
 			const region = freeRegion(planNodes(canvas));
 			// A sign: only the link, named after the page (the round icon and the name, in the paper and on the board).
-			const { width, height } = signSize(title);
+			const k = Number.isFinite(scale) && scale > 0 ? Math.min(8, Math.max(1e-6, scale)) : 1;
+			const plain = signSize(title);
+			const width = k === 1 ? plain.width : plain.width * k;
+			const height = k === 1 ? plain.height : plain.height * k;
+			// Whole board units at the board's size; a sign made deep in the paper's zoom keeps its exact place.
+			const place = (v: number) => (k >= 1 ? Math.round(v) : v);
 			const card = (id: string, x: number, y: number, to: string, page: string): CanvasNodeData =>
-				({ id, type: "text", x: Math.round(x), y: Math.round(y), width, height, text: cardLink(linktext, to, title.replace(/[\[\]|\n]+/g, " ").trim() || label()), "x-opc": { v: 1, linkSign: true, ...(page ? { page } : {}) } }) as CanvasNodeData;
-			const anchorData = card(anchorId, at.x - 14, at.y - height / 2, rootId, parentPage);
+				({ id, type: "text", x: place(x), y: place(y), width, height, text: cardLink(linktext, to, title.replace(/[\[\]|\n]+/g, " ").trim() || label()), "x-opc": { v: 1, linkSign: true, ...(page ? { page } : {}) } }) as CanvasNodeData;
+			// The icon (as wide as 0.64 of the sign's height, at its left) centered on `at`.
+			const anchorData = card(anchorId, at.x - height * 0.32, at.y - height / 2, rootId, parentPage);
 			const rootData = card(rootId, region.x, region.y, anchorId, pageId);
 			let root: CanvasNodeLike | undefined;
 			ours.add(anchorId);
@@ -877,7 +883,7 @@ export const pagesModule = defineModule<PagesSettings>({
 				}
 			},
 			insertWithPages: (canvas, data, center) => insertWithPages(canvas, data, center),
-			newLinkedPage: (canvas, at, title) => newLinkedPage(canvas, at, title),
+			newLinkedPage: (canvas, at, title, scale) => newLinkedPage(canvas, at, title, scale),
 			insertIndexCard: (canvas, at) => insertIndexCard(canvas, at),
 			follow: (canvas, id) => follow(canvas, id),
 			isLink: (canvas, id) => {
