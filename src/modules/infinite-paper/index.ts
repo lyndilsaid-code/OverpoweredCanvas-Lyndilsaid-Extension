@@ -8,8 +8,7 @@ import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike } from "../../internals/types";
 import { infinitePaperHost } from "./api";
-import type { PaperCamera } from "./render";
-import { InfinitePaper } from "./view";
+import { InfinitePaper, readState, type PaperState } from "./view";
 
 interface Settings {
 	/** How much one tap on the zoom buttons zooms (in and back out by the same amount). */
@@ -18,9 +17,12 @@ interface Settings {
 	edgeAsk: boolean;
 	/** Every canvas opens straight in the Infinite paper (else only those pinned to it). */
 	openAll: boolean;
+	/** Page link icons: their size on screen (px). */
+	linkSize: number;
 }
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
+const LINK_SIZES = [20, 28, 36, 48, 64];
 
 /** Its icon: a board with the infinity sign on it (a place to work without edges, not only to draw). */
 export const PAPER_ICON = "opc-infinite-board";
@@ -33,12 +35,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28 },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28 };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -48,17 +50,16 @@ export const infinitePaperModule = defineModule<Settings>({
 		/** The view of each note is kept on this device. */
 		const key = (canvas: CanvasLike) => `opc-paper|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 		const timers = new Map<CanvasLike, number>();
-		const store = (canvas: CanvasLike, cam: PaperCamera) => {
+		const store = (canvas: CanvasLike, state: PaperState) => {
 			try {
-				window.localStorage.setItem(key(canvas), JSON.stringify(cam));
+				window.localStorage.setItem(key(canvas), JSON.stringify(state));
 			} catch {
 				// Storage can be off: the view is just not remembered.
 			}
 		};
-		const load = (canvas: CanvasLike): PaperCamera | null => {
+		const load = (canvas: CanvasLike): PaperState | null => {
 			try {
-				const raw = JSON.parse(window.localStorage.getItem(key(canvas)) ?? "null") as Partial<PaperCamera> | null;
-				return raw && typeof raw.cx === "number" && typeof raw.cy === "number" && typeof raw.z === "number" ? { cx: raw.cx, cy: raw.cy, z: raw.z } : null;
+				return readState(JSON.parse(window.localStorage.getItem(key(canvas)) ?? "null"));
 			} catch {
 				return null;
 			}
@@ -70,7 +71,7 @@ export const infinitePaperModule = defineModule<Settings>({
 			papers.delete(canvas);
 			window.clearTimeout(timers.get(canvas));
 			timers.delete(canvas);
-			store(canvas, paper.camera());
+			store(canvas, paper.state());
 			paper.destroy();
 			canvas.wrapperEl.removeClass("opc-paper-open");
 		};
@@ -85,9 +86,9 @@ export const infinitePaperModule = defineModule<Settings>({
 					canvas,
 					{
 						close: () => close(canvas),
-						moved: (cam) => {
+						moved: (state) => {
 							window.clearTimeout(timers.get(canvas));
-							timers.set(canvas, window.setTimeout(() => store(canvas, cam), 600));
+							timers.set(canvas, window.setTimeout(() => store(canvas, state), 600));
 						},
 					},
 					load(canvas),
@@ -131,8 +132,10 @@ export const infinitePaperModule = defineModule<Settings>({
 
 		ctx.register(() => [...papers.keys()].forEach(close));
 		infinitePaperHost.paper = (canvas) => papers.get(canvas) ?? null;
+		infinitePaperHost.refreshAll = () => papers.forEach((p) => p.refresh());
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
+			delete infinitePaperHost.refreshAll;
 		});
 
 		ctx.addCommand({
@@ -181,5 +184,12 @@ export const infinitePaperModule = defineModule<Settings>({
 			.setName(ctx.t("infinitePaper.openAll.name"))
 			.setDesc(ctx.t("infinitePaper.openAll.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.openAll).onChange((v) => void ctx.updateSettings({ openAll: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.linkSize.name"))
+			.setDesc(ctx.t("infinitePaper.linkSize.desc"))
+			.addDropdown((d) => {
+				for (const k of LINK_SIZES) d.addOption(String(k), `${k} px`);
+				d.setValue(String(ctx.settings.linkSize)).onChange((v) => void ctx.updateSettings({ linkSize: Number(v) }).then(() => infinitePaperHost.refreshAll?.()));
+			});
 	},
 });

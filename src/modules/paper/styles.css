@@ -25,16 +25,16 @@ body.opc-mod-paper .opc-paper-sheet {
 }
 /* Ruled sheets: 5 mm (18.9 board px) apart. */
 body.opc-mod-paper .opc-paper-sheet.opc-paper-grid {
-	background-image: linear-gradient(var(--background-modifier-border) 1px, transparent 1px), linear-gradient(90deg, var(--background-modifier-border) 1px, transparent 1px);
-	background-size: 18.9px 18.9px;
+	background-image: linear-gradient(var(--opc-rule-color, var(--background-modifier-border)) var(--opc-rule-w, 1px), transparent var(--opc-rule-w, 1px)), linear-gradient(90deg, var(--opc-rule-color, var(--background-modifier-border)) var(--opc-rule-w, 1px), transparent var(--opc-rule-w, 1px));
+	background-size: var(--opc-rule-gap, 18.9px) var(--opc-rule-gap, 18.9px);
 }
 body.opc-mod-paper .opc-paper-sheet.opc-paper-lines {
-	background-image: linear-gradient(var(--background-modifier-border) 1px, transparent 1px);
-	background-size: 100% 28.35px;
+	background-image: linear-gradient(var(--opc-rule-color, var(--background-modifier-border)) var(--opc-rule-w, 1px), transparent var(--opc-rule-w, 1px));
+	background-size: 100% calc(var(--opc-rule-gap, 18.9px) * 1.5);
 }
 body.opc-mod-paper .opc-paper-sheet.opc-paper-dots {
-	background-image: radial-gradient(circle, var(--text-faint) 1px, transparent 1.4px);
-	background-size: 18.9px 18.9px;
+	background-image: radial-gradient(circle, var(--opc-rule-color, var(--text-faint)) var(--opc-rule-w, 1px), transparent calc(var(--opc-rule-w, 1px) * 1.4));
+	background-size: var(--opc-rule-gap, 18.9px) var(--opc-rule-gap, 18.9px);
 }
 body.opc-mod-paper .opc-paper-number {
 	position: absolute;

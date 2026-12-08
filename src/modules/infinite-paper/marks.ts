@@ -91,7 +91,10 @@ export interface MarksHost {
 
 export class MarksPanel {
 	readonly el: HTMLElement;
-	private folded = new Set<string>();
+	/** The folder shown: only what is inside it (its marks and subfolders), as in a file browser. */
+	private dir = "";
+	/** Folders made here that hold nothing yet (a folder is kept by what is in it). */
+	private made = new Set<string>();
 
 	constructor(
 		parent: HTMLElement,
@@ -117,7 +120,6 @@ export class MarksPanel {
 		const el = this.el;
 		el.empty();
 		const head = el.createDiv({ cls: "opc-paper-marks-head" });
-		head.createSpan({ cls: "opc-paper-marks-title", text: t("infinitePaper.marks") });
 		const icon = (box: HTMLElement, name: string, label: string, run: () => void) => {
 			const b = box.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
 			setIcon(b, name);
@@ -129,11 +131,32 @@ export class MarksPanel {
 			return b;
 		};
 		const list = this.host.list();
+		// The folder shown may have gone (renamed, emptied): back to the nearest one still there.
+		const tree = folderTree([...list, ...[...this.made].map((folder) => ({ id: "", name: "", cx: 0, cy: 0, z: 1, folder }))]);
+		while (this.dir && !tree.includes(this.dir)) this.dir = this.dir.includes("/") ? this.dir.slice(0, this.dir.lastIndexOf("/")) : "";
+		const dir = this.dir;
+		if (dir) icon(head, "arrow-left", t("infinitePaper.marks.back"), () => {
+			this.dir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
+			this.render();
+		});
+		const title = head.createSpan({ cls: "opc-paper-marks-title", text: dir ? (dir.split("/").pop() ?? dir) : t("infinitePaper.marks") });
+		if (dir) title.setAttr("title", dir);
 		if (!this.host.readonly) {
 			icon(head, "plus", t("infinitePaper.marks.add"), () =>
 				this.ask(t("infinitePaper.marks.add"), t("infinitePaper.marks.name"), t("infinitePaper.marks.default", { n: String(list.length + 1) }), (name) => {
 					if (!name) return;
-					this.host.save([...this.host.list(), { id: this.host.newId(), name, ...this.host.here() }]);
+					// A new mark goes into the folder shown.
+					this.host.save([...this.host.list(), { id: this.host.newId(), name, ...this.host.here(), ...(this.dir ? { folder: this.dir } : {}) }]);
+					this.render();
+				}),
+			);
+			icon(head, "folder-plus", t("infinitePaper.marks.newFolder"), () =>
+				this.ask(t("infinitePaper.marks.newFolder"), t("infinitePaper.marks.folder"), "", (name) => {
+					const f = cleanFolder(name);
+					if (!f) return;
+					// It opens empty; a mark added or moved there keeps it.
+					this.dir = cleanFolder(this.dir ? `${this.dir}/${f}` : f);
+					this.made.add(this.dir);
 					this.render();
 				}),
 			);
@@ -144,13 +167,8 @@ export class MarksPanel {
 		}
 		icon(head, "x", t("infinitePaper.close"), () => this.onClose());
 		const body = el.createDiv({ cls: "opc-paper-marks-list" });
-		if (!list.length) {
-			body.createDiv({ cls: "opc-paper-marks-empty", text: t("infinitePaper.marks.empty") });
-			return;
-		}
-		const row = (m: PaperMark, depth: number) => {
+		const row = (m: PaperMark) => {
 			const r = body.createDiv({ cls: "opc-paper-mark" });
-			r.style.setProperty("--opc-depth", String(depth));
 			const go = r.createEl("button", { cls: "opc-paper-mark-go", text: m.name || "…" });
 			go.addEventListener("click", (e) => {
 				e.preventDefault();
@@ -177,20 +195,23 @@ export class MarksPanel {
 				this.render();
 			});
 		};
-		const inFolder = (f: string) => list.filter((m) => cleanFolder(m.folder ?? "") === f);
-		const hidden = (f: string) => [...this.folded].some((x) => f !== x && f.startsWith(`${x}/`));
-		for (const f of folderTree(list)) {
-			if (hidden(f)) continue;
-			const depth = f.split("/").length - 1;
+		// Only what is right inside the folder shown: its subfolders, then its marks.
+		const subs = tree.filter((f) => (dir ? f.startsWith(`${dir}/`) && !f.slice(dir.length + 1).includes("/") : !f.includes("/")));
+		const marks = list.filter((m) => cleanFolder(m.folder ?? "") === dir);
+		if (!subs.length && !marks.length) {
+			body.createDiv({ cls: "opc-paper-marks-empty", text: t(dir ? "infinitePaper.marks.emptyFolder" : "infinitePaper.marks.empty") });
+			return;
+		}
+		for (const f of subs) {
 			const h = body.createDiv({ cls: "opc-paper-mark-folder" });
-			h.style.setProperty("--opc-depth", String(depth));
-			const fold = h.createEl("button", { cls: "opc-paper-mark-go" });
-			setIcon(fold.createSpan(), this.folded.has(f) ? "folder-closed" : "folder-open");
-			fold.createSpan({ text: f.split("/").pop() ?? f });
-			fold.addEventListener("click", (e) => {
+			const open = h.createEl("button", { cls: "opc-paper-mark-go" });
+			setIcon(open.createSpan(), "folder");
+			open.createSpan({ text: f.split("/").pop() ?? f });
+			const count = list.filter((m) => { const mf = cleanFolder(m.folder ?? ""); return mf === f || mf.startsWith(`${f}/`); }).length;
+			open.createSpan({ cls: "opc-paper-mark-count", text: String(count) });
+			open.addEventListener("click", (e) => {
 				e.preventDefault();
-				if (this.folded.has(f)) this.folded.delete(f);
-				else this.folded.add(f);
+				this.dir = f;
 				this.render();
 			});
 			if (!this.host.readonly)
@@ -201,8 +222,7 @@ export class MarksPanel {
 						this.render();
 					}),
 				);
-			if (!this.folded.has(f)) for (const m of inFolder(f)) row(m, depth + 1);
 		}
-		for (const m of inFolder("")) row(m, 0);
+		for (const m of marks) row(m);
 	}
 }

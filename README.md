@@ -86,7 +86,8 @@ level (a row going down); frame names are bigger and wrap. A tap on a grid there
 the grids above it stay bright, the others stay but dim, as in the column view (setting **All frames: dim the
 frames you are not in**, on by default; off, a tap goes straight into the grid); a second tap goes into it to work
 in it. As in the column view, the focus shows only its own line: the mother card is centered above it (her
-sisters dimmed), the grid's own children sit right below it, centered, and the grids of other branches are hidden. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
+sisters dimmed), the grid's own children sit right below it, centered, and the grids of other branches are hidden. Dimmed
+cards and grids are cut short, so a very long or wide sister never pushes the mother away from her children. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
 a grid go into it.
 
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
@@ -186,17 +187,23 @@ drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and 
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
 same size again, the pipette then a tap on a stroke keeps the zoom and sets the pen to that stroke's size (zooming only
-past the pen's range). **Bookmarks** (bookmark button): a panel of named places and zooms kept in the canvas, in folders
-and subfolders; tap to fly there, rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
+past the pen's range). The lock button next to it switches the pen's size between **the same on screen at every zoom**
+and **kept on the paper** (zoom in and the line looks thicker; the pipette then sets that kept size). **Bookmarks**
+(bookmark button): a panel of named places and zooms kept in the canvas, in folders and subfolders that open like a file
+browser (a folder shows only what is in it, the arrow goes back, new bookmarks go into the open folder); tap to fly there,
+rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
 (×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
-smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers the view on this device.
+smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers on this device the
+page shown, its view, the last view of each page and the pen's size mode.
 With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
-its top or bottom turns the page). **Background**: squares, lines or dots; the desk is gray and ink shows only on paper.
-A page link is a small round icon with its name. A stroke that goes past its
+its top or bottom turns the page; the view moves freely over the sheet up to its edges). **Background**: squares, lines
+or dots, with their color, line width and gap; the desk around the sheets is gray or a color of your choice, and ink
+shows only on paper. A page link is a sign: a small round link icon with its name, the same size on screen at every zoom
+(setting **Page link icon size**), on the board too; following it keeps the zoom last used on that page. A stroke that goes past its
 sheet's edge asks **Continue on a new page?** (next page or a new linked page; setting **Ask to continue on a new
 page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**

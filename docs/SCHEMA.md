@@ -86,6 +86,10 @@ interface OpcRoot {                       // file root "x-opc"
                                           // (board px, 1 mm = 96/25.4 px) and sheets added by hand
     single?: boolean;                     // Infinite paper: one sheet at a time (view kept on the sheet)
     pattern?: "grid" | "lines" | "dots";  // ruling of the sheets, 5 mm apart (absent = plain)
+    desk?: string;        // #rrggbb around the sheets in the Infinite paper (absent = theme gray)
+    ruleColor?: string;   // #rrggbb of the ruling (absent = theme border color)
+    ruleWidth?: number;   // ruling line width, 0.5–6 px on screen (absent = 1)
+    ruleGap?: number;     // ruling gap in mm, 2–30 (absent = 5; lines 1.5×)
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; page?: string; folder?: string }[];
@@ -121,6 +125,7 @@ interface OpcNode {
   sizedByHand?: boolean;                  // resized by hand: "Fit text (soft)" leaves it alone
   anchor?: string;                        // ink carriers: id of the card the strokes are drawn on (moves / copies / deletes with it)
   drawingCard?: boolean;                  // a card made for a drawing ("Embed into a new card"): ink stuck to it stretches with it
+  linkSign?: boolean;                     // a page link made as a sign (Infinite paper): only the link, drawn as a small round icon
   locked?: boolean; breakpoint?: number; collapsed?: boolean;
   styles?: Record<string, string>;        // custom style attributes → data-* attributes
   fill?: string; stroke?: string; strokeWidth?: number; opacity?: number; rotation?: number;

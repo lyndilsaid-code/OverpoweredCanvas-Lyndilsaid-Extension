@@ -147,3 +147,14 @@ body.opc-mod-infinite-paper .opc-paper-mark-folder .opc-paper-mark-go {
 	font-weight: var(--font-semibold);
 	color: var(--text-muted);
 }
+body.opc-mod-infinite-paper .opc-paper-marks-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-infinite-paper .opc-paper-mark-count {
+	margin-left: auto;
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+	color: var(--text-faint);
+}

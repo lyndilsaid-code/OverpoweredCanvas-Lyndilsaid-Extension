@@ -245,6 +245,12 @@ export interface PaperSpec {
 	single?: boolean;
 	/** The sheets' ruling (5 mm apart); absent = plain. */
 	pattern?: PaperPattern;
+	/** Colors (#rrggbb) of the desk around the sheets (Infinite paper) and of the ruling; absent = from the theme. */
+	desk?: string;
+	ruleColor?: string;
+	/** Ruling line width (px on screen, 0.5–6) and gap between lines in millimetres (2–30; absent = 5, lines 7.5). */
+	ruleWidth?: number;
+	ruleGap?: number;
 }
 
 /**
@@ -415,6 +421,8 @@ export interface OpcNode {
 	anchor?: string;
 	/** A card made to hold a drawing ("Embed into a new card"): the ink stuck to it stretches when it is resized. */
 	drawingCard?: boolean;
+	/** A page link made as a sign (Infinite paper): only a link, shown as a small round link icon with its name. */
+	linkSign?: boolean;
 	locked?: boolean;
 	breakpoint?: number;
 	collapsed?: boolean;

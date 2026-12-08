@@ -171,3 +171,45 @@ body.opc-mod-pages.mod-rtl .opc-pages-item.is-folded .opc-pages-fold {
 body.opc-mod-pages .opc-pages-item:not(.has-pages) .opc-pages-icon {
 	padding-inline-start: 12px;
 }
+
+/* A page link made as a sign: the round link icon and the page's name, no card around it. */
+body.opc-mod-pages .canvas-node.opc-link-sign .canvas-node-container {
+	background: transparent;
+	border-color: transparent;
+	box-shadow: none;
+}
+body.opc-mod-pages .canvas-node.opc-link-sign.is-selected .canvas-node-container,
+body.opc-mod-pages .canvas-node.opc-link-sign.is-focused .canvas-node-container {
+	border-color: var(--interactive-accent);
+}
+body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view {
+	padding: 0 6px;
+	overflow: hidden;
+}
+body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view p {
+	margin: 0;
+	white-space: nowrap;
+}
+body.opc-mod-pages .canvas-node.opc-link-sign a.internal-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--text-normal);
+	text-decoration: none;
+}
+body.opc-mod-pages .canvas-node.opc-link-sign a.internal-link::before {
+	content: "";
+	flex: none;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: center;
+	background-size: 60%;
+}
+body.opc-mod-pages .canvas-node.opc-link-sign .canvas-node-content {
+	display: flex;
+	align-items: center;
+}
