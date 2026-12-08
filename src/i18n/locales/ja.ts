@@ -2324,7 +2324,7 @@ export const ja: Record<I18nKey, string> = {
 	"presentation.tocCascadeAll.name": "子の枠をすべて表示するカスケード",
 	"presentation.tocCascadeAll.desc": "いまの枠の後に、その下で子を持つすべてのカードの枠を一度に表示します。階層ごとに 1 列(カスケードが下向きなら 1 行)。枠を持つカードには番号が付き、その枠にも同じ番号が付きます。枠をタップするとその枠で作業でき、引き出しの項目はどの枠にも直接ドロップできます。",
 	"presentation.tocBranchDim.name": "すべてのフレーム：今いないフレームを薄くする",
-	"presentation.tocBranchDim.desc": "フレームをタップするとフォーカスされます。そのフレームと上位のフレームは明るいまま、ほかは同じ場所で薄く表示されます（列表示と同じ）。もう一度タップすると編集のためにフレームに入ります。オフ：タップで直接フレームに入り、その下だけを表示します。",
+	"presentation.tocBranchDim.desc": "枠をタップすると列表示と同じようにフォーカスされます。親カードが上の中央に来て姉妹は薄くなり、その枠の子だけが真下の中央に表示され、ほかの枝の枠は隠れます。もう一度タップすると枠に入って編集できます。オフ:タップでそのまま枠に入り、その下だけを表示します。",
 	"presentation.tocBranchNumbers.name": "すべてのフレーム：カードとフレームに番号",
 	"presentation.tocBranchNumbers.desc": "子を持つカードとそのフレームに同じ番号（1、1.1、1.2…）が付き、どのフレームがどのカードのものか分かります。",
 	"presentation.tocCascadeDir.name": "グリッド：カスケードの開く方向",

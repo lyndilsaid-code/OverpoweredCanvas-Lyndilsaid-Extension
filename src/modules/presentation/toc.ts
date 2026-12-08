@@ -861,8 +861,10 @@ export class TocView {
 		// The focused frame and the frames above it (as the column view lights its path; the rest dim).
 		const focus = opts.branchDim !== false ? this.branchFocus : null;
 		const onPath = new Set<string>();
+		const path: string[] = [];
 		for (let at: string | null = focus, i = 0; at && at !== this.level.parent && i < 64; i++) {
 			onPath.add(at);
+			path.unshift(at);
 			at = treeParent(model.nodes, model.edges, at, new Map()) ?? null;
 		}
 		this.branchEl.toggleClass("has-focus", onPath.size > 0);
@@ -870,7 +872,16 @@ export class TocView {
 		let parents: { id: string; label: string; holder: HTMLElement }[] = withKids(readingOrder(this.arrangement, this.frames)).map((id, i) => ({ id, label: String(i + 1), holder: this.sheet }));
 		let frames = 0;
 		for (let depth = 0; depth < BRANCH_DEPTH && parents.length && frames < BRANCH_FRAMES; depth++) {
+			// A frame in focus works like the column view: each level shows the frames beside the path
+			// (its sisters, dimmed), the level below the focus only its children's frames, nothing deeper.
+			if (path.length) {
+				if (depth > path.length) break;
+				const holder = depth === 0 ? "" : path[depth - 1]!;
+				parents = parents.filter((p) => (depth === 0 ? p.holder === this.sheet : p.holder.dataset.parent === holder));
+				if (!parents.length) break;
+			}
 			const col = this.branchEl.createDiv({ cls: "opc-toc-depth", attr: { "data-depth": String(depth + 1) } });
+			if (path.length && depth === path.length) col.addClass("is-children");
 			const next: typeof parents = [];
 			for (const p of parents) {
 				if (frames++ >= BRANCH_FRAMES) break;
@@ -879,14 +890,12 @@ export class TocView {
 				cell?.addClass("has-branch");
 				if (numbers) cell?.createSpan({ cls: "opc-toc-branch-num", text: p.label });
 				if (onPath.has(p.id)) cell?.addClass("is-cascade-open");
+				// In the frames above the focus, the mother's sisters dim (the card on the path stays lit).
+				else if (path.length && p.holder.dataset.parent !== focus) cell?.addClass("is-off-path");
 				const level: Level = { page: this.level.page, parent: p.id };
 				const layout = this.levelLayout(level, model, opts);
 				const panel = col.createDiv({ cls: "opc-toc-frames opc-toc-branch-panel", attr: { "data-parent": p.id } });
-				if (onPath.size) {
-					// The frames beside a lit one (its sisters' and its mother's sisters') stay readable; the rest dim.
-					const near = p.holder === this.sheet || onPath.has(p.holder.dataset.parent ?? "");
-					panel.addClass(p.id === focus ? "is-focus" : onPath.has(p.id) ? "is-path" : near ? "is-near" : "is-dim");
-				}
+				if (path.length) panel.addClass(p.id === focus ? "is-focus" : onPath.has(p.id) ? "is-path" : depth === path.length ? "is-child" : "is-dim");
 				this.renderSheets(panel, level, layout.arrangement, framedRows(layout.arrangement, layout.frames), { ...env, kids: model.kids, free: false }, false);
 				if (numbers) {
 					const num = this.el.doc.createElement("span");
@@ -898,7 +907,11 @@ export class TocView {
 			}
 			parents = next;
 		}
-		if (onPath.size) this.alignPath(onPath);
+		if (path.length) {
+			// The cards above the path in the current frame: the mother's sisters dim too.
+			for (const cell of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell"))) if (!onPath.has(cell.dataset.id ?? "")) cell.addClass("is-off-path");
+			this.alignPath(onPath);
+		}
 	}
 
 	/**
@@ -910,18 +923,27 @@ export class TocView {
 		const z = this.view.zoom || 1;
 		for (const col of Array.from(this.branchEl.querySelectorAll<HTMLElement>(".opc-toc-depth"))) {
 			col.style.transform = "";
-			const panel = Array.from(col.querySelectorAll<HTMLElement>(".opc-toc-branch-panel")).find((p) => onPath.has(p.dataset.parent ?? ""));
-			const id = panel?.dataset.parent;
-			if (!panel || !id) continue;
-			const cell = this.el.querySelector<HTMLElement>(`.opc-toc-cell.is-cascade-open[data-id="${CSS.escape(id)}"]`);
-			if (!cell) continue;
-			const c = cell.getBoundingClientRect();
-			const f = panel.getBoundingClientRect();
-			const k = col.getBoundingClientRect();
-			// Level with the card, but never before the column's start.
-			const shift = down ? (c.left + c.width / 2 - (f.left + f.width / 2)) / z : (c.top + c.height / 2 - (f.top + f.height / 2)) / z;
-			const room = down ? (f.left - k.left) / z : (f.top - k.top) / z;
-			const at = Math.max(-room, shift);
+			const panels = Array.from(col.querySelectorAll<HTMLElement>(".opc-toc-branch-panel"));
+			let c: DOMRect;
+			let f: { left: number; top: number; width: number; height: number };
+			if (col.hasClass("is-children")) {
+				// The focus's children: their row centered on the frame in focus.
+				const focus = this.branchEl.querySelector<HTMLElement>(".opc-toc-branch-panel.is-focus");
+				const first = panels[0]?.getBoundingClientRect();
+				const last = panels[panels.length - 1]?.getBoundingClientRect();
+				if (!focus || !first || !last) continue;
+				c = focus.getBoundingClientRect();
+				f = { left: first.left, top: first.top, width: last.right - first.left, height: last.bottom - first.top };
+			} else {
+				// The frame on the path centered on the card it opens from (its mother).
+				const panel = panels.find((p) => onPath.has(p.dataset.parent ?? ""));
+				const id = panel?.dataset.parent;
+				const cell = id ? this.el.querySelector<HTMLElement>(`.opc-toc-cell.is-cascade-open[data-id="${CSS.escape(id)}"]`) : null;
+				if (!panel || !cell) continue;
+				c = cell.getBoundingClientRect();
+				f = panel.getBoundingClientRect();
+			}
+			const at = down ? (c.left + c.width / 2 - (f.left + f.width / 2)) / z : (c.top + c.height / 2 - (f.top + f.height / 2)) / z;
 			if (Math.abs(at) > 0.5) col.style.transform = down ? `translateX(${Math.round(at)}px)` : `translateY(${Math.round(at)}px)`;
 		}
 	}
