@@ -184,6 +184,8 @@ export interface OpcRoot {
 	mapLayouts?: Record<string, MapLayout>;
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
 	pages?: PageInfo[];
+	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */
+	pageIndexCards?: string[];
 	/** Parent card id → its children's ids in outline order (sibling order kept by every layout). */
 	childOrder?: Record<string, string[]>;
 	/**
@@ -207,6 +209,8 @@ export interface OpcRoot {
 	inkEmbeds?: Record<string, string[]>;
 	/** Page format: the board shows sheets of this paper size (absent: the infinite canvas). */
 	paper?: PaperSpec;
+	/** Infinite paper: this canvas opens straight in the Infinite paper (its own view). */
+	paperView?: boolean;
 }
 
 export const PAPER_FORMAT_IDS = ["A3", "A4", "A5", "Letter", "Legal", "custom"] as const;
@@ -221,6 +225,8 @@ export interface PaperSpec {
 	height?: number;
 	/** Each page of the canvas ("" = the main page) → its stack of sheets: top-left and sheets added by hand. */
 	stacks?: Record<string, { x: number; y: number; count?: number }>;
+	/** Infinite paper: one sheet at a time (the view stays on the sheet, turned like pages). */
+	single?: boolean;
 }
 
 /**

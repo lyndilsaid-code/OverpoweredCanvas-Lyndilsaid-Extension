@@ -213,3 +213,25 @@ export function pointLinksAt<N extends LinkedNode>(nodes: N[], linktext: string,
 	});
 	return changed ? out : null;
 }
+
+/**
+ * The text of a page index card: a heading, then every page as a link, its subpages indented under
+ * it (in the order they were made). `title` is one line of plain text; `link(root, title)` makes the
+ * link to a page's first card.
+ */
+export function indexMarkdown(heading: string, pages: { id: string; root: string; parent?: string }[], title: (page: string) => string, link: (root: string, title: string) => string): string {
+	const known = new Set(pages.map((p) => p.id));
+	const lines: string[] = [`## ${heading}`, ""];
+	const walk = (parent: string, depth: number, seen: Set<string>) => {
+		for (const p of pages) {
+			if ((p.parent && known.has(p.parent) ? p.parent : "") !== parent || seen.has(p.id)) continue;
+			seen.add(p.id);
+			const name = title(p.id).replace(/[[\]|#^\n]/g, " ").replace(/\s+/g, " ").trim();
+			lines.push(`${"\t".repeat(depth)}- ${link(p.root, name)}`);
+			walk(p.id, depth + 1, seen);
+		}
+	};
+	walk("", 0, new Set());
+	if (lines.length === 2) lines.push("-");
+	return lines.join("\n");
+}

@@ -7,6 +7,7 @@ import type { CanvasLike } from "../../internals/types";
 import { exportCanvasSvg, svgToPng } from "../image-export/exporter";
 import { pagesHost } from "../pages/api";
 import { isOffBoard, mutate } from "../shared";
+import { paperHost } from "./api";
 import { paperMm, pdfPageSize, sheetsFor, stackOrigin, stackSheets, type Box } from "./layout";
 
 type Ctx = ModuleContext<object>;
@@ -93,6 +94,14 @@ class PaperLayer {
 		return placed;
 	}
 
+	/** The sheets of the page shown, as many as its content reaches and as were added. */
+	compute(spec: PaperSpec): Box[] {
+		const stack = this.stack(spec);
+		const content = contentBox(this.canvas);
+		const count = Math.max(stack.count ?? 1, sheetsFor(stack, spec, content ? content.maxY : null));
+		return stackSheets(stack, spec, count);
+	}
+
 	render(): void {
 		const spec = this.ctx.data.root(this.canvas).get().paper;
 		// The board may have been emptied and filled again (another file in this tab).
@@ -103,10 +112,7 @@ class PaperLayer {
 			this.sheets = [];
 			return;
 		}
-		const stack = this.stack(spec);
-		const content = contentBox(this.canvas);
-		const count = Math.max(stack.count ?? 1, sheetsFor(stack, spec, content ? content.maxY : null));
-		this.sheets = stackSheets(stack, spec, count);
+		this.sheets = this.compute(spec);
 		this.sheets.forEach((s, i) => {
 			const sheet = this.el.createDiv({ cls: "opc-paper-sheet" });
 			sheet.setCssProps({ "--opc-sheet-x": `${s.x}px`, "--opc-sheet-y": `${s.y}px`, "--opc-sheet-w": `${s.width}px`, "--opc-sheet-h": `${s.height}px` });
@@ -139,7 +145,7 @@ class PaperModal extends Modal {
 		private readonly onDone: (spec: PaperSpec | null) => void,
 	) {
 		super(app);
-		this.spec = { format: current?.format ?? "A4", ...(current?.landscape ? { landscape: true } : {}), ...(current?.width ? { width: current.width } : {}), ...(current?.height ? { height: current.height } : {}) };
+		this.spec = { format: current?.format ?? "A4", ...(current?.single ? { single: true } : {}), ...(current?.landscape ? { landscape: true } : {}), ...(current?.width ? { width: current.width } : {}), ...(current?.height ? { height: current.height } : {}) };
 	}
 
 	override onOpen(): void {
@@ -163,6 +169,14 @@ class PaperModal extends Modal {
 				this.spec = { ...this.spec, landscape: v || undefined };
 			}),
 		);
+		new Setting(this.contentEl)
+			.setName(t("paper.single"))
+			.setDesc(t("paper.single.desc"))
+			.addToggle((tg) =>
+				tg.setValue(!!this.spec.single).onChange((v) => {
+					this.spec = { ...this.spec, single: v || undefined };
+				}),
+			);
 		if (this.spec.format === "custom") {
 			const size = paperMm(this.spec);
 			const mm = (key: "width" | "height", label: string) =>
@@ -214,18 +228,19 @@ export const paperModule = defineModule<object>({
 		const layers = new Map<CanvasLike, PaperLayer>();
 		const t = ctx.t;
 
-		const addPage = (canvas: CanvasLike) => {
+		const addPage = (canvas: CanvasLike, quiet = false): Box | null => {
 			const layer = layers.get(canvas);
 			const spec = ctx.data.root(canvas).get().paper;
-			if (!layer || !spec || canvas.readonly) return;
+			if (!layer || !spec || canvas.readonly) return null;
 			const stack = layer.stack(spec);
 			const page = pageShown(canvas);
 			const count = Math.max(stack.count ?? 1, layer.sheets.length) + 1;
 			mutate(ctx, canvas, () => ctx.data.root(canvas).set({ paper: { ...spec, stacks: { ...(spec.stacks ?? {}), [page]: { x: stack.x, y: stack.y, count } } } }));
 			layer.render();
 			const last = layer.sheets[layer.sheets.length - 1];
-			if (last) canvas.zoomToBbox({ minX: last.x - 40, minY: last.y - 40, maxX: last.x + last.width + 40, maxY: last.y + last.height + 40 });
+			if (last && !quiet) canvas.zoomToBbox({ minX: last.x - 40, minY: last.y - 40, maxX: last.x + last.width + 40, maxY: last.y + last.height + 40 });
 			ctx.events.emit("paper-changed", canvas);
+			return last ?? null;
 		};
 
 		/** Removes sheets added by hand below the content (at least one stays). */
@@ -370,7 +385,17 @@ export const paperModule = defineModule<object>({
 			});
 		const hasPaper = (c: CanvasLike) => !!ctx.data.root(c).get().paper;
 		command("set-up", t("paper.command"), "file-text", (c) => !c.readonly, setUp);
-		command("add-page", t("paper.add"), "file-plus", (c) => hasPaper(c) && !c.readonly, addPage);
+		command("add-page", t("paper.add"), "file-plus", (c) => hasPaper(c) && !c.readonly, (c) => void addPage(c));
+		paperHost.api = {
+			sheets: (canvas) => {
+				const spec = ctx.data.root(canvas).get().paper;
+				const layer = layers.get(canvas);
+				return spec && layer ? layer.compute(spec) : [];
+			},
+			addSheet: (canvas, quiet) => addPage(canvas, quiet),
+			setUp: (canvas) => setUp(canvas),
+		};
+		ctx.register(() => (paperHost.api = null));
 		command("remove-page", t("paper.remove"), "file-minus", (c) => hasPaper(c) && !c.readonly, removePage);
 		command("export-pdf", t(Platform.isDesktopApp ? "paper.pdf.command" : "paper.images.command"), "file-output", hasPaper, (c) => void exportPdf(c));
 		ctx.register(() => {

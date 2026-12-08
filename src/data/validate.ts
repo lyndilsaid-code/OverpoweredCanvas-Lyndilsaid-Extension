@@ -228,7 +228,7 @@ const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });
 const paperSpec = objectOf<PaperSpec>(
-	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack) },
+	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack), single: bool },
 	{ required: ["format"] },
 );
 
@@ -248,6 +248,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	pages: arrayOf(objectOf<PageInfo>({ id: nonEmptyStr, anchor: nonEmptyStr, root: nonEmptyStr, parent: nonEmptyStr }, { required: ["id", "anchor", "root"] })),
+	pageIndexCards: arrayOf(nonEmptyStr),
 	childOrder: recordOf(arrayOf(nonEmptyStr)),
 	tocLayouts: recordOf(tocArrangement),
 	tocFrames: recordOf(recordOf(inRange(1, 999))),
@@ -255,6 +256,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	tocLocked: bool,
 	inkEmbeds: recordOf(arrayOf(nonEmptyStr, { min: 1 })),
 	paper: paperSpec,
+	paperView: bool,
 };
 
 export const NODE_SHAPE: Shape<OpcNode> = {

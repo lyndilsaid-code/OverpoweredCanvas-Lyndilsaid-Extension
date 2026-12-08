@@ -7,6 +7,7 @@ import { backupsHost } from "../modules/backups/api";
 import { drawerHost } from "../modules/note-blocks/api";
 import { infiniteMapHost } from "../modules/infinite-map/api";
 import { infinitePaperHost } from "../modules/infinite-paper/api";
+import { pagesHost } from "../modules/pages/api";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
@@ -631,7 +632,7 @@ const infinitePaper: TutorialDefinition = {
 	icon: "presentation",
 	title: "tut.ipaper.title",
 	summary: "tut.ipaper.summary",
-	modules: ["infinite-paper", "drawing"],
+	modules: ["infinite-paper", "drawing", "pages", "paper"],
 	board: (t) => ({
 		nodes: [card("ip-card", t("tut.ipaper.board.card"), 0, 0, 300, 120, { color: "5" })],
 		edges: [],
@@ -664,6 +665,19 @@ const infinitePaper: TutorialDefinition = {
 			touch: "tut.ipaper.draw.touch",
 			check: (rt) => deepInk(rt),
 			demo: (rt) => paperOf(rt)?.demoStroke(),
+		},
+		{ title: "tut.ipaper.sheets.title", body: "tut.ipaper.sheets.body" },
+		{
+			title: "tut.ipaper.link.title",
+			body: "tut.ipaper.link.body",
+			task: "tut.ipaper.link.task",
+			touch: "tut.ipaper.link.touch",
+			check: (rt) => (pagesHost.api?.pages(rt.canvas).length ?? 0) > 0,
+			demo: (rt) => {
+				const p = paperOf(rt);
+				const r = p?.el.getBoundingClientRect();
+				if (p && r) p.newLinkedPage(r.left + r.width * 0.3, r.top + r.height * 0.3, rt.t("tut.ipaper.link.title"));
+			},
 		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],

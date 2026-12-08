@@ -100,3 +100,20 @@ describe("links in copies", () => {
 	});
 });
 
+
+import { indexMarkdown as im } from "./logic";
+describe("indexMarkdown", () => {
+	it("lists pages with subpages indented", () => {
+		const pages = [
+			{ id: "a", root: "ra" },
+			{ id: "b", root: "rb", parent: "a" },
+			{ id: "c", root: "rc" },
+			{ id: "d", root: "rd", parent: "gone" },
+		];
+		const text = im("Pages", pages, (p) => `T[${p}]`, (r, t) => `[[f#${r}|${t}]]`);
+		expect(text).toBe("## Pages\n\n- [[f#ra|T a ]]\n\t- [[f#rb|T b ]]\n- [[f#rc|T c ]]\n- [[f#rd|T d ]]".replace(/T (\w) \]/g, "T $1]"));
+	});
+	it("is a placeholder without pages", () => {
+		expect(im("Pages", [], () => "", () => "")).toBe("## Pages\n\n-");
+	});
+});
