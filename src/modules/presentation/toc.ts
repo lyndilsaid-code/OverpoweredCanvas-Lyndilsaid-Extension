@@ -61,6 +61,8 @@ export interface TocOptions {
 	/** Cascade view: a card's grid opens beside the grid it is in (to the right or below), which stays. */
 	cascade: boolean;
 	cascadeDir: "right" | "down";
+	/** Cascade with every child frame: the frames of all the cards below the current one, by depth. */
+	cascadeAll?: boolean;
 }
 
 /** An outline preset for groups at one depth (settings). */
@@ -141,6 +143,8 @@ interface Press {
 	many?: string[];
 	/** A press on a frame of the cascade before the current one (its place in the trail). */
 	trail?: number;
+	/** A press on a child frame of the all-frames cascade: that frame's card. */
+	branch?: string;
 	/** …on a cell there that has a grid of its own. */
 	trailCell?: string | null;
 }
@@ -205,6 +209,9 @@ function inkOn(doc: Document, color: string): string {
 const SUB_ZONE = 0.5;
 /** A single card held over this central share of another card goes into that card's frame. */
 const INTO_ZONE = 0.3;
+/** All-frames cascade: how deep it goes and how many frames it shows at most. */
+const BRANCH_DEPTH = 6;
+const BRANCH_FRAMES = 60;
 /** The id a block dragged in from a note goes by while it is not a card yet. */
 const DROP_ID = "__opc_drop__";
 
@@ -303,6 +310,8 @@ export class TocView {
 	/** Cascade view: the frames opened before the current one, each with the card opened from it. */
 	private trail: { level: Level; opened: string }[] = [];
 	private readonly trailEl: HTMLElement;
+	/** All-frames cascade: the frames of the cards below the current frame, a column (or row) per depth. */
+	private readonly branchEl: HTMLElement;
 	/** The cascade view was on when the grid was last drawn. */
 	private cascadeOn = false;
 	/** The frame of each cell's row at this level (see toc-layout's frames). */
@@ -379,6 +388,7 @@ export class TocView {
 		this.trailEl = this.zoomEl.createDiv({ cls: "opc-toc-trail" });
 		// The frames of the level, side by side (one, unless cards were dragged out into new ones).
 		this.sheet = this.zoomEl.createDiv({ cls: "opc-toc-frames" });
+		this.branchEl = this.zoomEl.createDiv({ cls: "opc-toc-branch" });
 		this.guide = this.el.createDiv({ cls: "opc-toc-guide" });
 		this.guideLabel = this.guide.createSpan({ cls: "opc-toc-guide-label" });
 		this.dropIcons = this.el.createDiv({ cls: "opc-toc-drop-icons" });
@@ -679,6 +689,7 @@ export class TocView {
 		if (trailBefore !== this.trail.length || cascadeBefore !== this.cascadeOn) keepView = false;
 		const shown = framedRows(this.arrangement, this.frames);
 		const lines = this.renderSheets(this.sheet, this.level, this.arrangement, shown, env, true);
+		this.renderBranch(opts, env);
 		// The current frame shows it was opened from the card marked in the frame before.
 		this.sheet.toggleClass("is-cascade-child", this.trail.length > 0);
 		// While a cell is dragged: places for a new frame at the end of each line and on a new line.
@@ -826,6 +837,60 @@ export class TocView {
 		}
 	}
 
+	/**
+	 * All-frames cascade: after the current frame, the frames of every card below it that has
+	 * children, a column per depth (a row when the cascade goes down). Each card that has a frame
+	 * there carries a number, and its frame the same number. Read only: a tap makes a frame the
+	 * current one (its cards can then be edited), a drop from the drawer goes into it.
+	 */
+	private renderBranch(opts: TocOptions, env: RenderEnv): void {
+		this.branchEl.empty();
+		const all = opts.cascade && !!opts.cascadeAll;
+		this.el.toggleClass("is-cascade-all", all);
+		if (!all) return;
+		const model = this.model(this.level.page);
+		const withKids = (cells: readonly string[]) => cells.filter((id) => !isSep(id) && this.canvas.nodes.has(id) && model.kids(id).length > 0 && !this.pageOfAnchor(id));
+		let parents: { id: string; label: string; holder: HTMLElement }[] = withKids(readingOrder(this.arrangement, this.frames)).map((id, i) => ({ id, label: String(i + 1), holder: this.sheet }));
+		let frames = 0;
+		for (let depth = 0; depth < BRANCH_DEPTH && parents.length && frames < BRANCH_FRAMES; depth++) {
+			const col = this.branchEl.createDiv({ cls: "opc-toc-depth", attr: { "data-depth": String(depth + 1) } });
+			const next: typeof parents = [];
+			for (const p of parents) {
+				if (frames++ >= BRANCH_FRAMES) break;
+				// The card in the frame above carries the number of its frame here.
+				const cell = p.holder.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(p.id)}"]`);
+				cell?.addClass("has-branch");
+				cell?.createSpan({ cls: "opc-toc-branch-num", text: p.label });
+				const level: Level = { page: this.level.page, parent: p.id };
+				const layout = this.levelLayout(level, model, opts);
+				const panel = col.createDiv({ cls: "opc-toc-frames opc-toc-branch-panel", attr: { "data-parent": p.id } });
+				this.renderSheets(panel, level, layout.arrangement, framedRows(layout.arrangement, layout.frames), { ...env, kids: model.kids, free: false }, false);
+				const num = this.el.doc.createElement("span");
+				num.className = "opc-toc-branch-num is-head";
+				num.textContent = p.label;
+				panel.querySelector(".opc-toc-head")?.prepend(num);
+				withKids(readingOrder(layout.arrangement, layout.frames)).forEach((id, i) => next.push({ id, label: `${p.label}.${i + 1}`, holder: panel }));
+			}
+			parents = next;
+		}
+	}
+
+	/** A frame of the all-frames cascade (or a card with children in it) becomes the current frame: the cascade follows the path down to it. */
+	private goDeep(target: string): void {
+		const model = this.model(this.level.page);
+		const path: string[] = [];
+		for (let at: string | null = target, i = 0; at && at !== this.level.parent && i < 64; i++) {
+			path.unshift(at);
+			at = treeParent(model.nodes, model.edges, at, new Map()) ?? null;
+		}
+		let level = this.level;
+		for (const id of path) {
+			this.trail.push({ level, opened: id });
+			level = { page: level.page, parent: id };
+		}
+		this.go(level);
+	}
+
 	/** A cell's arrow: its grid (in the cascade, from a frame before the current one: that frame's next one). */
 	private openCell(id: string, from: HTMLElement): void {
 		const panel = from.closest<HTMLElement>(".opc-toc-trail-panel");
@@ -964,7 +1029,10 @@ export class TocView {
 			button("lock", locked ? "lock" : "lock-open", this.ctx.t(locked ? "presentation.toc.unlock" : "presentation.toc.lock"), () => this.toggleLock(), locked);
 		}
 		// Cascade view: a card's grid opens beside the one it is in.
-		button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade }), opts.cascade);
+		button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade, ...(opts.cascade ? { cascadeAll: false } : {}) }), opts.cascade && !opts.cascadeAll);
+		// Every child frame at once (turns the cascade on with it).
+		const allOn = opts.cascade && !!opts.cascadeAll;
+		button("cascade-all", "network", this.ctx.t("presentation.toc.cascadeAll"), () => this.setOptions(allOn ? { cascadeAll: false } : { cascade: true, cascadeAll: true }), allOn);
 		button("mode", opts.mode === "free" ? "layout-dashboard" : "layout-grid", this.ctx.t(opts.mode === "free" ? "presentation.toc.toSimple" : "presentation.toc.toFree"), () => this.setOptions({ mode: opts.mode === "free" ? "simple" : "free" }), opts.mode === "free");
 		const panes = this.panesMenu;
 		if (panes)
@@ -1218,6 +1286,14 @@ export class TocView {
 			return;
 		}
 		if (this.pointers.size > 2 || (evt.pointerType === "mouse" && evt.button !== 0)) return;
+		// A child frame of the all-frames cascade: a drag moves the view, a tap makes it the current frame.
+		const branchPanel = target.closest<HTMLElement>(".opc-toc-branch-panel");
+		if (branchPanel) {
+			this.clearLongPress();
+			const tapped = target.closest<HTMLElement>(".opc-toc-cell.has-children")?.dataset.id;
+			this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, moved: false, target: null, card: null, grip: null, branch: tapped ?? branchPanel.dataset.parent ?? "" };
+			return;
+		}
 		// A frame of the cascade before the current one: a drag moves the view, a tap goes there.
 		const trailPanel = target.closest<HTMLElement>(".opc-toc-trail-panel");
 		if (trailPanel) {
@@ -1325,6 +1401,7 @@ export class TocView {
 		if (press.lasso && press.moved) return this.endLasso();
 		if (press.moved) return;
 		if (press.trail !== undefined) return this.tapTrail(press.trail, press.trailCell);
+		if (press.branch) return this.goDeep(press.branch);
 		if (press.open) return this.openCell(press.open, this.cardEl(press.open) ?? this.sheet);
 		if (press.up) return this.back();
 		if (press.lasso) return this.pick(press.card);
@@ -2058,6 +2135,24 @@ export class TocView {
 		if (!hit || !this.el.contains(hit)) return null;
 		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
 		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
+		// A child frame of the all-frames cascade: the blocks go into it (children of its card).
+		const branch = hit.closest<HTMLElement>(".opc-toc-branch-panel");
+		if (branch?.dataset.parent) {
+			const parent = branch.dataset.parent;
+			return {
+				show: () => {
+					this.guide.hide();
+					this.dropIcons.hide();
+					branch.addClass("is-drop-target");
+				},
+				hide: () => branch.removeClass("is-drop-target"),
+				drop: (items) => {
+					branch.removeClass("is-drop-target");
+					return this.dropItems(items, parent, null);
+				},
+			};
+		}
+		if (hit.closest(".opc-toc-trail-panel")) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
 		// As for a card moved in the grid: over the middle of a card two icons show, the left half
 		// takes the blocks into its frame, the right half makes a group with it (free layout).

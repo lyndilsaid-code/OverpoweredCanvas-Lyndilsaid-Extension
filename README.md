@@ -80,6 +80,10 @@ to it. The grids before stay in sight: the card the next grid was opened from ha
 and a pointer toward it, and that grid's border takes the same color. Tap a grid before to go back
 to it, or a card there with an arrow to open its grid instead; the back button closes the last one.
 Turned on deep in a map, it shows the grids above at once.
+**All frames** (the network button next to it, or the setting **Cascade with all child frames**)
+also shows, after the current grid, the grids of every card below it that has children, a column per
+level (a row going down): a card and its grid share a number (1, 1.1, 2…), frame names are bigger and
+wrap. Tap a grid there to work in it; drawer entries dropped on one go into it.
 
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
 note's grid in several panes of the same tab (two side by side, two stacked, one plus two, three,
