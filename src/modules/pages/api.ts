@@ -36,8 +36,12 @@ export interface PagesApi {
 	 * region. One undo step. Null when it could not be added.
 	 */
 	insertWithPages(canvas: CanvasLike, data: CanvasFileData, center: { x: number; y: number }): CanvasNodeLike[] | null;
-	/** A new empty page linked from `at` on the page shown (both cards titled `title`). One undo step. */
-	newLinkedPage(canvas: CanvasLike, at: { x: number; y: number }, title: string): { page: string; root: CanvasNodeLike } | null;
+	/**
+	 * A new empty page linked from `at` on the page shown (both cards titled `title`), the link
+	 * centered there. `scale` sizes both signs (board units per unit: the Infinite paper passes
+	 * 1 / its zoom, so a sign is as big on the paper as where it was made). One undo step.
+	 */
+	newLinkedPage(canvas: CanvasLike, at: { x: number; y: number }, title: string, scale?: number): { page: string; root: CanvasNodeLike } | null;
 	/** Adds a card listing every page and subpage as links (kept up to date), centered on `at`. */
 	insertIndexCard(canvas: CanvasLike, at: { x: number; y: number }): CanvasNodeLike | null;
 	/** Shows the other end of a page link and returns its card (null: `id` is no page link). */

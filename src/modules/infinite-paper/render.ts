@@ -84,7 +84,7 @@ export interface PaperTheme {
 	page?: string;
 	desk?: string;
 	accent?: string;
-	/** Page link icons: their size on screen (px), the same at every zoom. */
+	/** Page link icons: their size (28 = as made); they are part of the page, sized from their card. */
 	linkSize?: number;
 	/** Page link icons show the page's name beside them. */
 	linkNames?: boolean;
@@ -257,7 +257,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
 		stats.cards++;
 		if (c.link) {
-			drawLinkIcon(g, c, x0, y0, z, w, h, theme, stats);
+			drawLinkIcon(g, c, x0, y0, y1 - y0, w, h, theme, stats);
 			continue;
 		}
 		const bx = cut(x0, w);
@@ -436,12 +436,14 @@ export function clipPolygon(pts: number[], x0: number, y0: number, x1: number, y
 }
 
 /**
- * A page link as a small round icon with a chain link in it, its name beside it (not the card's
- * box): about 32 board px across, kept between 18 and 40 px on screen.
+ * A page link as a round icon with a chain link in it, its name beside it (not the card's box).
+ * It is part of the page: 0.64 of its card's height (`ch`, view px), so it grows and shrinks with
+ * the zoom like the writing around it.
  */
-function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, z: number, w: number, h: number, theme: PaperTheme, stats: DrawStats): void {
-	// The same size on screen at every zoom (a sign, not a card).
-	const d = theme.linkSize ?? 28;
+function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, ch: number, w: number, h: number, theme: PaperTheme, stats: DrawStats): void {
+	const d = ch * 0.64 * ((theme.linkSize ?? 28) / 28);
+	if (!(d >= 3)) return;
+	y0 += (ch - d) / 2;
 	const r = d / 2;
 	const cx = x0 + r;
 	const cy = y0 + r;
@@ -470,12 +472,12 @@ function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0:
 	link(d * 0.12);
 	g.restore();
 	let x1 = cx + r;
-	if (c.label && theme.linkNames) {
-		const size = Math.max(11, Math.min(20, d * 0.5));
+	const size = d * 0.56;
+	if (c.label && theme.linkNames && size >= 6 && size <= 2000) {
 		g.font = `${size}px ${theme.font}`;
 		g.textBaseline = "middle";
 		g.fillStyle = theme.text;
-		const tx = cx + r + 6;
+		const tx = cx + r + d * 0.28;
 		g.fillText(c.label, tx, cy);
 		x1 = tx + g.measureText(c.label).width;
 	}

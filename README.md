@@ -203,11 +203,12 @@ With a page format (**Page format…** on the paper's bar) the sheets lie on a d
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
 its top or bottom turns the page; the view moves freely over the sheet up to its edges). **Background**: squares, lines
 or dots, with their color, line width and gap; the desk around the sheets is gray or a color of your choice, and ink
-shows only on paper. A page link is a sign: a small round link icon, the same size on screen at every zoom
-(setting **Page link icon size**), on the board too, without the name unless the setting **Show the page's name beside
-link icons** is on; following it keeps the zoom last used on that page. A stroke that goes past its
-sheet's edge asks **Continue on a new page?** (next page or a new linked page; setting **Ask to continue on a new
-page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
+shows only on paper. A page link is a sign: a round link icon that is part of the page (it grows and shrinks
+with the zoom like the writing; setting **Page link icon size**), on the board too, without the name unless the setting
+**Show the page's name beside link icons** is on; drag it with a finger to move it; following it keeps the zoom last
+used on that page. A stroke that goes past its sheet's edge asks **Continue on a new page?** (next page or a new linked
+page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**). The bar's **lasso** button
+picks the pen bar's lasso: circle strokes, then move, resize, delete, lock or **Move to another page** them. **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
