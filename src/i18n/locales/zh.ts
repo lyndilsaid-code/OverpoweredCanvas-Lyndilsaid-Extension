@@ -2324,7 +2324,7 @@ export const zh: Record<I18nKey, string> = {
 	"presentation.tocCascadeAll.name": "显示全部子框的级联",
 	"presentation.tocCascadeAll.desc": "在当前框之后，一次显示其下所有有子卡片的卡片的框，每一层一列(级联向下时为一行)。有框的卡片带一个编号，它的框也带同样的编号。点按某个框即可在其中工作；抽屉条目可直接拖入任何框。",
 	"presentation.tocBranchDim.name": "所有框架：淡化不在其中的框架",
-	"presentation.tocBranchDim.desc": "点按一个框架会使其成为焦点：它及其上层框架保持明亮，其他框架留在原处但变淡，就像列视图一样。再次点按会进入该框架进行编辑。关闭：点按直接进入框架，只显示其下方内容。",
+	"presentation.tocBranchDim.desc": "点按一个框架会使其成为焦点：它及其上层框架保持明亮，其他框架留在原处但变淡，就像列视图一样。再次点按会进入该框架进行编辑。关闭：点按直接进入框架，只显示其下方内容。 高亮路径旁的框架（姐妹和母卡片的姐妹）只会稍微变淡，焦点框架会与打开它的卡片对齐，并位于视图中央。",
 	"presentation.tocBranchNumbers.name": "所有框架：卡片和框架上的编号",
 	"presentation.tocBranchNumbers.desc": "有子卡片的卡片与其框架带有相同编号（1、1.1、1.2…），便于看出哪个框架属于哪张卡片。",
 	"presentation.tocCascadeDir.name": "网格：级联打开方向",
