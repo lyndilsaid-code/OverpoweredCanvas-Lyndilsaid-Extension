@@ -14,14 +14,15 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { Menu, Modal, Notice, Setting, setIcon, type App } from "obsidian";
+import { Menu, Notice, setIcon, type App } from "obsidian";
+import { MarksPanel, NameModal } from "./marks";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike } from "../../internals/types";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { carrierFrame } from "../drawing/carriers";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
-import { capturePointer, isOffBoard, mutate, nodeType } from "../shared";
+import { capturePointer, isOffBoard, mutate, nodeType, randomId } from "../shared";
 import { pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { Stroke } from "../../data/schema";
@@ -35,49 +36,11 @@ export interface PaperHost {
 }
 
 /** Zoom steps of the bar's buttons and of the wheel. */
-/** The writing zoom kept for each note (this session): "back to my writing size". */
-const writingZooms = new Map<string, number>();
 const FLY_MS = 420;
 /** A finger held this long without moving opens the paper's menu. */
 const LONG_PRESS_MS = 550;
 /** A press that moves less than this (px) is a tap. */
 const TAP_SLOP = 8;
-
-/** Asks the name of a new page (a short title, prefilled). */
-class PageNameModal extends Modal {
-	constructor(
-		app: App,
-		private readonly t: (key: string, vars?: Record<string, string>) => string,
-		private readonly initial: string,
-		private readonly done: (name: string) => void,
-	) {
-		super(app);
-	}
-
-	override onOpen(): void {
-		this.setTitle(this.t("infinitePaper.newPage.title"));
-		let name = this.initial;
-		const submit = () => {
-			this.close();
-			this.done(name.trim() || this.initial);
-		};
-		new Setting(this.contentEl).setName(this.t("infinitePaper.newPage.name")).addText((tx) => {
-			tx.setValue(name).onChange((v) => (name = v));
-			tx.inputEl.addEventListener("keydown", (e) => {
-				if (e.key === "Enter") {
-					e.preventDefault();
-					submit();
-				}
-			});
-			window.setTimeout(() => tx.inputEl.select(), 0);
-		});
-		new Setting(this.contentEl).addButton((b) => b.setButtonText(this.t("infinitePaper.newPage.create")).setCta().onClick(submit));
-	}
-
-	override onClose(): void {
-		this.contentEl.empty();
-	}
-}
 
 /** A card's first line of text, as a label. */
 function firstLine(text: string): string {
@@ -112,6 +75,9 @@ export class InfinitePaper {
 	/** Sheets of paper of the page shown (page format), and one at a time or all. */
 	private sheets: PaperSheet[] = [];
 	private single = false;
+	private pattern: "grid" | "lines" | "dots" | undefined;
+	/** One page at a time: how far a finger pushed past the sheet's top or bottom (px); far enough turns the page. */
+	private overscroll = 0;
 	private sheetIdx = 0;
 	/** The page (Pages) shown and the view last used on each page. */
 	private page = "";
@@ -217,7 +183,9 @@ export class InfinitePaper {
 		this.cards = cards;
 		this.carriers = carriers;
 		this.sheets = paperHost.api?.sheets(this.canvas) ?? [];
-		this.single = !!this.ctx.data.root(this.canvas).get().paper?.single && this.sheets.length > 0;
+		const spec = this.ctx.data.root(this.canvas).get().paper;
+		this.single = !!spec?.single && this.sheets.length > 0;
+		this.pattern = spec?.pattern;
 		if (this.sheetIdx >= this.sheets.length) this.sheetIdx = Math.max(0, this.sheets.length - 1);
 		// Sheets turned on or off: the bar's sheet buttons follow.
 		const sig = `${this.sheets.length > 0}|${this.single}`;
@@ -235,7 +203,6 @@ export class InfinitePaper {
 			text: v("--text-normal", "#222"),
 			font: v("--font-text", "sans-serif"),
 			page: v("--background-primary", "#fff"),
-			desk: v("--background-secondary-alt", v("--background-secondary", "#e4e4e4")),
 			accent: v("--interactive-accent", "#7b6cd9"),
 		};
 	}
@@ -268,7 +235,7 @@ export class InfinitePaper {
 		}
 		this.theme ??= this.readTheme();
 		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
-		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets);
+		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern);
 		this.placeLayer();
 		this.updateZoomLabel();
 		this.updateSheetLabel();
@@ -325,7 +292,18 @@ export class InfinitePaper {
 	}
 
 	panBy(dx: number, dy: number): void {
-		this.setCamera({ ...this.cam, cx: this.cam.cx - dx / this.cam.z, cy: this.cam.cy - dy / this.cam.z });
+		const want = this.cam.cy - dy / this.cam.z;
+		this.setCamera({ ...this.cam, cx: this.cam.cx - dx / this.cam.z, cy: want });
+		if (!this.single || !this.pan) return;
+		// One page at a time: pushing on past the sheet's bottom (top) turns to the next (previous) page.
+		const stuck = (want - this.cam.cy) * this.cam.z;
+		this.overscroll = Math.abs(stuck) > 0.5 ? this.overscroll + stuck : 0;
+		if (Math.abs(this.overscroll) > 120) {
+			const dir = this.overscroll > 0 ? 1 : -1;
+			this.overscroll = 0;
+			this.pan = null;
+			this.goSheet(this.sheetIdx + dir);
+		}
 	}
 
 	private zoomBy(factor: number): void {
@@ -415,35 +393,8 @@ export class InfinitePaper {
 		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(step, navSpeed.z)));
 		navSpeedHost.mountChip?.(bar, "clickable-icon opc-paper-button");
 		button("maximize", t("infinitePaper.fit"), () => this.fitAll());
-		// Writing at the same size: a zoom to come back to, and a stroke's own size.
-		const key = this.canvas.view.file?.path ?? "";
-		const kept = writingZooms.get(key);
-		const keepBtn = button("bookmark", t(kept ? "infinitePaper.writingZoom.go" : "infinitePaper.writingZoom.keep"), () => {
-			const z = writingZooms.get(key);
-			if (z) this.zoomBy(z / this.cam.z);
-			else this.keepWritingZoom();
-		}, !!kept);
-		// A long press (right click) keeps the zoom of now instead.
-		keepBtn.addEventListener("contextmenu", (e) => {
-			e.preventDefault();
-			e.stopPropagation();
-			this.keepWritingZoom();
-		});
-		let hold = 0;
-		keepBtn.addEventListener("pointerdown", () => {
-			hold = this.el.win.setTimeout(() => {
-				hold = -1;
-				this.keepWritingZoom();
-			}, 600);
-		});
-		keepBtn.addEventListener("pointerup", (e) => {
-			if (hold === -1) {
-				e.preventDefault();
-				keepBtn.addEventListener("click", (c) => c.stopImmediatePropagation(), { once: true, capture: true });
-			}
-			this.el.win.clearTimeout(hold);
-			hold = 0;
-		});
+		// Bookmarks: named places and zooms of this canvas, in a panel.
+		button("bookmark", t("infinitePaper.marks"), () => this.toggleMarks(), !!this.marks);
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
 			this.linking = false;
@@ -492,11 +443,40 @@ export class InfinitePaper {
 		return Number.isFinite(v) && v > 1 ? v : 1.6;
 	}
 
-	/** Keeps the zoom of now as this note's writing zoom (the bookmark button goes back to it). */
-	private keepWritingZoom(): void {
-		writingZooms.set(this.canvas.view.file?.path ?? "", this.cam.z);
-		new Notice(this.ctx.t("infinitePaper.writingZoom.kept", { zoom: this.zoomText(this.cam.z) }));
+	// ---------- bookmarks ----------
+
+	private marks: MarksPanel | null = null;
+
+	toggleMarks(): void {
+		if (this.marks) {
+			this.marks.destroy();
+			this.marks = null;
+		} else {
+			const root = () => this.ctx.data.root(this.canvas);
+			this.marks = new MarksPanel(this.el, {
+				app: this.app,
+				t: this.ctx.t as (key: string, vars?: Record<string, string>) => string,
+				readonly: this.canvas.readonly,
+				list: () => root().get().paperMarks ?? [],
+				save: (list) => void mutate(this.ctx, this.canvas, () => root().set({ paperMarks: list.length ? list : undefined })),
+				here: () => ({ cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) }),
+				go: (m) => this.goMark(m),
+				newId: () => randomId(8),
+			}, () => this.toggleMarks());
+		}
 		this.renderBar();
+	}
+
+	/** Flies to a bookmark (showing its page first). */
+	goMark(m: { cx: number; cy: number; z: number; page?: string }): void {
+		const pages = pagesHost.api;
+		const page = m.page ?? "";
+		if (pages && page !== this.page && (page === "" || pages.pages(this.canvas).some((p) => p.id === page))) {
+			pages.show(this.canvas, page);
+			this.pageShown();
+		}
+		this.stopFly();
+		this.flyTo({ cx: m.cx, cy: m.cy, z: m.z });
 	}
 
 	private zoomText(z: number): string {
@@ -507,11 +487,11 @@ export class InfinitePaper {
 	 * "Write at this size": the stroke under (clientX, clientY), and the zoom at which the pen
 	 * draws it again at the same size (its width over the pen's width). Null: no stroke there.
 	 */
-	private strokeZoomAt(clientX: number, clientY: number): number | null {
+	private strokeAt(clientX: number, clientY: number): { width: number; tool: string } | null {
 		if (this.modelDirty) this.build();
 		const p = this.toBoard(clientX, clientY);
 		const reach = 14 / this.cam.z;
-		let best: { d: number; z: number } | null = null;
+		let best: { d: number; width: number; tool: string } | null = null;
 		for (const c of this.carriers) {
 			const b = c.box;
 			if (p.x < b.x - reach || p.y < b.y - reach || p.x > b.x + b.width + reach || p.y > b.y + b.height + reach) continue;
@@ -521,12 +501,11 @@ export class InfinitePaper {
 				for (const q of unpack(s.pts)) {
 					const d = Math.hypot(q.x * k + c.frame.x - p.x, q.y * k + c.frame.y - p.y);
 					if (d > reach + width / 2 || (best && d >= best.d)) continue;
-					const pen = inkHost.api?.penSize?.(s.tool) ?? 0;
-					if (pen > 0 && width > 0) best = { d, z: pen / width };
+					if (width > 0) best = { d, width, tool: s.tool };
 				}
 			}
 		}
-		return best?.z ?? null;
+		return best ? { width: best.width, tool: best.tool } : null;
 	}
 
 	private updateZoomLabel(): void {
@@ -618,11 +597,14 @@ export class InfinitePaper {
 
 	/** The page link card under a point on screen. */
 	private linkAt(clientX: number, clientY: number): string | null {
-		if (this.modelDirty) this.build();
-		const p = this.toBoard(clientX, clientY);
-		for (let i = this.cards.length - 1; i >= 0; i--) {
-			const c = this.cards[i]!;
-			if (c.link && p.x >= c.x && p.y >= c.y && p.x <= c.x + c.w && p.y <= c.y + c.h) return c.id;
+		// Where the icons were drawn last (a little room around them for a finger).
+		const r = this.el.getBoundingClientRect();
+		const x = clientX - r.left;
+		const y = clientY - r.top;
+		const links = this.lastStats?.links ?? [];
+		for (let i = links.length - 1; i >= 0; i--) {
+			const l = links[i]!;
+			if (x >= l.x0 - 8 && y >= l.y0 - 8 && x <= l.x1 + 8 && y <= l.y1 + 8) return l.id;
 		}
 		return null;
 	}
@@ -646,7 +628,7 @@ export class InfinitePaper {
 		};
 		const initial = this.ctx.t("infinitePaper.newPage.default", { n: String(pages.pages(this.canvas).length + 1) });
 		if (name !== undefined) make(name || initial);
-		else new PageNameModal(this.app, this.ctx.t as (key: string, vars?: Record<string, string>) => string, initial, make).open();
+		else new NameModal(this.app, this.ctx.t("infinitePaper.newPage.title"), this.ctx.t("infinitePaper.newPage.name"), initial, this.ctx.t("infinitePaper.newPage.create"), (v) => make(v || initial)).open();
 	}
 
 	/** Puts a card listing every page and subpage (kept up to date) where the finger is. */
@@ -755,12 +737,19 @@ export class InfinitePaper {
 		e.stopImmediatePropagation();
 		this.picking = false;
 		this.renderBar();
-		const z = this.strokeZoomAt(e.clientX, e.clientY);
-		if (z === null) return void new Notice(this.ctx.t("infinitePaper.pickSize.none"));
-		// The point under the pen stays put; the pen now draws that stroke's width.
-		this.stopFly();
-		this.zoomAt(z / this.cam.z, e.clientX, e.clientY);
-		new Notice(this.ctx.t("infinitePaper.pickSize.done", { zoom: this.zoomText(this.cam.z) }));
+		const hit = this.strokeAt(e.clientX, e.clientY);
+		if (!hit) return void new Notice(this.ctx.t("infinitePaper.pickSize.none"));
+		// The zoom stays: the pen takes the stroke's tool and its width as seen now. Only past the
+		// pen's size range does the view zoom, as little as it takes.
+		const api = inkHost.api;
+		const want = hit.width * this.cam.z;
+		const set = api?.setPenSize?.(this.canvas, hit.tool, want);
+		if (set === undefined) return;
+		if (Math.abs(set - want) > 0.05 * want + 0.05) {
+			this.stopFly();
+			this.zoomAt(set / hit.width / this.cam.z, e.clientX, e.clientY);
+			new Notice(this.ctx.t("infinitePaper.pickSize.zoomed", { size: String(set), zoom: this.zoomText(this.cam.z) }));
+		} else new Notice(this.ctx.t("infinitePaper.pickSize.done", { size: String(set) }));
 	};
 
 	private onDown = (e: PointerEvent) => {
@@ -779,6 +768,7 @@ export class InfinitePaper {
 		}
 		if (this.pointers.size > 2) return;
 		this.pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		this.overscroll = 0;
 		// A tap follows a page link; a finger held still opens the paper's menu.
 		this.cancelPress();
 		if (e.pointerType !== "pen") {
@@ -978,6 +968,7 @@ export class InfinitePaper {
 		this.destroyed = true;
 		this.cancelPress();
 		this.ask?.remove();
+		this.marks?.destroy();
 		this.stopFly();
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
 		if (this.inking) inkHost.api?.stop(this.canvas);

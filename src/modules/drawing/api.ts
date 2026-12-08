@@ -70,6 +70,11 @@ export interface InkApi {
 	active(canvas: CanvasLike): boolean;
 	/** The size set for a pen tool (board units at 100%), for views that match a stroke's size. */
 	penSize?(tool: string): number;
+	/** Sets a pen tool's size (clamped to the toolbar's range) and picks that tool; returns the size set. */
+	setPenSize?(canvas: CanvasLike, tool: string, size: number): number;
+	/** Picks a tool (as its toolbar button does). */
+	setTool?(canvas: CanvasLike, tool: string): void;
+	tool?(): string;
 }
 
 export const inkHost: { api: InkApi | null } = { api: null };

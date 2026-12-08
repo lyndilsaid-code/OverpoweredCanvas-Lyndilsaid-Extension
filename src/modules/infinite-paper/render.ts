@@ -56,6 +56,10 @@ export interface PaperSheet {
 	height: number;
 }
 
+/** Ruling of the sheets: squares or dots 5 mm apart, lines 7.5 mm apart (board px, 96 dpi). */
+export type SheetPattern = "grid" | "lines" | "dots" | undefined;
+const RULE = (5 * 96) / 25.4;
+
 export interface PaperTheme {
 	dark: boolean;
 	/** The sheets' color and the color around them. */
@@ -75,6 +79,8 @@ export interface DrawStats {
 	precise: number;
 	cards: number;
 	sheets: number;
+	/** Where each page link icon (and its name) was drawn, in view px: what a tap hits. */
+	links: { id: string; x0: number; y0: number; x1: number; y1: number }[];
 }
 
 /** Board units under the precision of a double, from this zoom on the view is not sharp: the camera stops there. */
@@ -174,8 +180,8 @@ const CLAMP_PX = 1e6;
  * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
  * and cards must come sorted by zIndex.
  */
-export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = []): DrawStats {
-	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0 };
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern): DrawStats {
+	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0, links: [] };
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
@@ -192,7 +198,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	const M = 64;
 	const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
 	if (sheets.length) {
-		g.fillStyle = theme.desk ?? (theme.dark ? "#1b1b1b" : "#e4e4e4");
+		g.fillStyle = theme.desk ?? (theme.dark ? "#111111" : "#c9c9c9");
 		g.fillRect(0, 0, w, h);
 		sheets.forEach((s, i) => {
 			const x0 = sx(s.x);
@@ -207,6 +213,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			const bh = cut(y1, h) - by;
 			g.fillStyle = theme.page ?? (theme.dark ? "#2a2a2a" : "#ffffff");
 			g.fillRect(bx, by, bw, bh);
+			if (pattern) drawRuling(g, pattern, s, bx, by, bw, bh, sx, sy, z, theme);
 			g.strokeStyle = theme.border;
 			g.lineWidth = 1;
 			g.strokeRect(bx, by, bw, bh);
@@ -234,6 +241,10 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		const y1 = sy(c.y + c.h);
 		if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
 		stats.cards++;
+		if (c.link) {
+			drawLinkIcon(g, c, x0, y0, z, w, h, theme, stats);
+			continue;
+		}
 		const bx = cut(x0, w);
 		const by = cut(y0, h);
 		const bw = cut(x1, w) - bx;
@@ -249,24 +260,10 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				g.globalAlpha = 1;
 			}
 		}
-		g.strokeStyle = c.link ? (theme.accent ?? c.border ?? theme.border) : c.border || theme.border;
-		g.lineWidth = c.link ? Math.min(3, Math.max(1, 3 * z)) : Math.min(2, Math.max(0.5, 2 * z));
+		g.strokeStyle = c.border || theme.border;
+		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
 		g.setLineDash(c.group ? [6, 4] : []);
 		g.strokeRect(bx, by, bw, bh);
-		if (c.link && x1 - x0 > 28 && y1 - y0 > 20) {
-			// A small arrow out of the corner: "this leads somewhere".
-			const r = Math.min(x1, w + M) - 8;
-			const t = Math.max(y0, -M) + 8;
-			g.strokeStyle = theme.accent ?? theme.text;
-			g.lineWidth = 1.6;
-			g.beginPath();
-			g.moveTo(r - 9, t + 9);
-			g.lineTo(r, t);
-			g.moveTo(r - 6, t);
-			g.lineTo(r, t);
-			g.lineTo(r, t + 6);
-			g.stroke();
-		}
 		if (c.label && 16 * z >= 5) {
 			g.save();
 			g.beginPath();
@@ -278,6 +275,18 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	}
 	g.setLineDash([]);
 
+	// With sheets, ink shows only on paper (a line past the edge is cut there).
+	g.save();
+	if (sheets.length) {
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		g.beginPath();
+		for (const s of sheets) {
+			const x0 = cut(sx(s.x), w);
+			const y0 = cut(sy(s.y), h);
+			g.rect(x0, y0, cut(sx(s.x + s.width), w) - x0, cut(sy(s.y + s.height), h) - y0);
+		}
+		g.clip();
+	}
 	for (const c of carriers) {
 		const bx0 = sx(c.box.x);
 		const by0 = sy(c.box.y);
@@ -325,10 +334,97 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		}
 		if (any) stats.carriers++;
 	}
+	g.restore();
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
 	return stats;
+}
+
+/**
+ * A page link as a small round icon with a chain link in it, its name beside it (not the card's
+ * box): about 32 board px across, kept between 18 and 40 px on screen.
+ */
+function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, z: number, w: number, h: number, theme: PaperTheme, stats: DrawStats): void {
+	const d = Math.max(18, Math.min(40, 32 * z));
+	const r = d / 2;
+	const cx = x0 + r;
+	const cy = y0 + r;
+	if (cx + r < -2 || cy + r < -2 || cx - r > w + 2 || cy - r > h + 2) return;
+	g.globalAlpha = 1;
+	g.setLineDash([]);
+	g.fillStyle = theme.accent ?? "#7b6cd9";
+	g.beginPath();
+	g.arc(cx, cy, r, 0, Math.PI * 2);
+	g.fill();
+	// Two rounded links across each other.
+	g.save();
+	g.translate(cx, cy);
+	g.rotate(-Math.PI / 4);
+	g.strokeStyle = "#ffffff";
+	g.lineWidth = Math.max(1.4, d / 14);
+	const lw = d * 0.34;
+	const lh = d * 0.2;
+	const link = (ox: number) => {
+		g.beginPath();
+		if (typeof g.roundRect === "function") g.roundRect(ox - lw / 2, -lh / 2, lw, lh, lh / 2);
+		else g.rect(ox - lw / 2, -lh / 2, lw, lh);
+		g.stroke();
+	};
+	link(-d * 0.12);
+	link(d * 0.12);
+	g.restore();
+	let x1 = cx + r;
+	if (c.label) {
+		const size = Math.max(11, Math.min(18, 14 * z));
+		g.font = `${size}px ${theme.font}`;
+		g.textBaseline = "middle";
+		g.fillStyle = theme.text;
+		const tx = cx + r + 6;
+		g.fillText(c.label, tx, cy);
+		x1 = tx + g.measureText(c.label).width;
+	}
+	stats.links.push({ id: c.id, x0: cx - r, y0: cy - r, x1, y1: cy + r });
+}
+
+/** The ruling of one sheet's visible part (skipped when lines would be closer than 4 px). */
+function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPattern>, s: PaperSheet, bx: number, by: number, bw: number, bh: number, sx: (x: number) => number, sy: (y: number) => number, z: number, theme: PaperTheme): void {
+	const stepY = (pattern === "lines" ? RULE * 1.5 : RULE) * z;
+	const stepX = RULE * z;
+	if (stepX < (pattern === "dots" ? 8 : 4)) return;
+	g.save();
+	g.beginPath();
+	g.rect(bx, by, bw, bh);
+	g.clip();
+	g.strokeStyle = theme.border;
+	g.fillStyle = theme.border;
+	g.lineWidth = 1;
+	g.globalAlpha = pattern === "dots" ? 0.9 : 0.6;
+	const ox = sx(s.x);
+	const oy = sy(s.y);
+	const i0 = Math.max(1, Math.ceil((by - oy) / stepY));
+	const i1 = Math.floor((by + bh - oy) / stepY);
+	const j0 = Math.max(1, Math.ceil((bx - ox) / stepX));
+	const j1 = Math.floor((bx + bw - ox) / stepX);
+	if (pattern === "dots") {
+		const r = Math.max(0.8, Math.min(2, stepX / 14));
+		for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) g.fillRect(ox + j * stepX - r / 2, oy + i * stepY - r / 2, r, r);
+	} else {
+		g.beginPath();
+		for (let i = i0; i <= i1; i++) {
+			const y = Math.round(oy + i * stepY) + 0.5;
+			g.moveTo(bx, y);
+			g.lineTo(bx + bw, y);
+		}
+		if (pattern === "grid")
+			for (let j = j0; j <= j1; j++) {
+				const x = Math.round(ox + j * stepX) + 0.5;
+				g.moveTo(x, by);
+				g.lineTo(x, by + bh);
+			}
+		g.stroke();
+	}
+	g.restore();
 }
 
 /** Letters are drawn at this size and scaled: a font size of millions of pixels is not drawn at all. */

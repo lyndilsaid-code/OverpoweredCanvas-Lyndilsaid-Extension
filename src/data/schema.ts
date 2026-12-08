@@ -211,7 +211,23 @@ export interface OpcRoot {
 	paper?: PaperSpec;
 	/** Infinite paper: this canvas opens straight in the Infinite paper (its own view). */
 	paperView?: boolean;
+	/** Infinite paper: bookmarks (a named place and zoom), in folders ("a/b" paths, absent = top). */
+	paperMarks?: PaperMark[];
 }
+
+export interface PaperMark {
+	id: string;
+	name: string;
+	cx: number;
+	cy: number;
+	z: number;
+	/** The page (Pages) it is on; absent = the main page. */
+	page?: string;
+	folder?: string;
+}
+
+export const PAPER_PATTERNS = ["grid", "lines", "dots"] as const;
+export type PaperPattern = (typeof PAPER_PATTERNS)[number];
 
 export const PAPER_FORMAT_IDS = ["A3", "A4", "A5", "Letter", "Legal", "custom"] as const;
 export type PaperFormatId = (typeof PAPER_FORMAT_IDS)[number];
@@ -227,6 +243,8 @@ export interface PaperSpec {
 	stacks?: Record<string, { x: number; y: number; count?: number }>;
 	/** Infinite paper: one sheet at a time (the view stays on the sheet, turned like pages). */
 	single?: boolean;
+	/** The sheets' ruling (5 mm apart); absent = plain. */
+	pattern?: PaperPattern;
 }
 
 /**

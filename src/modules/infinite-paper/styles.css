@@ -87,3 +87,63 @@ body.opc-mod-infinite-paper .opc-paper-ask {
 body.opc-mod-infinite-paper .opc-paper-ask button {
 	min-height: 36px;
 }
+/* Bookmarks panel (right side of the paper). */
+body.opc-mod-infinite-paper .opc-paper-marks {
+	position: absolute;
+	right: var(--size-4-3);
+	top: calc(var(--size-4-3) + 56px + env(safe-area-inset-top, 0px));
+	bottom: calc(var(--size-4-3) + 72px + env(safe-area-inset-bottom, 0px));
+	width: min(300px, calc(100% - 24px));
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	overflow: hidden;
+}
+body.opc-mod-infinite-paper .opc-paper-marks-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding: var(--size-2-2) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-infinite-paper .opc-paper-marks-title {
+	flex: 1;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-infinite-paper .opc-paper-marks-list {
+	flex: 1;
+	overflow-y: auto;
+	padding: var(--size-2-2);
+	touch-action: pan-y;
+}
+body.opc-mod-infinite-paper .opc-paper-marks-empty {
+	padding: var(--size-4-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-infinite-paper .opc-paper-mark,
+body.opc-mod-infinite-paper .opc-paper-mark-folder {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding-left: calc(var(--opc-depth, 0) * 14px);
+}
+body.opc-mod-infinite-paper .opc-paper-mark-go {
+	flex: 1;
+	min-height: 36px;
+	justify-content: flex-start;
+	gap: var(--size-2-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	background: transparent;
+	box-shadow: none;
+}
+body.opc-mod-infinite-paper .opc-paper-mark-folder .opc-paper-mark-go {
+	font-weight: var(--font-semibold);
+	color: var(--text-muted);
+}

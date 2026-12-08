@@ -1554,3 +1554,18 @@ body.opc-mod-presentation .opc-columns.is-pane.is-active-pane {
 body.opc-mod-presentation .opc-columns-pane-line {
 	z-index: calc(var(--layer-popover) - 1);
 }
+/* All-frames cascade with a frame in focus: the frames off its path dim, as in the column view. */
+body.opc-mod-presentation .opc-toc-branch-panel {
+	transition: opacity 150ms ease;
+}
+body.opc-mod-presentation .opc-toc-branch-panel.is-dim {
+	opacity: 0.35;
+}
+body.opc-mod-presentation .opc-toc-branch-panel.is-path .opc-toc-cell > .opc-toc-card,
+body.opc-mod-presentation .opc-toc-branch-panel.is-focus .opc-toc-cell > .opc-toc-card {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-toc-branch-panel.is-focus .opc-toc-sheet {
+	border-color: var(--interactive-accent);
+	box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.2);
+}
