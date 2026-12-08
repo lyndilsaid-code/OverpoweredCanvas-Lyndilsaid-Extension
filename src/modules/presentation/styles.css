@@ -1569,6 +1569,10 @@ body.opc-mod-presentation .opc-toc-branch-panel.is-focus .opc-toc-sheet {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.2);
 }
-body.opc-mod-presentation .opc-toc-branch-panel.is-near {
-	opacity: 0.7;
+body.opc-mod-presentation .opc-toc-branch-panel.is-child .opc-toc-cell > .opc-toc-card {
+	opacity: 1;
+}
+/* The mother's sisters, in the frames above the one in focus. */
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-cell.is-off-path > .opc-toc-card {
+	opacity: 0.4;
 }

@@ -2326,7 +2326,7 @@ export const en = {
 	"presentation.tocCascadeAll.name": "Cascade with all child frames",
 	"presentation.tocCascadeAll.desc": "After the frame you are in, the frames of every card below it that has children are shown at once, a column per level (a row when the cascade goes down). Each card that has a frame carries a number, and its frame the same number. Tap a frame to work in it; drop drawer entries straight into any frame.",
 	"presentation.tocBranchDim.name": "All frames: dim the frames you are not in",
-	"presentation.tocBranchDim.desc": "A tap on a frame puts it in focus: it and the frames above it stay bright, the others stay in place but dimmed, as in the column view. A second tap goes into the frame to edit it. Off: a tap goes straight into the frame and shows only what is below it. The frames beside the lit path (sisters and the mother's sisters) dim only a little, and the frame in focus lines up with the card it opens from, in the middle of the view.",
+	"presentation.tocBranchDim.desc": "A tap on a frame puts it in focus, as in the column view: the mother card is centered above it with her sisters dimmed, only the frame's own children show right below it, centered, and the frames of other branches are hidden. A second tap goes into the frame to edit it. Off: a tap goes straight into the frame and shows only what is below it.",
 	"presentation.tocBranchNumbers.name": "All frames: numbers on cards and frames",
 	"presentation.tocBranchNumbers.desc": "A card with children and its frame carry the same number (1, 1.1, 1.2…), to see which frame belongs to which card.",
 	"presentation.tocCascadeDir.name": "Grid: cascade opens",

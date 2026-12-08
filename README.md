@@ -85,8 +85,8 @@ also shows, after the current grid, the grids of every card below it that has ch
 level (a row going down); frame names are bigger and wrap. A tap on a grid there puts it in focus: it and
 the grids above it stay bright, the others stay but dim, as in the column view (setting **All frames: dim the
 frames you are not in**, on by default; off, a tap goes straight into the grid); a second tap goes into it to work
-in it. Grids beside the lit path (sisters, the mother's sisters) dim only a little, and the grid in focus lines up
-with the card it opens from, in the middle of the view. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
+in it. As in the column view, the focus shows only its own line: the mother card is centered above it (her
+sisters dimmed), the grid's own children sit right below it, centered, and the grids of other branches are hidden. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
 a grid go into it.
 
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
