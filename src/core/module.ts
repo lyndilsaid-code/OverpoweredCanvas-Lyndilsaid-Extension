@@ -128,6 +128,8 @@ export interface ModuleContext<S extends object> {
 	/** Rewrites what canvas.getData() returns (saving, history, copy). Must not mutate its input. */
 	transformData(fn: DataTransformer): void;
 	decorateNodes(decorator: NodeDecorator): void;
+	/** Applies every module's node decorations to this card again (see CanvasUi.redecorate). */
+	redecorate(node: CanvasNodeLike): void;
 	decorateEdges(decorator: EdgeDecorator): void;
 	/** Returns a function that removes the button early; it is removed on disable anyway. */
 	addMenuButton(spec: MenuButtonSpec): () => void;

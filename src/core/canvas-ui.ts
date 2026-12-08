@@ -125,6 +125,8 @@ export class CanvasUi {
 	private keyTrackOff: (() => void) | null = null;
 	/** Per view: the one scope handler that dispatches every canvas shortcut. */
 	private readonly keyHandlers = new Map<CanvasViewLike, unknown>();
+	/** What each node decorator does to one card (see redecorate). */
+	private readonly nodeRuns = new Set<(node: CanvasNodeLike) => void>();
 
 	constructor(
 		private readonly hooks: CanvasHooks,
@@ -161,8 +163,10 @@ export class CanvasUi {
 			this.hooks.on("node-extra-change", run),
 			this.hooks.on("node-editing", onEditing),
 		];
+		this.nodeRuns.add(run);
 		this.hooks.forEachNode(run);
 		return () => {
+			this.nodeRuns.delete(run);
 			for (const off of offs) off();
 			this.hooks.forEachNode((node) => {
 				decorator.clear(node);
@@ -170,6 +174,15 @@ export class CanvasUi {
 			});
 			// Nodes of canvases closed meanwhile are gone with their views.
 		};
+	}
+
+	/**
+	 * Applies every node decorator to one card again. Views that build a card like the board's
+	 * (grid and columns at real size) copy its element's attributes: they call this first, so a
+	 * card the board has not decorated yet (or lost its decoration) still looks right.
+	 */
+	redecorate(node: CanvasNodeLike): void {
+		for (const run of this.nodeRuns) run(node);
 	}
 
 	decorateEdges(decorator: EdgeDecorator): () => void {

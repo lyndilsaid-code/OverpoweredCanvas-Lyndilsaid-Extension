@@ -317,6 +317,7 @@ export class ModuleManager {
 			intercept: (name, fn) => component.register(host.hooks.intercept(name, fn)),
 			transformData: (fn) => component.register(host.hooks.transformData(fn)),
 			decorateNodes: (decorator) => component.register(host.ui.decorateNodes(decorator)),
+			redecorate: (node) => host.ui.redecorate(node),
 			decorateEdges: (decorator) => component.register(host.ui.decorateEdges(decorator)),
 			addMenuButton: (spec) => {
 				const offButton = host.ui.addMenuButton(spec);
