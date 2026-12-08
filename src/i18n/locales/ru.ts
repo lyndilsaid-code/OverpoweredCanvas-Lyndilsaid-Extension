@@ -828,6 +828,8 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.openAll.desc": "Выключено: сразу в бумаге открываются только холсты, закреплённые кнопкой с булавкой на панели. Доска остаётся в одном касании (кнопка X).",
 	"infinitePaper.linkSize.name": "Размер значка ссылки на страницу",
 	"infinitePaper.linkSize.desc": "Круглый значок ссылки сохраняет этот размер на экране при любом масштабе.",
+	"infinitePaper.linkNames.name": "Показывать название страницы рядом со значком ссылки",
+	"infinitePaper.linkNames.desc": "Выкл.: ссылка на другую страницу — только маленький круглый значок, и на бумаге, и на доске.",
 	"infinitePaper.sheetPrev": "Предыдущая страница",
 	"infinitePaper.sheetNext": "Следующая страница (после последней добавляет новую)",
 	"infinitePaper.format": "Формат страницы…",

@@ -242,6 +242,7 @@ export class InfinitePaper {
 		return {
 			...(spec?.desk ? { desk: spec.desk } : {}),
 			...(Number.isFinite(link) && link > 0 ? { linkSize: link } : {}),
+			linkNames: !!(this.ctx.settings as { linkNames?: boolean }).linkNames,
 			dark: this.el.doc.body.hasClass("theme-dark"),
 			card: v("--background-primary-alt", "#f5f5f5"),
 			border: v("--background-modifier-border", "#ccc"),
@@ -466,7 +467,7 @@ export class InfinitePaper {
 		}, this.picking);
 		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
 		const fixed = this.penFixed();
-		button(fixed ? "lock" : "scan", t(fixed ? "infinitePaper.penFixed.on" : "infinitePaper.penFixed"), () => {
+		button(fixed ? "lock" : "lock-open", t(fixed ? "infinitePaper.penFixed.on" : "infinitePaper.penFixed"), () => {
 			this.setPenFixed(!fixed);
 			new Notice(t(fixed ? "infinitePaper.penFixed.offDone" : "infinitePaper.penFixed.onDone"));
 		}, fixed);
