@@ -1408,6 +1408,70 @@ body.opc-mod-presentation .opc-toc-frames.is-cascade-child .opc-toc-sheet {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 4px hsla(var(--interactive-accent-hsl), 0.2);
 }
+/* All-frames cascade: after the current frame, a column of frames per level (a row going down). */
+body.opc-mod-presentation .opc-toc-branch {
+	display: flex;
+	align-items: flex-start;
+	gap: 56px;
+}
+body.opc-mod-presentation .opc-toc-branch:empty {
+	display: none;
+}
+body.opc-mod-presentation .opc-toc.is-cascade-down .opc-toc-branch {
+	flex-direction: column;
+}
+body.opc-mod-presentation .opc-toc-depth {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 32px;
+}
+body.opc-mod-presentation .opc-toc.is-cascade-down .opc-toc-depth {
+	flex-direction: row;
+}
+body.opc-mod-presentation .opc-toc-branch-panel .opc-toc-sheet {
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-toc-branch-panel .opc-toc-cell > .opc-toc-card {
+	opacity: 0.85;
+}
+body.opc-mod-presentation .opc-toc-branch-panel.is-drop-target .opc-toc-sheet {
+	outline: 3px dashed var(--interactive-accent);
+	outline-offset: 4px;
+}
+/* Frame names stand out more when all the frames show: bigger, wrapping at the frame's width. */
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-title {
+	font-size: 1.5em;
+	line-height: 1.2;
+}
+/* The number a card shares with its frame. */
+body.opc-mod-presentation .opc-toc-cell.has-branch {
+	position: relative;
+}
+body.opc-mod-presentation .opc-toc-branch-num {
+	position: absolute;
+	z-index: 4;
+	top: -10px;
+	left: -10px;
+	min-width: 22px;
+	height: 22px;
+	padding: 0 6px;
+	border-radius: 11px;
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 22px;
+	text-align: center;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-toc-branch-num.is-head {
+	position: static;
+	display: inline-block;
+	margin-inline-end: 8px;
+	vertical-align: middle;
+}
+
 /* A card shown from a link in the reader: a flash of the accent color. */
 body.opc-mod-presentation .opc-toc-cell.is-revealed > .opc-toc-card {
 	outline: 3px solid var(--interactive-accent);
