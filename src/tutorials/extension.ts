@@ -652,11 +652,8 @@ const infinitePaper: TutorialDefinition = {
 			body: "tut.ipaper.deep.body",
 			task: "tut.ipaper.deep.task",
 			touch: "tut.ipaper.deep.touch",
-			check: (rt) => (paperOf(rt)?.camera().z ?? 0) >= 100,
-			demo: (rt) => {
-				const p = paperOf(rt);
-				if (p) p.flyTo({ ...p.camera(), cx: 150, cy: 60, z: 200 });
-			},
+			check: (rt) => (paperOf(rt)?.zoomLog10() ?? -Infinity) >= 2,
+			demo: (rt) => paperOf(rt)?.flyTo({ cx: 150, cy: 60, z: 200 }),
 		},
 		{
 			title: "tut.ipaper.draw.title",

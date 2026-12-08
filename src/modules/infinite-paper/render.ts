@@ -14,12 +14,18 @@
 import type { Stroke } from "../../data/schema";
 import { strokeOutline, unpack } from "../../geometry/ink";
 import type { Frame } from "../drawing/carriers";
+import { convertAxis } from "../../geometry/frames";
 
 export interface PaperCamera {
-	/** Board point at the middle of the view. */
+	/**
+	 * The nested frame (geometry/frames.ts) the camera is in: cx, cy and z are in its units.
+	 * Absent or "": the board.
+	 */
+	f?: string;
+	/** Point at the middle of the view. */
 	cx: number;
 	cy: number;
-	/** Screen pixels per board unit. */
+	/** Screen pixels per unit. */
 	z: number;
 }
 
@@ -30,6 +36,12 @@ export interface PaperCarrier {
 	/** The carrier card's box on the board (it holds all its strokes). */
 	box: { x: number; y: number; width: number; height: number };
 	zIndex: number;
+	/**
+	 * Ink stored in a frame above the camera's: its frame there, and the camera's frame. A stroke
+	 * placed point by point is converted from there point by point, so its edge stays exact at any
+	 * depth (the frame and box above are the same thing in the camera's units).
+	 */
+	src?: { f: string; x: number; y: number; s: number; to: string };
 }
 
 export interface PaperCard {
@@ -93,13 +105,6 @@ export interface DrawStats {
 	links: { id: string; x0: number; y0: number; x1: number; y1: number }[];
 }
 
-/** Board units under the precision of a double, from this zoom on the view is not sharp: the camera stops there. */
-const DOUBLE_EPS = 2.220446049250313e-16;
-/** Closest zoom kept: a board unit this many pixels at most (0.05 px of rounding where the view is). */
-export function maxZoom(cx: number, cy: number): number {
-	const far = Math.max(1, Math.abs(cx), Math.abs(cy));
-	return 0.05 / (far * DOUBLE_EPS);
-}
 /** Farthest zoom: a million board units in a pixel. */
 export const MIN_ZOOM = 1e-6;
 
@@ -330,9 +335,9 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
 				stats.precise++;
 				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				g.beginPath();
-				tracePath(g, geo.outline, (v, axis) => Math.max(-CLAMP_PX, Math.min(CLAMP_PX, axis === 0 ? ox + v * sk : oy + v * sk)));
-				g.fill("nonzero");
+				const src = c.src;
+				const at = src ? (v: number, axis: 0 | 1) => (axis === 0 ? sx(convertAxis(src.f, src.x + v * src.s, src.to, 0)) : sy(convertAxis(src.f, src.y + v * src.s, src.to, 1))) : (v: number, axis: 0 | 1) => (axis === 0 ? ox + v * sk : oy + v * sk);
+				fillPrecise(g, geo.outline, at, w, h);
 				continue;
 			}
 			if (!geo.path) {
@@ -349,6 +354,85 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
 	return stats;
+}
+
+/**
+ * A stroke's outline placed point by point (`at`: an outline value to view px). Close enough, its
+ * curves as usual; with points far off screen (a stroke millions of pixels wide), the curves are
+ * cut into short lines and the polygon is clipped to just around the view in full precision (the
+ * browser keeps its own numbers in single precision: points far out would bend the edges).
+ */
+function fillPrecise(g: CanvasRenderingContext2D, o: Float64Array, at: (v: number, axis: 0 | 1) => number, w: number, h: number): void {
+	const n = o.length / 2;
+	if (n < 2) return;
+	const xs = new Float64Array(n);
+	const ys = new Float64Array(n);
+	let far = false;
+	for (let i = 0; i < n; i++) {
+		xs[i] = at(o[i * 2]!, 0);
+		ys[i] = at(o[i * 2 + 1]!, 1);
+		if (!(Math.abs(xs[i]!) <= CLAMP_PX && Math.abs(ys[i]!) <= CLAMP_PX)) far = true;
+	}
+	g.beginPath();
+	if (!far) {
+		g.moveTo(xs[0]!, ys[0]!);
+		for (let i = 1; i < n; i++) g.quadraticCurveTo(xs[i - 1]!, ys[i - 1]!, (xs[i - 1]! + xs[i]!) / 2, (ys[i - 1]! + ys[i]!) / 2);
+		g.closePath();
+		g.fill("nonzero");
+		return;
+	}
+	// The same curves as short lines, then clipped.
+	const poly: number[] = [xs[0]!, ys[0]!];
+	let px = xs[0]!;
+	let py = ys[0]!;
+	for (let i = 1; i < n; i++) {
+		const cx = xs[i - 1]!;
+		const cy = ys[i - 1]!;
+		const ex = (xs[i - 1]! + xs[i]!) / 2;
+		const ey = (ys[i - 1]! + ys[i]!) / 2;
+		for (const t of [0.25, 0.5, 0.75, 1]) {
+			const u = 1 - t;
+			poly.push(u * u * px + 2 * u * t * cx + t * t * ex, u * u * py + 2 * u * t * cy + t * t * ey);
+		}
+		px = ex;
+		py = ey;
+	}
+	const clipped = clipPolygon(poly, -64, -64, w + 64, h + 64);
+	if (clipped.length < 6) return;
+	g.moveTo(clipped[0]!, clipped[1]!);
+	for (let i = 2; i < clipped.length; i += 2) g.lineTo(clipped[i]!, clipped[i + 1]!);
+	g.closePath();
+	g.fill("nonzero");
+}
+
+/** A polygon (flat [x, y, …]) cut to a box, one side after the other (Sutherland–Hodgman). */
+export function clipPolygon(pts: number[], x0: number, y0: number, x1: number, y1: number): number[] {
+	let cur = pts.filter((v) => Number.isFinite(v)).length === pts.length ? pts : [];
+	const sides: [(x: number, y: number) => boolean, (ax: number, ay: number, bx: number, by: number) => [number, number]][] = [
+		[(x) => x >= x0, (ax, ay, bx, by) => [x0, ay + ((by - ay) * (x0 - ax)) / (bx - ax)]],
+		[(x) => x <= x1, (ax, ay, bx, by) => [x1, ay + ((by - ay) * (x1 - ax)) / (bx - ax)]],
+		[(_x, y) => y >= y0, (ax, ay, bx, by) => [ax + ((bx - ax) * (y0 - ay)) / (by - ay), y0]],
+		[(_x, y) => y <= y1, (ax, ay, bx, by) => [ax + ((bx - ax) * (y1 - ay)) / (by - ay), y1]],
+	];
+	for (const [inside, cut] of sides) {
+		const n = cur.length / 2;
+		if (n < 3) return [];
+		const next: number[] = [];
+		for (let i = 0; i < n; i++) {
+			const ax = cur[((i + n - 1) % n) * 2]!;
+			const ay = cur[((i + n - 1) % n) * 2 + 1]!;
+			const bx = cur[i * 2]!;
+			const by = cur[i * 2 + 1]!;
+			const ain = inside(ax, ay);
+			const bin = inside(bx, by);
+			if (bin) {
+				if (!ain) next.push(...cut(ax, ay, bx, by));
+				next.push(bx, by);
+			} else if (ain) next.push(...cut(ax, ay, bx, by));
+		}
+		cur = next;
+	}
+	return cur;
 }
 
 /**

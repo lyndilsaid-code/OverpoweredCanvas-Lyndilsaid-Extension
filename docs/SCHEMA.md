@@ -92,7 +92,7 @@ interface OpcRoot {                       // file root "x-opc"
     ruleGap?: number;     // ruling gap in mm, 2–30 (absent = 5; lines 1.5×)
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
-  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; page?: string; folder?: string }[];
+  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)
 }
@@ -140,6 +140,8 @@ interface OpcNode {
   strokes?: Stroke[];                     // only on kind: "ink"
   inkScale?: number;                      // ink drawn in the Infinite paper: board units per stored unit (a power of two); absent = 1
   inkOffset?: [number, number];           // with inkScale: exact origin of the strokes from the node's corner (board units)
+  inkFrame?: string;                      // ink drawn deep in the Infinite paper: nested frame "i,j/i,j/…" (each level 2^16 finer, cells 16 units of the parent); then inkOffset is the origin IN that frame and inkScale frame units per stored unit; the node box is approximate
+  inkAt?: [number, number];               // with inkFrame: the node's corner when the ink was stored (a node moved on the board moves its ink by as much)
   guide?: { axis: "h" | "v"; angle?: number; width: number };  // only on kind: "guide"; angle 0–180°, clockwise
   layer?: string;                         // layer id; absent or unknown = bottom layer
   page?: string;                          // page id (root `pages`); absent = the main page

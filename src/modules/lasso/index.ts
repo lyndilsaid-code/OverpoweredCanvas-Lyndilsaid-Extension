@@ -55,7 +55,7 @@ export function scaleTogether(ctx: ModuleContext<object>, canvas: CanvasLike, it
 			const extra = ctx.data.node(n).get();
 			const from = { width: n.width, height: n.height };
 			n.moveAndResize(box);
-			if (extra.kind === "ink" && extra.strokes?.length) {
+			if (extra.kind === "ink" && extra.strokes?.length && !extra.inkFrame) {
 				// Scaled ink: its exact origin inside the card scales with the card too.
 				const off = extra.inkOffset;
 				const inkOffset = off ? ([(off[0] * box.width) / Math.max(1, from.width), (off[1] * box.height) / Math.max(1, from.height)] as [number, number]) : undefined;

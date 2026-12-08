@@ -4,7 +4,7 @@ import { TextPromptModal } from "../../ui/text-prompt";
 import { syncCanvasRect } from "../../core/canvas-rect";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { I18nKey, Translate } from "../../i18n";
-import type { Stroke } from "../../data/schema";
+import type { Point, Stroke } from "../../data/schema";
 import { bounds, eraseFrom, hitsStroke, lassoed, recognize, strokePath, transform, type InkPoint, type RecognizedShape } from "../../geometry/ink";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
@@ -571,14 +571,21 @@ class InkSession {
 
 	/** Where a carrier's strokes sit (scaled ink keeps its own frame). */
 	private frame(carrier: CanvasNodeLike): Frame {
-		return carrierFrame(carrier, this.ctx.data.node(carrier).get());
+		const extra = this.ctx.data.node(carrier).get();
+		return this.surface.space?.frameOf(carrier, extra) ?? carrierFrame(carrier, extra);
+	}
+
+	/** Where a fit made in the surface's units goes on the board, with the data that places its ink. */
+	private place(fit: Fit): { box: Fit["box"]; extra: { inkScale: number | undefined; inkOffset: Point | undefined; inkFrame: string | undefined; inkAt: Point | undefined } } {
+		return this.surface.space?.place(fit) ?? { box: fit.box, extra: { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset, inkFrame: undefined, inkAt: undefined } };
 	}
 
 	/** A carrier takes its refitted box and strokes. */
 	private applyFit(carrier: CanvasNodeLike, fit: Fit, history = true): void {
-		const b = fit.box;
+		const placed = this.place(fit);
+		const b = placed.box;
 		if (b.x !== carrier.x || b.y !== carrier.y || b.width !== carrier.width || b.height !== carrier.height) carrier.moveAndResize(b);
-		this.ctx.data.node(carrier).set({ strokes: fit.strokes, ...fit.extra }, history ? undefined : { history: false });
+		this.ctx.data.node(carrier).set({ strokes: fit.strokes, ...placed.extra }, history ? undefined : { history: false });
 	}
 
 	/** Board units per stored unit for new ink here (1 on the board; the Infinite paper draws at its zoom). */
@@ -587,8 +594,8 @@ class InkSession {
 	}
 
 	private carriersNear(box: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): CanvasNodeLike[] {
-		return this.canvas
-			.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin })
+		const space = this.surface.space;
+		return (space ? space.near(box, margin) : this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }))
 			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~"));
 	}
 
@@ -602,7 +609,9 @@ class InkSession {
 		const box = bounds(points, style.size);
 		// Drawn on a card: the stroke sticks to it, in that card's own ink.
 		const own = this.surface.card?.() ?? null;
-		const anchor = own && this.canvas.nodes.has(own) ? own : s.stickToCards ? cardUnder(points, stickyTargets(this.ctx, this.canvas)) : null;
+		const space = this.surface.space;
+		// Deep in the Infinite paper's zoom ink keeps its own place (no card to stick to).
+		const anchor = space?.deep() ? null : own && this.canvas.nodes.has(own) ? own : s.stickToCards ? cardUnder(space ? points.map((p) => ({ ...p, ...space.toBoard(p) })) : points, stickyTargets(this.ctx, this.canvas)) : null;
 		mutate(this.ctx, this.canvas, () => {
 			// Each stroke is its own drawing, unless strokes are set to join the drawing nearby.
 			// Ink drawn at another zoom joins only ink of the same scale.
@@ -614,7 +623,9 @@ class InkSession {
 			if (!carrier) {
 				const origin = { x: box.minX, y: box.minY, s: k };
 				const fit = refit([makeStroke(id, points, origin, stored)], origin)!;
-				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...fit.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(fit.extra.inkScale ? { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset } : {}), ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
+				const placed = this.place(fit);
+				const ex = placed.extra;
+				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...placed.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(ex.inkScale ? { inkScale: ex.inkScale, inkOffset: ex.inkOffset } : {}), ...(ex.inkFrame ? { inkFrame: ex.inkFrame, inkAt: ex.inkAt } : {}), ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
 				this.lastCarrier = created ? [...created][0] ?? null : null;
 			} else {
 				const origin = this.frame(carrier);
@@ -829,7 +840,8 @@ class InkSession {
 		const box = this.selectionBox();
 		if (!box) return;
 		// The link sign goes where the strokes were (their middle).
-		const mid = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		const middle = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		const mid = this.surface.space?.toBoard(middle) ?? middle;
 		const selection = new Map<string, Set<string>>();
 		for (const [carrier, ids] of this.selection) selection.set(carrier.id, new Set(ids));
 		const run = (target: string | { title: string }) => {
@@ -969,7 +981,8 @@ export const drawingModule = defineModule<DrawingSettings>({
 				if (!handle || canvas.readonly) return;
 				const layer = canvas.nodeInteractionLayer;
 				const nodes = layer && handle.parentElement === layer.interactionEl ? (layer.target ? [layer.target] : []) : selectedNodes(canvas);
-				for (const n of nodes) if (isCarrier(ctx, n) && !ctx.data.node(n).get().locked) resizing.set(n, { width: n.width, height: n.height });
+				// Ink kept in a nested frame of the Infinite paper is not stretched with its (approximate) card.
+				for (const n of nodes) if (isCarrier(ctx, n) && !ctx.data.node(n).get().locked && !ctx.data.node(n).get().inkFrame) resizing.set(n, { width: n.width, height: n.height });
 			};
 			const onUp = () => {
 				const mine = [...resizing].filter(([n]) => n.canvas === canvas);
