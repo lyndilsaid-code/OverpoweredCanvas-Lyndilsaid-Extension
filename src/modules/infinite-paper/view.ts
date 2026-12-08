@@ -14,11 +14,12 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { setIcon, type App } from "obsidian";
+import { Notice, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike } from "../../internals/types";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { carrierFrame } from "../drawing/carriers";
+import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { capturePointer, nodeType } from "../shared";
 import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, type DrawStats, type PaperCamera, type PaperCard, type PaperCarrier, type PaperTheme } from "./render";
@@ -30,7 +31,8 @@ export interface PaperHost {
 }
 
 /** Zoom steps of the bar's buttons and of the wheel. */
-const ZOOM_STEP = 1.6;
+/** The writing zoom kept for each note (this session): "back to my writing size". */
+const writingZooms = new Map<string, number>();
 const FLY_MS = 420;
 
 /** A card's first line of text, as a label. */
@@ -59,6 +61,8 @@ export class InfinitePaper {
 	private pan: { id: number; x: number; y: number } | null = null;
 	private pinch: { d: number; mx: number; my: number } | null = null;
 	private inking = false;
+	/** "Write at this size": the next tap on a stroke takes the zoom it was written at. */
+	private picking = false;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
 	private preview: { layer: SVGGElement; frame: { x: number; y: number; s: number } } | null = null;
@@ -82,6 +86,8 @@ export class InfinitePaper {
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
 		this.cam = start && [start.cx, start.cy, start.z].every(Number.isFinite) && start.z > 0 ? { ...start } : { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
 		this.cam = this.clamp(this.cam);
+		// "Write at this size": the tap goes to the picker before the pen can draw.
+		this.el.addEventListener("pointerdown", this.onPick, true);
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -301,7 +307,8 @@ export class InfinitePaper {
 			});
 			return b;
 		};
-		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / ZOOM_STEP, navSpeed.z)));
+		const step = this.step();
+		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / step, navSpeed.z)));
 		this.zoomLabel = bar.createEl("button", { cls: "opc-paper-zoom", attr: { "aria-label": t("infinitePaper.actualSize") } });
 		this.zoomLabel.addEventListener("pointerdown", (e) => e.stopPropagation());
 		this.zoomLabel.addEventListener("click", (e) => {
@@ -309,9 +316,42 @@ export class InfinitePaper {
 			e.stopPropagation();
 			this.actualSize();
 		});
-		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(ZOOM_STEP, navSpeed.z)));
+		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(step, navSpeed.z)));
 		navSpeedHost.mountChip?.(bar, "clickable-icon opc-paper-button");
 		button("maximize", t("infinitePaper.fit"), () => this.fitAll());
+		// Writing at the same size: a zoom to come back to, and a stroke's own size.
+		const key = this.canvas.view.file?.path ?? "";
+		const kept = writingZooms.get(key);
+		const keepBtn = button("bookmark", t(kept ? "infinitePaper.writingZoom.go" : "infinitePaper.writingZoom.keep"), () => {
+			const z = writingZooms.get(key);
+			if (z) this.zoomBy(z / this.cam.z);
+			else this.keepWritingZoom();
+		}, !!kept);
+		// A long press (right click) keeps the zoom of now instead.
+		keepBtn.addEventListener("contextmenu", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			this.keepWritingZoom();
+		});
+		let hold = 0;
+		keepBtn.addEventListener("pointerdown", () => {
+			hold = this.el.win.setTimeout(() => {
+				hold = -1;
+				this.keepWritingZoom();
+			}, 600);
+		});
+		keepBtn.addEventListener("pointerup", (e) => {
+			if (hold === -1) {
+				e.preventDefault();
+				keepBtn.addEventListener("click", (c) => c.stopImmediatePropagation(), { once: true, capture: true });
+			}
+			this.el.win.clearTimeout(hold);
+			hold = 0;
+		});
+		button("pipette", t("infinitePaper.pickSize"), () => {
+			this.picking = !this.picking;
+			this.renderBar();
+		}, this.picking);
 		if (!this.canvas.readonly) {
 			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
 			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
@@ -321,15 +361,71 @@ export class InfinitePaper {
 		this.updateZoomLabel();
 	}
 
+	private step(): number {
+		const v = Number((this.ctx.settings as { zoomStep?: number }).zoomStep);
+		return Number.isFinite(v) && v > 1 ? v : 1.6;
+	}
+
+	/** Keeps the zoom of now as this note's writing zoom (the bookmark button goes back to it). */
+	private keepWritingZoom(): void {
+		writingZooms.set(this.canvas.view.file?.path ?? "", this.cam.z);
+		new Notice(this.ctx.t("infinitePaper.writingZoom.kept", { zoom: this.zoomText(this.cam.z) }));
+		this.renderBar();
+	}
+
+	private zoomText(z: number): string {
+		return z >= 0.01 ? `${Math.round(z * 100).toLocaleString()}%` : `1:${Math.round(1 / z).toLocaleString()}`;
+	}
+
+	/**
+	 * "Write at this size": the stroke under (clientX, clientY), and the zoom at which the pen
+	 * draws it again at the same size (its width over the pen's width). Null: no stroke there.
+	 */
+	private strokeZoomAt(clientX: number, clientY: number): number | null {
+		if (this.modelDirty) this.build();
+		const p = this.toBoard(clientX, clientY);
+		const reach = 14 / this.cam.z;
+		let best: { d: number; z: number } | null = null;
+		for (const c of this.carriers) {
+			const b = c.box;
+			if (p.x < b.x - reach || p.y < b.y - reach || p.x > b.x + b.width + reach || p.y > b.y + b.height + reach) continue;
+			const k = c.frame.s ?? 1;
+			for (const s of c.strokes) {
+				const width = s.size * k;
+				for (const q of unpack(s.pts)) {
+					const d = Math.hypot(q.x * k + c.frame.x - p.x, q.y * k + c.frame.y - p.y);
+					if (d > reach + width / 2 || (best && d >= best.d)) continue;
+					const pen = inkHost.api?.penSize?.(s.tool) ?? 0;
+					if (pen > 0 && width > 0) best = { d, z: pen / width };
+				}
+			}
+		}
+		return best?.z ?? null;
+	}
+
 	private updateZoomLabel(): void {
 		const el = this.zoomLabel;
 		if (!el) return;
 		const z = this.cam.z;
-		const text = z >= 0.01 ? `${Math.round(z * 100).toLocaleString()}%` : `1:${Math.round(1 / z).toLocaleString()}`;
+		const text = this.zoomText(z);
 		if (el.textContent !== text) el.setText(text);
 	}
 
 	// ---------- input ----------
+
+	private onPick = (e: PointerEvent) => {
+		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		this.picking = false;
+		this.renderBar();
+		const z = this.strokeZoomAt(e.clientX, e.clientY);
+		if (z === null) return void new Notice(this.ctx.t("infinitePaper.pickSize.none"));
+		// The point under the pen stays put; the pen now draws that stroke's width.
+		this.stopFly();
+		this.zoomAt(z / this.cam.z, e.clientX, e.clientY);
+		new Notice(this.ctx.t("infinitePaper.pickSize.done", { zoom: this.zoomText(this.cam.z) }));
+	};
 
 	private onDown = (e: PointerEvent) => {
 		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;

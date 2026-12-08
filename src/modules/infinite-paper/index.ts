@@ -3,7 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
-import { addIcon, setIcon, setTooltip } from "obsidian";
+import { addIcon, Setting, setIcon, setTooltip } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike } from "../../internals/types";
@@ -11,7 +11,12 @@ import { infinitePaperHost } from "./api";
 import type { PaperCamera } from "./render";
 import { InfinitePaper } from "./view";
 
-type Settings = Record<string, never>;
+interface Settings {
+	/** How much one tap on the zoom buttons zooms (in and back out by the same amount). */
+	zoomStep: number;
+}
+
+const ZOOM_STEPS = [1.6, 2, 4, 10];
 
 /** Its icon: a board with the infinity sign on it (a place to work without edges, not only to draw). */
 export const PAPER_ICON = "opc-infinite-board";
@@ -24,8 +29,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: {},
+	defaultSettings: { zoomStep: 1.6 },
 	dependsOn: ["drawing"],
+	sanitizeSettings: (raw) => {
+		const v = Number((raw as Partial<Settings> | undefined)?.zoomStep);
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6 };
+	},
 
 	enable(ctx: ModuleContext<Settings>) {
 		addIcon(PAPER_ICON, PAPER_SVG);
@@ -132,5 +141,15 @@ export const infinitePaperModule = defineModule<Settings>({
 				close(canvas);
 			};
 		});
+	},
+
+	renderSettings(el, ctx) {
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.zoomStep.name"))
+			.setDesc(ctx.t("infinitePaper.zoomStep.desc"))
+			.addDropdown((d) => {
+				for (const k of ZOOM_STEPS) d.addOption(String(k), `×${k}`);
+				d.setValue(String(ctx.settings.zoomStep)).onChange((v) => void ctx.updateSettings({ zoomStep: Number(v) }));
+			});
 	},
 });

@@ -179,7 +179,10 @@ canvas made for drawing (the board-with-∞ button of the side bar, or **Infinit
 many thousands of times deeper than the board's. It opens ready to draw: the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
-the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. The pen keeps its
+the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
+same size again, the bookmark button keeps a writing zoom per note and goes back to it (hold to keep the zoom of now), the
+pipette then a tap on a stroke zooms so the pen writes at that stroke's size, and the zoom buttons step by a set amount
+(×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay

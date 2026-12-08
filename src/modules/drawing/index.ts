@@ -1021,7 +1021,12 @@ export const drawingModule = defineModule<DrawingSettings>({
 			ctx.events.emit("drawing-mode-changed", canvas, ctx.settings.tool);
 		};
 		const toggle = (canvas: CanvasLike) => (sessions.has(canvas) ? stop(canvas) : start(canvas));
-		inkHost.api = { start, stop, active: (canvas) => sessions.has(canvas) };
+		inkHost.api = {
+			start,
+			stop,
+			active: (canvas) => sessions.has(canvas),
+			penSize: (tool) => ((PEN_TOOLS as readonly string[]).includes(tool) ? ctx.settings.sizes[tool as PenTool] : ctx.settings.sizes.pen),
+		};
 
 		ctx.addCanvasKey({ shortcut: "drawing.toggle", handle: (canvas) => (canvas.readonly ? false : (toggle(canvas), true)) });
 		ctx.onCanvas((canvas) => () => stop(canvas));
