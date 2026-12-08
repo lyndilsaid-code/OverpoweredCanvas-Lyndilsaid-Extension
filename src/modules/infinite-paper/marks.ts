@@ -226,3 +226,45 @@ export class MarksPanel {
 		for (const m of marks) row(m);
 	}
 }
+
+/** A card's text, typed in a box of several lines (new cards and editing them from the paper). */
+export class CardTextModal extends Modal {
+	constructor(
+		app: App,
+		private readonly title: string,
+		private readonly initial: string,
+		private readonly ok: string,
+		private readonly done: (text: string | null) => void,
+	) {
+		super(app);
+	}
+
+	private answered = false;
+
+	override onOpen(): void {
+		this.setTitle(this.title);
+		const area = this.contentEl.createEl("textarea", { cls: "opc-paper-card-text" });
+		area.value = this.initial;
+		area.rows = 8;
+		area.style.width = "100%";
+		const submit = () => {
+			this.answered = true;
+			this.close();
+			this.done(area.value);
+		};
+		area.addEventListener("keydown", (e) => {
+			// Ctrl/Cmd + Enter saves (Enter alone is a new line).
+			if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+				e.preventDefault();
+				submit();
+			}
+		});
+		window.setTimeout(() => area.focus(), 0);
+		new Setting(this.contentEl).addButton((b) => b.setButtonText(this.ok).setCta().onClick(submit));
+	}
+
+	override onClose(): void {
+		if (!this.answered) this.done(null);
+		this.contentEl.empty();
+	}
+}

@@ -58,6 +58,24 @@ export interface PaperCard {
 	zIndex: number;
 	/** A link to another page (Pages): marked, and a tap follows it. */
 	link?: boolean;
+	/** A text card's whole text (as read: marks and link targets taken out), wrapped to the card. */
+	text?: string;
+	/** Its text size in its own px (16 when absent). */
+	fontSize?: number;
+	/** Board units per unit of its content (cards made deep in the zoom); 1 when absent. */
+	scale?: number;
+}
+
+/** A connector between two cards (board data; drawn between the cards as they are drawn). */
+export interface PaperEdge {
+	from: string;
+	to: string;
+	fromSide: "top" | "right" | "bottom" | "left";
+	toSide: "top" | "right" | "bottom" | "left";
+	color: string;
+	fromEnd: boolean;
+	toEnd: boolean;
+	label: string;
 }
 
 /** A sheet of paper (page format) on the board. */
@@ -101,6 +119,7 @@ export interface DrawStats {
 	precise: number;
 	cards: number;
 	sheets: number;
+	edges: number;
 	/** Where each page link icon (and its name) was drawn, in view px: what a tap hits. */
 	links: { id: string; x0: number; y0: number; x1: number; y1: number }[];
 }
@@ -195,8 +214,8 @@ const CLAMP_PX = 1e6;
  * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
  * and cards must come sorted by zIndex.
  */
-export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}): DrawStats {
-	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0, links: [] };
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = []): DrawStats {
+	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0, edges: 0, links: [] };
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
@@ -279,7 +298,15 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
 		g.setLineDash(c.group ? [6, 4] : []);
 		g.strokeRect(bx, by, bw, bh);
-		if (c.label && 16 * z >= 5) {
+		const fs = (c.fontSize ?? 16) * (c.scale ?? 1) * z;
+		if (c.text && !c.group && fs >= 3) {
+			g.save();
+			g.beginPath();
+			g.rect(bx, by, bw, bh);
+			g.clip();
+			drawText(g, c, x0, y0, z, w, h, theme, dpr);
+			g.restore();
+		} else if (c.label && 16 * z >= 5) {
 			g.save();
 			g.beginPath();
 			g.rect(bx, by, bw, bh);
@@ -289,6 +316,17 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 		}
 	}
 	g.setLineDash([]);
+
+	// Connectors over the cards, as on the board: a curve out of each card's side, arrow heads at their ends.
+	if (edges.length) {
+		const byId = new Map(cards.map((c) => [c.id, c]));
+		for (const e of edges) {
+			const a = byId.get(e.from);
+			const b = byId.get(e.to);
+			if (!a || !b) continue;
+			if (drawEdge(g, e, a, b, sx, sy, z, w, h, theme)) stats.edges++;
+		}
+	}
 
 	// With sheets, ink shows only on paper (a line past the edge is cut there).
 	g.save();
@@ -525,6 +563,145 @@ function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPatte
 		g.stroke();
 	}
 	g.restore();
+}
+
+const SIDE: Record<PaperEdge["fromSide"], [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+
+function sidePoint(c: PaperCard, side: PaperEdge["fromSide"]): { x: number; y: number } {
+	return side === "top" ? { x: c.x + c.w / 2, y: c.y } : side === "bottom" ? { x: c.x + c.w / 2, y: c.y + c.h } : side === "left" ? { x: c.x, y: c.y + c.h / 2 } : { x: c.x + c.w, y: c.y + c.h / 2 };
+}
+
+/** One connector (false: not on screen). Widths are part of the page: 3 board px, at least 1 px on screen. */
+function drawEdge(g: CanvasRenderingContext2D, e: PaperEdge, a: PaperCard, b: PaperCard, sx: (x: number) => number, sy: (y: number) => number, z: number, w: number, h: number, theme: PaperTheme): boolean {
+	const p0 = sidePoint(a, e.fromSide);
+	const p1 = sidePoint(b, e.toSide);
+	const x0 = sx(p0.x);
+	const y0 = sy(p0.y);
+	const x1 = sx(p1.x);
+	const y1 = sy(p1.y);
+	const len = Math.hypot(x1 - x0, y1 - y0);
+	// The curve's handles: out of each side, as far as the board's (half the distance, up to 150 board px).
+	const k = Math.min(len * 0.5, 150 * z);
+	const [ax, ay] = SIDE[e.fromSide];
+	const [bx, by] = SIDE[e.toSide];
+	const c0x = x0 + ax * k;
+	const c0y = y0 + ay * k;
+	const c1x = x1 + bx * k;
+	const c1y = y1 + by * k;
+	const minX = Math.min(x0, x1, c0x, c1x);
+	const maxX = Math.max(x0, x1, c0x, c1x);
+	const minY = Math.min(y0, y1, c0y, c1y);
+	const maxY = Math.max(y0, y1, c0y, c1y);
+	if (!(maxX >= -2 && maxY >= -2 && minX <= w + 2 && minY <= h + 2)) return false;
+	// Too far in to place the curve in the browser's numbers: a straight line between the ends, clipped.
+	const huge = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) > CLAMP_PX;
+	const lw = Math.max(1, 3 * z);
+	const color = e.color || theme.text;
+	g.globalAlpha = 1;
+	g.strokeStyle = color;
+	g.fillStyle = color;
+	g.lineWidth = lw;
+	g.lineCap = "round";
+	g.beginPath();
+	if (huge) {
+		const seg = clipPolygon([x0, y0, x1, y1, x1 + (y1 - y0) * 1e-9, y1 - (x1 - x0) * 1e-9], -64, -64, w + 64, h + 64);
+		if (seg.length < 4) return false;
+		g.moveTo(seg[0]!, seg[1]!);
+		for (let i = 2; i < seg.length; i += 2) g.lineTo(seg[i]!, seg[i + 1]!);
+	} else {
+		g.moveTo(x0, y0);
+		g.bezierCurveTo(c0x, c0y, c1x, c1y, x1, y1);
+	}
+	g.stroke();
+	const head = Math.max(6, lw * 4);
+	if (!huge && head < 2000) {
+		const arrow = (x: number, y: number, dx: number, dy: number) => {
+			// Points into the card, along the side's way in.
+			const ux = -dx;
+			const uy = -dy;
+			g.beginPath();
+			g.moveTo(x, y);
+			g.lineTo(x - ux * head - uy * head * 0.5, y - uy * head + ux * head * 0.5);
+			g.lineTo(x - ux * head + uy * head * 0.5, y - uy * head - ux * head * 0.5);
+			g.closePath();
+			g.fill();
+		};
+		if (e.toEnd) arrow(x1, y1, bx, by);
+		if (e.fromEnd) arrow(x0, y0, ax, ay);
+	}
+	if (e.label && 14 * z >= 6 && 14 * z <= 400 && !huge) {
+		const mx = (x0 + 3 * c0x + 3 * c1x + x1) / 8;
+		const my = (y0 + 3 * c0y + 3 * c1y + y1) / 8;
+		g.font = `${14 * z}px ${theme.font}`;
+		g.textAlign = "center";
+		g.textBaseline = "middle";
+		const tw = g.measureText(e.label).width;
+		g.fillStyle = theme.page ?? (theme.dark ? "#1e1e1e" : "#ffffff");
+		g.fillRect(mx - tw / 2 - 4 * z, my - 10 * z, tw + 8 * z, 20 * z);
+		g.fillStyle = theme.text;
+		g.fillText(e.label, mx, my);
+		g.textAlign = "start";
+	}
+	return true;
+}
+
+/** Lines of a card's text wrapped to `width` board px at 16 px (cached; sizes scale from there). */
+const wraps = new Map<string, string[]>();
+function wrapText(g: CanvasRenderingContext2D, text: string, width: number, font: string): string[] {
+	const key = `${font}|${Math.round(width)}|${text}`;
+	let lines = wraps.get(key);
+	if (lines) return lines;
+	g.save();
+	g.setTransform(1, 0, 0, 1, 0, 0);
+	g.font = `16px ${font}`;
+	lines = [];
+	for (const para of text.split("\n")) {
+		if (!para.trim()) {
+			lines.push("");
+			continue;
+		}
+		let line = "";
+		for (const word of para.split(/(\s+)/)) {
+			const next = line + word;
+			if (line && g.measureText(next.trimEnd()).width > width) {
+				lines.push(line.trimEnd());
+				line = word.trimStart();
+			} else line = next;
+		}
+		if (line.trim()) lines.push(line.trimEnd());
+	}
+	g.restore();
+	if (wraps.size > 3000) wraps.clear();
+	wraps.set(key, lines);
+	return lines;
+}
+
+/** A text card's text, wrapped as on the board (12 px padding, 1.5 line height), only the lines in view. */
+function drawText(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, z: number, w: number, h: number, theme: PaperTheme, dpr: number): void {
+	const k = c.scale ?? 1;
+	const size = (c.fontSize ?? 16) / 16;
+	const lines = wrapText(g, c.text ?? "", Math.max(10, (c.w / k - 24) / size), theme.font);
+	const fs = 16 * size * k * z;
+	const lh = fs * 1.5;
+	const pad = 12 * k * z;
+	const top = y0 + pad + fs * 0.25;
+	const first = Math.max(0, Math.floor((0 - top) / lh) - 1);
+	const last = Math.min(lines.length - 1, Math.ceil((h - top) / lh) + 1);
+	for (let i = first; i <= last; i++) {
+		const line = lines[i];
+		if (!line) continue;
+		const y = top + i * lh;
+		if (y > h || y + lh < 0) continue;
+		if (fs < 5) {
+			// Too small to read: a gray bar where the line is.
+			g.globalAlpha = 0.35;
+			g.fillStyle = theme.text;
+			g.fillRect(x0 + pad, y + fs * 0.2, Math.min(c.w / k - 24, line.length * 8 * size) * k * z, Math.max(0.5, fs * 0.6));
+			g.globalAlpha = 1;
+			continue;
+		}
+		drawLabel(g, line, x0 + pad, y, fs, w, h, theme, dpr);
+	}
 }
 
 /** Letters are drawn at this size and scaled: a font size of millions of pixels is not drawn at all. */

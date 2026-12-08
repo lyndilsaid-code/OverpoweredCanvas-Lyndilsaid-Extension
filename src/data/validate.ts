@@ -319,6 +319,10 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	inkOffset: point,
 	inkFrame: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined),
 	inkAt: point,
+	cardScale: (raw) => {
+		const n = finite(raw);
+		return n !== undefined && n > 0 && n < 1 ? n : undefined;
+	},
 	guide: objectOf<GuideData>({ axis: oneOf(["h", "v"] as const), angle: inRange(0, 180), width: inRange(0.5, 200) }, { required: ["axis", "width"] }),
 	layer: nonEmptyStr,
 	page: nonEmptyStr,

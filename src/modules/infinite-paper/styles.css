@@ -158,3 +158,11 @@ body.opc-mod-infinite-paper .opc-paper-mark-count {
 	font-weight: var(--font-normal);
 	color: var(--text-faint);
 }
+
+/* Cards made deep in the paper's zoom (cardScale): their content drawn that much smaller on the board too. */
+body.opc-mod-infinite-paper .canvas-node.opc-card-scaled .canvas-node-content {
+	transform: scale(var(--opc-card-scale, 1));
+	transform-origin: 0 0;
+	width: calc(100% / var(--opc-card-scale, 1));
+	height: calc(100% / var(--opc-card-scale, 1));
+}
