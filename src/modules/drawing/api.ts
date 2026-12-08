@@ -68,6 +68,8 @@ export interface InkApi {
 	start(canvas: CanvasLike, surface: InkSurface, onEnd?: () => void): void;
 	stop(canvas: CanvasLike): void;
 	active(canvas: CanvasLike): boolean;
+	/** The size set for a pen tool (board units at 100%), for views that match a stroke's size. */
+	penSize?(tool: string): number;
 }
 
 export const inkHost: { api: InkApi | null } = { api: null };

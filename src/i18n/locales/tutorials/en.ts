@@ -1363,7 +1363,7 @@ export const tutorialsEn = {
 	"tut.ipaper.s1.title": "A page for drawing, with no bottom",
 	"tut.ipaper.s1.body": "The infinite paper is a view of this canvas made for drawing, like the infinite map is for mind maps. It is being built in phases: this first one has the zoom, the pen and the drawing engine. The cards of the board show as plain boxes for now (cards, sizes and bookmarks come in the next phases). Everything you draw here is the board's own ink, saved in the canvas file.",
 	"tut.ipaper.open.title": "Open the infinite paper",
-	"tut.ipaper.open.body": "It opens where the board is, ready to draw. Its bar at the bottom has zoom out, the zoom level (tap it to go back to 100%), zoom in, the navigation speed, **Whole drawing**, **Undo**, **Redo**, the **pen** and **×** to close (Esc closes it too when the pen is off).",
+	"tut.ipaper.open.body": "It opens where the board is, ready to draw. Its bar at the bottom has zoom out, the zoom level (tap it to go back to 100%), zoom in, the navigation speed, **Whole drawing**, **Undo**, **Redo**, the **pen** and **×** to close (Esc closes it too when the pen is off).\n\nTo write at the same size again: the **bookmark** button keeps your writing zoom (the first tap, or a long press later) and takes you back to it; the **pipette** then a tap on a stroke zooms so the pen writes at that stroke's size. The zoom buttons step by a fixed amount (setting **Zoom button step**), so in and back out lands on the same zoom.",
 	"tut.ipaper.open.task": "Run **Infinite paper: open or close** (Ctrl/Cmd+P).",
 	"tut.ipaper.open.touch": "No keyboard? Tap the board-with-∞ button in the canvas's side bar.",
 	"tut.ipaper.deep.title": "Zoom far in",
