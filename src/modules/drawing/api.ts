@@ -76,6 +76,8 @@ export interface InkApi {
 	start(canvas: CanvasLike, surface: InkSurface, onEnd?: () => void): void;
 	stop(canvas: CanvasLike): void;
 	active(canvas: CanvasLike): boolean;
+	/** The board itself as a surface (a view over the board adds its own options to it). */
+	boardSurface?(canvas: CanvasLike): InkSurface;
 	/** The size set for a pen tool (board units at 100%), for views that match a stroke's size. */
 	penSize?(tool: string): number;
 	/** Sets a pen tool's size (clamped to the toolbar's range) and picks that tool; returns the size set. */

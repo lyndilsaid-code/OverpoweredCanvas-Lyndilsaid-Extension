@@ -15,12 +15,14 @@ import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
-import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
+import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError } from "../../core/log";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
 import { enableEmbed } from "./embed";
 import { blurTextFields, PalmGuard } from "../../ui/palm-guard";
+import { showPicker } from "../../ui/picker";
+import { isNode } from "../../core/canvas-ui";
 
 type Ctx = ModuleContext<DrawingSettings>;
 
@@ -1056,6 +1058,47 @@ export const drawingModule = defineModule<DrawingSettings>({
 				return true;
 			},
 		});
+		// Drawings selected (with the board's lasso, or with cards): their strokes' color and
+		// thickness from the selection's bar, next to the cards' own buttons. One undo step.
+		const restyle = (canvas: CanvasLike, nodes: CanvasNodeLike[], patch: { color?: string; factor?: number }) => {
+			const carriers = nodes.filter((n) => isCarrier(ctx, n) && !ctx.data.node(n).get().locked);
+			if (!carriers.length) return;
+			mutate(ctx, canvas, () => {
+				for (const n of carriers) {
+					const extra = ctx.data.node(n).get();
+					const strokes = (extra.strokes ?? []).map((st) => (st.locked ? st : { ...st, ...(patch.color ? { color: patch.color } : {}), ...(patch.factor ? { size: Math.max(0.05, Math.round(st.size * patch.factor * 100) / 100) } : {}) }));
+					// Thicker strokes need a little more room around them (ink kept in a nested frame keeps its place).
+					const fit = patch.factor && !extra.inkFrame ? refit(strokes, carrierFrame(n, extra)) : null;
+					if (fit) {
+						n.moveAndResize(fit.box);
+						ctx.data.node(n).set({ strokes: fit.strokes, ...fit.extra });
+					} else ctx.data.node(n).set({ strokes });
+				}
+			});
+			for (const n of carriers) rerender(n);
+		};
+		const swatch = (color: string) => `<svg viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="10" r="8" fill="${color}" stroke="currentColor" stroke-opacity="0.35"/></svg>`;
+		const thickness = (w: number) => `<svg viewBox="0 0 24 20" width="24" height="20"><line x1="3" y1="10" x2="21" y2="10" stroke="currentColor" stroke-width="${w}" stroke-linecap="round"/></svg>`;
+		const FACTORS = [0.5, 0.75, 1.5, 2];
+		ctx.addMenuButton({
+			id: "ink-style",
+			icon: "palette",
+			tooltip: () => ctx.t("drawing.restyle"),
+			order: 14,
+			isVisible: (selection) => selection.filter(isNode).some((n) => isCarrier(ctx, n)),
+			onClick: ({ canvas, selection, buttonEl }) => {
+				const nodes = selection.filter(isNode);
+				const colors = [...new Set([...PALETTE, ...ctx.settings.recent])].filter((c) => /^#[0-9a-f]{3,8}$/i.test(c));
+				showPicker(
+					buttonEl,
+					[
+						{ title: ctx.t("drawing.restyle.color"), items: colors.map((c) => ({ id: `c${c}`, label: c, svg: swatch(c) })), columns: 7 },
+						{ title: ctx.t("drawing.restyle.size"), items: FACTORS.map((f) => ({ id: `s${f}`, label: `×${f}`, svg: thickness(f * 3) })), columns: 4 },
+					],
+					(id) => (id.startsWith("c") ? restyle(canvas, nodes, { color: id.slice(1) }) : restyle(canvas, nodes, { factor: Number(id.slice(1)) })),
+				);
+			},
+		});
 		// Ink cards are not text to edit.
 		ctx.intercept("node-start-editing", (node) => (isCarrier(ctx, node) ? true : undefined));
 
@@ -1085,6 +1128,7 @@ export const drawingModule = defineModule<DrawingSettings>({
 		inkHost.api = {
 			start,
 			stop,
+			boardSurface,
 			active: (canvas) => sessions.has(canvas),
 			penSize: (tool) => ((PEN_TOOLS as readonly string[]).includes(tool) ? ctx.settings.sizes[tool as PenTool] : ctx.settings.sizes.pen),
 			setPenSize: (canvas, tool, size) => {
