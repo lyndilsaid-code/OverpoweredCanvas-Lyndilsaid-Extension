@@ -45,6 +45,13 @@ export interface PagesApi {
 	/** The card leads to a page or back from one. */
 	isLink(canvas: CanvasLike, id: string): boolean;
 	pages(canvas: CanvasLike): PageInfo[];
+	/** A page's title as plain text ("" for the main page: the canvas itself). */
+	title(canvas: CanvasLike, page: string): string;
+	/**
+	 * Moves lassoed strokes (carrier id → stroke ids) to a new page (`{ title }`, linked from `at`)
+	 * or an existing one (its id, "" the main page); a link sign stays where they were.
+	 */
+	moveInk(canvas: CanvasLike, selection: ReadonlyMap<string, ReadonlySet<string>>, target: string | { title: string }, at: { x: number; y: number }): { page: string; carriers: string[] } | null;
 }
 
 /** What the index and the bar show: the pages of a canvas on the board or in another view. */

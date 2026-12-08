@@ -1,7 +1,8 @@
 import { ItemView, Notice, Setting, TFile, setIcon, setTooltip, type App, type Menu, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasEdgeData, CanvasFileData, CanvasNodeData } from "../../data/json-canvas";
-import { SCHEMA_KEY, type MapLayout, type PageInfo } from "../../data/schema";
+import { SCHEMA_KEY, type MapLayout, type PageInfo, type Stroke } from "../../data/schema";
+import { CARRIER_TEXT, carrierFrame, refit, strokeBounds, type Frame } from "../drawing/carriers";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mapRootOf, relayoutMap } from "../auto-layout/arrange";
 import { centerOn, mutate, nodeType, randomId, renderedZ, selectedNodes } from "../shared";
@@ -444,12 +445,103 @@ export const pagesModule = defineModule<PagesSettings>({
 			return { page: pageId, root };
 		};
 
+		/** A link sign's target card (the card its link points to), or null. */
+		const signTarget = (canvas: CanvasLike, node: CanvasNodeLike): string | null => {
+			if (!ctx.data.node(node).get().linkSign) return null;
+			const m = /\[\[[^\]|#]*#([^\]|]+)/.exec(node.text ?? "");
+			return m && canvas.nodes.has(m[1]!) ? m[1]! : null;
+		};
+
+		/**
+		 * Moves strokes (lassoed: carrier id → stroke ids) to another page, keeping their shapes and
+		 * sizes: a new page (`{ title }`, linked from `at` as by newLinkedPage) or an existing one
+		 * (its id; "" the main page), where they go below what is there. Where they were, a link
+		 * sign to them stays. One undo step for the move (a new page is a step of its own before it).
+		 */
+		const moveInk = (canvas: CanvasLike, selection: ReadonlyMap<string, ReadonlySet<string>>, target: string | { title: string }, at: { x: number; y: number }): { page: string; carriers: string[] } | null => {
+			if (canvas.readonly || !selection.size) return null;
+			// What moves, and where it is now.
+			const parts: { node: CanvasNodeLike; frame: Frame; moved: Stroke[]; kept: Stroke[] }[] = [];
+			let minX = Infinity;
+			let minY = Infinity;
+			for (const [id, ids] of selection) {
+				const node = canvas.nodes.get(id);
+				const extra = node ? ctx.data.node(node).get() : null;
+				if (!node || extra?.kind !== "ink") continue;
+				const frame = carrierFrame(node, extra);
+				const all = extra.strokes ?? [];
+				const moved = all.filter((st) => ids.has(st.id));
+				if (!moved.length) continue;
+				for (const st of moved) {
+					const b = strokeBounds(st, frame);
+					minX = Math.min(minX, b.minX);
+					minY = Math.min(minY, b.minY);
+				}
+				parts.push({ node, frame, moved, kept: all.filter((st) => !ids.has(st.id)) });
+			}
+			if (!parts.length) return null;
+			const from = current(canvas);
+			let page: string;
+			let dest: { x: number; y: number };
+			let made: { page: string; root: CanvasNodeLike } | null = null;
+			if (typeof target === "string") {
+				if (target === from || (target && !pagesOf(canvas).some((p) => p.id === target))) return null;
+				page = target;
+				const box = pageBox(canvas, page);
+				dest = box ? { x: box.minX, y: box.maxY + 60 } : { x: minX, y: minY };
+			} else {
+				made = newLinkedPage(canvas, at, target.title);
+				if (!made) return null;
+				page = made.page;
+				dest = { x: made.root.x, y: made.root.y + made.root.height + 40 };
+			}
+			// Whole board units: the ink's exact place inside its card (inkOffset) stays as it is.
+			const dx = Math.round(dest.x - minX);
+			const dy = Math.round(dest.y - minY);
+			const carriers: string[] = [];
+			const nodes: CanvasNodeData[] = [];
+			for (const part of parts) {
+				const frame = { x: part.frame.x + dx, y: part.frame.y + dy, s: part.frame.s };
+				const fit = refit(part.moved, frame);
+				if (!fit) continue;
+				const id = randomId();
+				carriers.push(id);
+				nodes.push({ id, type: "text", text: CARRIER_TEXT, ...fit.box, [SCHEMA_KEY]: { v: 1, kind: "ink", strokes: fit.strokes, ...(fit.extra.inkScale ? { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset } : {}), ...(page ? { page } : {}) } } as CanvasNodeData);
+			}
+			for (const id of carriers) ours.add(id);
+			const signId = randomId();
+			const ok = mutate(ctx, canvas, () => {
+				for (const part of parts) {
+					const rest = refit(part.kept, part.frame);
+					if (!rest) {
+						canvas.removeNode(part.node);
+						continue;
+					}
+					part.node.setData({ ...part.node.getData(), ...rest.box });
+					ctx.data.node(part.node).set({ strokes: rest.strokes, inkScale: rest.extra.inkScale, inkOffset: rest.extra.inkOffset });
+				}
+				canvas.importData({ nodes, edges: [] }, false);
+				// An existing page: a sign where the strokes were, leading to them.
+				if (!made && carriers[0]) {
+					const title = plainTitle(pageTitle(canvas, page)) || ctx.t("pages.untitled");
+					const { width, height } = signSize(title);
+					ours.add(signId);
+					canvas.importData({ nodes: [{ id: signId, type: "text", x: Math.round(at.x - 14), y: Math.round(at.y - height / 2), width, height, text: cardLink(linktextOf(canvas), carriers[0], title.replace(/[\[\]|\n]+/g, " ").trim()), [SCHEMA_KEY]: { v: 1, linkSign: true, ...(from ? { page: from } : {}) } } as CanvasNodeData], edges: [] }, false);
+				}
+			});
+			for (const id of carriers) ours.delete(id);
+			ours.delete(signId);
+			if (!ok) return null;
+			decorate(canvas);
+			return { page, carriers };
+		};
+
 		/** The card at the other end of a page link (shown, on its page), or null when `id` is no page link. */
 		const follow = (canvas: CanvasLike, id: string): CanvasNodeLike | null => {
 			const node = canvas.nodes.get(id);
 			if (!node) return null;
 			const l = pageLinkOf(canvas, node);
-			const target = l.leadsTo ? l.leadsTo.root : l.rootOf ? l.rootOf.anchor : null;
+			const target = l.leadsTo ? l.leadsTo.root : l.rootOf ? l.rootOf.anchor : signTarget(canvas, node);
 			if (!target || !canvas.nodes.get(target)) return null;
 			goTo(canvas, target);
 			return canvas.nodes.get(target) ?? null;
@@ -788,7 +880,13 @@ export const pagesModule = defineModule<PagesSettings>({
 			newLinkedPage: (canvas, at, title) => newLinkedPage(canvas, at, title),
 			insertIndexCard: (canvas, at) => insertIndexCard(canvas, at),
 			follow: (canvas, id) => follow(canvas, id),
-			isLink: (canvas, id) => pagesOf(canvas).some((p) => p.anchor === id || p.root === id),
+			isLink: (canvas, id) => {
+				if (pagesOf(canvas).some((p) => p.anchor === id || p.root === id)) return true;
+				const node = canvas.nodes.get(id);
+				return !!node && !!signTarget(canvas, node);
+			},
+			moveInk: (canvas, selection, target, at) => moveInk(canvas, selection, target, at),
+			title: (canvas, page) => (page ? plainTitle(pageTitle(canvas, page)) : ""),
 			pages: (canvas) => pagesOf(canvas),
 		};
 		ctx.register(() => (pagesHost.api = null));

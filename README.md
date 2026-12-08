@@ -335,15 +335,18 @@ content at any zoom level (always, below your own zoom, or per card), text that 
 thickness and arrowheads, routing (curved, straight, right-angle, A\* around cards), floating edge ends, flip /
 highlight / select connected edges, draggable bend points and labels.
 
-**Drawing** — pen, pencil, marker and highlighter with pressure and tilt (perfect-freehand),
+**Drawing** — pen, fountain pen (the line swells with pressure and direction, like a nib), ballpoint
+(an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
 palm rejection (a resting palm never draws or moves the board under the pen, also with
 Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing, a size slider with an exact
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke is exactly what the pen drew), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made
 around them, or the card under them) and taken out again; a card made for a drawing stretches
 it when resized, and shows it in the column view and the table of contents.
+With the Pages module, **Move to another page** sends lassoed strokes to a new page (linked from where they were) or
+to a page there is; a link sign to them stays in their place.
 Highlight words inside a card without editing it, or color their letters (swipe or tap with a pen
 or the mouse; the highlight or color goes into the card's text, so it shows in every view and in
 Markdown; **Neutral** writes Obsidian's own `==highlight==` in your theme's color). Both tools also

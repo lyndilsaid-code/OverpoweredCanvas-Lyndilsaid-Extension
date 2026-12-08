@@ -1,4 +1,6 @@
-import { Notice } from "obsidian";
+import { Menu, Notice } from "obsidian";
+import { pagesHost } from "../pages/api";
+import { TextPromptModal } from "../../ui/text-prompt";
 import { syncCanvasRect } from "../../core/canvas-rect";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { I18nKey, Translate } from "../../i18n";
@@ -215,6 +217,7 @@ class InkSession {
 			// put into a new card, which the other views would not show).
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
+			...(pagesHost.api ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
 		});
 		host.addClass("opc-drawing");
 		this.overlay.addEventListener("pointerdown", this.onDown);
@@ -315,7 +318,7 @@ class InkSession {
 			return;
 		}
 		// Samples closer than about half a screen pixel to the last one replace it (see addPoint).
-		this.current = { ...base, mode: "draw", points: [this.point(evt)], merge: MERGE_PX / Math.max(1e-6, this.surface.scale()) };
+		this.current = { ...base, mode: "draw", points: [this.point(evt)], merge: this.ctx.settings.smoothing === 0 ? 0 : MERGE_PX / Math.max(1e-6, this.surface.scale()) };
 		this.armHold(evt);
 		this.drawPreview();
 	};
@@ -813,6 +816,42 @@ class InkSession {
 		this.selection.clear();
 		this.renderSelection();
 		this.toolbar.render();
+	}
+
+	/**
+	 * The lasso's strokes to another page (Pages module): a menu of a new page and the pages there
+	 * are; where the strokes were, a link to them stays.
+	 */
+	private toPage(at: { x: number; y: number }): void {
+		const pages = pagesHost.api;
+		const t = this.ctx.t;
+		if (!pages || this.canvas.readonly) return void new Notice(t("drawing.toPage.noPages"));
+		const box = this.selectionBox();
+		if (!box) return;
+		// The link sign goes where the strokes were (their middle).
+		const mid = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		const selection = new Map<string, Set<string>>();
+		for (const [carrier, ids] of this.selection) selection.set(carrier.id, new Set(ids));
+		const run = (target: string | { title: string }) => {
+			const done = pages.moveInk(this.canvas, selection, target, mid);
+			this.clearSelection();
+			if (done) new Notice(t("drawing.toPage.done", { page: pages.title(this.canvas, done.page) || t("drawing.toPage.main") }));
+		};
+		const menu = new Menu();
+		menu.addItem((i) =>
+			i
+				.setTitle(t("drawing.toPage.new"))
+				.setIcon("file-plus-2")
+				.onClick(() => {
+					const initial = t("drawing.toPage.default", { n: String(pages.pages(this.canvas).length + 1) });
+					new TextPromptModal(this.ctx.app, t, { title: t("drawing.toPage.new"), value: initial }, (title) => run({ title })).open();
+				}),
+		);
+		const here = pages.current(this.canvas);
+		const list = [{ id: "" }, ...pages.pages(this.canvas)].filter((p) => p.id !== here);
+		if (list.length) menu.addSeparator();
+		for (const p of list) menu.addItem((i) => i.setTitle(pages.title(this.canvas, p.id) || t("drawing.toPage.main")).setIcon("file-output").onClick(() => run(p.id)));
+		menu.showAtPosition(at);
 	}
 
 	private lockSelection(): void {
