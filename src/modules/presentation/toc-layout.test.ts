@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, readingOrder, frameLine, type TocArrangement } from "./toc-layout";
+import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, readingOrder, frameLine, groupCells, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
@@ -329,5 +329,27 @@ describe("a card dropped at the edge of its own sub-group", () => {
 		} as unknown as TocArrangement;
 		const out = moveIn(arr, { kind: "card", card: "h" }, { kind: "beside", sub: "red", side: "top" }, ["f", "h", "e"], "n");
 		expect(JSON.stringify(out.rows[0]![0]!.tree)).toContain('"items":["h","f"],"group":{"id":"red"');
+	});
+});
+
+describe("groupCells", () => {
+	it("makes a new group of loose cells where the first one is", () => {
+		const arr: TocArrangement = { rows: [[{ id: "a", tree: "A" }, { id: "b", tree: "B" }, { id: "c", tree: "C" }]] };
+		const out = groupCells(arr, ["C", "A"], ["A", "B", "C"], "g");
+		const g = out.rows.flat().find((b) => b.id === "g")!;
+		expect(cardsOf(g.tree)).toEqual(["A", "C"]);
+		expect(isGroup(g)).toBe(true);
+		expect(out.rows.flat().map((b) => b.id)).toEqual(["g", "b"]);
+	});
+	it("makes a sub-group inside the group the cells are in", () => {
+		const arr: TocArrangement = { rows: [[{ id: "g1", tree: { dir: "row", items: ["A", "B", "C"] } }]] };
+		const out = groupCells(arr, ["B", "C"], ["A", "B", "C"], "s");
+		const block = out.rows[0]![0]!;
+		expect(cardsOf(block.tree)).toEqual(["A", "B", "C"]);
+		expect(findSub(out, "s")).not.toBeNull();
+	});
+	it("leaves a single cell alone", () => {
+		const arr: TocArrangement = { rows: [[{ id: "a", tree: "A" }]] };
+		expect(groupCells(arr, ["A"], ["A"], "g")).toBe(arr);
 	});
 });

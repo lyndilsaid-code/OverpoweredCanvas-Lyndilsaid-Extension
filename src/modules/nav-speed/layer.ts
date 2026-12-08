@@ -11,8 +11,8 @@
 
 import { panFake, pinchFake, type Pt } from "./gain";
 
-/** The speed now (1 while the module is off). */
-export const navSpeed = { k: 1 };
+/** The speed now (1 while the module is off): `k` for panning and scrolling, `z` for zooming. */
+export const navSpeed = { k: 1, z: 1 };
 
 /** For other modules: the bar chip (mounted while the module is on) and the layer. */
 export const navSpeedHost: {
@@ -43,9 +43,9 @@ function scroller(from: EventTarget | null, stop: HTMLElement, dx: number, dy: n
 const LINE = 16;
 
 function onWheel(this: HTMLElement, e: WheelEvent): void {
-	const k = navSpeed.k;
-	if (ours.has(e) || k === 1) return;
 	const zoom = e.ctrlKey || e.metaKey;
+	const k = zoom ? navSpeed.z : navSpeed.k;
+	if (ours.has(e) || k === 1) return;
 	if (!zoom) {
 		const own = scroller(e.target, this, e.deltaX, e.deltaY);
 		if (own) {
@@ -103,6 +103,8 @@ class Fingers {
 	private fingers = new Map<number, Finger>();
 	/** The speed of this gesture (read when it starts, so a change never jumps). */
 	private k = 1;
+	/** The zoom speed of this gesture (pinches). */
+	private z = 1;
 
 	constructor(private el: HTMLElement) {}
 
@@ -119,6 +121,7 @@ class Fingers {
 		if (e.isPrimary) {
 			this.fingers.clear();
 			this.k = navSpeed.k;
+			this.z = navSpeed.z;
 		}
 		if (!this.el.contains(e.target as Node)) return;
 		const at = { x: e.clientX, y: e.clientY };
@@ -133,7 +136,7 @@ class Fingers {
 		if (ids.length >= 2 && (id === ids[0] || id === ids[1])) {
 			const a = this.fingers.get(ids[0]!)!;
 			const b = this.fingers.get(ids[1]!)!;
-			const [fa, fb] = pinchFake(a.real0, b.real0, a.fake0, b.fake0, a.real, b.real, this.k);
+			const [fa, fb] = pinchFake(a.real0, b.real0, a.fake0, b.fake0, a.real, b.real, this.z);
 			a.fake = fa;
 			b.fake = fb;
 		} else f.fake = panFake(f.real0, f.fake0, f.real, ids.length === 1 && f.board ? this.k : 1);
@@ -152,7 +155,7 @@ class Fingers {
 		const fromY = f.fake.y;
 		f.real = { x: e.clientX, y: e.clientY };
 		const at = this.place(e.pointerId);
-		if (!at || (this.k === 1 && !this.changed(f))) return;
+		if (!at || (this.k === 1 && this.z === 1 && !this.changed(f))) return;
 		this.resend(e, at, at.x - fromX, at.y - fromY);
 		f.sent = at;
 		// In a pinch the other finger's place changed too (the spread and middle are worked out

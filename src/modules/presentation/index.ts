@@ -52,6 +52,8 @@ interface PresentationSettings {
 	tocCellWidth: number;
 	/** Table of contents: cells at their size on the board, with their handwriting. */
 	tocActualSize: boolean;
+	/** Table of contents: a lasso that picked cards opens their menu at once. */
+	tocLassoMenu: boolean;
 	/** Table of contents: outline thickness of groups and sub-groups (px), unless a group has its own. */
 	tocGroupWidth: number;
 	/** Table of contents: outline line of groups, unless a group has its own. */
@@ -134,7 +136,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -151,6 +153,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
 			tocActualSize: typeof s.tocActualSize === "boolean" ? s.tocActualSize : defaults.tocActualSize,
+			tocLassoMenu: typeof s.tocLassoMenu === "boolean" ? s.tocLassoMenu : defaults.tocLassoMenu,
 			tocGroupWidth: num(s.tocGroupWidth, 1, 32, defaults.tocGroupWidth),
 			tocGroupLine: (TOC_LINES as readonly string[]).includes(s.tocGroupLine) ? s.tocGroupLine : defaults.tocGroupLine,
 			tocGroupRadius: num(s.tocGroupRadius, 0, 48, defaults.tocGroupRadius),
@@ -198,6 +201,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 				perRow: ctx.settings.tocPerRow,
 				cellWidth: ctx.settings.tocCellWidth,
 				actualSize: ctx.settings.tocActualSize,
+				lassoMenu: ctx.settings.tocLassoMenu,
 				fontSize: ctx.settings.columnFontSize,
 				group: { width: ctx.settings.tocGroupWidth, line: ctx.settings.tocGroupLine, radius: ctx.settings.tocGroupRadius },
 				palette: ctx.settings.tocGroupColors,
@@ -830,6 +834,10 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.tocActualSize.name"))
 			.setDesc(ctx.t("presentation.tocActualSize.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.tocActualSize).onChange((v) => ctx.updateSettings({ tocActualSize: v })));
+		new Setting(el)
+			.setName(ctx.t("presentation.tocLassoMenu.name"))
+			.setDesc(ctx.t("presentation.tocLassoMenu.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.tocLassoMenu).onChange((v) => ctx.updateSettings({ tocLassoMenu: v })));
 		new Setting(el)
 			.setName(ctx.t("presentation.tocOpenSize.name"))
 			.setDesc(ctx.t("presentation.tocOpenSize.desc"))

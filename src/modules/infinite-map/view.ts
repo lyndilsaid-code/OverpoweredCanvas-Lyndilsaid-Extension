@@ -899,8 +899,8 @@ export class InfiniteMap {
 		};
 		this.backButton = button("arrow-left", t("infiniteMap.back"), () => this.goBack());
 		this.backButton.toggleClass("is-disabled", !this.history.length);
-		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(fasterFactor(1 / 1.6, navSpeed.k)));
-		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(fasterFactor(1.6, navSpeed.k)));
+		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(fasterFactor(1 / 1.6, navSpeed.z)));
+		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(fasterFactor(1.6, navSpeed.z)));
 		navSpeedHost.mountChip?.(bar, "clickable-icon opc-imap-button");
 		button("maximize", t("infiniteMap.fit"), () => {
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];

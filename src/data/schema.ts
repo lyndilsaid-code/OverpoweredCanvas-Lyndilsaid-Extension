@@ -363,6 +363,8 @@ export interface OpcNode {
 	 * "1"–"32" or "#rrggbb". Shown on the board, in the grid and in the columns.
 	 */
 	background?: string;
+	/** The background was given by "backgrounds by hierarchy" (it may change with the map); a picked one never does. */
+	autoBackground?: boolean;
 	align?: TextAlign;
 	/** Vertical text position; without it text sits at the top (stickies: middle). */
 	valign?: VerticalAlign;

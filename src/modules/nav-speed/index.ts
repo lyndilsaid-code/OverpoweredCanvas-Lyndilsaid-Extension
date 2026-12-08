@@ -7,9 +7,11 @@ import { attachSpeed, navSpeed, navSpeedHost } from "./layer";
 interface NavSpeedSettings {
 	/** How much faster the wheel, the trackpad and the fingers zoom and pan (1 = as usual). */
 	speed: number;
+	/** Zoom speed of its own (pinch, Ctrl+wheel, zoom buttons); 0 = the same as `speed`. */
+	zoomSpeed: number;
 }
 
-const DEFAULTS: NavSpeedSettings = { speed: DEFAULT_SPEED };
+const DEFAULTS: NavSpeedSettings = { speed: DEFAULT_SPEED, zoomSpeed: 0 };
 
 /**
  * Navigation speed: one setting for how fast zooming, panning and scrolling go everywhere (the
@@ -25,7 +27,7 @@ export const navSpeedModule = defineModule<NavSpeedSettings>({
 	defaultSettings: DEFAULTS,
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
-		return { speed: clampSpeed(s.speed) };
+		return { speed: clampSpeed(s.speed), zoomSpeed: s.zoomSpeed === 0 ? 0 : clampSpeed(s.zoomSpeed) };
 	},
 
 	enable(ctx) {
@@ -66,6 +68,7 @@ export const navSpeedModule = defineModule<NavSpeedSettings>({
 
 		const apply = () => {
 			navSpeed.k = ctx.settings.speed;
+			navSpeed.z = ctx.settings.zoomSpeed || ctx.settings.speed;
 			for (const chip of [...chips]) {
 				if (!chip.isConnected) chips.delete(chip);
 				else paint(chip);
@@ -78,6 +81,7 @@ export const navSpeedModule = defineModule<NavSpeedSettings>({
 		navSpeedHost.attach = attachSpeed;
 		ctx.register(() => {
 			navSpeed.k = 1;
+			navSpeed.z = 1;
 			navSpeedHost.mountChip = null;
 			navSpeedHost.attach = null;
 			for (const chip of chips) chip.remove();
@@ -115,5 +119,13 @@ export const navSpeedModule = defineModule<NavSpeedSettings>({
 					.setDynamicTooltip()
 					.onChange((v) => ctx.updateSettings({ speed: clampSpeed(v) })),
 			);
+		new Setting(el)
+			.setName(ctx.t("navSpeed.zoomSpeed.name"))
+			.setDesc(ctx.t("navSpeed.zoomSpeed.desc"))
+			.addDropdown((d) => {
+				d.addOption("0", ctx.t("navSpeed.zoomSpeed.same"));
+				for (const k of [0.5, 1, 1.5, 2, 3, 4, 6, 8]) d.addOption(String(k), speedLabel(k));
+				d.setValue(String(ctx.settings.zoomSpeed)).onChange((v) => ctx.updateSettings({ zoomSpeed: Number(v) }));
+			});
 	},
 });

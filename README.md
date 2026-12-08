@@ -96,7 +96,8 @@ of their own, as tall as their row between cells, stopping at a group's border) 
 **arrows** (pointing along their row or column), dragged like cells, with color, thickness, line,
 direction, full length (across the whole frame, also from a column) and delete in their menu,
 and no place in the hierarchy; the **lasso** (stays on until turned off) picks cards by drawing
-around them or tapping them, and a long press, right click or **⋯** opens their menu: cut, copy,
+around them or tapping them (the menu then opens by itself, a setting), and a long press, right click or **⋯** opens their menu: cut, copy,
+group (two or more cards become a group where the first one is, or a sub-group inside their group),
 move up one level (out of the card above, next to it; a group's handle menu moves a whole group or
 sub-group up the same way, keeping its shape and names), paste next to a card (also inside its group) or inside it (as its children), background, border,
 border thickness, border color, text size, font, delete. Dragging a picked card moves all the picks
@@ -293,7 +294,9 @@ top/middle/bottom text alignment, a font per card (handwriting, serif, sans-seri
 (also while editing and in the column view), cards that grow sideways or downwards as you type
 or fit their text up to a maximum width (a fitted card keeps its width until its text changes; you choose the mode new cards start in; a shaped card
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
-minimum card sizes, labels and line widths that keep their size at every zoom, a group made
+minimum card sizes, backgrounds by hierarchy (each card's children share a background, each family
+its own, neighbors never alike; a setting or a command), the look new cards and connectors start with (color, background, border, text size,
+font, alignment; connector color and thickness), labels and line widths that keep their size at every zoom, a group made
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
 rename, reorder, hide, lock and delete them; new items go to the active layer; move the
 selection to a layer or one layer up or down; present a canvas layer by layer), custom colors from CSS, card templates in the bottom bar, empty groups, card
@@ -419,7 +422,8 @@ other canvases, collapsible groups, focus mode, move a selection to a new canvas
 cards for annotation, custom style attributes from CSS snippets, a public events API, a minimap,
 one navigation speed for everything (a ×1 chip on every bar, a slider in the settings: the wheel,
 the trackpad, a pinch, two fingers and one finger on the empty board zoom and pan faster on the
-board, in the grid and its panes, the infinite map, the column view and the reader),
+board, in the grid and its panes, the infinite map, the column view and the reader; a separate
+zoom speed can make pinches and zoom buttons faster than panning),
 a frames panel to search, reorder and present the groups of a canvas, a line grid behind the
 content (a line every N dots), an adjustable selection toolbar size (separately for computers
 and phones; on phones the card bar joins the controls bar), every canvas action (create cards,

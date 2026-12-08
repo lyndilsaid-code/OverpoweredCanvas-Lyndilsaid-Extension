@@ -22,7 +22,7 @@ import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
-import { cardsOf, findSub, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -42,6 +42,8 @@ export interface TocOptions {
 	cellWidth: number;
 	/** Cells at their size on the board, with the handwriting on them. */
 	actualSize: boolean;
+	/** A lasso that picked cards opens their menu at once. */
+	lassoMenu?: boolean;
 	/** Text size in px; 0 = as the canvas shows its cards. */
 	fontSize: number;
 	/** How group outlines look unless a group has its own (settings). */
@@ -951,8 +953,8 @@ export class TocView {
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
 		if (drawerHost.available) button("drawer", "archive", this.ctx.t("drawer.toggle"), () => drawerHost.toggle());
-		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(fasterFactor(1.25, navSpeed.k)));
-		button("zoom-out", "zoom-out", this.ctx.t("presentation.walk.zoomOut"), () => this.zoomBy(fasterFactor(0.8, navSpeed.k)));
+		button("zoom-in", "zoom-in", this.ctx.t("presentation.walk.zoomIn"), () => this.zoomBy(fasterFactor(1.25, navSpeed.z)));
+		button("zoom-out", "zoom-out", this.ctx.t("presentation.walk.zoomOut"), () => this.zoomBy(fasterFactor(0.8, navSpeed.z)));
 		navSpeedHost.mountChip?.(this.controls, "clickable-icon opc-toc-speed");
 		// The setting itself (the pen shows real size anyway while it is on).
 		const actual = this.options().actualSize;
@@ -2737,6 +2739,10 @@ export class TocView {
 			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, l.points)) this.picked.add(id);
 		}
 		this.render(true);
+		// The menu of what was picked, where the lasso ended (setting, on by default).
+		const first = [...this.picked][0];
+		const end = l.points[l.points.length - 1]!;
+		if (first && this.options().lassoMenu !== false) this.cardMenu(first, end.x, end.y);
 	}
 
 	private dropLasso(): void {
@@ -2787,6 +2793,8 @@ export class TocView {
 					this.picked.clear();
 					this.render(true);
 				},
+				// Free layout only: the arrangement is where groups live.
+				...(this.options().mode === "free" && !this.locked() ? { group: (cells: string[]) => this.save(groupCells(this.arrangement, cells, this.children, `g-${Date.now().toString(36)}`)) } : {}),
 			},
 			ids,
 			target,
