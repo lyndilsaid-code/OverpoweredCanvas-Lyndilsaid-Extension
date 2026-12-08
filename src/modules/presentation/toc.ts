@@ -882,7 +882,11 @@ export class TocView {
 				const level: Level = { page: this.level.page, parent: p.id };
 				const layout = this.levelLayout(level, model, opts);
 				const panel = col.createDiv({ cls: "opc-toc-frames opc-toc-branch-panel", attr: { "data-parent": p.id } });
-				if (onPath.size) panel.addClass(p.id === focus ? "is-focus" : onPath.has(p.id) ? "is-path" : "is-dim");
+				if (onPath.size) {
+					// The frames beside a lit one (its sisters' and its mother's sisters') stay readable; the rest dim.
+					const near = p.holder === this.sheet || onPath.has(p.holder.dataset.parent ?? "");
+					panel.addClass(p.id === focus ? "is-focus" : onPath.has(p.id) ? "is-path" : near ? "is-near" : "is-dim");
+				}
 				this.renderSheets(panel, level, layout.arrangement, framedRows(layout.arrangement, layout.frames), { ...env, kids: model.kids, free: false }, false);
 				if (numbers) {
 					const num = this.el.doc.createElement("span");
@@ -894,6 +898,50 @@ export class TocView {
 			}
 			parents = next;
 		}
+		if (onPath.size) this.alignPath(onPath);
+	}
+
+	/**
+	 * Lit path of the all-frames cascade: each column moves along so the frame on the path sits level
+	 * with the card it opens from (as the column view keeps the mother beside her children).
+	 */
+	private alignPath(onPath: Set<string>): void {
+		const down = this.options().cascadeDir === "down";
+		const z = this.view.zoom || 1;
+		for (const col of Array.from(this.branchEl.querySelectorAll<HTMLElement>(".opc-toc-depth"))) {
+			col.style.transform = "";
+			const panel = Array.from(col.querySelectorAll<HTMLElement>(".opc-toc-branch-panel")).find((p) => onPath.has(p.dataset.parent ?? ""));
+			const id = panel?.dataset.parent;
+			if (!panel || !id) continue;
+			const cell = this.el.querySelector<HTMLElement>(`.opc-toc-cell.is-cascade-open[data-id="${CSS.escape(id)}"]`);
+			if (!cell) continue;
+			const c = cell.getBoundingClientRect();
+			const f = panel.getBoundingClientRect();
+			const k = col.getBoundingClientRect();
+			// Level with the card, but never before the column's start.
+			const shift = down ? (c.left + c.width / 2 - (f.left + f.width / 2)) / z : (c.top + c.height / 2 - (f.top + f.height / 2)) / z;
+			const room = down ? (f.left - k.left) / z : (f.top - k.top) / z;
+			const at = Math.max(-room, shift);
+			if (Math.abs(at) > 0.5) col.style.transform = down ? `translateX(${Math.round(at)}px)` : `translateY(${Math.round(at)}px)`;
+		}
+	}
+
+	/** Glides so the frame in focus and the card it opens from are in the middle of the view. */
+	private centerFocus(): void {
+		const panel = this.branchEl.querySelector<HTMLElement>(".opc-toc-branch-panel.is-focus");
+		const id = panel?.dataset.parent;
+		if (!panel || !id) return;
+		const cell = this.el.querySelector<HTMLElement>(`.opc-toc-cell.is-cascade-open[data-id="${CSS.escape(id)}"]`);
+		const f = panel.getBoundingClientRect();
+		const c = cell?.getBoundingClientRect() ?? f;
+		const v = this.el.getBoundingClientRect();
+		const mx = (Math.min(c.left, f.left) + Math.max(c.right, f.right)) / 2;
+		const my = (Math.min(c.top, f.top) + Math.max(c.bottom, f.bottom)) / 2;
+		this.zoomEl.addClass("is-gliding");
+		this.el.win.clearTimeout(this.glideTimer);
+		this.glideTimer = this.el.win.setTimeout(() => this.zoomEl.removeClass("is-gliding"), GLIDE_MS);
+		this.view = { ...this.view, x: Math.round(this.view.x + v.left + v.width / 2 - mx), y: Math.round(this.view.y + v.top + v.height / 2 - my) };
+		this.applyView();
 	}
 
 	/** A frame of the all-frames cascade (or a card with children in it) becomes the current frame: the cascade follows the path down to it. */
@@ -1427,7 +1475,8 @@ export class TocView {
 			// frame in focus goes down into it to edit it.
 			if (this.options().branchDim !== false && this.branchFocus !== press.branch) {
 				this.branchFocus = press.branch;
-				return this.render(true);
+				this.render(true);
+				return this.centerFocus();
 			}
 			return this.goDeep(press.branch);
 		}
