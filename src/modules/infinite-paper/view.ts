@@ -14,15 +14,19 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { Notice, setIcon, type App } from "obsidian";
+import { Menu, Modal, Notice, Setting, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike } from "../../internals/types";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { carrierFrame } from "../drawing/carriers";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
-import { capturePointer, nodeType } from "../shared";
-import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, type DrawStats, type PaperCamera, type PaperCard, type PaperCarrier, type PaperTheme } from "./render";
+import { capturePointer, isOffBoard, mutate, nodeType } from "../shared";
+import { pagesHost } from "../pages/api";
+import { paperHost } from "../paper/api";
+import type { Stroke } from "../../data/schema";
+import { logError } from "../../core/log";
+import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, strokeGeom, type DrawStats, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -34,6 +38,46 @@ export interface PaperHost {
 /** The writing zoom kept for each note (this session): "back to my writing size". */
 const writingZooms = new Map<string, number>();
 const FLY_MS = 420;
+/** A finger held this long without moving opens the paper's menu. */
+const LONG_PRESS_MS = 550;
+/** A press that moves less than this (px) is a tap. */
+const TAP_SLOP = 8;
+
+/** Asks the name of a new page (a short title, prefilled). */
+class PageNameModal extends Modal {
+	constructor(
+		app: App,
+		private readonly t: (key: string, vars?: Record<string, string>) => string,
+		private readonly initial: string,
+		private readonly done: (name: string) => void,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		this.setTitle(this.t("infinitePaper.newPage.title"));
+		let name = this.initial;
+		const submit = () => {
+			this.close();
+			this.done(name.trim() || this.initial);
+		};
+		new Setting(this.contentEl).setName(this.t("infinitePaper.newPage.name")).addText((tx) => {
+			tx.setValue(name).onChange((v) => (name = v));
+			tx.inputEl.addEventListener("keydown", (e) => {
+				if (e.key === "Enter") {
+					e.preventDefault();
+					submit();
+				}
+			});
+			window.setTimeout(() => tx.inputEl.select(), 0);
+		});
+		new Setting(this.contentEl).addButton((b) => b.setButtonText(this.t("infinitePaper.newPage.create")).setCta().onClick(submit));
+	}
+
+	override onClose(): void {
+		this.contentEl.empty();
+	}
+}
 
 /** A card's first line of text, as a label. */
 function firstLine(text: string): string {
@@ -63,6 +107,23 @@ export class InfinitePaper {
 	private inking = false;
 	/** "Write at this size": the next tap on a stroke takes the zoom it was written at. */
 	private picking = false;
+	/** "Link to a new page": the next tap places the link. */
+	private linking = false;
+	/** Sheets of paper of the page shown (page format), and one at a time or all. */
+	private sheets: PaperSheet[] = [];
+	private single = false;
+	private sheetIdx = 0;
+	/** The page (Pages) shown and the view last used on each page. */
+	private page = "";
+	private pageCams = new Map<string, PaperCamera>();
+	/** Strokes there before the stroke being drawn, and the sheet it started on (edge question). */
+	private seen = new WeakSet<Stroke>();
+	private strokeSheet = -1;
+	private ask: HTMLElement | null = null;
+	private sheetLabel: HTMLElement | null = null;
+	private barSig: string | null = null;
+	/** A finger press that may turn into a tap or a long press. */
+	private press: { id: number; x: number; y: number; t: number; moved: boolean; long: boolean; timer: number } | null = null;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
 	private preview: { layer: SVGGElement; frame: { x: number; y: number; s: number } } | null = null;
@@ -84,6 +145,9 @@ export class InfinitePaper {
 		this.board = this.el.createEl("canvas", { cls: "opc-paper-canvas" });
 		this.g = this.board.getContext("2d");
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
+		this.page = pagesHost.api?.current(canvas) ?? "";
+		this.build();
+		for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
 		this.cam = start && [start.cx, start.cy, start.z].every(Number.isFinite) && start.z > 0 ? { ...start } : { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
 		this.cam = this.clamp(this.cam);
 		// "Write at this size": the tap goes to the picker before the pen can draw.
@@ -94,7 +158,13 @@ export class InfinitePaper {
 		this.el.addEventListener("pointercancel", this.onCancel);
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
 		this.el.addEventListener("keydown", this.onKey);
-		this.el.addEventListener("contextmenu", (e) => e.preventDefault());
+		this.el.addEventListener("contextmenu", (e) => {
+			e.preventDefault();
+			// A right click (or the system's long press) opens the paper's menu, once.
+			if (this.press?.long || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask")) return;
+			this.cancelPress();
+			this.longPress(e.clientX, e.clientY);
+		});
 		this.el.tabIndex = -1;
 		this.resizer = new ResizeObserver(() => this.request());
 		this.resizer.observe(this.el);
@@ -111,6 +181,9 @@ export class InfinitePaper {
 	boardChanged(): void {
 		this.modelDirty = true;
 		this.request();
+		// The page shown changed without a word (an undo took the page away): follow it.
+		const page = pagesHost.api?.current(this.canvas) ?? "";
+		if (page !== this.page) queueMicrotask(() => !this.destroyed && this.pageShown());
 	}
 
 	/** Theme or settings changed. */
@@ -123,7 +196,10 @@ export class InfinitePaper {
 		this.modelDirty = false;
 		const cards: PaperCard[] = [];
 		const carriers: PaperCarrier[] = [];
+		const pages = pagesHost.api;
 		for (const n of this.canvas.nodes.values()) {
+			// Another page, a hidden layer, a folded branch: not drawn, as on the board.
+			if (isOffBoard(n)) continue;
 			const extra = this.ctx.data.node(n).get();
 			const type = nodeType(n);
 			if (extra.kind === "ink" && type === "text") {
@@ -133,13 +209,20 @@ export class InfinitePaper {
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
 			const fill = n.color ? colorAt(n.nodeEl, n.color) : "";
 			const usable = fill && !fill.includes("var(");
-			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex });
+			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(pages?.isLink(this.canvas, n.id) ? { link: true } : {}) });
 		}
 		// Groups under everything, then the board's own order.
 		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
 		carriers.sort((a, b) => a.zIndex - b.zIndex);
 		this.cards = cards;
 		this.carriers = carriers;
+		this.sheets = paperHost.api?.sheets(this.canvas) ?? [];
+		this.single = !!this.ctx.data.root(this.canvas).get().paper?.single && this.sheets.length > 0;
+		if (this.sheetIdx >= this.sheets.length) this.sheetIdx = Math.max(0, this.sheets.length - 1);
+		// Sheets turned on or off: the bar's sheet buttons follow.
+		const sig = `${this.sheets.length > 0}|${this.single}`;
+		if (this.barSig !== null && sig !== this.barSig) queueMicrotask(() => !this.destroyed && this.renderBar());
+		this.barSig = sig;
 	}
 
 	private readTheme(): PaperTheme {
@@ -151,6 +234,9 @@ export class InfinitePaper {
 			border: v("--background-modifier-border", "#ccc"),
 			text: v("--text-normal", "#222"),
 			font: v("--font-text", "sans-serif"),
+			page: v("--background-primary", "#fff"),
+			desk: v("--background-secondary-alt", v("--background-secondary", "#e4e4e4")),
+			accent: v("--interactive-accent", "#7b6cd9"),
 		};
 	}
 
@@ -181,9 +267,11 @@ export class InfinitePaper {
 			this.board.style.height = `${h}px`;
 		}
 		this.theme ??= this.readTheme();
-		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme);
+		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
+		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets);
 		this.placeLayer();
 		this.updateZoomLabel();
+		this.updateSheetLabel();
 		this.lastDrawMs = performance.now() - t0;
 		const waiters = this.settleWaiters;
 		this.settleWaiters = [];
@@ -193,8 +281,16 @@ export class InfinitePaper {
 	// ---------- the camera ----------
 
 	private clamp(cam: PaperCamera): PaperCamera {
-		const z = Math.min(maxZoom(cam.cx, cam.cy), Math.max(MIN_ZOOM, cam.z));
-		return z === cam.z ? cam : { ...cam, z };
+		let z = Math.min(maxZoom(cam.cx, cam.cy), Math.max(MIN_ZOOM, cam.z));
+		const sheet = this.single ? this.sheets[this.sheetIdx] : undefined;
+		if (!sheet) return z === cam.z ? cam : { ...cam, z };
+		// One page at a time: the view stays on the sheet (it can't zoom out past the whole sheet).
+		const r = this.el.getBoundingClientRect();
+		const w = Math.max(1, r.width);
+		const h = Math.max(1, r.height);
+		z = Math.max(z, Math.min(w / sheet.width, h / sheet.height) * 0.96);
+		const keep = (c: number, start: number, size: number, half: number) => (size <= 2 * half ? start + size / 2 : Math.min(start + size - half, Math.max(start + half, c)));
+		return { z, cx: keep(cam.cx, sheet.x, sheet.width, w / 2 / z), cy: keep(cam.cy, sheet.y, sheet.height, h / 2 / z) };
 	}
 
 	private mid(): { x: number; y: number } {
@@ -350,8 +446,38 @@ export class InfinitePaper {
 		});
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
+			this.linking = false;
 			this.renderBar();
 		}, this.picking);
+		// Sheets of paper: turn them (the last "next" adds one), and the page format.
+		this.sheetLabel = null;
+		if (this.sheets.length) {
+			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.goSheet(this.sheetAt() - 1));
+			this.sheetLabel = bar.createSpan({ cls: "opc-paper-sheet-label" });
+			button("chevron-down", t("infinitePaper.sheetNext"), () => this.goSheet(this.sheetAt() + 1));
+		}
+		if (paperHost.api && !this.canvas.readonly) button("file-text", t("infinitePaper.format"), () => paperHost.api?.setUp(this.canvas));
+		// Pages: a link to a new page, the index of pages and subpages, back to the page above.
+		const pages = pagesHost.api;
+		if (pages) {
+			if (!this.canvas.readonly)
+				button("file-plus-2", t("infinitePaper.link"), () => {
+					this.linking = !this.linking;
+					this.picking = false;
+					if (this.linking) new Notice(t("infinitePaper.link.hint"));
+					this.renderBar();
+				}, this.linking);
+			button("list-tree", t("infinitePaper.index"), () => void pages.openIndex());
+			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
+			if (info) button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root));
+		}
+		if (!this.canvas.readonly) {
+			const pinned = !!this.ctx.data.root(this.canvas).get().paperView;
+			button(pinned ? "pin-off" : "pin", t(pinned ? "infinitePaper.openHere.on" : "infinitePaper.openHere"), () => {
+				mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ paperView: pinned ? undefined : true }));
+				this.renderBar();
+			}, pinned);
+		}
 		if (!this.canvas.readonly) {
 			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
 			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
@@ -411,9 +537,219 @@ export class InfinitePaper {
 		if (el.textContent !== text) el.setText(text);
 	}
 
+	// ---------- sheets ----------
+
+	/** The sheet the view is on: the one shown (one at a time), else the one under the middle. */
+	sheetAt(): number {
+		if (!this.sheets.length) return -1;
+		if (this.single) return this.sheetIdx;
+		let best = 0;
+		let bestD = Infinity;
+		this.sheets.forEach((s, i) => {
+			const d = this.cam.cy < s.y ? s.y - this.cam.cy : this.cam.cy > s.y + s.height ? this.cam.cy - s.y - s.height : 0;
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		});
+		return best;
+	}
+
+	/** Goes to sheet `i` (past the last: a new sheet), at its top. */
+	goSheet(i: number): void {
+		if (!this.sheets.length || i < 0) return;
+		if (i >= this.sheets.length) {
+			if (this.canvas.readonly || !paperHost.api?.addSheet(this.canvas, true)) return;
+			this.build();
+			if (i >= this.sheets.length) return;
+		}
+		const sheet = this.sheets[i]!;
+		this.sheetIdx = i;
+		this.stopFly();
+		const r = this.el.getBoundingClientRect();
+		const fit = Math.min(r.width / sheet.width, r.height / sheet.height) * 0.96;
+		if (this.single) this.setCamera({ cx: sheet.x + sheet.width / 2, cy: sheet.y + sheet.height / 2, z: Math.max(this.cam.z, fit) });
+		else {
+			// The same zoom, the top of the sheet at the top of the view.
+			const z = this.cam.z;
+			const cx = sheet.width * z <= r.width ? sheet.x + sheet.width / 2 : Math.min(sheet.x + sheet.width - r.width / 2 / z, Math.max(sheet.x + r.width / 2 / z, this.cam.cx));
+			this.flyTo({ z, cx, cy: sheet.y + (r.height / 2 - 24) / z });
+		}
+		this.request();
+	}
+
+	private updateSheetLabel(): void {
+		const el = this.sheetLabel;
+		if (!el) return;
+		const text = `${this.sheetAt() + 1} / ${this.sheets.length}`;
+		if (el.textContent !== text) el.setText(text);
+	}
+
+	// ---------- pages ----------
+
+	/** The page shown changed (the index, a link, the bar): its own view, else its first sheet or its cards. */
+	pageShown(): void {
+		const page = pagesHost.api?.current(this.canvas) ?? "";
+		if (page === this.page) return this.boardChanged();
+		this.pageCams.set(this.page, this.camera());
+		this.page = page;
+		this.sheetIdx = 0;
+		this.build();
+		this.renderBar();
+		const saved = this.pageCams.get(page);
+		if (saved) this.setCamera(saved);
+		else if (this.sheets.length) this.goSheet(0);
+		else this.fitAll();
+		this.request();
+	}
+
+	/** Follows a page link (the card at the other end), keeping the zoom when the card shows well at it. */
+	follow(id: string): boolean {
+		const target = pagesHost.api?.follow(this.canvas, id);
+		if (!target) return false;
+		this.pageShown();
+		const r = this.el.getBoundingClientRect();
+		const shown = target.width * this.cam.z;
+		const z = shown >= 40 && shown <= r.width * 0.9 ? this.cam.z : (r.width * 0.4) / Math.max(1, target.width);
+		this.stopFly();
+		this.flyTo({ cx: target.x + target.width / 2, cy: target.y + target.height / 2, z });
+		return true;
+	}
+
+	/** The page link card under a point on screen. */
+	private linkAt(clientX: number, clientY: number): string | null {
+		if (this.modelDirty) this.build();
+		const p = this.toBoard(clientX, clientY);
+		for (let i = this.cards.length - 1; i >= 0; i--) {
+			const c = this.cards[i]!;
+			if (c.link && p.x >= c.x && p.y >= c.y && p.x <= c.x + c.w && p.y <= c.y + c.h) return c.id;
+		}
+		return null;
+	}
+
+	/** Asks a name, then makes the new page linked from (clientX, clientY) and goes there. */
+	newLinkedPage(clientX: number, clientY: number, name?: string): void {
+		const pages = pagesHost.api;
+		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
+		const at = this.toBoard(clientX, clientY);
+		const make = (title: string) => {
+			const made = pages.newLinkedPage(this.canvas, at, title);
+			if (!made) return;
+			// Where it was asked from, the link card sits at the size of the writing there.
+			pages.show(this.canvas, made.page);
+			this.pageShown();
+			const r = this.el.getBoundingClientRect();
+			const root = made.root;
+			const sheet = this.sheets[0];
+			if (sheet) this.goSheet(0);
+			else this.flyTo({ cx: root.x + root.width / 2, cy: root.y + root.height / 2, z: Math.min(2, (r.width * 0.4) / Math.max(1, root.width)) });
+		};
+		const initial = this.ctx.t("infinitePaper.newPage.default", { n: String(pages.pages(this.canvas).length + 1) });
+		if (name !== undefined) make(name || initial);
+		else new PageNameModal(this.app, this.ctx.t as (key: string, vars?: Record<string, string>) => string, initial, make).open();
+	}
+
+	/** Puts a card listing every page and subpage (kept up to date) where the finger is. */
+	private indexCardAt(clientX: number, clientY: number): void {
+		const card = pagesHost.api?.insertIndexCard(this.canvas, this.toBoard(clientX, clientY));
+		if (card) this.boardChanged();
+	}
+
+	/** A finger held still: the paper's menu at that point. */
+	private longPress(clientX: number, clientY: number): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		const link = this.linkAt(clientX, clientY);
+		if (link) menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.follow")).setIcon("arrow-right-from-line").onClick(() => this.follow(link)));
+		if (pagesHost.api && !this.canvas.readonly) {
+			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
+		}
+		if (this.sheets.length) {
+			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.goSheet(this.sheetAt() + 1)));
+		}
+		menu.showAtPosition({ x: clientX, y: clientY });
+	}
+
+	// ---------- the question at a sheet's edge ----------
+
+	private sheetIndexAt(p: { x: number; y: number }): number {
+		return this.sheets.findIndex((s) => p.x >= s.x && p.y >= s.y && p.x <= s.x + s.width && p.y <= s.y + s.height);
+	}
+
+	/** After a stroke: one that started on a sheet and went past its edge asks to go on on a new page. */
+	private checkEdge(): void {
+		const from = this.strokeSheet;
+		this.strokeSheet = -1;
+		if (this.modelDirty) this.build();
+		let out: { x: number; y: number } | null = null;
+		for (const c of this.carriers) {
+			const k = c.frame.s ?? 1;
+			for (const st of c.strokes) {
+				if (this.seen.has(st)) continue;
+				this.seen.add(st);
+				const sheet = this.sheets[from];
+				if (!sheet || !(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk) continue;
+				const g = strokeGeom(st);
+				const pad = 1 / this.cam.z;
+				const x0 = c.frame.x + g.minX * k;
+				const y0 = c.frame.y + g.minY * k;
+				const x1 = c.frame.x + g.maxX * k;
+				const y1 = c.frame.y + g.maxY * k;
+				if (x0 < sheet.x - pad || y0 < sheet.y - pad || x1 > sheet.x + sheet.width + pad || y1 > sheet.y + sheet.height + pad) {
+					const n = st.pts.length;
+					out = n >= 2 ? { x: c.frame.x + (st.pts[n - 3] ?? st.pts[0]!) * k, y: c.frame.y + (st.pts[n - 2] ?? st.pts[1]!) * k } : { x: x1, y: y1 };
+				}
+			}
+		}
+		if (out) this.askEdge(out, from);
+	}
+
+	private askEdge(at: { x: number; y: number }, from: number): void {
+		this.ask?.remove();
+		const t = this.ctx.t;
+		const box = this.el.createDiv({ cls: "opc-paper-ask" });
+		this.ask = box;
+		box.addEventListener("pointerdown", (e) => e.stopPropagation());
+		box.createSpan({ text: t("infinitePaper.edge.ask") });
+		const close = () => {
+			box.remove();
+			if (this.ask === box) this.ask = null;
+		};
+		const add = (label: string, run: () => void, cta = false) => {
+			const b = box.createEl("button", { text: label, cls: cta ? "mod-cta" : "" });
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				close();
+				run();
+			});
+		};
+		add(t("infinitePaper.edge.next"), () => this.goSheet(from + 1), true);
+		if (pagesHost.api) {
+			add(t("infinitePaper.edge.linked"), () => {
+				const r = this.el.getBoundingClientRect();
+				// The link card goes where the stroke left the sheet (in view coordinates for newLinkedPage).
+				this.newLinkedPage(r.left + r.width / 2 + (at.x - this.cam.cx) * this.cam.z, r.top + r.height / 2 + (at.y - this.cam.cy) * this.cam.z);
+			});
+		}
+		add(t("infinitePaper.edge.no"), () => undefined);
+		this.el.win.setTimeout(() => {
+			if (this.ask === box) close();
+		}, 9000);
+	}
+
 	// ---------- input ----------
 
 	private onPick = (e: PointerEvent) => {
+		if (this.linking && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar")) {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			this.linking = false;
+			this.renderBar();
+			this.newLinkedPage(e.clientX, e.clientY);
+			return;
+		}
 		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
@@ -437,15 +773,39 @@ export class InfinitePaper {
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
 			this.pan = null;
+			this.cancelPress();
 			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
 			return;
 		}
 		if (this.pointers.size > 2) return;
 		this.pan = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		// A tap follows a page link; a finger held still opens the paper's menu.
+		this.cancelPress();
+		if (e.pointerType !== "pen") {
+			const x = e.clientX;
+			const y = e.clientY;
+			const press = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0 };
+			press.timer = this.el.win.setTimeout(() => {
+				if (this.press !== press || press.moved || this.pointers.size !== 1) return;
+				press.long = true;
+				this.longPress(x, y);
+			}, LONG_PRESS_MS);
+			this.press = press;
+		}
 	};
+
+	private cancelPress(): void {
+		if (this.press) this.el.win.clearTimeout(this.press.timer);
+		this.press = null;
+	}
 
 	private onMove = (e: PointerEvent) => {
 		if (!this.pointers.has(e.pointerId)) return;
+		const press = this.press;
+		if (press && press.id === e.pointerId && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP) {
+			press.moved = true;
+			this.el.win.clearTimeout(press.timer);
+		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (this.pinch && this.pointers.size >= 2) {
 			const [a, b] = [...this.pointers.values()];
@@ -466,6 +826,14 @@ export class InfinitePaper {
 	};
 
 	private onUp = (e: PointerEvent) => {
+		const press = this.press;
+		if (press && press.id === e.pointerId) {
+			this.cancelPress();
+			if (!press.moved && !press.long && performance.now() - press.t < 450) {
+				const link = this.linkAt(e.clientX, e.clientY);
+				if (link) this.follow(link);
+			}
+		}
 		this.pointers.delete(e.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.pan?.id === e.pointerId) this.pan = null;
@@ -477,6 +845,7 @@ export class InfinitePaper {
 	};
 
 	private onCancel = (e: PointerEvent) => {
+		if (this.press?.id === e.pointerId) this.cancelPress();
 		this.pointers.delete(e.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.pan?.id === e.pointerId) this.pan = null;
@@ -544,7 +913,16 @@ export class InfinitePaper {
 			host: this.el,
 			inkOnly: true,
 			fingersNavigate: true,
-			toCanvas: (x, y) => this.toBoard(x, y),
+			toCanvas: (x, y, press) => {
+				const p = this.toBoard(x, y);
+				if (press) {
+					// The strokes there before this one, and the sheet it starts on (the edge question).
+					if (this.modelDirty) this.build();
+					for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
+					this.strokeSheet = this.sheetIndexAt(p);
+				}
+				return p;
+			},
 			scale: () => this.cam.z,
 			penScale: () => 1 / this.cam.z,
 			inkScale: () => inkBucket(this.cam.z),
@@ -562,7 +940,14 @@ export class InfinitePaper {
 			},
 			settled: () =>
 				new Promise<void>((resolve) => {
-					this.settleWaiters.push(resolve);
+					this.settleWaiters.push(() => {
+						resolve();
+						try {
+							this.checkEdge();
+						} catch (e) {
+							logError("infinite-paper: edge", e);
+						}
+					});
 					this.boardChanged();
 				}),
 			pan: (dx, dy) => this.panBy(dx, dy),
@@ -591,6 +976,8 @@ export class InfinitePaper {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.cancelPress();
+		this.ask?.remove();
 		this.stopFly();
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
 		if (this.inking) inkHost.api?.stop(this.canvas);

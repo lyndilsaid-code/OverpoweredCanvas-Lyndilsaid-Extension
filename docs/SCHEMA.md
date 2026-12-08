@@ -55,6 +55,7 @@ interface OpcRoot {                       // file root "x-opc"
   pages?: { id: string; anchor: string; root: string; parent?: string }[];
                                           // Pages: `anchor` = the card left in the parent page (absent parent =
                                           // main page), `root` = the page's first card (a copy of the anchor)
+  pageIndexCards?: string[];              // text cards listing every page and subpage as links (kept up to date)
   childOrder?: Record<string, string[]>;  // parent card id → its children in outline order (sibling order).
                                           // Written by drops on "Add as child / sibling", Tab / Enter, the column
                                           // view's + buttons, a hand move among siblings, a radial layout and a
@@ -83,7 +84,9 @@ interface OpcRoot {                       // file root "x-opc"
     stacks?: Record<string, { x: number; y: number; count?: number }>;
                                           // page of the canvas ("" = main) → top-left of its stack of sheets
                                           // (board px, 1 mm = 96/25.4 px) and sheets added by hand
+    single?: boolean;                     // Infinite paper: one sheet at a time (view kept on the sheet)
   };
+  paperView?: boolean;                    // the canvas opens straight in the Infinite paper
 }
 
 // "right" | "left" | "down" | "up" | "balanced" | "radial" | "layered-right" | "layered-left" |

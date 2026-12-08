@@ -44,10 +44,24 @@ export interface PaperCard {
 	label: string;
 	group: boolean;
 	zIndex: number;
+	/** A link to another page (Pages): marked, and a tap follows it. */
+	link?: boolean;
+}
+
+/** A sheet of paper (page format) on the board. */
+export interface PaperSheet {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
 }
 
 export interface PaperTheme {
 	dark: boolean;
+	/** The sheets' color and the color around them. */
+	page?: string;
+	desk?: string;
+	accent?: string;
 	card: string;
 	border: string;
 	text: string;
@@ -60,6 +74,7 @@ export interface DrawStats {
 	dots: number;
 	precise: number;
 	cards: number;
+	sheets: number;
 }
 
 /** Board units under the precision of a double, from this zoom on the view is not sharp: the camera stops there. */
@@ -159,8 +174,8 @@ const CLAMP_PX = 1e6;
  * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
  * and cards must come sorted by zIndex.
  */
-export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme): DrawStats {
-	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0 };
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = []): DrawStats {
+	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0 };
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
@@ -172,12 +187,46 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	const sy = (y: number) => (y - cam.cy) * z + my;
 	const visible = (x0: number, y0: number, x1: number, y1: number) => x1 >= -2 && y1 >= -2 && x0 <= w + 2 && y0 <= h + 2;
 
-	// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
-	// the browser keeps its own numbers in single precision, so a card millions of pixels wide is
-	// drawn as the part on screen, with its edges exactly where they are.
+	// Sheets of paper under everything, on a desk of another shade, numbered at their foot.
 	g.setTransform(dpr, 0, 0, dpr, 0, 0);
 	const M = 64;
 	const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
+	if (sheets.length) {
+		g.fillStyle = theme.desk ?? (theme.dark ? "#1b1b1b" : "#e4e4e4");
+		g.fillRect(0, 0, w, h);
+		sheets.forEach((s, i) => {
+			const x0 = sx(s.x);
+			const y0 = sy(s.y);
+			const x1 = sx(s.x + s.width);
+			const y1 = sy(s.y + s.height);
+			if (!visible(x0, y0, x1, y1)) return;
+			stats.sheets++;
+			const bx = cut(x0, w);
+			const by = cut(y0, h);
+			const bw = cut(x1, w) - bx;
+			const bh = cut(y1, h) - by;
+			g.fillStyle = theme.page ?? (theme.dark ? "#2a2a2a" : "#ffffff");
+			g.fillRect(bx, by, bw, bh);
+			g.strokeStyle = theme.border;
+			g.lineWidth = 1;
+			g.strokeRect(bx, by, bw, bh);
+			const size = Math.min(14, Math.max(0, 14 * z * 2));
+			if (size >= 7 && y1 + 4 <= h + 20) {
+				g.fillStyle = theme.text;
+				g.globalAlpha = 0.5;
+				g.font = `${size}px ${theme.font}`;
+				g.textBaseline = "top";
+				g.textAlign = "center";
+				g.fillText(String(i + 1), (Math.max(x0, 0) + Math.min(x1, w)) / 2, y1 + 4);
+				g.textAlign = "start";
+				g.globalAlpha = 1;
+			}
+		});
+	}
+
+	// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
+	// the browser keeps its own numbers in single precision, so a card millions of pixels wide is
+	// drawn as the part on screen, with its edges exactly where they are.
 	for (const c of cards) {
 		const x0 = sx(c.x);
 		const y0 = sy(c.y);
@@ -200,10 +249,24 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				g.globalAlpha = 1;
 			}
 		}
-		g.strokeStyle = c.border || theme.border;
-		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
+		g.strokeStyle = c.link ? (theme.accent ?? c.border ?? theme.border) : c.border || theme.border;
+		g.lineWidth = c.link ? Math.min(3, Math.max(1, 3 * z)) : Math.min(2, Math.max(0.5, 2 * z));
 		g.setLineDash(c.group ? [6, 4] : []);
 		g.strokeRect(bx, by, bw, bh);
+		if (c.link && x1 - x0 > 28 && y1 - y0 > 20) {
+			// A small arrow out of the corner: "this leads somewhere".
+			const r = Math.min(x1, w + M) - 8;
+			const t = Math.max(y0, -M) + 8;
+			g.strokeStyle = theme.accent ?? theme.text;
+			g.lineWidth = 1.6;
+			g.beginPath();
+			g.moveTo(r - 9, t + 9);
+			g.lineTo(r, t);
+			g.moveTo(r - 6, t);
+			g.lineTo(r, t);
+			g.lineTo(r, t + 6);
+			g.stroke();
+		}
 		if (c.label && 16 * z >= 5) {
 			g.save();
 			g.beginPath();

@@ -36,6 +36,15 @@ export interface PagesApi {
 	 * region. One undo step. Null when it could not be added.
 	 */
 	insertWithPages(canvas: CanvasLike, data: CanvasFileData, center: { x: number; y: number }): CanvasNodeLike[] | null;
+	/** A new empty page linked from `at` on the page shown (both cards titled `title`). One undo step. */
+	newLinkedPage(canvas: CanvasLike, at: { x: number; y: number }, title: string): { page: string; root: CanvasNodeLike } | null;
+	/** Adds a card listing every page and subpage as links (kept up to date), centered on `at`. */
+	insertIndexCard(canvas: CanvasLike, at: { x: number; y: number }): CanvasNodeLike | null;
+	/** Shows the other end of a page link and returns its card (null: `id` is no page link). */
+	follow(canvas: CanvasLike, id: string): CanvasNodeLike | null;
+	/** The card leads to a page or back from one. */
+	isLink(canvas: CanvasLike, id: string): boolean;
+	pages(canvas: CanvasLike): PageInfo[];
 }
 
 /** What the index and the bar show: the pages of a canvas on the board or in another view. */

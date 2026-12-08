@@ -3,7 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
-import { addIcon, Setting, setIcon, setTooltip } from "obsidian";
+import { addIcon, Setting, setIcon, setTooltip, type EventRef } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike } from "../../internals/types";
@@ -14,6 +14,10 @@ import { InfinitePaper } from "./view";
 interface Settings {
 	/** How much one tap on the zoom buttons zooms (in and back out by the same amount). */
 	zoomStep: number;
+	/** A stroke that leaves its sheet asks "continue on a new page?". */
+	edgeAsk: boolean;
+	/** Every canvas opens straight in the Infinite paper (else only those pinned to it). */
+	openAll: boolean;
 }
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
@@ -29,11 +33,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6 },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
-		const v = Number((raw as Partial<Settings> | undefined)?.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6 };
+		const r = (raw ?? {}) as Partial<Settings>;
+		const v = Number(r.zoomStep);
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -106,6 +111,22 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.on("node-moved", (n) => changed(n.canvas));
 		ctx.on("data-load", (c) => changed(c));
 		ctx.on("history-apply", (c) => changed(c));
+		ctx.on("root-extra-change", (c) => changed(c));
+		const ws = ctx.app.workspace as unknown as { on(name: string, cb: (canvas: CanvasLike) => void): EventRef };
+		// Another page shown (the index, a link, the pages bar): the paper goes with it.
+		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
+		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
+
+		// Phase 2: a canvas pinned to the paper (or every canvas, by the setting) opens in it. Once
+		// per file in a tab: closed by hand, it stays closed until the file is opened again.
+		const autoDone = new WeakMap<CanvasLike, string>();
+		const auto = (canvas: CanvasLike) => {
+			const path = canvas.view?.file?.path;
+			if (!path || autoDone.get(canvas) === path) return;
+			autoDone.set(canvas, path);
+			if (!papers.has(canvas) && (ctx.settings.openAll || ctx.data.root(canvas).get().paperView)) open(canvas);
+		};
+		ctx.on("data-load", (c) => auto(c));
 		ctx.registerEvent(ctx.app.workspace.on("css-change", () => papers.forEach((p) => p.refresh())));
 
 		ctx.register(() => [...papers.keys()].forEach(close));
@@ -136,6 +157,7 @@ export const infinitePaperModule = defineModule<Settings>({
 				setTooltip(item, ctx.t("infinitePaper.toggle"), { placement: "left" });
 				item.addEventListener("click", () => toggle(canvas));
 			}
+			auto(canvas);
 			return () => {
 				group?.remove();
 				close(canvas);
@@ -151,5 +173,13 @@ export const infinitePaperModule = defineModule<Settings>({
 				for (const k of ZOOM_STEPS) d.addOption(String(k), `×${k}`);
 				d.setValue(String(ctx.settings.zoomStep)).onChange((v) => void ctx.updateSettings({ zoomStep: Number(v) }));
 			});
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.edgeAsk.name"))
+			.setDesc(ctx.t("infinitePaper.edgeAsk.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.edgeAsk).onChange((v) => void ctx.updateSettings({ edgeAsk: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.openAll.name"))
+			.setDesc(ctx.t("infinitePaper.openAll.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.openAll).onChange((v) => void ctx.updateSettings({ openAll: v })));
 	},
 });

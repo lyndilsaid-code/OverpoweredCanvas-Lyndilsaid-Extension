@@ -7,7 +7,7 @@ import { mapRootOf, relayoutMap } from "../auto-layout/arrange";
 import { centerOn, mutate, nodeType, randomId, renderedZ, selectedNodes } from "../shared";
 import { pageSources, pagesHost, type PagesSource } from "./api";
 import { renderPagesBar } from "./bar";
-import { boundsOf, branchOf, cardLink, freeRegion, pageChildren, pointLinksAt, titleOf, withLink, withoutLink, withoutPage, type PlanNode } from "./logic";
+import { boundsOf, branchOf, cardLink, freeRegion, indexMarkdown, pageChildren, pointLinksAt, titleOf, withLink, withoutLink, withoutPage, type PlanNode } from "./logic";
 import { logError } from "../../core/log";
 import { debugMode, debugNotice } from "../../core/debug";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
@@ -126,6 +126,7 @@ export const pagesModule = defineModule<PagesSettings>({
 			canvas.wrapperEl.toggleClass("opc-has-pages", hasPages(canvas));
 			renderBar(canvas);
 			refreshViews();
+			refreshIndexCards(canvas);
 		};
 
 		/** Selected cards on pages not shown are let go. */
@@ -377,6 +378,106 @@ export const pagesModule = defineModule<PagesSettings>({
 			ctx.events.emit("page-merged", canvas, pageId);
 		};
 
+		/**
+		 * A new empty page linked from a point of the page shown (the Infinite paper's "link to a new
+		 * page"): a card there leads to the new page, whose first card (same title) leads back. One undo
+		 * step. Returns the new page and its first card.
+		 */
+		const newLinkedPage = (canvas: CanvasLike, at: { x: number; y: number }, title: string, size = { width: 260, height: 60 }): { page: string; root: CanvasNodeLike } | null => {
+			if (canvas.readonly) return null;
+			const pageId = randomId(8);
+			const parentPage = current(canvas);
+			const anchorId = randomId();
+			const rootId = randomId();
+			const linktext = linktextOf(canvas);
+			const region = freeRegion(planNodes(canvas));
+			const height = size.height + LINK_ROOM;
+			const card = (id: string, x: number, y: number, to: string, page: string): CanvasNodeData =>
+				({ id, type: "text", x: Math.round(x), y: Math.round(y), width: size.width, height, text: withLink(title, cardLink(linktext, to, label())), "x-opc": { v: 1, ...(page ? { page } : {}) } }) as CanvasNodeData;
+			const anchorData = card(anchorId, at.x - size.width / 2, at.y - height / 2, rootId, parentPage);
+			const rootData = card(rootId, region.x, region.y, anchorId, pageId);
+			let root: CanvasNodeLike | undefined;
+			ours.add(anchorId);
+			ours.add(rootId);
+			const ok = mutate(ctx, canvas, () => {
+				canvas.importData({ nodes: [anchorData, rootData], edges: [] }, false);
+				root = canvas.nodes.get(rootId);
+				if (!root || !canvas.nodes.get(anchorId)) throw new Error("the page's cards were not created");
+				ctx.data.root(canvas).set({ pages: [...pagesOf(canvas), { id: pageId, anchor: anchorId, root: rootId, ...(parentPage ? { parent: parentPage } : {}) }] });
+			});
+			ours.delete(anchorId);
+			ours.delete(rootId);
+			if (!ok || !root) return null;
+			decorate(canvas);
+			return { page: pageId, root };
+		};
+
+		/** The card at the other end of a page link (shown, on its page), or null when `id` is no page link. */
+		const follow = (canvas: CanvasLike, id: string): CanvasNodeLike | null => {
+			const node = canvas.nodes.get(id);
+			if (!node) return null;
+			const l = pageLinkOf(canvas, node);
+			const target = l.leadsTo ? l.leadsTo.root : l.rootOf ? l.rootOf.anchor : null;
+			if (!target || !canvas.nodes.get(target)) return null;
+			goTo(canvas, target);
+			return canvas.nodes.get(target) ?? null;
+		};
+
+		// ---------- page index cards ----------
+
+		const indexCardsOf = (canvas: CanvasLike) => ctx.data.root(canvas).get().pageIndexCards ?? [];
+		const indexText = (canvas: CanvasLike) => {
+			const linktext = linktextOf(canvas);
+			return indexMarkdown(ctx.t("pages.index"), pagesOf(canvas), (page) => plainTitle(pageTitle(canvas, page)), (root, title) => cardLink(linktext, root, title || ctx.t("pages.untitled")));
+		};
+		const indexTimers = new WeakMap<CanvasLike, number>();
+		/** Index cards follow the pages (made, merged, renamed) a moment later; not a step of their own. */
+		const refreshIndexCards = (canvas: CanvasLike) => {
+			if (canvas.readonly || indexCardsOf(canvas).length === 0) return;
+			window.clearTimeout(indexTimers.get(canvas));
+			indexTimers.set(
+				canvas,
+				window.setTimeout(() => {
+					if (replaying > 0 || !canvas.wrapperEl.isConnected) return;
+					const ids = indexCardsOf(canvas);
+					const alive = ids.filter((id) => canvas.nodes.get(id));
+					const text = indexText(canvas);
+					let changed = false;
+					for (const id of alive) {
+						const n = canvas.nodes.get(id)!;
+						if (nodeType(n) !== "text" || n.text === text) continue;
+						n.setData({ ...n.getData(), text });
+						changed = true;
+					}
+					if (alive.length !== ids.length) {
+						try {
+							ctx.data.root(canvas).set({ pageIndexCards: alive.length ? alive : undefined }, { history: false });
+						} catch (e) {
+							logError("[overpowered-canvas] pages: index cards", e);
+						}
+					}
+					if (changed) canvas.requestSave();
+				}, 250),
+			);
+		};
+		/** A card listing every page and subpage as links, centered on `at` (one undo step). */
+		const insertIndexCard = (canvas: CanvasLike, at: { x: number; y: number }): CanvasNodeLike | null => {
+			if (canvas.readonly) return null;
+			const id = randomId();
+			const text = indexText(canvas);
+			const lines = text.split("\n").length;
+			const width = 320;
+			const height = Math.min(1200, 40 + lines * 28);
+			let card: CanvasNodeLike | undefined;
+			const ok = mutate(ctx, canvas, () => {
+				canvas.importData({ nodes: [{ id, type: "text", text, x: Math.round(at.x - width / 2), y: Math.round(at.y - height / 2), width, height } as CanvasNodeData], edges: [] }, false);
+				card = canvas.nodes.get(id);
+				if (!card) throw new Error("the index card was not created");
+				ctx.data.root(canvas).set({ pageIndexCards: [...indexCardsOf(canvas), id] });
+			});
+			return ok ? (card ?? null) : null;
+		};
+
 		// ---------- a copy with pages (templates) ----------
 
 		const insertWithPages = (canvas: CanvasLike, data: CanvasFileData, center: { x: number; y: number }): CanvasNodeLike[] | null => {
@@ -587,6 +688,10 @@ export const pagesModule = defineModule<PagesSettings>({
 			edge.lineEndGroupEl.toggleClass(HIDDEN, hidden);
 		});
 		ctx.on("node-removed", (node) => refreshViews(node.canvas));
+		// A page's title is its first card's first line: the index cards follow a rename.
+		ctx.on("node-set-data", (node) => {
+			if (indexCardsOf(node.canvas).length && pagesOf(node.canvas).some((p) => p.root === node.id)) refreshIndexCards(node.canvas);
+		});
 		ctx.onSettingsChange(() => {
 			for (const c of ctx.canvases()) decorate(c);
 		});
@@ -645,6 +750,11 @@ export const pagesModule = defineModule<PagesSettings>({
 				}
 			},
 			insertWithPages: (canvas, data, center) => insertWithPages(canvas, data, center),
+			newLinkedPage: (canvas, at, title) => newLinkedPage(canvas, at, title),
+			insertIndexCard: (canvas, at) => insertIndexCard(canvas, at),
+			follow: (canvas, id) => follow(canvas, id),
+			isLink: (canvas, id) => pagesOf(canvas).some((p) => p.anchor === id || p.root === id),
+			pages: (canvas) => pagesOf(canvas),
 		};
 		ctx.register(() => (pagesHost.api = null));
 
@@ -702,6 +812,10 @@ export const pagesModule = defineModule<PagesSettings>({
 		command("place-branch", ctx.t("pages.placeBranch"), "move", (c) => !c.readonly && !!oneCard(c), (c) => startPlacing(c, oneCard(c)!));
 		command("put-branch-here", ctx.t("pages.placing.put"), "map-pin", (c) => placing.has(c), (c) => void placeHere(c));
 		ctx.addCommand({ id: "open-index", name: ctx.t("pages.index.open"), icon: "list-tree", callback: () => void openIndex() });
+		command("insert-index-card", ctx.t("pages.indexCard"), "list-tree", (c) => !c.readonly, (c) => {
+			const card = insertIndexCard(c, { x: c.x, y: c.y });
+			if (card) c.selectOnly(card);
+		});
 		command("main-page", ctx.t("pages.goMain"), "home", (c) => hasPages(c) && current(c) !== "", (c) => show(c, ""));
 		command("parent-page", ctx.t("pages.goUp"), "arrow-up-left", (c) => hasPages(c) && current(c) !== "", (c) => {
 			const info = pagesOf(c).find((p) => p.id === current(c));

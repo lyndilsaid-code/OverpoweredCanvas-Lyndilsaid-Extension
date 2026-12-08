@@ -187,8 +187,16 @@ pipette then a tap on a stroke zooms so the pen writes at that stroke's size, an
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
-smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers the view on this device. Phase 1 of Part 3: cards show as plain boxes for now;
-cards at any size, artist tools, bookmarks, panes and speed on very large drawings come next.
+smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers the view on this device.
+With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the
+last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook. A stroke that goes past its
+sheet's edge asks **Continue on a new page?** (next page or a new linked page; setting **Ask to continue on a new
+page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
+tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
+lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
+canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
+Cards still show as plain boxes; cards at any size, writing pens and artist tools, named bookmarks, panes and speed on
+very large drawings come next.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
@@ -385,6 +393,8 @@ the links between a card and its page at the end of their lines, and a page can 
 the card it comes from, the pages index or the command palette), or all of them at once (**Bring all pages back into the map**). Or move a branch to
 another spot of the same page, linked the same way. Without the plugin the pages simply sit side
 by side on the board.
+**Add a card with the index of pages and subpages** puts a card that lists every page as a link
+(subpages indented) and keeps it up to date when pages are made, renamed or brought back.
 
 **Text pages** — a second view of the same canvas, for studying in text: each page reads as an
 outline (a map's root is a heading, the rest nested bullets, every other map on the page gets its
@@ -545,7 +555,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off.
+The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;

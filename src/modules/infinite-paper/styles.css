@@ -58,3 +58,32 @@ body.opc-mod-infinite-paper .opc-paper-zoom {
 	box-shadow: none;
 	color: var(--text-muted);
 }
+body.opc-mod-infinite-paper .opc-paper-sheet-label {
+	min-width: 44px;
+	text-align: center;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+}
+/* "Continue on a new page?" after a stroke left its sheet. */
+body.opc-mod-infinite-paper .opc-paper-ask {
+	position: absolute;
+	left: 50%;
+	top: calc(var(--size-4-3) + env(safe-area-inset-top, 0px));
+	transform: translateX(-50%);
+	z-index: 5;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-2-3);
+	max-width: calc(100% - 24px);
+	padding: var(--size-2-3) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-infinite-paper .opc-paper-ask button {
+	min-height: 36px;
+}
