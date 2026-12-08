@@ -828,6 +828,8 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.openAll.desc": "बंद: केवल कागज़ की बार पर पिन बटन से पिन किए गए कैनवास सीधे इसमें खुलते हैं। बोर्ड एक टैप दूर रहता है (X बटन)।",
 	"infinitePaper.linkSize.name": "पेज लिंक आइकन का आकार",
 	"infinitePaper.linkSize.desc": "गोल लिंक चिह्न हर ज़ूम पर स्क्रीन पर यही आकार रखता है।",
+	"infinitePaper.linkNames.name": "लिंक आइकन के बगल में पेज का नाम दिखाएँ",
+	"infinitePaper.linkNames.desc": "बंद: दूसरे पेज का लिंक केवल छोटा गोल आइकन होता है, काग़ज़ में और बोर्ड पर।",
 	"infinitePaper.sheetPrev": "पिछला पेज",
 	"infinitePaper.sheetNext": "अगला पेज (आखिरी के बाद एक जोड़ता है)",
 	"infinitePaper.format": "पेज फ़ॉर्मेट…",

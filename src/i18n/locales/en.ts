@@ -830,6 +830,8 @@ export const en = {
 	"infinitePaper.openAll.desc": "Off: only canvases pinned with the pin button on the paper's bar open straight in it. The board stays one tap away (the X button).",
 	"infinitePaper.linkSize.name": "Page link icon size",
 	"infinitePaper.linkSize.desc": "The round link sign keeps this size on screen at every zoom.",
+	"infinitePaper.linkNames.name": "Show the page's name beside link icons",
+	"infinitePaper.linkNames.desc": "Off: a link to another page is only the small round icon, in the paper and on the board.",
 	"infinitePaper.sheetPrev": "Previous page",
 	"infinitePaper.sheetNext": "Next page (adds one after the last)",
 	"infinitePaper.format": "Page format…",

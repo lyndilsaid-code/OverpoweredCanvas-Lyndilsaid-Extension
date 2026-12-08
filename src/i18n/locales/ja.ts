@@ -828,6 +828,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.openAll.desc": "オフ：紙のバーのピンボタンで固定したキャンバスだけが直接開きます。ボードにはいつでも戻れます（X ボタン）。",
 	"infinitePaper.linkSize.name": "ページリンクのアイコンの大きさ",
 	"infinitePaper.linkSize.desc": "丸いリンク記号は、どのズームでも画面上でこの大きさを保ちます。",
+	"infinitePaper.linkNames.name": "リンクアイコンの横にページ名を表示",
+	"infinitePaper.linkNames.desc": "オフ:別のページへのリンクは、紙の上でもボード上でも小さな丸いアイコンだけになります。",
 	"infinitePaper.sheetPrev": "前のページ",
 	"infinitePaper.sheetNext": "次のページ（最後の後に1枚追加）",
 	"infinitePaper.format": "用紙サイズ…",

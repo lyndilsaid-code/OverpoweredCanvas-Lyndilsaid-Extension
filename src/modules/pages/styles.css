@@ -182,9 +182,13 @@ body.opc-mod-pages .canvas-node.opc-link-sign.is-selected .canvas-node-container
 body.opc-mod-pages .canvas-node.opc-link-sign.is-focused .canvas-node-container {
 	border-color: var(--interactive-accent);
 }
+body.opc-mod-pages .canvas-node.opc-link-sign .canvas-node-container,
+body.opc-mod-pages .canvas-node.opc-link-sign .canvas-node-content,
+body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view {
+	overflow: visible;
+}
 body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view {
 	padding: 0 6px;
-	overflow: hidden;
 }
 body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view p {
 	margin: 0;
@@ -193,15 +197,23 @@ body.opc-mod-pages .canvas-node.opc-link-sign .markdown-preview-view p {
 body.opc-mod-pages .canvas-node.opc-link-sign a.internal-link {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
+	gap: calc(8px * var(--zoom-multiplier, 1));
 	color: var(--text-normal);
 	text-decoration: none;
+	font-size: calc(var(--font-text-size, 16px) * var(--zoom-multiplier, 1));
+	white-space: nowrap;
+}
+/* The name is shown only when the setting asks for it: by default the sign is the icon alone. */
+body.opc-mod-pages:not(.opc-link-sign-names) .canvas-node.opc-link-sign a.internal-link {
+	font-size: 0;
+	gap: 0;
 }
 body.opc-mod-pages .canvas-node.opc-link-sign a.internal-link::before {
 	content: "";
 	flex: none;
-	width: 28px;
-	height: 28px;
+	/* The same size on screen at any zoom (the board's own multiplier for its labels). */
+	width: calc(28px * var(--zoom-multiplier, 1));
+	height: calc(28px * var(--zoom-multiplier, 1));
 	border-radius: 50%;
 	background-color: var(--interactive-accent);
 	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");

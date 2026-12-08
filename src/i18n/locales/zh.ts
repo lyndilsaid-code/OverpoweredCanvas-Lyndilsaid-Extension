@@ -828,6 +828,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.openAll.desc": "关闭：只有用纸张工具栏上的图钉按钮固定的画布会直接在其中打开。随时可回到白板（X 按钮）。",
 	"infinitePaper.linkSize.name": "页面链接图标大小",
 	"infinitePaper.linkSize.desc": "圆形链接标志在任何缩放下都保持屏幕上的这个大小。",
+	"infinitePaper.linkNames.name": "在链接图标旁显示页面名称",
+	"infinitePaper.linkNames.desc": "关闭：指向其他页面的链接在纸上和画板上都只显示小圆形图标。",
 	"infinitePaper.sheetPrev": "上一页",
 	"infinitePaper.sheetNext": "下一页（在最后一页之后添加一页）",
 	"infinitePaper.format": "纸张格式…",

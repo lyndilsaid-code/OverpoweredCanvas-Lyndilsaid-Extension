@@ -74,6 +74,8 @@ export interface PaperTheme {
 	accent?: string;
 	/** Page link icons: their size on screen (px), the same at every zoom. */
 	linkSize?: number;
+	/** Page link icons show the page's name beside them. */
+	linkNames?: boolean;
 	card: string;
 	border: string;
 	text: string;
@@ -384,7 +386,7 @@ function drawLinkIcon(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0:
 	link(d * 0.12);
 	g.restore();
 	let x1 = cx + r;
-	if (c.label) {
+	if (c.label && theme.linkNames) {
 		const size = Math.max(11, Math.min(20, d * 0.5));
 		g.font = `${size}px ${theme.font}`;
 		g.textBaseline = "middle";

@@ -1559,7 +1559,7 @@ body.opc-mod-presentation .opc-toc-branch-panel {
 	transition: opacity 150ms ease;
 }
 body.opc-mod-presentation .opc-toc-branch-panel.is-dim {
-	opacity: 0.35;
+	opacity: 0.5;
 }
 body.opc-mod-presentation .opc-toc-branch-panel.is-path .opc-toc-cell > .opc-toc-card,
 body.opc-mod-presentation .opc-toc-branch-panel.is-focus .opc-toc-cell > .opc-toc-card {
@@ -1596,4 +1596,16 @@ body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-branch-panel.is-dim .
 	overflow: hidden;
 	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 0.8em), transparent);
 	mask-image: linear-gradient(to bottom, #000 calc(100% - 0.8em), transparent);
+}
+/*
+ * A dimmed frame (a sister of the frame in focus, or of a frame on the path) shows only its top part,
+ * as the column view shows only part of the cards beside the current one: its rows and columns stay
+ * as small as the frames on the path, so the mother sits right above her children.
+ */
+body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-branch-panel.is-dim {
+	max-height: var(--opc-toc-dim-h, 200px);
+	max-width: var(--opc-toc-dim-w, 340px);
+	overflow: hidden;
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }

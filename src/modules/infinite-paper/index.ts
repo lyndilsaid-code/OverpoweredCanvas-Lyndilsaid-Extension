@@ -19,6 +19,8 @@ interface Settings {
 	openAll: boolean;
 	/** Page link icons: their size on screen (px). */
 	linkSize: number;
+	/** Page link signs show the page's name (off: the icon alone). */
+	linkNames: boolean;
 }
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
@@ -35,12 +37,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28 },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28 };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -132,7 +134,14 @@ export const infinitePaperModule = defineModule<Settings>({
 
 		ctx.register(() => [...papers.keys()].forEach(close));
 		infinitePaperHost.paper = (canvas) => papers.get(canvas) ?? null;
-		infinitePaperHost.refreshAll = () => papers.forEach((p) => p.refresh());
+		// The board shows link signs with or without their names too (pages' styles read this class).
+		const names = () => document.body.toggleClass("opc-link-sign-names", ctx.settings.linkNames);
+		names();
+		ctx.register(() => document.body.removeClass("opc-link-sign-names"));
+		infinitePaperHost.refreshAll = () => {
+			names();
+			papers.forEach((p) => p.refresh());
+		};
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
 			delete infinitePaperHost.refreshAll;
@@ -191,5 +200,9 @@ export const infinitePaperModule = defineModule<Settings>({
 				for (const k of LINK_SIZES) d.addOption(String(k), `${k} px`);
 				d.setValue(String(ctx.settings.linkSize)).onChange((v) => void ctx.updateSettings({ linkSize: Number(v) }).then(() => infinitePaperHost.refreshAll?.()));
 			});
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.linkNames.name"))
+			.setDesc(ctx.t("infinitePaper.linkNames.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.linkNames).onChange((v) => void ctx.updateSettings({ linkNames: v }).then(() => infinitePaperHost.refreshAll?.())));
 	},
 });

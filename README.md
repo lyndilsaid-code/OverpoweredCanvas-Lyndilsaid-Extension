@@ -202,8 +202,9 @@ With a page format (**Page format…** on the paper's bar) the sheets lie on a d
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
 its top or bottom turns the page; the view moves freely over the sheet up to its edges). **Background**: squares, lines
 or dots, with their color, line width and gap; the desk around the sheets is gray or a color of your choice, and ink
-shows only on paper. A page link is a sign: a small round link icon with its name, the same size on screen at every zoom
-(setting **Page link icon size**), on the board too; following it keeps the zoom last used on that page. A stroke that goes past its
+shows only on paper. A page link is a sign: a small round link icon, the same size on screen at every zoom
+(setting **Page link icon size**), on the board too, without the name unless the setting **Show the page's name beside
+link icons** is on; following it keeps the zoom last used on that page. A stroke that goes past its
 sheet's edge asks **Continue on a new page?** (next page or a new linked page; setting **Ask to continue on a new
 page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**

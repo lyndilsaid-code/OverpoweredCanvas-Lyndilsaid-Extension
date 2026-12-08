@@ -143,8 +143,23 @@ class PaperLayer {
 }
 
 /** Choosing the page format of a canvas (or turning it off). */
+/** A CSS color as #rrggbb (the color picker takes only that), or null. */
+function hexOf(doc: Document, css: string): string | null {
+	const g = doc.createElement("canvas").getContext("2d");
+	if (!g || !css) return null;
+	g.fillStyle = "#000000";
+	g.fillStyle = css;
+	const v = String(g.fillStyle);
+	if (/^#[0-9a-f]{6}$/i.test(v)) return v;
+	const m = /rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(v);
+	return m ? `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : null;
+}
+
 class PaperModal extends Modal {
 	private spec: PaperSpec;
+	/** Closed by a button (its own answer) or not: closing otherwise keeps the changes made. */
+	private answered = false;
+	private changed = false;
 
 	constructor(
 		app: App,
@@ -161,6 +176,11 @@ class PaperModal extends Modal {
 		this.render();
 	}
 
+	override onClose(): void {
+		// Closed with × or a tap outside after changing a color or the ruling: those changes stay.
+		if (!this.answered && this.changed) this.onDone(this.spec);
+	}
+
 	private render(): void {
 		const { t } = this;
 		this.contentEl.empty();
@@ -170,12 +190,14 @@ class PaperModal extends Modal {
 			for (const id of PAPER_FORMAT_IDS) d.addOption(id, id === "custom" ? t("paper.custom") : `${id} (${Math.round(paperMm({ format: id }).width)} × ${Math.round(paperMm({ format: id }).height)} mm)`);
 			d.setValue(this.spec.format).onChange((v) => {
 				this.spec = { ...this.spec, format: v as PaperFormatId };
+				this.changed = true;
 				this.render();
 			});
 		});
 		new Setting(this.contentEl).setName(t("paper.landscape")).addToggle((tg) =>
 			tg.setValue(!!this.spec.landscape).onChange((v) => {
 				this.spec = { ...this.spec, landscape: v || undefined };
+				this.changed = true;
 			}),
 		);
 		new Setting(this.contentEl).setName(t("paper.pattern")).addDropdown((d) => {
@@ -183,16 +205,21 @@ class PaperModal extends Modal {
 			for (const id of PAPER_PATTERNS) d.addOption(id, t(`paper.pattern.${id}`));
 			d.setValue(this.spec.pattern ?? "").onChange((v) => {
 				this.spec = { ...this.spec, pattern: (v || undefined) as PaperPattern | undefined };
+				this.changed = true;
 				this.render();
 			});
 		});
 		// Colors and size of the ruling, and the desk around the sheets in the Infinite paper.
+		// The colors shown are the ones in use: the theme's own until one is picked.
+		const css = getComputedStyle(this.contentEl.doc.body);
+		const dark = this.contentEl.doc.body.hasClass("theme-dark");
 		const color = (key: "ruleColor" | "desk", label: string, fallback: string) =>
 			new Setting(this.contentEl)
 				.setName(label)
 				.addColorPicker((c) =>
 					c.setValue(this.spec[key] ?? fallback).onChange((v) => {
 						this.spec = { ...this.spec, [key]: v };
+						this.changed = true;
 					}),
 				)
 				.addExtraButton((b) =>
@@ -202,11 +229,12 @@ class PaperModal extends Modal {
 						.onClick(() => {
 							const { [key]: _drop, ...rest } = this.spec;
 							this.spec = rest as PaperSpec;
+							this.changed = true;
 							this.render();
 						}),
 				);
 		if (this.spec.pattern) {
-			color("ruleColor", t("paper.ruleColor"), "#b0b0b0");
+			color("ruleColor", t("paper.ruleColor"), hexOf(this.contentEl.doc, css.getPropertyValue("--background-modifier-border").trim()) ?? "#b0b0b0");
 			const slider = (key: "ruleWidth" | "ruleGap", label: string, min: number, max: number, step: number, fallback: number) =>
 				new Setting(this.contentEl).setName(label).addSlider((sl) =>
 					sl
@@ -215,18 +243,20 @@ class PaperModal extends Modal {
 						.setValue(this.spec[key] ?? fallback)
 						.onChange((v) => {
 							this.spec = { ...this.spec, [key]: v };
+							this.changed = true;
 						}),
 				);
 			slider("ruleWidth", t("paper.ruleWidth"), 0.5, 6, 0.5, 1);
 			slider("ruleGap", t("paper.ruleGap"), 2, 30, 1, 5);
 		}
-		color("desk", t("paper.desk"), "#c9c9c9");
+		color("desk", t("paper.desk"), dark ? "#111111" : "#c9c9c9");
 		new Setting(this.contentEl)
 			.setName(t("paper.single"))
 			.setDesc(t("paper.single.desc"))
 			.addToggle((tg) =>
 				tg.setValue(!!this.spec.single).onChange((v) => {
 					this.spec = { ...this.spec, single: v || undefined };
+					this.changed = true;
 				}),
 			);
 		if (this.spec.format === "custom") {
@@ -236,7 +266,10 @@ class PaperModal extends Modal {
 					tx.inputEl.type = "number";
 					tx.setValue(String(Math.round(size[key]))).onChange((v) => {
 						const n = Number(v);
-						if (n >= 50 && n <= 2000) this.spec = { ...this.spec, [key]: n };
+						if (n >= 50 && n <= 2000) {
+							this.spec = { ...this.spec, [key]: n };
+							this.changed = true;
+						}
 					});
 				});
 			mm("width", t("paper.width"));
@@ -245,6 +278,7 @@ class PaperModal extends Modal {
 		new Setting(this.contentEl)
 			.addButton((b) =>
 				b.setButtonText(t("paper.off")).onClick(() => {
+					this.answered = true;
 					this.onDone(null);
 					this.close();
 				}),
@@ -254,6 +288,7 @@ class PaperModal extends Modal {
 					.setButtonText(t("paper.use"))
 					.setCta()
 					.onClick(() => {
+						this.answered = true;
 						this.onDone(this.spec);
 						this.close();
 					}),
