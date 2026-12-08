@@ -48,6 +48,8 @@ interface NoteBlocksSettings {
 	follow: "targets" | "all" | "off";
 	/** Label of the group that clicked blocks are sent to (inbox mode). */
 	inboxName: string;
+	/** Size of what follows the finger while dragging (blocks, drawer entries, grid cards), percent. */
+	dragSize: number;
 	/** The handle's look: an emoji or short text ("" = the dot grip). */
 	handleSymbol: string;
 	/** The handle's look as a small image (data URL; wins over the symbol). */
@@ -160,7 +162,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 	description: "noteBlocks.desc",
 	group: "data",
 	defaultEnabled: true,
-	defaultSettings: { holdMs: 350, phones: false, touchHold: false, moveOut: false, outline: "card", handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", handleSymbol: "", handleImage: "" },
+	defaultSettings: { holdMs: 350, phones: false, touchHold: false, moveOut: false, outline: "card", handle: true, handleNeedsCanvas: true, dropZones: true, moveZones: true, follow: "targets", inboxName: "Inbox", dragSize: 100, handleSymbol: "", handleImage: "" },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		return {
@@ -175,6 +177,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			moveZones: typeof s.moveZones === "boolean" ? s.moveZones : defaults.moveZones,
 			follow: s.follow === "targets" || s.follow === "all" || s.follow === "off" ? s.follow : defaults.follow,
 			inboxName: typeof s.inboxName === "string" && s.inboxName.trim() ? s.inboxName.trim() : defaults.inboxName,
+			dragSize: typeof s.dragSize === "number" && s.dragSize >= 40 && s.dragSize <= 150 ? Math.round(s.dragSize) : defaults.dragSize,
 			handleSymbol: typeof s.handleSymbol === "string" ? shortSymbol(s.handleSymbol) : defaults.handleSymbol,
 			handleImage: typeof s.handleImage === "string" && s.handleImage.startsWith("data:image/") ? s.handleImage : defaults.handleImage,
 		};
@@ -183,6 +186,11 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 	enable(ctx) {
 		const app = ctx.app;
 		const t = ctx.t;
+		// What follows the finger while dragging, everywhere (blocks, drawer entries, the grid's token).
+		const dragScale = () => document.body.style.setProperty("--opc-drag-scale", String(ctx.settings.dragSize / 100));
+		dragScale();
+		ctx.onSettingsChange(dragScale);
+		ctx.register(() => document.body.style.removeProperty("--opc-drag-scale"));
 		let inbox = false;
 		/** Notes on a phone are left alone: moving cards on the board still works there. */
 		const notesOff = () => (Platform.isPhone || activeDocument.body.hasClass("is-phone")) && !ctx.settings.phones;
@@ -722,7 +730,8 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 
 			const move = (mx: number, my: number) => {
 				last = { x: mx, y: my };
-				ghost.style.transform = `translate(${mx + 12}px, ${my + 12}px)`;
+				// A small token just above the finger (as the grid's), so the place under it stays in sight.
+				ghost.style.transform = `translate(${mx}px, ${my}px) translate(-50%, calc(-100% - 28px)) scale(var(--opc-drag-scale, 1))`;
 				const intoDrawer = (!!source || toDrawer) && drawerHost.isOver(mx, my);
 				ghost.toggleClass("is-over-drawer", intoDrawer);
 				// Over the grid or the columns: their own guides.
@@ -1075,6 +1084,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 	},
 
 	renderSettings(el, ctx: ModuleContext<NoteBlocksSettings>) {
+		new Setting(el)
+			.setName(ctx.t("noteBlocks.dragSize.name"))
+			.setDesc(ctx.t("noteBlocks.dragSize.desc"))
+			.addSlider((s) => s.setLimits(40, 150, 10).setDynamicTooltip().setValue(ctx.settings.dragSize).onChange((v) => ctx.updateSettings({ dragSize: v })));
 		new Setting(el)
 			.setName(ctx.t("noteBlocks.hold.name"))
 			.setDesc(ctx.t("noteBlocks.hold.desc"))

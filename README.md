@@ -139,7 +139,8 @@ section, find a note, empty, capture) are in its own buttons too. Images in entr
 the entry, never as a picture. Drag an entry, or several picked ones, onto a canvas (with the child /
 sibling targets) or into a note: it arrives without its highlight and with its links, and stays in
 the drawer, marked as used. With the grid open an entry lands where the guides show (over a card's middle two icons
-show, as when moving a card: the left half takes it into the card's frame, the right half makes a group with that card); with the infinite map open it lands where a moved branch would
+show, as when moving a card: the left half takes it into the card's frame, the right half makes a group with that card);
+while dragging, a small label rides just above the finger (setting **Size of what you drag**, 40–150%, also for the grid's token); with the infinite map open it lands where a moved branch would
 (under a card, beside it, or hanging from a connector), with the look, size mode and map size of the cards around it, fitted to its text; with the columns open, two pills on the card under the pointer make it that card's
 **child** or its **sibling**. Blocks dragged from a note onto the drawer are added to it; with the drawer
 open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
@@ -381,7 +382,7 @@ a bar at the top shows where you are, and a pages index in the left sidebar list
 (a page's icon folds the pages under it). Walking through the map crosses pages, Canvas → Markdown
 writes pages as nested headings (nested bullets past the sixth level) or a note with pages, with
 the links between a card and its page at the end of their lines, and a page can be brought back into the map (from its first card,
-the card it comes from, the pages index or the command palette). Or move a branch to
+the card it comes from, the pages index or the command palette), or all of them at once (**Bring all pages back into the map**). Or move a branch to
 another spot of the same page, linked the same way. Without the plugin the pages simply sit side
 by side on the board.
 
