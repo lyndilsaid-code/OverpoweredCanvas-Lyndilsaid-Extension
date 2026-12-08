@@ -1,7 +1,7 @@
 import { Modal, Notice, Platform, Setting, normalizePath, setIcon, type App, type EventRef, type TFile } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
-import { PAPER_FORMAT_IDS, type PaperFormatId, type PaperSpec } from "../../data/schema";
+import { PAPER_FORMAT_IDS, PAPER_PATTERNS, type PaperFormatId, type PaperPattern, type PaperSpec } from "../../data/schema";
 import type { Translate } from "../../i18n";
 import type { CanvasLike } from "../../internals/types";
 import { exportCanvasSvg, svgToPng } from "../image-export/exporter";
@@ -114,7 +114,7 @@ class PaperLayer {
 		}
 		this.sheets = this.compute(spec);
 		this.sheets.forEach((s, i) => {
-			const sheet = this.el.createDiv({ cls: "opc-paper-sheet" });
+			const sheet = this.el.createDiv({ cls: ["opc-paper-sheet", ...(spec.pattern ? [`opc-paper-${spec.pattern}`] : [])] });
 			sheet.setCssProps({ "--opc-sheet-x": `${s.x}px`, "--opc-sheet-y": `${s.y}px`, "--opc-sheet-w": `${s.width}px`, "--opc-sheet-h": `${s.height}px` });
 			sheet.createDiv({ cls: "opc-paper-number", text: String(i + 1) });
 		});
@@ -145,7 +145,7 @@ class PaperModal extends Modal {
 		private readonly onDone: (spec: PaperSpec | null) => void,
 	) {
 		super(app);
-		this.spec = { format: current?.format ?? "A4", ...(current?.single ? { single: true } : {}), ...(current?.landscape ? { landscape: true } : {}), ...(current?.width ? { width: current.width } : {}), ...(current?.height ? { height: current.height } : {}) };
+		this.spec = { format: current?.format ?? "A4", ...(current?.single ? { single: true } : {}), ...(current?.pattern ? { pattern: current.pattern } : {}), ...(current?.landscape ? { landscape: true } : {}), ...(current?.width ? { width: current.width } : {}), ...(current?.height ? { height: current.height } : {}) };
 	}
 
 	override onOpen(): void {
@@ -169,6 +169,13 @@ class PaperModal extends Modal {
 				this.spec = { ...this.spec, landscape: v || undefined };
 			}),
 		);
+		new Setting(this.contentEl).setName(t("paper.pattern")).addDropdown((d) => {
+			d.addOption("", t("paper.pattern.plain"));
+			for (const id of PAPER_PATTERNS) d.addOption(id, t(`paper.pattern.${id}`));
+			d.setValue(this.spec.pattern ?? "").onChange((v) => {
+				this.spec = { ...this.spec, pattern: (v || undefined) as PaperPattern | undefined };
+			});
+		});
 		new Setting(this.contentEl)
 			.setName(t("paper.single"))
 			.setDesc(t("paper.single.desc"))

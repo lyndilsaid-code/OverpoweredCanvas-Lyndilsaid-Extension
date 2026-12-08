@@ -13,7 +13,7 @@ import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
-import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
+import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError } from "../../core/log";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
@@ -699,6 +699,15 @@ class InkSession {
 
 	// ---------- lasso selection ----------
 
+	/** Changes the drawing settings from another view (its own tool buttons): the toolbar follows. */
+	configure(patch: Partial<DrawingSettings>): void {
+		if (patch.tool) this.panning = false;
+		void this.ctx.updateSettings(patch).then(() => {
+			this.toolbar.render();
+			this.updateCursor();
+		});
+	}
+
 	private finishLasso(lasso: InkPoint[]): void {
 		if (lasso.length < 3) return;
 		const box = bounds(lasso);
@@ -1026,6 +1035,17 @@ export const drawingModule = defineModule<DrawingSettings>({
 			stop,
 			active: (canvas) => sessions.has(canvas),
 			penSize: (tool) => ((PEN_TOOLS as readonly string[]).includes(tool) ? ctx.settings.sizes[tool as PenTool] : ctx.settings.sizes.pen),
+			setPenSize: (canvas, tool, size) => {
+				const pen = ((PEN_TOOLS as readonly string[]).includes(tool) ? tool : "pen") as PenTool;
+				const v = Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(size * 10) / 10));
+				const patch = { tool: pen, sizes: { ...ctx.settings.sizes, [pen]: v } };
+				const session = sessions.get(canvas);
+				if (session) session.configure(patch);
+				else void ctx.updateSettings(patch);
+				return v;
+			},
+			setTool: (canvas, tool) => sessions.get(canvas)?.configure({ tool: tool as DrawingSettings["tool"] }),
+			tool: () => ctx.settings.tool,
 		};
 
 		ctx.addCanvasKey({ shortcut: "drawing.toggle", handle: (canvas) => (canvas.readonly ? false : (toggle(canvas), true)) });

@@ -85,8 +85,12 @@ interface OpcRoot {                       // file root "x-opc"
                                           // page of the canvas ("" = main) → top-left of its stack of sheets
                                           // (board px, 1 mm = 96/25.4 px) and sheets added by hand
     single?: boolean;                     // Infinite paper: one sheet at a time (view kept on the sheet)
+    pattern?: "grid" | "lines" | "dots";  // ruling of the sheets, 5 mm apart (absent = plain)
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
+  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; page?: string; folder?: string }[];
+                                          // Infinite paper bookmarks: a named place + zoom (page = Pages page,
+                                          // folder = "a/b" path)
 }
 
 // "right" | "left" | "down" | "up" | "balanced" | "radial" | "layered-right" | "layered-left" |

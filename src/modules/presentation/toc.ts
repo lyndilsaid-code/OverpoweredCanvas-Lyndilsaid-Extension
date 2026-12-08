@@ -63,6 +63,10 @@ export interface TocOptions {
 	cascadeDir: "right" | "down";
 	/** Cascade with every child frame: the frames of all the cards below the current one, by depth. */
 	cascadeAll?: boolean;
+	/** All-frames cascade: a tap dims the frames off its path (else it goes down to that frame). */
+	branchDim?: boolean;
+	/** All-frames cascade: numbers pair each card with its frame. */
+	branchNumbers?: boolean;
 }
 
 /** An outline preset for groups at one depth (settings). */
@@ -533,9 +537,13 @@ export class TocView {
 		return info && this.canvas.nodes.has(info.root) ? { page: info.id, root: info.root } : null;
 	}
 
+	/** All-frames cascade: the card whose frame is in focus (its path lit, the other frames dimmed). */
+	private branchFocus: string | null = null;
+
 	private go(level: Level, keepView = false): void {
 		// The level first: showing its page on the board tells this view (pageShown) it is there.
 		this.level = level;
+		this.branchFocus = null;
 		const api = pagesHost.api;
 		if (api && level.page !== api.current(this.canvas)) api.show(this.canvas, level.page);
 		this.render(keepView);
@@ -850,6 +858,15 @@ export class TocView {
 		if (!all) return;
 		const model = this.model(this.level.page);
 		const withKids = (cells: readonly string[]) => cells.filter((id) => !isSep(id) && this.canvas.nodes.has(id) && model.kids(id).length > 0 && !this.pageOfAnchor(id));
+		// The focused frame and the frames above it (as the column view lights its path; the rest dim).
+		const focus = opts.branchDim !== false ? this.branchFocus : null;
+		const onPath = new Set<string>();
+		for (let at: string | null = focus, i = 0; at && at !== this.level.parent && i < 64; i++) {
+			onPath.add(at);
+			at = treeParent(model.nodes, model.edges, at, new Map()) ?? null;
+		}
+		this.branchEl.toggleClass("has-focus", onPath.size > 0);
+		const numbers = !!opts.branchNumbers;
 		let parents: { id: string; label: string; holder: HTMLElement }[] = withKids(readingOrder(this.arrangement, this.frames)).map((id, i) => ({ id, label: String(i + 1), holder: this.sheet }));
 		let frames = 0;
 		for (let depth = 0; depth < BRANCH_DEPTH && parents.length && frames < BRANCH_FRAMES; depth++) {
@@ -860,15 +877,19 @@ export class TocView {
 				// The card in the frame above carries the number of its frame here.
 				const cell = p.holder.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(p.id)}"]`);
 				cell?.addClass("has-branch");
-				cell?.createSpan({ cls: "opc-toc-branch-num", text: p.label });
+				if (numbers) cell?.createSpan({ cls: "opc-toc-branch-num", text: p.label });
+				if (onPath.has(p.id)) cell?.addClass("is-cascade-open");
 				const level: Level = { page: this.level.page, parent: p.id };
 				const layout = this.levelLayout(level, model, opts);
 				const panel = col.createDiv({ cls: "opc-toc-frames opc-toc-branch-panel", attr: { "data-parent": p.id } });
+				if (onPath.size) panel.addClass(p.id === focus ? "is-focus" : onPath.has(p.id) ? "is-path" : "is-dim");
 				this.renderSheets(panel, level, layout.arrangement, framedRows(layout.arrangement, layout.frames), { ...env, kids: model.kids, free: false }, false);
-				const num = this.el.doc.createElement("span");
-				num.className = "opc-toc-branch-num is-head";
-				num.textContent = p.label;
-				panel.querySelector(".opc-toc-head")?.prepend(num);
+				if (numbers) {
+					const num = this.el.doc.createElement("span");
+					num.className = "opc-toc-branch-num is-head";
+					num.textContent = p.label;
+					panel.querySelector(".opc-toc-head")?.prepend(num);
+				}
 				withKids(readingOrder(layout.arrangement, layout.frames)).forEach((id, i) => next.push({ id, label: `${p.label}.${i + 1}`, holder: panel }));
 			}
 			parents = next;
@@ -1401,7 +1422,15 @@ export class TocView {
 		if (press.lasso && press.moved) return this.endLasso();
 		if (press.moved) return;
 		if (press.trail !== undefined) return this.tapTrail(press.trail, press.trailCell);
-		if (press.branch) return this.goDeep(press.branch);
+		if (press.branch) {
+			// Dimming: the first tap puts a frame in focus (the others stay, dimmed); a tap on the
+			// frame in focus goes down into it to edit it.
+			if (this.options().branchDim !== false && this.branchFocus !== press.branch) {
+				this.branchFocus = press.branch;
+				return this.render(true);
+			}
+			return this.goDeep(press.branch);
+		}
 		if (press.open) return this.openCell(press.open, this.cardEl(press.open) ?? this.sheet);
 		if (press.up) return this.back();
 		if (press.lasso) return this.pick(press.card);

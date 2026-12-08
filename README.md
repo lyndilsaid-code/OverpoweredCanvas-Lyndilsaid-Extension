@@ -82,8 +82,11 @@ to it, or a card there with an arrow to open its grid instead; the back button c
 Turned on deep in a map, it shows the grids above at once.
 **All frames** (the network button next to it, or the setting **Cascade with all child frames**)
 also shows, after the current grid, the grids of every card below it that has children, a column per
-level (a row going down): a card and its grid share a number (1, 1.1, 2…), frame names are bigger and
-wrap. Tap a grid there to work in it; drawer entries dropped on one go into it.
+level (a row going down); frame names are bigger and wrap. A tap on a grid there puts it in focus: it and
+the grids above it stay bright, the others stay but dim, as in the column view (setting **All frames: dim the
+frames you are not in**, on by default; off, a tap goes straight into the grid); a second tap goes into it to work
+in it. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
+a grid go into it.
 
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
 note's grid in several panes of the same tab (two side by side, two stacked, one plus two, three,
@@ -181,15 +184,18 @@ many thousands of times deeper than the board's. It opens ready to draw: the pen
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
-same size again, the bookmark button keeps a writing zoom per note and goes back to it (hold to keep the zoom of now), the
-pipette then a tap on a stroke zooms so the pen writes at that stroke's size, and the zoom buttons step by a set amount
+same size again, the pipette then a tap on a stroke keeps the zoom and sets the pen to that stroke's size (zooming only
+past the pen's range). **Bookmarks** (bookmark button): a panel of named places and zooms kept in the canvas, in folders
+and subfolders; tap to fly there, rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
 (×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
 smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers the view on this device.
 With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the
-last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook. A stroke that goes past its
+last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
+its top or bottom turns the page). **Background**: squares, lines or dots; the desk is gray and ink shows only on paper.
+A page link is a small round icon with its name. A stroke that goes past its
 sheet's edge asks **Continue on a new page?** (next page or a new linked page; setting **Ask to continue on a new
 page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**

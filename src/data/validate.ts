@@ -39,8 +39,10 @@ import {
 	type StickyData,
 	type Stroke,
 	type TocArrangement,
+	type PaperMark,
 	type PaperSpec,
 	PAPER_FORMAT_IDS,
+	PAPER_PATTERNS,
 	TOC_LINES,
 	type TocBlock,
 	type TocSeparator,
@@ -228,7 +230,7 @@ const tocArrangement = objectOf<TocArrangement>({ rows: arrayOf(arrayOf(tocBlock
 
 const paperStack = objectOf<{ x: number; y: number; count?: number }>({ x: finite, y: finite, count: inRange(1, 999) }, { required: ["x", "y"] });
 const paperSpec = objectOf<PaperSpec>(
-	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack), single: bool },
+	{ format: oneOf(PAPER_FORMAT_IDS), landscape: bool, width: inRange(50, 2000), height: inRange(50, 2000), stacks: recordOf(paperStack), single: bool, pattern: oneOf(PAPER_PATTERNS) },
 	{ required: ["format"] },
 );
 
@@ -257,6 +259,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	inkEmbeds: recordOf(arrayOf(nonEmptyStr, { min: 1 })),
 	paper: paperSpec,
 	paperView: bool,
+	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
 };
 
 export const NODE_SHAPE: Shape<OpcNode> = {
