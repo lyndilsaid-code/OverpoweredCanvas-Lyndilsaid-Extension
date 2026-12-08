@@ -95,7 +95,7 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 export const MAP_LAYOUTS = ["right", "left", "down", "up", "balanced", "radial", "condensed", "layered-right", "layered-left", "layered-down", "layered-up", "grid"] as const;
 export type MapLayout = (typeof MAP_LAYOUTS)[number];
 
-export const STROKE_TOOLS = ["pen", "pencil", "marker", "highlighter"] as const;
+export const STROKE_TOOLS = ["pen", "pencil", "marker", "highlighter", "fountain", "ballpoint"] as const;
 export type StrokeTool = (typeof STROKE_TOOLS)[number];
 
 export type Point = [x: number, y: number];

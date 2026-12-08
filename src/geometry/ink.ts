@@ -30,7 +30,30 @@ export const BRUSHES: Record<StrokeTool, BrushPreset> = {
 	pencil: { thinning: 0.75, smoothing: 0.3, streamline: 0.3, opacity: 0.85, simulatePressure: false, tiltWidth: 1.5 },
 	marker: { thinning: 0, smoothing: 0.6, streamline: 0.6, opacity: 1, simulatePressure: false, tiltWidth: 0 },
 	highlighter: { thinning: 0, smoothing: 0.7, streamline: 0.7, opacity: 0.35, simulatePressure: false, tiltWidth: 0 },
+	// Writing pens. A fountain pen's line swells with pressure and with the direction (its nib is
+	// wider across than along); a ballpoint draws an even, thin line that changes only a little.
+	fountain: { thinning: 0.7, smoothing: 0.4, streamline: 0.35, opacity: 1, simulatePressure: false, tiltWidth: 0 },
+	ballpoint: { thinning: 0.2, smoothing: 0.35, streamline: 0.3, opacity: 1, simulatePressure: false, tiltWidth: 0 },
 };
+
+/** The fountain pen's nib: lines going this way (down-right, 45°) are the thinnest. */
+const NIB_ANGLE = Math.PI / 4;
+
+/**
+ * The fountain pen's pressure along the stroke: the pen's own pressure times how wide the nib
+ * meets the paper going that way (from a few points around, so a shaky hand does not flicker).
+ */
+function nibPressure(points: InkPoint[], brush: BrushPreset): number[] {
+	const n = points.length;
+	return points.map((p, i) => {
+		const a = points[Math.max(0, i - 2)]!;
+		const b = points[Math.min(n - 1, i + 2)]!;
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		const across = dx === 0 && dy === 0 ? 0.7 : Math.abs(Math.sin(Math.atan2(dy, dx) - NIB_ANGLE));
+		return Math.min(1, Math.max(0.05, pressure(p, brush) * (0.35 + 0.9 * across)));
+	});
+}
 
 /** Flat [x, y, p, …] → points. */
 export function unpack(pts: number[], tilt?: number[]): InkPoint[] {
@@ -86,17 +109,23 @@ export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, s
  */
 export function strokeOutline(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
 	// Without pressure sensitivity the stroke keeps one width.
-	const brush = uniform ? { ...BRUSHES[tool], thinning: 0, simulatePressure: false, tiltWidth: 0 } : BRUSHES[tool];
+	const base = BRUSHES[tool] ?? BRUSHES.pen;
+	// The fountain pen keeps its nib's shape (the direction) even without pressure.
+	const brush = uniform ? { ...base, thinning: tool === "fountain" ? 0.5 : 0, simulatePressure: false, tiltWidth: 0 } : base;
 	const allSame = points.every((p) => p.p === points[0]?.p);
+	const ps = tool === "fountain" ? nibPressure(uniform ? points.map((p) => ({ ...p, p: 0.5 })) : points, brush) : points.map((p) => pressure(p, brush));
+	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen.
+	const raw = smoothing === 0;
 	const outline = getStroke(
-		points.map((p) => [p.x, p.y, pressure(p, brush)]),
+		points.map((p, i) => [p.x, p.y, ps[i]!]),
 		{
 			size,
 			thinning: brush.thinning,
 			smoothing: smoothing ?? brush.smoothing,
-			streamline: brush.streamline,
+			streamline: raw ? 0 : brush.streamline,
 			// Mice report a constant 0.5: simulate pressure from speed then.
-			simulatePressure: brush.simulatePressure || (allSame && brush.thinning > 0),
+			// (Not the fountain pen: its nib makes the width, a mouse included.)
+			simulatePressure: brush.simulatePressure || (allSame && brush.thinning > 0 && tool !== "fountain"),
 			last: true,
 		},
 	);

@@ -3,8 +3,8 @@ import { Menu, setIcon, setTooltip } from "obsidian";
 import type { I18nKey, Translate } from "../../i18n";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 
-export type InkTool = "select" | "pen" | "pencil" | "marker" | "highlighter" | "eraser" | "line" | "arrow";
-export const PEN_TOOLS = ["pen", "pencil", "marker", "highlighter"] as const;
+export type InkTool = "select" | "pen" | "fountain" | "ballpoint" | "pencil" | "marker" | "highlighter" | "eraser" | "line" | "arrow";
+export const PEN_TOOLS = ["pen", "fountain", "ballpoint", "pencil", "marker", "highlighter"] as const;
 export type PenTool = (typeof PEN_TOOLS)[number];
 
 /** The default ink: near-black, drawn light in dark themes (see styles.css). */
@@ -48,7 +48,7 @@ export const DRAWING_DEFAULTS: DrawingSettings = {
 	tool: "pen",
 	color: INK_DEFAULT,
 	recent: [],
-	sizes: { pen: 4, pencil: 3, marker: 10, highlighter: 22 },
+	sizes: { pen: 4, fountain: 4, ballpoint: 2, pencil: 3, marker: 10, highlighter: 22 },
 	smoothing: 0.5,
 	eraserMode: "stroke",
 	eraserSize: 24,
@@ -86,6 +86,8 @@ export function sanitizePens(raw: unknown, fallback: PenPreset[]): PenPreset[] {
 const TOOLS: { tool: InkTool; icon: string; key: I18nKey }[] = [
 	{ tool: "select", icon: "lasso", key: "drawing.tool.select" },
 	{ tool: "pen", icon: "pen-tool", key: "drawing.tool.pen" },
+	{ tool: "fountain", icon: "feather", key: "drawing.tool.fountain" },
+	{ tool: "ballpoint", icon: "pen-line", key: "drawing.tool.ballpoint" },
 	{ tool: "pencil", icon: "pencil", key: "drawing.tool.pencil" },
 	{ tool: "marker", icon: "brush", key: "drawing.tool.marker" },
 	{ tool: "highlighter", icon: "highlighter", key: "drawing.tool.highlighter" },
@@ -113,6 +115,8 @@ export interface ToolbarHost {
 	handwrite?(): void;
 	/** The lasso's strokes into a card (or out of it): the choice, by the button at `at`. */
 	embed?(at: { x: number; y: number }): void;
+	/** The lasso's strokes to another page (a link stays): the choice of page, by the button at `at`. */
+	toPage?(at: { x: number; y: number }): void;
 }
 
 export class InkToolbar {
@@ -241,6 +245,12 @@ export class InkToolbar {
 				const r = b.getBoundingClientRect();
 				this.host.embed?.({ x: r.left, y: r.bottom + 4 });
 			}, false, "opc-ink-embed");
+		}
+		if (this.host.hasSelection() && this.host.toPage) {
+			const b = button("file-output", t("drawing.toPage.button"), () => {
+				const r = b.getBoundingClientRect();
+				this.host.toPage?.({ x: r.left, y: r.bottom + 4 });
+			});
 		}
 		if (this.host.handwrite) button("text-cursor-input", t("drawing.handwrite.button"), () => this.host.handwrite?.());
 		button("sliders-horizontal", t("drawing.more"), () => this.toggleMore());
