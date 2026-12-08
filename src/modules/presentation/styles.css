@@ -902,7 +902,8 @@ body.opc-mod-presentation .opc-toc-ghost.is-compact {
 	gap: 6px;
 	padding: 6px 12px;
 	border-radius: 18px;
-	transform: translate(-50%, calc(-100% - 28px));
+	transform: translate(-50%, calc(-100% - 28px)) scale(var(--opc-drag-scale, 1));
+	transform-origin: 50% 100%;
 	background-color: var(--interactive-accent);
 	color: var(--text-on-accent);
 	font-size: var(--font-ui-small);

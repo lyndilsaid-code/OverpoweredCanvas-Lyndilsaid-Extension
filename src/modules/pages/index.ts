@@ -713,6 +713,18 @@ export const pagesModule = defineModule<PagesSettings>({
 			return (n && pageLinkOf(c, n).leadsTo?.id) || current(c);
 		};
 		command("merge-page", ctx.t("pages.merge"), "combine", (c) => !c.readonly && hasPages(c) && !!pageToMerge(c), (c) => void mergePage(c, pageToMerge(c)));
+		// Every page back into the map, the deepest first (a page inside a page goes back into it first).
+		const mergeAll = async (c: CanvasLike) => {
+			for (let i = 0; i < 500; i++) {
+				const pages = pagesOf(c);
+				const leaf = pages.find((p) => !pages.some((q) => q.parent === p.id));
+				if (!leaf) break;
+				await mergePage(c, leaf.id);
+				if (pagesOf(c).some((p) => p.id === leaf.id)) break;
+			}
+			show(c, "", { keepView: false });
+		};
+		command("merge-all-pages", ctx.t("pages.mergeAll"), "combine", (c) => !c.readonly && hasPages(c), (c) => void mergeAll(c));
 		command("follow-link", ctx.t("pages.follow"), "arrow-right-left", (c) => {
 			const n = oneCard(c);
 			if (!n) return false;
