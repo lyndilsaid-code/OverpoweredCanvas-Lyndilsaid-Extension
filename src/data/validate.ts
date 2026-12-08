@@ -3,6 +3,7 @@
  * only ever see well-formed values. Writing (applyPatch) throws on invalid values, so a bug can
  * never put bad data into a canvas file.
  */
+import { isFrameId } from "../geometry/frames";
 import {
 	ARROW_STYLES,
 	CARD_FONTS,
@@ -260,7 +261,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	inkEmbeds: recordOf(arrayOf(nonEmptyStr, { min: 1 })),
 	paper: paperSpec,
 	paperView: bool,
-	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
+	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
 };
 
 export const NODE_SHAPE: Shape<OpcNode> = {
@@ -316,6 +317,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 		return n !== undefined && n > 0 && n <= 1e6 ? n : undefined;
 	},
 	inkOffset: point,
+	inkFrame: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined),
+	inkAt: point,
 	guide: objectOf<GuideData>({ axis: oneOf(["h", "v"] as const), angle: inRange(0, 180), width: inRange(0.5, 200) }, { required: ["axis", "width"] }),
 	layer: nonEmptyStr,
 	page: nonEmptyStr,

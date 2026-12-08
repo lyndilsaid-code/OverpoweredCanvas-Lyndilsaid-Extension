@@ -1366,7 +1366,7 @@ export const tutorialsZh: Record<keyof typeof tutorialsEn, string> = {
 	"tut.ipaper.open.task": "运行 **无限纸张：打开或关闭**（Ctrl/Cmd+P）。",
 	"tut.ipaper.open.touch": "没有键盘？点按画布侧栏中的带 ∞ 的白板按钮。",
 	"tut.ipaper.deep.title": "深度放大",
-	"tut.ipaper.deep.body": "用两指捏合、Ctrl+滚轮或缩放按钮。缩放比白板深数千倍：一条线里能容纳整幅画。用一根手指拖动（或滚轮）来移动。即使笔已开启，手指也随时可以移动和缩放视图；笔书写时放在屏幕上的手掌会被忽略。",
+	"tut.ipaper.deep.body": "用两指捏合、Ctrl+滚轮或缩放按钮。缩放没有尽头：一直放大，工具栏会用十的幂显示缩放（1·10³⁰ % 及以上）。一条线里能容纳整幅画，画里还能再放一幅，任意深度。用一根手指拖动（或滚轮）来移动。即使笔已开启，手指也随时可以移动和缩放视图；笔书写时放在屏幕上的手掌会被忽略。",
 	"tut.ipaper.deep.task": "放大，直到工具栏中的缩放比例至少显示 10,000%。",
 	"tut.ipaper.deep.touch": "用两根手指：向外张开几次。",
 	"tut.ipaper.draw.title": "在任意深度绘画",

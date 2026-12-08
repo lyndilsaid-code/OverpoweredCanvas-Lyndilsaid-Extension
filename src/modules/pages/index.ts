@@ -518,7 +518,7 @@ export const pagesModule = defineModule<PagesSettings>({
 						continue;
 					}
 					part.node.setData({ ...part.node.getData(), ...rest.box });
-					ctx.data.node(part.node).set({ strokes: rest.strokes, inkScale: rest.extra.inkScale, inkOffset: rest.extra.inkOffset });
+					ctx.data.node(part.node).set({ strokes: rest.strokes, inkScale: rest.extra.inkScale, inkOffset: rest.extra.inkOffset, inkFrame: undefined, inkAt: undefined });
 				}
 				canvas.importData({ nodes, edges: [] }, false);
 				// An existing page: a sign where the strokes were, leading to them.

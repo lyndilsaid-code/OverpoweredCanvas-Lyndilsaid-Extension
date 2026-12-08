@@ -2,9 +2,10 @@
  * The Infinite paper (Lyndilsaid Extension, Part 3, phase 1): a view of the canvas made for drawing,
  * over the board like the infinite map, with a zoom that goes far beyond the board's.
  *
- * - The camera is a board point and a zoom, in full precision (doubles). It stops where a board
- *   unit would get finer than the numbers can keep (render.ts: maxZoom), many thousands of times
- *   deeper than the board allows.
+ * - The camera is a point and a zoom in one of the nested frames of geometry/frames.ts (each
+ *   65536 times finer than the one above), so the zoom has no end: going in, the camera moves to
+ *   the frame under it; coming out, to the one above. Everything drawn is converted to the
+ *   camera's frame, exactly near it, and ink drawn deep is stored in its frame (`inkFrame`).
  * - Ink drawn here is the board's own ink (carrier cards), drawn through the drawing module. Each
  *   new stroke keeps its points at the size it was drawn on screen (`inkScale`, a power of two), so
  *   a line drawn a million times deep is stored as precisely as one drawn on the board.
@@ -17,9 +18,10 @@ import { fasterFactor } from "../nav-speed/gain";
 import { Menu, Notice, setIcon, type App } from "obsidian";
 import { MarksPanel, NameModal } from "./marks";
 import type { ModuleContext } from "../../core/module";
-import type { CanvasLike } from "../../internals/types";
-import { inkHost, type InkSurface } from "../drawing/api";
-import { carrierFrame } from "../drawing/carriers";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
+import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
+import { anchor, boardZoomLog10, convert, depthOf, isFrameId, scaleBetween } from "../../geometry/frames";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { capturePointer, isOffBoard, mutate, nodeType, randomId } from "../shared";
@@ -27,7 +29,7 @@ import { pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { Stroke } from "../../data/schema";
 import { logError } from "../../core/log";
-import { drawPaper, inkBucket, maxZoom, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
+import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -40,25 +42,28 @@ export interface PaperState {
 	cam: PaperCamera;
 	page?: string;
 	pages?: Record<string, PaperCamera>;
-	/** The pen keeps its size on the paper (as at zoom `fixedZ`) instead of on the screen. */
+	/** The pen keeps its size on the paper (as at zoom `fixedZ`, in frame `fixedF`) instead of on the screen. */
 	fixedZ?: number;
+	fixedF?: string;
 }
 
-const okCam = (c: Partial<PaperCamera> | null | undefined): c is PaperCamera => !!c && [c.cx, c.cy, c.z].every((v) => typeof v === "number" && Number.isFinite(v)) && (c.z ?? 0) > 0;
+const okCam = (c: Partial<PaperCamera> | null | undefined): c is PaperCamera => !!c && [c.cx, c.cy, c.z].every((v) => typeof v === "number" && Number.isFinite(v)) && (c.z ?? 0) > 0 && (c.f === undefined || isFrameId(c.f));
+const camOf = (c: PaperCamera): PaperCamera => ({ ...(c.f ? { f: c.f } : {}), cx: c.cx, cy: c.cy, z: c.z });
 
 /** A saved state, also from the first versions that kept only the camera. */
 export function readState(raw: unknown): PaperState | null {
 	if (!raw || typeof raw !== "object") return null;
 	const r = raw as Partial<PaperState> & Partial<PaperCamera>;
-	if (okCam(r)) return { cam: { cx: r.cx, cy: r.cy, z: r.z } };
+	if (okCam(r)) return { cam: camOf(r) };
 	if (!okCam(r.cam)) return null;
 	const pages: Record<string, PaperCamera> = {};
-	if (r.pages && typeof r.pages === "object") for (const [k, v] of Object.entries(r.pages)) if (okCam(v)) pages[k] = { cx: v.cx, cy: v.cy, z: v.z };
+	if (r.pages && typeof r.pages === "object") for (const [k, v] of Object.entries(r.pages)) if (okCam(v)) pages[k] = camOf(v);
 	return {
-		cam: { cx: r.cam.cx, cy: r.cam.cy, z: r.cam.z },
+		cam: camOf(r.cam),
 		...(typeof r.page === "string" && r.page ? { page: r.page } : {}),
 		...(Object.keys(pages).length ? { pages } : {}),
 		...(typeof r.fixedZ === "number" && Number.isFinite(r.fixedZ) && r.fixedZ > 0 ? { fixedZ: r.fixedZ } : {}),
+		...(typeof r.fixedF === "string" && r.fixedF && isFrameId(r.fixedF) ? { fixedF: r.fixedF } : {}),
 	};
 }
 
@@ -78,6 +83,32 @@ function firstLine(text: string): string {
 	return "";
 }
 
+/** A carrier's box from its strokes, in its frame's units. */
+function inkBox(strokes: Stroke[], frame: Frame): { x: number; y: number; width: number; height: number } {
+	const k = frame.s ?? 1;
+	let minX = Infinity;
+	let minY = Infinity;
+	let maxX = -Infinity;
+	let maxY = -Infinity;
+	for (const s of strokes) {
+		const g = strokeGeom(s);
+		minX = Math.min(minX, g.minX);
+		minY = Math.min(minY, g.minY);
+		maxX = Math.max(maxX, g.maxX);
+		maxY = Math.max(maxY, g.maxY);
+	}
+	if (!Number.isFinite(minX)) return { x: frame.x, y: frame.y, width: 0, height: 0 };
+	return { x: frame.x + minX * k, y: frame.y + minY * k, width: (maxX - minX) * k, height: (maxY - minY) * k };
+}
+
+/** A box of frame `from` in frame `to` (its corners converted one by one: exact near `to`). */
+function boxIn(from: string, b: { x: number; y: number; width: number; height: number }, to: string): { x: number; y: number; width: number; height: number } {
+	if (from === to) return b;
+	const a = convert(from, b.x, b.y, to);
+	const c = convert(from, b.x + b.width, b.y + b.height, to);
+	return { x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y };
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -85,8 +116,13 @@ export class InfinitePaper {
 	private readonly bar: HTMLElement;
 	private zoomLabel: HTMLElement | null = null;
 	private cam: PaperCamera;
+	/** What is drawn, in the camera's frame (see localize). */
 	private cards: PaperCard[] = [];
-	private carriers: PaperCarrier[] = [];
+	private carriers: (PaperCarrier & { f: string })[] = [];
+	/** The same in its own units: cards and sheets on the board, each carrier in its frame. */
+	private native: { cards: PaperCard[]; carriers: (PaperCarrier & { f: string })[]; sheets: PaperSheet[] } = { cards: [], carriers: [], sheets: [] };
+	/** The frame the lists above were converted to (null: to do). */
+	private localFor: string | null = null;
 	private modelDirty = true;
 	private theme: PaperTheme | null = null;
 	private frame = 0;
@@ -112,6 +148,7 @@ export class InfinitePaper {
 	private pageCams = new Map<string, PaperCamera>();
 	/** The pen's size is kept on the paper (as drawn at this zoom); null: the same on screen at every zoom. */
 	private fixedZ: number | null = null;
+	private fixedF = "";
 	/** Strokes there before the stroke being drawn, and the sheet it started on (edge question). */
 	private seen = new WeakSet<Stroke>();
 	private strokeSheet = -1;
@@ -147,13 +184,13 @@ export class InfinitePaper {
 		this.page = pages?.current(canvas) ?? "";
 		for (const [k, v] of Object.entries(start?.pages ?? {})) this.pageCams.set(k, v);
 		this.fixedZ = start?.fixedZ ?? null;
+		this.fixedF = start?.fixedF ?? "";
+		this.cam = { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
 		this.build();
-		for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
+		for (const c of this.native.carriers) for (const st of c.strokes) this.seen.add(st);
 		const saved = start && (start.page ?? "") === this.page ? start.cam : this.pageCams.get(this.page);
-		this.cam = saved ? { ...saved } : { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
-		// One page at a time: the sheet the view was on.
-		if (this.single) this.sheetIdx = this.nearestSheet(this.cam.cy);
-		this.cam = this.clamp(this.cam);
+		if (saved) this.cam = { ...saved };
+		this.jump(this.cam, false);
 		// "Write at this size": the tap goes to the picker before the pen can draw.
 		this.el.addEventListener("pointerdown", this.onPick, true);
 		this.el.addEventListener("pointerdown", this.onDown);
@@ -199,7 +236,7 @@ export class InfinitePaper {
 	private build(): void {
 		this.modelDirty = false;
 		const cards: PaperCard[] = [];
-		const carriers: PaperCarrier[] = [];
+		const carriers: (PaperCarrier & { f: string })[] = [];
 		const pages = pagesHost.api;
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board.
@@ -207,7 +244,12 @@ export class InfinitePaper {
 			const extra = this.ctx.data.node(n).get();
 			const type = nodeType(n);
 			if (extra.kind === "ink" && type === "text") {
-				carriers.push({ id: n.id, frame: carrierFrame(n, extra), strokes: extra.strokes ?? [], box: { x: n.x, y: n.y, width: n.width, height: n.height }, zIndex: n.zIndex });
+				const strokes = extra.strokes ?? [];
+				if (extra.inkFrame) {
+					// Ink drawn deep: in its own frame, its box from its strokes (the card's is only approximate).
+					const frame = carrierFrameIn(n, extra, extra.inkFrame);
+					carriers.push({ id: n.id, f: extra.inkFrame, frame, strokes, box: inkBox(strokes, frame), zIndex: n.zIndex });
+				} else carriers.push({ id: n.id, f: "", frame: carrierFrame(n, extra), strokes, box: { x: n.x, y: n.y, width: n.width, height: n.height }, zIndex: n.zIndex });
 				continue;
 			}
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
@@ -218,11 +260,11 @@ export class InfinitePaper {
 		// Groups under everything, then the board's own order.
 		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
 		carriers.sort((a, b) => a.zIndex - b.zIndex);
-		this.cards = cards;
-		this.carriers = carriers;
-		this.sheets = paperHost.api?.sheets(this.canvas) ?? [];
+		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
+		this.localFor = null;
+		this.localize();
 		const spec = this.ctx.data.root(this.canvas).get().paper;
-		this.single = !!spec?.single && this.sheets.length > 0;
+		this.single = !!spec?.single && this.native.sheets.length > 0;
 		this.pattern = spec?.pattern;
 		this.ruling = { ...(spec?.ruleColor ? { color: spec.ruleColor } : {}), ...(spec?.ruleWidth ? { width: spec.ruleWidth } : {}), ...(spec?.ruleGap ? { gap: spec.ruleGap } : {}) };
 		// The desk's color is the note's own (read on every build: the theme is read once).
@@ -232,6 +274,32 @@ export class InfinitePaper {
 		const sig = `${this.sheets.length > 0}|${this.single}`;
 		if (this.barSig !== null && sig !== this.barSig) queueMicrotask(() => !this.destroyed && this.renderBar());
 		this.barSig = sig;
+	}
+
+	/** Converts what is drawn to the camera's frame (once per frame change or model change). */
+	private localize(): void {
+		const f = this.cam.f ?? "";
+		if (this.localFor === f) return;
+		this.localFor = f;
+		const n = this.native;
+		if (!f) {
+			this.cards = n.cards;
+			this.sheets = n.sheets;
+		} else {
+			this.cards = n.cards.map((c) => {
+				const b = boxIn("", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
+				return { ...c, x: b.x, y: b.y, w: b.width, h: b.height };
+			});
+			this.sheets = n.sheets.map((sh) => boxIn("", sh, f));
+		}
+		this.carriers = n.carriers.map((c) => {
+			if (c.f === f) return c;
+			const o = convert(c.f, c.frame.x, c.frame.y, f);
+			const frame = { x: o.x, y: o.y, s: (c.frame.s ?? 1) * scaleBetween(c.f, f) };
+			// From a frame above the camera's: placed point by point from there when large on screen.
+			const above = depthOf(c.f) < depthOf(f);
+			return { ...c, frame, box: boxIn(c.f, c.box, f), ...(above ? { src: { f: c.f, x: c.frame.x, y: c.frame.y, s: c.frame.s ?? 1, to: f } } : {}) };
+		});
 	}
 
 	private readTheme(): PaperTheme {
@@ -268,6 +336,7 @@ export class InfinitePaper {
 		if (this.destroyed) return;
 		const t0 = performance.now();
 		if (this.modelDirty) this.build();
+		this.localize();
 		const box = this.el.getBoundingClientRect();
 		const dpr = this.el.win.devicePixelRatio || 1;
 		const w = Math.max(1, Math.round(box.width));
@@ -293,8 +362,9 @@ export class InfinitePaper {
 
 	// ---------- the camera ----------
 
+	/** Keeps the camera on the sheet shown (one page at a time) and not farther out than MIN_ZOOM; `cam` is in the lists' frame. */
 	private clamp(cam: PaperCamera): PaperCamera {
-		let z = Math.min(maxZoom(cam.cx, cam.cy), Math.max(MIN_ZOOM, cam.z));
+		let z = cam.f ? cam.z : Math.max(MIN_ZOOM, cam.z);
 		const sheet = this.single ? this.sheets[this.sheetIdx] : undefined;
 		if (!sheet) return z === cam.z ? cam : { ...cam, z };
 		// One page at a time: the view stays on the sheet (it can't zoom out past the whole sheet).
@@ -304,7 +374,32 @@ export class InfinitePaper {
 		z = Math.max(z, Math.min(w / sheet.width, h / sheet.height) * 0.96);
 		// It moves freely over the sheet, up to an edge in the middle of the view (more turns the page).
 		const keep = (c: number, start: number, size: number) => Math.min(start + size, Math.max(start, c));
-		return { z, cx: keep(cam.cx, sheet.x, sheet.width), cy: keep(cam.cy, sheet.y, sheet.height) };
+		return { ...cam, z, cx: keep(cam.cx, sheet.x, sheet.width), cy: keep(cam.cy, sheet.y, sheet.height) };
+	}
+
+	/** The camera in its frame: the deepest one its zoom fits, kept in bounds; the lists follow. */
+	private normalize(cam: PaperCamera): PaperCamera {
+		let c: PaperCamera = anchor({ f: cam.f ?? "", cx: cam.cx, cy: cam.cy, z: cam.z });
+		for (let i = 0; i < 3; i++) {
+			this.cam = c;
+			this.localize();
+			const kept = this.clamp(c);
+			const next = anchor({ f: kept.f ?? "", cx: kept.cx, cy: kept.cy, z: kept.z });
+			if (next.f === c.f && next.cx === c.cx && next.cy === c.cy && next.z === c.z) break;
+			c = next;
+		}
+		this.cam = c.f ? c : { cx: c.cx, cy: c.cy, z: c.z };
+		this.localize();
+		return this.cam;
+	}
+
+	/** Goes straight to `cam` (any frame); one page at a time, the sheet under it is shown. */
+	private jump(cam: PaperCamera, remember = true): void {
+		this.cam = anchor({ f: cam.f ?? "", cx: cam.cx, cy: cam.cy, z: cam.z });
+		this.localize();
+		if (this.single) this.sheetIdx = this.nearestSheet(this.cam.cy);
+		if (remember) this.setCamera(this.cam);
+		else this.normalize(this.cam);
 	}
 
 	private mid(): { x: number; y: number } {
@@ -312,21 +407,42 @@ export class InfinitePaper {
 		return { x: r.width / 2, y: r.height / 2 };
 	}
 
-	/** The board point under a point on screen (client px). */
-	toBoard(clientX: number, clientY: number): { x: number; y: number } {
+	/** The point under a point on screen (client px), in the camera's frame. */
+	toLocal(clientX: number, clientY: number): { x: number; y: number } {
 		const r = this.el.getBoundingClientRect();
 		return { x: this.cam.cx + (clientX - r.left - r.width / 2) / this.cam.z, y: this.cam.cy + (clientY - r.top - r.height / 2) / this.cam.z };
+	}
+
+	/** The board point under a point on screen (as closely as board numbers can, deep in the zoom). */
+	toBoard(clientX: number, clientY: number): { x: number; y: number } {
+		const p = this.toLocal(clientX, clientY);
+		return this.cam.f ? convert(this.cam.f, p.x, p.y, "") : p;
 	}
 
 	camera(): PaperCamera {
 		return { ...this.cam };
 	}
 
+	/** The camera's frame, to spread into a camera of the same frame. */
+	private frameOnly(): { f?: string } {
+		return this.cam.f ? { f: this.cam.f } : {};
+	}
+
+	/** log10 of the zoom as on the board (100% = 0): it goes far past what one number can hold. */
+	zoomLog10(): number {
+		return boardZoomLog10(this.cam.f, this.cam.z);
+	}
+
+	/** Pixels per unit of frame `f` at camera `cam`. */
+	private static zoomIn(cam: PaperCamera, f: string): number {
+		return cam.z * scaleBetween(f, cam.f ?? "");
+	}
+
 	/** What the note remembers on this device. */
 	state(): PaperState {
 		const pages: Record<string, PaperCamera> = {};
 		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
-		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ } : {}) };
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}) };
 	}
 
 	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
@@ -336,13 +452,22 @@ export class InfinitePaper {
 
 	setPenFixed(on: boolean): void {
 		this.fixedZ = on ? this.cam.z : null;
+		this.fixedF = on ? (this.cam.f ?? "") : "";
 		this.host.moved(this.state());
 		this.renderBar();
 	}
 
+	/** The pen's width factor: 1 / pixels per unit of the camera's frame (at the kept zoom, when the size is kept on the paper). */
+	private penScale(): number {
+		if (this.fixedZ === null) return 1 / this.cam.z;
+		// The kept zoom, in the camera's frame: pixels per unit there.
+		return 1 / (this.fixedZ * scaleBetween(this.cam.f ?? "", this.fixedF));
+	}
+
 	setCamera(cam: PaperCamera): void {
 		if (![cam.cx, cam.cy, cam.z].every(Number.isFinite) || cam.z <= 0) return;
-		this.cam = this.clamp(cam);
+		if (cam.f !== undefined && !isFrameId(cam.f)) return;
+		this.normalize(cam);
 		this.host.moved(this.state());
 		this.request();
 	}
@@ -350,18 +475,19 @@ export class InfinitePaper {
 	/** Zooms by `factor` keeping the point under (clientX, clientY) still. */
 	zoomAt(factor: number, clientX: number, clientY: number): void {
 		if (!Number.isFinite(factor) || factor <= 0) return;
-		const p = this.toBoard(clientX, clientY);
+		const p = this.toLocal(clientX, clientY);
 		const r = this.el.getBoundingClientRect();
 		const z = this.clamp({ ...this.cam, z: this.cam.z * factor }).z;
-		this.setCamera({ z, cx: p.x - (clientX - r.left - r.width / 2) / z, cy: p.y - (clientY - r.top - r.height / 2) / z });
+		this.setCamera({ ...this.cam, z, cx: p.x - (clientX - r.left - r.width / 2) / z, cy: p.y - (clientY - r.top - r.height / 2) / z });
 	}
 
 	panBy(dx: number, dy: number): void {
 		const want = this.cam.cy - dy / this.cam.z;
+		const f = this.cam.f;
 		this.setCamera({ ...this.cam, cx: this.cam.cx - dx / this.cam.z, cy: want });
 		if (!this.single || !this.pan) return;
 		// One page at a time: pushing on past the sheet's bottom (top) turns to the next (previous) page.
-		const stuck = (want - this.cam.cy) * this.cam.z;
+		const stuck = f === this.cam.f ? (want - this.cam.cy) * this.cam.z : 0;
 		this.overscroll = Math.abs(stuck) > 0.5 ? this.overscroll + stuck : 0;
 		if (Math.abs(this.overscroll) > 120) {
 			const dir = this.overscroll > 0 ? 1 : -1;
@@ -376,23 +502,37 @@ export class InfinitePaper {
 		this.flyTo({ ...this.cam, z: this.cam.z * factor }, r.left + r.width / 2, r.top + r.height / 2);
 	}
 
-	/** Glides to `to` (zoom evenly in scale). */
+	/** Glides to `to` (zoom evenly in scale), from any frame to any frame. */
 	flyTo(to: PaperCamera, _x?: number, _y?: number): void {
 		this.stopFly();
-		const from = { ...this.cam };
-		const target = this.clamp(to);
+		// The trip is worked out in the deeper of the two frames (the numbers stay exact where it ends or starts close in).
+		const fa = this.cam.f ?? "";
+		const fb = to.f ?? "";
+		const T = depthOf(fb) >= depthOf(fa) ? fb : fa;
+		const inT = (c: PaperCamera) => {
+			const p = convert(c.f ?? "", c.cx, c.cy, T);
+			return { cx: p.x, cy: p.y, z: InfinitePaper.zoomIn(c, T) };
+		};
+		const from = inT(this.cam);
+		const target = inT(to);
 		const t0 = performance.now();
 		const la = Math.log(from.z);
 		const lb = Math.log(target.z);
 		const step = () => {
 			const t = Math.min(1, (performance.now() - t0) / FLY_MS);
+			if (t >= 1) {
+				this.fly = 0;
+				this.setCamera(to);
+				return;
+			}
 			const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 			const z = Math.exp(la + (lb - la) * e);
-			// The middle keeps pace with the zoom (a long trip far out does not rush past close in).
-			let w = e;
-			if (Math.abs(lb - la) > 1e-6) w = (1 / from.z - 1 / z) / (1 / from.z - 1 / target.z);
-			this.setCamera({ z, cx: from.cx + (target.cx - from.cx) * w, cy: from.cy + (target.cy - from.cy) * w });
-			this.fly = t < 1 ? this.el.win.requestAnimationFrame(step) : 0;
+			// The middle keeps pace with the zoom (a long trip far out does not rush past close in),
+			// measured from the end so that the last steps, close in, stay exact.
+			let rest = 1 - e;
+			if (Math.abs(lb - la) > 1e-6) rest = (1 / z - 1 / target.z) / (1 / from.z - 1 / target.z);
+			this.setCamera({ ...(T ? { f: T } : {}), z, cx: target.cx + (from.cx - target.cx) * rest, cy: target.cy + (from.cy - target.cy) * rest });
+			this.fly = this.el.win.requestAnimationFrame(step);
 		};
 		this.fly = this.el.win.requestAnimationFrame(step);
 	}
@@ -404,7 +544,8 @@ export class InfinitePaper {
 
 	/** Back to the board's own size (100%) where the view is. */
 	actualSize(): void {
-		this.flyTo({ ...this.cam, z: 1 });
+		const p = this.cam.f ? convert(this.cam.f, this.cam.cx, this.cam.cy, "") : { x: this.cam.cx, y: this.cam.cy };
+		this.flyTo({ cx: p.x, cy: p.y, z: 1 });
 	}
 
 	/** The whole drawing (ink and cards) in view. */
@@ -414,6 +555,7 @@ export class InfinitePaper {
 		let maxX = -Infinity;
 		let maxY = -Infinity;
 		if (this.modelDirty) this.build();
+		this.localize();
 		const add = (x: number, y: number, w: number, h: number) => {
 			minX = Math.min(minX, x);
 			minY = Math.min(minY, y);
@@ -425,7 +567,7 @@ export class InfinitePaper {
 		if (!Number.isFinite(minX)) return;
 		const r = this.el.getBoundingClientRect();
 		const z = Math.min((r.width * 0.9) / Math.max(1, maxX - minX), (r.height * 0.9) / Math.max(1, maxY - minY));
-		this.flyTo({ cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, z });
+		this.flyTo({ ...(this.cam.f ? { f: this.cam.f } : {}), cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, z });
 	}
 
 	// ---------- the bar ----------
@@ -530,7 +672,7 @@ export class InfinitePaper {
 				readonly: this.canvas.readonly,
 				list: () => root().get().paperMarks ?? [],
 				save: (list) => void mutate(this.ctx, this.canvas, () => root().set({ paperMarks: list.length ? list : undefined })),
-				here: () => ({ cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) }),
+				here: () => ({ ...(this.cam.f ? { f: this.cam.f } : {}), cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) }),
 				go: (m) => this.goMark(m),
 				newId: () => randomId(8),
 			}, () => this.toggleMarks());
@@ -539,7 +681,7 @@ export class InfinitePaper {
 	}
 
 	/** Flies to a bookmark (showing its page first). */
-	goMark(m: { cx: number; cy: number; z: number; page?: string }): void {
+	goMark(m: { cx: number; cy: number; z: number; f?: string; page?: string }): void {
 		const pages = pagesHost.api;
 		const page = m.page ?? "";
 		if (pages && page !== this.page && (page === "" || pages.pages(this.canvas).some((p) => p.id === page))) {
@@ -547,11 +689,26 @@ export class InfinitePaper {
 			this.pageShown();
 		}
 		this.stopFly();
-		this.flyTo({ cx: m.cx, cy: m.cy, z: m.z });
+		this.flyTo({ ...(m.f ? { f: m.f } : {}), cx: m.cx, cy: m.cy, z: m.z });
 	}
 
-	private zoomText(z: number): string {
-		return z >= 0.01 ? `${Math.round(z * 100).toLocaleString()}%` : `1:${Math.round(1 / z).toLocaleString()}`;
+	/** The zoom as on the board, readable however deep: 250%, 1:400, or 3.2·10¹⁵ %. */
+	private zoomText(z: number, f = this.cam.f): string {
+		const log = boardZoomLog10(f, z);
+		if (log < 10) {
+			const b = 10 ** log;
+			return b >= 0.01 ? `${Math.round(b * 100).toLocaleString()}%` : `1:${Math.round(1 / b).toLocaleString()}`;
+		}
+		// Past ten billion: a power of ten (of the percentage).
+		const p = log + 2;
+		let e = Math.floor(p);
+		let m = Math.round(10 ** (p - e) * 10) / 10;
+		if (m >= 10) {
+			m = 1;
+			e++;
+		}
+		const sup = String(e).replace(/[0-9]/g, (d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(d)]!);
+		return `${m.toLocaleString()}·10${sup} %`;
 	}
 
 	/**
@@ -560,7 +717,8 @@ export class InfinitePaper {
 	 */
 	private strokeAt(clientX: number, clientY: number): { width: number; tool: string } | null {
 		if (this.modelDirty) this.build();
-		const p = this.toBoard(clientX, clientY);
+		this.localize();
+		const p = this.toLocal(clientX, clientY);
 		const reach = 14 / this.cam.z;
 		let best: { d: number; width: number; tool: string } | null = null;
 		for (const c of this.carriers) {
@@ -622,12 +780,12 @@ export class InfinitePaper {
 		this.stopFly();
 		const r = this.el.getBoundingClientRect();
 		const fit = Math.min(r.width / sheet.width, r.height / sheet.height) * 0.96;
-		if (this.single) this.setCamera({ cx: sheet.x + sheet.width / 2, cy: sheet.y + sheet.height / 2, z: Math.max(this.cam.z, fit) });
+		if (this.single) this.setCamera({ ...this.frameOnly(), cx: sheet.x + sheet.width / 2, cy: sheet.y + sheet.height / 2, z: Math.max(this.cam.z, fit) });
 		else {
 			// The same zoom, the top of the sheet at the top of the view.
 			const z = this.cam.z;
 			const cx = sheet.width * z <= r.width ? sheet.x + sheet.width / 2 : Math.min(sheet.x + sheet.width - r.width / 2 / z, Math.max(sheet.x + r.width / 2 / z, this.cam.cx));
-			this.flyTo({ z, cx, cy: sheet.y + (r.height / 2 - 24) / z });
+			this.flyTo({ ...this.frameOnly(), z, cx, cy: sheet.y + (r.height / 2 - 24) / z });
 		}
 		this.request();
 	}
@@ -651,8 +809,7 @@ export class InfinitePaper {
 		this.build();
 		this.renderBar();
 		const saved = this.pageCams.get(page);
-		if (saved && this.single) this.sheetIdx = this.nearestSheet(saved.cy);
-		if (saved) this.setCamera(saved);
+		if (saved) this.jump(saved);
 		else if (this.sheets.length) this.goSheet(0);
 		else this.fitAll();
 		this.request();
@@ -660,15 +817,15 @@ export class InfinitePaper {
 
 	/** Follows a page link to the card at the other end, at the zoom last used on that page (else this one). */
 	follow(id: string): boolean {
-		const z0 = this.cam.z;
+		// Zooms as on the board (pixels per board unit), whatever frame each view was in.
+		const z0 = InfinitePaper.zoomIn(this.cam, "");
 		const target = pagesHost.api?.follow(this.canvas, id);
 		if (!target) return false;
 		this.pageShown();
-		const z = this.pageCams.get(this.page)?.z ?? z0;
-		const at = { cx: target.x + target.width / 2, cy: target.y + target.height / 2 };
-		if (this.single) this.sheetIdx = this.nearestSheet(at.cy);
+		const last = this.pageCams.get(this.page);
+		const z = last ? InfinitePaper.zoomIn(last, "") : z0;
 		this.stopFly();
-		this.setCamera({ ...at, z });
+		this.jump({ cx: target.x + target.width / 2, cy: target.y + target.height / 2, z });
 		return true;
 	}
 
@@ -688,9 +845,13 @@ export class InfinitePaper {
 
 	/** Asks a name, then makes the new page linked from (clientX, clientY) and goes there. */
 	newLinkedPage(clientX: number, clientY: number, name?: string): void {
+		this.newLinkedPageAt(this.toBoard(clientX, clientY), name);
+	}
+
+	/** The same from a board point. */
+	private newLinkedPageAt(at: { x: number; y: number }, name?: string): void {
 		const pages = pagesHost.api;
 		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
-		const at = this.toBoard(clientX, clientY);
 		const make = (title: string) => {
 			const made = pages.newLinkedPage(this.canvas, at, title);
 			if (!made) return;
@@ -761,7 +922,8 @@ export class InfinitePaper {
 				}
 			}
 		}
-		if (out) this.askEdge(out, from);
+		// On the board (the camera may change frame before the answer).
+		if (out) this.askEdge(this.cam.f ? convert(this.cam.f, out.x, out.y, "") : out, from);
 	}
 
 	private askEdge(at: { x: number; y: number }, from: number): void {
@@ -786,11 +948,8 @@ export class InfinitePaper {
 		};
 		add(t("infinitePaper.edge.next"), () => this.goSheet(from + 1), true);
 		if (pagesHost.api) {
-			add(t("infinitePaper.edge.linked"), () => {
-				const r = this.el.getBoundingClientRect();
-				// The link card goes where the stroke left the sheet (in view coordinates for newLinkedPage).
-				this.newLinkedPage(r.left + r.width / 2 + (at.x - this.cam.cx) * this.cam.z, r.top + r.height / 2 + (at.y - this.cam.cy) * this.cam.z);
-			});
+			// The link card goes where the stroke left the sheet.
+			add(t("infinitePaper.edge.linked"), () => this.newLinkedPageAt(at));
 		}
 		add(t("infinitePaper.edge.no"), () => undefined);
 		this.el.win.setTimeout(() => {
@@ -823,7 +982,10 @@ export class InfinitePaper {
 		const set = api?.setPenSize?.(this.canvas, hit.tool, want);
 		if (set === undefined) return;
 		// Size kept on the paper: from now on the pen draws the stroke's own width at any zoom.
-		if (this.fixedZ !== null) this.fixedZ = set / hit.width;
+		if (this.fixedZ !== null) {
+			this.fixedZ = set / hit.width;
+			this.fixedF = this.cam.f ?? "";
+		}
 		if (Math.abs(set - want) > 0.05 * want + 0.05) {
 			this.stopFly();
 			this.zoomAt(set / hit.width / this.cam.z, e.clientX, e.clientY);
@@ -983,7 +1145,7 @@ export class InfinitePaper {
 			inkOnly: true,
 			fingersNavigate: true,
 			toCanvas: (x, y, press) => {
-				const p = this.toBoard(x, y);
+				const p = this.toLocal(x, y);
 				if (press) {
 					// The strokes there before this one, and the sheet it starts on (the edge question).
 					if (this.modelDirty) this.build();
@@ -993,16 +1155,17 @@ export class InfinitePaper {
 				return p;
 			},
 			scale: () => this.cam.z,
-			penScale: () => 1 / (this.fixedZ ?? this.cam.z),
+			penScale: () => this.penScale(),
 			inkScale: () => inkBucket(this.cam.z),
 			layerFrame: () => this.preview?.frame ?? { x: this.cam.cx, y: this.cam.cy, s: inkBucket(this.cam.z) },
 			placePreview: (svg, layer, x, y) => {
 				if (svg.parentElement !== this.el) this.el.insertBefore(svg, this.bar);
 				// The layer's units start where the pen is, at the zoom's size: small numbers at any depth.
-				const at = Number.isFinite(x) ? this.toBoard(x, y) : { x: this.cam.cx, y: this.cam.cy };
+				const at = Number.isFinite(x) ? this.toLocal(x, y) : { x: this.cam.cx, y: this.cam.cy };
 				this.preview = { layer, frame: { x: at.x, y: at.y, s: inkBucket(this.cam.z) } };
 				this.placeLayer();
 			},
+			space: this.inkSpace(),
 			view: {
 				get: () => this.camera(),
 				set: (state) => this.setCamera(state as PaperCamera),
@@ -1021,6 +1184,49 @@ export class InfinitePaper {
 				}),
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
+		};
+	}
+
+	/**
+	 * The pen's units are the camera frame's: ink is found among what is drawn (converted to that
+	 * frame), and ink stored while deep keeps its frame (`inkFrame`, its origin exact there).
+	 */
+	private inkSpace(): InkSpace {
+		return {
+			deep: () => !!this.cam.f,
+			frameOf: (node, extra) => carrierFrameIn(node, extra, this.cam.f ?? ""),
+			// Ink two frames or more deeper than the view is far under a pixel: the pen, the eraser and
+			// the lasso leave it alone (redone in these units, its detail would be lost).
+			near: (box, margin) => {
+				const depth = depthOf(this.cam.f);
+				const reachable = (f: string | undefined) => depthOf(f) - depth < 2;
+				if (!this.cam.f) return this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }).filter((n) => reachable(this.ctx.data.node(n).get().inkFrame));
+				if (this.modelDirty) this.build();
+				this.localize();
+				const out: CanvasNodeLike[] = [];
+				for (const c of this.carriers) {
+					if (!reachable(c.f)) continue;
+					const b = c.box;
+					if (b.x > box.maxX + margin || b.y > box.maxY + margin || b.x + b.width < box.minX - margin || b.y + b.height < box.minY - margin) continue;
+					const n = this.canvas.nodes.get(c.id);
+					if (n) out.push(n);
+				}
+				return out;
+			},
+			place: (fit) => {
+				const f = this.cam.f;
+				if (!f) return { box: fit.box, extra: { inkScale: fit.extra.inkScale, inkOffset: fit.extra.inkOffset, inkFrame: undefined, inkAt: undefined } };
+				// On the board the card only marks about where the ink is (whole units, at least 1).
+				const a = convert(f, fit.box.x, fit.box.y, "");
+				const b = convert(f, fit.box.x + fit.box.width, fit.box.y + fit.box.height, "");
+				const x = Math.floor(a.x);
+				const y = Math.floor(a.y);
+				return {
+					box: { x, y, width: Math.max(1, Math.ceil(b.x) - x), height: Math.max(1, Math.ceil(b.y) - y) },
+					extra: { inkScale: fit.frame.s ?? 1, inkOffset: [fit.frame.x, fit.frame.y], inkFrame: f, inkAt: [x, y] },
+				};
+			},
+			toBoard: (p) => (this.cam.f ? convert(this.cam.f, p.x, p.y, "") : p),
 		};
 	}
 

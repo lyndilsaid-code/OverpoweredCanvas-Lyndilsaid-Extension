@@ -1367,7 +1367,7 @@ export const tutorialsEn = {
 	"tut.ipaper.open.task": "Run **Infinite paper: open or close** (Ctrl/Cmd+P).",
 	"tut.ipaper.open.touch": "No keyboard? Tap the board-with-∞ button in the canvas's side bar.",
 	"tut.ipaper.deep.title": "Zoom far in",
-	"tut.ipaper.deep.body": "Pinch with two fingers, use Ctrl+wheel or the zoom buttons. The zoom goes many thousands of times deeper than the board's: a line can hold a whole drawing inside it. Drag with one finger (or the wheel) to move. Fingers move and zoom the view at any time, even with the pen on; a palm resting while the pen writes is ignored.",
+	"tut.ipaper.deep.body": "Pinch with two fingers, use Ctrl+wheel or the zoom buttons. The zoom has no end: keep going in and the bar shows the zoom as a power of ten (1·10³⁰ % and beyond). A line can hold a whole drawing inside it, and that drawing another, at any depth. Drag with one finger (or the wheel) to move. Fingers move and zoom the view at any time, even with the pen on; a palm resting while the pen writes is ignored.",
 	"tut.ipaper.deep.task": "Zoom in until the zoom level in the bar shows at least 10,000%.",
 	"tut.ipaper.deep.touch": "With two fingers: pinch outward, several times.",
 	"tut.ipaper.draw.title": "Draw at any depth",

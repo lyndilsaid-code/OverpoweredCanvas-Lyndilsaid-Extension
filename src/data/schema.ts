@@ -221,6 +221,8 @@ export interface PaperMark {
 	cx: number;
 	cy: number;
 	z: number;
+	/** The nested frame (see OpcNode.inkFrame) that cx, cy and z are in; absent: the board. */
+	f?: string;
 	/** The page (Pages) it is on; absent = the main page. */
 	page?: string;
 	folder?: string;
@@ -452,6 +454,18 @@ export interface OpcNode {
 	 * here. Absent: the corner itself.
 	 */
 	inkOffset?: Point;
+	/**
+	 * Ink drawn deep in the Infinite paper's zoom: the nested frame its units belong to ("i,j/i,j/…",
+	 * each level 65536 times finer than the one above). Then `inkOffset` is the strokes' origin in
+	 * that frame (not from the card's corner) and `inkScale` is frame units per stored unit; the
+	 * card's own box on the board is only approximate.
+	 */
+	inkFrame?: string;
+	/**
+	 * With `inkFrame`: the card's corner on the board when the ink was stored. A card moved on the
+	 * board since moves its ink by as much.
+	 */
+	inkAt?: Point;
 	guide?: GuideData;
 	/** Id of the layer the item is on; absent or unknown: the bottom layer. */
 	layer?: string;

@@ -182,7 +182,8 @@ another lands there by the same rules; each note remembers its panes and their v
 
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
 canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
-many thousands of times deeper than the board's. It opens ready to draw: the pen and the mouse draw with the
+that has no end (nested frames, each 65536 times finer than the one above, keep every stroke exact at any depth; the
+bar shows deep zooms as a power of ten, such as 1·10³⁰ %). It opens ready to draw: the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the

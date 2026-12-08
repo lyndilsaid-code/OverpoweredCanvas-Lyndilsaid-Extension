@@ -4,6 +4,7 @@
  */
 import type { OpcNode, Point, Stroke } from "../../data/schema";
 import { bounds, pack, unpack, type Bounds, type InkPoint } from "../../geometry/ink";
+import { convert, scaleBetween } from "../../geometry/frames";
 
 export const CARRIER_TEXT = "✏️";
 export const CARRIER_PAD = 12;
@@ -28,10 +29,32 @@ export interface Frame {
 
 const scaleOf = (f: Frame) => f.s ?? 1;
 
-/** The frame of a carrier card from its data. */
-export function carrierFrame(node: { x: number; y: number }, extra: Pick<OpcNode, "inkScale" | "inkOffset">): Frame {
+/**
+ * The frame of a carrier card from its data, in board units. Ink drawn in one of the Infinite
+ * paper's nested frames (`inkFrame`) keeps its origin there, not on the card: on the board it is
+ * placed as closely as board numbers can (exactly in carrierFrameIn).
+ */
+export function carrierFrame(node: { x: number; y: number }, extra: Pick<OpcNode, "inkScale" | "inkOffset" | "inkFrame" | "inkAt">): Frame {
+	return carrierFrameIn(node, extra, "");
+}
+
+/** A carrier's frame in the units of nested frame `to` ("" = the board), exact near `to`. */
+export function carrierFrameIn(node: { x: number; y: number }, extra: Pick<OpcNode, "inkScale" | "inkOffset" | "inkFrame" | "inkAt">, to: string): Frame {
 	const off = extra.inkOffset;
-	return { x: node.x + (off?.[0] ?? 0), y: node.y + (off?.[1] ?? 0), s: extra.inkScale ?? 1 };
+	const from = extra.inkFrame ?? "";
+	let x = node.x + (off?.[0] ?? 0);
+	let y = node.y + (off?.[1] ?? 0);
+	if (from) {
+		// In its frame; a card moved on the board since takes its ink along.
+		const at = extra.inkAt;
+		const per = scaleBetween("", from);
+		x = (off?.[0] ?? 0) + (at ? (node.x - at[0]) * per : 0);
+		y = (off?.[1] ?? 0) + (at ? (node.y - at[1]) * per : 0);
+	}
+	const k = extra.inkScale ?? 1;
+	if (from === to) return { x, y, s: k };
+	const p = convert(from, x, y, to);
+	return { x: p.x, y: p.y, s: Math.max(Number.MIN_VALUE, k * scaleBetween(from, to)) };
 }
 
 /** Bounds of a stroke in canvas coordinates, given its carrier's origin. */
@@ -47,8 +70,11 @@ export interface Fit {
 	strokes: Stroke[];
 	/** The strokes' new origin. */
 	frame: Frame;
-	/** `inkScale` and `inkOffset` to store (undefined clears them: plain board ink). */
-	extra: { inkScale: number | undefined; inkOffset: Point | undefined };
+	/**
+	 * `inkScale` and `inkOffset` to store (undefined clears them: plain board ink). The fit is in
+	 * board units, so it also clears a nested frame (`inkFrame`, `inkAt`).
+	 */
+	extra: { inkScale: number | undefined; inkOffset: Point | undefined; inkFrame?: undefined; inkAt?: undefined };
 }
 
 /**
@@ -80,7 +106,7 @@ export function refit(strokes: Stroke[], origin: Frame): Fit | null {
 	const dx = (origin.x - fx) / k;
 	const dy = (origin.y - fy) / k;
 	const frame = { x: fx, y: fy, s: k };
-	const extra = k === 1 ? { inkScale: undefined, inkOffset: undefined } : { inkScale: k, inkOffset: [fx - x, fy - y] as Point };
+	const extra = k === 1 ? { inkScale: undefined, inkOffset: undefined, inkFrame: undefined, inkAt: undefined } : { inkScale: k, inkOffset: [fx - x, fy - y] as Point, inkFrame: undefined, inkAt: undefined };
 	return { box, frame, extra, strokes: dx === 0 && dy === 0 ? strokes : strokes.map((s) => shiftStroke(s, dx, dy)) };
 }
 

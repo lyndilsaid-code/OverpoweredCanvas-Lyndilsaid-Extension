@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absolutePoints, carrierFrame, makeStroke, refit, strokeBounds } from "./carriers";
+import { absolutePoints, carrierFrame, carrierFrameIn, makeStroke, refit, strokeBounds } from "./carriers";
 
 const style = { tool: "pen" as const, color: "#000", size: 4 };
 
@@ -31,5 +31,18 @@ describe("scaled ink (Infinite paper)", () => {
 		// Width on the board = stored size × scale.
 		const b = strokeBounds(fit.strokes[0]!, frame);
 		expect(b.maxX - b.minX).toBeCloseTo((50 + 4) * k, 12);
+	});
+
+	it("places ink kept in a nested frame on the board, and moves it with its card", () => {
+		const extra = { inkFrame: "2,3", inkOffset: [65536, 0] as [number, number], inkScale: 0.5, inkAt: [30, 48] as [number, number] };
+		// Frame "2,3" starts at (32, 48) on the board; 65536 of its units are one board unit.
+		const f = carrierFrame({ x: 30, y: 48 }, extra);
+		expect(f.x).toBe(33);
+		expect(f.y).toBe(48);
+		expect(f.s).toBe(0.5 / 65536);
+		const moved = carrierFrame({ x: 40, y: 50 }, extra);
+		expect(moved.x).toBe(43);
+		expect(moved.y).toBe(50);
+		expect(carrierFrameIn({ x: 30, y: 48 }, extra, "2,3")).toEqual({ x: 65536, y: 0, s: 0.5 });
 	});
 });

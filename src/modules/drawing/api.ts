@@ -2,7 +2,9 @@
  * What other modules may ask the drawing module (set while it is enabled, else null): drawing on
  * cards shown somewhere other than the board (the column view), into the same ink.
  */
-import type { CanvasLike } from "../../internals/types";
+import type { OpcNode, Point } from "../../data/schema";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import type { Box, Fit, Frame } from "./carriers";
 import type { ViewState } from "../../ui/palm-guard";
 
 export interface InkPoint2 {
@@ -51,6 +53,12 @@ export interface InkSurface {
 	 * keeps only about seven digits, so board numbers far in would lose the stroke's shape).
 	 */
 	layerFrame?(): { x: number; y: number; s: number };
+	/**
+	 * The surface's own units, when they are not the board's (the Infinite paper deep in its
+	 * zoom: the units of the nested frame its camera is in). `toCanvas`, `scale`, `inkScale` and
+	 * `layerFrame` are then in these units, and ink is found, read and stored through this.
+	 */
+	space?: InkSpace;
 	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
 	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */
@@ -78,3 +86,17 @@ export interface InkApi {
 }
 
 export const inkHost: { api: InkApi | null } = { api: null };
+
+/** See InkSurface.space. */
+export interface InkSpace {
+	/** A carrier's frame in the surface's units. */
+	frameOf(node: CanvasNodeLike, extra: OpcNode): Frame;
+	/** Carriers that may lie within `margin` of a box (surface units). */
+	near(box: { minX: number; minY: number; maxX: number; maxY: number }, margin: number): CanvasNodeLike[];
+	/** Where a carrier refitted in surface units goes: its card's box on the board and the data that places its ink. */
+	place(fit: Fit): { box: Box; extra: { inkScale: number | undefined; inkOffset: Point | undefined; inkFrame: string | undefined; inkAt: Point | undefined } };
+	/** The units are a nested frame's, not the board's: ink stored now keeps its own place (it sticks to no card). */
+	deep(): boolean;
+	/** A surface point on the board (as closely as board numbers can). */
+	toBoard(p: { x: number; y: number }): { x: number; y: number };
+}
