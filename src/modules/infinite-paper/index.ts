@@ -6,7 +6,7 @@
 import { addIcon, Setting, setIcon, setTooltip, type EventRef } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
-import type { CanvasLike } from "../../internals/types";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { infinitePaperHost } from "./api";
 import { InfinitePaper, readState, type PaperState } from "./view";
 
@@ -107,11 +107,14 @@ export const infinitePaperModule = defineModule<Settings>({
 		const changed = (canvas: CanvasLike | undefined) => {
 			if (canvas) papers.get(canvas)?.boardChanged();
 		};
-		ctx.on("node-set-data", (n) => changed(n.canvas));
-		ctx.on("node-extra-change", (n) => changed(n.canvas));
+		const one = (n: CanvasNodeLike) => {
+			if (n.canvas) papers.get(n.canvas)?.nodeChanged(n);
+		};
+		ctx.on("node-set-data", one);
+		ctx.on("node-extra-change", one);
 		ctx.on("node-added", (n) => changed(n.canvas));
 		ctx.on("node-removed", (n) => changed(n.canvas));
-		ctx.on("node-moved", (n) => changed(n.canvas));
+		ctx.on("node-moved", one);
 		ctx.on("data-load", (c) => changed(c));
 		ctx.on("history-apply", (c) => changed(c));
 		ctx.on("root-extra-change", (c) => changed(c));
@@ -119,6 +122,8 @@ export const infinitePaperModule = defineModule<Settings>({
 		// Another page shown (the index, a link, the pages bar): the paper goes with it.
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
+		// The board's drawing mode turned on from the board while the paper shows it: the paper's pen.
+		ctx.registerEvent(ws.on("overpowered-canvas:drawing-mode-changed", (c) => queueMicrotask(() => papers.get(c)?.inkChanged())));
 
 		// Phase 2: a canvas pinned to the paper (or every canvas, by the setting) opens in it. Once
 		// per file in a tab: closed by hand, it stays closed until the file is opened again.

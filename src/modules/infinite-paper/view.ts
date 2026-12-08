@@ -26,8 +26,9 @@ import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { capturePointer, isOffBoard, mutate, nodeType, randomId } from "../shared";
 import { pagesHost } from "../pages/api";
+import { lassoHost } from "../lasso/api";
 import { paperHost } from "../paper/api";
-import type { Stroke } from "../../data/schema";
+import type { OpcNode, Stroke } from "../../data/schema";
 import { logError } from "../../core/log";
 import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
@@ -73,6 +74,30 @@ const FLY_MS = 420;
 const LONG_PRESS_MS = 550;
 /** A press that moves less than this (px) is a tap. */
 const TAP_SLOP = 8;
+/**
+ * The board's own zoom range (scale): its gestures keep it within 2^-4 … 2^1 (6.25% … 200%).
+ * Set directly, the board shows more: up to BOARD_MAX (3200%) the board itself is shown and the
+ * paper is only its bar (every board feature works as on the board); deeper, the paper draws.
+ */
+const CORE_MIN = 2 ** -4;
+const CORE_MAX = 2;
+const BOARD_MAX = 32;
+
+/** The core board's own background (or the pen's overlay, where fingers move the view), where one finger moves the view. */
+const onBoard = (t: EventTarget | null) => t instanceof Element && (t.closest(".canvas-background, .opc-ink-overlay") !== null || t.classList.contains("canvas-wrapper") || t.classList.contains("canvas"));
+
+/** Bars and panels over the board: what fingers do there is theirs. */
+const OWN_UI = ".opc-paper-bar, .opc-paper-ask, .opc-paper-marks, .canvas-card-menu, .canvas-menu-container, .canvas-controls, .opc-ink-toolbar, .opc-drawing-toolbar, .menu, .modal, .opc-picker";
+
+interface BoardViewport {
+	x: number;
+	y: number;
+	zoom: number;
+	tx: number;
+	ty: number;
+	tZoom: number;
+	scale: number;
+}
 
 /** A card's first line of text, as a label. */
 function firstLine(text: string): string {
@@ -174,6 +199,27 @@ export class InfinitePaper {
 	private resizer: ResizeObserver;
 	private size = { w: 0, h: 0, dpr: 1 };
 	private destroyed = false;
+	/**
+	 * "board": the camera is within the board's range and the board itself is shown, the paper
+	 * only adds its bar (cards, the lasso, images, PDFs, connectors: all the board's own).
+	 * "paper": deeper (or farther out), the paper draws everything itself.
+	 */
+	private mode: "board" | "paper" = "paper";
+	/** How far in the board is shown (scale); lowered if the board turns out to hold less. */
+	private boardMax = BOARD_MAX;
+	/** The board's view as last set from here (what the board does on its own is followed). */
+	private boardWrite: { x: number; y: number; zoom: number; t: number } | null = null;
+	private syncFrame = 0;
+	/** Pens and fingers down anywhere: the drawing surface changes only once they lift. */
+	private touches = new Set<number>();
+	/** Pens down now: a finger meanwhile is a palm (left to the palm guard). */
+	private pens = new Set<number>();
+	private inkSwap = false;
+	/** Identifies the drawing session started from here (one replaced by another surface ends quietly). */
+	private inkToken: object | null = null;
+	/** Fingers on the board (board mode): two fingers (and one on the empty board past 200%) move the view from here. */
+	private bg: { fingers: Map<number, { x: number; y: number; x0: number; y0: number; target: EventTarget | null; primary: boolean; board: boolean }>; taken: boolean; pinch: { d: number; mx: number; my: number } | null; pan: { id: number; x: number; y: number } | null } = { fingers: new Map(), taken: false, pinch: null, pan: null };
+	private lassoWas = false;
 	/** What the last frame drew (tests). */
 	lastStats: DrawStats | null = null;
 	lastDrawMs = 0;
@@ -202,6 +248,13 @@ export class InfinitePaper {
 		const saved = start && (start.page ?? "") === this.page ? start.cam : this.pageCams.get(this.page);
 		if (saved) this.cam = { ...saved };
 		this.jump(this.cam, false);
+		this.updateMode();
+		const win = this.el.win;
+		win.addEventListener("pointerdown", this.onWinDown, true);
+		win.addEventListener("pointermove", this.onWinMove, true);
+		win.addEventListener("pointerup", this.onWinUp, true);
+		win.addEventListener("pointercancel", this.onWinUp, true);
+		win.addEventListener("wheel", this.onWinWheel, { capture: true, passive: false });
 		// "Write at this size": the tap goes to the picker before the pen can draw.
 		this.el.addEventListener("pointerdown", this.onPick, true);
 		this.el.addEventListener("pointerdown", this.onDown);
@@ -255,12 +308,7 @@ export class InfinitePaper {
 			const extra = this.ctx.data.node(n).get();
 			const type = nodeType(n);
 			if (extra.kind === "ink" && type === "text") {
-				const strokes = extra.strokes ?? [];
-				if (extra.inkFrame) {
-					// Ink drawn deep: in its own frame, its box from its strokes (the card's is only approximate).
-					const frame = carrierFrameIn(n, extra, extra.inkFrame);
-					carriers.push({ id: n.id, f: extra.inkFrame, frame, strokes, box: inkBox(strokes, frame), zIndex: n.zIndex });
-				} else carriers.push({ id: n.id, f: "", frame: carrierFrame(n, extra), strokes, box: { x: n.x, y: n.y, width: n.width, height: n.height }, zIndex: n.zIndex });
+				carriers.push(InfinitePaper.carrierOf(n, extra));
 				continue;
 			}
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
@@ -285,6 +333,11 @@ export class InfinitePaper {
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
 		this.localFor = null;
 		this.localize();
+		this.readSpec();
+	}
+
+	/** The page format's options (one page at a time, ruling, desk) and the sheets the bar shows. */
+	private readSpec(): void {
 		const spec = this.ctx.data.root(this.canvas).get().paper;
 		this.single = !!spec?.single && this.native.sheets.length > 0;
 		this.pattern = spec?.pattern;
@@ -296,6 +349,30 @@ export class InfinitePaper {
 		const sig = `${this.sheets.length > 0}|${this.single}`;
 		if (this.barSig !== null && sig !== this.barSig) queueMicrotask(() => !this.destroyed && this.renderBar());
 		this.barSig = sig;
+	}
+
+	/** A drawing as drawn here. Ink drawn deep: in its own frame, its box from its strokes (the card's is only approximate). */
+	private static carrierOf(n: CanvasNodeLike, extra: OpcNode): PaperCarrier & { f: string } {
+		const strokes = extra.strokes ?? [];
+		if (extra.inkFrame) {
+			const frame = carrierFrameIn(n, extra, extra.inkFrame);
+			return { id: n.id, f: extra.inkFrame, frame, strokes, box: inkBox(strokes, frame), zIndex: n.zIndex };
+		}
+		return { id: n.id, f: "", frame: carrierFrame(n, extra), strokes, box: { x: n.x, y: n.y, width: n.width, height: n.height }, zIndex: n.zIndex };
+	}
+
+	/**
+	 * One card changed. A drawing being moved or resized (the pen bar's lasso, many times a
+	 * second) is updated alone, without reading the whole board again: moving strokes stays smooth.
+	 */
+	nodeChanged(node: CanvasNodeLike): void {
+		if (this.mode === "board" || this.modelDirty) return this.boardChanged();
+		const i = this.native.carriers.findIndex((c) => c.id === node.id);
+		const extra = this.ctx.data.node(node).get();
+		if (i < 0 || extra.kind !== "ink" || isOffBoard(node)) return this.boardChanged();
+		this.native.carriers[i] = InfinitePaper.carrierOf(node, extra);
+		this.localFor = null;
+		this.request();
 	}
 
 	/** Converts what is drawn to the camera's frame (once per frame change or model change). */
@@ -357,6 +434,21 @@ export class InfinitePaper {
 	draw(): void {
 		if (this.destroyed) return;
 		const t0 = performance.now();
+		if (this.mode === "board") {
+			// The board draws itself: only the sheets (for the bar and the camera) are kept up to date.
+			if (this.modelDirty) {
+				this.native.sheets = paperHost.api?.sheets(this.canvas) ?? [];
+				this.localFor = null;
+				this.localize();
+				this.readSpec();
+			}
+			this.updateZoomLabel();
+			this.updateSheetLabel();
+			const waiters = this.settleWaiters;
+			this.settleWaiters = [];
+			for (const done of waiters) done();
+			return;
+		}
 		if (this.modelDirty) this.build();
 		this.localize();
 		const box = this.el.getBoundingClientRect();
@@ -490,6 +582,7 @@ export class InfinitePaper {
 		if (![cam.cx, cam.cy, cam.z].every(Number.isFinite) || cam.z <= 0) return;
 		if (cam.f !== undefined && !isFrameId(cam.f)) return;
 		this.normalize(cam);
+		this.afterCamera();
 		this.host.moved(this.state());
 		this.request();
 	}
@@ -503,11 +596,12 @@ export class InfinitePaper {
 		this.setCamera({ ...this.cam, z, cx: p.x - (clientX - r.left - r.width / 2) / z, cy: p.y - (clientY - r.top - r.height / 2) / z });
 	}
 
-	panBy(dx: number, dy: number): void {
+	/** Moves the view by a screen distance; `gesture`: a finger is moving it (one page at a time, pushing on turns the page). */
+	panBy(dx: number, dy: number, gesture = !!this.pan): void {
 		const want = this.cam.cy - dy / this.cam.z;
 		const f = this.cam.f;
 		this.setCamera({ ...this.cam, cx: this.cam.cx - dx / this.cam.z, cy: want });
-		if (!this.single || !this.pan) return;
+		if (!this.single || !gesture) return;
 		// One page at a time: pushing on past the sheet's bottom (top) turns to the next (previous) page.
 		const stuck = f === this.cam.f ? (want - this.cam.cy) * this.cam.z : 0;
 		this.overscroll = Math.abs(stuck) > 0.5 ? this.overscroll + stuck : 0;
@@ -564,6 +658,265 @@ export class InfinitePaper {
 		this.fly = 0;
 	}
 
+	// ---------- the board under the paper ----------
+
+	/** The board shows the camera's view itself: no frame below the board's, within its zoom range. */
+	private boardFits(): boolean {
+		return !this.cam.f && this.cam.z >= CORE_MIN * 0.9999 && this.cam.z <= this.boardMax * 1.0001;
+	}
+
+	isBoardMode(): boolean {
+		return this.mode === "board";
+	}
+
+	/** After the camera moved: the board or the paper shows it, and the board follows. */
+	private afterCamera(): void {
+		this.updateMode();
+		if (this.mode === "board") this.writeBoard();
+	}
+
+	/** Board or paper, by the zoom. Back to the board only once the paper's own gesture is over (it goes on where it is). */
+	private updateMode(): void {
+		const want = this.boardFits() ? "board" : "paper";
+		if (want === this.mode) return;
+		if (want === "board" && this.pointers.size > 0) return;
+		this.setMode(want);
+	}
+
+	private setMode(mode: "board" | "paper"): void {
+		this.mode = mode;
+		const board = mode === "board";
+		this.el.toggleClass("is-board", board);
+		this.canvas.wrapperEl.toggleClass("opc-paper-board", board);
+		if (board) {
+			this.writeBoard();
+			this.startSync();
+		} else {
+			this.stopSync();
+			this.modelDirty = true;
+			// The board's selection, its menus and its lasso are under the paper now: let go of them.
+			if (lassoHost.api?.active(this.canvas)) lassoHost.api.toggle(this.canvas);
+			if (this.canvas.selection.size) this.canvas.deselectAll();
+		}
+		// The pen goes on on the other surface (once the fingers moving the view lift).
+		if (this.inking) {
+			if (this.touches.size) this.inkSwap = true;
+			else this.startInk();
+		}
+		this.renderBar();
+		this.request();
+	}
+
+	/** Puts the board's view where the camera is, at once (no glide). */
+	private writeBoard(): void {
+		const v = this.canvas as unknown as BoardViewport;
+		const zoom = Math.log2(this.cam.z);
+		const w = this.boardWrite;
+		if (w && w.x === this.cam.cx && w.y === this.cam.cy && w.zoom === zoom && v.tx === w.x && v.ty === w.y && v.tZoom === zoom) return;
+		v.tx = v.x = this.cam.cx;
+		v.ty = v.y = this.cam.cy;
+		v.tZoom = v.zoom = zoom;
+		try {
+			v.scale = 2 ** zoom;
+		} catch {
+			// Worked out by the board itself.
+		}
+		this.canvas.zoomCenter = null;
+		this.canvas.markViewportChanged();
+		this.boardWrite = { x: this.cam.cx, y: this.cam.cy, zoom, t: performance.now() };
+	}
+
+	private startSync(): void {
+		if (this.syncFrame) return;
+		const tick = () => {
+			this.syncFrame = 0;
+			if (this.destroyed || this.mode !== "board") return;
+			try {
+				this.syncBoard();
+			} catch (e) {
+				logError("infinite-paper: board view", e);
+			}
+			this.syncFrame = this.el.win.requestAnimationFrame(tick);
+		};
+		this.syncFrame = this.el.win.requestAnimationFrame(tick);
+	}
+
+	private stopSync(): void {
+		if (this.syncFrame) this.el.win.cancelAnimationFrame(this.syncFrame);
+		this.syncFrame = 0;
+	}
+
+	/** The board moved its view on its own (its buttons, "zoom to selection", a page shown): the camera follows. */
+	private syncBoard(): void {
+		const lasso = !!lassoHost.api?.active(this.canvas);
+		if (lasso !== this.lassoWas) {
+			this.lassoWas = lasso;
+			this.renderBar();
+		}
+		const v = this.canvas as unknown as BoardViewport;
+		if (![v.tx, v.ty, v.tZoom].every(Number.isFinite)) return;
+		const w = this.boardWrite;
+		const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+		if (w && near(v.tx, w.x) && near(v.ty, w.y) && near(v.tZoom, w.zoom)) return;
+		if (w && performance.now() - w.t < 1000 && v.tZoom < w.zoom - 0.01 && near(v.tx, w.x) && near(v.ty, w.y)) {
+			// The board would not go that far in: from its limit on, the paper draws.
+			this.boardMax = Math.max(CORE_MAX, 2 ** v.tZoom);
+			this.boardWrite = null;
+			this.updateMode();
+			return;
+		}
+		this.boardWrite = { x: v.tx, y: v.ty, zoom: v.tZoom, t: 0 };
+		this.cam = { cx: v.tx, cy: v.ty, z: 2 ** v.tZoom };
+		this.localFor = null;
+		this.localize();
+		// One page at a time: the board's own moves stay on the sheet too.
+		const kept = this.clamp(this.cam);
+		if (kept.cx !== this.cam.cx || kept.cy !== this.cam.cy || kept.z !== this.cam.z) this.setCamera(kept);
+		else {
+			this.updateMode();
+			this.host.moved(this.state());
+			this.request();
+		}
+	}
+
+	/** Pens and fingers anywhere (the drawing surface changes once they lift), and fingers on the board in board mode. */
+	private onWinDown = (e: PointerEvent) => {
+		if (!e.isTrusted) return;
+		// A new gesture: presses whose release was lost are dropped.
+		if (e.isPrimary) this.touches.clear();
+		if (e.isPrimary && e.pointerType === "pen") this.pens.clear();
+		if (e.pointerType !== "mouse") this.touches.add(e.pointerId);
+		if (e.pointerType === "pen") this.pens.add(e.pointerId);
+		const bg = this.bg;
+		if (e.isPrimary) {
+			bg.fingers.clear();
+			bg.taken = false;
+			bg.pinch = null;
+			bg.pan = null;
+		}
+		if (this.mode !== "board" || e.pointerType !== "touch") return;
+		const target = e.target as HTMLElement | null;
+		if (!target || !this.canvas.wrapperEl.contains(target) || target.closest?.(OWN_UI) || this.pens.size) return;
+		bg.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, target, primary: e.isPrimary, board: onBoard(target) });
+		if (bg.taken) {
+			this.hold(e);
+			this.bgRestart();
+			return;
+		}
+		// Two fingers: the view zooms from here (the board's own pinch stops at 200%), also while drawing.
+		if (bg.fingers.size >= 2) this.take(e);
+	};
+
+	private onWinMove = (e: PointerEvent) => {
+		if (!e.isTrusted) return;
+		const bg = this.bg;
+		const f = bg.fingers.get(e.pointerId);
+		if (!f) return;
+		f.x = e.clientX;
+		f.y = e.clientY;
+		if (!bg.taken) {
+			// One finger on the empty board past the board's own zoom (or one page at a time: it turns
+			// pages): moved from here too.
+			const far = this.cam.z > CORE_MAX * 1.001 || this.single;
+			if (bg.fingers.size === 1 && f.board && far && !this.pens.size && Math.hypot(f.x - f.x0, f.y - f.y0) > TAP_SLOP) this.take(e);
+			return;
+		}
+		this.hold(e);
+		if (bg.pinch && bg.fingers.size >= 2) {
+			const [a, b] = [...bg.fingers.values()];
+			const d = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y));
+			const mx = (a!.x + b!.x) / 2;
+			const my = (a!.y + b!.y) / 2;
+			this.panBy(mx - bg.pinch.mx, my - bg.pinch.my, true);
+			this.zoomAt(fasterFactor(d / bg.pinch.d, navSpeed.z), mx, my);
+			bg.pinch = { d, mx, my };
+			return;
+		}
+		const p = bg.pan;
+		if (!p || p.id !== e.pointerId) return;
+		this.panBy((e.clientX - p.x) * navSpeed.k, (e.clientY - p.y) * navSpeed.k, true);
+		p.x = e.clientX;
+		p.y = e.clientY;
+	};
+
+	private onWinUp = (e: PointerEvent) => {
+		if (!e.isTrusted) return;
+		this.touches.delete(e.pointerId);
+		this.pens.delete(e.pointerId);
+		const bg = this.bg;
+		if (bg.fingers.has(e.pointerId)) {
+			bg.fingers.delete(e.pointerId);
+			if (bg.taken) {
+				this.hold(e);
+				if (bg.fingers.size) this.bgRestart();
+				else {
+					bg.taken = false;
+					bg.pinch = null;
+					bg.pan = null;
+				}
+			}
+		}
+		if (!this.touches.size) this.gestureOver();
+	};
+
+	/** Everything lifted: back to the board if the view is within its range, and the pen on the surface shown. */
+	private gestureOver(): void {
+		if (this.destroyed) return;
+		this.updateMode();
+		if (this.inkSwap) {
+			this.inkSwap = false;
+			if (this.inking) this.startInk();
+		}
+	}
+
+	/** This gesture is the paper's: the board lets go of the fingers it heard (its pan or long press ends there). */
+	private take(e: PointerEvent): void {
+		const bg = this.bg;
+		for (const [id, f] of bg.fingers) {
+			if (id === e.pointerId && e.type === "pointerdown") continue;
+			f.target?.dispatchEvent(new PointerEvent("pointercancel", { pointerId: id, pointerType: "touch", isPrimary: f.primary, clientX: f.x, clientY: f.y, bubbles: true, cancelable: true }));
+		}
+		bg.taken = true;
+		this.hold(e);
+		this.stopFly();
+		this.bgRestart();
+	}
+
+	private hold(e: Event): void {
+		e.preventDefault();
+		e.stopImmediatePropagation();
+	}
+
+	/** Fingers changed: a pinch with two, a pan with one. */
+	private bgRestart(): void {
+		const bg = this.bg;
+		const list = [...bg.fingers.entries()];
+		if (list.length >= 2) {
+			const a = list[0]![1];
+			const b = list[1]![1];
+			bg.pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+			bg.pan = null;
+		} else if (list.length === 1) {
+			const [id, f] = list[0]!;
+			bg.pinch = null;
+			bg.pan = { id, x: f.x, y: f.y };
+		}
+	}
+
+	/** The wheel over the board: zooming goes past the board's 200% from here (and so does scrolling, once past it). */
+	private onWinWheel = (e: WheelEvent) => {
+		if (!e.isTrusted || this.mode !== "board") return;
+		const target = e.target as HTMLElement | null;
+		if (!target || !this.canvas.wrapperEl.contains(target) || target.closest?.(OWN_UI)) return;
+		const zoom = e.ctrlKey || e.metaKey;
+		if (!zoom && (this.cam.z <= CORE_MAX * 1.001 || target.closest(".canvas-node.is-focused, .is-editing"))) return;
+		this.hold(e);
+		this.stopFly();
+		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+		if (zoom) this.zoomAt(fasterFactor(Math.exp((-e.deltaY * unit) / 200), navSpeed.z), e.clientX, e.clientY);
+		else this.panBy(-e.deltaX * unit * navSpeed.k, -e.deltaY * unit * navSpeed.k);
+	};
+
 	/** Back to the board's own size (100%) where the view is. */
 	actualSize(): void {
 		const p = this.cam.f ? convert(this.cam.f, this.cam.cx, this.cam.cy, "") : { x: this.cam.cx, y: this.cam.cy };
@@ -597,6 +950,8 @@ export class InfinitePaper {
 	private renderBar(): void {
 		const bar = this.bar;
 		bar.empty();
+		// Board mode: the paper lets taps through to the board, but for "write at this size" and "link here".
+		this.el.toggleClass("is-catching", this.picking || this.linking);
 		const t = this.ctx.t;
 		const button = (icon: string, label: string, run: () => void, active = false) => {
 			const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button", attr: { "aria-label": label } });
@@ -668,10 +1023,19 @@ export class InfinitePaper {
 			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
 			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
-			// The lasso (the pen bar's first tool) here too: select strokes, then move, resize, delete
-			// or send them to another page from the pen bar.
+			// The lasso. Within the board's zoom: the board's own (cards, connectors and strokes, with
+			// all its actions). Deeper: the pen bar's lasso (strokes: move, resize, delete, to a page).
 			const api = inkHost.api;
-			if (api?.setTool)
+			const lasso = lassoHost.api;
+			if (this.mode === "board" && lasso) {
+				this.lassoWas = lasso.active(this.canvas);
+				button("lasso-select", t("infinitePaper.lasso.board"), () => {
+					const on = lasso.active(this.canvas);
+					lasso.toggle(this.canvas);
+					if (!on) new Notice(t("infinitePaper.lasso.boardHint"));
+					this.renderBar();
+				}, this.lassoWas);
+			} else if (api?.setTool)
 				button("lasso", t("infinitePaper.lasso"), () => {
 					if (!this.inking) this.toggleInk();
 					api.setTool?.(this.canvas, "select");
@@ -939,6 +1303,7 @@ export class InfinitePaper {
 	private checkEdge(): void {
 		const from = this.strokeSheet;
 		this.strokeSheet = -1;
+		if (from < 0 || !(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk) return;
 		if (this.modelDirty) this.build();
 		let out: { x: number; y: number } | null = null;
 		for (const c of this.carriers) {
@@ -1208,6 +1573,7 @@ export class InfinitePaper {
 			const [id, p] = [...this.pointers][0]!;
 			this.pan = { id, x: p.x, y: p.y };
 		}
+		if (!this.pointers.size) this.gestureOver();
 	};
 
 	private onCancel = (e: PointerEvent) => {
@@ -1219,6 +1585,7 @@ export class InfinitePaper {
 		this.pointers.delete(e.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.pan?.id === e.pointerId) this.pan = null;
+		if (!this.pointers.size) this.gestureOver();
 	};
 
 	private onWheel = (e: WheelEvent) => {
@@ -1248,15 +1615,40 @@ export class InfinitePaper {
 		}
 		// The board's own drawing mode (or another view's) gives way.
 		if (api.active(this.canvas)) api.stop(this.canvas);
+		this.startInk();
+	}
+
+	/** Drawing on the surface shown: the board's (board mode) or the paper's; one started before on the other surface gives way quietly. */
+	private startInk(): void {
+		const api = inkHost.api;
+		if (!api) return;
+		const token = {};
+		this.inkToken = token;
 		this.inking = true;
+		this.preview = null;
 		this.el.addClass("is-inking");
-		this.renderBar();
-		api.start(this.canvas, this.inkSurface(), () => {
+		const surface = this.mode === "board" ? this.boardInkSurface() : this.inkSurface();
+		if (!surface) {
+			this.inking = false;
+			this.el.removeClass("is-inking");
+			return;
+		}
+		api.start(this.canvas, surface, () => {
+			if (this.inkToken !== token) return;
+			this.inkToken = null;
 			this.inking = false;
 			this.preview = null;
 			this.el.removeClass("is-inking");
 			if (!this.destroyed) this.renderBar();
 		});
+		if (!this.destroyed) this.renderBar();
+	}
+
+	/** The board's drawing mode was turned on from the board (its own button): in board mode it takes the paper's pen. */
+	inkChanged(): void {
+		const api = inkHost.api;
+		if (!api || this.destroyed || this.mode !== "board" || this.inking || !api.active(this.canvas)) return;
+		this.startInk();
 	}
 
 	isInking(): boolean {
@@ -1285,12 +1677,8 @@ export class InfinitePaper {
 			fingersNavigate: true,
 			toCanvas: (x, y, press) => {
 				const p = this.toLocal(x, y);
-				if (press) {
-					// The strokes there before this one, and the sheet it starts on (the edge question).
-					if (this.modelDirty) this.build();
-					for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
-					this.strokeSheet = this.sheetIndexAt(p);
-				}
+				// The strokes there before this one, and the sheet it starts on (the edge question).
+				if (press) this.strokeStarts(p);
 				return p;
 			},
 			scale: () => this.cam.z,
@@ -1324,6 +1712,51 @@ export class InfinitePaper {
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
 		};
+	}
+
+	/**
+	 * Board mode: the pen draws on the board itself (every board pen tool, lines and shapes too),
+	 * with the paper's pen size (the same on screen, or kept on the paper) and its edge question;
+	 * fingers move the view through the paper (past the board's 200%).
+	 */
+	private boardInkSurface(): InkSurface | null {
+		const base = inkHost.api?.boardSurface?.(this.canvas);
+		if (!base) return null;
+		return {
+			...base,
+			fingersNavigate: true,
+			toCanvas: (x, y, press) => {
+				const p = base.toCanvas(x, y, press);
+				if (press && p) this.strokeStarts(p);
+				return p;
+			},
+			penScale: () => this.penScale(),
+			inkScale: () => inkBucket(this.cam.z),
+			space: this.inkSpace(),
+			pan: (dx, dy) => this.panBy(dx, dy),
+			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
+			view: {
+				get: () => this.camera(),
+				set: (state) => this.setCamera(state as PaperCamera),
+			},
+			settled: async () => {
+				await base.settled?.();
+				this.modelDirty = true;
+				try {
+					this.checkEdge();
+				} catch (e) {
+					logError("infinite-paper: edge", e);
+				}
+			},
+		};
+	}
+
+	/** A stroke starts at `p` (camera units): the sheet it starts on and the strokes already there (the edge question). */
+	private strokeStarts(p: { x: number; y: number }): void {
+		this.strokeSheet = this.sheetIndexAt(p);
+		if (this.strokeSheet < 0 || !(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk) return;
+		if (this.modelDirty) this.build();
+		for (const c of this.carriers) for (const st of c.strokes) this.seen.add(st);
 	}
 
 	/**
@@ -1372,7 +1805,7 @@ export class InfinitePaper {
 	/** Draws a wave in the middle of the view with the pen tool, as a pen would (tutorial demo). */
 	demoStroke(): void {
 		if (!this.inking) this.toggleInk();
-		const overlay = this.el.querySelector<HTMLElement>(".opc-ink-overlay");
+		const overlay = this.canvas.wrapperEl.querySelector<HTMLElement>(".opc-ink-overlay");
 		if (!overlay) return;
 		const r = this.el.getBoundingClientRect();
 		const id = 7001;
@@ -1390,6 +1823,25 @@ export class InfinitePaper {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.stopSync();
+		const win = this.el.win;
+		win.removeEventListener("pointerdown", this.onWinDown, true);
+		win.removeEventListener("pointermove", this.onWinMove, true);
+		win.removeEventListener("pointerup", this.onWinUp, true);
+		win.removeEventListener("pointercancel", this.onWinUp, true);
+		win.removeEventListener("wheel", this.onWinWheel, true);
+		this.canvas.wrapperEl.removeClass("opc-paper-board");
+		// The board stays where the paper was, within its own zoom (it glides there).
+		const p = this.cam.f ? convert(this.cam.f, this.cam.cx, this.cam.cy, "") : { x: this.cam.cx, y: this.cam.cy };
+		const z = Math.min(Math.log2(CORE_MAX), Math.max(Math.log2(CORE_MIN), this.zoomLog10() * Math.log2(10)));
+		const v = this.canvas as unknown as BoardViewport;
+		if ([p.x, p.y, z].every(Number.isFinite)) {
+			v.tx = p.x;
+			v.ty = p.y;
+			v.tZoom = z;
+			this.canvas.zoomCenter = null;
+			this.canvas.markViewportChanged();
+		}
 		this.cancelPress();
 		this.ask?.remove();
 		this.marks?.destroy();

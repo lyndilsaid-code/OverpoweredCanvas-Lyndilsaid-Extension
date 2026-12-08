@@ -183,7 +183,10 @@ another lands there by the same rules; each note remembers its panes and their v
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
 canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
 that has no end (nested frames, each 65536 times finer than the one above, keep every stroke exact at any depth; the
-bar shows deep zooms as a power of ten, such as 1·10³⁰ %). It opens ready to draw: the pen and the mouse draw with the
+bar shows deep zooms as a power of ten, such as 1·10³⁰ %). Up to 3200% the board itself is shown under the paper's bar,
+with everything it does (cards, images, PDFs, connectors with their bends, the board's lasso and bottom bar, the selection's
+toolbar); the paper's pinch and Ctrl + wheel take the board past its own 200%, and deeper the paper draws everything
+itself, switching back and forth even in the middle of a pinch. It opens ready to draw: the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
@@ -210,12 +213,12 @@ used on that page. A stroke that goes past its sheet's edge asks **Continue on a
 page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**). Cards show with their whole text and connectors with their arrows and labels; hold a finger for **New card
 here** (made as big on the paper as a card looks at that zoom: deep in the zoom it is tiny on the board, `cardScale`)
 and tap a card twice to edit its text. The bar's **lasso** button
-picks the pen bar's lasso: circle strokes, then move, resize, delete, lock or **Move to another page** them. **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
+is the board's own lasso while the board is shown (cards, connectors and strokes together, with the selection's toolbar);
+deeper it picks the pen bar's lasso: circle strokes, then move, resize, delete, lock or **Move to another page** them. **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
-Cards still show as plain boxes; cards at any size, writing pens and artist tools, named bookmarks, panes and speed on
-very large drawings come next.
+Deeper than the board's zoom, images and PDFs still show as boxes and cards can't be dragged yet (next step).
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
@@ -346,6 +349,8 @@ Scribble on), palm navigation and a drag button, the pen's eraser end, whole-str
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke is exactly what the pen drew), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
+Drawings picked with cards (the board's lasso, the selection box): **Strokes: color and thickness** in the selection's toolbar
+recolors their strokes or makes them thinner or thicker (×0.5 … ×2), in one undo step.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made
 around them, or the card under them) and taken out again; a card made for a drawing stretches
 it when resized, and shows it in the column view and the table of contents.

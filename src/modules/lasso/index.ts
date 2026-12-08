@@ -10,6 +10,7 @@ import { showPicker } from "../../ui/picker";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { capturePointer, claimTool, mutate, releaseTool, nodeType, isHiddenNode, randomId, selectedNodes } from "../shared";
 import { caught, type P } from "./select";
+import { lassoHost } from "./api";
 
 interface LassoSettings {
 	/** The tool stays on after a selection (until Esc, L or its button). */
@@ -497,6 +498,10 @@ export const lassoModule = defineModule<LassoSettings>({
 		};
 		ctx.register(() => {
 			for (const c of [...sessions.keys()]) stop(c);
+		});
+		lassoHost.api = { toggle, active: (canvas) => sessions.has(canvas) };
+		ctx.register(() => {
+			lassoHost.api = null;
 		});
 		ctx.onCanvas((canvas) => () => stop(canvas));
 
