@@ -131,6 +131,10 @@ export class CardFaces {
 	 */
 	replica(card: HTMLElement, node: CanvasNodeLike): HTMLElement {
 		card.addClass("is-replica");
+		// Built from the board card's element: its decorations (own text size, font, alignment,
+		// shape…) applied again first, in case the board has not drawn it yet or lost them (the
+		// grid then showed small text and plain borders until it was drawn a few more times).
+		this.ctx.redecorate(node);
 		const src = node.nodeEl;
 		const shell = card.createDiv({ cls: "opc-columns-replica" });
 		for (const cls of Array.from(src.classList)) if (keepClass(cls)) shell.addClass(cls);
@@ -140,6 +144,19 @@ export class CardFaces {
 		for (let i = 0; i < src.style.length; i++) {
 			const key = src.style.item(i);
 			if (key.startsWith("--") && !key.startsWith("--canvas-node-")) vars[key] = src.style.getPropertyValue(key);
+		}
+		// Its color from the card itself, as the board marks it (a card the board has not drawn
+		// yet has no color classes).
+		const color = node.color ?? "";
+		if (color) {
+			shell.addClass("is-themed");
+			if (/^\d+$/.test(color)) {
+				for (const cls of Array.from(shell.classList)) if (cls.startsWith("mod-canvas-color-")) shell.removeClass(cls);
+				shell.addClass(`mod-canvas-color-${color}`);
+			} else if (!vars["--canvas-color"]) {
+				const rgb = hexRgb(color);
+				if (rgb) vars["--canvas-color"] = rgb;
+			}
 		}
 		shell.setCssProps({ ...vars, "--canvas-node-width": `${node.width}px`, "--canvas-node-height": `${node.height}px` });
 		return shell.createDiv({ cls: "canvas-node-container" });
@@ -263,6 +280,14 @@ export class CardFaces {
 }
 
 /** Classes of a board card that describe it, not its state on the board (selected, hidden…). */
+/** "#rrggbb" (or "#rgb") as the board's "r, g, b" color variable. */
+function hexRgb(color: string): string | null {
+	const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+	if (!m) return null;
+	const hex = m[1]!.length === 3 ? [...m[1]!].map((c) => c + c).join("") : m[1]!;
+	return [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(", ");
+}
+
 function keepClass(cls: string): boolean {
 	if (cls === "canvas-node" || cls === "opc-walk-current" || cls === "opc-hl-open") return false;
 	if (cls.startsWith("is-") && cls !== "is-themed") return false;

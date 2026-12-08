@@ -2057,15 +2057,30 @@ export class TocView {
 		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
 		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
-		// As for a card moved in the grid: only the very middle of a card takes it into its frame,
-		// the rest of the middle makes a group with it (the wider zone left no room for groups).
-		const into = this.intoAt(x, y, moving, INTO_ZONE);
+		// As for a card moved in the grid: over the middle of a card two icons show, the left half
+		// takes the blocks into its frame, the right half makes a group with it (free layout).
 		const free = this.options().mode === "free";
+		let into = this.intoAt(x, y, moving, SUB_ZONE);
+		const cell = into ? this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(into)}"]`) : null;
+		const r = cell?.getBoundingClientRect();
+		const left = !free || (!!r && x < r.left + r.width / 2);
+		if (into && !left) into = null;
 		const drop = into || !free ? null : this.dropAt(x, y, moving);
 		return {
-			show: () => (into ? this.showIntoGuide(into) : this.showGuide(drop)),
-			hide: () => this.guide.hide(),
-			drop: (items) => this.dropItems(items, into, drop),
+			show: () => {
+				if (cell) this.showDropIcons(cell, into ? "into" : "group", free);
+				else this.dropIcons.hide();
+				if (into) this.showIntoGuide(into);
+				else this.showGuide(drop);
+			},
+			hide: () => {
+				this.guide.hide();
+				this.dropIcons.hide();
+			},
+			drop: (items) => {
+				this.dropIcons.hide();
+				return this.dropItems(items, into, drop);
+			},
 		};
 	}
 
