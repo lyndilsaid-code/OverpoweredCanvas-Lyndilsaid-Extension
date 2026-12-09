@@ -15,7 +15,8 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { Menu, Notice, setIcon, type App } from "obsidian";
+import { Menu, Notice, normalizePath, setIcon, TFile, type App } from "obsidian";
+import { infinitePaperHost } from "./api";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -420,6 +421,12 @@ export class InfinitePaper {
 		// The page shown changed without a word (an undo took the page away): follow it.
 		const page = pagesHost.api?.current(this.canvas) ?? "";
 		if (page !== this.page) queueMicrotask(() => !this.destroyed && this.pageShown());
+	}
+
+	/** The file a card shows changed (a card's own paper): it is drawn again. */
+	fileChanged(id: string): void {
+		this.cardLayer.invalidate(id);
+		this.request();
 	}
 
 	/** Theme or settings changed. */
@@ -1138,6 +1145,9 @@ export class InfinitePaper {
 			return b;
 		};
 		const step = this.step();
+		// Inside a card's own paper: back to the paper that holds it.
+		const back = infinitePaperHost.back.get(this.canvas.view?.file?.path ?? "");
+		if (back) button("arrow-up-left", t("infinitePaper.inner.back", { name: back.split("/").pop()?.replace(/\.canvas$/, "") ?? "" }), () => this.goBack());
 		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / step, navSpeed.z)));
 		this.zoomLabel = bar.createEl("button", { cls: "opc-paper-zoom", attr: { "aria-label": t("infinitePaper.actualSize") } });
 		this.zoomLabel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1452,6 +1462,7 @@ export class InfinitePaper {
 			const card = this.cardAt(clientX, clientY);
 			if (card) menu.addItem((i) => i.setTitle(t("infinitePaper.card.edit")).setIcon("pencil").onClick(() => this.editCard(card)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.card.new")).setIcon("square-plus").onClick(() => this.newCardAt(clientX, clientY)));
+			if (this.canvas.view?.file) menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => void this.newPaperCardAt(clientX, clientY)));
 		}
 		if (pagesHost.api && !this.canvas.readonly) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
@@ -1763,6 +1774,7 @@ export class InfinitePaper {
 			if (card) {
 				const n = this.canvas.nodes.get(card);
 				if (n && nodeType(n) === "text") this.startEdit(card);
+				else if (this.paperFileOf(card)) this.enterPaperCard(card);
 			} else this.newCardInline(x, y);
 			return;
 		}
@@ -3105,6 +3117,7 @@ export class InfinitePaper {
 		const nodes0 = (list: string[]) => list.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text") button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
+		if (one && this.paperFileOf(one.id)) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
 		if (one && nodeType(one) !== "group") {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
@@ -3339,6 +3352,68 @@ export class InfinitePaper {
 			});
 			this.boardChanged();
 		}).open();
+	}
+
+	// ---------- cards that hold an infinite paper of their own ----------
+
+	/** The canvas file a card shows, when it is one (that card is a paper of its own). */
+	private paperFileOf(id: string): TFile | null {
+		const n = this.canvas.nodes.get(id);
+		if (!n || nodeType(n) !== "file") return null;
+		const file = n.file ?? (n.filePath ? this.app.vault.getAbstractFileByPath(n.filePath) : null);
+		return file instanceof TFile && file.extension === "canvas" ? file : null;
+	}
+
+	/** A new card holding an infinite paper of its own: a new canvas next to this note, shown in the card. */
+	async newPaperCardAt(clientX: number, clientY: number): Promise<void> {
+		const own = this.canvas.view?.file;
+		if (!own || this.canvas.readonly) return;
+		const at = this.toBoard(clientX, clientY);
+		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
+		const folder = own.parent && own.parent.path !== "/" ? `${own.parent.path}/` : "";
+		const base = `${own.basename} - ${this.ctx.t("infinitePaper.inner.name")}`;
+		let path = "";
+		for (let i = 1; i < 1000; i++) {
+			path = normalizePath(`${folder}${base} ${i}.canvas`);
+			if (!this.app.vault.getAbstractFileByPath(path)) break;
+		}
+		try {
+			await this.app.vault.create(path, JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }, null, "\t"));
+		} catch (e) {
+			new Notice(String(e));
+			return;
+		}
+		const width = 480 * k;
+		const height = 340 * k;
+		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		const id = randomId();
+		mutate(this.ctx, this.canvas, () => {
+			this.canvas.importData({ nodes: [{ id, type: "file", file: path, x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+		});
+		this.sel = new Set([id]);
+		this.boardChanged();
+	}
+
+	/** Goes into a card's own infinite paper (its canvas, in this tab); its bar leads back here. */
+	enterPaperCard(id: string): void {
+		const file = this.paperFileOf(id);
+		const from = this.canvas.view?.file?.path;
+		const leaf = (this.canvas.view as { leaf?: { openFile(f: TFile): Promise<void> } } | undefined)?.leaf;
+		if (!file || !from || !leaf) return;
+		infinitePaperHost.back.set(file.path, from);
+		infinitePaperHost.openNext = file.path;
+		void leaf.openFile(file);
+	}
+
+	/** Back to the paper this one was entered from (a card of it holds this one). */
+	private goBack(): void {
+		const here = this.canvas.view?.file?.path;
+		const to = here ? infinitePaperHost.back.get(here) : undefined;
+		const file = to ? this.app.vault.getAbstractFileByPath(to) : null;
+		const leaf = (this.canvas.view as { leaf?: { openFile(f: TFile): Promise<void> } } | undefined)?.leaf;
+		if (!(file instanceof TFile) || !leaf) return;
+		infinitePaperHost.openNext = file.path;
+		void leaf.openFile(file);
 	}
 
 	/** Moves the dragged link with the finger (on screen only until it is dropped). */
