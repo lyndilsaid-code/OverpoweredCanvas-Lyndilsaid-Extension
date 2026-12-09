@@ -457,7 +457,9 @@ export class InfinitePaper {
 			} catch {
 				points = undefined;
 			}
-			edges.push({ id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
+			const ew = this.ctx.data.edge(e).get().width;
+			const es = Math.min(this.ctx.data.node(e.from.node).get().cardScale ?? 1, this.ctx.data.node(e.to.node).get().cardScale ?? 1);
+			edges.push({ ...(ew ? { width: ew } : {}), ...(es !== 1 ? { scale: es } : {}), id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
 		this.nativeEdges = edges;
 		this.readLevels();
@@ -2847,6 +2849,19 @@ export class InfinitePaper {
 				};
 				button("text-cursor-input", t("infinitePaper.edge.label"), () => this.editEdgeLabel(id));
 				button("trash-2", t("infinitePaper.edge.delete"), () => this.deleteEdge(id));
+				// The board's connector menu (its other modules' items).
+				button("more-horizontal", t("infinitePaper.edge.more"), (el) => {
+					const edge = this.canvas.edges.get(id);
+					if (!edge) return;
+					const menu = new Menu();
+					try {
+						this.app.workspace.trigger("canvas:edge-menu", menu, edge);
+					} catch (e) {
+						logError("infinite-paper: connector menu", e);
+					}
+					const r = el.getBoundingClientRect();
+					menu.showAtPosition({ x: r.left, y: r.bottom });
+				});
 				// The board's connector buttons (route, line style, arrows, flip…), on the board's selection.
 				try {
 					this.canvas.deselectAll();
@@ -2921,6 +2936,7 @@ export class InfinitePaper {
 				run();
 			});
 		};
+		const nodes0 = (list: string[]) => list.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text") button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
@@ -2928,6 +2944,25 @@ export class InfinitePaper {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
 			if (this.parentOfCard(one.id)) button("list-plus", t("infinitePaper.card.addSibling"), () => this.addCardFrom(one.id, "sibling"));
 		}
+		// The card's color (its border on the board): the six colors, none, or one of your own.
+		const colored = nodes0(ids);
+		if (colored.length) button("palette", t("infinitePaper.card.color"), () => this.colorMenu(colored, bar));
+		// Everything the board's card menu offers (auto layout, fit, templates, pages…).
+		button("more-horizontal", t("infinitePaper.card.more"), () => {
+			const menu = new Menu();
+			const sel = nodes0([...ids, ...ink]);
+			try {
+				if (sel.length === 1) this.app.workspace.trigger("canvas:node-menu", menu, sel[0]);
+				else {
+					this.syncBoardSelection(sel);
+					this.app.workspace.trigger("canvas:selection-menu", menu, this.canvas);
+				}
+			} catch (e) {
+				logError("infinite-paper: card menu", e);
+			}
+			const r = bar.getBoundingClientRect();
+			menu.showAtPosition({ x: r.right, y: r.bottom });
+		});
 		// Smaller or bigger, everything in proportion (text, border, drawings).
 		bar.createEl("button", { cls: "clickable-icon opc-paper-button opc-paper-scale-menu", attr: { "aria-label": t("infinitePaper.lasso.scaleBy"), "data-tooltip-position": "top" } }, (b) => {
 			setIcon(b, "scaling");
@@ -2970,6 +3005,48 @@ export class InfinitePaper {
 				}, 50);
 			});
 		}
+	}
+
+	/** The cards' color (the board's six, none, or any color), one undo step. */
+	private colorMenu(nodes: CanvasNodeLike[], near: HTMLElement): void {
+		const t = this.ctx.t;
+		const set = (color: string) => {
+			mutate(this.ctx, this.canvas, () => {
+				for (const n of nodes) n.setColor(color);
+			});
+			this.cardLayer.invalidate();
+			this.selSig = "\u0000";
+			this.boardChanged();
+		};
+		const current = nodes.every((n) => n.color === nodes[0]!.color) ? (nodes[0]!.color ?? "") : null;
+		const menu = new Menu();
+		const swatch = (title: string, value: string, css: string | null) =>
+			menu.addItem((i) => {
+				i.setTitle(title).setIcon(css ? "circle" : "circle-dashed").setChecked(current === value).onClick(() => set(value));
+				const dom = (i as unknown as { dom?: HTMLElement }).dom;
+				const icon = dom?.querySelector<HTMLElement>(".menu-item-icon svg");
+				if (icon && css) icon.setCssStyles({ fill: css, color: css });
+			});
+		swatch(t("infinitePaper.color.none"), "", null);
+		for (const slot of ["1", "2", "3", "4", "5", "6"]) swatch(t("infinitePaper.color.slot", { n: slot }), slot, colorAt(this.el, slot) || null);
+		if (current && current.startsWith("#")) swatch(current, current, current);
+		menu.addItem((i) =>
+			i
+				.setTitle(t("infinitePaper.color.custom"))
+				.setIcon("pipette")
+				.onClick(() => {
+					const input = this.el.doc.body.createEl("input", { attr: { type: "color", value: current?.startsWith("#") ? current : "#4caf50" } });
+					input.setCssStyles({ position: "fixed", left: "-100px", top: "0", opacity: "0" });
+					input.addEventListener("change", () => {
+						set(input.value);
+						input.remove();
+					});
+					input.addEventListener("blur", () => window.setTimeout(() => input.remove(), 500));
+					input.click();
+				}),
+		);
+		const r = near.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom });
 	}
 
 	/** The board's selection is the paper's (the board's buttons act on it; its menu stays hidden under the paper). */

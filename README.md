@@ -202,7 +202,9 @@ it is named after that card); grouping inside a frame makes groups and sub-group
 and a group left with one card goes away. Cards stay where they are put and boxes grow around them; drag a frame by its
 band or a group by its outline to move its cards, tap it to remove it (the cards stay). A card pulled out of another
 takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
-**Add a sibling card**, and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion. Blocks dragged
+**Add a sibling card**, **Color** (the six colors, none or any color), **More** (the board's own card or connector
+menu: auto layout, fit, templates…), and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion;
+connectors show their thickness. Blocks dragged
 from a note or the drawer get the same three choices. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
@@ -350,7 +352,7 @@ or fit their text up to a maximum width (a fitted card keeps its width until its
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
 minimum card sizes, backgrounds by hierarchy (each card's children share a background, each family
 its own, neighbors never alike; a setting or a command), the look new cards and connectors start with (color, background, border, text size,
-font, alignment; connector color and thickness), labels and line widths that keep their size at every zoom, a group made
+font, alignment; connector color and thickness; colors picked from swatches you see, your own colors or any color), labels and line widths that keep their size at every zoom, a group made
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
 rename, reorder, hide, lock and delete them; new items go to the active layer; move the
 selection to a layer or one layer up or down; present a canvas layer by layer), custom colors from CSS, card templates in the bottom bar, empty groups, card

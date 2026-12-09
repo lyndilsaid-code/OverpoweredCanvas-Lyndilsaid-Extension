@@ -96,6 +96,10 @@ export interface PaperEdge {
 	label: string;
 	/** Its route as on the board (right angles, straight, hand-placed bends), in the camera's frame; absent: the curve. */
 	points?: { x: number; y: number }[];
+	/** Its thickness in px (absent: the board's 3 px). */
+	width?: number;
+	/** Board units per px of it: the smaller scale of its two cards (connectors of small cards are thin). */
+	scale?: number;
 }
 
 /** A sheet of paper (page format) on the board. */
@@ -664,7 +668,7 @@ function drawEdge(g: CanvasRenderingContext2D, e: PaperEdge, a: PaperCard, b: Pa
 	if (!(maxX >= -2 && maxY >= -2 && minX <= w + 2 && minY <= h + 2)) return false;
 	// Too far in to place the curve in the browser's numbers: a straight line between the ends, clipped.
 	const huge = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) > CLAMP_PX;
-	const lw = Math.max(1, 3 * z);
+	const lw = Math.max(0.75, (e.width ?? 3) * (e.scale ?? 1) * z);
 	const color = e.color || theme.text;
 	g.globalAlpha = 1;
 	g.strokeStyle = color;
@@ -724,7 +728,7 @@ function drawRoute(g: CanvasRenderingContext2D, e: PaperEdge, pts: { x: number; 
 	const maxY = Math.max(...ys);
 	if (!(maxX >= -2 && maxY >= -2 && minX <= w + 2 && minY <= h + 2)) return false;
 	const huge = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) > CLAMP_PX;
-	const lw = Math.max(1, 3 * z);
+	const lw = Math.max(0.75, (e.width ?? 3) * (e.scale ?? 1) * z);
 	const color = e.color || theme.text;
 	g.globalAlpha = 1;
 	g.strokeStyle = color;

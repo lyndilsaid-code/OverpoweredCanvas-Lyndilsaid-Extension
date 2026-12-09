@@ -5,6 +5,7 @@ import { BORDER_STYLES, CARD_FONTS, TEXT_ALIGNS, type OpcNode } from "../../data
 import { nodeType } from "../shared";
 import type { I18nKey } from "../../i18n";
 import { mergeWithDefaults } from "../../settings/settings";
+import { borderCss, fillHost } from "../node-borders";
 import { BackgroundDoubleClick, clampDoubleClickMs, DOUBLE_CLICK_PRESETS, type DoubleClickSpeed } from "./double-click";
 
 interface BetterDefaultsSettings {
@@ -305,16 +306,43 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 				for (const [v, label] of options) d.addOption(v, label);
 				d.setValue(String(ctx.settings[key] || "")).onChange((v) => ctx.updateSettings({ [key]: typeof DEFAULTS[key] === "number" ? Number(v) || 0 : v }));
 			});
-		const slots: [string, string][] = SLOTS.map((n) => [n, t("betterDefaults.newLook.slot", { n })]);
-		pick("betterDefaults.newLook.color", "newColor", slots);
-		pick("betterDefaults.newLook.background", "newBackground", slots);
+		// Colors as swatches you can see: the board's six, your own colors, and any color.
+		const colorPick = (name: I18nKey, key: "newColor" | "newBackground" | "newBorderColor" | "newEdgeColor") => {
+			const setting = new Setting(el).setName(t(name));
+			const row = setting.controlEl.createDiv({ cls: "opc-bd-swatches" });
+			const paint = () => {
+				row.empty();
+				const current = ctx.settings[key];
+				const add = (value: string, label: string, css: string | null) => {
+					const b = row.createEl("button", { cls: "opc-bd-swatch", attr: { "aria-label": label, "data-tooltip-position": "top" } });
+					if (css) b.style.setProperty("--opc-swatch", css);
+					else b.addClass("is-none");
+					b.toggleClass("is-active", current === value);
+					b.addEventListener("click", () => {
+						void ctx.updateSettings({ [key]: value }).then(paint);
+					});
+				};
+				add("", t("betterDefaults.newLook.default"), null);
+				for (const n of SLOTS) add(n, t("betterDefaults.newLook.slot", { n }), borderCss(n));
+				const own = [...new Set([...fillHost.palette(), ...(current.startsWith("#") ? [current] : [])])];
+				for (const hex of own) add(hex, hex, hex);
+			};
+			paint();
+			setting.addColorPicker((c) =>
+				c.setValue(ctx.settings[key].startsWith("#") ? ctx.settings[key] : "#4caf50").onChange((hex) => {
+					void ctx.updateSettings({ [key]: hex.toLowerCase() }).then(paint);
+				}),
+			);
+		};
+		colorPick("betterDefaults.newLook.color", "newColor");
+		colorPick("betterDefaults.newLook.background", "newBackground");
 		pick("betterDefaults.newLook.border", "newBorder", BORDER_STYLES.map((b) => [b, t(`nodeBorders.${b}` as I18nKey)]));
 		pick("betterDefaults.newLook.borderWidth", "newBorderWidth", [1, 2, 3, 4, 6, 8, 10, 12].map((px) => [String(px), `${px} px`]));
-		pick("betterDefaults.newLook.borderColor", "newBorderColor", slots);
+		colorPick("betterDefaults.newLook.borderColor", "newBorderColor");
 		pick("betterDefaults.newLook.fontSize", "newFontSize", [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((px) => [String(px), `${px} px`]));
 		pick("betterDefaults.newLook.font", "newFont", CARD_FONTS.map((f) => [f, t(`textAlign.font.${f}` as I18nKey)]));
 		pick("betterDefaults.newLook.align", "newAlign", TEXT_ALIGNS.map((a) => [a, t(`textAlign.${a}` as I18nKey)]));
-		pick("betterDefaults.newLook.edgeColor", "newEdgeColor", slots);
+		colorPick("betterDefaults.newLook.edgeColor", "newEdgeColor");
 		pick("betterDefaults.newLook.edgeWidth", "newEdgeWidth", [1, 2, 3, 4, 6, 8, 12].map((px) => [String(px), `${px} px`]));
 		new Setting(el)
 			.setName(t("betterDefaults.alignToGrid.name"))
