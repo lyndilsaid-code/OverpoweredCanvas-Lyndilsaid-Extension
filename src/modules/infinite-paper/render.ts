@@ -68,6 +68,8 @@ export interface PaperCard {
 
 /** A connector between two cards (board data; drawn between the cards as they are drawn). */
 export interface PaperEdge {
+	/** The board's connector id (absent in older tests). */
+	id?: string;
 	from: string;
 	to: string;
 	fromSide: "top" | "right" | "bottom" | "left";
@@ -593,6 +595,28 @@ const SIDE: Record<PaperEdge["fromSide"], [number, number]> = { top: [0, -1], ri
 
 function sidePoint(c: PaperCard, side: PaperEdge["fromSide"]): { x: number; y: number } {
 	return side === "top" ? { x: c.x + c.w / 2, y: c.y } : side === "bottom" ? { x: c.x + c.w / 2, y: c.y + c.h } : side === "left" ? { x: c.x, y: c.y + c.h / 2 } : { x: c.x + c.w, y: c.y + c.h / 2 };
+}
+
+/**
+ * Points along a connector as it is drawn (its route, or its curve in 24 pieces), in the cards'
+ * units: what a tap on it hits, and where its selection is shown.
+ */
+export function edgeSamples(e: PaperEdge, a: PaperCard, b: PaperCard): { x: number; y: number }[] {
+	if (e.points && e.points.length >= 2) return e.points;
+	const p0 = sidePoint(a, e.fromSide);
+	const p1 = sidePoint(b, e.toSide);
+	const k = Math.min(Math.hypot(p1.x - p0.x, p1.y - p0.y) * 0.5, 150);
+	const [ax, ay] = SIDE[e.fromSide];
+	const [bx, by] = SIDE[e.toSide];
+	const c0 = { x: p0.x + ax * k, y: p0.y + ay * k };
+	const c1 = { x: p1.x + bx * k, y: p1.y + by * k };
+	const out: { x: number; y: number }[] = [];
+	for (let i = 0; i <= 24; i++) {
+		const t = i / 24;
+		const u = 1 - t;
+		out.push({ x: u * u * u * p0.x + 3 * u * u * t * c0.x + 3 * u * t * t * c1.x + t * t * t * p1.x, y: u * u * u * p0.y + 3 * u * u * t * c0.y + 3 * u * t * t * c1.y + t * t * t * p1.y });
+	}
+	return out;
 }
 
 /** One connector (false: not on screen). Widths are part of the page: 3 board px, at least 1 px on screen. */

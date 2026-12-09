@@ -116,6 +116,17 @@ export function mirrorToFrame(node: CanvasNodeLike): void {
 	body.setAttribute("data-opc-mirrored-vars", Object.keys(vars).filter((k) => vars[k]).join(" "));
 }
 
+/** The plugin's one CanvasUi (for views of our own that show the selection's buttons, see selectionButtons). */
+let activeUi: CanvasUi | null = null;
+
+/**
+ * The modules' selection-menu buttons that apply to `selection`, in the menu's order: for views
+ * of our own (the Infinite paper) that show the selection's bar instead of the board's menu.
+ */
+export function selectionButtons(canvas: CanvasLike, selection: CanvasItemLike[]): MenuButtonSpec[] {
+	return activeUi ? activeUi.buttonsFor(canvas, selection) : [];
+}
+
 export class CanvasUi {
 	private readonly menuButtons = new Set<MenuButtonSpec>();
 	private menuHookOff: (() => void) | null = null;
@@ -132,7 +143,22 @@ export class CanvasUi {
 		private readonly hooks: CanvasHooks,
 		private readonly tracker: CanvasTracker,
 		private readonly shortcuts: ShortcutStore,
-	) {}
+	) {
+		activeUi = this;
+	}
+
+	buttonsFor(canvas: CanvasLike, selection: CanvasItemLike[]): MenuButtonSpec[] {
+		const specs = [...this.menuButtons].sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
+		return specs.filter((spec) => {
+			if (canvas.readonly && !spec.readonly) return false;
+			try {
+				return spec.isVisible(selection, canvas);
+			} catch (error) {
+				logError(`[overpowered-canvas] menu button ${spec.id} failed`, error);
+				return false;
+			}
+		});
+	}
 
 	decorateNodes(decorator: NodeDecorator): () => void {
 		const run = (node: CanvasNodeLike) => {

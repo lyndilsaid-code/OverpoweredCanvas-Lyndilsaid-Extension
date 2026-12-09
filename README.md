@@ -189,7 +189,12 @@ camera, so nothing changes look while zooming; only a card far bigger than the s
 box. With the pen off, a tap selects a card (a frame with four corners, and **Edit the card's text** and **Delete the
 card** above it; Delete / Backspace and Esc with a keyboard), a drag moves it (a card that fills the screen once it is
 selected), a corner resizes it, two taps type in it where it is, two taps on the empty paper make a new card, and links in
-a card open in a new tab; ink lies over the cards. Connectors keep their route (right angles,
+a card open in a new tab; ink lies over the cards. The bar above a selection also holds the board's own selection
+buttons (color, border, fill, shape, text size, alignment, layers, lock, copy…). A selected card has a dot on each side:
+drag one onto another card to connect them, or onto the empty paper for a new connected card; a tap on a connector
+selects it (label, delete, and the board's connector buttons). The paper's **lasso** (bar) selects cards and strokes
+together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
+all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,

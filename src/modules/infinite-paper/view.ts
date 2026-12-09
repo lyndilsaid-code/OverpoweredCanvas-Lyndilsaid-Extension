@@ -21,7 +21,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
 import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
-import { anchor, boardZoomLog10, convert, depthOf, isFrameId, scaleBetween } from "../../geometry/frames";
+import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, scaleBetween, SPAN } from "../../geometry/frames";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { capturePointer, isOffBoard, mutate, nodeType, randomId } from "../shared";
@@ -32,8 +32,9 @@ import type { OpcNode, Stroke } from "../../data/schema";
 import { logError, logTrace } from "../../core/log";
 import { routeEdge, routingState } from "../edge-routing";
 import { autoResizeHost } from "../auto-resize/api";
+import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
-import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
+import { drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -151,6 +152,26 @@ function plainText(text: string): string {
 		.trim();
 }
 
+/** Whether (x, y) is inside the polygon (even-odd rule). */
+function pointIn(x: number, y: number, poly: { x: number; y: number }[]): boolean {
+	let inside = false;
+	for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+		const a = poly[i]!;
+		const b = poly[j]!;
+		if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+	}
+	return inside;
+}
+
+/** Distance from (x, y) to the segment a–b. */
+function segDist(x: number, y: number, a: { x: number; y: number }, b: { x: number; y: number }): number {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const l = dx * dx + dy * dy;
+	const t = l > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l)) : 0;
+	return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -162,7 +183,17 @@ export class InfinitePaper {
 	private readonly selEl: HTMLElement;
 	/** Cards selected here (a tap selects, a drag moves them, corners resize). */
 	private sel = new Set<string>();
+	/** Drawings selected with the lasso (their carrier cards, split so each holds only selected strokes). */
+	private selInk = new Set<string>();
+	/** The paper's lasso is on: a drag draws around cards and strokes (at any depth) to select them. */
+	private lassoOn = false;
+	/** The lasso's line being drawn (view px). */
+	private lassoPts: { x: number; y: number }[] | null = null;
+	/** A connector selected (a tap on it). */
+	private selEdge: string | null = null;
 	private selSig = "";
+	/** A connector being pulled out of a card's side: where the finger is (view px). */
+	private pull: { from: string; side: PaperEdge["fromSide"]; x: number; y: number } | null = null;
 	/** The text being typed into a card. */
 	private editor: { id: string; area: HTMLTextAreaElement; fresh: boolean } | null = null;
 	/** Each card's own size in its px (its content's layout size), by id. */
@@ -226,6 +257,9 @@ export class InfinitePaper {
 		ly?: number;
 		dx?: number;
 		dy?: number;
+		/** Where the last move of a drag was (for the drawings' share of it). */
+		lx0?: number;
+		ly0?: number;
 		/** What was pressed (a link inside a card is followed on a tap). */
 		target?: EventTarget | null;
 		/** The card pressed, and the cards a drag moves (their own places on the board, moved live). */
@@ -233,6 +267,14 @@ export class InfinitePaper {
 		drag?: PaperCard[];
 		/** A corner of the selected card being dragged, and the card's box when it started (board units). */
 		resize?: { id: string; corner: string; x: number; y: number; w: number; h: number };
+		/** Drawings a drag moves, and how far each moved in its own frame's units. */
+		ink?: { c: PaperCarrier & { f: string }; dx: number; dy: number }[];
+		/** The lasso's line. */
+		lasso?: boolean;
+		/** The selection's scale corner: its top-left corner (camera units) and size, and each item as it was. */
+		scale?: { ax: number; ay: number; w: number; h: number; f: number; cards: { c: PaperCard; x: number; y: number; w: number; h: number }[]; ink: { c: PaperCarrier & { f: string }; frame: Frame; box: { x: number; y: number; width: number; height: number }; ax: number; ay: number }[] };
+		/** A side's dot of the selected card: a new connector is pulled out of it. */
+		connect?: { from: string; side: PaperEdge["fromSide"] };
 	} | null = null;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
@@ -261,8 +303,6 @@ export class InfinitePaper {
 	/** Fingers on the board (board mode): two fingers (and one on the empty board past 200%) move the view from here. */
 	private bg: { fingers: Map<number, { x: number; y: number; x0: number; y0: number; target: EventTarget | null; primary: boolean; board: boolean }>; taken: boolean; pinch: { d: number; mx: number; my: number } | null; pan: { id: number; x: number; y: number } | null } = { fingers: new Map(), taken: false, pinch: null, pan: null };
 	private lassoWas = false;
-	/** The pen tool to go back to when the pen bar's lasso is tapped off. */
-	private lastPen = "pen";
 	/** What the last frame drew (tests). */
 	lastStats: DrawStats | null = null;
 	lastDrawMs = 0;
@@ -384,7 +424,7 @@ export class InfinitePaper {
 			} catch {
 				points = undefined;
 			}
-			edges.push({ from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
+			edges.push({ id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
 		this.nativeEdges = edges;
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
@@ -1097,9 +1137,7 @@ export class InfinitePaper {
 			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
 			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
-			// The lasso. Within the board's zoom: the board's own (cards, connectors and strokes, with
-			// all its actions). Deeper: the pen bar's lasso (strokes: move, resize, delete, to a page).
-			const api = inkHost.api;
+			// The lasso: the paper's own (cards and strokes at any depth); the board's in board mode (0.68).
 			const lasso = lassoHost.api;
 			if (this.mode === "board" && lasso) {
 				this.lassoWas = lasso.active(this.canvas);
@@ -1109,20 +1147,9 @@ export class InfinitePaper {
 					if (!on) new Notice(t("infinitePaper.lasso.boardHint"));
 					this.renderBar();
 				}, this.lassoWas);
-			} else if (api?.setTool) {
-				const on = this.inking && api.tool?.() === "select";
-				button("lasso", t("infinitePaper.lasso"), () => {
-					// Tapped again: back to the pen.
-					if (on) api.setTool?.(this.canvas, this.lastPen);
-					else {
-						if (!this.inking) this.toggleInk();
-						const tool = api.tool?.();
-						if (tool && tool !== "select" && tool !== "eraser") this.lastPen = tool;
-						api.setTool?.(this.canvas, "select");
-						new Notice(t("infinitePaper.lasso.hint"));
-					}
-					this.renderBar();
-				}, on);
+			} else {
+				// The paper's own lasso: cards and strokes together, at any depth.
+				button("lasso-select", t("infinitePaper.lasso.board"), () => this.toggleLasso(), this.lassoOn);
 			}
 		}
 		button("x", t("infinitePaper.close"), () => this.host.close());
@@ -1494,7 +1521,7 @@ export class InfinitePaper {
 			const [a, b] = [...this.pointers.values()];
 			this.pan = null;
 			// A second finger during a card's drag: the drag is undone, the fingers zoom.
-			if (this.press && (this.press.drag || this.press.resize) && this.press.moved) this.boardChanged();
+			if (this.press && (this.press.drag || this.press.resize || this.press.ink || this.press.scale) && this.press.moved) this.boardChanged();
 			this.cancelPress();
 			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
 			return;
@@ -1509,14 +1536,33 @@ export class InfinitePaper {
 			const y = e.clientY;
 			// On a page link the finger can drag it (a tap still follows it).
 			const link = this.canvas.readonly ? null : this.linkAt(x, y);
-			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, dx: 0, dy: 0, target: e.target };
+			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, lx0: x, ly0: y, dx: 0, dy: 0, target: e.target };
 			if (!link && !this.canvas.readonly) {
 				// A corner of the selected card resizes it; a card moves when selected or small on screen (a card filling the view is panned over).
+				const dot = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-dot");
 				const handle = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-handle");
 				const id = handle ? (handle.dataset.id ?? null) : this.anyCardAt(x, y);
 				const own = id ? this.native.cards.find((c) => c.id === id) : undefined;
-				if (handle && own) {
+				const inSel = this.selectionHit(x, y);
+				if ((e.target as HTMLElement).closest(".opc-paper-scale")) {
+					this.startScale(press);
+					this.pan = null;
+				} else if (dot?.dataset.id) {
+					press.connect = { from: dot.dataset.id, side: (dot.dataset.side ?? "right") as PaperEdge["fromSide"] };
+					this.pan = null;
+				} else if (handle && own) {
 					press.resize = { id: own.id, corner: handle.dataset.corner ?? "se", x: own.x, y: own.y, w: own.w, h: own.h };
+					this.pan = null;
+				} else if (inSel) {
+					// On the selection (a selected card, or the lassoed strokes): everything selected moves.
+					press.card = inSel === true ? null : inSel;
+					press.drag = this.native.cards.filter((c) => this.sel.has(c.id));
+					press.ink = this.native.carriers.filter((c) => this.selInk.has(c.id)).map((c) => ({ c, dx: 0, dy: 0 }));
+					this.pan = null;
+				} else if (this.lassoOn) {
+					press.lasso = true;
+					const r = this.el.getBoundingClientRect();
+					this.lassoPts = [{ x: x - r.left, y: y - r.top }];
 					this.pan = null;
 				} else if (id) {
 					press.card = id;
@@ -1599,7 +1645,102 @@ export class InfinitePaper {
 			} else this.newCardInline(x, y);
 			return;
 		}
+		const edge = card ? null : this.edgeAt(x, y);
+		this.selEdge = edge;
 		this.select(card ? [card] : []);
+	}
+
+	/** The connector under a point on screen (within a finger's width), if any. */
+	private edgeAt(clientX: number, clientY: number): string | null {
+		if (this.modelDirty) this.build();
+		this.localize();
+		const r = this.el.getBoundingClientRect();
+		const px = clientX - r.left;
+		const py = clientY - r.top;
+		const byId = new Map(this.cards.map((c) => [c.id, c]));
+		let best: string | null = null;
+		let bestD = 12;
+		for (const e of this.edges) {
+			const a = byId.get(e.from);
+			const b = byId.get(e.to);
+			if (!e.id || !a || !b) continue;
+			const pts = this.toScreen(edgeSamples(e, a, b));
+			for (let i = 1; i < pts.length; i++) {
+				const d = segDist(px, py, pts[i - 1]!, pts[i]!);
+				if (d < bestD) {
+					bestD = d;
+					best = e.id;
+				}
+			}
+		}
+		return best;
+	}
+
+	/** Points in the camera's frame on screen (view px). */
+	private toScreen(pts: { x: number; y: number }[]): { x: number; y: number }[] {
+		const m = this.mid();
+		const z = this.cam.z;
+		return pts.map((p) => ({ x: (p.x - this.cam.cx) * z + m.x, y: (p.y - this.cam.cy) * z + m.y }));
+	}
+
+	/**
+	 * A connector pulled out of a card's side and let go: onto another card (its nearest side),
+	 * or onto the empty paper, where a new card is made and typed in (one undo step each).
+	 */
+	private dropConnector(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number): void {
+		const target = this.anyCardAt(clientX, clientY);
+		if (target === from.from) return;
+		const id = randomId();
+		if (target) {
+			const c = this.cards.find((v) => v.id === target);
+			if (!c) return;
+			const p = this.toLocal(clientX, clientY);
+			const sides: [PaperEdge["toSide"], number, number][] = [["top", c.x + c.w / 2, c.y], ["bottom", c.x + c.w / 2, c.y + c.h], ["left", c.x, c.y + c.h / 2], ["right", c.x + c.w, c.y + c.h / 2]];
+			sides.sort((u, v) => Math.hypot(u[1] - p.x, u[2] - p.y) - Math.hypot(v[1] - p.x, v[2] - p.y));
+			mutate(this.ctx, this.canvas, () => {
+				this.canvas.importData({ nodes: [], edges: [{ id, fromNode: from.from, fromSide: from.side, toNode: target, toSide: sides[0]![0] } as never] }, false);
+			});
+			this.selEdge = null;
+			this.boardChanged();
+			return;
+		}
+		// The new card's facing side lands where the finger let go.
+		const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
+		const toSide = opposite[from.side];
+		const at = this.toBoard(clientX, clientY);
+		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
+		const width = 260 * k;
+		const height = 60 * k;
+		const x = toSide === "left" ? at.x : toSide === "right" ? at.x - width : at.x - width / 2;
+		const y = toSide === "top" ? at.y : toSide === "bottom" ? at.y - height : at.y - height / 2;
+		const card = randomId();
+		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		mutate(this.ctx, this.canvas, () => {
+			this.canvas.importData({ nodes: [{ id: card, type: "text", text: "", x: round(x), y: round(y), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [{ id, fromNode: from.from, fromSide: from.side, toNode: card, toSide } as never] }, false);
+		});
+		this.sel = new Set([card]);
+		this.boardChanged();
+		this.draw();
+		this.startEdit(card, true);
+	}
+
+	private editEdgeLabel(id: string): void {
+		const edge = this.canvas.edges.get(id);
+		if (!edge) return;
+		const t = this.ctx.t;
+		new NameModal(this.app, t("infinitePaper.edge.label"), t("infinitePaper.edge.label"), edge.label ?? "", t("infinitePaper.card.save"), (label) => {
+			if (label === (edge.label ?? "")) return;
+			mutate(this.ctx, this.canvas, () => edge.setData({ ...edge.getData(), label } as never));
+			this.boardChanged();
+		}).open();
+	}
+
+	private deleteEdge(id: string): void {
+		const edge = this.canvas.edges.get(id);
+		this.selEdge = null;
+		if (!edge) return;
+		mutate(this.ctx, this.canvas, () => this.canvas.removeEdge(edge));
+		this.boardChanged();
 	}
 
 	/** Selects a card and moves it by (dx, dy) board units (one undo step). */
@@ -1611,8 +1752,24 @@ export class InfinitePaper {
 		this.boardChanged();
 	}
 
+	/** Pulls a connector out of a card's right side onto the empty paper to its right (tutorial demo). */
+	demoConnect(id: string): void {
+		const c = this.cards.find((v) => v.id === id);
+		if (!c) return;
+		this.select([id]);
+		const b = this.screenBox(c);
+		const r = this.el.getBoundingClientRect();
+		this.dropConnector({ from: id, side: "right" }, r.left + b.x + b.w + Math.max(120, b.w * 0.6), r.top + b.y + b.h / 2);
+		// The new card keeps some text (an empty one would go away with its connector).
+		if (this.editor?.fresh) {
+			this.editor.area.value = "…";
+			this.finishEdit();
+		}
+	}
+
 	select(ids: string[]): void {
 		this.sel = new Set(ids);
+		this.selInk.clear();
 		this.request();
 	}
 
@@ -1645,8 +1802,23 @@ export class InfinitePaper {
 		}
 		press.dx = (press.dx ?? 0) + ddx;
 		press.dy = (press.dy ?? 0) + ddy;
+		// Drawings move in their own frame's units: exact however deep they are.
+		const lx = (x - (press.lx0 ?? x)) / this.cam.z;
+		const ly = (y - (press.ly0 ?? y)) / this.cam.z;
+		press.lx0 = x;
+		press.ly0 = y;
+		for (const it of press.ink ?? []) {
+			const k = scaleBetween(this.cam.f ?? "", it.c.f);
+			it.dx += lx * k;
+			it.dy += ly * k;
+			it.c.frame = { ...it.c.frame, x: it.c.frame.x + lx * k, y: it.c.frame.y + ly * k };
+			it.c.box = { ...it.c.box, x: it.c.box.x + lx * k, y: it.c.box.y + ly * k };
+		}
 		// A card dragged is the one selected (with the others when it was among them).
-		if (press.card && !this.sel.has(press.card)) this.sel = new Set([press.card]);
+		if (press.card && !this.sel.has(press.card)) {
+			this.sel = new Set([press.card]);
+			this.selInk.clear();
+		}
 		this.localFor = null;
 		this.request();
 	}
@@ -1655,9 +1827,216 @@ export class InfinitePaper {
 		const dx = press.dx ?? 0;
 		const dy = press.dy ?? 0;
 		const nodes = (press.drag ?? []).map((c) => this.canvas.nodes.get(c.id)).filter((n): n is CanvasNodeLike => !!n);
-		if (!nodes.length || (!dx && !dy)) return;
+		const moved = new Set(nodes.map((n) => n.id));
+		const ink = (press.ink ?? []).filter((it) => it.dx || it.dy);
+		if (!ink.length && (!nodes.length || (!dx && !dy))) return;
 		mutate(this.ctx, this.canvas, () => {
 			for (const n of nodes) n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height });
+			for (const it of ink) {
+				const n = this.canvas.nodes.get(it.c.id);
+				if (!n) continue;
+				const extra = this.ctx.data.node(n).get();
+				// Stuck to a card that moved: its card takes it along.
+				if (extra.anchor && moved.has(extra.anchor)) continue;
+				this.placeCarrier(n, extra, { ...it.c.frame, x: it.c.frame.x, y: it.c.frame.y }, it.c.f, { dx: it.dx, dy: it.dy, f: 1 });
+			}
+		});
+		this.boardChanged();
+	}
+
+	/**
+	 * A drawing's new place: `frame` in its frame `f`'s units. A drawing on the board moves its card
+	 * (and scales its offset); one in a nested frame keeps its exact place in its data.
+	 */
+	private placeCarrier(n: CanvasNodeLike, extra: OpcNode, frame: Frame, f: string, by: { dx: number; dy: number; f: number; ax?: number; ay?: number }): void {
+		if (f) {
+			// Moved out of its frame's cell: kept in the neighbouring cell's units (whole cells, exact), so its numbers stay small.
+			const cells = cellsOf(f);
+			const last = cells[cells.length - 1]!;
+			const di = Math.floor(frame.x / SPAN);
+			const dj = Math.floor(frame.y / SPAN);
+			const id = di || dj ? idOf([...cells.slice(0, -1), { i: last.i + di, j: last.j + dj }]) : f;
+			this.ctx.data.node(n).set({ inkOffset: [frame.x - di * SPAN, frame.y - dj * SPAN], inkScale: frame.s ?? 1, inkFrame: id, inkAt: [n.x, n.y] });
+			return;
+		}
+		const ax = by.ax ?? 0;
+		const ay = by.ay ?? 0;
+		const x = by.f === 1 ? n.x + by.dx : ax + (n.x - ax) * by.f;
+		const y = by.f === 1 ? n.y + by.dy : ay + (n.y - ay) * by.f;
+		n.moveAndResize({ x, y, width: n.width * by.f, height: n.height * by.f });
+		if (by.f !== 1) {
+			const off = extra.inkOffset ?? [0, 0];
+			this.ctx.data.node(n).set({ inkOffset: [off[0] * by.f, off[1] * by.f], inkScale: (extra.inkScale ?? 1) * by.f });
+		}
+	}
+
+	// ---------- the paper's lasso: cards and strokes at any depth ----------
+
+	toggleLasso(): void {
+		this.lassoOn = !this.lassoOn;
+		if (this.lassoOn && this.inking) inkHost.api?.stop(this.canvas);
+		if (this.lassoOn) new Notice(this.ctx.t("infinitePaper.lasso.boardHint"));
+		this.renderBar();
+	}
+
+	/** On the selection: a selected card (its id), the lassoed drawings' box (true), or nothing. */
+	private selectionHit(clientX: number, clientY: number): string | true | null {
+		if (!this.sel.size && !this.selInk.size) return null;
+		const card = this.anyCardAt(clientX, clientY);
+		if (card && this.sel.has(card)) return card;
+		const box = this.inkSelBox();
+		if (!box) return null;
+		const r = this.el.getBoundingClientRect();
+		const x = clientX - r.left;
+		const y = clientY - r.top;
+		return x >= box.x && y >= box.y && x <= box.x + box.w && y <= box.y + box.h ? true : null;
+	}
+
+	/** The lassoed drawings' strokes on screen: their box (view px). */
+	private inkSelBox(): { x: number; y: number; w: number; h: number } | null {
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+		for (const c of this.carriers) {
+			if (!this.selInk.has(c.id)) continue;
+			const [a] = this.toScreen([{ x: c.box.x, y: c.box.y }]);
+			const [b] = this.toScreen([{ x: c.box.x + c.box.width, y: c.box.y + c.box.height }]);
+			minX = Math.min(minX, a!.x);
+			minY = Math.min(minY, a!.y);
+			maxX = Math.max(maxX, b!.x);
+			maxY = Math.max(maxY, b!.y);
+		}
+		if (!Number.isFinite(minX)) return null;
+		const pad = 6;
+		return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+	}
+
+	/**
+	 * The lasso let go: cards whose middle is inside, and strokes whose middle is inside, at any
+	 * depth. A drawing partly inside is split, so its selected strokes move on their own.
+	 */
+	private finishLasso(pts: { x: number; y: number }[]): void {
+		if (this.modelDirty) this.build();
+		this.localize();
+		const m = this.mid();
+		const z = this.cam.z;
+		const poly = pts.map((p) => ({ x: (p.x - m.x) / z + this.cam.cx, y: (p.y - m.y) / z + this.cam.cy }));
+		const cards = this.cards.filter((c) => !c.group && pointIn(c.x + c.w / 2, c.y + c.h / 2, poly)).map((c) => c.id);
+		const picks = new Map<string, Set<string>>();
+		for (const c of this.carriers) {
+			const k = c.frame.s ?? 1;
+			const ids = new Set<string>();
+			for (const st of c.strokes) {
+				const g = strokeGeom(st);
+				if (pointIn(c.frame.x + ((g.minX + g.maxX) / 2) * k, c.frame.y + ((g.minY + g.maxY) / 2) * k, poly)) ids.add(st.id);
+			}
+			if (ids.size) picks.set(c.id, ids);
+		}
+		const ink = new Set<string>();
+		if (picks.size && !this.canvas.readonly) {
+			mutate(this.ctx, this.canvas, () => {
+				for (const [id, ids] of picks) ink.add(this.splitCarrier(id, ids));
+			});
+		}
+		this.sel = new Set(cards);
+		this.selInk = ink;
+		this.selEdge = null;
+		this.boardChanged();
+	}
+
+	/** A drawing's strokes `ids` in a drawing of their own (the same frame and place); returns its id. */
+	private splitCarrier(id: string, ids: Set<string>): string {
+		const n = this.canvas.nodes.get(id);
+		if (!n) return id;
+		const extra = this.ctx.data.node(n).get();
+		const strokes = extra.strokes ?? [];
+		const pick = strokes.filter((st) => ids.has(st.id));
+		if (pick.length === strokes.length || !pick.length) return id;
+		const fresh = randomId();
+		this.canvas.importData({ nodes: [{ id: fresh, type: "text", text: n.text ?? "", x: n.x, y: n.y, width: n.width, height: n.height, "x-opc": { kind: "ink", strokes: pick, ...(extra.inkScale ? { inkScale: extra.inkScale } : {}), ...(extra.inkOffset ? { inkOffset: extra.inkOffset } : {}), ...(extra.inkFrame ? { inkFrame: extra.inkFrame, inkAt: extra.inkAt } : {}), ...(extra.anchor ? { anchor: extra.anchor } : {}) } } as never], edges: [] }, false);
+		this.ctx.data.node(n).set({ strokes: strokes.filter((st) => !ids.has(st.id)) });
+		return fresh;
+	}
+
+	/** The selection's box on screen (cards and drawings), for its scale corner. */
+	private selectionBox(): { x: number; y: number; w: number; h: number } | null {
+		let box = this.inkSelBox();
+		for (const c of this.cards) {
+			if (!this.sel.has(c.id)) continue;
+			const b = this.screenBox(c);
+			if (!box) box = b;
+			else {
+				const x = Math.min(box.x, b.x);
+				const y = Math.min(box.y, b.y);
+				box = { x, y, w: Math.max(box.x + box.w, b.x + b.w) - x, h: Math.max(box.y + box.h, b.y + b.h) - y };
+			}
+		}
+		return box;
+	}
+
+	private startScale(press: NonNullable<InfinitePaper["press"]>): void {
+		const box = this.selectionBox();
+		if (!box) return;
+		const m = this.mid();
+		const z = this.cam.z;
+		const ax = (box.x - m.x) / z + this.cam.cx;
+		const ay = (box.y - m.y) / z + this.cam.cy;
+		const f = this.cam.f ?? "";
+		const board = f ? convert(f, ax, ay, "") : { x: ax, y: ay };
+		press.scale = {
+			ax,
+			ay,
+			w: box.w / z,
+			h: box.h / z,
+			f: 1,
+			cards: this.native.cards.filter((c) => this.sel.has(c.id)).map((c) => ({ c, x: c.x, y: c.y, w: c.w, h: c.h })),
+			ink: this.native.carriers
+				.filter((c) => this.selInk.has(c.id))
+				.map((c) => {
+					const a = c.f === f ? { x: ax, y: ay } : convert(f, ax, ay, c.f);
+					return { c, frame: { ...c.frame }, box: { ...c.box }, ax: a.x, ay: a.y };
+				}),
+		};
+		(press.scale as { bx?: number; by?: number }).bx = board.x;
+		(press.scale as { bx?: number; by?: number }).by = board.y;
+	}
+
+	/** Scales the selection from its top-left corner by the corner under the finger (shown at once, saved when it lifts). */
+	private scaleSelection(press: NonNullable<InfinitePaper["press"]>, x: number, y: number): void {
+		const sc = press.scale as (NonNullable<NonNullable<InfinitePaper["press"]>["scale"]> & { bx: number; by: number }) | undefined;
+		if (!sc) return;
+		const p = this.toLocal(x, y);
+		const f = Math.max(0.05, Math.max((p.x - sc.ax) / Math.max(1e-300, sc.w), (p.y - sc.ay) / Math.max(1e-300, sc.h)));
+		sc.f = f;
+		for (const it of sc.cards) {
+			it.c.x = sc.bx + (it.x - sc.bx) * f;
+			it.c.y = sc.by + (it.y - sc.by) * f;
+			it.c.w = it.w * f;
+			it.c.h = it.h * f;
+			const k = it.c.scale ?? 1;
+			this.ownSize.set(it.c.id, { w: it.c.w / k, h: it.c.h / k });
+		}
+		for (const it of sc.ink) {
+			it.c.frame = { x: it.ax + (it.frame.x - it.ax) * f, y: it.ay + (it.frame.y - it.ay) * f, s: (it.frame.s ?? 1) * f };
+			it.c.box = { x: it.ax + (it.box.x - it.ax) * f, y: it.ay + (it.box.y - it.ay) * f, width: it.box.width * f, height: it.box.height * f };
+		}
+		this.localFor = null;
+		this.request();
+	}
+
+	private dropScale(press: NonNullable<InfinitePaper["press"]>): void {
+		const sc = press.scale as (NonNullable<NonNullable<InfinitePaper["press"]>["scale"]> & { bx: number; by: number }) | undefined;
+		if (!sc || sc.f === 1) return;
+		mutate(this.ctx, this.canvas, () => {
+			for (const it of sc.cards) {
+				const n = this.canvas.nodes.get(it.c.id);
+				if (n) n.moveAndResize({ x: it.c.x, y: it.c.y, width: it.c.w, height: it.c.h });
+			}
+			for (const it of sc.ink) {
+				const n = this.canvas.nodes.get(it.c.id);
+				if (n) this.placeCarrier(n, this.ctx.data.node(n).get(), it.c.frame, it.c.f, { dx: 0, dy: 0, f: sc.f, ax: sc.bx, ay: sc.by });
+			}
 		});
 		this.boardChanged();
 	}
@@ -1695,8 +2074,9 @@ export class InfinitePaper {
 	}
 
 	private deleteSelected(): void {
-		const nodes = [...this.sel].map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		const nodes = [...this.sel, ...this.selInk].map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 		this.sel.clear();
+		this.selInk.clear();
 		if (!nodes.length) return;
 		mutate(this.ctx, this.canvas, () => {
 			for (const n of nodes) this.canvas.removeNode(n);
@@ -1711,14 +2091,31 @@ export class InfinitePaper {
 	private drawSelection(w: number, h: number): void {
 		const ids = [...this.sel].filter((id) => this.canvas.nodes.has(id));
 		if (ids.length !== this.sel.size) this.sel = new Set(ids);
+		const ink = [...this.selInk].filter((id) => this.canvas.nodes.has(id));
+		if (ink.length !== this.selInk.size) this.selInk = new Set(ink);
+		if (this.selEdge && (ids.length || ink.length || !this.canvas.edges.has(this.selEdge))) this.selEdge = null;
 		this.placeEditor();
-		const sig = this.inking || this.editor ? "" : ids.join("|");
+		if (this.selEdge && !this.inking && !this.editor) return this.drawEdgeSelection(this.selEdge, w, h);
+		const sig = this.inking || this.editor || (!ids.length && !ink.length) ? "" : `${ids.join("|")}#${ink.join("|")}`;
 		if (sig !== this.selSig) {
 			this.selSig = sig;
 			this.selEl.empty();
-			if (sig) this.buildSelection(ids);
+			if (sig) this.buildSelection(ids, ink);
+			else if (this.canvas.selection.size) this.syncBoardSelection([]);
 		}
+		this.drawLassoLine();
 		if (!sig) return;
+		this.drawPull();
+		// The lassoed drawings' frame, and the whole selection's scale corner.
+		const inkBox = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-box.is-ink");
+		const ib = ink.length ? this.inkSelBox() : null;
+		if (inkBox && ib) inkBox.setCssStyles({ left: `${ib.x}px`, top: `${ib.y}px`, width: `${ib.w}px`, height: `${ib.h}px` });
+		const all = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-all");
+		const ab = all ? this.selectionBox() : null;
+		if (all && ab) {
+			all.setCssStyles({ left: `${ab.x}px`, top: `${ab.y}px`, width: `${ab.w}px`, height: `${ab.h}px` });
+			all.querySelector(".opc-paper-scale")?.toggleClass("is-hidden", ab.x + ab.w > w + 4 || ab.y + ab.h > h + 4 || ab.x + ab.w < -4 || ab.y + ab.h < -4);
+		}
 		const M = 40;
 		const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
 		let top = Infinity;
@@ -1745,6 +2142,11 @@ export class InfinitePaper {
 			left = Math.min(left, x0);
 			right = Math.max(right, x1);
 		}
+		if (ib) {
+			top = Math.min(top, ib.y);
+			left = Math.min(left, ib.x);
+			right = Math.max(right, ib.x + ib.w);
+		}
 		const bar = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-bar");
 		if (bar && Number.isFinite(top)) {
 			const bw = bar.offsetWidth;
@@ -1754,11 +2156,125 @@ export class InfinitePaper {
 		}
 	}
 
-	private buildSelection(ids: string[]): void {
+	/** The lasso's line while it is drawn. */
+	private drawLassoLine(): void {
+		let svg = this.selEl.querySelector<SVGSVGElement>(":scope > svg.opc-paper-lasso");
+		const pts = this.lassoPts;
+		if (!pts) {
+			svg?.remove();
+			return;
+		}
+		if (!svg) {
+			svg = this.selEl.createSvg("svg", { cls: ["opc-paper-pull", "opc-paper-lasso"] });
+			svg.createSvg("path");
+		}
+		svg.querySelector("path")?.setAttribute("d", `M${pts.map((p) => `${p.x} ${p.y}`).join(" L")} Z`);
+	}
+
+	/** The connector being pulled out: a line from its side to the finger. */
+	private drawPull(): void {
+		let svg = this.selEl.querySelector<SVGSVGElement>(":scope > svg.opc-paper-pull");
+		const pull = this.pull;
+		const c = pull && this.cards.find((v) => v.id === pull.from);
+		if (!pull || !c) {
+			svg?.remove();
+			return;
+		}
+		if (!svg) {
+			svg = this.selEl.createSvg("svg", { cls: "opc-paper-pull" });
+			svg.createSvg("path");
+		}
+		const b = this.screenBox(c);
+		const p0 = pull.side === "top" ? [b.x + b.w / 2, b.y] : pull.side === "bottom" ? [b.x + b.w / 2, b.y + b.h] : pull.side === "left" ? [b.x, b.y + b.h / 2] : [b.x + b.w, b.y + b.h / 2];
+		svg.querySelector("path")?.setAttribute("d", `M${p0[0]} ${p0[1]} L${pull.x} ${pull.y}`);
+	}
+
+	/** A selected connector: drawn over in the accent color, its buttons near its middle. */
+	private drawEdgeSelection(id: string, w: number, h: number): void {
+		const sig = `edge:${id}`;
+		if (sig !== this.selSig) {
+			this.selSig = sig;
+			this.selEl.empty();
+			const edge = this.canvas.edges.get(id);
+			const svg = this.selEl.createSvg("svg", { cls: "opc-paper-edge-sel" });
+			svg.createSvg("polyline");
+			if (edge && !this.canvas.readonly) {
+				const t = this.ctx.t;
+				const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
+				const button = (icon: string, label: string, run: (b: HTMLElement, evt: MouseEvent) => void) => {
+					const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button", attr: { "aria-label": label, "data-tooltip-position": "top" } });
+					setIcon(b, icon);
+					b.addEventListener("click", (evt) => {
+						evt.stopPropagation();
+						run(b, evt);
+					});
+					return b;
+				};
+				button("text-cursor-input", t("infinitePaper.edge.label"), () => this.editEdgeLabel(id));
+				button("trash-2", t("infinitePaper.edge.delete"), () => this.deleteEdge(id));
+				// The board's connector buttons (route, line style, arrows, flip…), on the board's selection.
+				try {
+					this.canvas.deselectAll();
+					this.canvas.updateSelection(() => this.canvas.selection.add(edge));
+				} catch (e) {
+					logError("infinite-paper: board selection", e);
+				}
+				const selection = [...this.canvas.selection];
+				for (const spec of selectionButtons(this.canvas, selection)) {
+					let icon = "";
+					let label = "";
+					try {
+						icon = typeof spec.icon === "function" ? spec.icon(selection) : spec.icon;
+						label = typeof spec.tooltip === "function" ? spec.tooltip() : spec.tooltip;
+					} catch (e) {
+						logError(`infinite-paper: button ${spec.id}`, e);
+						continue;
+					}
+					const b = button(icon, label, (el, evt) => {
+						try {
+							spec.onClick({ canvas: this.canvas, selection: [...this.canvas.selection], buttonEl: el, evt });
+						} catch (e) {
+							logError(`infinite-paper: button ${spec.id}`, e);
+						}
+						window.setTimeout(() => {
+							if (!this.destroyed) {
+								this.selSig = "\u0000";
+								this.boardChanged();
+							}
+						}, 50);
+					});
+					b.addClass("opc-menu-button", `opc-menu-${spec.id}`);
+					if (spec.isActive?.(selection, this.canvas)) b.addClass("is-active");
+				}
+			}
+		}
+		const e = this.edges.find((v) => v.id === id);
+		const a = e && this.cards.find((c) => c.id === e.from);
+		const b = e && this.cards.find((c) => c.id === e.to);
+		const line = this.selEl.querySelector("svg.opc-paper-edge-sel > polyline");
+		if (!e || !a || !b || !line) return;
+		const pts = this.toScreen(edgeSamples(e, a, b)).map((p) => ({ x: Math.max(-1e5, Math.min(1e5, p.x)), y: Math.max(-1e5, Math.min(1e5, p.y)) }));
+		line.setAttribute("points", pts.map((p) => `${p.x},${p.y}`).join(" "));
+		const bar = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-bar");
+		if (bar) {
+			const m = pts[Math.floor(pts.length / 2)]!;
+			const x = Math.max(8, Math.min(w - bar.offsetWidth - 8, m.x - bar.offsetWidth / 2));
+			const y = Math.max(8, Math.min(h - bar.offsetHeight - 8, m.y - bar.offsetHeight - 24));
+			bar.setCssStyles({ left: `${x}px`, top: `${y}px` });
+		}
+	}
+
+	private buildSelection(ids: string[], ink: string[] = []): void {
 		const t = this.ctx.t;
+		if (ink.length) this.selEl.createDiv({ cls: "opc-paper-sel-box is-ink" });
+		// More than one card, or drawings: one corner scales everything together.
+		if ((ink.length || ids.length > 1) && !this.canvas.readonly) this.selEl.createDiv({ cls: "opc-paper-sel-all" }).createDiv({ cls: "opc-paper-scale", attr: { "aria-label": t("infinitePaper.lasso.scale") } });
 		for (const id of ids) {
 			const box = this.selEl.createDiv({ cls: "opc-paper-sel-box", attr: { "data-id": id } });
-			if (ids.length === 1 && !this.canvas.readonly) for (const corner of ["nw", "ne", "sw", "se"]) box.createDiv({ cls: `opc-paper-handle is-${corner}`, attr: { "data-corner": corner, "data-id": id } });
+			if (ids.length === 1 && !ink.length && !this.canvas.readonly) {
+				for (const corner of ["nw", "ne", "sw", "se"]) box.createDiv({ cls: `opc-paper-handle is-${corner}`, attr: { "data-corner": corner, "data-id": id } });
+				for (const side of ["top", "right", "bottom", "left"]) box.createDiv({ cls: `opc-paper-dot is-${side}`, attr: { "data-side": side, "data-id": id, "aria-label": t("infinitePaper.edge.connect") } });
+			}
 		}
 		if (this.canvas.readonly) return;
 		const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
@@ -1770,9 +2286,52 @@ export class InfinitePaper {
 				run();
 			});
 		};
-		const one = ids.length === 1 ? this.canvas.nodes.get(ids[0]!) : undefined;
+		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text") button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
+		// The board's own selection buttons (colors, borders, shapes, text size, alignment, layers,
+		// lock, copy…): the board's selection is the paper's, so each acts as on the board.
+		const nodes = [...ids, ...ink].map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		this.syncBoardSelection(nodes);
+		const selection = [...this.canvas.selection];
+		for (const spec of selectionButtons(this.canvas, selection)) {
+			const b = bar.createEl("button", { cls: `clickable-icon opc-paper-button opc-menu-button opc-menu-${spec.id}`, attr: { "data-tooltip-position": "top" } });
+			try {
+				setIcon(b, typeof spec.icon === "function" ? spec.icon(selection) : spec.icon);
+				b.setAttribute("aria-label", typeof spec.tooltip === "function" ? spec.tooltip() : spec.tooltip);
+				if (spec.isActive?.(selection, this.canvas)) b.addClass("is-active");
+			} catch (e) {
+				logError(`infinite-paper: button ${spec.id}`, e);
+			}
+			b.addEventListener("click", (evt) => {
+				evt.stopPropagation();
+				this.syncBoardSelection(nodes);
+				try {
+					spec.onClick({ canvas: this.canvas, selection: [...this.canvas.selection], buttonEl: b, evt });
+				} catch (e) {
+					logError(`infinite-paper: button ${spec.id}`, e);
+				}
+				// Its state (on, off) and the buttons that apply may have changed.
+				window.setTimeout(() => {
+					if (!this.destroyed) {
+						this.selSig = "\u0000";
+						this.boardChanged();
+					}
+				}, 50);
+			});
+		}
+	}
+
+	/** The board's selection is the paper's (the board's buttons act on it; its menu stays hidden under the paper). */
+	private syncBoardSelection(nodes: CanvasNodeLike[]): void {
+		const sel = this.canvas.selection;
+		if (sel.size === nodes.length && nodes.every((n) => sel.has(n))) return;
+		try {
+			this.canvas.deselectAll();
+			if (nodes.length) this.canvas.updateSelection(() => nodes.forEach((n) => sel.add(n)));
+		} catch (e) {
+			logError("infinite-paper: board selection", e);
+		}
 	}
 
 	/** Types in a card where it is (its text as written, in a box over the card); shown too small or too big to type in, a box opens. */
@@ -1918,6 +2477,11 @@ export class InfinitePaper {
 
 	private cancelPress(): void {
 		if (this.press) this.el.win.clearTimeout(this.press.timer);
+		if (this.pull || this.lassoPts) {
+			this.pull = null;
+			this.lassoPts = null;
+			this.request();
+		}
 		this.press = null;
 	}
 
@@ -1929,7 +2493,25 @@ export class InfinitePaper {
 			this.el.win.clearTimeout(press.timer);
 		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		if (press && (press.drag || press.resize) && press.id === e.pointerId && this.pointers.size === 1) {
+		if (press?.lasso && press.id === e.pointerId && this.pointers.size === 1) {
+			const r = this.el.getBoundingClientRect();
+			this.lassoPts?.push({ x: e.clientX - r.left, y: e.clientY - r.top });
+			this.request();
+			return;
+		}
+		if (press?.scale && press.id === e.pointerId && this.pointers.size === 1) {
+			if (press.moved) this.scaleSelection(press, e.clientX, e.clientY);
+			return;
+		}
+		if (press?.connect && press.id === e.pointerId && this.pointers.size === 1) {
+			if (press.moved) {
+				const r = this.el.getBoundingClientRect();
+				this.pull = { ...press.connect, x: e.clientX - r.left, y: e.clientY - r.top };
+				this.request();
+			}
+			return;
+		}
+		if (press && (press.drag || press.resize || press.ink) && press.id === e.pointerId && this.pointers.size === 1) {
 			if (press.moved) {
 				if (press.resize) this.resizeCard(press, e.clientX, e.clientY);
 				else this.dragCards(press, e.clientX, e.clientY);
@@ -1961,11 +2543,23 @@ export class InfinitePaper {
 
 	private onUp = (e: PointerEvent) => {
 		const press = this.press;
+		// The lasso's line (cancelPress lets go of it).
+		const lassoPts = this.lassoPts;
 		if (press && press.id === e.pointerId) {
 			this.cancelPress();
 			if (press.link && press.moved) this.dropLink(press);
-			else if (press.resize && press.moved) this.dropResize(press);
-			else if (press.drag && press.moved) this.dropCards(press);
+			else if (press.lasso) {
+				const pts = lassoPts ?? [];
+				if (press.moved && pts.length > 2) this.finishLasso(pts);
+				else this.tap(e.clientX, e.clientY, press.card ?? null);
+			} else if (press.scale) {
+				if (press.moved) this.dropScale(press);
+			} else if (press.connect) {
+				this.pull = null;
+				if (press.moved) this.dropConnector(press.connect, e.clientX, e.clientY);
+				else this.request();
+			} else if (press.resize && press.moved) this.dropResize(press);
+			else if ((press.drag || press.ink) && press.moved) this.dropCards(press);
 			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);
@@ -1986,7 +2580,7 @@ export class InfinitePaper {
 	private onCancel = (e: PointerEvent) => {
 		if (this.press?.id === e.pointerId) {
 			// A link or card dragged then cancelled goes back where it was.
-			if ((this.press.link || this.press.drag || this.press.resize) && this.press.moved) this.boardChanged();
+			if ((this.press.link || this.press.drag || this.press.resize || this.press.ink || this.press.scale) && this.press.moved) this.boardChanged();
 			this.cancelPress();
 		}
 		this.pointers.delete(e.pointerId);
@@ -2006,13 +2600,15 @@ export class InfinitePaper {
 
 	private onKey = (e: KeyboardEvent) => {
 		if ((e.target as HTMLElement).closest?.(".opc-paper-edit")) return;
-		if ((e.key === "Delete" || e.key === "Backspace") && this.sel.size && !this.canvas.readonly) {
+		if ((e.key === "Delete" || e.key === "Backspace") && (this.sel.size || this.selInk.size || this.selEdge) && !this.canvas.readonly) {
 			e.preventDefault();
-			this.deleteSelected();
+			if (this.selEdge) this.deleteEdge(this.selEdge);
+			else this.deleteSelected();
 			return;
 		}
-		if (e.key === "Escape" && this.sel.size) {
+		if (e.key === "Escape" && (this.sel.size || this.selInk.size || this.selEdge)) {
 			e.preventDefault();
+			this.selEdge = null;
 			this.select([]);
 			return;
 		}
@@ -2040,6 +2636,8 @@ export class InfinitePaper {
 	private startInk(): void {
 		const api = inkHost.api;
 		if (!api) return;
+		// Tools are exclusive: the pen ends the paper's lasso.
+		this.lassoOn = false;
 		const token = {};
 		this.inkToken = token;
 		this.inking = true;
