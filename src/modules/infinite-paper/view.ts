@@ -31,7 +31,7 @@ import { capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, random
 import { pagesHost } from "../pages/api";
 import { lassoHost } from "../lasso/api";
 import { paperHost } from "../paper/api";
-import type { OpcNode, Stroke } from "../../data/schema";
+import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
 import { logError, logTrace } from "../../core/log";
 import { routeEdge, routingState } from "../edge-routing";
 import { autoResizeHost } from "../auto-resize/api";
@@ -249,6 +249,8 @@ export class InfinitePaper {
 	private hiddenEdges = new Set<string>();
 	/** All pages shown at once as one map (each page link drawn as a connector to its page). */
 	private allPages = false;
+	/** Where each page is drawn in the map of all pages: moved beside the card that leads to it (board units). */
+	private pageShift = new Map<string, { x: number; y: number }>();
 	/** Every card, the folded-away ones too (camera's frame); `cards` holds the ones shown. */
 	private allCards: PaperCard[] = [];
 	/** Each card's children (where its connectors lead, cards only). */
@@ -457,13 +459,21 @@ export class InfinitePaper {
 		const cards: PaperCard[] = [];
 		const carriers: (PaperCarrier & { f: string })[] = [];
 		const pages = pagesHost.api;
+		this.pageShift = this.allPages && pages ? this.layoutPages() : new Map();
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
 			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl))) continue;
 			const extra = this.ctx.data.node(n).get();
 			const type = nodeType(n);
+			const shift = this.pageShift.get(extra.page ?? "");
 			if (extra.kind === "ink" && type === "text") {
-				carriers.push(InfinitePaper.carrierOf(n, extra));
+				const c = InfinitePaper.carrierOf(n, extra);
+				if (shift) {
+					const k = c.f ? scaleBetween("", c.f) : 1;
+					c.frame = { ...c.frame, x: c.frame.x + shift.x * k, y: c.frame.y + shift.y * k };
+					if (c.box) c.box = { ...c.box, x: c.box.x + shift.x * k, y: c.box.y + shift.y * k };
+				}
+				carriers.push(c);
 				continue;
 			}
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
@@ -474,6 +484,11 @@ export class InfinitePaper {
 			const k = extra.cardScale ?? 1;
 			this.ownSize.set(n.id, { w: n.width / k, h: n.height / k });
 			const place = InfinitePaper.cardPlace(n, extra);
+			if (shift) {
+				const k = place.f ? scaleBetween("", place.f) : 1;
+				place.x += shift.x * k;
+				place.y += shift.y * k;
+			}
 			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
@@ -1272,12 +1287,12 @@ export class InfinitePaper {
 		}
 		});
 		item("format", false, () => {
-		if (paperHost.api && !this.canvas.readonly) button("file-text", t("infinitePaper.format"), () => paperHost.api?.setUp(this.canvas));
+		if (paperHost.api && !this.locked) button("file-text", t("infinitePaper.format"), () => paperHost.api?.setUp(this.canvas));
 		});
 		// Pages: a link to a new page, the index of pages and subpages, back to the page above.
 		const pages = pagesHost.api;
 		if (pages) {
-			if (!this.canvas.readonly)
+			if (!this.locked)
 				item("link", false, () =>
 					button("file-plus-2", t("infinitePaper.link"), () => {
 						this.linking = !this.linking;
@@ -1291,7 +1306,7 @@ export class InfinitePaper {
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
 			if (info) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
 		}
-		if (!this.canvas.readonly) {
+		if (!this.locked) {
 			const pinned = !!this.ctx.data.root(this.canvas).get().paperView;
 			item("pin", false, () =>
 				button(pinned ? "pin-off" : "pin", t(pinned ? "infinitePaper.openHere.on" : "infinitePaper.openHere"), () => {
@@ -1363,7 +1378,7 @@ export class InfinitePaper {
 			this.marks = new MarksPanel(this.el, {
 				app: this.app,
 				t: this.ctx.t as (key: string, vars?: Record<string, string>) => string,
-				readonly: this.canvas.readonly,
+				readonly: this.locked,
 				list: () => root().get().paperMarks ?? [],
 				save: (list) => void mutate(this.ctx, this.canvas, () => root().set({ paperMarks: list.length ? list : undefined })),
 				here: () => ({ ...(this.cam.f ? { f: this.cam.f } : {}), cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) }),
@@ -1465,7 +1480,7 @@ export class InfinitePaper {
 	goSheet(i: number): void {
 		if (!this.sheets.length || i < 0) return;
 		if (i >= this.sheets.length) {
-			if (this.canvas.readonly || !paperHost.api?.addSheet(this.canvas, true)) return;
+			if (this.locked || !paperHost.api?.addSheet(this.canvas, true)) return;
 			this.build();
 			if (i >= this.sheets.length) return;
 		}
@@ -1547,7 +1562,7 @@ export class InfinitePaper {
 	/** The same from a board point. */
 	private newLinkedPageAt(at: { x: number; y: number }, name?: string, made?: (sign: string) => void): void {
 		const pages = pagesHost.api;
-		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
+		if (!pages || this.locked) return void new Notice(this.ctx.t("infinitePaper.noPages"));
 		const then = made;
 		const make = (title: string) => {
 			// The sign is as big on the paper as it looks now (28 px at this zoom).
@@ -1581,13 +1596,13 @@ export class InfinitePaper {
 		const menu = new Menu();
 		const link = this.linkAt(clientX, clientY);
 		if (link) menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.follow")).setIcon("arrow-right-from-line").onClick(() => this.follow(link)));
-		if (!this.canvas.readonly) {
+		if (!this.locked) {
 			const card = this.cardAt(clientX, clientY);
 			if (card && this.innerPageOf(card) !== null) menu.addItem((i) => i.setTitle(t("infinitePaper.inner.enter")).setIcon("log-in").onClick(() => this.enterPaperCard(card)));
 			else if (card) menu.addItem((i) => i.setTitle(t("infinitePaper.card.edit")).setIcon("pencil").onClick(() => this.editCard(card)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.card.new")).setIcon("square-plus").onClick(() => this.newCardAt(clientX, clientY)));
 		}
-		if (pagesHost.api && !this.canvas.readonly) {
+		if (pagesHost.api && !this.locked) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
@@ -1782,9 +1797,9 @@ export class InfinitePaper {
 			const x = e.clientX;
 			const y = e.clientY;
 			// On a page link the finger can drag it (a tap still follows it).
-			const link = this.canvas.readonly ? null : this.linkAt(x, y);
+			const link = this.locked ? null : this.linkAt(x, y);
 			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, lx0: x, ly0: y, dx: 0, dy: 0, target: e.target };
-			if (!link && !this.canvas.readonly) {
+			if (!link && !this.locked) {
 				// A corner of the selected card resizes it; a card moves when selected or small on screen (a card filling the view is panned over).
 				const dot = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-dot");
 				const handle = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-handle");
@@ -1894,7 +1909,7 @@ export class InfinitePaper {
 		this.lastTap = { t: now, x, y };
 		if (last && now - last.t < 400 && Math.hypot(x - last.x, y - last.y) < 24) {
 			this.lastTap = null;
-			if (this.canvas.readonly) return;
+			if (this.locked) return;
 			if (card) {
 				const n = this.canvas.nodes.get(card);
 				if (this.innerPageOf(card) !== null) this.enterPaperCard(card);
@@ -2021,7 +2036,7 @@ export class InfinitePaper {
 	/** Selects a card and moves it by (dx, dy) board units (one undo step). */
 	moveCard(id: string, dx: number, dy: number): void {
 		const n = this.canvas.nodes.get(id);
-		if (!n || this.canvas.readonly) return;
+		if (!n || this.locked) return;
 		this.sel = new Set([id]);
 		mutate(this.ctx, this.canvas, () => n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height }));
 		this.boardChanged();
@@ -2240,7 +2255,7 @@ export class InfinitePaper {
 
 	/** Collapses or expands a card's branch (the board's collapse) or a frame or group. */
 	private toggleFold(id: string, box = false): void {
-		if (this.canvas.readonly) return;
+		if (this.locked) return;
 		mutate(this.ctx, this.canvas, () => {
 			if (box) {
 				const root = this.ctx.data.root(this.canvas);
@@ -2427,7 +2442,7 @@ export class InfinitePaper {
 
 	/** A frame's or group's menu: let its cards go (they stay where they are). */
 	private boxMenu(box: PaperBox, clientX: number, clientY: number): void {
-		if (this.canvas.readonly) return;
+		if (this.locked) return;
 		const t = this.ctx.t;
 		const menu = new Menu();
 		menu.addItem((i) =>
@@ -2471,7 +2486,7 @@ export class InfinitePaper {
 	/** Groups two children of `id` (made when missing): they form a frame of `id` (tutorial demo). */
 	demoGroup(id: string): void {
 		const node = this.canvas.nodes.get(id);
-		if (!node || this.canvas.readonly) return;
+		if (!node || this.locked) return;
 		const k = this.ctx.data.node(node).get().cardScale ?? 1;
 		let kids = this.kidsOf(id);
 		for (let i = kids.length; i < 2; i++) {
@@ -2491,7 +2506,7 @@ export class InfinitePaper {
 	 */
 	addCardFrom(id: string, kind: "child" | "sibling"): void {
 		const node = this.canvas.nodes.get(id);
-		if (!node || this.canvas.readonly) return;
+		if (!node || this.locked) return;
 		const parentId = kind === "child" ? id : this.parentOfCard(id);
 		const parent = parentId ? this.canvas.nodes.get(parentId) : undefined;
 		if (!parent) return;
@@ -2572,7 +2587,7 @@ export class InfinitePaper {
 				this.clearDropZone();
 			});
 		};
-		if (this.canvas.readonly || !place) return { show: () => {}, hide, drop: () => false };
+		if (this.locked || !place) return { show: () => {}, hide, drop: () => false };
 		this.trackZone(clientX, clientY, new Set());
 		const zone = this.dropZone ? { ...this.dropZone } : null;
 		const at = this.toBoard(clientX, clientY);
@@ -2804,7 +2819,7 @@ export class InfinitePaper {
 	 */
 	arrangeFrames(parent: string): void {
 		const mother = this.canvas.nodes.get(parent);
-		if (!mother || this.canvas.readonly) return;
+		if (!mother || this.locked) return;
 		const level = this.storedLevel(parent);
 		const byFrame = new Map<number, TocBlock[][]>();
 		for (const row of level.arr.rows) {
@@ -2901,7 +2916,7 @@ export class InfinitePaper {
 	/** While cards are dragged: the card under the finger shows the choices (child, sibling, group). */
 	private updateDropZone(press: NonNullable<InfinitePaper["press"]>, clientX: number, clientY: number): void {
 		const moving = new Set((press.drag ?? []).map((c) => c.id));
-		if (!moving.size || press.box || this.canvas.readonly) return this.clearDropZone();
+		if (!moving.size || press.box || this.locked) return this.clearDropZone();
 		this.trackZone(clientX, clientY, moving);
 	}
 
@@ -3082,6 +3097,7 @@ export class InfinitePaper {
 	// ---------- the paper's lasso: cards and strokes at any depth ----------
 
 	toggleLasso(): void {
+		if (this.allPages) this.toggleAllPages();
 		this.lassoOn = !this.lassoOn;
 		if (this.lassoOn && this.inking) inkHost.api?.stop(this.canvas);
 		if (this.lassoOn) new Notice(this.ctx.t("infinitePaper.lasso.boardHint"));
@@ -3143,7 +3159,7 @@ export class InfinitePaper {
 			if (ids.size) picks.set(c.id, ids);
 		}
 		const ink = new Set<string>();
-		if (picks.size && !this.canvas.readonly) {
+		if (picks.size && !this.locked) {
 			mutate(this.ctx, this.canvas, () => {
 				for (const [id, ids] of picks) ink.add(this.splitCarrier(id, ids));
 			});
@@ -3444,7 +3460,7 @@ export class InfinitePaper {
 			const edge = this.canvas.edges.get(id);
 			const svg = this.selEl.createSvg("svg", { cls: "opc-paper-edge-sel" });
 			svg.createSvg("polyline");
-			if (edge && !this.canvas.readonly) {
+			if (edge && !this.locked) {
 				const t = this.ctx.t;
 				const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
 				const button = (icon: string, label: string, run: (b: HTMLElement, evt: MouseEvent) => void) => {
@@ -3527,15 +3543,15 @@ export class InfinitePaper {
 		const t = this.ctx.t;
 		if (ink.length) this.selEl.createDiv({ cls: "opc-paper-sel-box is-ink" });
 		// More than one card, or drawings: one corner scales everything together.
-		if ((ink.length || ids.length > 1) && !this.canvas.readonly) this.selEl.createDiv({ cls: "opc-paper-sel-all" }).createDiv({ cls: "opc-paper-scale", attr: { "aria-label": t("infinitePaper.lasso.scale") } });
+		if ((ink.length || ids.length > 1) && !this.locked) this.selEl.createDiv({ cls: "opc-paper-sel-all" }).createDiv({ cls: "opc-paper-scale", attr: { "aria-label": t("infinitePaper.lasso.scale") } });
 		for (const id of ids) {
 			const box = this.selEl.createDiv({ cls: "opc-paper-sel-box", attr: { "data-id": id } });
-			if (ids.length === 1 && !ink.length && !this.canvas.readonly) {
+			if (ids.length === 1 && !ink.length && !this.locked) {
 				for (const corner of ["nw", "ne", "sw", "se"]) box.createDiv({ cls: `opc-paper-handle is-${corner}`, attr: { "data-corner": corner, "data-id": id } });
 				for (const side of ["top", "right", "bottom", "left"]) box.createDiv({ cls: `opc-paper-dot is-${side}`, attr: { "data-side": side, "data-id": id, "aria-label": t("infinitePaper.edge.connect") } });
 			}
 		}
-		if (this.canvas.readonly) return;
+		if (this.locked) return;
 		const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
 		const button = (icon: string, label: string, run: () => void) => {
 			const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button", attr: { "aria-label": label, "data-tooltip-position": "top" } });
@@ -3678,7 +3694,7 @@ export class InfinitePaper {
 	startEdit(id: string, fresh = false): void {
 		this.finishEdit();
 		const node = this.canvas.nodes.get(id);
-		if (!node || nodeType(node) !== "text" || this.canvas.readonly) return;
+		if (!node || nodeType(node) !== "text" || this.locked) return;
 		if (!this.cardLayer.places.has(id)) {
 			if (!fresh) this.editCard(id);
 			return;
@@ -3812,7 +3828,7 @@ export class InfinitePaper {
 	 */
 	newPaperCardAt(clientX: number, clientY: number): void {
 		const pages = pagesHost.api;
-		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
+		if (!pages || this.locked) return void new Notice(this.ctx.t("infinitePaper.noPages"));
 		const at = this.toBoard(clientX, clientY);
 		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
 		const title = `${this.ctx.t("infinitePaper.inner.name")} ${pages.pages(this.canvas).length + 1}`;
@@ -3865,9 +3881,69 @@ export class InfinitePaper {
 		menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
 	}
 
+	/**
+	 * The map of all pages laid out as a map: each page (its cards' box) to the right of the page
+	 * that leads to it, the pages from one page stacked top to bottom in the order of their cards.
+	 * Only how they are drawn: nothing moves in the note. Board units, per page id.
+	 */
+	private layoutPages(): Map<string, { x: number; y: number }> {
+		const pages = pagesHost.api;
+		const shift = new Map<string, { x: number; y: number }>();
+		if (!pages) return shift;
+		const list = pages.pages(this.canvas);
+		if (!list.length) return shift;
+		// Each page's box, from its cards as stored (on the board).
+		const boxes = new Map<string, { x0: number; y0: number; x1: number; y1: number }>();
+		for (const n of this.canvas.nodes.values()) {
+			const extra = this.ctx.data.node(n).get();
+			const id = extra.page ?? "";
+			const b = boxes.get(id);
+			const x1 = n.x + n.width;
+			const y1 = n.y + n.height;
+			if (!b) boxes.set(id, { x0: n.x, y0: n.y, x1, y1 });
+			else Object.assign(b, { x0: Math.min(b.x0, n.x), y0: Math.min(b.y0, n.y), x1: Math.max(b.x1, x1), y1: Math.max(b.y1, y1) });
+		}
+		const kids = new Map<string, PageInfo[]>();
+		for (const p of list) if (boxes.has(p.id)) kids.set(p.parent ?? "", [...(kids.get(p.parent ?? "") ?? []), p]);
+		const anchorY = (p: PageInfo) => this.canvas.nodes.get(p.anchor)?.y ?? 0;
+		// A page and the pages below it: placed with its top-left at (x, y); returns the height used.
+		const seen = new Set<string>();
+		const place = (id: string, x: number, y: number): number => {
+			seen.add(id);
+			const b = boxes.get(id)!;
+			const w = b.x1 - b.x0;
+			const h = b.y1 - b.y0;
+			if (id) shift.set(id, { x: x - b.x0, y: y - b.y0 });
+			const gap = Math.max(160, 0.08 * Math.max(w, h));
+			let cy = y;
+			for (const p of [...(kids.get(id) ?? [])].sort((a, c) => anchorY(a) - anchorY(c))) {
+				if (seen.has(p.id)) continue;
+				cy += place(p.id, x + w + gap * 2, cy) + gap;
+			}
+			return Math.max(h, cy - y - gap);
+		};
+		const main = boxes.get("");
+		if (main) place("", main.x0, main.y0);
+		// Pages that do not hang from a page shown (their page link is lost): under everything.
+		let bottom = Math.max(...[...boxes.entries()].filter(([id]) => seen.has(id)).map(([id, b]) => (shift.get(id)?.y ?? 0) + b.y1), main?.y1 ?? 0);
+		for (const p of list) if (!seen.has(p.id) && boxes.has(p.id)) bottom += place(p.id, main?.x0 ?? 0, bottom + 400) + 400;
+		return shift;
+	}
+
+	/** Nothing can be changed: a read-only note, or the map of all pages (an overview: a tap opens a page). */
+	private get locked(): boolean {
+		return this.canvas.readonly || this.allPages;
+	}
+
 	/** Shows every page at once as one map, or back to the page shown. */
 	toggleAllPages(): void {
 		this.allPages = !this.allPages;
+		if (this.allPages) {
+			// An overview: the pen and the lasso stop, nothing is edited there.
+			this.finishEdit();
+			this.lassoOn = false;
+			if (this.inking) inkHost.api?.stop(this.canvas);
+		}
 		this.sel.clear();
 		this.boardChanged();
 		this.build();
@@ -4080,7 +4156,7 @@ export class InfinitePaper {
 
 	private onKey = (e: KeyboardEvent) => {
 		if ((e.target as HTMLElement).closest?.(".opc-paper-edit")) return;
-		if ((e.key === "Delete" || e.key === "Backspace") && (this.sel.size || this.selInk.size || this.selEdge) && !this.canvas.readonly) {
+		if ((e.key === "Delete" || e.key === "Backspace") && (this.sel.size || this.selInk.size || this.selEdge) && !this.locked) {
 			e.preventDefault();
 			if (this.selEdge) this.deleteEdge(this.selEdge);
 			else this.deleteSelected();
@@ -4103,6 +4179,8 @@ export class InfinitePaper {
 	toggleInk(): void {
 		const api = inkHost.api;
 		if (!api) return;
+		// The pen writes on a page: the map of all pages gives way to the page shown.
+		if (this.allPages) this.toggleAllPages();
 		if (this.inking) {
 			api.stop(this.canvas);
 			return;
