@@ -31,6 +31,8 @@ import { paperHost } from "../paper/api";
 import type { OpcNode, Stroke } from "../../data/schema";
 import { logError, logTrace } from "../../core/log";
 import { routeEdge, routingState } from "../edge-routing";
+import { autoResizeHost } from "../auto-resize/api";
+import { CardLayer } from "./cards";
 import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
@@ -85,6 +87,8 @@ const CORE_MIN = 2 ** -4;
 const BOARD_MIN = 2 ** -6;
 const CORE_MAX = 2;
 const BOARD_MAX = 32;
+/** Show the board itself within its zoom (0.68): off, the paper is one engine at every zoom. */
+const BOARD_SHOWN = false;
 
 /** The core board's own background (or the pen's overlay, where fingers move the view), where one finger moves the view. */
 const onBoard = (t: EventTarget | null) => t instanceof Element && (t.closest(".canvas-background, .opc-ink-overlay") !== null || t.classList.contains("canvas-wrapper") || t.classList.contains("canvas"));
@@ -151,6 +155,19 @@ export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
 	private readonly g: CanvasRenderingContext2D | null;
+	/** Real cards (cards.ts) over the canvas, the ink on a canvas of its own over them, the selection over both. */
+	private readonly cardLayer: CardLayer;
+	private readonly inkBoard: HTMLCanvasElement;
+	private readonly gi: CanvasRenderingContext2D | null;
+	private readonly selEl: HTMLElement;
+	/** Cards selected here (a tap selects, a drag moves them, corners resize). */
+	private sel = new Set<string>();
+	private selSig = "";
+	/** The text being typed into a card. */
+	private editor: { id: string; area: HTMLTextAreaElement; fresh: boolean } | null = null;
+	/** Each card's own size in its px (its content's layout size), by id. */
+	private ownSize = new Map<string, { w: number; h: number }>();
+	private modelVersion = 0;
 	private readonly bar: HTMLElement;
 	private zoomLabel: HTMLElement | null = null;
 	private cam: PaperCamera;
@@ -196,7 +213,27 @@ export class InfinitePaper {
 	private sheetLabel: HTMLElement | null = null;
 	private barSig: string | null = null;
 	/** A finger press that may turn into a tap or a long press. */
-	private press: { id: number; x: number; y: number; t: number; moved: boolean; long: boolean; timer: number; link?: string | null; lx?: number; ly?: number; dx?: number; dy?: number } | null = null;
+	private press: {
+		id: number;
+		x: number;
+		y: number;
+		t: number;
+		moved: boolean;
+		long: boolean;
+		timer: number;
+		link?: string | null;
+		lx?: number;
+		ly?: number;
+		dx?: number;
+		dy?: number;
+		/** What was pressed (a link inside a card is followed on a tap). */
+		target?: EventTarget | null;
+		/** The card pressed, and the cards a drag moves (their own places on the board, moved live). */
+		card?: string | null;
+		drag?: PaperCard[];
+		/** A corner of the selected card being dragged, and the card's box when it started (board units). */
+		resize?: { id: string; corner: string; x: number; y: number; w: number; h: number };
+	} | null = null;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
 	private preview: { layer: SVGGElement; frame: { x: number; y: number; s: number } } | null = null;
@@ -240,6 +277,10 @@ export class InfinitePaper {
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-paper" });
 		this.board = this.el.createEl("canvas", { cls: "opc-paper-canvas" });
 		this.g = this.board.getContext("2d");
+		this.cardLayer = new CardLayer(app, ctx, canvas, this.el, null);
+		this.inkBoard = this.el.createEl("canvas", { cls: "opc-paper-canvas opc-paper-ink" });
+		this.gi = this.inkBoard.getContext("2d");
+		this.selEl = this.el.createDiv({ cls: "opc-paper-sel" });
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
 		// Back where the note was left on this device: its page, its view, each page's view.
 		const pages = pagesHost.api;
@@ -304,6 +345,8 @@ export class InfinitePaper {
 
 	private build(): void {
 		this.modelDirty = false;
+		this.modelVersion++;
+		this.ownSize.clear();
 		const cards: PaperCard[] = [];
 		const carriers: (PaperCarrier & { f: string })[] = [];
 		const pages = pagesHost.api;
@@ -321,6 +364,8 @@ export class InfinitePaper {
 			const usable = fill && !fill.includes("var(");
 			const isLink = !!pages?.isLink(this.canvas, n.id);
 			const text = type === "text" && !isLink ? plainText(n.text ?? "") : "";
+			const k = extra.cardScale ?? 1;
+			this.ownSize.set(n.id, { w: n.width / k, h: n.height / k });
 			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
@@ -474,10 +519,21 @@ export class InfinitePaper {
 			this.board.height = Math.round(h * dpr);
 			this.board.style.width = `${w}px`;
 			this.board.style.height = `${h}px`;
+			this.inkBoard.width = this.board.width;
+			this.inkBoard.height = this.board.height;
+			this.inkBoard.style.width = `${w}px`;
+			this.inkBoard.style.height = `${h}px`;
 		}
 		this.theme ??= this.readTheme();
 		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
-		if (this.g) this.lastStats = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges);
+		// Real cards where they can be shown; the canvas under them draws the rest, the ink goes over them.
+		const real = this.cardLayer.sync(this.cards, this.cam, w, h, (id) => this.ownSize.get(id) ?? null, this.modelVersion);
+		if (this.g && this.gi) {
+			const under = drawPaper(this.g, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges, { part: "under", skip: real });
+			const ink = drawPaper(this.gi, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges, { part: "ink" });
+			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
+		}
+		this.drawSelection(w, h);
 		this.placeLayer();
 		this.updateZoomLabel();
 		this.updateSheetLabel();
@@ -675,7 +731,9 @@ export class InfinitePaper {
 
 	/** The board shows the camera's view itself: no frame below the board's, within its zoom range. */
 	private boardFits(): boolean {
-		return !this.cam.f && this.cam.z >= BOARD_MIN * 0.9999 && this.cam.z <= this.boardMax * 1.0001;
+		// One engine at every zoom: the paper draws the real cards itself (cards.ts), the board stays under it.
+		if (BOARD_SHOWN) return !this.cam.f && this.cam.z >= BOARD_MIN * 0.9999 && this.cam.z <= this.boardMax * 1.0001;
+		return false;
 	}
 
 	isBoardMode(): boolean {
@@ -1424,7 +1482,9 @@ export class InfinitePaper {
 	};
 
 	private onDown = (e: PointerEvent) => {
-		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit")) return;
+		// Typing in a card: a press elsewhere ends it (the text is kept).
+		if (this.editor) this.finishEdit();
 		if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
 		e.preventDefault();
 		this.stopFly();
@@ -1433,6 +1493,8 @@ export class InfinitePaper {
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
 			this.pan = null;
+			// A second finger during a card's drag: the drag is undone, the fingers zoom.
+			if (this.press && (this.press.drag || this.press.resize) && this.press.moved) this.boardChanged();
 			this.cancelPress();
 			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
 			return;
@@ -1442,16 +1504,36 @@ export class InfinitePaper {
 		this.overscroll = 0;
 		// A tap follows a page link; a finger held still opens the paper's menu.
 		this.cancelPress();
-		if (e.pointerType !== "pen") {
+		{
 			const x = e.clientX;
 			const y = e.clientY;
 			// On a page link the finger can drag it (a tap still follows it).
-			const press = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link: this.canvas.readonly ? null : this.linkAt(x, y), lx: x, ly: y, dx: 0, dy: 0 };
-			press.timer = this.el.win.setTimeout(() => {
-				if (this.press !== press || press.moved || this.pointers.size !== 1) return;
-				press.long = true;
-				this.longPress(x, y);
-			}, LONG_PRESS_MS);
+			const link = this.canvas.readonly ? null : this.linkAt(x, y);
+			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, dx: 0, dy: 0, target: e.target };
+			if (!link && !this.canvas.readonly) {
+				// A corner of the selected card resizes it; a card moves when selected or small on screen (a card filling the view is panned over).
+				const handle = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-handle");
+				const id = handle ? (handle.dataset.id ?? null) : this.anyCardAt(x, y);
+				const own = id ? this.native.cards.find((c) => c.id === id) : undefined;
+				if (handle && own) {
+					press.resize = { id: own.id, corner: handle.dataset.corner ?? "se", x: own.x, y: own.y, w: own.w, h: own.h };
+					this.pan = null;
+				} else if (id) {
+					press.card = id;
+					if (this.canDrag(id)) {
+						const ids = this.sel.has(id) ? [...this.sel] : [id];
+						press.drag = this.native.cards.filter((c) => ids.includes(c.id));
+						this.pan = null;
+					}
+				}
+			}
+			if (e.pointerType !== "pen" || !this.inking)
+				press.timer = this.el.win.setTimeout(() => {
+					if (this.press !== press || press.moved || this.pointers.size !== 1) return;
+					press.long = true;
+					// A card held: moved as soon as the finger goes (selected), or the paper's menu.
+					this.longPress(x, y);
+				}, LONG_PRESS_MS);
 			this.press = press;
 		}
 	};
@@ -1470,6 +1552,308 @@ export class InfinitePaper {
 			if (n && nodeType(n) === "text" && this.ctx.data.node(n).get().kind !== "ink") return c.id;
 		}
 		return null;
+	}
+
+	// ---------- real cards: select, move, resize, type ----------
+
+	/** The card under a point on screen (the topmost): any card but groups, page links and drawings. */
+	private anyCardAt(clientX: number, clientY: number): string | null {
+		if (this.modelDirty) this.build();
+		this.localize();
+		const p = this.toLocal(clientX, clientY);
+		for (let i = this.cards.length - 1; i >= 0; i--) {
+			const c = this.cards[i]!;
+			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+			return c.id;
+		}
+		return null;
+	}
+
+	/** A card's box on screen (view px). */
+	private screenBox(c: PaperCard): { x: number; y: number; w: number; h: number } {
+		const r = this.mid();
+		const z = this.cam.z;
+		return { x: (c.x - this.cam.cx) * z + r.x, y: (c.y - this.cam.cy) * z + r.y, w: c.w * z, h: c.h * z };
+	}
+
+	/** A drag on this card moves it: it is selected, or it is small enough on screen to leave room to pan around it. */
+	private canDrag(id: string): boolean {
+		if (this.sel.has(id)) return true;
+		const c = this.cards.find((x) => x.id === id);
+		if (!c) return false;
+		const b = this.screenBox(c);
+		return b.w < this.size.w * 0.7 && b.h < this.size.h * 0.7;
+	}
+
+	/** A tap: a second one on a card types in it (on the paper: a new card); one selects the card under it, or nothing. */
+	private tap(x: number, y: number, card: string | null): void {
+		const now = performance.now();
+		const last = this.lastTap;
+		this.lastTap = { t: now, x, y };
+		if (last && now - last.t < 400 && Math.hypot(x - last.x, y - last.y) < 24) {
+			this.lastTap = null;
+			if (this.canvas.readonly) return;
+			if (card) {
+				const n = this.canvas.nodes.get(card);
+				if (n && nodeType(n) === "text") this.startEdit(card);
+			} else this.newCardInline(x, y);
+			return;
+		}
+		this.select(card ? [card] : []);
+	}
+
+	/** Selects a card and moves it by (dx, dy) board units (one undo step). */
+	moveCard(id: string, dx: number, dy: number): void {
+		const n = this.canvas.nodes.get(id);
+		if (!n || this.canvas.readonly) return;
+		this.sel = new Set([id]);
+		mutate(this.ctx, this.canvas, () => n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height }));
+		this.boardChanged();
+	}
+
+	select(ids: string[]): void {
+		this.sel = new Set(ids);
+		this.request();
+	}
+
+	selected(): string[] {
+		return [...this.sel];
+	}
+
+	/** A link inside a real card (a note, a web page): opened in a new tab. True when it was one. */
+	private openLinkIn(target: EventTarget | null | undefined): boolean {
+		const a = target instanceof Element ? target.closest<HTMLAnchorElement>(".opc-paper-card a") : null;
+		if (!a) return false;
+		const href = a.dataset.href ?? a.getAttribute("href") ?? "";
+		if (!href) return false;
+		if (a.hasClass("internal-link")) void this.app.workspace.openLinkText(href, this.canvas.view?.file?.path ?? "", "tab");
+		else if (/^https?:/i.test(href)) this.el.win.open(href, "_blank", "noopener");
+		else return false;
+		return true;
+	}
+
+	/** Moves the dragged cards with the finger (their own places, shown at once; saved when it lifts). */
+	private dragCards(press: NonNullable<InfinitePaper["press"]>, x: number, y: number): void {
+		const per = scaleBetween(this.cam.f ?? "", "");
+		const ddx = ((x - (press.lx ?? x)) / this.cam.z) * per;
+		const ddy = ((y - (press.ly ?? y)) / this.cam.z) * per;
+		press.lx = x;
+		press.ly = y;
+		for (const c of press.drag ?? []) {
+			c.x += ddx;
+			c.y += ddy;
+		}
+		press.dx = (press.dx ?? 0) + ddx;
+		press.dy = (press.dy ?? 0) + ddy;
+		// A card dragged is the one selected (with the others when it was among them).
+		if (press.card && !this.sel.has(press.card)) this.sel = new Set([press.card]);
+		this.localFor = null;
+		this.request();
+	}
+
+	private dropCards(press: NonNullable<InfinitePaper["press"]>): void {
+		const dx = press.dx ?? 0;
+		const dy = press.dy ?? 0;
+		const nodes = (press.drag ?? []).map((c) => this.canvas.nodes.get(c.id)).filter((n): n is CanvasNodeLike => !!n);
+		if (!nodes.length || (!dx && !dy)) return;
+		mutate(this.ctx, this.canvas, () => {
+			for (const n of nodes) n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height });
+		});
+		this.boardChanged();
+	}
+
+	/** Resizes the selected card by the corner under the finger (shown at once, saved when it lifts). */
+	private resizeCard(press: NonNullable<InfinitePaper["press"]>, x: number, y: number): void {
+		const r = press.resize;
+		const c = r && this.native.cards.find((v) => v.id === r.id);
+		if (!r || !c) return;
+		const per = scaleBetween(this.cam.f ?? "", "") / this.cam.z;
+		const dx = (x - press.x) * per;
+		const dy = (y - press.y) * per;
+		const k = c.scale ?? 1;
+		const min = 40 * k;
+		const west = r.corner.includes("w");
+		const north = r.corner.includes("n");
+		const w = Math.max(min, west ? r.w - dx : r.w + dx);
+		const h = Math.max(min / 2, north ? r.h - dy : r.h + dy);
+		c.x = west ? r.x + r.w - w : r.x;
+		c.y = north ? r.y + r.h - h : r.y;
+		c.w = w;
+		c.h = h;
+		this.ownSize.set(c.id, { w: w / k, h: h / k });
+		this.localFor = null;
+		this.request();
+	}
+
+	private dropResize(press: NonNullable<InfinitePaper["press"]>): void {
+		const r = press.resize;
+		const c = r && this.native.cards.find((v) => v.id === r.id);
+		const n = r && this.canvas.nodes.get(r.id);
+		if (!c || !n) return;
+		mutate(this.ctx, this.canvas, () => n.moveAndResize({ x: c.x, y: c.y, width: c.w, height: c.h }));
+		this.boardChanged();
+	}
+
+	private deleteSelected(): void {
+		const nodes = [...this.sel].map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		this.sel.clear();
+		if (!nodes.length) return;
+		mutate(this.ctx, this.canvas, () => {
+			for (const n of nodes) this.canvas.removeNode(n);
+		});
+		this.boardChanged();
+	}
+
+	/**
+	 * The selection: a frame around each selected card, corners to resize one card, and its
+	 * buttons above (built once per selection, placed every frame).
+	 */
+	private drawSelection(w: number, h: number): void {
+		const ids = [...this.sel].filter((id) => this.canvas.nodes.has(id));
+		if (ids.length !== this.sel.size) this.sel = new Set(ids);
+		this.placeEditor();
+		const sig = this.inking || this.editor ? "" : ids.join("|");
+		if (sig !== this.selSig) {
+			this.selSig = sig;
+			this.selEl.empty();
+			if (sig) this.buildSelection(ids);
+		}
+		if (!sig) return;
+		const M = 40;
+		const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
+		let top = Infinity;
+		let left = Infinity;
+		let right = -Infinity;
+		for (const id of ids) {
+			const c = this.cards.find((x) => x.id === id);
+			const box = this.selEl.querySelector<HTMLElement>(`.opc-paper-sel-box[data-id="${CSS.escape(id)}"]`);
+			if (!c || !box) continue;
+			const b = this.screenBox(c);
+			const x0 = cut(b.x, w);
+			const y0 = cut(b.y, h);
+			const x1 = cut(b.x + b.w, w);
+			const y1 = cut(b.y + b.h, h);
+			box.setCssStyles({ left: `${x0}px`, top: `${y0}px`, width: `${Math.max(0, x1 - x0)}px`, height: `${Math.max(0, y1 - y0)}px` });
+			for (const handle of Array.from(box.querySelectorAll<HTMLElement>(".opc-paper-handle"))) {
+				const corner = handle.dataset.corner ?? "";
+				// A corner off screen cannot be held.
+				const hx = corner.includes("w") ? b.x : b.x + b.w;
+				const hy = corner.includes("n") ? b.y : b.y + b.h;
+				handle.toggleClass("is-hidden", hx < -4 || hy < -4 || hx > w + 4 || hy > h + 4);
+			}
+			top = Math.min(top, y0);
+			left = Math.min(left, x0);
+			right = Math.max(right, x1);
+		}
+		const bar = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-bar");
+		if (bar && Number.isFinite(top)) {
+			const bw = bar.offsetWidth;
+			const x = Math.max(8, Math.min(w - bw - 8, (Math.max(left, 0) + Math.min(right, w)) / 2 - bw / 2));
+			const y = Math.max(8, top - bar.offsetHeight - 10);
+			bar.setCssStyles({ left: `${x}px`, top: `${y}px` });
+		}
+	}
+
+	private buildSelection(ids: string[]): void {
+		const t = this.ctx.t;
+		for (const id of ids) {
+			const box = this.selEl.createDiv({ cls: "opc-paper-sel-box", attr: { "data-id": id } });
+			if (ids.length === 1 && !this.canvas.readonly) for (const corner of ["nw", "ne", "sw", "se"]) box.createDiv({ cls: `opc-paper-handle is-${corner}`, attr: { "data-corner": corner, "data-id": id } });
+		}
+		if (this.canvas.readonly) return;
+		const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
+		const button = (icon: string, label: string, run: () => void) => {
+			const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button", attr: { "aria-label": label, "data-tooltip-position": "top" } });
+			setIcon(b, icon);
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				run();
+			});
+		};
+		const one = ids.length === 1 ? this.canvas.nodes.get(ids[0]!) : undefined;
+		if (one && nodeType(one) === "text") button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
+		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
+	}
+
+	/** Types in a card where it is (its text as written, in a box over the card); shown too small or too big to type in, a box opens. */
+	startEdit(id: string, fresh = false): void {
+		this.finishEdit();
+		const node = this.canvas.nodes.get(id);
+		if (!node || nodeType(node) !== "text" || this.canvas.readonly) return;
+		if (!this.cardLayer.places.has(id)) {
+			if (!fresh) this.editCard(id);
+			return;
+		}
+		const area = this.el.createEl("textarea", { cls: "opc-paper-edit", attr: { spellcheck: "true", "aria-label": this.ctx.t("infinitePaper.card.edit") } });
+		this.el.insertBefore(area, this.bar);
+		area.value = node.text ?? "";
+		const fs = this.ctx.data.node(node).get().fontSize;
+		if (fs) area.style.fontSize = `${fs}px`;
+		this.editor = { id, area, fresh };
+		this.cardLayer.frozen = id;
+		this.cardLayer.elementOf(id)?.addClass("is-editing");
+		this.selSig = "\u0000";
+		this.placeEditor();
+		area.addEventListener("blur", () => this.finishEdit());
+		area.addEventListener("keydown", (e) => {
+			e.stopPropagation();
+			if (e.key === "Escape") {
+				e.preventDefault();
+				this.finishEdit();
+			}
+		});
+		area.focus({ preventScroll: true });
+		area.setSelectionRange(area.value.length, area.value.length);
+		this.request();
+	}
+
+	private placeEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		const place = this.cardLayer.places.get(ed.id);
+		if (!place) return this.finishEdit();
+		ed.area.setCssStyles({ transform: `translate(${place.x}px, ${place.y}px) scale(${place.k})`, width: `${place.w}px`, height: `${place.h}px` });
+	}
+
+	/** The text typed is kept (one undo step); a new card left empty is taken away. */
+	finishEdit(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		this.editor = null;
+		const text = ed.area.value;
+		ed.area.remove();
+		this.cardLayer.frozen = null;
+		this.cardLayer.elementOf(ed.id)?.removeClass("is-editing");
+		this.cardLayer.invalidate(ed.id);
+		this.selSig = "\u0000";
+		const node = this.canvas.nodes.get(ed.id);
+		if (!node) return;
+		if (ed.fresh && !text.trim()) {
+			this.sel.delete(ed.id);
+			mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
+		} else if (text !== (node.text ?? "")) {
+			mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text } as never));
+			autoResizeHost.api?.settle(this.canvas, [node]).then(() => this.boardChanged(), () => undefined);
+		}
+		this.boardChanged();
+		this.el.focus({ preventScroll: true });
+	}
+
+	/** A new text card where the finger tapped twice, typed in at once (left empty, it goes away). */
+	private newCardInline(clientX: number, clientY: number): void {
+		const at = this.toBoard(clientX, clientY);
+		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
+		const width = 260 * k;
+		const height = 60 * k;
+		const id = randomId();
+		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		mutate(this.ctx, this.canvas, () => {
+			this.canvas.importData({ nodes: [{ id, type: "text", text: "", x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+		});
+		this.sel = new Set([id]);
+		this.boardChanged();
+		this.draw();
+		this.startEdit(id, true);
 	}
 
 	/** Edits a card's text in a box (one undo step). */
@@ -1545,6 +1929,13 @@ export class InfinitePaper {
 			this.el.win.clearTimeout(press.timer);
 		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (press && (press.drag || press.resize) && press.id === e.pointerId && this.pointers.size === 1) {
+			if (press.moved) {
+				if (press.resize) this.resizeCard(press, e.clientX, e.clientY);
+				else this.dragCards(press, e.clientX, e.clientY);
+			}
+			return;
+		}
 		if (press?.link && press.id === e.pointerId && this.pointers.size === 1) {
 			// Dragging a page link: it follows the finger (saved when the finger lifts).
 			if (press.moved) this.dragLink(press, e.clientX, e.clientY);
@@ -1573,20 +1964,12 @@ export class InfinitePaper {
 		if (press && press.id === e.pointerId) {
 			this.cancelPress();
 			if (press.link && press.moved) this.dropLink(press);
+			else if (press.resize && press.moved) this.dropResize(press);
+			else if (press.drag && press.moved) this.dropCards(press);
 			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);
-				else {
-					// A second tap on the same card: edit its text.
-					const now = performance.now();
-					const last = this.lastTap;
-					this.lastTap = { t: now, x: e.clientX, y: e.clientY };
-					if (last && now - last.t < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 24) {
-						this.lastTap = null;
-						const card = this.cardAt(e.clientX, e.clientY);
-						if (card && !this.canvas.readonly) this.editCard(card);
-					}
-				}
+				else if (!this.openLinkIn(press.target)) this.tap(e.clientX, e.clientY, press.card ?? null);
 			}
 		}
 		this.pointers.delete(e.pointerId);
@@ -1602,8 +1985,8 @@ export class InfinitePaper {
 
 	private onCancel = (e: PointerEvent) => {
 		if (this.press?.id === e.pointerId) {
-			// A link dragged then cancelled goes back where it was.
-			if (this.press.link && this.press.moved) this.boardChanged();
+			// A link or card dragged then cancelled goes back where it was.
+			if ((this.press.link || this.press.drag || this.press.resize) && this.press.moved) this.boardChanged();
 			this.cancelPress();
 		}
 		this.pointers.delete(e.pointerId);
@@ -1622,6 +2005,17 @@ export class InfinitePaper {
 	};
 
 	private onKey = (e: KeyboardEvent) => {
+		if ((e.target as HTMLElement).closest?.(".opc-paper-edit")) return;
+		if ((e.key === "Delete" || e.key === "Backspace") && this.sel.size && !this.canvas.readonly) {
+			e.preventDefault();
+			this.deleteSelected();
+			return;
+		}
+		if (e.key === "Escape" && this.sel.size) {
+			e.preventDefault();
+			this.select([]);
+			return;
+		}
 		if (e.key === "Escape" && !this.inking) {
 			e.preventDefault();
 			this.host.close();
@@ -1873,6 +2267,8 @@ export class InfinitePaper {
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
 		if (this.inking) inkHost.api?.stop(this.canvas);
 		this.resizer.disconnect();
+		this.finishEdit();
+		this.cardLayer.destroy();
 		this.el.remove();
 		for (const done of this.settleWaiters) done();
 		this.settleWaiters = [];

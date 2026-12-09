@@ -860,6 +860,7 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.card.new": "Новая карточка здесь",
 	"infinitePaper.card.edit": "Изменить текст карточки",
 	"infinitePaper.card.save": "Сохранить",
+	"infinitePaper.card.delete": "Удалить карточку",
 	"infinitePaper.close": "Закрыть бесконечную бумагу",
 	"infiniteMap.name": "Бесконечная карта мыслей",
 	"infiniteMap.desc": "Вид карты мыслей холста с неограниченным масштабом: каждая ветвь может быть меньше уровня выше (75 %, 50 %, 25 % или любой размер), и вы погружаетесь в неё так глубоко, как хотите.",

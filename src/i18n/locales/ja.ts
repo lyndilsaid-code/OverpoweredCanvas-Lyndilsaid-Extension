@@ -860,6 +860,7 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.card.new": "ここに新しいカード",
 	"infinitePaper.card.edit": "カードの文字を編集",
 	"infinitePaper.card.save": "保存",
+	"infinitePaper.card.delete": "カードを削除",
 	"infinitePaper.close": "無限ペーパーを閉じる",
 	"infiniteMap.name": "無限マインドマップ",
 	"infiniteMap.desc": "キャンバスのマインドマップを無制限のズームで表示します。各ブランチは上の階層より小さくでき（75%、50%、25% や任意のサイズ）、どこまでも深く入っていけます。",

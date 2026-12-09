@@ -862,6 +862,7 @@ export const en = {
 	"infinitePaper.card.new": "New card here",
 	"infinitePaper.card.edit": "Edit the card's text",
 	"infinitePaper.card.save": "Save",
+	"infinitePaper.card.delete": "Delete the card",
 	"infinitePaper.close": "Close the infinite paper",
 	"infiniteMap.name": "Infinite mind map",
 	"infiniteMap.desc": "A view of the canvas's mind map with a zoom that has no limit: every branch can be smaller than the level above (75%, 50%, 25% or any size), and you fly into it as deep as you like.",

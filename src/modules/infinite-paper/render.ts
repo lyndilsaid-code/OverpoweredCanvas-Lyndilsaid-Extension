@@ -124,6 +124,8 @@ export interface DrawStats {
 	edges: number;
 	/** Where each page link icon (and its name) was drawn, in view px: what a tap hits. */
 	links: { id: string; x0: number; y0: number; x1: number; y1: number }[];
+	/** Cards shown as real cards (cards.ts) over the canvas. */
+	real?: number;
 }
 
 /** Farthest zoom: a million board units in a pixel. */
@@ -216,8 +218,18 @@ const CLAMP_PX = 1e6;
  * Draws the view. `w`, `h`: the view's size in CSS px; `dpr`: device pixels per CSS px. Carriers
  * and cards must come sorted by zIndex.
  */
-export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = []): DrawStats {
+/**
+ * What one call draws: "all"; "under" everything but the ink (the cards shown as real cards are
+ * left out, `skip`); or the "ink" alone, on a canvas of its own over those cards.
+ */
+export interface DrawPart {
+	part?: "all" | "under" | "ink";
+	skip?: ReadonlySet<string>;
+}
+
+export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = [], only: DrawPart = {}): DrawStats {
 	const stats: DrawStats = { carriers: 0, strokes: 0, dots: 0, precise: 0, cards: 0, sheets: 0, edges: 0, links: [] };
+	const part = only.part ?? "all";
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
@@ -233,167 +245,177 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	g.setTransform(dpr, 0, 0, dpr, 0, 0);
 	const M = 64;
 	const cut = (v: number, max: number) => Math.max(-M, Math.min(max + M, v));
-	if (sheets.length) {
-		g.fillStyle = theme.desk ?? (theme.dark ? "#111111" : "#c9c9c9");
-		g.fillRect(0, 0, w, h);
-		sheets.forEach((s, i) => {
-			const x0 = sx(s.x);
-			const y0 = sy(s.y);
-			const x1 = sx(s.x + s.width);
-			const y1 = sy(s.y + s.height);
-			if (!visible(x0, y0, x1, y1)) return;
-			stats.sheets++;
-			const bx = cut(x0, w);
-			const by = cut(y0, h);
-			const bw = cut(x1, w) - bx;
-			const bh = cut(y1, h) - by;
-			g.fillStyle = theme.page ?? (theme.dark ? "#2a2a2a" : "#ffffff");
-			g.fillRect(bx, by, bw, bh);
-			if (pattern) drawRuling(g, pattern, ruling, s, bx, by, bw, bh, sx, sy, z, theme);
-			g.strokeStyle = theme.border;
-			g.lineWidth = 1;
-			g.strokeRect(bx, by, bw, bh);
-			const size = Math.min(14, Math.max(0, 14 * z * 2));
-			if (size >= 7 && y1 + 4 <= h + 20) {
-				g.fillStyle = theme.text;
-				g.globalAlpha = 0.5;
-				g.font = `${size}px ${theme.font}`;
-				g.textBaseline = "top";
-				g.textAlign = "center";
-				g.fillText(String(i + 1), (Math.max(x0, 0) + Math.min(x1, w)) / 2, y1 + 4);
-				g.textAlign = "start";
-				g.globalAlpha = 1;
-			}
-		});
-	}
-
-	// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
-	// the browser keeps its own numbers in single precision, so a card millions of pixels wide is
-	// drawn as the part on screen, with its edges exactly where they are.
-	for (const c of cards) {
-		const x0 = sx(c.x);
-		const y0 = sy(c.y);
-		const x1 = sx(c.x + c.w);
-		const y1 = sy(c.y + c.h);
-		if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
-		stats.cards++;
-		if (c.link) {
-			drawLinkIcon(g, c, x0, y0, y1 - y0, w, h, theme, stats);
-			continue;
-		}
-		const bx = cut(x0, w);
-		const by = cut(y0, h);
-		const bw = cut(x1, w) - bx;
-		const bh = cut(y1, h) - by;
-		g.globalAlpha = 1;
-		if (!c.group) {
-			g.fillStyle = theme.card;
-			g.fillRect(bx, by, bw, bh);
-			if (c.fill) {
-				g.globalAlpha = 0.18;
-				g.fillStyle = c.fill;
-				g.fillRect(bx, by, bw, bh);
-				g.globalAlpha = 1;
-			}
-		}
-		g.strokeStyle = c.border || theme.border;
-		g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
-		g.setLineDash(c.group ? [6, 4] : []);
-		g.strokeRect(bx, by, bw, bh);
-		const fs = (c.fontSize ?? 16) * (c.scale ?? 1) * z;
-		if (c.text && !c.group && fs >= 3) {
-			g.save();
-			g.beginPath();
-			g.rect(bx, by, bw, bh);
-			g.clip();
-			drawText(g, c, x0, y0, z, w, h, theme, dpr);
-			g.restore();
-		} else if (c.label && 16 * z >= 5) {
-			g.save();
-			g.beginPath();
-			g.rect(bx, by, bw, bh);
-			g.clip();
-			drawLabel(g, c.label, x0 + 12 * z, c.group ? y0 : y0 + 10 * z, 16 * z, w, h, theme, dpr);
-			g.restore();
-		}
-	}
-	g.setLineDash([]);
-
-	// Connectors over the cards, as on the board: a curve out of each card's side, arrow heads at their ends.
-	if (edges.length) {
-		const byId = new Map(cards.map((c) => [c.id, c]));
-		for (const e of edges) {
-			const a = byId.get(e.from);
-			const b = byId.get(e.to);
-			if (!a || !b) continue;
-			if (drawEdge(g, e, a, b, sx, sy, z, w, h, theme)) stats.edges++;
-		}
-	}
-
-	// With sheets, ink shows only on paper (a line past the edge is cut there).
-	g.save();
-	if (sheets.length) {
-		g.setTransform(dpr, 0, 0, dpr, 0, 0);
-		g.beginPath();
-		for (const s of sheets) {
-			const x0 = cut(sx(s.x), w);
-			const y0 = cut(sy(s.y), h);
-			g.rect(x0, y0, cut(sx(s.x + s.width), w) - x0, cut(sy(s.y + s.height), h) - y0);
-		}
-		g.clip();
-	}
-	for (const c of carriers) {
-		const bx0 = sx(c.box.x);
-		const by0 = sy(c.box.y);
-		if (!visible(bx0, by0, sx(c.box.x + c.box.width), sy(c.box.y + c.box.height))) continue;
-		const k = c.frame.s ?? 1;
-		const sk = k * z;
-		const ox = sx(c.frame.x);
-		const oy = sy(c.frame.y);
-		let any = false;
-		for (const s of c.strokes) {
-			const geo = strokeGeom(s);
-			const x0 = ox + geo.minX * sk;
-			const y0 = oy + geo.minY * sk;
-			const x1 = ox + geo.maxX * sk;
-			const y1 = oy + geo.maxY * sk;
-			if (!visible(x0, y0, x1, y1)) continue;
-			const size = Math.max(x1 - x0, y1 - y0);
-			if (size < 0.5) continue;
-			any = true;
-			g.globalAlpha = strokeOpacity(s);
-			g.globalCompositeOperation = s.tool === "highlighter" ? (theme.dark ? "screen" : "multiply") : "source-over";
-			g.fillStyle = inkColor(s.color, theme.dark);
-			if (size < 2) {
-				// Too small to show its shape: a dot.
-				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				g.fillRect(x0, y0, Math.max(0.75, x1 - x0), Math.max(0.75, y1 - y0));
-				stats.dots++;
-				continue;
-			}
-			stats.strokes++;
-			if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
-				stats.precise++;
-				g.setTransform(dpr, 0, 0, dpr, 0, 0);
-				const src = c.src;
-				const at = src ? (v: number, axis: 0 | 1) => (axis === 0 ? sx(convertAxis(src.f, src.x + v * src.s, src.to, 0)) : sy(convertAxis(src.f, src.y + v * src.s, src.to, 1))) : (v: number, axis: 0 | 1) => (axis === 0 ? ox + v * sk : oy + v * sk);
-				fillPrecise(g, geo.outline, at, w, h);
-				continue;
-			}
-			if (!geo.path) {
-				geo.path = new Path2D();
-				tracePath(geo.path, geo.outline, same);
-			}
-			g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
-			g.fill(geo.path, "nonzero");
-		}
-		if (any) stats.carriers++;
-	}
-	g.restore();
+	if (part !== "ink") drawUnder();
+	if (part !== "under") drawInk();
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.globalAlpha = 1;
 	g.globalCompositeOperation = "source-over";
 	return stats;
+
+	function drawUnder(): void {
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		if (sheets.length) {
+			g.fillStyle = theme.desk ?? (theme.dark ? "#111111" : "#c9c9c9");
+			g.fillRect(0, 0, w, h);
+			sheets.forEach((s, i) => {
+				const x0 = sx(s.x);
+				const y0 = sy(s.y);
+				const x1 = sx(s.x + s.width);
+				const y1 = sy(s.y + s.height);
+				if (!visible(x0, y0, x1, y1)) return;
+				stats.sheets++;
+				const bx = cut(x0, w);
+				const by = cut(y0, h);
+				const bw = cut(x1, w) - bx;
+				const bh = cut(y1, h) - by;
+				g.fillStyle = theme.page ?? (theme.dark ? "#2a2a2a" : "#ffffff");
+				g.fillRect(bx, by, bw, bh);
+				if (pattern) drawRuling(g, pattern, ruling, s, bx, by, bw, bh, sx, sy, z, theme);
+				g.strokeStyle = theme.border;
+				g.lineWidth = 1;
+				g.strokeRect(bx, by, bw, bh);
+				const size = Math.min(14, Math.max(0, 14 * z * 2));
+				if (size >= 7 && y1 + 4 <= h + 20) {
+					g.fillStyle = theme.text;
+					g.globalAlpha = 0.5;
+					g.font = `${size}px ${theme.font}`;
+					g.textBaseline = "top";
+					g.textAlign = "center";
+					g.fillText(String(i + 1), (Math.max(x0, 0) + Math.min(x1, w)) / 2, y1 + 4);
+					g.textAlign = "start";
+					g.globalAlpha = 1;
+				}
+			});
+		}
+
+		// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
+		// the browser keeps its own numbers in single precision, so a card millions of pixels wide is
+		// drawn as the part on screen, with its edges exactly where they are.
+		for (const c of cards) {
+			const x0 = sx(c.x);
+			const y0 = sy(c.y);
+			const x1 = sx(c.x + c.w);
+			const y1 = sy(c.y + c.h);
+			if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
+			stats.cards++;
+			// Shown as a real card over this canvas.
+			if (only.skip?.has(c.id)) continue;
+			if (c.link) {
+				drawLinkIcon(g, c, x0, y0, y1 - y0, w, h, theme, stats);
+				continue;
+			}
+			const bx = cut(x0, w);
+			const by = cut(y0, h);
+			const bw = cut(x1, w) - bx;
+			const bh = cut(y1, h) - by;
+			g.globalAlpha = 1;
+			if (!c.group) {
+				g.fillStyle = theme.card;
+				g.fillRect(bx, by, bw, bh);
+				if (c.fill) {
+					g.globalAlpha = 0.18;
+					g.fillStyle = c.fill;
+					g.fillRect(bx, by, bw, bh);
+					g.globalAlpha = 1;
+				}
+			}
+			g.strokeStyle = c.border || theme.border;
+			g.lineWidth = Math.min(2, Math.max(0.5, 2 * z));
+			g.setLineDash(c.group ? [6, 4] : []);
+			g.strokeRect(bx, by, bw, bh);
+			const fs = (c.fontSize ?? 16) * (c.scale ?? 1) * z;
+			if (c.text && !c.group && fs >= 3) {
+				g.save();
+				g.beginPath();
+				g.rect(bx, by, bw, bh);
+				g.clip();
+				drawText(g, c, x0, y0, z, w, h, theme, dpr);
+				g.restore();
+			} else if (c.label && 16 * z >= 5) {
+				g.save();
+				g.beginPath();
+				g.rect(bx, by, bw, bh);
+				g.clip();
+				drawLabel(g, c.label, x0 + 12 * z, c.group ? y0 : y0 + 10 * z, 16 * z, w, h, theme, dpr);
+				g.restore();
+			}
+		}
+		g.setLineDash([]);
+
+		// Connectors over the cards, as on the board: a curve out of each card's side, arrow heads at their ends.
+		if (edges.length) {
+			const byId = new Map(cards.map((c) => [c.id, c]));
+			for (const e of edges) {
+				const a = byId.get(e.from);
+				const b = byId.get(e.to);
+				if (!a || !b) continue;
+				if (drawEdge(g, e, a, b, sx, sy, z, w, h, theme)) stats.edges++;
+			}
+		}
+	}
+
+	function drawInk(): void {
+		// With sheets, ink shows only on paper (a line past the edge is cut there).
+		g.save();
+		if (sheets.length) {
+			g.setTransform(dpr, 0, 0, dpr, 0, 0);
+			g.beginPath();
+			for (const s of sheets) {
+				const x0 = cut(sx(s.x), w);
+				const y0 = cut(sy(s.y), h);
+				g.rect(x0, y0, cut(sx(s.x + s.width), w) - x0, cut(sy(s.y + s.height), h) - y0);
+			}
+			g.clip();
+		}
+		for (const c of carriers) {
+			const bx0 = sx(c.box.x);
+			const by0 = sy(c.box.y);
+			if (!visible(bx0, by0, sx(c.box.x + c.box.width), sy(c.box.y + c.box.height))) continue;
+			const k = c.frame.s ?? 1;
+			const sk = k * z;
+			const ox = sx(c.frame.x);
+			const oy = sy(c.frame.y);
+			let any = false;
+			for (const s of c.strokes) {
+				const geo = strokeGeom(s);
+				const x0 = ox + geo.minX * sk;
+				const y0 = oy + geo.minY * sk;
+				const x1 = ox + geo.maxX * sk;
+				const y1 = oy + geo.maxY * sk;
+				if (!visible(x0, y0, x1, y1)) continue;
+				const size = Math.max(x1 - x0, y1 - y0);
+				if (size < 0.5) continue;
+				any = true;
+				g.globalAlpha = strokeOpacity(s);
+				g.globalCompositeOperation = s.tool === "highlighter" ? (theme.dark ? "screen" : "multiply") : "source-over";
+				g.fillStyle = inkColor(s.color, theme.dark);
+				if (size < 2) {
+					// Too small to show its shape: a dot.
+					g.setTransform(dpr, 0, 0, dpr, 0, 0);
+					g.fillRect(x0, y0, Math.max(0.75, x1 - x0), Math.max(0.75, y1 - y0));
+					stats.dots++;
+					continue;
+				}
+				stats.strokes++;
+				if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
+					stats.precise++;
+					g.setTransform(dpr, 0, 0, dpr, 0, 0);
+					const src = c.src;
+					const at = src ? (v: number, axis: 0 | 1) => (axis === 0 ? sx(convertAxis(src.f, src.x + v * src.s, src.to, 0)) : sy(convertAxis(src.f, src.y + v * src.s, src.to, 1))) : (v: number, axis: 0 | 1) => (axis === 0 ? ox + v * sk : oy + v * sk);
+					fillPrecise(g, geo.outline, at, w, h);
+					continue;
+				}
+				if (!geo.path) {
+					geo.path = new Path2D();
+					tracePath(geo.path, geo.outline, same);
+				}
+				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
+				g.fill(geo.path, "nonzero");
+			}
+			if (any) stats.carriers++;
+		}
+		g.restore();
+	}
 }
 
 /**
