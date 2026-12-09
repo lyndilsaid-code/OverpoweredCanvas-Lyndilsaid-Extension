@@ -259,6 +259,15 @@ class PaperModal extends Modal {
 					this.changed = true;
 				}),
 			);
+		new Setting(this.contentEl)
+			.setName(t("paper.free"))
+			.setDesc(t("paper.free.desc"))
+			.addToggle((tg) =>
+				tg.setValue(!!this.spec.free).onChange((v) => {
+					this.spec = { ...this.spec, free: v || undefined };
+					this.changed = true;
+				}),
+			);
 		if (this.spec.format === "custom") {
 			const size = paperMm(this.spec);
 			const mm = (key: "width" | "height", label: string) =>

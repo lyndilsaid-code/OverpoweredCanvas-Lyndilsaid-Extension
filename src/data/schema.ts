@@ -213,6 +213,8 @@ export interface OpcRoot {
 	paperView?: boolean;
 	/** Infinite paper: bookmarks (a named place and zoom), in folders ("a/b" paths, absent = top). */
 	paperMarks?: PaperMark[];
+	/** Infinite paper: frames and groups collapsed (their ids: "card#2" for a frame, the grid's group id). */
+	paperFolded?: string[];
 }
 
 export interface PaperMark {
@@ -245,6 +247,8 @@ export interface PaperSpec {
 	stacks?: Record<string, { x: number; y: number; count?: number }>;
 	/** Infinite paper: one sheet at a time (the view stays on the sheet, turned like pages). */
 	single?: boolean;
+	/** Infinite paper: around the sheets is paper without limits too (ink is not cut at their edges). */
+	free?: boolean;
 	/** The sheets' ruling (5 mm apart); absent = plain. */
 	pattern?: PaperPattern;
 	/** Colors (#rrggbb) of the desk around the sheets (Infinite paper) and of the ruling; absent = from the theme. */

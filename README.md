@@ -200,7 +200,9 @@ too). A card dragged onto another shows three choices: **Child**, **Sibling** (i
 card grouped out of any frame form a **frame**, a box connected to their card by one connector (the Grid mode's frames:
 it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
 and a group left with one card goes away. Cards stay where they are put and boxes grow around them; drag a frame by its
-band or a group by its outline to move its cards, tap it to remove it (the cards stay). A card pulled out of another
+band or a group by its outline to move its cards, tap it to collapse it or remove it (the cards stay). Everything
+collapses: the round button beside a card with children folds its branch away and shows how many cards it hides, and a
+collapsed frame or group is a small box with that number (tap to open it). A card pulled out of another
 takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
 **Add a sibling card**, **Color** (the six colors, none or any color), **More** (the board's own card or connector
 menu: auto layout, fit, templates…), and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion;
@@ -226,7 +228,7 @@ With a page format (**Page format…** on the paper's bar) the sheets lie on a d
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
 its top or bottom turns the page; the view moves freely over the sheet up to its edges). **Background**: squares, lines
 or dots, with their color, line width and gap; the desk around the sheets is gray or a color of your choice, and ink
-shows only on paper. A page link is a sign: a round link icon that is part of the page (it grows and shrinks
+shows only on paper, unless **Paper around the sheets too** is on (no limits around the sheets). A page link is a sign: a round link icon that is part of the page (it grows and shrinks
 with the zoom like the writing; setting **Page link icon size**), on the board too, without the name unless the setting
 **Show the page's name beside link icons** is on; drag it with a finger to move it; following it keeps the zoom last
 used on that page. A stroke that goes past its sheet's edge asks **Continue on a new page?** (next page or a new linked
@@ -600,7 +602,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling** or **Group with this**. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
+The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling** or **Group with this**; tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
