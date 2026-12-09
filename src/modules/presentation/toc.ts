@@ -22,7 +22,7 @@ import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
-import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, rowFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -754,8 +754,9 @@ export class TocView {
 		// Named groups: the name card is the group's title, its children are the group's cells.
 		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
 		const children = levelCells(kids, named, model.kids);
-		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color), named, model.kids);
 		const frames: TocFrames = opts.mode === "simple" ? {} : { ...(root.tocFrames?.[tocKey(level)] ?? {}) };
+		// New cards go to the main frame (frame 0), never into the last row of another frame.
+		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color, (row) => rowFrame(row, frames) === 0), named, model.kids);
 		return { children, arrangement, frames };
 	}
 

@@ -141,7 +141,7 @@ interface OpcNode {
   inkScale?: number;                      // ink drawn in the Infinite paper: board units per stored unit (a power of two); absent = 1
   inkOffset?: [number, number];           // with inkScale: exact origin of the strokes from the node's corner (board units)
   inkFrame?: string;                      // ink drawn deep in the Infinite paper: nested frame "i,j/i,j/…" (each level 2^16 finer, cells 16 units of the parent); then inkOffset is the origin IN that frame and inkScale frame units per stored unit; the node box is approximate
-  cardScale?: number;                     // a card made deep in the Infinite paper: board units per unit of its content (text size, padding), below 1; its box is its real board size
+  cardScale?: number;                     // a card made deep in the Infinite paper: board units per unit of its content (text size, padding), below 1 (made deep, or shrunk with the lasso) or above (grown with the lasso); its box is its real board size
   inkAt?: [number, number];               // with inkFrame: the node's corner when the ink was stored (a node moved on the board moves its ink by as much)
   guide?: { axis: "h" | "v"; angle?: number; width: number };  // only on kind: "guide"; angle 0–180°, clockwise
   layer?: string;                         // layer id; absent or unknown = bottom layer

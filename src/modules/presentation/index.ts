@@ -17,7 +17,7 @@ import { logError } from "../../core/log";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { layersHost } from "../layers/api";
 import { pagesHost } from "../pages/api";
-import { cardRevealHost, layerPresentationHost, type SlideRevealer } from "./api";
+import { cardRevealHost, gridLookHost, layerPresentationHost, type SlideRevealer } from "./api";
 import { presentedVisibility, resolveSequence, shownAt, slideSteps, type ResolvedSequence } from "./layer-steps";
 import { cleanSequence, LayerSequenceModal, toggleBaseIn, toggleStepIn } from "./layer-sequence";
 import type { LayerSequence } from "../../data/schema";
@@ -191,6 +191,12 @@ export const presentationModule = defineModule<PresentationSettings>({
 		// Named groups on the board take the colors of the grid's level presets.
 		namedGroupsHost.levelColors = () => ctx.settings.tocLevels.map((l) => l.color);
 		ctx.register(() => (namedGroupsHost.levelColors = () => []));
+		// The Infinite paper draws frames and groups as the grid does.
+		gridLookHost.look = () => {
+			const s = ctx.settings;
+			return { perRow: s.tocPerRow, levels: s.tocLevels, group: { width: s.tocGroupWidth, line: s.tocGroupLine, radius: s.tocGroupRadius }, frame: { bg: s.tocFrameBg, border: s.tocFrameBorder, width: s.tocFrameBorderWidth, radius: s.tocFrameRadius } };
+		};
+		ctx.register(() => (gridLookHost.look = null));
 		const sessions = new Map<CanvasLike, Session>();
 		const walker = enableWalk(ctx, (canvas) => sessions.has(canvas), () => ({
 			keys: ctx.settings.walkKeys,

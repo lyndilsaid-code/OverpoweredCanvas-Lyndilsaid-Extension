@@ -64,6 +64,22 @@ export interface PaperCard {
 	fontSize?: number;
 	/** Board units per unit of its content (cards made deep in the zoom); 1 when absent. */
 	scale?: number;
+	/** A frame or a group's outline around cards (not a card): how it is drawn. */
+	box?: PaperBoxLook;
+}
+
+/** How a frame or a group is drawn: sizes in px of a card at scale 1 (they zoom with the paper). */
+export interface PaperBoxLook {
+	kind: "frame" | "group";
+	/** CSS color of the outline ("" = the theme's border). */
+	color: string;
+	width: number;
+	line: "solid" | "dashed" | "dotted";
+	radius: number;
+	/** Frames: CSS background ("" = the theme's card color, lightly). */
+	bg?: string;
+	/** Frames: the height of the band on top, where it is taken to be moved (no title: the grid names a frame after its card). */
+	head?: number;
 }
 
 /** A connector between two cards (board data; drawn between the cards as they are drawn). */
@@ -300,6 +316,10 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			const y1 = sy(c.y + c.h);
 			if (!visible(x0, y0, x1, y1) || x1 - x0 < 1) continue;
 			stats.cards++;
+			if (c.box) {
+				drawBox(g, c, c.box, x0, y0, x1, y1, z * (c.scale ?? 1), cut, w, h, theme, dpr);
+				continue;
+			}
 			// Shown as a real card over this canvas.
 			if (only.skip?.has(c.id)) continue;
 			if (c.link) {
@@ -879,4 +899,49 @@ function drawLabel(g: CanvasRenderingContext2D, text: string, x: number, y: numb
 		g.fillText(chars[i]!, 0, 0);
 	}
 	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/** A frame (a light box with its band on top) or a group's outline, cut to just around the view. */
+function drawBox(g: CanvasRenderingContext2D, c: PaperCard, look: PaperBoxLook, x0: number, y0: number, x1: number, y1: number, k: number, cut: (v: number, max: number) => number, w: number, h: number, theme: PaperTheme, dpr: number): void {
+	const bx = cut(x0, w);
+	const by = cut(y0, h);
+	const bw = cut(x1, w) - bx;
+	const bh = cut(y1, h) - by;
+	if (bw < 2 || bh < 2) return;
+	// Round corners only while the whole box is near the view (a cut box keeps square ends off screen).
+	const whole = bx === x0 && by === y0 && bw === x1 - x0 && bh === y1 - y0;
+	const r = whole ? Math.min(look.radius * k, bw / 2, bh / 2) : 0;
+	const path = () => {
+		g.beginPath();
+		if (r > 0.5) g.roundRect(bx, by, bw, bh, r);
+		else g.rect(bx, by, bw, bh);
+	};
+	g.save();
+	if (look.kind === "frame") {
+		path();
+		g.fillStyle = look.bg || theme.card;
+		g.globalAlpha = look.bg ? 0.35 : 0.55;
+		g.fill();
+		g.globalAlpha = 1;
+		// The band on top, a shade darker: where the frame is taken to be moved.
+		const head = Math.min((look.head ?? 0) * k, bh);
+		if (head >= 3 && by === y0) {
+			g.save();
+			path();
+			g.clip();
+			g.fillStyle = look.color || theme.border;
+			g.globalAlpha = 0.18;
+			g.fillRect(bx, by, bw, head);
+			g.restore();
+		}
+	}
+	const lw = Math.max(0.5, Math.min(look.width * k, 40));
+	g.lineWidth = lw;
+	g.strokeStyle = look.color || theme.border;
+	g.setLineDash(look.line === "dashed" ? [lw * 4, lw * 3] : look.line === "dotted" ? [lw, lw * 2] : []);
+	path();
+	g.stroke();
+	g.restore();
+	void c;
+	void dpr;
 }
