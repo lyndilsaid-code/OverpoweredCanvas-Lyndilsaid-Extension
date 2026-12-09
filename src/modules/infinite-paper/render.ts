@@ -66,6 +66,8 @@ export interface PaperCard {
 	scale?: number;
 	/** A frame or a group's outline around cards (not a card): how it is drawn. */
 	box?: PaperBoxLook;
+	/** The nested frame its box is in (a card placed deep in the paper); absent: the board. */
+	f?: string;
 	/** Folded away (a collapsed branch, a collapsed frame or group): kept for moving, not drawn. */
 	hidden?: boolean;
 }
