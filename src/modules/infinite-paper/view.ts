@@ -17,6 +17,8 @@ import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { Menu, Notice, setIcon, type App } from "obsidian";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
+import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
+import { infinitePaperHost } from "./api";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -220,6 +222,10 @@ export class InfinitePaper {
 	private ownSize = new Map<string, { w: number; h: number }>();
 	private modelVersion = 0;
 	private readonly bar: HTMLElement;
+	/** The side bar (as on Obsidian's canvas), and where the bars' buttons are made before being placed. */
+	private readonly side: HTMLElement;
+	private readonly stage: HTMLElement;
+	private lastBarItems: { id: string; side: boolean; label: string }[] = [];
 	private zoomLabel: HTMLElement | null = null;
 	private cam: PaperCamera;
 	/** What is drawn, in the camera's frame (see localize). */
@@ -370,6 +376,8 @@ export class InfinitePaper {
 		// Blocks dragged from a note or the drawer land on the paper with its own choices.
 		viewTargets.add(this.spotOf);
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
+		this.side = this.el.createDiv({ cls: "opc-paper-bar opc-paper-side", attr: { role: "toolbar", "aria-orientation": "vertical" } });
+		this.stage = createDiv();
 		// Back where the note was left on this device: its page, its view, each page's view.
 		const pages = pagesHost.api;
 		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
@@ -428,6 +436,7 @@ export class InfinitePaper {
 	/** Theme or settings changed. */
 	refresh(): void {
 		this.theme = null;
+		this.renderBar();
 		this.boardChanged();
 	}
 
@@ -1123,8 +1132,16 @@ export class InfinitePaper {
 	// ---------- the bar ----------
 
 	private renderBar(): void {
-		const bar = this.bar;
+		const bar = this.stage;
 		bar.empty();
+		/** The bars' buttons, by id: each one goes to the bar chosen for it (settings), in its order. */
+		const items: { id: string; side: boolean; els: HTMLElement[] }[] = [];
+		const item = (id: string, side: boolean, fill: () => void) => {
+			const at = bar.childElementCount;
+			fill();
+			const els = Array.from(bar.children).slice(at) as HTMLElement[];
+			if (els.length) items.push({ id, side, els });
+		};
 		// Board mode: the paper lets taps through to the board, but for "write at this size" and "link here".
 		this.el.toggleClass("is-catching", this.picking || this.linking);
 		const t = this.ctx.t;
@@ -1143,7 +1160,10 @@ export class InfinitePaper {
 		const step = this.step();
 		// Inside a card's own paper: back to the paper that holds it.
 		const outer = this.outerCard();
+		item("back", false, () => {
 		if (outer) button("arrow-up-left", t("infinitePaper.inner.back", { name: pagesHost.api?.title(this.canvas, pagesHost.api.pageOf(this.canvas.nodes.get(outer)!)) || (this.canvas.view?.file?.basename ?? "") }), () => this.goBack());
+		});
+		item("zoom", true, () => {
 		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / step, navSpeed.z)));
 		this.zoomLabel = bar.createEl("button", { cls: "opc-paper-zoom", attr: { "aria-label": t("infinitePaper.actualSize") } });
 		this.zoomLabel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1153,70 +1173,111 @@ export class InfinitePaper {
 			this.actualSize();
 		});
 		button("zoom-in", t("infinitePaper.zoomIn"), () => this.zoomBy(fasterFactor(step, navSpeed.z)));
+		});
+		item("speed", true, () => {
 		navSpeedHost.mountChip?.(bar, "clickable-icon opc-paper-button");
+		});
+		item("fit", true, () => {
 		button("maximize", t("infinitePaper.fit"), () => this.fitAll());
+		});
 		// Bookmarks: named places and zooms of this canvas, in a panel.
+		item("marks", true, () => {
 		button("bookmark", t("infinitePaper.marks"), () => this.toggleMarks(), !!this.marks);
+		});
+		item("pick", false, () => {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
 			this.linking = false;
 			this.renderBar();
 		}, this.picking);
+		});
 		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
+		item("penLock", false, () => {
 		const fixed = this.penFixed();
 		button(fixed ? "lock" : "lock-open", t(fixed ? "infinitePaper.penFixed.on" : "infinitePaper.penFixed"), () => {
 			this.setPenFixed(!fixed);
 			new Notice(t(fixed ? "infinitePaper.penFixed.offDone" : "infinitePaper.penFixed.onDone"));
 		}, fixed);
+		});
 		// Sheets of paper: turn them (the last "next" adds one), and the page format.
+		item("sheets", false, () => {
 		this.sheetLabel = null;
 		if (this.sheets.length) {
 			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.goSheet(this.sheetAt() - 1));
 			this.sheetLabel = bar.createSpan({ cls: "opc-paper-sheet-label" });
 			button("chevron-down", t("infinitePaper.sheetNext"), () => this.goSheet(this.sheetAt() + 1));
 		}
+		});
+		item("format", false, () => {
 		if (paperHost.api && !this.canvas.readonly) button("file-text", t("infinitePaper.format"), () => paperHost.api?.setUp(this.canvas));
+		});
 		// Pages: a link to a new page, the index of pages and subpages, back to the page above.
 		const pages = pagesHost.api;
 		if (pages) {
 			if (!this.canvas.readonly)
-				button("file-plus-2", t("infinitePaper.link"), () => {
-					this.linking = !this.linking;
-					this.picking = false;
-					if (this.linking) new Notice(t("infinitePaper.link.hint"));
-					this.renderBar();
-				}, this.linking);
-			button("list-tree", t("infinitePaper.index"), () => void pages.openIndex());
+				item("link", false, () =>
+					button("file-plus-2", t("infinitePaper.link"), () => {
+						this.linking = !this.linking;
+						this.picking = false;
+						if (this.linking) new Notice(t("infinitePaper.link.hint"));
+						this.renderBar();
+					}, this.linking),
+				);
+			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
-			if (info) button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root));
+			if (info) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
 		}
 		if (!this.canvas.readonly) {
 			const pinned = !!this.ctx.data.root(this.canvas).get().paperView;
-			button(pinned ? "pin-off" : "pin", t(pinned ? "infinitePaper.openHere.on" : "infinitePaper.openHere"), () => {
-				mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ paperView: pinned ? undefined : true }));
-				this.renderBar();
-			}, pinned);
-		}
-		if (!this.canvas.readonly) {
-			button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
-			button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
-			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
+			item("pin", false, () =>
+				button(pinned ? "pin-off" : "pin", t(pinned ? "infinitePaper.openHere.on" : "infinitePaper.openHere"), () => {
+					mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ paperView: pinned ? undefined : true }));
+					this.renderBar();
+				}, pinned),
+			);
+			item("undo", true, () => {
+				button("undo-2", t("infinitePaper.undo"), () => this.canvas.undo());
+				button("redo-2", t("infinitePaper.redo"), () => this.canvas.redo());
+			});
+			if (inkHost.api) item("pen", false, () => button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking));
 			// The lasso: the paper's own (cards and strokes at any depth); the board's in board mode (0.68).
 			const lasso = lassoHost.api;
-			if (this.mode === "board" && lasso) {
-				this.lassoWas = lasso.active(this.canvas);
-				button("lasso-select", t("infinitePaper.lasso.board"), () => {
-					const on = lasso.active(this.canvas);
-					lasso.toggle(this.canvas);
-					if (!on) new Notice(t("infinitePaper.lasso.boardHint"));
-					this.renderBar();
-				}, this.lassoWas);
-			} else {
-				// The paper's own lasso: cards and strokes together, at any depth.
-				button("lasso-select", t("infinitePaper.lasso.board"), () => this.toggleLasso(), this.lassoOn);
-			}
+			item("lasso", false, () => {
+				if (this.mode === "board" && lasso) {
+					this.lassoWas = lasso.active(this.canvas);
+					button("lasso-select", t("infinitePaper.lasso.board"), () => {
+						const on = lasso.active(this.canvas);
+						lasso.toggle(this.canvas);
+						if (!on) new Notice(t("infinitePaper.lasso.boardHint"));
+						this.renderBar();
+					}, this.lassoWas);
+				} else button("lasso-select", t("infinitePaper.lasso.board"), () => this.toggleLasso(), this.lassoOn);
+			});
 		}
-		button("x", t("infinitePaper.close"), () => this.host.close());
+		item("close", false, () => button("x", t("infinitePaper.close"), () => this.host.close()));
+		// Each to its bar (the bottom one or the side one, as chosen), in the chosen order; the gear always ends the side bar.
+		const layout = barLayout(this.ctx.settings);
+		const rank = (id: string) => {
+			const i = layout.order.indexOf(id);
+			return i < 0 ? DEFAULT_BAR_ORDER.indexOf(id) + 1000 : i;
+		};
+		this.bar.empty();
+		this.side.empty();
+		for (const it of [...items].sort((x, y) => rank(x.id) - rank(y.id))) {
+			const place = layout.place[it.id] ?? (it.side ? "side" : "bottom");
+			if (place === "off") continue;
+			for (const el of it.els) (place === "side" ? this.side : this.bar).appendChild(el);
+		}
+		this.lastBarItems = items.map((it) => ({ id: it.id, side: it.side, label: it.els[0]?.getAttribute("aria-label") ?? it.id }));
+		const gear = this.side.createEl("button", { cls: "clickable-icon opc-paper-button", attr: { "aria-label": t("infinitePaper.bars.customize") } });
+		setIcon(gear, "sliders-horizontal");
+		gear.addEventListener("pointerdown", (e) => e.stopPropagation());
+		gear.addEventListener("click", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			new BarsModal(this.app, this.ctx, this.lastBarItems, () => infinitePaperHost.refreshAll?.()).open();
+		});
+		this.bar.toggleClass("is-empty", !this.bar.childElementCount);
 		this.updateZoomLabel();
 	}
 

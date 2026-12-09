@@ -227,7 +227,9 @@ rename, move to a folder, move to the view of now, delete, sort. The zoom button
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
-smooth. Card text is drawn at any zoom, even letters far bigger than the screen. Each note remembers on this device the
+smooth. Card text is drawn at any zoom, even letters far bigger than the screen. As on the board, the tools sit on a bar at the bottom and the view's buttons (zoom,
+whole drawing, bookmarks, undo) on a bar on the right; **Customize the bars** (last button on the side) moves each
+button to either bar, hides it or changes its order. Each note remembers on this device the
 page shown, its view, the last view of each page and the pen's size mode.
 With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
