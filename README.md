@@ -201,7 +201,9 @@ card grouped out of any frame form a **frame**, a box connected to their card by
 it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
 and a group left with one card goes away. Cards stay where they are put and boxes grow around them; drag a frame by its
 band or a group by its outline to move its cards, tap it to remove it (the cards stay). A card pulled out of another
-takes its look and size, over the look chosen for new cards. Connectors keep their route (right angles,
+takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
+**Add a sibling card**, and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion. Blocks dragged
+from a note or the drawer get the same three choices. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
