@@ -286,6 +286,8 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 		// Nodes created by the user (not loaded or pasted: those get their position from setData right after).
 		ctx.on("node-added", (node) => {
 			if (!ctx.settings.alignToGrid) return;
+			// A card made small deep in the Infinite paper keeps its exact place.
+			if (ctx.data.node(node).get().cardScale) return;
 			const grid = node.canvas.gridSpacing || 20;
 			const x = Math.round(node.x / grid) * grid;
 			const y = Math.round(node.y / grid) * grid;

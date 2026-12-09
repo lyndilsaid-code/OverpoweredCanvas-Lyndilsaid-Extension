@@ -395,3 +395,45 @@ body.opc-mod-infinite-paper .opc-paper-scale::after {
 body.opc-mod-infinite-paper .opc-paper-scale.is-hidden {
 	display: none;
 }
+
+/* Where a dragged card goes: the choices over the card under the finger. */
+body.opc-mod-infinite-paper .opc-paper-zones {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-zone-card {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: 6px;
+}
+body.opc-mod-infinite-paper .opc-paper-zone {
+	position: absolute;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 0 8px;
+	height: 40px;
+	border-radius: 20px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	overflow: hidden;
+}
+body.opc-mod-infinite-paper .opc-paper-zone svg {
+	width: 16px;
+	height: 16px;
+	flex: none;
+}
+body.opc-mod-infinite-paper .opc-paper-zone.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-color: var(--interactive-accent);
+}

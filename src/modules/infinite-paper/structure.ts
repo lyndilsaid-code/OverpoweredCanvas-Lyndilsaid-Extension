@@ -1,0 +1,162 @@
+/**
+ * Frames and groups of the Infinite paper, kept in the grid's own data (pure, unit-tested).
+ *
+ * A card's children can be shown in several frames (`tocFrames`: frame 0 = the main one, which
+ * holds the children put in no frame), and inside a frame their cells form groups and sub-groups
+ * (`tocLayouts`). On the paper a frame is a box connected to its card, and groups are outlines
+ * around their cards: the cards themselves stay where they were put. The grid shows the same
+ * frames and groups.
+ */
+import type { TocArrangement, TocBlock, TocGroupStyle, TocTree } from "../../data/schema";
+import { cardsOf, FRAME_LINE, groupCells, insertCells, isGroup, normalize, rowFrame, withFrame, withoutCells, type TocFrames } from "../presentation/toc-layout";
+
+/** A card's children as the grid arranges them: cells in rows and groups, and the frame of each row. */
+export interface Level {
+	arr: TocArrangement;
+	frames: TocFrames;
+}
+
+/** The level as the grid reads it now (new children go to the main frame). */
+export function levelOf(stored: TocArrangement | undefined, frames: TocFrames | undefined, children: readonly string[], perRow: number): Level {
+	const f = { ...(frames ?? {}) };
+	return { arr: normalize(stored, children, perRow, () => false, (row) => rowFrame(row, f) === 0), frames: f };
+}
+
+/** The frame card `id` is shown in (0: the main frame, or not in the level). */
+export function frameOf(level: Level, id: string): number {
+	const row = level.arr.rows.find((r) => r.some((b) => cardsOf(b.tree).includes(id)));
+	return row ? rowFrame(row, level.frames) : 0;
+}
+
+/** A frame number not in use yet, on the first line of frames. */
+export function nextFrame(level: Level): number {
+	const used = new Set(level.arr.rows.map((r) => rowFrame(r, level.frames)));
+	for (let f = 1; f < FRAME_LINE; f++) if (!used.has(f)) return f;
+	return FRAME_LINE - 1;
+}
+
+/** `level` with `cells` taken out (cards that left it): their frame entries go too. */
+export function without(level: Level, cells: readonly string[]): Level {
+	const set = new Set(cells);
+	const arr = withoutCells(level.arr, set);
+	const frames: TocFrames = {};
+	for (const [k, v] of Object.entries(level.frames)) if (!set.has(k)) frames[k] = v;
+	return { arr, frames: withFrame(arr, frames, [], 0) };
+}
+
+/**
+ * "Group with this": `cells` (children of the same card as `target`) grouped with `target`. Out
+ * of any frame, the two first make a new frame of their own (a row of its own, no group). In a
+ * frame, they become a group there, or a sub-group of the group `target` is in.
+ */
+export function groupWith(level: Level, children: readonly string[], target: string, cells: readonly string[], newId: string): Level {
+	const moved = cells.filter((c) => c !== target);
+	if (!moved.length) return level;
+	const frame = frameOf(level, target);
+	const base = without(level, moved);
+	if (frame === 0) {
+		const out = without(base, [target]);
+		const row: TocBlock[] = [target, ...moved].map((c, i) => ({ id: `${newId}-${i}`, tree: c }));
+		const arr = { rows: [...out.arr.rows, row] };
+		const f = nextFrame(out);
+		return { arr, frames: withFrame(arr, out.frames, [target, ...moved], f) };
+	}
+	const placed = insertCells(base.arr, moved, target);
+	const arr = groupCells(placed, [target, ...moved], children, newId);
+	return { arr, frames: withFrame(arr, base.frames, [target, ...moved], frame) };
+}
+
+/** `cells` put beside `target` as its siblings: in its frame, its group and its sub-group. */
+export function besideOf(level: Level, target: string, cells: readonly string[]): Level {
+	const moved = cells.filter((c) => c !== target);
+	if (!moved.length) return level;
+	const base = without(level, moved);
+	const arr = insertCells(base.arr, moved, target);
+	return { arr, frames: withFrame(arr, base.frames, moved, frameOf(base, target)) };
+}
+
+/** A box drawn on the paper: a frame, a group or a sub-group, with its cards. */
+export interface PaperBox {
+	id: string;
+	kind: "frame" | "group";
+	/** The card whose children it holds. */
+	parent: string;
+	frame: number;
+	/** Groups: 0 = a group, 1 = its sub-groups… (the grid's outline presets per depth). */
+	depth: number;
+	style: TocGroupStyle;
+	/** Every card in it (sub-groups' too). */
+	cards: string[];
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+export interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	/** Board units per unit of the card's content (1 when absent): smaller cards, thinner margins. */
+	s?: number;
+}
+
+/** Margins around cards in a group, and the frame's band on top (px of a card at scale 1). */
+export const GROUP_PAD = 14;
+export const FRAME_PAD = 24;
+export const FRAME_HEAD = 30;
+
+function union(a: Rect | null, b: Rect | null): Rect | null {
+	if (!a) return b;
+	if (!b) return a;
+	const x = Math.min(a.x, b.x);
+	const y = Math.min(a.y, b.y);
+	return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y, s: Math.min(a.s ?? 1, b.s ?? 1) };
+}
+
+const grow = (r: Rect, by: number, top = by): Rect => ({ x: r.x - by, y: r.y - top, w: r.w + 2 * by, h: r.h + by + top, ...(r.s !== undefined ? { s: r.s } : {}) });
+
+/**
+ * The boxes of one card's frames and groups, around where their cards are now (outermost
+ * first: frames, then groups, then sub-groups). Cards not on the paper are left out; a box
+ * with none of its cards there is not drawn.
+ */
+export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect | null): PaperBox[] {
+	const frames: PaperBox[] = [];
+	const groups: PaperBox[] = [];
+	const byFrame = new Map<number, { r: Rect | null; cards: string[] }>();
+	const tree = (t: TocTree, frame: number, depth: number): Rect | null => {
+		if (typeof t === "string") return rect(t);
+		let r: Rect | null = null;
+		const inner = t.group ? depth + 1 : depth;
+		for (const item of t.items) r = union(r, tree(item, frame, inner));
+		if (!t.group || !r) return r;
+		const out = grow(r, GROUP_PAD * (r.s ?? 1));
+		groups.push({ id: t.group.id, kind: "group", parent, frame, depth, style: t.group, cards: cardsOf(t), ...out });
+		return out;
+	};
+	for (const row of level.arr.rows) {
+		const frame = rowFrame(row, level.frames);
+		for (const b of row) {
+			let r = tree(b.tree, frame, isGroup(b) ? 1 : 0);
+			if (r && isGroup(b) && !b.stack) {
+				r = grow(r, GROUP_PAD * (r.s ?? 1));
+				groups.push({ id: b.id, kind: "group", parent, frame, depth: 0, style: b, cards: cardsOf(b.tree), ...r });
+			}
+			if (!frame) continue;
+			const at = byFrame.get(frame) ?? { r: null, cards: [] };
+			at.r = union(at.r, r);
+			at.cards.push(...cardsOf(b.tree));
+			byFrame.set(frame, at);
+		}
+	}
+	for (const [frame, { r, cards }] of [...byFrame].sort((a, b) => a[0] - b[0])) {
+		if (!r) continue;
+		const s = r.s ?? 1;
+		frames.push({ id: `${parent}#${frame}`, kind: "frame", parent, frame, depth: 0, style: {}, cards, ...grow(r, FRAME_PAD * s, (FRAME_PAD + FRAME_HEAD) * s) });
+	}
+	// Deeper groups were found first: outermost first, so inner outlines are drawn over outer ones.
+	groups.sort((a, b) => a.depth - b.depth);
+	return [...frames, ...groups];
+}

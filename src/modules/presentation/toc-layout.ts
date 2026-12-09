@@ -155,7 +155,7 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>, keep
  * `presetColor(depth)`: the settings give groups at that depth a color (0 = groups, 1 = their
  * sub-groups, …); those get no automatic color, so the preset shows until a group picks its own.
  */
-export function normalize(stored: TocArrangement | undefined, children: readonly string[], perRow: number, presetColor: (depth: number) => boolean = () => false): TocArrangement {
+export function normalize(stored: TocArrangement | undefined, children: readonly string[], perRow: number, presetColor: (depth: number) => boolean = () => false, canFill: (row: readonly TocBlock[]) => boolean = () => true): TocArrangement {
 	if (!stored) return simpleArrangement(children, perRow);
 	// Separators stay where they were put (they are not children of anything).
 	const keep = new Set([...children, ...stored.rows.flat().flatMap((b) => cardsOf(b.tree)).filter(isSep)]);
@@ -187,10 +187,15 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 	const reid = (tree: TocTree): TocTree => (typeof tree === "string" ? tree : { dir: tree.dir, items: tree.items.map(reid), ...(tree.group ? { group: { ...tree.group, id: unique(tree.group.id) } } : {}) });
 	for (const row of rows) for (const block of row) block.tree = reid(block.tree);
 	const n = Math.max(1, Math.round(perRow));
+	const fresh = new Set<TocBlock[]>();
 	for (const id of children) {
 		if (seen.has(id)) continue;
 		let last = rows[rows.length - 1];
-		if (!last || last.length >= n) rows.push((last = []));
+		// A row of another frame is not filled up: a new card starts a row of the main frame.
+		if (!last || last.length >= n || (!fresh.has(last) && !canFill(last))) {
+			rows.push((last = []));
+			fresh.add(last);
+		}
 		last.push({ id: unique(`b-${id}`), tree: id });
 	}
 	return colorGroups({ rows }, presetColor);

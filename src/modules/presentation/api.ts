@@ -35,3 +35,16 @@ export const layerPresentationHost: { api: LayerPresentationApi | null } = { api
 
 /** Shows a card where its canvas is being looked at now (the open grid), for links back from the reader. */
 export const cardRevealHost: { reveal: ((canvas: CanvasLike, id: string) => boolean) | null } = { reveal: null };
+
+/** How the grid draws groups and frames (its settings), for the Infinite paper's frames and groups. */
+export interface GridLook {
+	/** Cells per row of a new grid. */
+	perRow: number;
+	/** Outline presets per depth (0 = groups, 1 = their sub-groups, …). */
+	levels: { color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number }[];
+	group: { width: number; line: "solid" | "dashed" | "dotted"; radius: number };
+	/** Frames: background and border as "#rrggbb" ("" = the theme's). */
+	frame: { bg: string; border: string; width: number; radius: number };
+}
+
+export const gridLookHost: { look: (() => GridLook) | null } = { look: null };

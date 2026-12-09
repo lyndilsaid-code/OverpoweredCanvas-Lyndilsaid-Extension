@@ -194,7 +194,14 @@ buttons (color, border, fill, shape, text size, alignment, layers, lock, copy…
 drag one onto another card to connect them, or onto the empty paper for a new connected card; a tap on a connector
 selects it (label, delete, and the board's connector buttons). The paper's **lasso** (bar) selects cards and strokes
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
-all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all. Connectors keep their route (right angles,
+all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
+too). A card dragged onto another shows three choices: **Child**, **Sibling** (in that card's frame and group) and
+**Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to. Two children of a
+card grouped out of any frame form a **frame**, a box connected to their card by one connector (the Grid mode's frames:
+it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
+and a group left with one card goes away. Cards stay where they are put and boxes grow around them; drag a frame by its
+band or a group by its outline to move its cards, tap it to remove it (the cards stay). A card pulled out of another
+takes its look and size, over the look chosen for new cards. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
@@ -589,7 +596,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
+The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling** or **Group with this**. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;

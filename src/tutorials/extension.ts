@@ -664,6 +664,14 @@ const infinitePaper: TutorialDefinition = {
 			demo: (rt) => paperOf(rt)?.demoConnect("ip-card"),
 		},
 		{
+			title: "tut.ipaper.frames.title",
+			body: "tut.ipaper.frames.body",
+			task: "tut.ipaper.frames.task",
+			touch: "tut.ipaper.frames.touch",
+			check: (rt) => Object.keys(rt.root().tocFrames ?? {}).length > 0,
+			demo: (rt) => paperOf(rt)?.demoGroup("ip-card"),
+		},
+		{
 			title: "tut.ipaper.deep.title",
 			body: "tut.ipaper.deep.body",
 			task: "tut.ipaper.deep.task",
