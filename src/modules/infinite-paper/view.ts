@@ -1354,13 +1354,16 @@ export class InfinitePaper {
 	}
 
 	/** The same from a board point. */
-	private newLinkedPageAt(at: { x: number; y: number }, name?: string): void {
+	private newLinkedPageAt(at: { x: number; y: number }, name?: string, made?: (sign: string) => void): void {
 		const pages = pagesHost.api;
 		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
+		const then = made;
 		const make = (title: string) => {
 			// The sign is as big on the paper as it looks now (28 px at this zoom).
 			const made = pages.newLinkedPage(this.canvas, at, title, 1 / InfinitePaper.zoomIn(this.cam, ""));
 			if (!made) return;
+			const sign = this.ctx.data.root(this.canvas).get().pages?.find((p) => p.id === made.page)?.anchor;
+			if (sign && then) then(sign);
 			// Where it was asked from, the link card sits at the size of the writing there.
 			pages.show(this.canvas, made.page);
 			this.pageShown();
@@ -1439,6 +1442,57 @@ export class InfinitePaper {
 		}
 		// On the board (the camera may change frame before the answer).
 		if (out) this.askEdge(this.cam.f ? convert(this.cam.f, out.x, out.y, "") : out, from);
+	}
+
+	/**
+	 * A connector let go past the edge of its card's sheet: "Continue on a new page?" A new linked
+	 * page, its sign on the sheet by that edge and the connector going to it; or a new card where
+	 * it was let go.
+	 */
+	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number): boolean {
+		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length) return false;
+		const card = this.cards.find((c) => c.id === from.from);
+		if (!card) return false;
+		const mx = card.x + card.w / 2;
+		const my = card.y + card.h / 2;
+		const sheet = this.sheets.find((s) => mx >= s.x && my >= s.y && mx <= s.x + s.width && my <= s.y + s.height);
+		const p = this.toLocal(clientX, clientY);
+		if (!sheet || (p.x >= sheet.x && p.y >= sheet.y && p.x <= sheet.x + sheet.width && p.y <= sheet.y + sheet.height)) return false;
+		// The sign goes on the sheet, by the edge the connector crossed.
+		const m = Math.min(24 / this.cam.z, sheet.width / 2, sheet.height / 2);
+		const on = { x: Math.min(sheet.x + sheet.width - m, Math.max(sheet.x + m, p.x)), y: Math.min(sheet.y + sheet.height - m, Math.max(sheet.y + m, p.y)) };
+		const at = this.cam.f ? convert(this.cam.f, on.x, on.y, "") : on;
+		this.ask?.remove();
+		const t = this.ctx.t;
+		const box = this.el.createDiv({ cls: "opc-paper-ask" });
+		this.ask = box;
+		box.addEventListener("pointerdown", (e) => e.stopPropagation());
+		box.createSpan({ text: t("infinitePaper.edge.ask") });
+		const close = () => {
+			box.remove();
+			if (this.ask === box) this.ask = null;
+		};
+		const add = (label: string, run: () => void, cta = false) => {
+			const b = box.createEl("button", { text: label, cls: cta ? "mod-cta" : "" });
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				close();
+				run();
+			});
+		};
+		add(
+			t("infinitePaper.edge.linked"),
+			() =>
+				this.newLinkedPageAt(at, undefined, (sign) => {
+					mutate(this.ctx, this.canvas, () => {
+						this.canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: ({ top: "bottom", bottom: "top", left: "right", right: "left" } as const)[from.side] } as never] }, false);
+					});
+				}),
+			true,
+		);
+		add(t("infinitePaper.edge.no"), () => this.dropConnector(from, clientX, clientY, true));
+		return true;
 	}
 
 	private askEdge(at: { x: number; y: number }, from: number): void {
@@ -1687,9 +1741,11 @@ export class InfinitePaper {
 	 * A connector pulled out of a card's side and let go: onto another card (its nearest side),
 	 * or onto the empty paper, where a new card is made and typed in (one undo step each).
 	 */
-	private dropConnector(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number): void {
+	private dropConnector(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number, asked = false): void {
 		const target = this.anyCardAt(clientX, clientY);
 		if (target === from.from) return;
+		// Past the edge of its sheet: a new linked page, if wanted.
+		if (!target && !asked && this.askConnectorEdge(from, clientX, clientY)) return;
 		const id = randomId();
 		if (target) {
 			const c = this.cards.find((v) => v.id === target);
