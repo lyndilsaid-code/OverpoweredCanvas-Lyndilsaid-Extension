@@ -889,6 +889,7 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.frame.dissolve": "枠を外す（カードは残る）",
 	"infinitePaper.group.dissolve": "グループ解除（カードは残る）",
 	"infinitePaper.frame.select": "中のカードを選択",
+	"infinitePaper.frame.arrange": "枠を整列（グリッドと同じ）",
 	"infinitePaper.close": "無限ペーパーを閉じる",
 	"infiniteMap.name": "無限マインドマップ",
 	"infiniteMap.desc": "キャンバスのマインドマップを無制限のズームで表示します。各ブランチは上の階層より小さくでき（75%、50%、25% や任意のサイズ）、どこまでも深く入っていけます。",

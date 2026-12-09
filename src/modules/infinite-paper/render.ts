@@ -94,6 +94,8 @@ export interface PaperBoxLook {
 	head?: number;
 	/** Collapsed: what it holds, written in it ("4 hidden"). */
 	folded?: string;
+	/** Groups: its name (a named group, a level of the hierarchy), written above its top-left corner. */
+	name?: string;
 }
 
 /** A connector between two cards (board data; drawn between the cards as they are drawn). */
@@ -961,6 +963,16 @@ function drawBox(g: CanvasRenderingContext2D, c: PaperCard, look: PaperBoxLook, 
 	g.setLineDash(look.line === "dashed" ? [lw * 4, lw * 3] : look.line === "dotted" ? [lw, lw * 2] : []);
 	path();
 	g.stroke();
+	if (look.name && by === y0) {
+		const size = Math.min(15 * k, 96);
+		if (size >= 5) {
+			g.setLineDash([]);
+			g.fillStyle = look.color || theme.text;
+			g.font = `600 ${size}px ${theme.font}`;
+			g.textBaseline = "bottom";
+			g.fillText(look.name, bx + Math.max(r, 4 * k), by - 3 * k, Math.max(1, bw - 8));
+		}
+	}
 	if (look.folded && whole) {
 		const size = Math.min(16 * k, bh * 0.5, 64);
 		if (size >= 6) {

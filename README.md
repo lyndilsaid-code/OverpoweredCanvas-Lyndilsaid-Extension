@@ -199,7 +199,9 @@ too). A card dragged onto another shows three choices: **Child**, **Sibling** (i
 **Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to. Two children of a
 card grouped out of any frame form a **frame**, a box connected to their card by one connector (the Grid mode's frames:
 it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
-and a group left with one card goes away. Cards stay where they are put and boxes grow around them; drag a frame by its
+and a group left with one card goes away. **Name this group** (tap its outline) makes it a named group, a level of the hierarchy as in the
+Grid mode, its name above it; **Arrange the frames** lays a card's children out as the grid shows them, frame after
+frame beside the card. Cards stay where they are put and boxes grow around them; drag a frame by its
 band or a group by its outline to move its cards, tap it to collapse it or remove it (the cards stay). Everything
 collapses: the round button beside a card with children folds its branch away and shows how many cards it hides, and a
 collapsed frame or group is a small box with that number (tap to open it). A card can hold an infinite paper of its own (hold a finger on the paper → **New

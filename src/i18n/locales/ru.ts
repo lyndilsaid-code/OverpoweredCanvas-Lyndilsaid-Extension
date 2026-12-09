@@ -889,6 +889,7 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.frame.dissolve": "Убрать рамку (карточки остаются)",
 	"infinitePaper.group.dissolve": "Разгруппировать (карточки остаются)",
 	"infinitePaper.frame.select": "Выбрать его карточки",
+	"infinitePaper.frame.arrange": "Упорядочить рамки (как в сетке)",
 	"infinitePaper.close": "Закрыть бесконечную бумагу",
 	"infiniteMap.name": "Бесконечная карта мыслей",
 	"infiniteMap.desc": "Вид карты мыслей холста с неограниченным масштабом: каждая ветвь может быть меньше уровня выше (75 %, 50 %, 25 % или любой размер), и вы погружаетесь в неё так глубоко, как хотите.",

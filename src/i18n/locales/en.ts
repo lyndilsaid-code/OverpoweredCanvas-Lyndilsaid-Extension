@@ -891,6 +891,7 @@ export const en = {
 	"infinitePaper.frame.dissolve": "Remove the frame (cards stay)",
 	"infinitePaper.group.dissolve": "Ungroup (cards stay)",
 	"infinitePaper.frame.select": "Select its cards",
+	"infinitePaper.frame.arrange": "Arrange the frames (as in the grid)",
 	"infinitePaper.close": "Close the infinite paper",
 	"infiniteMap.name": "Infinite mind map",
 	"infiniteMap.desc": "A view of the canvas's mind map with a zoom that has no limit: every branch can be smaller than the level above (75%, 50%, 25% or any size), and you fly into it as deep as you like.",
