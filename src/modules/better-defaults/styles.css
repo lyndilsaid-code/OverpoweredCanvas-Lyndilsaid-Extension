@@ -8,3 +8,28 @@ body.opc-mod-better-defaults.opc-no-font-scaling .canvas-wrapper > * {
 body.opc-mod-better-defaults .menu.opc-gear-menu .menu-item-icon {
 	margin-inline-end: var(--size-4-2);
 }
+
+/* "How new cards look": colors as swatches (the board's six, your own), then any color. */
+.opc-bd-swatches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	justify-content: flex-end;
+	max-width: 320px;
+}
+.opc-bd-swatch {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: 50%;
+	background: var(--opc-swatch, transparent);
+	border: 2px solid var(--background-modifier-border);
+	box-shadow: none;
+}
+.opc-bd-swatch.is-none {
+	border-style: dashed;
+}
+.opc-bd-swatch.is-active {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
