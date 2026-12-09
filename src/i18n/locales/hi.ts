@@ -898,6 +898,8 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.bars.up": "पहले",
 	"infinitePaper.bars.down": "बाद में",
 	"infinitePaper.bars.reset": "डिफ़ॉल्ट पट्टियों पर लौटें",
+	"infinitePaper.allPages": "सभी पेज एक मानचित्र के रूप में",
+	"infinitePaper.allPages.on": "एक पेज पर वापस (या उसका पेज खोलने के लिए कार्ड टैप करें)",
 	"infinitePaper.close": "अनंत कागज़ बंद करें",
 	"infiniteMap.name": "अनंत माइंड मैप",
 	"infiniteMap.desc": "कैनवास के माइंड मैप का एक दृश्य जिसका ज़ूम असीमित है: हर शाखा ऊपर के स्तर से छोटी हो सकती है (75%, 50%, 25% या कोई भी आकार), और आप जितना चाहें उतना गहराई में जा सकते हैं।",

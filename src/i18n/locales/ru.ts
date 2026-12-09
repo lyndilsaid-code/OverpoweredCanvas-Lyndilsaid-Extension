@@ -898,6 +898,8 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.bars.up": "Раньше",
 	"infinitePaper.bars.down": "Позже",
 	"infinitePaper.bars.reset": "Вернуть панели по умолчанию",
+	"infinitePaper.allPages": "Все страницы одной картой",
+	"infinitePaper.allPages.on": "Назад к одной странице (или коснитесь карточки, чтобы открыть её страницу)",
 	"infinitePaper.close": "Закрыть бесконечную бумагу",
 	"infiniteMap.name": "Бесконечная карта мыслей",
 	"infiniteMap.desc": "Вид карты мыслей холста с неограниченным масштабом: каждая ветвь может быть меньше уровня выше (75 %, 50 %, 25 % или любой размер), и вы погружаетесь в неё так глубоко, как хотите.",

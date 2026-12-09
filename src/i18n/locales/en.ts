@@ -900,6 +900,8 @@ export const en = {
 	"infinitePaper.bars.up": "Earlier",
 	"infinitePaper.bars.down": "Later",
 	"infinitePaper.bars.reset": "Back to the default bars",
+	"infinitePaper.allPages": "All pages as one map",
+	"infinitePaper.allPages.on": "Back to one page (or tap a card to open its page)",
 	"infinitePaper.close": "Close the infinite paper",
 	"infiniteMap.name": "Infinite mind map",
 	"infiniteMap.desc": "A view of the canvas's mind map with a zoom that has no limit: every branch can be smaller than the level above (75%, 50%, 25% or any size), and you fly into it as deep as you like.",

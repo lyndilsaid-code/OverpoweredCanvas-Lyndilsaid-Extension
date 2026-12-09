@@ -898,6 +898,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.bars.up": "前移",
 	"infinitePaper.bars.down": "后移",
 	"infinitePaper.bars.reset": "恢复默认工具栏",
+	"infinitePaper.allPages": "所有页面作为一张导图",
+	"infinitePaper.allPages.on": "返回单页（或点按卡片打开其页面）",
 	"infinitePaper.close": "关闭无限纸张",
 	"infiniteMap.name": "无限思维导图",
 	"infiniteMap.desc": "以无限缩放查看画布的思维导图：每个分支都可以比上一级更小（75%、50%、25% 或任意大小），你可以无限深入。",
