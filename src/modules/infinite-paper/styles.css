@@ -277,6 +277,9 @@ body.opc-mod-infinite-paper .opc-paper-handle.is-se { left: 100%; top: 100%; cur
 body.opc-mod-infinite-paper .opc-paper-sel-bar {
 	position: absolute;
 	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	max-width: min(600px, calc(100% - 16px));
 	gap: var(--size-2-1);
 	padding: var(--size-2-1);
 	border: 1px solid var(--background-modifier-border);
@@ -305,4 +308,90 @@ body.opc-mod-infinite-paper .opc-paper-edit {
 	resize: none;
 	user-select: text;
 	-webkit-user-select: text;
+}
+/* A selected card's side dots: pull a connector out of one. */
+body.opc-mod-infinite-paper .opc-paper-dot {
+	position: absolute;
+	width: 30px;
+	height: 30px;
+	margin: -15px;
+	pointer-events: auto;
+	touch-action: none;
+	cursor: crosshair;
+}
+body.opc-mod-infinite-paper .opc-paper-dot::after {
+	content: "";
+	position: absolute;
+	left: 9px;
+	top: 9px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-infinite-paper .opc-paper-dot.is-top { left: 50%; top: -18px; }
+body.opc-mod-infinite-paper .opc-paper-dot.is-bottom { left: 50%; top: calc(100% + 18px); }
+body.opc-mod-infinite-paper .opc-paper-dot.is-left { left: -18px; top: 50%; }
+body.opc-mod-infinite-paper .opc-paper-dot.is-right { left: calc(100% + 18px); top: 50%; }
+body.opc-mod-infinite-paper .opc-paper-pull,
+body.opc-mod-infinite-paper .opc-paper-edge-sel {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-pull path {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 3;
+	stroke-dasharray: 6 4;
+}
+body.opc-mod-infinite-paper .opc-paper-edge-sel polyline {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	opacity: 0.5;
+}
+/* The lasso's line, the lassoed drawings' frame, the whole selection's scale corner. */
+body.opc-mod-infinite-paper .opc-paper-lasso path {
+	fill: color-mix(in srgb, var(--interactive-accent) 8%, transparent);
+	stroke-width: 2;
+}
+body.opc-mod-infinite-paper .opc-paper-sel-box.is-ink {
+	border-style: dashed;
+}
+body.opc-mod-infinite-paper .opc-paper-sel-all {
+	position: absolute;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-scale {
+	position: absolute;
+	/* Just outside the corner: a tiny selection stays free to drag. */
+	left: calc(100% + 14px);
+	top: calc(100% + 14px);
+	width: 32px;
+	height: 32px;
+	margin: -16px;
+	pointer-events: auto;
+	touch-action: none;
+	cursor: nwse-resize;
+}
+body.opc-mod-infinite-paper .opc-paper-scale::after {
+	content: "";
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	width: 16px;
+	height: 16px;
+	box-sizing: border-box;
+	border: 2px solid var(--background-primary);
+	border-radius: var(--radius-s);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-infinite-paper .opc-paper-scale.is-hidden {
+	display: none;
 }

@@ -656,6 +656,14 @@ const infinitePaper: TutorialDefinition = {
 			demo: (rt) => paperOf(rt)?.moveCard("ip-card", 160, 80),
 		},
 		{
+			title: "tut.ipaper.connect.title",
+			body: "tut.ipaper.connect.body",
+			task: "tut.ipaper.connect.task",
+			touch: "tut.ipaper.connect.touch",
+			check: (rt) => (rt.now().edges ?? []).length > 0,
+			demo: (rt) => paperOf(rt)?.demoConnect("ip-card"),
+		},
+		{
 			title: "tut.ipaper.deep.title",
 			body: "tut.ipaper.deep.body",
 			task: "tut.ipaper.deep.task",
