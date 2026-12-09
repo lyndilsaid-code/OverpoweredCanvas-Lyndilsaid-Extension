@@ -1,68 +1,52 @@
 /**
- * A card that holds an infinite paper of its own (a canvas file): a small picture of that paper,
- * its cards and ink fitted into the card, drawn by the paper's own renderer.
+ * A card that holds an infinite paper of its own (a page of the same canvas): a small picture of
+ * that page, its cards, connectors and ink fitted into the card, drawn by the paper's own renderer.
  */
-import type { App, TFile } from "obsidian";
-import { readNode } from "../../data/validate";
+import type { ModuleContext } from "../../core/module";
+import type { CanvasLike } from "../../internals/types";
 import { carrierFrameIn } from "../drawing/carriers";
+import { pagesHost } from "../pages/api";
+import { nodeType } from "../shared";
 import { drawPaper, type PaperCard, type PaperCarrier, type PaperEdge, type PaperTheme } from "./render";
 
-interface RawNode {
-	id?: string;
-	type?: string;
-	text?: string;
-	file?: string;
-	x?: number;
-	y?: number;
-	width?: number;
-	height?: number;
-	"x-opc"?: unknown;
-}
-
-/** Draws `file`'s paper into `el` (fitted, centred). Returns false when it can't be read. */
-export async function drawThumb(app: App, file: TFile, el: HTMLCanvasElement, w: number, h: number, theme: PaperTheme): Promise<boolean> {
-	let data: { nodes?: RawNode[]; edges?: { fromNode?: string; toNode?: string; fromSide?: string; toSide?: string }[] };
-	try {
-		data = JSON.parse(await app.vault.cachedRead(file)) as typeof data;
-	} catch {
-		return false;
-	}
+/** Draws `page`'s paper into `el` (fitted, centred). */
+export function drawPageThumb(ctx: ModuleContext<object>, canvas: CanvasLike, page: string, el: HTMLCanvasElement, w: number, h: number, theme: PaperTheme): void {
+	const pages = pagesHost.api;
+	if (!pages) return;
 	const cards: PaperCard[] = [];
 	const carriers: PaperCarrier[] = [];
+	const shown = new Set<string>();
 	let minX = Infinity;
 	let minY = Infinity;
 	let maxX = -Infinity;
 	let maxY = -Infinity;
-	const grow = (x: number, y: number, x2: number, y2: number) => {
-		minX = Math.min(minX, x);
-		minY = Math.min(minY, y);
-		maxX = Math.max(maxX, x2);
-		maxY = Math.max(maxY, y2);
-	};
-	let z = 0;
-	for (const n of data.nodes ?? []) {
-		if (typeof n.id !== "string" || ![n.x, n.y, n.width, n.height].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
-		const box = { x: n.x!, y: n.y!, w: n.width!, h: n.height! };
-		const extra = readNode(n["x-opc"]);
+	for (const n of canvas.nodes.values()) {
+		if (pages.pageOf(n) !== page) continue;
+		const extra = ctx.data.node(n).get();
+		const type = nodeType(n);
 		if (extra.kind === "ink") {
 			const strokes = extra.strokes ?? [];
 			if (!strokes.length) continue;
-			carriers.push({ id: n.id, frame: carrierFrameIn({ x: box.x, y: box.y }, extra, ""), strokes, box: { x: box.x, y: box.y, width: box.w, height: box.h }, zIndex: z++ });
+			carriers.push({ id: n.id, frame: carrierFrameIn(n, extra, ""), strokes, box: { x: n.x, y: n.y, width: n.width, height: n.height }, zIndex: n.zIndex });
 		} else {
-			const group = n.type === "group";
-			const text = n.type === "text" ? (n.text ?? "").replace(/[#>*_`~=[\]]+/g, "").trim() : "";
-			cards.push({ id: n.id, ...box, fill: "", border: "", label: n.type === "file" ? (n.file ?? "").split("/").pop() ?? "" : "", group, zIndex: z++, ...(text ? { text } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}) });
+			// The page's own way back (its first card, a link sign) is left out of the picture.
+			if (extra.linkSign) continue;
+			const text = type === "text" ? (n.text ?? "").replace(/[#>*_`~=[\]]+/g, "").trim() : "";
+			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: "", border: "", label: type === "file" ? (n.file?.basename ?? "") : "", group: type === "group", zIndex: n.zIndex, ...(text ? { text } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}) });
+			shown.add(n.id);
 		}
-		grow(box.x, box.y, box.x + box.w, box.y + box.h);
+		minX = Math.min(minX, n.x);
+		minY = Math.min(minY, n.y);
+		maxX = Math.max(maxX, n.x + n.width);
+		maxY = Math.max(maxY, n.y + n.height);
 	}
 	const edges: PaperEdge[] = [];
-	for (const e of data.edges ?? []) {
-		if (typeof e.fromNode !== "string" || typeof e.toNode !== "string") continue;
-		const side = (s: unknown): PaperEdge["fromSide"] => (s === "left" || s === "top" || s === "bottom" ? s : "right");
-		edges.push({ from: e.fromNode, to: e.toNode, fromSide: side(e.fromSide), toSide: side(e.toSide), color: "", fromEnd: false, toEnd: true, label: "" });
+	for (const e of canvas.edges.values()) {
+		if (!shown.has(e.from.node.id) || !shown.has(e.to.node.id)) continue;
+		edges.push({ from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: "" });
 	}
 	const g = el.getContext("2d");
-	if (!g) return false;
+	if (!g) return;
 	const dpr = Math.min(2, window.devicePixelRatio || 1);
 	el.width = Math.max(1, Math.round(w * dpr));
 	el.height = Math.max(1, Math.round(h * dpr));
@@ -71,7 +55,6 @@ export async function drawThumb(app: App, file: TFile, el: HTMLCanvasElement, w:
 	const ch = empty ? 1 : Math.max(1, maxY - minY);
 	const zoom = empty ? 1 : Math.min((w * 0.9) / cw, (h * 0.9) / ch, 4);
 	drawPaper(g, w, h, dpr, { cx: empty ? 0 : minX + cw / 2, cy: empty ? 0 : minY + ch / 2, z: zoom }, cards, carriers, theme, [], undefined, {}, edges);
-	return true;
 }
 
 /** The paper's colors, read from the theme around `el`. */

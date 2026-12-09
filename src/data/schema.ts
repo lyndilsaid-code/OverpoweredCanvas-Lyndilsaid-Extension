@@ -429,6 +429,10 @@ export interface OpcNode {
 	drawingCard?: boolean;
 	/** A page link made as a sign (Infinite paper): only a link, shown as a small round link icon with its name. */
 	linkSign?: boolean;
+	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
+	paperCard?: boolean;
+	/** The card's background: squares, lines or dots, like the paper's sheets (absent = plain). */
+	cardPattern?: PaperPattern;
 	locked?: boolean;
 	breakpoint?: number;
 	collapsed?: boolean;

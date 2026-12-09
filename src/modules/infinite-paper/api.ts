@@ -6,8 +6,4 @@ export const infinitePaperHost: {
 	paper: ((canvas: CanvasLike) => InfinitePaper | null) | null;
 	/** Every open paper draws again (a setting changed). */
 	refreshAll?: () => void;
-	/** The canvas file about to be opened that must open straight in the paper (entering a paper card, going back). */
-	openNext?: string;
-	/** A paper card's canvas → the canvas it was entered from (its bar leads back there). */
-	back: Map<string, string>;
-} = { paper: null, back: new Map() };
+} = { paper: null };

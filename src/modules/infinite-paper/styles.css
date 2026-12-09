@@ -437,3 +437,30 @@ body.opc-mod-infinite-paper .opc-paper-zone.is-active {
 	color: var(--text-on-accent);
 	border-color: var(--interactive-accent);
 }
+
+/* A card's background: squares, lines or dots (x-opc.cardPattern), like the paper's sheets. */
+[data-opc-pattern] .canvas-node-container {
+	--opc-rule: color-mix(in srgb, var(--text-muted) 28%, transparent);
+}
+[data-opc-pattern="grid"] .canvas-node-container {
+	background-image: linear-gradient(var(--opc-rule) 1px, transparent 1px), linear-gradient(90deg, var(--opc-rule) 1px, transparent 1px);
+	background-size: 20px 20px;
+}
+[data-opc-pattern="lines"] .canvas-node-container {
+	background-image: linear-gradient(transparent 29px, var(--opc-rule) 29px, var(--opc-rule) 30px);
+	background-size: 100% 30px;
+}
+[data-opc-pattern="dots"] .canvas-node-container {
+	background-image: radial-gradient(var(--opc-rule) 1.5px, transparent 1.8px);
+	background-size: 20px 20px;
+}
+.opc-paper-inner-view {
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+}
+.opc-paper-inner-view canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}

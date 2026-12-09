@@ -14,7 +14,8 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { CardFaces, wrapBlocks } from "../presentation/card-face";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
 import type { PaperCamera, PaperCard } from "./render";
-import { drawThumb, themeOf } from "./thumb";
+import { drawPageThumb, themeOf } from "./thumb";
+import { pagesHost } from "../pages/api";
 
 /** Screen px per card px past which the canvas draws the card instead (the text is then letters metres high). */
 export const CARD_MAX_SCALE = 48;
@@ -194,6 +195,14 @@ export class CardLayer {
 		el.querySelector<HTMLElement>(":scope > .opc-columns-replica")?.setCssProps({ "--canvas-node-width": `${place.w}px`, "--canvas-node-height": `${place.h}px` });
 	}
 
+	/** The page a paper card opens ("" the main page), or null. */
+	private innerPage(id: string): string | null {
+		const pages = pagesHost.api;
+		const link = pages?.links(this.canvas).find((l) => l.anchor === id);
+		const root = link ? this.canvas.nodes.get(link.root) : undefined;
+		return pages && root ? pages.pageOf(root) : null;
+	}
+
 	/** The card built like the board's (see CardFaces.replica), at its own size. */
 	private build(el: HTMLElement, node: CanvasNodeLike, place: CardPlace, comp: Component): void {
 		const source = this.canvas.view?.file?.path ?? "";
@@ -206,6 +215,15 @@ export class CardLayer {
 		this.faces.colorCard(el, node);
 		const data = node.getData() as { type?: string; text?: string; file?: string; subpath?: string; url?: string };
 		const type = nodeType(node);
+		// A card holding a paper of its own (a page of this canvas): a picture of that page.
+		const inner = this.ctx.data.node(node).get().paperCard ? this.innerPage(node.id) : null;
+		if (inner !== null) {
+			shell.addClass("opc-paper-inner");
+			const content = container.createDiv({ cls: "canvas-node-content opc-paper-inner-view" });
+			const pic = content.createEl("canvas");
+			drawPageThumb(this.ctx, this.canvas, inner, pic, place.w, place.h, themeOf(content));
+			return;
+		}
 		if (type === "text") {
 			const sizer = this.faces.textReplica(container, node);
 			void MarkdownRenderer.render(this.app, data.text ?? "", sizer, source, comp).then(() => wrapBlocks(sizer));
@@ -217,16 +235,6 @@ export class CardLayer {
 			if (file && IMAGE_EXTENSIONS.has(file.extension.toLowerCase()) && !data.subpath) {
 				const content = container.createDiv({ cls: "canvas-node-content media-embed image-embed is-loaded" });
 				content.createEl("img", { attr: { src: this.app.vault.getResourcePath(file), draggable: "false" } });
-				return;
-			}
-			// A paper of its own (a canvas): a picture of it, fitted; going into it opens it.
-			if (file && file.extension === "canvas") {
-				shell.addClass("opc-paper-inner");
-				const content = container.createDiv({ cls: "canvas-node-content opc-paper-inner-view" });
-				const pic = content.createEl("canvas");
-				pic.style.width = "100%";
-				pic.style.height = "100%";
-				void drawThumb(this.app, file, pic, place.w, place.h, themeOf(content));
 				return;
 			}
 			// Notes, PDFs and other files: Obsidian's own embed of the file.

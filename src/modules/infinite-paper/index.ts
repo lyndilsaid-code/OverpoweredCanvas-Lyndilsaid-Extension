@@ -138,23 +138,22 @@ export const infinitePaperModule = defineModule<Settings>({
 			autoDone.set(canvas, path);
 			// Another canvas opened in this tab (going into a paper card, or back): its own paper, or none.
 			if (papers.has(canvas) && paths.get(canvas) !== path) close(canvas);
-			const asked = infinitePaperHost.openNext === path;
-			if (asked) delete infinitePaperHost.openNext;
-			if (!papers.has(canvas) && (asked || ctx.settings.openAll || ctx.data.root(canvas).get().paperView)) open(canvas);
+			if (!papers.has(canvas) && (ctx.settings.openAll || ctx.data.root(canvas).get().paperView)) open(canvas);
 		};
 		ctx.on("data-load", (c) => auto(c));
 		ctx.registerEvent(ctx.app.workspace.on("css-change", () => papers.forEach((p) => p.refresh())));
-		// A card's own paper changed (written in another tab): its picture follows.
-		ctx.registerEvent(
-			ctx.app.vault.on("modify", (file) => {
-				if (!file.path.endsWith(".canvas")) return;
-				papers.forEach((p, canvas) => {
-					for (const n of canvas.nodes.values()) if (n.filePath === file.path || n.file?.path === file.path) p.fileChanged(n.id);
-				});
-			}),
-		);
+
 
 		ctx.register(() => [...papers.keys()].forEach(close));
+		// A card's background (squares, lines, dots): on the board and in every view copying its card.
+		ctx.decorateNodes({
+			apply: (node) => {
+				const pattern = ctx.data.node(node).get().cardPattern;
+				if (pattern) node.nodeEl.setAttribute("data-opc-pattern", pattern);
+				else node.nodeEl.removeAttribute("data-opc-pattern");
+			},
+			clear: (node) => node.nodeEl.removeAttribute("data-opc-pattern"),
+		});
 		infinitePaperHost.paper = (canvas) => papers.get(canvas) ?? null;
 		// The board shows link signs with or without their names too (pages' styles read this class).
 		// …and at the size set here (28 = as made).

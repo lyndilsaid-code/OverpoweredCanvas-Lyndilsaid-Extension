@@ -128,6 +128,8 @@ interface OpcNode {
   anchor?: string;                        // ink carriers: id of the card the strokes are drawn on (moves / copies / deletes with it)
   drawingCard?: boolean;                  // a card made for a drawing ("Embed into a new card"): ink stuck to it stretches with it
   linkSign?: boolean;                     // a page link made as a sign (Infinite paper): only the link, drawn as a small round icon
+  cardPattern?: "grid" | "lines" | "dots"; // the card's background (squares, lines, dots), on the board and in every view
+  paperCard?: boolean;                    // Infinite paper: a page link card that holds its page as a paper of its own (picture inside)
   locked?: boolean; breakpoint?: number; collapsed?: boolean;
   styles?: Record<string, string>;        // custom style attributes → data-* attributes
   fill?: string; stroke?: string; strokeWidth?: number; opacity?: number; rotation?: number;
