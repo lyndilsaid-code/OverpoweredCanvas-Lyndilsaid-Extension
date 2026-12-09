@@ -131,7 +131,6 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
 		// The board's drawing mode turned on from the board while the paper shows it: the paper's pen.
-		ctx.registerEvent(ws.on("overpowered-canvas:drawing-mode-changed", (c) => queueMicrotask(() => papers.get(c)?.inkChanged())));
 
 		// Phase 2: a canvas pinned to the paper (or every canvas, by the setting) opens in it. Once
 		// per file in a tab: closed by hand, it stays closed until the file is opened again.
