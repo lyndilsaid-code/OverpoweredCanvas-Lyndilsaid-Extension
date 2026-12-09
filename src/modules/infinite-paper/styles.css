@@ -464,3 +464,26 @@ body.opc-mod-infinite-paper .opc-paper-zone.is-active {
 	width: 100%;
 	height: 100%;
 }
+
+/* The side bar, as on Obsidian's own canvas: buttons one under another on the right. */
+body.opc-mod-infinite-paper .opc-paper-bar.opc-paper-side,
+body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-bar.opc-paper-side {
+	left: auto;
+	right: calc(var(--size-4-3) + env(safe-area-inset-right, 0px));
+	top: 50%;
+	bottom: auto;
+	transform: translateY(-50%);
+	flex-direction: column;
+	flex-wrap: nowrap;
+	max-width: none;
+	max-height: calc(100% - 24px);
+	overflow-y: auto;
+	padding: var(--size-2-2);
+}
+body.opc-mod-infinite-paper .opc-paper-side .opc-paper-zoom {
+	min-width: 36px;
+	padding: 0 2px;
+}
+body.opc-mod-infinite-paper .opc-paper-bar.is-empty {
+	display: none;
+}
