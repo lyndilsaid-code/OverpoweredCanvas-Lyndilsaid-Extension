@@ -230,7 +230,8 @@ the same way (`cardFrame`), so they stay exactly in place at any depth too, and 
 frames**, the grid order read from the paper and blocks dropped from the drawer. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
 smooth. Card text is drawn at any zoom, even letters far bigger than the screen. With more than one page, **All pages as one map** shows every page at once, each hanging by a
-connector from the card that leads to it; tap a card there to open its page. As on the board, the tools sit on a bar at the bottom and the view's buttons (zoom,
+connector from the card that leads to it and laid out like a map (each page to the right of the page it
+comes from, nothing moves in the note); it is an overview: tap a card there to open its page. As on the board, the tools sit on a bar at the bottom and the view's buttons (zoom,
 whole drawing, bookmarks, undo) on a bar on the right; **Customize the bars** (last button on the side) moves each
 button to either bar, hides it or changes its order. Each note remembers on this device the
 page shown, its view, the last view of each page and the pen's size mode.
