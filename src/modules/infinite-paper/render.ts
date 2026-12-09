@@ -76,6 +76,8 @@ export interface PaperEdge {
 	fromEnd: boolean;
 	toEnd: boolean;
 	label: string;
+	/** Its route as on the board (right angles, straight, hand-placed bends), in the camera's frame; absent: the curve. */
+	points?: { x: number; y: number }[];
 }
 
 /** A sheet of paper (page format) on the board. */
@@ -573,6 +575,7 @@ function sidePoint(c: PaperCard, side: PaperEdge["fromSide"]): { x: number; y: n
 
 /** One connector (false: not on screen). Widths are part of the page: 3 board px, at least 1 px on screen. */
 function drawEdge(g: CanvasRenderingContext2D, e: PaperEdge, a: PaperCard, b: PaperCard, sx: (x: number) => number, sy: (y: number) => number, z: number, w: number, h: number, theme: PaperTheme): boolean {
+	if (e.points && e.points.length >= 2) return drawRoute(g, e, e.points, sx, sy, z, w, h, theme);
 	const p0 = sidePoint(a, e.fromSide);
 	const p1 = sidePoint(b, e.toSide);
 	const x0 = sx(p0.x);
@@ -632,6 +635,90 @@ function drawEdge(g: CanvasRenderingContext2D, e: PaperEdge, a: PaperCard, b: Pa
 	if (e.label && 14 * z >= 6 && 14 * z <= 400 && !huge) {
 		const mx = (x0 + 3 * c0x + 3 * c1x + x1) / 8;
 		const my = (y0 + 3 * c0y + 3 * c1y + y1) / 8;
+		g.font = `${14 * z}px ${theme.font}`;
+		g.textAlign = "center";
+		g.textBaseline = "middle";
+		const tw = g.measureText(e.label).width;
+		g.fillStyle = theme.page ?? (theme.dark ? "#1e1e1e" : "#ffffff");
+		g.fillRect(mx - tw / 2 - 4 * z, my - 10 * z, tw + 8 * z, 20 * z);
+		g.fillStyle = theme.text;
+		g.fillText(e.label, mx, my);
+		g.textAlign = "start";
+	}
+	return true;
+}
+
+/** A connector along its route (polyline), with its arrow heads and label. */
+function drawRoute(g: CanvasRenderingContext2D, e: PaperEdge, pts: { x: number; y: number }[], sx: (x: number) => number, sy: (y: number) => number, z: number, w: number, h: number, theme: PaperTheme): boolean {
+	const xs = pts.map((p) => sx(p.x));
+	const ys = pts.map((p) => sy(p.y));
+	const minX = Math.min(...xs);
+	const maxX = Math.max(...xs);
+	const minY = Math.min(...ys);
+	const maxY = Math.max(...ys);
+	if (!(maxX >= -2 && maxY >= -2 && minX <= w + 2 && minY <= h + 2)) return false;
+	const huge = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) > CLAMP_PX;
+	const lw = Math.max(1, 3 * z);
+	const color = e.color || theme.text;
+	g.globalAlpha = 1;
+	g.strokeStyle = color;
+	g.fillStyle = color;
+	g.lineWidth = lw;
+	g.lineCap = "round";
+	g.lineJoin = "round";
+	g.beginPath();
+	if (huge) {
+		// Each piece clipped to the view (the numbers stay within what the browser can place).
+		for (let i = 1; i < xs.length; i++) {
+			const x0 = xs[i - 1]!;
+			const y0 = ys[i - 1]!;
+			const x1 = xs[i]!;
+			const y1 = ys[i]!;
+			const seg = clipPolygon([x0, y0, x1, y1, x1 + (y1 - y0) * 1e-9, y1 - (x1 - x0) * 1e-9], -64, -64, w + 64, h + 64);
+			if (seg.length < 4) continue;
+			g.moveTo(seg[0]!, seg[1]!);
+			for (let k = 2; k < seg.length; k += 2) g.lineTo(seg[k]!, seg[k + 1]!);
+		}
+	} else {
+		g.moveTo(xs[0]!, ys[0]!);
+		for (let i = 1; i < xs.length; i++) g.lineTo(xs[i]!, ys[i]!);
+	}
+	g.stroke();
+	const head = Math.max(6, lw * 4);
+	const n = xs.length;
+	const arrow = (x: number, y: number, px: number, py: number) => {
+		// Along the last piece, pointing at (x, y).
+		const d = Math.hypot(x - px, y - py) || 1;
+		const ux = (x - px) / d;
+		const uy = (y - py) / d;
+		g.beginPath();
+		g.moveTo(x, y);
+		g.lineTo(x - ux * head - uy * head * 0.5, y - uy * head + ux * head * 0.5);
+		g.lineTo(x - ux * head + uy * head * 0.5, y - uy * head - ux * head * 0.5);
+		g.closePath();
+		g.fill();
+	};
+	if (!huge && head < 2000) {
+		if (e.toEnd) arrow(xs[n - 1]!, ys[n - 1]!, xs[n - 2]!, ys[n - 2]!);
+		if (e.fromEnd) arrow(xs[0]!, ys[0]!, xs[1]!, ys[1]!);
+	}
+	if (e.label && 14 * z >= 6 && 14 * z <= 400 && !huge) {
+		// In the middle of the route's length.
+		let total = 0;
+		for (let i = 1; i < n; i++) total += Math.hypot(xs[i]! - xs[i - 1]!, ys[i]! - ys[i - 1]!);
+		let left = total / 2;
+		let mx = xs[0]!;
+		let my = ys[0]!;
+		for (let i = 1; i < n; i++) {
+			const l = Math.hypot(xs[i]! - xs[i - 1]!, ys[i]! - ys[i - 1]!);
+			if (left <= l) {
+				const t = l ? left / l : 0;
+				mx = xs[i - 1]! + (xs[i]! - xs[i - 1]!) * t;
+				my = ys[i - 1]! + (ys[i]! - ys[i - 1]!) * t;
+				break;
+			}
+			left -= l;
+		}
 		g.font = `${14 * z}px ${theme.font}`;
 		g.textAlign = "center";
 		g.textBaseline = "middle";

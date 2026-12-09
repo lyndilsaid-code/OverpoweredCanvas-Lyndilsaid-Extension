@@ -186,7 +186,8 @@ that has no end (nested frames, each 65536 times finer than the one above, keep 
 bar shows deep zooms as a power of ten, such as 1·10³⁰ %). Up to 3200% the board itself is shown under the paper's bar,
 with everything it does (cards, images, PDFs, connectors with their bends, the board's lasso and bottom bar, the selection's
 toolbar); the paper's pinch and Ctrl + wheel take the board past its own 200%, and deeper the paper draws everything
-itself, switching back and forth even in the middle of a pinch. It opens ready to draw: the pen and the mouse draw with the
+itself, switching back and forth even in the middle of a pinch; connectors keep their route there too (right angles,
+straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
