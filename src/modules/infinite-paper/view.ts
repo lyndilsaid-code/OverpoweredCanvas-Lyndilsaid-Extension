@@ -34,13 +34,13 @@ import { routeEdge, routingState } from "../edge-routing";
 import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
-import { besideOf, boxesOf, FRAME_HEAD, frameOf, groupWith, levelOf, without, type Level, type PaperBox } from "./structure";
+import { besideOf, boxesOf, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, levelOf, without, type Level, type PaperBox } from "./structure";
 import { gridLookHost, type GridLook } from "../presentation/api";
 import { ungroup } from "../presentation/toc-layout";
 import { copyCardStyle } from "../mindmap/new-card";
 import { recordChild } from "../mindmap/order-store";
 import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
-import { drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBoxLook, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
+import { drawBadges, drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBadge, type PaperBoxLook, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -232,6 +232,14 @@ export class InfinitePaper {
 	private boxes: PaperBox[] = [];
 	/** Connectors to cards in a frame: one connector to the frame is drawn instead. */
 	private hiddenEdges = new Set<string>();
+	/** Every card, the folded-away ones too (camera's frame); `cards` holds the ones shown. */
+	private allCards: PaperCard[] = [];
+	/** Each card's children (where its connectors lead, cards only). */
+	private kidsMap = new Map<string, string[]>();
+	/** Collapsed cards, frames and groups: how many cards each hides. */
+	private foldCount = new Map<string, number>();
+	/** The collapse / expand buttons drawn last (view px). */
+	private badges: PaperBadge[] = [];
 	/** Where the cards being dragged would go: the card under the finger, and the choice under it. */
 	private dropZone: { target: string; pick: DropPick | null; edge: boolean } | null = null;
 	private readonly zoneEl: HTMLElement;
@@ -254,6 +262,8 @@ export class InfinitePaper {
 	/** Sheets of paper of the page shown (page format), and one at a time or all. */
 	private sheets: PaperSheet[] = [];
 	private single = false;
+	/** Around the sheets is paper too (ink and cards anywhere). */
+	private free = false;
 	private pattern: "grid" | "lines" | "dots" | undefined;
 	private ruling: Ruling = {};
 	/** One page at a time: how far a finger pushed past the sheet's top or bottom (px); far enough turns the page. */
@@ -305,6 +315,8 @@ export class InfinitePaper {
 		connect?: { from: string; side: PaperEdge["fromSide"] };
 		/** A frame's band or a group's outline: a drag moves its cards, a tap opens its menu. */
 		box?: PaperBox;
+		/** On a collapse / expand button: the card. */
+		badge?: string;
 	} | null = null;
 	private settleWaiters: (() => void)[] = [];
 	/** The live stroke's layer (the drawing module's) and the frame of its units. */
@@ -461,8 +473,13 @@ export class InfinitePaper {
 			const es = Math.min(this.ctx.data.node(e.from.node).get().cardScale ?? 1, this.ctx.data.node(e.to.node).get().cardScale ?? 1);
 			edges.push({ ...(ew ? { width: ew } : {}), ...(es !== 1 ? { scale: es } : {}), id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
-		this.nativeEdges = edges;
-		this.readLevels();
+		// Folded away: collapsed branches, and what collapsed frames and groups hold (with their branches).
+		const hidden = this.readFolds(cards);
+		if (hidden.size) {
+			for (const c of cards) if (hidden.has(c.id)) c.hidden = true;
+			for (const id of hidden) this.sel.delete(id);
+		}
+		this.nativeEdges = hidden.size ? edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to)) : edges;
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
 		this.localFor = null;
 		this.localize();
@@ -473,6 +490,7 @@ export class InfinitePaper {
 	private readSpec(): void {
 		const spec = this.ctx.data.root(this.canvas).get().paper;
 		this.single = !!spec?.single && this.native.sheets.length > 0;
+		this.free = !!spec?.free && !this.single;
 		this.pattern = spec?.pattern;
 		this.ruling = { ...(spec?.ruleColor ? { color: spec.ruleColor } : {}), ...(spec?.ruleWidth ? { width: spec.ruleWidth } : {}), ...(spec?.ruleGap ? { gap: spec.ruleGap } : {}) };
 		// The desk's color is the note's own (read on every build: the theme is read once).
@@ -516,15 +534,16 @@ export class InfinitePaper {
 		const n = this.native;
 		this.edges = f ? this.nativeEdges.map((e) => (e.points ? { ...e, points: e.points.map((q) => convert("", q.x, q.y, f)) } : e)) : this.nativeEdges;
 		if (!f) {
-			this.cards = n.cards;
+			this.allCards = n.cards;
 			this.sheets = n.sheets;
 		} else {
-			this.cards = n.cards.map((c) => {
+			this.allCards = n.cards.map((c) => {
 				const b = boxIn("", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
 				return { ...c, x: b.x, y: b.y, w: b.width, h: b.height };
 			});
 			this.sheets = n.sheets.map((sh) => boxIn("", sh, f));
 		}
+		this.cards = this.allCards.some((c) => c.hidden) ? this.allCards.filter((c) => !c.hidden) : this.allCards;
 		this.carriers = n.carriers.map((c) => {
 			if (c.f === f) return c;
 			const o = convert(c.f, c.frame.x, c.frame.y, f);
@@ -608,7 +627,8 @@ export class InfinitePaper {
 			// Frames and groups under the cards, one connector to each frame instead of one to each of its cards.
 			const shown = this.structured();
 			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
-			const ink = drawPaper(this.gi, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges, { part: "ink" });
+			const ink = drawPaper(this.gi, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges, { part: "ink", free: this.free });
+			drawBadges(this.gi, this.badges, dpr, this.theme);
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
 		this.drawSelection(w, h);
@@ -1636,8 +1656,12 @@ export class InfinitePaper {
 				const id = handle ? (handle.dataset.id ?? null) : this.anyCardAt(x, y);
 				const own = id ? this.native.cards.find((c) => c.id === id) : undefined;
 				const inSel = this.selectionHit(x, y);
+				const badge = this.badgeAt(x, y);
 				if ((e.target as HTMLElement).closest(".opc-paper-scale")) {
 					this.startScale(press);
+					this.pan = null;
+				} else if (badge && !handle && !dot) {
+					press.badge = badge;
 					this.pan = null;
 				} else if (dot?.dataset.id) {
 					press.connect = { from: dot.dataset.id, side: (dot.dataset.side ?? "right") as PaperEdge["fromSide"] };
@@ -1989,6 +2013,86 @@ export class InfinitePaper {
 		}
 	}
 
+	/**
+	 * Reads the frames and groups and what is folded away: a collapsed card's whole branch (the
+	 * board's collapse, the same data), and the cards of a collapsed frame or group with their branches.
+	 */
+	private readFolds(cards: PaperCard[]): Set<string> {
+		this.kidsMap.clear();
+		this.foldCount.clear();
+		for (const e of this.canvas.edges.values()) {
+			const from = e.from.node.id;
+			const to = e.to.node.id;
+			if (from === to || this.ctx.data.node(e.to.node).get().kind === "ink") continue;
+			const list = this.kidsMap.get(from) ?? [];
+			if (!list.includes(to)) list.push(to);
+			this.kidsMap.set(from, list);
+		}
+		this.readLevels();
+		const hidden = new Set<string>();
+		const branch = (ids: string[]): Set<string> => {
+			const out = new Set<string>();
+			const queue = [...ids];
+			while (queue.length) {
+				const id = queue.shift()!;
+				for (const k of this.kidsMap.get(id) ?? []) if (!out.has(k)) {
+					out.add(k);
+					queue.push(k);
+				}
+			}
+			return out;
+		};
+		for (const c of cards) {
+			if (c.group || !this.kidsMap.has(c.id)) continue;
+			const n = this.canvas.nodes.get(c.id);
+			if (!n || !this.ctx.data.node(n).get().collapsed) continue;
+			const under = branch([c.id]);
+			this.foldCount.set(c.id, under.size);
+			for (const id of under) hidden.add(id);
+		}
+		const folded = new Set(this.ctx.data.root(this.canvas).get().paperFolded ?? []);
+		if (folded.size)
+			for (const { parent, level } of this.levels)
+				for (const b of boxesOf(parent, level, () => ({ x: 0, y: 0, w: 0, h: 0 }))) {
+					if (!folded.has(b.id)) continue;
+					const under = branch(b.cards);
+					for (const id of b.cards) under.add(id);
+					this.foldCount.set(b.id, under.size);
+					for (const id of under) hidden.add(id);
+				}
+		return hidden;
+	}
+
+	/** Collapses or expands a card's branch (the board's collapse) or a frame or group. */
+	private toggleFold(id: string, box = false): void {
+		if (this.canvas.readonly) return;
+		mutate(this.ctx, this.canvas, () => {
+			if (box) {
+				const root = this.ctx.data.root(this.canvas);
+				const list = new Set(root.get().paperFolded ?? []);
+				if (list.has(id)) list.delete(id);
+				else list.add(id);
+				root.set({ paperFolded: list.size ? [...list] : undefined });
+			} else {
+				const n = this.canvas.nodes.get(id);
+				if (!n) return;
+				const node = this.ctx.data.node(n);
+				node.set({ collapsed: !node.get().collapsed });
+			}
+		});
+		this.boardChanged();
+		this.draw();
+	}
+
+	/** A collapse / expand button under a point on screen. */
+	private badgeAt(clientX: number, clientY: number): string | null {
+		const r = this.el.getBoundingClientRect();
+		const x = clientX - r.left;
+		const y = clientY - r.top;
+		for (const b of this.badges) if (Math.hypot(b.x - x, b.y - y) <= b.r + 6) return b.id;
+		return null;
+	}
+
 	/** The grid's look (its settings), or its defaults while the Presentation module is off. */
 	private look(): GridLook {
 		return gridLookHost.look?.() ?? { perRow: 3, levels: [], group: { width: 2, line: "solid", radius: 12 }, frame: { bg: "", border: "", width: 2, radius: 12 } };
@@ -2016,26 +2120,50 @@ export class InfinitePaper {
 	private structured(): { cards: PaperCard[]; edges: PaperEdge[] } {
 		this.boxes = [];
 		this.hiddenEdges.clear();
+		this.badges = this.badgesFor();
 		if (!this.levels.length) return { cards: this.cards, edges: this.edges };
 		const byId = new Map(this.cards.map((c) => [c.id, c]));
-		const rect = (id: string) => {
-			const c = byId.get(id);
+		const allById = new Map(this.allCards.map((c) => [c.id, c]));
+		const rectOf = (c: PaperCard | undefined) => {
 			if (!c) return null;
-			const own = this.ownSize.get(id);
+			const own = this.ownSize.get(c.id);
 			return { x: c.x, y: c.y, w: c.w, h: c.h, s: own && own.w > 0 ? c.w / own.w : 1 };
 		};
+		// Collapsed frames and groups whose card is shown (outermost only): their place with every card in it.
+		const folded = new Set(this.ctx.data.root(this.canvas).get().paperFolded ?? []);
+		const shut = new Map<string, PaperBox>();
+		const stand = new Map<string, { x: number; y: number; w: number; h: number; s: number }>();
+		if (folded.size)
+			for (const { parent, level } of this.levels) {
+				if (!byId.has(parent) || this.foldCount.has(parent)) continue;
+				const all = boxesOf(parent, level, (id) => rectOf(allById.get(id)));
+				for (const b of all) {
+					if (!folded.has(b.id) || [...shut.values()].some((o) => o.parent === parent && b.cards.every((id) => o.cards.includes(id)))) continue;
+					shut.set(b.id, b);
+					// Its cards all stand for one small block where it begins.
+					const s = Math.min(...b.cards.map((id) => rectOf(allById.get(id))?.s ?? 1)) || 1;
+					const inner = b.kind === "frame" ? { x: b.x + FRAME_PAD * s, y: b.y + (FRAME_PAD + FRAME_HEAD) * s, w: Math.min(b.w - 2 * FRAME_PAD * s, 240 * s), h: 34 * s, s } : { x: b.x + GROUP_PAD * s, y: b.y + GROUP_PAD * s, w: Math.min(b.w - 2 * GROUP_PAD * s, 200 * s), h: 34 * s, s };
+					for (const id of b.cards) stand.set(id, inner);
+				}
+			}
+		const rect = (id: string) => rectOf(byId.get(id)) ?? stand.get(id) ?? null;
 		const look = this.look();
 		const css = (color: string | undefined) => (color ? colorAt(this.el, color) || "" : "");
 		const boxCards: PaperCard[] = [];
 		const extra: PaperEdge[] = [];
 		const framed = new Map<string, Set<string>>();
+		const t = this.ctx.t;
 		for (const { parent, level } of this.levels) {
 			for (const b of boxesOf(parent, level, rect)) {
-				this.boxes.push(b);
+				const closed = shut.has(b.id);
+				// Inside a collapsed one: not drawn.
+				if (!closed && b.cards.every((id) => stand.has(id))) continue;
+				this.boxes.push(closed ? { ...b, folded: true } : b);
 				const s = (b.kind === "frame" ? Math.min(...b.cards.map((id) => rect(id)?.s ?? 1)) : 1) || 1;
+				const label = closed ? t("infinitePaper.fold.hidden", { n: String(this.foldCount.get(b.id) ?? b.cards.length) }) : undefined;
 				let box: PaperBoxLook;
 				if (b.kind === "frame") {
-					box = { kind: "frame", color: look.frame.border, width: look.frame.width, line: "solid", radius: look.frame.radius, bg: look.frame.bg, head: FRAME_HEAD };
+					box = { kind: "frame", color: look.frame.border, width: look.frame.width, line: "solid", radius: look.frame.radius, bg: look.frame.bg, head: FRAME_HEAD, ...(label ? { folded: label } : {}) };
 					const set = framed.get(parent) ?? new Set<string>();
 					for (const id of b.cards) set.add(id);
 					framed.set(parent, set);
@@ -2043,7 +2171,7 @@ export class InfinitePaper {
 					// The group's own outline first, then its depth's preset, then the grid's defaults.
 					const preset = look.levels[b.depth] ?? {};
 					const color = (b.style.colorSet ? b.style.color : undefined) ?? preset.color ?? b.style.color;
-					box = { kind: "group", color: css(color), width: b.style.width ?? preset.width ?? look.group.width, line: b.style.line ?? preset.line ?? look.group.line, radius: b.style.radius ?? preset.radius ?? look.group.radius };
+					box = { kind: "group", color: css(color), width: b.style.width ?? preset.width ?? look.group.width, line: b.style.line ?? preset.line ?? look.group.line, radius: b.style.radius ?? preset.radius ?? look.group.radius, ...(label ? { folded: label } : {}) };
 				}
 				const scale = b.kind === "frame" ? s : Math.min(...b.cards.map((id) => rect(id)?.s ?? 1)) || 1;
 				boxCards.push({ id: `box:${b.id}`, x: b.x, y: b.y, w: b.w, h: b.h, fill: "", border: "", label: "", group: true, zIndex: -1, scale, box });
@@ -2055,7 +2183,7 @@ export class InfinitePaper {
 					const across = Math.abs(dx) * p.h >= Math.abs(dy) * p.w;
 					const fromSide: PaperEdge["fromSide"] = across ? (dx >= 0 ? "right" : "left") : dy >= 0 ? "bottom" : "top";
 					const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
-					const one = this.edges.find((e) => e.from === parent && b.cards.includes(e.to));
+					const one = this.nativeEdges.find((e) => e.from === parent && b.cards.includes(e.to)) ?? this.edges.find((e) => e.from === parent);
 					extra.push({ from: parent, to: `box:${b.id}`, fromSide, toSide: opposite[fromSide], color: one?.color ?? "", fromEnd: false, toEnd: true, label: "" });
 				}
 			}
@@ -2063,6 +2191,37 @@ export class InfinitePaper {
 		for (const e of this.edges) if (e.id && framed.get(e.from)?.has(e.to)) this.hiddenEdges.add(e.id);
 		const edges = [...this.edges.filter((e) => !e.id || !this.hiddenEdges.has(e.id)), ...extra];
 		return { cards: [...boxCards, ...this.cards], edges };
+	}
+
+	/** Collapse / expand buttons for the cards with children that are large enough on screen. */
+	private badgesFor(): PaperBadge[] {
+		if (!this.kidsMap.size) return [];
+		const out: PaperBadge[] = [];
+		const z = this.cam.z;
+		const m = this.mid();
+		const r = this.el.getBoundingClientRect();
+		const all = new Map(this.allCards.map((c) => [c.id, c]));
+		for (const c of this.cards) {
+			if (c.group || c.link || c.box) continue;
+			const kids = this.kidsMap.get(c.id);
+			if (!kids?.length || c.w * z < 48 || c.h * z < 16) continue;
+			const sx = (c.x - this.cam.cx) * z + m.x;
+			const sy = (c.y - this.cam.cy) * z + m.y;
+			const w = c.w * z;
+			const h = c.h * z;
+			if (sx > r.width + 40 || sy > r.height + 40 || sx + w < -40 || sy + h < -40) continue;
+			// On the side its children are on.
+			const k = all.get(kids[0]!);
+			const dx = k ? k.x + k.w / 2 - (c.x + c.w / 2) : 1;
+			const dy = k ? k.y + k.h / 2 - (c.y + c.h / 2) : 0;
+			const rad = 10;
+			const across = Math.abs(dx) * c.h >= Math.abs(dy) * c.w;
+			const x = across ? (dx >= 0 ? sx + w + rad + 3 : sx - rad - 3) : sx + w / 2;
+			const y = across ? sy + h / 2 : dy >= 0 ? sy + h + rad + 3 : sy - rad - 3;
+			const n = this.foldCount.get(c.id);
+			out.push({ id: c.id, x, y, r: rad, count: n ? String(n) : "" });
+		}
+		return out;
 	}
 
 	/** A frame's band on top, or a group's outline, under a point on screen (innermost first). */
@@ -2075,6 +2234,7 @@ export class InfinitePaper {
 			const b = this.boxes[i]!;
 			const inside = p.x >= b.x - near && p.y >= b.y - near && p.x <= b.x + b.w + near && p.y <= b.y + b.h + near;
 			if (!inside) continue;
+			if (b.folded) return b;
 			if (b.kind === "frame") {
 				const s = Math.min(...b.cards.map((id) => { const c = this.cards.find((v) => v.id === id); const own = this.ownSize.get(id); return c && own && own.w > 0 ? c.w / own.w : 1; })) || 1;
 				if (p.y <= b.y + Math.max(FRAME_HEAD * s, 14 / z)) return b;
@@ -2091,6 +2251,12 @@ export class InfinitePaper {
 		if (this.canvas.readonly) return;
 		const t = this.ctx.t;
 		const menu = new Menu();
+		menu.addItem((i) =>
+			i
+				.setTitle(t(box.folded ? "infinitePaper.fold.expand" : "infinitePaper.fold.collapse"))
+				.setIcon(box.folded ? "unfold-vertical" : "fold-vertical")
+				.onClick(() => this.toggleFold(box.id, true)),
+		);
 		menu.addItem((i) =>
 			i
 				.setTitle(t(box.kind === "frame" ? "infinitePaper.frame.dissolve" : "infinitePaper.group.dissolve"))
@@ -3294,7 +3460,13 @@ export class InfinitePaper {
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
 				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id));
-			} else if (press.box && !press.moved) this.boxMenu(press.box, e.clientX, e.clientY);
+			} else if (press.badge) {
+				if (!press.moved) this.toggleFold(press.badge);
+			} else if (press.box && !press.moved) {
+				// A collapsed frame or group opens with a tap; an open one shows its menu.
+				if (press.box.folded) this.toggleFold(press.box.id, true);
+				else this.boxMenu(press.box, e.clientX, e.clientY);
+			}
 			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);

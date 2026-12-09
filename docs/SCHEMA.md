@@ -85,6 +85,7 @@ interface OpcRoot {                       // file root "x-opc"
                                           // page of the canvas ("" = main) → top-left of its stack of sheets
                                           // (board px, 1 mm = 96/25.4 px) and sheets added by hand
     single?: boolean;                     // Infinite paper: one sheet at a time (view kept on the sheet)
+    free?: boolean;                       // Infinite paper: paper without limits around the sheets too (ink not cut)
     pattern?: "grid" | "lines" | "dots";  // ruling of the sheets, 5 mm apart (absent = plain)
     desk?: string;        // #rrggbb around the sheets in the Infinite paper (absent = theme gray)
     ruleColor?: string;   // #rrggbb of the ruling (absent = theme border color)
@@ -92,6 +93,7 @@ interface OpcRoot {                       // file root "x-opc"
     ruleGap?: number;     // ruling gap in mm, 2–30 (absent = 5; lines 1.5×)
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
+  paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
   paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)

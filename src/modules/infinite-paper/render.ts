@@ -66,6 +66,18 @@ export interface PaperCard {
 	scale?: number;
 	/** A frame or a group's outline around cards (not a card): how it is drawn. */
 	box?: PaperBoxLook;
+	/** Folded away (a collapsed branch, a collapsed frame or group): kept for moving, not drawn. */
+	hidden?: boolean;
+}
+
+/** A collapse / expand button beside a card with children (view px). */
+export interface PaperBadge {
+	id: string;
+	x: number;
+	y: number;
+	r: number;
+	/** How many cards it hides ("" = expanded: a minus). */
+	count: string;
 }
 
 /** How a frame or a group is drawn: sizes in px of a card at scale 1 (they zoom with the paper). */
@@ -80,6 +92,8 @@ export interface PaperBoxLook {
 	bg?: string;
 	/** Frames: the height of the band on top, where it is taken to be moved (no title: the grid names a frame after its card). */
 	head?: number;
+	/** Collapsed: what it holds, written in it ("4 hidden"). */
+	folded?: string;
 }
 
 /** A connector between two cards (board data; drawn between the cards as they are drawn). */
@@ -247,6 +261,8 @@ const CLAMP_PX = 1e6;
 export interface DrawPart {
 	part?: "all" | "under" | "ink";
 	skip?: ReadonlySet<string>;
+	/** Ink shows around the sheets too (the paper without limits around them). */
+	free?: boolean;
 }
 
 export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = [], only: DrawPart = {}): DrawStats {
@@ -381,9 +397,9 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 	}
 
 	function drawInk(): void {
-		// With sheets, ink shows only on paper (a line past the edge is cut there).
+		// With sheets, ink shows only on paper (a line past the edge is cut there), unless the desk is paper too.
 		g.save();
-		if (sheets.length) {
+		if (sheets.length && !only.free) {
 			g.setTransform(dpr, 0, 0, dpr, 0, 0);
 			g.beginPath();
 			for (const s of sheets) {
@@ -945,7 +961,46 @@ function drawBox(g: CanvasRenderingContext2D, c: PaperCard, look: PaperBoxLook, 
 	g.setLineDash(look.line === "dashed" ? [lw * 4, lw * 3] : look.line === "dotted" ? [lw, lw * 2] : []);
 	path();
 	g.stroke();
+	if (look.folded && whole) {
+		const size = Math.min(16 * k, bh * 0.5, 64);
+		if (size >= 6) {
+			g.setLineDash([]);
+			g.fillStyle = theme.text;
+			g.font = `${size}px ${theme.font}`;
+			g.textAlign = "center";
+			g.textBaseline = "middle";
+			const head = look.kind === "frame" ? Math.min((look.head ?? 0) * k, bh) : 0;
+			g.fillText(look.folded, bx + bw / 2, by + head + (bh - head) / 2, Math.max(1, bw - 8));
+			g.textAlign = "start";
+		}
+	}
 	g.restore();
 	void c;
 	void dpr;
+}
+
+/** The collapse / expand buttons beside cards with children, over the connectors (view px). */
+export function drawBadges(g: CanvasRenderingContext2D, badges: PaperBadge[], dpr: number, theme: PaperTheme): void {
+	if (!badges.length) return;
+	const accent = theme.accent || "#7c5cff";
+	g.save();
+	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	g.setLineDash([]);
+	for (const b of badges) {
+		g.beginPath();
+		g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+		g.fillStyle = b.count ? accent : theme.page || theme.card;
+		g.fill();
+		g.lineWidth = 1.5;
+		g.strokeStyle = b.count ? accent : theme.border;
+		g.stroke();
+		g.fillStyle = b.count ? "#fff" : theme.text;
+		if (b.count) {
+			g.font = `600 ${Math.round(b.r * (b.count.length > 2 ? 0.8 : 1.05))}px ${theme.font}`;
+			g.textAlign = "center";
+			g.textBaseline = "middle";
+			g.fillText(b.count, b.x, b.y + 0.5);
+		} else g.fillRect(b.x - b.r * 0.5, b.y - 0.75, b.r, 1.5);
+	}
+	g.restore();
 }

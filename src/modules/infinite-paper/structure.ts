@@ -87,6 +87,8 @@ export interface PaperBox {
 	style: TocGroupStyle;
 	/** Every card in it (sub-groups' too). */
 	cards: string[];
+	/** Collapsed (the paper shows it small, its cards hidden). */
+	folded?: boolean;
 	x: number;
 	y: number;
 	w: number;
