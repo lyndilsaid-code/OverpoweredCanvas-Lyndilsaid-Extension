@@ -28,8 +28,16 @@ export const CELL = 16;
 /** A cell's width in its own units. */
 export const SPAN = CELL * LEVEL;
 
-/** Deepest frame the camera goes to (2^(16 × 60) times the board's zoom, about 10^289). */
-export const MAX_DEPTH = 60;
+/**
+ * Biggest coordinate a conversion returns. Points that far away are off any screen; keeping them
+ * finite (instead of Infinity, and then NaN once subtracted) lets callers cull them normally,
+ * however many levels apart two frames are. There is no deepest frame: depth is only a string.
+ */
+export const FAR = 1e200;
+
+function sat(v: number): number {
+	return v > FAR ? FAR : v < -FAR ? -FAR : v !== v ? 0 : v;
+}
 
 export interface Cell {
 	i: number;
@@ -86,7 +94,9 @@ export function parentOf(id: string, x: number, y: number): { id: string; x: num
 
 /** Units of frame `to` per unit of frame `from`. */
 export function scaleBetween(from: string | undefined, to: string | undefined): number {
-	return 2 ** (LEVEL_BITS * (depthOf(to) - depthOf(from)));
+	// Clamped so that frames hundreds of levels apart give a huge or tiny finite number, never 0/Infinity.
+	const bits = Math.max(-1000, Math.min(1000, LEVEL_BITS * (depthOf(to) - depthOf(from))));
+	return 2 ** bits;
 }
 
 /** Point (x, y) of frame `from`, in frame `to`'s units (exact near `to`). */
@@ -97,13 +107,13 @@ export function convert(from: string | undefined, x: number, y: number, to: stri
 	while (common < a.length && common < b.length && a[common]!.i === b[common]!.i && a[common]!.j === b[common]!.j) common++;
 	// Up from `from` to the common frame.
 	for (let k = a.length - 1; k >= common; k--) {
-		x = a[k]!.i * CELL + x * SCALE;
-		y = a[k]!.j * CELL + y * SCALE;
+		x = sat(a[k]!.i * CELL + x * SCALE);
+		y = sat(a[k]!.j * CELL + y * SCALE);
 	}
 	// Down `to`'s path: subtract each cell's corner (whole numbers) before scaling up.
 	for (let k = common; k < b.length; k++) {
-		x = (x - b[k]!.i * CELL) * LEVEL;
-		y = (y - b[k]!.j * CELL) * LEVEL;
+		x = sat((x - b[k]!.i * CELL) * LEVEL);
+		y = sat((y - b[k]!.j * CELL) * LEVEL);
 	}
 	return { x, y };
 }
@@ -125,7 +135,7 @@ export function anchor(cam: { f: string; cx: number; cy: number; z: number }, lo
 		cx -= di * SPAN;
 		cy -= dj * SPAN;
 	}
-	for (let guard = 0; guard < 64 && z > high && depthOf(f) < MAX_DEPTH; guard++) {
+	for (let guard = 0; guard < 64 && z > high; guard++) {
 		const c = childAt(f, cx, cy);
 		f = c.id;
 		cx = c.x;
@@ -139,8 +149,6 @@ export function anchor(cam: { f: string; cx: number; cy: number; z: number }, lo
 		cy = p.y;
 		z *= LEVEL;
 	}
-	// The deepest frame: no further in.
-	if (z > high && depthOf(f) >= MAX_DEPTH) z = high;
 	return { f, cx, cy, z };
 }
 
@@ -155,7 +163,7 @@ export function convertAxis(from: string | undefined, v: number, to: string | un
 	const b = cellsOf(to);
 	let common = 0;
 	while (common < a.length && common < b.length && a[common]!.i === b[common]!.i && a[common]!.j === b[common]!.j) common++;
-	for (let k = a.length - 1; k >= common; k--) v = (axis === 0 ? a[k]!.i : a[k]!.j) * CELL + v * SCALE;
-	for (let k = common; k < b.length; k++) v = (v - (axis === 0 ? b[k]!.i : b[k]!.j) * CELL) * LEVEL;
+	for (let k = a.length - 1; k >= common; k--) v = sat((axis === 0 ? a[k]!.i : a[k]!.j) * CELL + v * SCALE);
+	for (let k = common; k < b.length; k++) v = sat((v - (axis === 0 ? b[k]!.i : b[k]!.j) * CELL) * LEVEL);
 	return v;
 }
