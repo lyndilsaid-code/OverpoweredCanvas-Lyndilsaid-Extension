@@ -41,8 +41,8 @@ import { besideOf, boxesOf, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith
 import { gridLookHost, type GridLook } from "../presentation/api";
 import { cardsOf, isGroup, namedGroups, rowFrame, setGroupName, ungroup, type TocBlock, type TocTree } from "../presentation/toc-layout";
 import { gridRects, type GridTree } from "../presentation/named-board";
-import { copyCardStyle } from "../mindmap/new-card";
-import { recordChild } from "../mindmap/order-store";
+import { copyCardStyle, layoutNewCard } from "../mindmap/new-card";
+import { recordChild, recordHandMove } from "../mindmap/order-store";
 import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { drawBadges, drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBadge, type PaperBoxLook, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
@@ -91,6 +91,21 @@ const TAP_SLOP = 8;
 
 /** What a card dropped on another becomes: its child, its sibling, or grouped with it. */
 type DropPick = "child" | "sibling" | "group";
+
+/**
+ * A branch dropped on a right-angled piece of a connector hangs from that point (as in the map):
+ * the connector `edge`, its route before the piece (`before`, board units, start left out), the
+ * point on the piece and which way the piece runs. `piece`/`t` as the map stores them (mapHang).
+ */
+interface PaperHang {
+	edge: string;
+	on: string;
+	before: { x: number; y: number }[];
+	at: { x: number; y: number };
+	across: boolean;
+	piece?: 0 | 1 | 2;
+	t: number;
+}
 const DROP_PICKS: readonly { pick: DropPick; icon: string; key: "infinitePaper.drop.child" | "infinitePaper.drop.sibling" | "infinitePaper.drop.group" }[] = [
 	{ pick: "child", icon: "corner-down-right", key: "infinitePaper.drop.child" },
 	{ pick: "sibling", icon: "list-plus", key: "infinitePaper.drop.sibling" },
@@ -244,7 +259,7 @@ export class InfinitePaper {
 	/** The collapse / expand buttons drawn last (view px). */
 	private badges: PaperBadge[] = [];
 	/** Where the cards being dragged would go: the card under the finger, and the choice under it. */
-	private dropZone: { target: string; pick: DropPick | null; edge: boolean } | null = null;
+	private dropZone: { target: string; pick: DropPick | null; edge: boolean; hang?: PaperHang } | null = null;
 	private readonly zoneEl: HTMLElement;
 	private zoneHide = 0;
 	private readonly spotOf = (x: number, y: number): ViewSpot | null => this.spotAt(x, y);
@@ -1818,6 +1833,12 @@ export class InfinitePaper {
 				if (extra.anchor && moved.has(extra.anchor)) continue;
 				this.placeCarrier(n, extra, { ...it.c.frame, x: it.c.frame.x, y: it.c.frame.y }, it.c.f, { dx: it.dx, dy: it.dy, f: 1 });
 			}
+			// A card moved among its siblings takes the place it now shows (the map's order, as on the board).
+			for (const n of nodes) {
+				const up = this.parentOfCard(n.id);
+				const pn = up ? this.canvas.nodes.get(up) : undefined;
+				if (pn) recordHandMove(this.ctx, this.canvas, pn, n);
+			}
 			// The grid reads the order from where the cards now stand on the paper.
 			const root = this.ctx.data.root(this.canvas).get();
 			const parents = new Set(nodes.map((n) => this.parentOfCard(n.id)).filter((p): p is string => !!p && !!root.tocLayouts?.[p]));
@@ -2619,19 +2640,106 @@ export class InfinitePaper {
 		}
 		const target = this.cardUnder(clientX, clientY, moving);
 		if (target) return this.showZone(target);
-		// Over a connector: a sibling of the card it leads to.
+		// Over a connector: a sibling of the card it leads to; on a right-angled piece, hanging from that point.
 		const edge = this.edgeAt(clientX, clientY);
 		const e = edge ? this.canvas.edges.get(edge) : undefined;
 		if (e && !moving.has(e.to.node.id) && !moving.has(e.from.node.id)) {
-			this.dropZone = { target: e.to.node.id, pick: "sibling", edge: true };
-			this.zoneEl.empty();
-			const el = this.zoneEl.createDiv({ cls: "opc-paper-zone is-active is-edge", attr: { "data-pick": "sibling" } });
-			setIcon(el.createSpan(), "list-plus");
-			el.createSpan({ text: this.ctx.t("infinitePaper.drop.sibling") });
-			el.setCssStyles({ left: `${x + 18}px`, top: `${y - PICK_H - 12}px` });
-			return;
+			const hang = this.hangAt(e.id, clientX, clientY);
+			this.dropZone = { target: e.to.node.id, pick: "sibling", edge: true, ...(hang ? { hang } : {}) };
+			return this.edgePill(x, y, hang ? "infinitePaper.drop.hang" : "infinitePaper.drop.sibling", hang);
+		}
+		// In the empty gap between two siblings (one above the other, or side by side): a sibling there.
+		const gap = this.gapAt(clientX, clientY, moving);
+		if (gap) {
+			this.dropZone = { target: gap, pick: "sibling", edge: true };
+			return this.edgePill(x, y, "infinitePaper.drop.sibling", null);
 		}
 		this.clearDropZone();
+	}
+
+	/** The choice shown beside the finger over a connector or a gap (and the point a branch would hang from). */
+	private edgePill(x: number, y: number, key: "infinitePaper.drop.hang" | "infinitePaper.drop.sibling", hang: PaperHang | null): void {
+		this.zoneEl.empty();
+		const el = this.zoneEl.createDiv({ cls: "opc-paper-zone is-active is-edge", attr: { "data-pick": "sibling" } });
+		setIcon(el.createSpan(), hang ? "git-branch-plus" : "list-plus");
+		el.createSpan({ text: this.ctx.t(key) });
+		el.setCssStyles({ left: `${x + 18}px`, top: `${y - PICK_H - 12}px` });
+		if (hang) {
+			const f = this.cam.f ?? "";
+			const p = f ? convert("", hang.at.x, hang.at.y, f) : hang.at;
+			const [q] = this.toScreen([p]);
+			const dot = this.zoneEl.createDiv({ cls: "opc-paper-hang-dot" });
+			dot.setCssStyles({ left: `${q!.x}px`, top: `${q!.y}px` });
+		}
+	}
+
+	/** The point of a right-angled piece of connector `id` under the finger, where a branch would hang. */
+	private hangAt(id: string, clientX: number, clientY: number): PaperHang | null {
+		const ne = this.nativeEdges.find((v) => v.id === id);
+		const pts = ne?.points;
+		if (!ne || !pts || pts.length < 3) return null;
+		const p = this.toBoard(clientX, clientY);
+		let best = -1;
+		let bestD = Infinity;
+		for (let i = 0; i + 1 < pts.length; i++) {
+			const a = pts[i]!;
+			const b = pts[i + 1]!;
+			const d = segDist(p.x, p.y, a, b);
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		}
+		const a = pts[best]!;
+		const b = pts[best + 1]!;
+		const len = Math.hypot(b.x - a.x, b.y - a.y);
+		if (!len) return null;
+		const flatY = Math.abs(b.y - a.y) <= len * 1e-3;
+		const flatX = Math.abs(b.x - a.x) <= len * 1e-3;
+		if (!flatX && !flatY) return null;
+		const t = Math.max(0.02, Math.min(0.98, flatY ? (p.x - a.x) / (b.x - a.x) : (p.y - a.y) / (b.y - a.y)));
+		const at = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+		const segs = pts.length - 1;
+		return { edge: id, on: ne.to, before: pts.slice(1, best + 1), at, across: flatY, t, ...(segs === 3 ? { piece: best as 0 | 1 | 2 } : {}) };
+	}
+
+	/** The card a drop in the empty gap between two of a card's children goes beside (one of the two), if any. */
+	private gapAt(clientX: number, clientY: number, skip: ReadonlySet<string>): string | null {
+		const p = this.toLocal(clientX, clientY);
+		const parents = new Map<string, string>();
+		for (const e of this.canvas.edges.values()) if (e.to.node.id !== e.from.node.id) parents.set(e.to.node.id, e.from.node.id);
+		const r = this.el.getBoundingClientRect();
+		const z = this.cam.z;
+		const m = this.mid();
+		const shown = this.cards.filter((c) => {
+			if (c.group || c.link || skip.has(c.id) || !parents.has(c.id)) return false;
+			const sx = (c.x - this.cam.cx) * z + m.x;
+			const sy = (c.y - this.cam.cy) * z + m.y;
+			return sx < r.width && sy < r.height && sx + c.w * z > 0 && sy + c.h * z > 0;
+		});
+		const groups = new Map<string, PaperCard[]>();
+		for (const c of shown) {
+			const k = parents.get(c.id)!;
+			groups.set(k, [...(groups.get(k) ?? []), c]);
+		}
+		// The closest pair around the finger: one above the other (their columns overlap) or side by side.
+		let best: { id: string; gap: number } | null = null;
+		for (const kids of groups.values()) {
+			if (kids.length < 2) continue;
+			for (const a of kids)
+				for (const b of kids) {
+					if (a === b) continue;
+					if (a.x <= b.x + b.w && b.x <= a.x + a.w && p.y > a.y + a.h && p.y < b.y && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x + a.w, b.x + b.w)) {
+						const gap = b.y - (a.y + a.h);
+						if (!best || gap < best.gap) best = { id: a.id, gap };
+					}
+					if (a.y <= b.y + b.h && b.y <= a.y + a.h && p.x > a.x + a.w && p.x < b.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y + a.h, b.y + b.h)) {
+						const gap = b.x - (a.x + a.w);
+						if (!best || gap < best.gap) best = { id: a.id, gap };
+					}
+				}
+		}
+		return best?.id ?? null;
 	}
 
 	/** The card under a point on screen, leaving out `skip`. */
@@ -2680,11 +2788,48 @@ export class InfinitePaper {
 	}
 
 	/**
+	 * `id` hangs from a point of a right-angled piece of its parent's connector: its own connector
+	 * runs along that one up to the point, then straight across the piece to the card, as the map
+	 * draws a hanging branch (the map keeps it as `mapHang`). Run inside the caller's undo step.
+	 */
+	private hangFrom(parent: CanvasNodeLike, id: string, hang: PaperHang): void {
+		const n = this.canvas.nodes.get(id);
+		const e = [...this.canvas.edges.values()].find((v) => v.from.node.id === parent.id && v.to.node.id === id);
+		const along = this.canvas.edges.get(hang.edge);
+		if (!n || !e || !along) return;
+		const cx = n.x + n.width / 2;
+		const cy = n.y + n.height / 2;
+		const h = hang.at;
+		const pts: { x: number; y: number }[] = [...hang.before, h];
+		let toSide: "top" | "bottom" | "left" | "right";
+		if (hang.across) {
+			// A level piece: down (or up) from the point, then over to the card's middle.
+			toSide = cy >= h.y ? "top" : "bottom";
+			const end = toSide === "top" ? n.y : n.y + n.height;
+			if (Math.abs(cx - h.x) > 1) {
+				const m = (h.y + end) / 2;
+				pts.push({ x: h.x, y: m }, { x: cx, y: m });
+			}
+		} else {
+			toSide = cx >= h.x ? "left" : "right";
+			const end = toSide === "left" ? n.x : n.x + n.width;
+			if (Math.abs(cy - h.y) > 1) {
+				const m = (h.x + end) / 2;
+				pts.push({ x: m, y: h.y }, { x: m, y: cy });
+			}
+		}
+		const data = e.getData() as Record<string, unknown>;
+		if (data.fromSide !== along.from.side || data.toSide !== toSide) e.setData({ ...data, fromSide: along.from.side, toSide } as never);
+		this.ctx.data.edge(e).set({ waypoints: pts.map((q) => [q.x, q.y] as [number, number]) });
+		this.ctx.data.node(n).set({ mapHang: hang.piece !== undefined ? { on: hang.on, piece: hang.piece, t: hang.t } : undefined });
+	}
+
+	/**
 	 * Cards dropped on a choice: a child of `target`, its sibling (in its frame and group), or
 	 * grouped with it (out of any frame the two first make a frame). The cards stay where they
 	 * were dropped, moved just clear of `target` when they cover it. One undo step.
 	 */
-	private restructure(pick: DropPick, target: string, ids: string[]): void {
+	private restructure(pick: DropPick, target: string, ids: string[], byPlace = false, hang?: PaperHang): void {
 		const t = this.ctx.t;
 		const targetNode = this.canvas.nodes.get(target);
 		if (!targetNode) return;
@@ -2750,6 +2895,13 @@ export class InfinitePaper {
 				if (n && parentNode) recordChild(this.ctx, this.canvas, parentNode, n, prev);
 				prev = id;
 			}
+			// Dropped on a connector or in a gap between siblings: its place among them is where it was dropped.
+			if (byPlace && parentNode) for (const id of cards) {
+				const n = this.canvas.nodes.get(id);
+				if (n) recordHandMove(this.ctx, this.canvas, parentNode, n);
+			}
+			// On a right-angled piece: the first card hangs from that point, the others follow it as siblings.
+			if (hang && parentNode && cards[0]) this.hangFrom(parentNode, cards[0], hang);
 			if (!parent) return;
 			const level = this.storedLevel(parent);
 			const kids = this.kidsOf(parent);
@@ -3413,7 +3565,12 @@ export class InfinitePaper {
 			mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
 		} else if (text !== (node.text ?? "")) {
 			mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text } as never));
-			autoResizeHost.api?.settle(this.canvas, [node]).then(() => this.boardChanged(), () => undefined);
+			// A new card of a map with a recorded layout: the map arranges itself again (as on the board), once it fits its text.
+			const fresh = ed.fresh && !!this.parentOfCard(node.id);
+			autoResizeHost.api?.settle(this.canvas, [node]).then(() => {
+				if (fresh && !this.destroyed) layoutNewCard(this.ctx, this.canvas, node);
+				this.boardChanged();
+			}, () => undefined);
 		}
 		this.boardChanged();
 		this.el.focus({ preventScroll: true });
@@ -3773,7 +3930,7 @@ export class InfinitePaper {
 			} else if (press.resize && press.moved) this.dropResize(press);
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
-				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id));
+				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang);
 			} else if (press.badge) {
 				if (!press.moved) this.toggleFold(press.badge);
 			} else if (press.box && !press.moved) {

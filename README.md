@@ -196,7 +196,7 @@ selects it (label, delete, and the board's connector buttons). The paper's **las
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
 all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
 too). A card dragged onto another shows three choices: **Child**, **Sibling** (in that card's frame and group) and
-**Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to. Two children of a
+**Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to, in the order of where it was dropped (on a right-angled piece, **Hang here**: the branch hangs from that point, across the piece, as in the map); dropped in the empty gap between two siblings it becomes their sibling there. Moving a card among its siblings changes their order, and a new card in a map with a recorded layout lets the map arrange itself again. Two children of a
 card grouped out of any frame form a **frame**, a box connected to their card by one connector (the Grid mode's frames:
 it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
 and a group left with one card goes away. **Name this group** (tap its outline) makes it a named group, a level of the hierarchy as in the

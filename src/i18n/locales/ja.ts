@@ -883,6 +883,7 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.inner.back": "{name} に戻る",
 	"infinitePaper.drop.child": "子",
 	"infinitePaper.drop.sibling": "兄弟",
+	"infinitePaper.drop.hang": "ここに吊るす",
 	"infinitePaper.drop.group": "これとグループ化",
 	"infinitePaper.drop.cannot": "カードを自分自身や自分の枝の下には置けません",
 	"infinitePaper.drop.noParent": "上にカードがあるカードだけをグループ化できます（枠はそのカードに属します）",

@@ -883,6 +883,7 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.inner.back": "{name} पर वापस",
 	"infinitePaper.drop.child": "संतान",
 	"infinitePaper.drop.sibling": "सहोदर",
+	"infinitePaper.drop.hang": "यहाँ लटकाएँ",
 	"infinitePaper.drop.group": "इसके साथ समूह",
 	"infinitePaper.drop.cannot": "कोई कार्ड अपने ही नीचे या अपनी शाखा में नहीं जा सकता",
 	"infinitePaper.drop.noParent": "केवल ऊपर किसी कार्ड वाले कार्ड ही समूह बन सकते हैं: फ़्रेम उसी कार्ड का होता है",
