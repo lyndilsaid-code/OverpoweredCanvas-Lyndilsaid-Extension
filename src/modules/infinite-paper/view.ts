@@ -29,7 +29,8 @@ import { pagesHost } from "../pages/api";
 import { lassoHost } from "../lasso/api";
 import { paperHost } from "../paper/api";
 import type { OpcNode, Stroke } from "../../data/schema";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
+import { routeEdge, routingState } from "../edge-routing";
 import { drawPaper, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
@@ -80,6 +81,8 @@ const TAP_SLOP = 8;
  * paper is only its bar (every board feature works as on the board); deeper, the paper draws.
  */
 const CORE_MIN = 2 ** -4;
+/** The board is shown down to this zoom too (set directly, below its own 6.25%). */
+const BOARD_MIN = 2 ** -6;
 const CORE_MAX = 2;
 const BOARD_MAX = 32;
 
@@ -157,6 +160,7 @@ export class InfinitePaper {
 	/** The same in its own units: cards and sheets on the board, each carrier in its frame. */
 	private native: { cards: PaperCard[]; carriers: (PaperCarrier & { f: string })[]; sheets: PaperSheet[] } = { cards: [], carriers: [], sheets: [] };
 	private edges: PaperEdge[] = [];
+	private nativeEdges: PaperEdge[] = [];
 	/** The frame the lists above were converted to (null: to do). */
 	private localFor: string | null = null;
 	private modelDirty = true;
@@ -220,6 +224,8 @@ export class InfinitePaper {
 	/** Fingers on the board (board mode): two fingers (and one on the empty board past 200%) move the view from here. */
 	private bg: { fingers: Map<number, { x: number; y: number; x0: number; y0: number; target: EventTarget | null; primary: boolean; board: boolean }>; taken: boolean; pinch: { d: number; mx: number; my: number } | null; pan: { id: number; x: number; y: number } | null } = { fingers: new Map(), taken: false, pinch: null, pan: null };
 	private lassoWas = false;
+	/** The pen tool to go back to when the pen bar's lasso is tapped off. */
+	private lastPen = "pen";
 	/** What the last frame drew (tests). */
 	lastStats: DrawStats | null = null;
 	lastDrawMs = 0;
@@ -276,8 +282,7 @@ export class InfinitePaper {
 		this.renderBar();
 		this.request();
 		this.el.focus({ preventScroll: true });
-		// It opens ready to draw.
-		if (!canvas.readonly) this.toggleInk();
+		// It opens with the pen off: cards can be touched and moved at once (the pen button draws).
 	}
 
 	// ---------- the model ----------
@@ -327,9 +332,16 @@ export class InfinitePaper {
 		for (const e of this.canvas.edges.values()) {
 			if (!shown.has(e.from.node.id) || !shown.has(e.to.node.id)) continue;
 			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : "";
-			edges.push({ from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "" });
+			// Its route as on the board (right angles, straight, bends dragged by hand), else the curve.
+			let points: { x: number; y: number }[] | undefined;
+			try {
+				points = routeEdge(e, this.ctx.data.edge(e).get(), routingState.defaultRoute, 0)?.points;
+			} catch {
+				points = undefined;
+			}
+			edges.push({ from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
-		this.edges = edges;
+		this.nativeEdges = edges;
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
 		this.localFor = null;
 		this.localize();
@@ -381,6 +393,7 @@ export class InfinitePaper {
 		if (this.localFor === f) return;
 		this.localFor = f;
 		const n = this.native;
+		this.edges = f ? this.nativeEdges.map((e) => (e.points ? { ...e, points: e.points.map((q) => convert("", q.x, q.y, f)) } : e)) : this.nativeEdges;
 		if (!f) {
 			this.cards = n.cards;
 			this.sheets = n.sheets;
@@ -662,7 +675,7 @@ export class InfinitePaper {
 
 	/** The board shows the camera's view itself: no frame below the board's, within its zoom range. */
 	private boardFits(): boolean {
-		return !this.cam.f && this.cam.z >= CORE_MIN * 0.9999 && this.cam.z <= this.boardMax * 1.0001;
+		return !this.cam.f && this.cam.z >= BOARD_MIN * 0.9999 && this.cam.z <= this.boardMax * 1.0001;
 	}
 
 	isBoardMode(): boolean {
@@ -679,7 +692,8 @@ export class InfinitePaper {
 	private updateMode(): void {
 		const want = this.boardFits() ? "board" : "paper";
 		if (want === this.mode) return;
-		if (want === "board" && this.pointers.size > 0) return;
+		// (A gesture of the paper's own goes on: its fingers stay with it, the board follows its moves.)
+		logTrace("infinite-paper: mode", want, `zoom ${this.zoomText(this.cam.z)}`, this.cam.f ? `frame depth ${depthOf(this.cam.f)}` : "board frame", `board up to ${Math.round(this.boardMax * 100)}%`);
 		this.setMode(want);
 	}
 
@@ -758,8 +772,10 @@ export class InfinitePaper {
 		const w = this.boardWrite;
 		const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
 		if (w && near(v.tx, w.x) && near(v.ty, w.y) && near(v.tZoom, w.zoom)) return;
-		if (w && performance.now() - w.t < 1000 && v.tZoom < w.zoom - 0.01 && near(v.tx, w.x) && near(v.ty, w.y)) {
-			// The board would not go that far in: from its limit on, the paper draws.
+		if (w && performance.now() - w.t < 1000 && w.zoom > Math.log2(CORE_MAX) + 0.01 && Math.abs(v.tZoom - Math.log2(CORE_MAX)) < 1e-6 && near(v.tx, w.x) && near(v.ty, w.y)) {
+			// The board put its zoom back to its own limit right after it was set past it: it would not
+			// go that far in. From its limit on, the paper draws.
+			logTrace("infinite-paper: the board refused", `zoom ${Math.round(2 ** w.zoom * 100)}%`, "-> paper from 200%");
 			this.boardMax = Math.max(CORE_MAX, 2 ** v.tZoom);
 			this.boardWrite = null;
 			this.updateMode();
@@ -1035,13 +1051,21 @@ export class InfinitePaper {
 					if (!on) new Notice(t("infinitePaper.lasso.boardHint"));
 					this.renderBar();
 				}, this.lassoWas);
-			} else if (api?.setTool)
+			} else if (api?.setTool) {
+				const on = this.inking && api.tool?.() === "select";
 				button("lasso", t("infinitePaper.lasso"), () => {
-					if (!this.inking) this.toggleInk();
-					api.setTool?.(this.canvas, "select");
-					new Notice(t("infinitePaper.lasso.hint"));
+					// Tapped again: back to the pen.
+					if (on) api.setTool?.(this.canvas, this.lastPen);
+					else {
+						if (!this.inking) this.toggleInk();
+						const tool = api.tool?.();
+						if (tool && tool !== "select" && tool !== "eraser") this.lastPen = tool;
+						api.setTool?.(this.canvas, "select");
+						new Notice(t("infinitePaper.lasso.hint"));
+					}
 					this.renderBar();
-				}, this.inking && api.tool?.() === "select");
+				}, on);
+			}
 		}
 		button("x", t("infinitePaper.close"), () => this.host.close());
 		this.updateZoomLabel();
