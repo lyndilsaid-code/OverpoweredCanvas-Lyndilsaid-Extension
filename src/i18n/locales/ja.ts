@@ -898,6 +898,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.bars.up": "前へ",
 	"infinitePaper.bars.down": "後ろへ",
 	"infinitePaper.bars.reset": "既定のバーに戻す",
+	"infinitePaper.allPages": "全ページを一枚のマップで",
+	"infinitePaper.allPages.on": "1ページに戻る（カードをタップするとそのページを開きます）",
 	"infinitePaper.close": "無限ペーパーを閉じる",
 	"infiniteMap.name": "無限マインドマップ",
 	"infiniteMap.desc": "キャンバスのマインドマップを無制限のズームで表示します。各ブランチは上の階層より小さくでき（75%、50%、25% や任意のサイズ）、どこまでも深く入っていけます。",

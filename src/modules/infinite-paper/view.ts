@@ -27,7 +27,7 @@ import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
 import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, scaleBetween, SPAN } from "../../geometry/frames";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
-import { capturePointer, isOffBoard, mutate, nodeType, randomId } from "../shared";
+import { capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, randomId } from "../shared";
 import { pagesHost } from "../pages/api";
 import { lassoHost } from "../lasso/api";
 import { paperHost } from "../paper/api";
@@ -165,6 +165,11 @@ function boxIn(from: string, b: { x: number; y: number; width: number; height: n
 	return { x: a.x, y: a.y, width: b.width * k, height: b.height * k };
 }
 
+/** Hidden only because it is on another page (not a hidden layer or a folded branch). */
+function onlyOtherPage(el: Element): boolean {
+	return el.classList.contains("opc-page-hidden") && !OFF_BOARD_CLASSES.some((c) => c !== "opc-page-hidden" && el.classList.contains(c));
+}
+
 /** A text card's text as read (marks, link targets and comments taken out), line by line. */
 function plainText(text: string): string {
 	return text
@@ -242,6 +247,8 @@ export class InfinitePaper {
 	private boxes: PaperBox[] = [];
 	/** Connectors to cards in a frame: one connector to the frame is drawn instead. */
 	private hiddenEdges = new Set<string>();
+	/** All pages shown at once as one map (each page link drawn as a connector to its page). */
+	private allPages = false;
 	/** Every card, the folded-away ones too (camera's frame); `cards` holds the ones shown. */
 	private allCards: PaperCard[] = [];
 	/** Each card's children (where its connectors lead, cards only). */
@@ -451,8 +458,8 @@ export class InfinitePaper {
 		const carriers: (PaperCarrier & { f: string })[] = [];
 		const pages = pagesHost.api;
 		for (const n of this.canvas.nodes.values()) {
-			// Another page, a hidden layer, a folded branch: not drawn, as on the board.
-			if (isOffBoard(n)) continue;
+			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
+			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl))) continue;
 			const extra = this.ctx.data.node(n).get();
 			const type = nodeType(n);
 			if (extra.kind === "ink" && type === "text") {
@@ -494,6 +501,11 @@ export class InfinitePaper {
 		if (hidden.size) {
 			for (const c of cards) if (hidden.has(c.id)) c.hidden = true;
 			for (const id of hidden) this.sel.delete(id);
+		}
+		// The map of all pages: each page hangs from the card that leads to it.
+		if (this.allPages && pages) {
+			const shownIds = new Set(cards.map((c) => c.id));
+			for (const l of pages.links(this.canvas)) if (shownIds.has(l.anchor) && shownIds.has(l.root)) edges.push({ from: l.anchor, to: l.root, fromSide: "right", toSide: "left", color: "", fromEnd: false, toEnd: true, label: "" });
 		}
 		this.nativeEdges = hidden.size ? edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to)) : edges;
 		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
@@ -1267,6 +1279,7 @@ export class InfinitePaper {
 					}, this.linking),
 				);
 			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
+			if (pages.pages(this.canvas).length > 1) item("allPages", false, () => button("network", t(this.allPages ? "infinitePaper.allPages.on" : "infinitePaper.allPages"), () => this.toggleAllPages(), this.allPages));
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
 			if (info) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
 		}
@@ -1881,6 +1894,8 @@ export class InfinitePaper {
 			} else this.newCardInline(x, y);
 			return;
 		}
+		// In the map of all pages, a card opens its page there (study it by pages).
+		if (this.allPages && card) return this.openPageOf(card);
 		const edge = card ? null : this.edgeAt(x, y);
 		this.selEdge = edge;
 		this.select(card ? [card] : []);
@@ -3771,6 +3786,33 @@ export class InfinitePaper {
 			);
 		const r = at.getBoundingClientRect();
 		menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+	}
+
+	/** Shows every page at once as one map, or back to the page shown. */
+	toggleAllPages(): void {
+		this.allPages = !this.allPages;
+		this.sel.clear();
+		this.boardChanged();
+		this.build();
+		this.renderBar();
+		this.fitAll();
+	}
+
+	/** From the map of all pages: the page `card` is on, with the view on that card. */
+	private openPageOf(card: string): void {
+		const pages = pagesHost.api;
+		const n = this.canvas.nodes.get(card);
+		if (!pages || !n) return;
+		this.allPages = false;
+		pages.show(this.canvas, pages.pageOf(n));
+		this.pageShown();
+		this.build();
+		this.renderBar();
+		const c = this.native.cards.find((v) => v.id === card);
+		if (c) {
+			const b = boxIn(c.f ?? "", { x: c.x, y: c.y, width: c.w, height: c.h }, this.cam.f ?? "");
+			this.flyTo({ ...this.cam, cx: b.x + b.width / 2, cy: b.y + b.height / 2 });
+		}
 	}
 
 	/** The card whose paper is shown now (the bar leads back to it), if the page shown is one. */
