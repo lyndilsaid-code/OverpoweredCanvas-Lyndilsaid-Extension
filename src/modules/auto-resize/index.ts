@@ -63,8 +63,18 @@ function shapeOf(node: CanvasNodeLike): ShapeName | null {
  */
 function sizeFor(node: CanvasNodeLike, axis: "x" | "y", shortfall: number): number {
 	const shape = shapeOf(node);
-	const room = textRoom(shape, node.width, node.height)[axis] + shortfall;
-	return sizeForTextRoom(shape, axis, axis === "x" ? node.height : node.width, room, 1, axis === "x" ? MAX_WIDTH : MAX_HEIGHT);
+	// A card whose content is drawn smaller or bigger (Infinite paper's cardScale): its text is
+	// measured in its own units, the card's room is in board units.
+	const k = contentScale(node);
+	const room = textRoom(shape, node.width, node.height)[axis] + shortfall * k;
+	return sizeForTextRoom(shape, axis, axis === "x" ? node.height : node.width, room, 1, (axis === "x" ? MAX_WIDTH : MAX_HEIGHT) * k);
+}
+
+/** Board units per unit of the card's content: 1, or its scale when its content is drawn scaled. */
+function contentScale(node: CanvasNodeLike): number {
+	if (!node.nodeEl.hasClass("opc-card-scaled")) return 1;
+	const k = parseFloat(node.nodeEl.style.getPropertyValue("--opc-card-scale"));
+	return Number.isFinite(k) && k > 0 ? k : 1;
 }
 
 /**
@@ -174,7 +184,7 @@ function fittedWidth(node: CanvasNodeLike, max: number): number | null {
 	const content = node.contentEl;
 	if (!content || !content.isConnected || node.isEditing) return null;
 	const w = previewWidths(node, content);
-	return w ? Math.min(max, sizeFor(node, "x", w.needed - w.available + 2)) : null;
+	return w ? Math.min(max * contentScale(node), sizeFor(node, "x", w.needed - w.available + 2)) : null;
 }
 
 /**
@@ -196,7 +206,7 @@ function setWidth(node: CanvasNodeLike, width: number): void {
 	const left = sides.has("left");
 	const right = sides.has("right");
 	const keepRight = right && !left ? true : left && !right ? false : sides.size ? null : canvasDirection(node.canvas) === "rtl";
-	const x = keepRight === null ? Math.round(center - width / 2) : keepRight ? node.x + node.width - width : node.x;
+	const x = keepRight === null ? (contentScale(node) >= 1 ? Math.round(center - width / 2) : center - width / 2) : keepRight ? node.x + node.width - width : node.x;
 	if (x === node.x) node.resize({ width, height: node.height });
 	else node.moveAndResize({ x, y: node.y, width, height: node.height });
 	if (keepRight === null) centers.set(node, { x: node.x, width: node.width, center });
@@ -255,32 +265,36 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				fittedText.set(node, "");
 				return;
 			}
-			const min = node.canvas.config.minContainerDimension;
+			// A card drawn scaled (Infinite paper): its sizes and margins scale with it, and are not rounded.
+			const k = contentScale(node);
+			const rnd = (v: number) => (k >= 1 ? Math.round(v) : v);
+			const min = node.canvas.config.minContainerDimension * k;
 			let width = node.width;
 			let widthChanged = false;
 			const extra = ctx.data.node(node).get();
 			const mode = modeOf(extra);
 			// A shaped card keeps room for its text inside the outline.
-			const shapeMin = extra.kind === undefined && extra.shape ? shapeMinSize(extra.shape, node.canvas.config.defaultTextNodeDimensions) : null;
+			const shapeBase = extra.kind === undefined && extra.shape ? shapeMinSize(extra.shape, node.canvas.config.defaultTextNodeDimensions) : null;
+			const shapeMin = shapeBase ? { width: shapeBase.width * k, height: shapeBase.height * k } : null;
 			if (mode === "fit") {
 				const text = node.text ?? "";
 				const known = fittedText.get(node);
 				if (known === undefined) fittedText.set(node, text);
 				const textChanged = known !== undefined && known !== text;
 				// Cards an earlier version shrank to the smallest width while their text was not shown yet.
-				const shrunk = node.width <= FIT_MIN_WIDTH + 4;
+				const shrunk = node.width <= (FIT_MIN_WIDTH + 4) * k;
 				if (textChanged || refitWidth.has(node) || shrunk) {
 					// While editing the width stays; it fits again once the text is shown.
 					const target = fittedWidth(node, ctx.settings.maxWidth);
 					if (target !== null) {
-						const fitted = Math.max(Math.min(FIT_MIN_WIDTH, ctx.settings.maxWidth), min, shapeMin?.width ?? 0, Math.round(target));
+						const fitted = Math.max(Math.min(FIT_MIN_WIDTH, ctx.settings.maxWidth) * k, min, shapeMin?.width ?? 0, rnd(target));
 						// A shrunk card only grows back.
 						width = textChanged || refitWidth.has(node) ? fitted : Math.max(node.width, fitted);
 						fittedText.set(node, text);
 						refitWidth.delete(node);
 					}
 				}
-				if (Math.abs(width - node.width) > 1) {
+				if (Math.abs(width - node.width) > k) {
 					setWidth(node, width);
 					node.render();
 					widthChanged = true;
@@ -288,12 +302,12 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			} else if (mode === "width") {
 				const target = neededWidth(node);
 				// "Wrap at the maximum width": grows up to it, then the lines wrap (height follows).
-				const cap = extra.autoWrap ? Math.max(ctx.settings.maxWidth, min, shapeMin?.width ?? 0) : MAX_WIDTH;
+				const cap = extra.autoWrap ? Math.max(ctx.settings.maxWidth * k, min, shapeMin?.width ?? 0) : MAX_WIDTH * k;
 				if (target !== null) {
-					width = Math.min(cap, Math.max(min, floors.get(node) ?? 0, shapeMin?.width ?? 0, Math.round(target)));
-					node.nodeEl.toggleAttribute("data-opc-wrap", !!extra.autoWrap && Math.round(target) > cap);
+					width = Math.min(cap, Math.max(min, floors.get(node) ?? 0, shapeMin?.width ?? 0, rnd(target)));
+					node.nodeEl.toggleAttribute("data-opc-wrap", !!extra.autoWrap && rnd(target) > cap);
 				}
-				if (Math.abs(width - node.width) > 1) {
+				if (Math.abs(width - node.width) > k) {
 					setWidth(node, width);
 					node.render();
 					widthChanged = true;
@@ -301,10 +315,10 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			}
 			const target = neededHeight(node);
 			if (target === null) return;
-			const height = Math.max(min, shapeMin?.height ?? 0, Math.round(target));
+			const height = Math.max(min, shapeMin?.height ?? 0, rnd(target));
 			// A width within a pixel was left alone above: resizing to the same size would still
 			// redraw the card's arrows (and drop a label the core has just opened for editing).
-			if (Math.abs(height - node.height) <= 1 && !widthChanged) return;
+			if (Math.abs(height - node.height) <= k && !widthChanged) return;
 			node.resize({ width: node.width, height });
 			node.render();
 			// An automatic fit is not a user action: fold it into the current undo step.
