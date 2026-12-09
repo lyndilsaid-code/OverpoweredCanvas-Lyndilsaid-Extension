@@ -1379,7 +1379,7 @@ export const tutorialsEn = {
 	"tut.ipaper.frames.task": "Make two children of the card, then drag one onto the other and let go on **Group with this**.",
 	"tut.ipaper.frames.touch": "No keyboard? Everything here is done with a finger: drag the card and lift it on the choice.",
 	"tut.ipaper.deep.title": "Zoom far in",
-	"tut.ipaper.deep.body": "Pinch with two fingers, use Ctrl+wheel or the zoom buttons. The zoom has no end: keep going in and the bar shows the zoom as a power of ten (1·10³⁰ % and beyond). A line can hold a whole drawing inside it, and that drawing another, at any depth. Drag with one finger (or the wheel) to move. Fingers move and zoom the view at any time, even with the pen on; a palm resting while the pen writes is ignored. Cards made, moved or resized deep in the zoom keep their exact place there too, at any depth, like the writing.",
+	"tut.ipaper.deep.body": "Pinch with two fingers, use Ctrl+wheel or the zoom buttons. The zoom has no end: keep going in and the bar shows the zoom as a power of ten (1·10³⁰ % and beyond). A line can hold a whole drawing inside it, and that drawing another, at any depth. Drag with one finger (or the wheel) to move. Fingers move and zoom the view at any time, even with the pen on; a palm resting while the pen writes is ignored. Cards made, moved or resized deep in the zoom keep their exact place there too, at any depth, like the writing. Scale, Arrange the frames and blocks dropped from the drawer are exact deep in the zoom too.",
 	"tut.ipaper.deep.task": "Zoom in until the zoom level in the bar shows at least 10,000%.",
 	"tut.ipaper.deep.touch": "With two fingers: pinch outward, several times.",
 	"tut.ipaper.draw.title": "Draw at any depth",

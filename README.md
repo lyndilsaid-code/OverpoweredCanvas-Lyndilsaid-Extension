@@ -226,7 +226,8 @@ rename, move to a folder, move to the view of now, delete, sort. The zoom button
 (×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Cards made, moved or resized deep in the zoom are kept
-the same way (`cardFrame`), so they stay exactly in place at any depth too. Only what is on
+the same way (`cardFrame`), so they stay exactly in place at any depth too, and so do **Scale**, **Arrange the
+frames**, the grid order read from the paper and blocks dropped from the drawer. Only what is on
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
 smooth. Card text is drawn at any zoom, even letters far bigger than the screen. With more than one page, **All pages as one map** shows every page at once, each hanging by a
 connector from the card that leads to it; tap a card there to open its page. As on the board, the tools sit on a bar at the bottom and the view's buttons (zoom,
