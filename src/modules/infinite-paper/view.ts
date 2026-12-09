@@ -15,10 +15,10 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { Menu, Notice, normalizePath, setIcon, TFile, type App } from "obsidian";
-import { infinitePaperHost } from "./api";
+import { Menu, Notice, setIcon, type App } from "obsidian";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import type { ModuleContext } from "../../core/module";
+import type { PaperPattern } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
 import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
@@ -423,12 +423,6 @@ export class InfinitePaper {
 		if (page !== this.page) queueMicrotask(() => !this.destroyed && this.pageShown());
 	}
 
-	/** The file a card shows changed (a card's own paper): it is drawn again. */
-	fileChanged(id: string): void {
-		this.cardLayer.invalidate(id);
-		this.request();
-	}
-
 	/** Theme or settings changed. */
 	refresh(): void {
 		this.theme = null;
@@ -454,7 +448,7 @@ export class InfinitePaper {
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
 			const fill = n.color ? colorAt(n.nodeEl, n.color) : "";
 			const usable = fill && !fill.includes("var(");
-			const isLink = !!pages?.isLink(this.canvas, n.id);
+			const isLink = !extra.paperCard && !!pages?.isLink(this.canvas, n.id);
 			const text = type === "text" && !isLink ? plainText(n.text ?? "") : "";
 			const k = extra.cardScale ?? 1;
 			this.ownSize.set(n.id, { w: n.width / k, h: n.height / k });
@@ -1146,8 +1140,8 @@ export class InfinitePaper {
 		};
 		const step = this.step();
 		// Inside a card's own paper: back to the paper that holds it.
-		const back = infinitePaperHost.back.get(this.canvas.view?.file?.path ?? "");
-		if (back) button("arrow-up-left", t("infinitePaper.inner.back", { name: back.split("/").pop()?.replace(/\.canvas$/, "") ?? "" }), () => this.goBack());
+		const outer = this.outerCard();
+		if (outer) button("arrow-up-left", t("infinitePaper.inner.back", { name: pagesHost.api?.title(this.canvas, pagesHost.api.pageOf(this.canvas.nodes.get(outer)!)) || (this.canvas.view?.file?.basename ?? "") }), () => this.goBack());
 		button("zoom-out", t("infinitePaper.zoomOut"), () => this.zoomBy(fasterFactor(1 / step, navSpeed.z)));
 		this.zoomLabel = bar.createEl("button", { cls: "opc-paper-zoom", attr: { "aria-label": t("infinitePaper.actualSize") } });
 		this.zoomLabel.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1379,6 +1373,8 @@ export class InfinitePaper {
 		this.pageCams.set(this.page, this.camera());
 		this.page = page;
 		this.sheetIdx = 0;
+		// Back from a card's own paper: the pictures of such cards show what was written there.
+		for (const n of this.canvas.nodes.values()) if (this.ctx.data.node(n).get().paperCard) this.cardLayer.invalidate(n.id);
 		this.build();
 		this.renderBar();
 		const saved = this.pageCams.get(page);
@@ -1460,13 +1456,14 @@ export class InfinitePaper {
 		if (link) menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.follow")).setIcon("arrow-right-from-line").onClick(() => this.follow(link)));
 		if (!this.canvas.readonly) {
 			const card = this.cardAt(clientX, clientY);
-			if (card) menu.addItem((i) => i.setTitle(t("infinitePaper.card.edit")).setIcon("pencil").onClick(() => this.editCard(card)));
+			if (card && this.innerPageOf(card) !== null) menu.addItem((i) => i.setTitle(t("infinitePaper.inner.enter")).setIcon("log-in").onClick(() => this.enterPaperCard(card)));
+			else if (card) menu.addItem((i) => i.setTitle(t("infinitePaper.card.edit")).setIcon("pencil").onClick(() => this.editCard(card)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.card.new")).setIcon("square-plus").onClick(() => this.newCardAt(clientX, clientY)));
-			if (this.canvas.view?.file) menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => void this.newPaperCardAt(clientX, clientY)));
 		}
 		if (pagesHost.api && !this.canvas.readonly) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
 		}
 		if (this.sheets.length) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.goSheet(this.sheetAt() + 1)));
@@ -1773,8 +1770,8 @@ export class InfinitePaper {
 			if (this.canvas.readonly) return;
 			if (card) {
 				const n = this.canvas.nodes.get(card);
-				if (n && nodeType(n) === "text") this.startEdit(card);
-				else if (this.paperFileOf(card)) this.enterPaperCard(card);
+				if (this.innerPageOf(card) !== null) this.enterPaperCard(card);
+				else if (n && nodeType(n) === "text") this.startEdit(card);
 			} else this.newCardInline(x, y);
 			return;
 		}
@@ -3116,8 +3113,8 @@ export class InfinitePaper {
 		};
 		const nodes0 = (list: string[]) => list.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
-		if (one && nodeType(one) === "text") button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
-		if (one && this.paperFileOf(one.id)) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
+		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
+		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
 		if (one && nodeType(one) !== "group") {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
@@ -3126,6 +3123,8 @@ export class InfinitePaper {
 		// The card's color (its border on the board): the six colors, none, or one of your own.
 		const colored = nodes0(ids);
 		if (colored.length) button("palette", t("infinitePaper.card.color"), () => this.colorMenu(colored, bar));
+		const patterned = colored.filter((n) => nodeType(n) !== "group" && this.ctx.data.node(n).get().kind !== "ink");
+		if (patterned.length) button("grid-3x3", t("paper.pattern"), () => this.patternMenu(patterned, bar));
 		// Everything the board's card menu offers (auto layout, fit, templates, pages…).
 		button("more-horizontal", t("infinitePaper.card.more"), () => {
 			const menu = new Menu();
@@ -3356,64 +3355,95 @@ export class InfinitePaper {
 
 	// ---------- cards that hold an infinite paper of their own ----------
 
-	/** The canvas file a card shows, when it is one (that card is a paper of its own). */
-	private paperFileOf(id: string): TFile | null {
+	/** A card holding a paper of its own: the page (of this same canvas) it opens, if it is one. */
+	private innerPageOf(id: string): string | null {
 		const n = this.canvas.nodes.get(id);
-		if (!n || nodeType(n) !== "file") return null;
-		const file = n.file ?? (n.filePath ? this.app.vault.getAbstractFileByPath(n.filePath) : null);
-		return file instanceof TFile && file.extension === "canvas" ? file : null;
+		const pages = pagesHost.api;
+		if (!n || !pages || !this.ctx.data.node(n).get().paperCard) return null;
+		const link = pages.links(this.canvas).find((l) => l.anchor === id);
+		const root = link ? this.canvas.nodes.get(link.root) : undefined;
+		return root ? pages.pageOf(root) : null;
 	}
 
-	/** A new card holding an infinite paper of its own: a new canvas next to this note, shown in the card. */
-	async newPaperCardAt(clientX: number, clientY: number): Promise<void> {
-		const own = this.canvas.view?.file;
-		if (!own || this.canvas.readonly) return;
+	/**
+	 * A new card holding an infinite paper of its own: a page of this canvas (only the page shown
+	 * is drawn, so what it holds costs nothing out here), its picture in the card.
+	 */
+	newPaperCardAt(clientX: number, clientY: number): void {
+		const pages = pagesHost.api;
+		if (!pages || this.canvas.readonly) return void new Notice(this.ctx.t("infinitePaper.noPages"));
 		const at = this.toBoard(clientX, clientY);
 		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
-		const folder = own.parent && own.parent.path !== "/" ? `${own.parent.path}/` : "";
-		const base = `${own.basename} - ${this.ctx.t("infinitePaper.inner.name")}`;
-		let path = "";
-		for (let i = 1; i < 1000; i++) {
-			path = normalizePath(`${folder}${base} ${i}.canvas`);
-			if (!this.app.vault.getAbstractFileByPath(path)) break;
-		}
-		try {
-			await this.app.vault.create(path, JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }, null, "\t"));
-		} catch (e) {
-			new Notice(String(e));
-			return;
-		}
+		const title = `${this.ctx.t("infinitePaper.inner.name")} ${pages.pages(this.canvas).length + 1}`;
+		const made = pages.newLinkedPage(this.canvas, at, title, k);
+		if (!made) return;
+		const anchor = pages.links(this.canvas).find((l) => l.root === made.root.id)?.anchor;
+		const node = anchor ? this.canvas.nodes.get(anchor) : undefined;
+		if (!node) return;
 		const width = 480 * k;
 		const height = 340 * k;
-		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
-		const id = randomId();
 		mutate(this.ctx, this.canvas, () => {
-			this.canvas.importData({ nodes: [{ id, type: "file", file: path, x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+			this.ctx.data.node(node).set({ paperCard: true, linkSign: undefined, ...(k !== 1 ? { cardScale: k } : {}) });
+			node.moveAndResize({ x: at.x - width / 2, y: at.y - height / 2, width, height });
 		});
-		this.sel = new Set([id]);
+		this.sel = new Set([node.id]);
 		this.boardChanged();
 	}
 
-	/** Goes into a card's own infinite paper (its canvas, in this tab); its bar leads back here. */
+	/** Goes into a card's own paper (its page); the bar's back arrow returns to the card. */
 	enterPaperCard(id: string): void {
-		const file = this.paperFileOf(id);
-		const from = this.canvas.view?.file?.path;
-		const leaf = (this.canvas.view as { leaf?: { openFile(f: TFile): Promise<void> } } | undefined)?.leaf;
-		if (!file || !from || !leaf) return;
-		infinitePaperHost.back.set(file.path, from);
-		infinitePaperHost.openNext = file.path;
-		void leaf.openFile(file);
+		const pages = pagesHost.api;
+		if (!pages || !this.innerPageOf(id)) return;
+		pages.follow(this.canvas, id);
+		this.pageShown();
 	}
 
-	/** Back to the paper this one was entered from (a card of it holds this one). */
+	/** The cards' background: plain, squares, lines or dots (one undo step). */
+	private patternMenu(nodes: CanvasNodeLike[], at: HTMLElement): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		const now = this.ctx.data.node(nodes[0]!).get().cardPattern;
+		const options: [PaperPattern | undefined, string][] = [[undefined, "paper.pattern.plain"], ["grid", "paper.pattern.grid"], ["lines", "paper.pattern.lines"], ["dots", "paper.pattern.dots"]];
+		for (const [value, key] of options)
+			menu.addItem((i) =>
+				i
+					.setTitle(t(key as "paper.pattern.plain"))
+					.setChecked(now === value)
+					.onClick(() => {
+						mutate(this.ctx, this.canvas, () => {
+							for (const n of nodes) this.ctx.data.node(n).set({ cardPattern: value });
+						});
+						for (const n of nodes) {
+							this.ctx.redecorate(n);
+							this.cardLayer.invalidate(n.id);
+						}
+						this.request();
+					}),
+			);
+		const r = at.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+	}
+
+	/** The card whose paper is shown now (the bar leads back to it), if the page shown is one. */
+	private outerCard(): string | null {
+		const pages = pagesHost.api;
+		if (!pages || !this.page) return null;
+		for (const l of pages.links(this.canvas)) {
+			const root = this.canvas.nodes.get(l.root);
+			const anchor = this.canvas.nodes.get(l.anchor);
+			if (root && anchor && pages.pageOf(root) === this.page && this.ctx.data.node(anchor).get().paperCard) return l.anchor;
+		}
+		return null;
+	}
+
+	/** Back to the card that holds the paper shown. */
 	private goBack(): void {
-		const here = this.canvas.view?.file?.path;
-		const to = here ? infinitePaperHost.back.get(here) : undefined;
-		const file = to ? this.app.vault.getAbstractFileByPath(to) : null;
-		const leaf = (this.canvas.view as { leaf?: { openFile(f: TFile): Promise<void> } } | undefined)?.leaf;
-		if (!(file instanceof TFile) || !leaf) return;
-		infinitePaperHost.openNext = file.path;
-		void leaf.openFile(file);
+		const pages = pagesHost.api;
+		const card = this.outerCard();
+		const root = card ? pages?.links(this.canvas).find((l) => l.anchor === card)?.root : undefined;
+		if (!pages || !root) return;
+		pages.follow(this.canvas, root);
+		this.pageShown();
 	}
 
 	/** Moves the dragged link with the finger (on screen only until it is dropped). */

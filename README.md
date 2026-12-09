@@ -203,8 +203,9 @@ and a group left with one card goes away. Cards stay where they are put and boxe
 band or a group by its outline to move its cards, tap it to collapse it or remove it (the cards stay). Everything
 collapses: the round button beside a card with children folds its branch away and shows how many cards it hides, and a
 collapsed frame or group is a small box with that number (tap to open it). A card can hold an infinite paper of its own (hold a finger on the paper → **New
-infinite paper card here**): a canvas file of its own next to the note, shown as a small picture in the card; double-tap
-it or tap **Go into its paper** to write in it, and the arrow at the start of its bar leads back. A card pulled out of another
+infinite paper card here**): a page of the same canvas, shown as a small picture in the card and drawn only while you are
+in it; double-tap it or tap **Go into its paper** to write in it, and the arrow at the start of its bar leads back.
+**Background** on a selected card's bar gives it squares, lines or dots (on the board too). A card pulled out of another
 takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
 **Add a sibling card**, **Color** (the six colors, none or any color), **More** (the board's own card or connector
 menu: auto layout, fit, templates…), and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion;
