@@ -14,6 +14,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { CardFaces, wrapBlocks } from "../presentation/card-face";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
 import type { PaperCamera, PaperCard } from "./render";
+import { drawThumb, themeOf } from "./thumb";
 
 /** Screen px per card px past which the canvas draws the card instead (the text is then letters metres high). */
 export const CARD_MAX_SCALE = 48;
@@ -216,6 +217,16 @@ export class CardLayer {
 			if (file && IMAGE_EXTENSIONS.has(file.extension.toLowerCase()) && !data.subpath) {
 				const content = container.createDiv({ cls: "canvas-node-content media-embed image-embed is-loaded" });
 				content.createEl("img", { attr: { src: this.app.vault.getResourcePath(file), draggable: "false" } });
+				return;
+			}
+			// A paper of its own (a canvas): a picture of it, fitted; going into it opens it.
+			if (file && file.extension === "canvas") {
+				shell.addClass("opc-paper-inner");
+				const content = container.createDiv({ cls: "canvas-node-content opc-paper-inner-view" });
+				const pic = content.createEl("canvas");
+				pic.style.width = "100%";
+				pic.style.height = "100%";
+				void drawThumb(this.app, file, pic, place.w, place.h, themeOf(content));
 				return;
 			}
 			// Notes, PDFs and other files: Obsidian's own embed of the file.

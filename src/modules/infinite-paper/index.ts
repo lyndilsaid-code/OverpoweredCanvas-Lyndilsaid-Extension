@@ -50,11 +50,13 @@ export const infinitePaperModule = defineModule<Settings>({
 		const papers = new Map<CanvasLike, InfinitePaper>();
 
 		/** The view of each note is kept on this device. */
-		const key = (canvas: CanvasLike) => `opc-paper|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
+		const key = (canvas: CanvasLike, path = canvas.view?.file?.path ?? "") => `opc-paper|${ctx.app.vault.getName()}|${path}`;
+		/** The file each paper shows (a tab can open another canvas in the same view). */
+		const paths = new Map<CanvasLike, string>();
 		const timers = new Map<CanvasLike, number>();
 		const store = (canvas: CanvasLike, state: PaperState) => {
 			try {
-				window.localStorage.setItem(key(canvas), JSON.stringify(state));
+				window.localStorage.setItem(key(canvas, paths.get(canvas)), JSON.stringify(state));
 			} catch {
 				// Storage can be off: the view is just not remembered.
 			}
@@ -70,10 +72,11 @@ export const infinitePaperModule = defineModule<Settings>({
 		const close = (canvas: CanvasLike) => {
 			const paper = papers.get(canvas);
 			if (!paper) return;
-			papers.delete(canvas);
 			window.clearTimeout(timers.get(canvas));
 			timers.delete(canvas);
 			store(canvas, paper.state());
+			papers.delete(canvas);
+			paths.delete(canvas);
 			paper.destroy();
 			canvas.wrapperEl.removeClass("opc-paper-open");
 		};
@@ -96,6 +99,7 @@ export const infinitePaperModule = defineModule<Settings>({
 					load(canvas),
 				);
 				papers.set(canvas, paper);
+				paths.set(canvas, canvas.view?.file?.path ?? "");
 			} catch (e) {
 				canvas.wrapperEl.removeClass("opc-paper-open");
 				logError("infinite-paper: open", e);
@@ -132,10 +136,23 @@ export const infinitePaperModule = defineModule<Settings>({
 			const path = canvas.view?.file?.path;
 			if (!path || autoDone.get(canvas) === path) return;
 			autoDone.set(canvas, path);
-			if (!papers.has(canvas) && (ctx.settings.openAll || ctx.data.root(canvas).get().paperView)) open(canvas);
+			// Another canvas opened in this tab (going into a paper card, or back): its own paper, or none.
+			if (papers.has(canvas) && paths.get(canvas) !== path) close(canvas);
+			const asked = infinitePaperHost.openNext === path;
+			if (asked) delete infinitePaperHost.openNext;
+			if (!papers.has(canvas) && (asked || ctx.settings.openAll || ctx.data.root(canvas).get().paperView)) open(canvas);
 		};
 		ctx.on("data-load", (c) => auto(c));
 		ctx.registerEvent(ctx.app.workspace.on("css-change", () => papers.forEach((p) => p.refresh())));
+		// A card's own paper changed (written in another tab): its picture follows.
+		ctx.registerEvent(
+			ctx.app.vault.on("modify", (file) => {
+				if (!file.path.endsWith(".canvas")) return;
+				papers.forEach((p, canvas) => {
+					for (const n of canvas.nodes.values()) if (n.filePath === file.path || n.file?.path === file.path) p.fileChanged(n.id);
+				});
+			}),
+		);
 
 		ctx.register(() => [...papers.keys()].forEach(close));
 		infinitePaperHost.paper = (canvas) => papers.get(canvas) ?? null;
