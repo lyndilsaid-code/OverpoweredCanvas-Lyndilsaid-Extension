@@ -35,9 +35,11 @@ import { routeEdge, routingState } from "../edge-routing";
 import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
+import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
 import { besideOf, boxesOf, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, levelOf, without, type Level, type PaperBox } from "./structure";
 import { gridLookHost, type GridLook } from "../presentation/api";
-import { ungroup } from "../presentation/toc-layout";
+import { cardsOf, isGroup, namedGroups, rowFrame, setGroupName, ungroup, type TocBlock, type TocTree } from "../presentation/toc-layout";
+import { gridRects, type GridTree } from "../presentation/named-board";
 import { copyCardStyle } from "../mindmap/new-card";
 import { recordChild } from "../mindmap/order-store";
 import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -1977,6 +1979,7 @@ export class InfinitePaper {
 				if (extra.anchor && moved.has(extra.anchor)) continue;
 				this.placeCarrier(n, extra, { ...it.c.frame, x: it.c.frame.x, y: it.c.frame.y }, it.c.f, { dx: it.dx, dy: it.dy, f: 1 });
 			}
+			this.fitNames();
 		});
 		this.boardChanged();
 	}
@@ -2161,6 +2164,8 @@ export class InfinitePaper {
 		const boxCards: PaperCard[] = [];
 		const extra: PaperEdge[] = [];
 		const framed = new Map<string, Set<string>>();
+		/** The boxes naming groups (drawn as the group's name, not as cards). */
+		const names = new Set<string>();
 		const t = this.ctx.t;
 		for (const { parent, level } of this.levels) {
 			for (const b of boxesOf(parent, level, rect)) {
@@ -2180,7 +2185,9 @@ export class InfinitePaper {
 					// The group's own outline first, then its depth's preset, then the grid's defaults.
 					const preset = look.levels[b.depth] ?? {};
 					const color = (b.style.colorSet ? b.style.color : undefined) ?? preset.color ?? b.style.color;
-					box = { kind: "group", color: css(color), width: b.style.width ?? preset.width ?? look.group.width, line: b.style.line ?? preset.line ?? look.group.line, radius: b.style.radius ?? preset.radius ?? look.group.radius, ...(label ? { folded: label } : {}) };
+					const named = nameBox(this.canvas, b.style.card);
+					if (named) names.add(named.id);
+					box = { kind: "group", color: css(color), width: b.style.width ?? preset.width ?? look.group.width, line: b.style.line ?? preset.line ?? look.group.line, radius: b.style.radius ?? preset.radius ?? look.group.radius, ...(label ? { folded: label } : {}), ...(named ? { name: nameOf(named) } : {}) };
 				}
 				const scale = b.kind === "frame" ? s : Math.min(...b.cards.map((id) => rect(id)?.s ?? 1)) || 1;
 				boxCards.push({ id: `box:${b.id}`, x: b.x, y: b.y, w: b.w, h: b.h, fill: "", border: "", label: "", group: true, zIndex: -1, scale, box });
@@ -2199,7 +2206,7 @@ export class InfinitePaper {
 		}
 		for (const e of this.edges) if (e.id && framed.get(e.from)?.has(e.to)) this.hiddenEdges.add(e.id);
 		const edges = [...this.edges.filter((e) => !e.id || !this.hiddenEdges.has(e.id)), ...extra];
-		return { cards: [...boxCards, ...this.cards], edges };
+		return { cards: [...boxCards, ...(names.size ? this.cards.filter((c) => !names.has(c.id)) : this.cards)], edges };
 	}
 
 	/** Collapse / expand buttons for the cards with children that are large enough on screen. */
@@ -2266,6 +2273,12 @@ export class InfinitePaper {
 				.setIcon(box.folded ? "unfold-vertical" : "fold-vertical")
 				.onClick(() => this.toggleFold(box.id, true)),
 		);
+		menu.addItem((i) => i.setTitle(t("infinitePaper.frame.arrange")).setIcon("layout-grid").onClick(() => this.arrangeFrames(box.parent)));
+		if (box.kind === "group" && (namedGroupsHost.enabled || nameBox(this.canvas, box.style.card))) {
+			const named = !!nameBox(this.canvas, box.style.card);
+			menu.addItem((i) => i.setTitle(t(named ? "namedGroups.rename" : "namedGroups.nameGroup")).setIcon(named ? "pencil" : "heading").onClick(() => this.nameGroupBox(box)));
+			if (named) menu.addItem((i) => i.setTitle(t("namedGroups.unname")).setIcon("x").onClick(() => this.unnameGroupBox(box)));
+		}
 		menu.addItem((i) =>
 			i
 				.setTitle(t(box.kind === "frame" ? "infinitePaper.frame.dissolve" : "infinitePaper.group.dissolve"))
@@ -2472,6 +2485,113 @@ export class InfinitePaper {
 		if (Object.keys(level.frames).length) frames[parent] = level.frames;
 		else delete frames[parent];
 		root.set({ tocLayouts: layouts, tocFrames: Object.keys(frames).length ? frames : undefined });
+		this.fitNames();
+	}
+
+	/**
+	 * Named groups keep their box on the board (the grid's name card: a group whose label is the
+	 * name) around their cards where they stand on the paper. Run inside the caller's undo step.
+	 */
+	private fitNames(): void {
+		const root = this.ctx.data.root(this.canvas).get();
+		for (const [parent, arr] of Object.entries(root.tocLayouts ?? {})) {
+			if (!namedGroups(arr).size || !this.canvas.nodes.has(parent)) continue;
+			const level = levelOf(arr, root.tocFrames?.[parent], this.kidsOf(parent), this.look().perRow);
+			const rect = (id: string) => {
+				const n = this.canvas.nodes.get(id);
+				if (!n || isOffBoard(n)) return null;
+				return { x: n.x, y: n.y, w: n.width, h: n.height, s: this.ctx.data.node(n).get().cardScale ?? 1 };
+			};
+			for (const b of boxesOf(parent, level, rect)) {
+				const box = b.kind === "group" ? nameBox(this.canvas, b.style.card) : null;
+				if (!box) continue;
+				if (Math.abs(box.x - b.x) > 0.5 || Math.abs(box.y - b.y) > 0.5 || Math.abs(box.width - b.w) > 0.5 || Math.abs(box.height - b.h) > 0.5) box.moveAndResize({ x: b.x, y: b.y, width: b.w, height: b.h });
+			}
+		}
+	}
+
+	/**
+	 * Arranges a card's children as the grid shows them: each frame's rows and groups in order,
+	 * the frames one under another beside the card (frame 0, its plain children, first). One undo step.
+	 */
+	arrangeFrames(parent: string): void {
+		const mother = this.canvas.nodes.get(parent);
+		if (!mother || this.canvas.readonly) return;
+		const level = this.storedLevel(parent);
+		const byFrame = new Map<number, TocBlock[][]>();
+		for (const row of level.arr.rows) {
+			const f = rowFrame(row, level.frames);
+			byFrame.set(f, [...(byFrame.get(f) ?? []), row]);
+		}
+		if (!byFrame.size) return;
+		const tree = (t: TocTree): string | GridTree => (typeof t === "string" ? t : { dir: t.dir, items: t.items.map(tree), ...(t.group ? { box: t.group.id } : {}) });
+		const block = (b: TocBlock): string | GridTree => {
+			const inner = tree(b.tree);
+			if (!isGroup(b) || b.stack) return inner;
+			return typeof inner === "string" ? { dir: "col", items: [inner], box: b.id } : { ...inner, box: b.id };
+		};
+		const ms = this.ctx.data.node(mother).get().cardScale ?? 1;
+		let y = mother.y;
+		const x = mother.x + mother.width + 120 * ms;
+		const moves = new Map<string, { x: number; y: number }>();
+		for (const f of [...byFrame.keys()].sort((a, b) => a - b)) {
+			const rows = byFrame.get(f)!;
+			const cells = rows.flatMap((r) => r.flatMap((b) => cardsOf(b.tree)));
+			const nodes = cells.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+			if (!nodes.length) continue;
+			// Laid out in the cards' own units (gaps and margins scale with them).
+			const s = Math.min(...nodes.map((n) => this.ctx.data.node(n).get().cardScale ?? 1)) || 1;
+			const sizes = new Map(nodes.map((n) => [n.id, { width: n.width / s, height: n.height / s }]));
+			const grid: GridTree = { dir: "col", items: rows.map((r) => ({ dir: "row" as const, items: r.map(block) })) };
+			const padX = f ? FRAME_PAD : 0;
+			const padY = f ? FRAME_PAD + FRAME_HEAD : 0;
+			const rects = gridRects(grid, sizes, { x: 0, y: 0 });
+			let bottom = 0;
+			for (const id of cells) {
+				const r = rects.get(id);
+				if (!r) continue;
+				moves.set(id, { x: x + (padX + r.x) * s, y: y + (padY + r.y) * s });
+				bottom = Math.max(bottom, r.y + r.height);
+			}
+			y += (padY + bottom + (f ? FRAME_PAD : 0) + 48) * s;
+		}
+		mutate(this.ctx, this.canvas, () => {
+			for (const [id, at] of moves) {
+				const n = this.canvas.nodes.get(id);
+				if (n && (Math.abs(n.x - at.x) > 0.01 || Math.abs(n.y - at.y) > 0.01)) n.moveAndResize({ x: at.x, y: at.y, width: n.width, height: n.height });
+			}
+			this.fitNames();
+		});
+		this.boardChanged();
+	}
+
+	/** Gives a group a name (the grid's named group: a level of the hierarchy), or edits it. One undo step. */
+	private nameGroupBox(box: PaperBox): void {
+		const t = this.ctx.t;
+		const named = nameBox(this.canvas, box.style.card);
+		new NameModal(this.app, t(named ? "namedGroups.rename" : "namedGroups.nameGroup"), t("namedGroups.rename"), named ? nameOf(named) : "", t("infinitePaper.card.save"), (name) => {
+			const label = name.trim() || namedGroupsHost.defaultName();
+			mutate(this.ctx, this.canvas, () => {
+				if (named) return setName(named, label);
+				const cells = box.cards.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+				const made = createNameBox(this.canvas, cells, label);
+				if (!made) return;
+				const at = this.storedLevel(box.parent);
+				this.saveLevel(box.parent, { arr: setGroupName(at.arr, box.id, made.id), frames: at.frames });
+			});
+			this.boardChanged();
+		}).open();
+	}
+
+	/** Takes a group's name away (its box goes, the cards stay). One undo step. */
+	private unnameGroupBox(box: PaperBox): void {
+		const named = nameBox(this.canvas, box.style.card);
+		mutate(this.ctx, this.canvas, () => {
+			const at = this.storedLevel(box.parent);
+			this.saveLevel(box.parent, { arr: setGroupName(at.arr, box.id, undefined), frames: at.frames });
+			if (named) this.canvas.removeNode(named);
+		});
+		this.boardChanged();
 	}
 
 	/** The level of `parent` as stored now, fitted to its children. */
@@ -2849,6 +2969,7 @@ export class InfinitePaper {
 				const n = this.canvas.nodes.get(it.c.id);
 				if (n) this.placeCarrier(n, this.ctx.data.node(n).get(), it.c.frame, it.c.f, { dx: 0, dy: 0, f: sc.f, ax: sc.bx, ay: sc.by });
 			}
+			this.fitNames();
 		});
 		this.boardChanged();
 	}
@@ -2881,7 +3002,10 @@ export class InfinitePaper {
 		const c = r && this.native.cards.find((v) => v.id === r.id);
 		const n = r && this.canvas.nodes.get(r.id);
 		if (!c || !n) return;
-		mutate(this.ctx, this.canvas, () => n.moveAndResize({ x: c.x, y: c.y, width: c.w, height: c.h }));
+		mutate(this.ctx, this.canvas, () => {
+			n.moveAndResize({ x: c.x, y: c.y, width: c.w, height: c.h });
+			this.fitNames();
+		});
 		this.boardChanged();
 	}
 
@@ -3118,6 +3242,7 @@ export class InfinitePaper {
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
 		if (one && nodeType(one) !== "group") {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
+			if (this.levels.some((l) => l.parent === one.id)) button("layout-grid", t("infinitePaper.frame.arrange"), () => this.arrangeFrames(one.id));
 			if (this.parentOfCard(one.id)) button("list-plus", t("infinitePaper.card.addSibling"), () => this.addCardFrom(one.id, "sibling"));
 		}
 		// The card's color (its border on the board): the six colors, none, or one of your own.

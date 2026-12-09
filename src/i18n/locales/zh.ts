@@ -889,6 +889,7 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.frame.dissolve": "移除框（卡片保留）",
 	"infinitePaper.group.dissolve": "取消分组（卡片保留）",
 	"infinitePaper.frame.select": "选择其中的卡片",
+	"infinitePaper.frame.arrange": "整理框（与网格一致）",
 	"infinitePaper.close": "关闭无限纸张",
 	"infiniteMap.name": "无限思维导图",
 	"infiniteMap.desc": "以无限缩放查看画布的思维导图：每个分支都可以比上一级更小（75%、50%、25% 或任意大小），你可以无限深入。",

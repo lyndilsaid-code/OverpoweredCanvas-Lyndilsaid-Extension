@@ -889,6 +889,7 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.frame.dissolve": "फ़्रेम हटाएँ (कार्ड बने रहें)",
 	"infinitePaper.group.dissolve": "समूह हटाएँ (कार्ड बने रहें)",
 	"infinitePaper.frame.select": "इसके कार्ड चुनें",
+	"infinitePaper.frame.arrange": "फ़्रेम व्यवस्थित करें (ग्रिड की तरह)",
 	"infinitePaper.close": "अनंत कागज़ बंद करें",
 	"infiniteMap.name": "अनंत माइंड मैप",
 	"infiniteMap.desc": "कैनवास के माइंड मैप का एक दृश्य जिसका ज़ूम असीमित है: हर शाखा ऊपर के स्तर से छोटी हो सकती है (75%, 50%, 25% या कोई भी आकार), और आप जितना चाहें उतना गहराई में जा सकते हैं।",
