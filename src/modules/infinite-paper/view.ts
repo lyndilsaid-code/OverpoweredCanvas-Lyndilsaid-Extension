@@ -2040,6 +2040,10 @@ export class InfinitePaper {
 				if (extra.anchor && moved.has(extra.anchor)) continue;
 				this.placeCarrier(n, extra, { ...it.c.frame, x: it.c.frame.x, y: it.c.frame.y }, it.c.f, { dx: it.dx, dy: it.dy, f: 1 });
 			}
+			// The grid reads the order from where the cards now stand on the paper.
+			const root = this.ctx.data.root(this.canvas).get();
+			const parents = new Set(nodes.map((n) => this.parentOfCard(n.id)).filter((p): p is string => !!p && !!root.tocLayouts?.[p]));
+			for (const p of parents) this.orderFromPaper(p);
 			this.fitNames();
 		});
 		this.boardChanged();
@@ -2569,6 +2573,60 @@ export class InfinitePaper {
 				if (Math.abs(box.x - b.x) > 0.5 || Math.abs(box.y - b.y) > 0.5 || Math.abs(box.width - b.w) > 0.5 || Math.abs(box.height - b.h) > 0.5) box.moveAndResize({ x: b.x, y: b.y, width: b.w, height: b.h });
 			}
 		}
+	}
+
+	/**
+	 * The grid's order of a card's children read from the paper: in each frame, blocks (a card or a
+	 * group) whose middles are level form a row, rows from top to bottom, each from left to right.
+	 * The frames and groups stay as they are. Run inside the caller's undo step.
+	 */
+	private orderFromPaper(parent: string): void {
+		const level = this.storedLevel(parent);
+		const box = (b: TocBlock) => {
+			let x0 = Infinity;
+			let y0 = Infinity;
+			let x1 = -Infinity;
+			let y1 = -Infinity;
+			for (const id of cardsOf(b.tree)) {
+				const n = this.canvas.nodes.get(id);
+				if (!n) continue;
+				x0 = Math.min(x0, n.x);
+				y0 = Math.min(y0, n.y);
+				x1 = Math.max(x1, n.x + n.width);
+				y1 = Math.max(y1, n.y + n.height);
+			}
+			return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
+		};
+		const frames = new Map<number, { b: TocBlock; r: { x0: number; y0: number; x1: number; y1: number } }[]>();
+		const lost: TocBlock[] = [];
+		for (const row of level.arr.rows) {
+			const f = rowFrame(row, level.frames);
+			for (const b of row) {
+				const r = box(b);
+				if (!r) lost.push(b);
+				else frames.set(f, [...(frames.get(f) ?? []), { b, r }]);
+			}
+		}
+		const rows: TocBlock[][] = [];
+		for (const f of [...frames.keys()].sort((a, b) => a - b)) {
+			const list = frames.get(f)!.sort((a, b) => a.r.y0 - b.r.y0);
+			let cur: typeof list = [];
+			let bottom = -Infinity;
+			for (const it of list) {
+				const mid = (it.r.y0 + it.r.y1) / 2;
+				if (cur.length && mid > bottom) {
+					rows.push(cur.sort((a, b) => a.r.x0 - b.r.x0).map((v) => v.b));
+					cur = [];
+				}
+				cur.push(it);
+				bottom = cur.length === 1 ? it.r.y1 : Math.max(bottom, it.r.y1);
+			}
+			if (cur.length) rows.push(cur.sort((a, b) => a.r.x0 - b.r.x0).map((v) => v.b));
+		}
+		if (lost.length) rows.push(lost);
+		const next = { rows };
+		if (JSON.stringify(next) === JSON.stringify(level.arr)) return;
+		this.saveLevel(parent, { arr: next, frames: level.frames });
 	}
 
 	/**
