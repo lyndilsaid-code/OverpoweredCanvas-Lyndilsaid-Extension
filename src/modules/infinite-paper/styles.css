@@ -465,3 +465,15 @@ body.opc-mod-infinite-paper .opc-paper-side .opc-paper-zoom {
 body.opc-mod-infinite-paper .opc-paper-bar.is-empty {
 	display: none;
 }
+
+/* The point of a connector a dropped branch would hang from. */
+body.opc-mod-infinite-paper .opc-paper-hang-dot {
+	position: absolute;
+	width: 14px;
+	height: 14px;
+	margin: -7px 0 0 -7px;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+	pointer-events: none;
+}

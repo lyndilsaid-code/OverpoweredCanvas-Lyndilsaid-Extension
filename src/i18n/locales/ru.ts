@@ -883,6 +883,7 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.inner.back": "Назад к {name}",
 	"infinitePaper.drop.child": "Дочерняя",
 	"infinitePaper.drop.sibling": "Соседняя",
+	"infinitePaper.drop.hang": "Подвесить здесь",
 	"infinitePaper.drop.group": "Сгруппировать",
 	"infinitePaper.drop.cannot": "Карточку нельзя поместить под саму себя или в свою ветвь",
 	"infinitePaper.drop.noParent": "Группировать можно только карточки, у которых есть карточка выше: рамка принадлежит ей",

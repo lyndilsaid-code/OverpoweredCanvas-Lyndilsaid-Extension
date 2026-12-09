@@ -885,6 +885,7 @@ export const en = {
 	"infinitePaper.inner.back": "Back to {name}",
 	"infinitePaper.drop.child": "Child",
 	"infinitePaper.drop.sibling": "Sibling",
+	"infinitePaper.drop.hang": "Hang here",
 	"infinitePaper.drop.group": "Group with this",
 	"infinitePaper.drop.cannot": "A card cannot go under itself or its own branch",
 	"infinitePaper.drop.noParent": "Only cards with a card above them can be grouped: a frame belongs to that card",

@@ -883,6 +883,7 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.inner.back": "返回 {name}",
 	"infinitePaper.drop.child": "子卡片",
 	"infinitePaper.drop.sibling": "同级",
+	"infinitePaper.drop.hang": "挂在这里",
 	"infinitePaper.drop.group": "与此分组",
 	"infinitePaper.drop.cannot": "卡片不能放到自身或自己的分支下",
 	"infinitePaper.drop.noParent": "只有上方有卡片的卡片才能分组：框属于那张卡片",
