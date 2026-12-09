@@ -160,8 +160,9 @@ function inkBox(strokes: Stroke[], frame: Frame): { x: number; y: number; width:
 function boxIn(from: string, b: { x: number; y: number; width: number; height: number }, to: string): { x: number; y: number; width: number; height: number } {
 	if (from === to) return b;
 	const a = convert(from, b.x, b.y, to);
-	const c = convert(from, b.x + b.width, b.y + b.height, to);
-	return { x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y };
+	// The size by the scale between the frames (exact, unlike the difference of two far corners).
+	const k = scaleBetween(from, to);
+	return { x: a.x, y: a.y, width: b.width * k, height: b.height * k };
 }
 
 /** A text card's text as read (marks, link targets and comments taken out), line by line. */
@@ -312,6 +313,8 @@ export class InfinitePaper {
 		/** The card pressed, and the cards a drag moves (their own places on the board, moved live). */
 		card?: string | null;
 		drag?: PaperCard[];
+		/** Cards dragged in the view's frame (deep): moved exactly there. */
+		framed?: boolean;
 		/** A corner of the selected card being dragged, and the card's box when it started (board units). */
 		resize?: { id: string; corner: string; x: number; y: number; w: number; h: number };
 		/** Drawings a drag moves, and how far each moved in its own frame's units. */
@@ -463,7 +466,8 @@ export class InfinitePaper {
 			const text = type === "text" && !isLink ? plainText(n.text ?? "") : "";
 			const k = extra.cardScale ?? 1;
 			this.ownSize.set(n.id, { w: n.width / k, h: n.height / k });
-			cards.push({ id: n.id, x: n.x, y: n.y, w: n.width, h: n.height, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
+			const place = InfinitePaper.cardPlace(n, extra);
+			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
 		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
@@ -515,6 +519,42 @@ export class InfinitePaper {
 	}
 
 	/** A drawing as drawn here. Ink drawn deep: in its own frame, its box from its strokes (the card's is only approximate). */
+	/** Where a card is: on the board, or exactly in the nested frame it was placed in deep in the paper. */
+	static cardPlace(n: { x: number; y: number; width: number; height: number }, extra: Pick<OpcNode, "cardFrame" | "cardPos" | "cardAt">): { x: number; y: number; w: number; h: number; f?: string } {
+		const f = extra.cardFrame;
+		const pos = extra.cardPos;
+		if (!f || !pos) return { x: n.x, y: n.y, w: n.width, h: n.height };
+		const per = scaleBetween("", f);
+		const at = extra.cardAt;
+		return { x: pos[0] + (at ? (n.x - at[0]) * per : 0), y: pos[1] + (at ? (n.y - at[1]) * per : 0), w: n.width * per, h: n.height * per, f };
+	}
+
+	/**
+	 * Stores a card's box given in frame `f` ("" = the board): deep in the paper (a frame other than
+	 * the board) it is kept exactly in that frame, the board box as close as board numbers can.
+	 * Run inside the caller's undo step.
+	 */
+	private storeCard(n: CanvasNodeLike, f: string, box: { x: number; y: number; w: number; h: number }): void {
+		const s = scaleBetween(f, "");
+		const r = f ? convert(f, box.x, box.y, "") : { x: box.x, y: box.y };
+		const width = box.w * s;
+		const height = box.h * s;
+		if (n.x !== r.x || n.y !== r.y || n.width !== width || n.height !== height) n.moveAndResize({ x: r.x, y: r.y, width, height });
+		const data = this.ctx.data.node(n);
+		if (f) data.set({ cardFrame: f, cardPos: [box.x, box.y], cardAt: [n.x, n.y] });
+		else if (data.get().cardFrame) data.set({ cardFrame: undefined, cardPos: undefined, cardAt: undefined });
+	}
+
+	/** A card just made at a point of the view (camera frame): placed exactly there when the view is deep. */
+	private pinNew(n: CanvasNodeLike, local: { x: number; y: number }, center = true): void {
+		const f = this.cam.f ?? "";
+		if (!f) return;
+		const k = scaleBetween("", f);
+		const w = n.width * k;
+		const h = n.height * k;
+		this.storeCard(n, f, { x: center ? local.x - w / 2 : local.x, y: center ? local.y - h / 2 : local.y, w, h });
+	}
+
 	private static carrierOf(n: CanvasNodeLike, extra: OpcNode): PaperCarrier & { f: string } {
 		const strokes = extra.strokes ?? [];
 		if (extra.inkFrame) {
@@ -545,15 +585,18 @@ export class InfinitePaper {
 		this.localFor = f;
 		const n = this.native;
 		this.edges = f ? this.nativeEdges.map((e) => (e.points ? { ...e, points: e.points.map((q) => convert("", q.x, q.y, f)) } : e)) : this.nativeEdges;
-		if (!f) {
+		const framed = n.cards.some((c) => c.f);
+		if (!f && !framed) {
 			this.allCards = n.cards;
 			this.sheets = n.sheets;
 		} else {
+			// Each card from its own frame (cards placed deep keep their place exactly there).
 			this.allCards = n.cards.map((c) => {
-				const b = boxIn("", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
+				if ((c.f ?? "") === f) return c;
+				const b = boxIn(c.f ?? "", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
 				return { ...c, x: b.x, y: b.y, w: b.width, h: b.height };
 			});
-			this.sheets = n.sheets.map((sh) => boxIn("", sh, f));
+			this.sheets = f ? n.sheets.map((sh) => boxIn("", sh, f)) : n.sheets;
 		}
 		this.cards = this.allCards.some((c) => c.hidden) ? this.allCards.filter((c) => !c.hidden) : this.allCards;
 		this.carriers = n.carriers.map((c) => {
@@ -1917,6 +1960,15 @@ export class InfinitePaper {
 			// Its card's look wins over the look new cards start with (that fills only what is left).
 			const made = this.canvas.nodes.get(card);
 			if (made && source) copyCardStyle(this.ctx, source, made, true, true);
+			// Deep in the paper: exactly where it was let go, in the view's frame.
+			const f = this.cam.f ?? "";
+			if (made && f) {
+				const p = this.toLocal(clientX, clientY);
+				const kf = scaleBetween("", f);
+				const w = made.width * kf;
+				const h = made.height * kf;
+				this.storeCard(made, f, { x: toSide === "left" ? p.x : toSide === "right" ? p.x - w : p.x - w / 2, y: toSide === "top" ? p.y : toSide === "bottom" ? p.y - h : p.y - h / 2, w, h });
+			}
 		});
 		this.sel = new Set([card]);
 		this.boardChanged();
@@ -1994,11 +2046,28 @@ export class InfinitePaper {
 		const per = scaleBetween(this.cam.f ?? "", "");
 		const ddx = ((x - (press.lx ?? x)) / this.cam.z) * per;
 		const ddy = ((y - (press.ly ?? y)) / this.cam.z) * per;
+		const vx = (x - (press.lx ?? x)) / this.cam.z;
+		const vy = (y - (press.ly ?? y)) / this.cam.z;
 		press.lx = x;
 		press.ly = y;
+		// Deep in the paper the cards move in the view's frame (exact), not in board units.
+		const f = this.cam.f ?? "";
+		if (f && !press.framed) {
+			press.framed = true;
+			for (const c of press.drag ?? []) {
+				const b = boxIn(c.f ?? "", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
+				Object.assign(c, { x: b.x, y: b.y, w: b.width, h: b.height, f });
+			}
+		}
 		for (const c of press.drag ?? []) {
-			c.x += ddx;
-			c.y += ddy;
+			if (c.f) {
+				const k = scaleBetween(f, c.f);
+				c.x += vx * k;
+				c.y += vy * k;
+			} else {
+				c.x += ddx;
+				c.y += ddy;
+			}
 		}
 		press.dx = (press.dx ?? 0) + ddx;
 		press.dy = (press.dy ?? 0) + ddy;
@@ -2029,9 +2098,15 @@ export class InfinitePaper {
 		const nodes = (press.drag ?? []).map((c) => this.canvas.nodes.get(c.id)).filter((n): n is CanvasNodeLike => !!n);
 		const moved = new Set(nodes.map((n) => n.id));
 		const ink = (press.ink ?? []).filter((it) => it.dx || it.dy);
-		if (!ink.length && (!nodes.length || (!dx && !dy))) return;
+		if (!ink.length && (!nodes.length || (!dx && !dy && !press.framed))) return;
+		const byId = new Map((press.drag ?? []).map((c) => [c.id, c]));
 		mutate(this.ctx, this.canvas, () => {
-			for (const n of nodes) n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height });
+			for (const n of nodes) {
+				const c = byId.get(n.id);
+				// Placed deep: kept exactly in its frame.
+				if (c?.f) this.storeCard(n, c.f, c);
+				else n.moveAndResize({ x: n.x + dx, y: n.y + dy, width: n.width, height: n.height });
+			}
 			for (const it of ink) {
 				const n = this.canvas.nodes.get(it.c.id);
 				if (!n) continue;
@@ -2426,7 +2501,30 @@ export class InfinitePaper {
 			const made = this.canvas.nodes.get(card);
 			if (!made) return;
 			copyCardStyle(this.ctx, node, made, true, true);
-			this.clearOfOthers(made, 24 * k);
+			// From a card placed deep (or with the view deep): the same place, exactly, in that frame.
+			const f = this.ctx.data.node(node).get().cardFrame ?? this.cam.f ?? "";
+			if (f) {
+				const placeIn = (n: CanvasNodeLike) => {
+					const p = InfinitePaper.cardPlace(n, this.ctx.data.node(n).get());
+					const b = boxIn(p.f ?? "", { x: p.x, y: p.y, width: p.w, height: p.h }, f);
+					return { x: b.x, y: b.y, w: b.width, h: b.height };
+				};
+				const src = placeIn(node);
+				const per = scaleBetween("", f);
+				const w = made.width * per;
+				const h = made.height * per;
+				let lx: number;
+				let ly: number;
+				if (kind === "child") {
+					const kids = this.kidsOf(id).filter((c) => c !== card).map((c) => this.canvas.nodes.get(c)).filter((n): n is CanvasNodeLike => !!n).map(placeIn);
+					lx = kids.length ? Math.min(...kids.map((b) => b.x)) : src.x + src.w + 80 * k * per;
+					ly = kids.length ? Math.max(...kids.map((b) => b.y + b.h)) + 24 * k * per : src.y + (src.h - h) / 2;
+				} else {
+					lx = src.x;
+					ly = src.y + src.h + 24 * k * per;
+				}
+				this.storeCard(made, f, { x: lx, y: ly, w, h });
+			} else this.clearOfOthers(made, 24 * k);
 			recordChild(this.ctx, this.canvas, parent, made, kind === "sibling" ? id : null);
 			if (kind === "sibling" && this.levels.some((l) => l.parent === parent.id)) this.saveLevel(parent.id, besideOf(this.storedLevel(parent.id), id, [card]));
 		});
@@ -3098,7 +3196,7 @@ export class InfinitePaper {
 		const r = press.resize;
 		const c = r && this.native.cards.find((v) => v.id === r.id);
 		if (!r || !c) return;
-		const per = scaleBetween(this.cam.f ?? "", "") / this.cam.z;
+		const per = scaleBetween(this.cam.f ?? "", c.f ?? "") / this.cam.z;
 		const dx = (x - press.x) * per;
 		const dy = (y - press.y) * per;
 		const k = c.scale ?? 1;
@@ -3122,7 +3220,8 @@ export class InfinitePaper {
 		const n = r && this.canvas.nodes.get(r.id);
 		if (!c || !n) return;
 		mutate(this.ctx, this.canvas, () => {
-			n.moveAndResize({ x: c.x, y: c.y, width: c.w, height: c.h });
+			if (c.f) this.storeCard(n, c.f, c);
+			else n.moveAndResize({ x: c.x, y: c.y, width: c.w, height: c.h });
 			this.fitNames();
 		});
 		this.boardChanged();
@@ -3555,8 +3654,11 @@ export class InfinitePaper {
 		const height = 60 * k;
 		const id = randomId();
 		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		const local = this.toLocal(clientX, clientY);
 		mutate(this.ctx, this.canvas, () => {
 			this.canvas.importData({ nodes: [{ id, type: "text", text: "", x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+			const made = this.canvas.nodes.get(id);
+			if (made) this.pinNew(made, local);
 		});
 		this.sel = new Set([id]);
 		this.boardChanged();
@@ -3583,6 +3685,7 @@ export class InfinitePaper {
 	newCardAt(clientX: number, clientY: number): void {
 		const t = this.ctx.t;
 		const at = this.toBoard(clientX, clientY);
+		const local = this.toLocal(clientX, clientY);
 		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
 		new CardTextModal(this.app, t("infinitePaper.card.new"), "", t("infinitePaper.card.save"), (text) => {
 			if (!text?.trim()) return;
@@ -3592,6 +3695,8 @@ export class InfinitePaper {
 			const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 			mutate(this.ctx, this.canvas, () => {
 				this.canvas.importData({ nodes: [{ id, type: "text", text, x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+				const made = this.canvas.nodes.get(id);
+				if (made) this.pinNew(made, local);
 			});
 			this.boardChanged();
 		}).open();

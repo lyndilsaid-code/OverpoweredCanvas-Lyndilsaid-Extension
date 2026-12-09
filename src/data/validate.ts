@@ -322,6 +322,9 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	inkOffset: point,
 	inkFrame: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined),
 	inkAt: point,
+	cardFrame: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined),
+	cardPos: point,
+	cardAt: point,
 	cardScale: (raw) => {
 		const n = finite(raw);
 		return n !== undefined && n > 0 && n !== 1 ? n : undefined;

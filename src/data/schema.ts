@@ -475,6 +475,14 @@ export interface OpcNode {
 	 */
 	inkAt?: Point;
 	/**
+	 * A card made or moved deep in the Infinite paper: the nested frame it is placed in (as
+	 * `inkFrame`), its top-left corner there (`cardPos`), and its corner on the board when that was
+	 * stored (`cardAt`; a card moved on the board since moves by as much). The board box is approximate.
+	 */
+	cardFrame?: string;
+	cardPos?: Point;
+	cardAt?: Point;
+	/**
 	 * A card made deep in the Infinite paper's zoom: board units per unit of its content (text
 	 * size, padding). The card's box is its real size on the board; its content is drawn this much
 	 * smaller, so it reads the same at the zoom it was made at. Absent: 1.
