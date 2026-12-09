@@ -648,6 +648,14 @@ const infinitePaper: TutorialDefinition = {
 			demo: (rt) => void rt.command("infinite-paper:toggle"),
 		},
 		{
+			title: "tut.ipaper.cards.title",
+			body: "tut.ipaper.cards.body",
+			task: "tut.ipaper.cards.task",
+			touch: "tut.ipaper.cards.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => n.id === "ip-card" && (n.x !== 0 || n.y !== 0)),
+			demo: (rt) => paperOf(rt)?.moveCard("ip-card", 160, 80),
+		},
+		{
 			title: "tut.ipaper.deep.title",
 			body: "tut.ipaper.deep.body",
 			task: "tut.ipaper.deep.task",

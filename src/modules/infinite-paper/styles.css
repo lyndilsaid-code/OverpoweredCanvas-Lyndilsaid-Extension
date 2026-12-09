@@ -187,3 +187,122 @@ body.opc-mod-infinite-paper .canvas-node.opc-card-scaled .canvas-node-content {
 body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-marks {
 	bottom: calc(var(--size-4-3) + 136px + env(safe-area-inset-bottom, 0px));
 }
+
+/* Real cards (cards.ts): built like the board's, placed and scaled by the paper's camera, between
+   the canvas (sheets, connectors, cards too small or too big to be real) and the ink. */
+body.opc-mod-infinite-paper .opc-paper-cards {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	overflow: hidden;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-card {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	pointer-events: auto;
+	contain: layout style;
+}
+body.opc-mod-infinite-paper .opc-paper-card > .opc-columns-replica.canvas-node {
+	position: relative;
+	inset: auto;
+	transform: none;
+	width: 100%;
+	height: 100%;
+	opacity: 1;
+}
+body.opc-mod-infinite-paper .opc-paper-card .markdown-preview-pusher {
+	width: 1px;
+	height: 0.1px;
+	margin-bottom: 0;
+}
+body.opc-mod-infinite-paper .opc-paper-card .canvas-node-content {
+	overflow: hidden;
+}
+body.opc-mod-infinite-paper .opc-paper-card img {
+	-webkit-user-drag: none;
+}
+body.opc-mod-infinite-paper .opc-paper-card.is-editing {
+	visibility: hidden;
+}
+body.opc-mod-infinite-paper .opc-paper-card-link {
+	padding: var(--size-4-3);
+	word-break: break-all;
+}
+body.opc-mod-infinite-paper .opc-paper-ink {
+	z-index: 1;
+}
+/* The selection: a frame per card, its corners, its buttons. */
+body.opc-mod-infinite-paper .opc-paper-sel {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-sel-box {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px solid var(--interactive-accent);
+	border-radius: var(--radius-s);
+}
+body.opc-mod-infinite-paper .opc-paper-handle {
+	position: absolute;
+	width: 28px;
+	height: 28px;
+	margin: -14px;
+	pointer-events: auto;
+	touch-action: none;
+}
+body.opc-mod-infinite-paper .opc-paper-handle::after {
+	content: "";
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	width: 12px;
+	height: 12px;
+	box-sizing: border-box;
+	border: 2px solid var(--interactive-accent);
+	border-radius: 50%;
+	background-color: var(--background-primary);
+}
+body.opc-mod-infinite-paper .opc-paper-handle.is-hidden {
+	display: none;
+}
+body.opc-mod-infinite-paper .opc-paper-handle.is-nw { left: 0; top: 0; cursor: nwse-resize; }
+body.opc-mod-infinite-paper .opc-paper-handle.is-ne { left: 100%; top: 0; cursor: nesw-resize; }
+body.opc-mod-infinite-paper .opc-paper-handle.is-sw { left: 0; top: 100%; cursor: nesw-resize; }
+body.opc-mod-infinite-paper .opc-paper-handle.is-se { left: 100%; top: 100%; cursor: nwse-resize; }
+body.opc-mod-infinite-paper .opc-paper-sel-bar {
+	position: absolute;
+	display: flex;
+	gap: var(--size-2-1);
+	padding: var(--size-2-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+	pointer-events: auto;
+}
+/* Typing in a card: its text as written, where the card is, at its size. */
+body.opc-mod-infinite-paper .opc-paper-edit {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 2;
+	transform-origin: 0 0;
+	box-sizing: border-box;
+	margin: 0;
+	padding: var(--size-4-3) var(--size-4-4);
+	border: 2px solid var(--interactive-accent);
+	border-radius: var(--radius-m);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--font-text);
+	font-size: var(--font-text-size);
+	line-height: var(--line-height-normal);
+	resize: none;
+	user-select: text;
+	-webkit-user-select: text;
+}

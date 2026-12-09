@@ -1,0 +1,231 @@
+/**
+ * Real cards in the Infinite paper: each card on screen is built like the board builds it (the
+ * same elements, classes and color variables, so the board's, the theme's and other modules'
+ * styles lay it out as there: formatted text, pictures, PDFs and notes shown inside), then placed
+ * and scaled by the paper's camera. One engine at every zoom: the same card, however deep.
+ *
+ * A card is a real one while it is readable and the browser can still place it: from a few
+ * pixels up to CARD_MAX_SCALE times its size. Smaller (or with too many on screen) and larger, the
+ * paper's canvas draws it (render.ts): a box with its text, cut to the view.
+ */
+import { Component, MarkdownRenderer, type App } from "obsidian";
+import type { ModuleContext } from "../../core/module";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { CardFaces, wrapBlocks } from "../presentation/card-face";
+import { IMAGE_EXTENSIONS, nodeType } from "../shared";
+import type { PaperCamera, PaperCard } from "./render";
+
+/** Screen px per card px past which the canvas draws the card instead (the text is then letters metres high). */
+export const CARD_MAX_SCALE = 48;
+/** Smallest card shown as a real card (screen px across). */
+const CARD_MIN_PX = 28;
+/** Most real cards at once (the largest on screen first); the rest are drawn on the canvas. */
+const CARD_MAX_COUNT = 160;
+/** Real cards kept built while off screen, for coming back to them quickly. */
+const KEEP_BUILT = 240;
+
+interface Item {
+	el: HTMLElement;
+	sig: string;
+	/** The board's version its signature was checked at (checked again only after a change). */
+	version: number;
+	comp: Component;
+	/** Last frame it was shown in. */
+	seen: number;
+	w: number;
+	h: number;
+}
+
+/** Where a card is on screen (view px) and its own size (card px: its content's layout size). */
+export interface CardPlace {
+	id: string;
+	x: number;
+	y: number;
+	/** Screen px per card px. */
+	k: number;
+	w: number;
+	h: number;
+}
+
+export class CardLayer {
+	readonly el: HTMLElement;
+	private readonly faces: CardFaces;
+	private readonly items = new Map<string, Item>();
+	private tick = 0;
+	/** Cards shown as real cards in the last sync, and where. */
+	places = new Map<string, CardPlace>();
+	/** A card's text being edited: kept as it is until done. */
+	frozen: string | null = null;
+
+	constructor(
+		private readonly app: App,
+		private readonly ctx: ModuleContext<object>,
+		private readonly canvas: CanvasLike,
+		parent: HTMLElement,
+		before: Element | null,
+	) {
+		this.el = parent.createDiv({ cls: "opc-paper-cards" });
+		if (before) parent.insertBefore(this.el, before);
+		this.faces = new CardFaces(app, ctx, canvas);
+	}
+
+	/**
+	 * Shows `cards` (in the camera's frame) on a view `w` × `h`; `board` gives each card's own
+	 * size. Returns the cards shown as real cards (the canvas leaves them out).
+	 */
+	sync(cards: readonly PaperCard[], cam: PaperCamera, w: number, h: number, own: (id: string) => { w: number; h: number } | null, version: number): Set<string> {
+		this.tick++;
+		const z = cam.z;
+		const want: { c: PaperCard; place: CardPlace; area: number; order: number }[] = [];
+		cards.forEach((c, order) => {
+			if (c.group || c.link) return;
+			const x0 = (c.x - cam.cx) * z + w / 2;
+			const y0 = (c.y - cam.cy) * z + h / 2;
+			const sw = c.w * z;
+			const sh = c.h * z;
+			if (!(sw >= CARD_MIN_PX && sh >= CARD_MIN_PX / 2) || x0 > w || y0 > h || x0 + sw < 0 || y0 + sh < 0) return;
+			const size = own(c.id);
+			if (!size || size.w <= 0) return;
+			const k = sw / size.w;
+			if (!(k <= CARD_MAX_SCALE)) return;
+			want.push({ c, place: { id: c.id, x: x0, y: y0, k, w: size.w, h: size.h }, area: Math.min(sw, w) * Math.min(sh, h), order });
+		});
+		if (want.length > CARD_MAX_COUNT) {
+			want.sort((a, b) => b.area - a.area);
+			want.length = CARD_MAX_COUNT;
+			want.sort((a, b) => a.order - b.order);
+		}
+		const shown = new Set<string>();
+		this.places = new Map();
+		let prev: HTMLElement | null = null;
+		for (const { c, place } of want) {
+			const node = this.canvas.nodes.get(c.id);
+			if (!node) continue;
+			const item = this.item(node, place, version);
+			item.seen = this.tick;
+			const el = item.el;
+			el.style.transform = `translate(${place.x}px, ${place.y}px) scale(${place.k})`;
+			el.style.width = `${place.w}px`;
+			el.style.height = `${place.h}px`;
+			el.style.display = "";
+			// The board's order (later cards over earlier ones).
+			const next: Element | null = prev ? prev.nextElementSibling : this.el.firstElementChild;
+			if (next !== el) this.el.insertBefore(el, next);
+			prev = el;
+			shown.add(c.id);
+			this.places.set(c.id, place);
+		}
+		// Off screen: hidden, and the oldest let go.
+		for (const item of this.items.values()) if (item.seen !== this.tick) item.el.style.display = "none";
+		if (this.items.size > KEEP_BUILT) {
+			const old = [...this.items].filter(([, it]) => it.seen !== this.tick).sort((a, b) => a[1].seen - b[1].seen);
+			for (const [id] of old.slice(0, this.items.size - KEEP_BUILT)) this.drop(id);
+		}
+		return shown;
+	}
+
+	/** Builds a card again on its next showing (its text, file or look changed). */
+	invalidate(id?: string): void {
+		if (id === undefined) for (const it of this.items.values()) it.sig = "";
+		else {
+			const it = this.items.get(id);
+			if (it) it.sig = "";
+		}
+	}
+
+	/** The card element shown for `id`, if any. */
+	elementOf(id: string): HTMLElement | null {
+		const it = this.items.get(id);
+		return it && it.el.style.display !== "none" ? it.el : null;
+	}
+
+	destroy(): void {
+		for (const id of [...this.items.keys()]) this.drop(id);
+		this.el.remove();
+	}
+
+	private drop(id: string): void {
+		const it = this.items.get(id);
+		if (!it) return;
+		it.comp.unload();
+		it.el.remove();
+		this.items.delete(id);
+	}
+
+	private item(node: CanvasNodeLike, place: CardPlace, version: number): Item {
+		let it = this.items.get(node.id);
+		if (it && it.version === version && it.sig && it.w === place.w && it.h === place.h) return it;
+		const sig = this.signature(node);
+		if (it) {
+			it.version = version;
+			if (it.w !== place.w || it.h !== place.h) {
+				// Resized: laid out again at the new size, not built again.
+				it.w = place.w;
+				it.h = place.h;
+				this.sizeVars(it.el, place);
+			}
+		}
+		if (it && (it.sig === sig || this.frozen === node.id)) return it;
+		if (it) {
+			it.comp.unload();
+			it.el.empty();
+		} else {
+			const el = this.el.createDiv({ cls: "opc-paper-card", attr: { "data-id": node.id } });
+			it = { el, sig, version, w: place.w, h: place.h, comp: new Component(), seen: this.tick };
+			this.items.set(node.id, it);
+		}
+		it.sig = sig;
+		it.comp = new Component();
+		it.comp.load();
+		this.build(it.el, node, place, it.comp);
+		return it;
+	}
+
+	/** What the card shows: built again when it changes. */
+	private signature(node: CanvasNodeLike): string {
+		const data = node.getData() as { type?: string; text?: string; file?: string; subpath?: string; url?: string; color?: string };
+		const extra = this.ctx.data.node(node).get();
+		return [data.type, data.text ?? data.file ?? data.url ?? "", data.subpath ?? "", data.color ?? "", node.nodeEl.className, node.nodeEl.style.cssText.replace(/(?:transform|width|height|z-index)\s*:[^;]*;?/g, ""), JSON.stringify([extra.background, extra.borderWidth, extra.borderColor, extra.fontSize, extra.font, extra.fontFamily, extra.align, extra.crop])].join("\u0001");
+	}
+
+	private sizeVars(el: HTMLElement, place: CardPlace): void {
+		el.setCssProps({ "--opc-card-width": `${place.w}px`, "--opc-card-height": `${place.h}px` });
+		el.querySelector<HTMLElement>(":scope > .opc-columns-replica")?.setCssProps({ "--canvas-node-width": `${place.w}px`, "--canvas-node-height": `${place.h}px` });
+	}
+
+	/** The card built like the board's (see CardFaces.replica), at its own size. */
+	private build(el: HTMLElement, node: CanvasNodeLike, place: CardPlace, comp: Component): void {
+		const source = this.canvas.view?.file?.path ?? "";
+		const container = this.faces.replica(el, node);
+		const shell = container.parentElement!;
+		// Its own size: a card made deep in the zoom (cardScale) is laid out at its content's size here.
+		shell.removeClass("opc-card-scaled");
+		shell.style.removeProperty("--opc-card-scale");
+		this.sizeVars(el, place);
+		this.faces.colorCard(el, node);
+		const data = node.getData() as { type?: string; text?: string; file?: string; subpath?: string; url?: string };
+		const type = nodeType(node);
+		if (type === "text") {
+			const sizer = this.faces.textReplica(container, node);
+			void MarkdownRenderer.render(this.app, data.text ?? "", sizer, source, comp).then(() => wrapBlocks(sizer));
+			return;
+		}
+		if (type === "file" && typeof data.file === "string") {
+			const file = this.app.vault.getFileByPath(data.file);
+			shell.createDiv({ cls: "canvas-node-label", text: file?.basename ?? data.file });
+			if (file && IMAGE_EXTENSIONS.has(file.extension.toLowerCase()) && !data.subpath) {
+				const content = container.createDiv({ cls: "canvas-node-content media-embed image-embed is-loaded" });
+				content.createEl("img", { attr: { src: this.app.vault.getResourcePath(file), draggable: "false" } });
+				return;
+			}
+			// Notes, PDFs and other files: Obsidian's own embed of the file.
+			const view = container.createDiv({ cls: "canvas-node-content markdown-embed" }).createDiv({ cls: "markdown-embed-content" }).createDiv({ cls: "markdown-preview-view markdown-rendered" });
+			void MarkdownRenderer.render(this.app, `![[${data.file}${data.subpath ?? ""}]]`, view, source, comp);
+			return;
+		}
+		if (typeof data.url === "string") {
+			const content = container.createDiv({ cls: "canvas-node-content opc-paper-card-link" });
+			content.createEl("a", { cls: "external-link", text: data.url, attr: { href: data.url, target: "_blank", rel: "noopener" } });
+		}
+	}
+}

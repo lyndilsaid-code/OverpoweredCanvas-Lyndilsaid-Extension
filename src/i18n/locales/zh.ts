@@ -860,6 +860,7 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.card.new": "在此新建卡片",
 	"infinitePaper.card.edit": "编辑卡片文字",
 	"infinitePaper.card.save": "保存",
+	"infinitePaper.card.delete": "删除卡片",
 	"infinitePaper.close": "关闭无限纸张",
 	"infiniteMap.name": "无限思维导图",
 	"infiniteMap.desc": "以无限缩放查看画布的思维导图：每个分支都可以比上一级更小（75%、50%、25% 或任意大小），你可以无限深入。",
