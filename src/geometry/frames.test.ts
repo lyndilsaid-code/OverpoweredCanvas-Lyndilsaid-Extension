@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchor, boardZoomLog10, CELL, childAt, convert, convertAxis, depthOf, MAX_DEPTH, isFrameId, LEVEL, parentOf, scaleBetween, SPAN } from "./frames";
+import { anchor, boardZoomLog10, CELL, childAt, convert, convertAxis, depthOf, FAR, isFrameId, LEVEL, parentOf, scaleBetween, SPAN } from "./frames";
 
 describe("nested frames", () => {
 	it("a child and its parent agree on a point", () => {
@@ -67,10 +67,26 @@ describe("nested frames", () => {
 		expect(convertAxis(up.id, up.y, cam.f, 1)).toBe(down.y);
 	});
 
-	it("stops at the deepest frame", () => {
-		let cam = { f: "", cx: 1, cy: 1, z: 1 };
-		for (let i = 0; i < 80; i++) cam = anchor({ ...cam, z: cam.z * 1e6 });
-		expect(depthOf(cam.f)).toBe(MAX_DEPTH);
-		expect(Number.isFinite(cam.z)).toBe(true);
+	it("has no deepest frame: 10^1500 and back stays exact and finite", () => {
+		let cam = { f: "", cx: 1.25, cy: 3.5, z: 1 };
+		for (let i = 0; i < 250; i++) cam = anchor({ ...cam, z: cam.z * 1e6 });
+		expect(depthOf(cam.f)).toBeGreaterThan(280);
+		expect(boardZoomLog10(cam.f, cam.z)).toBeCloseTo(1500, 6);
+		expect([cam.cx, cam.cy, cam.z].every(Number.isFinite)).toBe(true);
+		// One pixel at that depth is still one pixel.
+		const up = parentOf(cam.f, cam.cx + 1 / cam.z, cam.cy)!;
+		expect((convert(up.id, up.x, up.y, cam.f).x - cam.cx) * cam.z).toBeCloseTo(1, 6);
+		// The board point seen from there is far but finite, and the camera's point is back on the board.
+		const board = convert("", 0, 0, cam.f);
+		expect(Math.abs(board.x)).toBeLessThanOrEqual(FAR);
+		expect(Number.isFinite(board.y)).toBe(true);
+		const back = convert(cam.f, cam.cx, cam.cy, "");
+		expect(back.x).toBeCloseTo(1.25, 9);
+		expect(back.y).toBeCloseTo(3.5, 9);
+		expect(scaleBetween("", cam.f)).toBeGreaterThan(0);
+		expect(Number.isFinite(scaleBetween("", cam.f))).toBe(true);
+		for (let i = 0; i < 250; i++) cam = anchor({ ...cam, z: cam.z / 1e6 });
+		expect(cam.f).toBe("");
+		expect(cam.cx).toBeCloseTo(1.25, 9);
 	});
 });
