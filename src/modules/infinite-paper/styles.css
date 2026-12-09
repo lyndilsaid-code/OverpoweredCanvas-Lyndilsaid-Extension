@@ -11,28 +11,10 @@ body.opc-mod-infinite-paper .opc-paper {
 	-webkit-touch-callout: none;
 	outline: none;
 }
-body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open:not(.opc-paper-board) > .canvas-controls,
-body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open:not(.opc-paper-board) > .canvas-card-menu,
-body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open:not(.opc-paper-board) > .canvas-menu-container {
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-controls,
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-card-menu,
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-menu-container {
 	display: none;
-}
-/* Within the board's zoom the board itself is shown: the paper is only its bar (taps go through). */
-body.opc-mod-infinite-paper .opc-paper.is-board {
-	background-color: transparent;
-	pointer-events: none;
-}
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-canvas {
-	display: none;
-}
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-bar,
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-ask,
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-marks,
-body.opc-mod-infinite-paper .opc-paper.is-board.is-catching {
-	pointer-events: auto;
-}
-/* Above the board's bottom bar (its tools, the lasso), not over it. */
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-bar {
-	bottom: calc(var(--size-4-3) + 64px + env(safe-area-inset-bottom, 0px));
 }
 body.opc-mod-infinite-paper .opc-paper-canvas {
 	position: absolute;
@@ -183,9 +165,6 @@ body.opc-mod-infinite-paper .canvas-node.opc-card-scaled .canvas-node-content {
 	transform-origin: 0 0;
 	width: calc(100% / var(--opc-card-scale, 1));
 	height: calc(100% / var(--opc-card-scale, 1));
-}
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-marks {
-	bottom: calc(var(--size-4-3) + 136px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Real cards (cards.ts): built like the board's, placed and scaled by the paper's camera, between
@@ -466,8 +445,7 @@ body.opc-mod-infinite-paper .opc-paper-zone.is-active {
 }
 
 /* The side bar, as on Obsidian's own canvas: buttons one under another on the right. */
-body.opc-mod-infinite-paper .opc-paper-bar.opc-paper-side,
-body.opc-mod-infinite-paper .opc-paper.is-board > .opc-paper-bar.opc-paper-side {
+body.opc-mod-infinite-paper .opc-paper-bar.opc-paper-side {
 	left: auto;
 	right: calc(var(--size-4-3) + env(safe-area-inset-right, 0px));
 	top: 50%;
