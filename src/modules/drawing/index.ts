@@ -15,7 +15,7 @@ import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
-import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
+import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError } from "../../core/log";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
@@ -195,6 +195,7 @@ class InkSession {
 		this.hover = this.layer.createSvg("circle", { cls: "opc-ink-hover" });
 		this.toolbar = new InkToolbar(host, {
 			t: ctx.t,
+			app: ctx.app,
 			settings: () => ctx.settings,
 			update: (patch, render = true) => {
 				if (patch.tool) this.panning = false;
@@ -901,7 +902,15 @@ export const drawingModule = defineModule<DrawingSettings>({
 	overlapsWith: ["canvas-kit"],
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
-		return { ...s, pressure: typeof s.pressure === "boolean" ? s.pressure : defaults.pressure, pens: sanitizePens((raw as { pens?: unknown } | undefined)?.pens, defaults.pens) };
+		const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
+		return {
+			...s,
+			pressure: typeof s.pressure === "boolean" ? s.pressure : defaults.pressure,
+			pens: sanitizePens((raw as { pens?: unknown } | undefined)?.pens, defaults.pens),
+			penKind: (PEN_KINDS as readonly string[]).includes(s.penKind) ? s.penKind : defaults.penKind,
+			barOrder: strs(s.barOrder) ?? [],
+			barHidden: s.barHidden === null ? null : strs(s.barHidden),
+		};
 	},
 
 	enable(ctx) {

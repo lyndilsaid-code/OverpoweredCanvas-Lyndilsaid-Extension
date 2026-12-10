@@ -389,6 +389,11 @@ Scribble on), palm navigation and a drag button, the pen's eraser end, whole-str
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke is exactly what the pen drew), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
+The drawing bar is compact: one **pen button** (tap it again for the pen type: pen, fountain pen,
+ballpoint, pencil, marker), the eraser (tap it again for whole/partial and its size), a **color dot**
+(tap for the colors) and a **size button** (tap for preset sizes, slider and exact number); panels
+close when you tap elsewhere. **More options → Customize the bar** picks which buttons it shows
+(including every pen type, the colors and the size slider directly on the bar) and their order.
 Drawings picked with cards (the board's lasso, the selection box): **Strokes: color and thickness** in the selection's toolbar
 recolors their strokes or makes them thinner or thicker (×0.5 … ×2), in one undo step.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made
