@@ -289,7 +289,11 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			}
 			// A card drawn scaled (Infinite paper): its sizes and margins scale with it, and are not rounded.
 			const k = contentScale(node);
-			const rnd = (v: number) => (k >= 1 ? Math.round(v) : v);
+			// Whole pixels of the card's own content: a scaled card measured one content pixel more,
+			// then one less, and resized itself back and forth until the app froze (10 Dec, scale 0.12).
+			const rnd = (v: number) => (k >= 1 ? Math.round(v) : Math.round(v / k) * k);
+			// Changes this small are measuring noise, not a new size (two pixels of its content).
+			const tol = k >= 1 ? k : 2 * k;
 			const min = node.canvas.config.minContainerDimension * k;
 			let width = node.width;
 			let widthChanged = false;
@@ -321,7 +325,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 						refitWidth.delete(node);
 					}
 				}
-				if (Math.abs(width - node.width) > k) {
+				if (Math.abs(width - node.width) > tol) {
 					if (!counted(node)) return;
 					setWidth(node, width);
 					node.render();
@@ -335,7 +339,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 					width = Math.min(cap, Math.max(min, floors.get(node) ?? 0, shapeMin?.width ?? 0, rnd(target)));
 					node.nodeEl.toggleAttribute("data-opc-wrap", !!extra.autoWrap && rnd(target) > cap);
 				}
-				if (Math.abs(width - node.width) > k) {
+				if (Math.abs(width - node.width) > tol) {
 					if (!counted(node)) return;
 					setWidth(node, width);
 					node.render();
@@ -347,7 +351,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			const height = Math.max(min, shapeMin?.height ?? 0, rnd(target));
 			// A width within a pixel was left alone above: resizing to the same size would still
 			// redraw the card's arrows (and drop a label the core has just opened for editing).
-			if (Math.abs(height - node.height) <= k && !widthChanged) return;
+			if (Math.abs(height - node.height) <= tol && !widthChanged) return;
 			if (!widthChanged && !counted(node)) return;
 			node.resize({ width: node.width, height });
 			node.render();
