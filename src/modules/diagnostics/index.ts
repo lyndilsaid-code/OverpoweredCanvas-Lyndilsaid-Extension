@@ -27,6 +27,8 @@ const NOISY = new Set(["node-moved", "node-changed", "edge-changed", "viewport-c
 const LOG_NOTE = "Debug log.md";
 const PREVIOUS_NOTE = "Debug log (previous).md";
 const BARS_NOTE = "Bars check.md";
+/** Written by itself after the app stopped answering for a while. */
+const FROZEN_NOTE = "Debug log (freeze).md";
 
 /**
  * Developer tools. Also the reference module: it touches nothing in the canvas except the
@@ -230,6 +232,25 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 		ctx.register(() => {
 			for (const type of POINTER_TYPES) window.removeEventListener(type, onPointer as EventListener, true);
 		});
+		// The app stopped answering (10 Dec: nothing could be pressed, not even "Copy debug log"):
+		// once it moves again, the stall is logged and the log is written to its note at once, so it
+		// can be read after a restart too.
+		let tickAt = performance.now();
+		const FROZEN_MS = 1500;
+		// Away from the app (another app in front): timers sleep, that is no freeze.
+		const awake = () => (tickAt = performance.now());
+		document.addEventListener("visibilitychange", awake);
+		ctx.register(() => document.removeEventListener("visibilitychange", awake));
+		ctx.registerInterval(
+			window.setInterval(() => {
+				const now = performance.now();
+				const gap = now - tickAt - 500;
+				tickAt = now;
+				if (gap < FROZEN_MS || document.hidden) return;
+				record("warn", [`app FROZEN for ${Math.round(gap)} ms (canvas: ${canvasState()})`]);
+				void writeNote(notePath(FROZEN_NOTE), formatLog(buffer.all(), header())).catch(() => undefined);
+			}, 500),
+		);
 		// A log kept from before this start (for example, before a restart).
 		if (ctx.settings.persist) {
 			const last = app.vault.getAbstractFileByPath(notePath(LOG_NOTE));

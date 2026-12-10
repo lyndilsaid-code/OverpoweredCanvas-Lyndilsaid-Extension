@@ -541,7 +541,7 @@ an on-screen message for every press on a page-navigation control and every page
 checking problems on tablets and phones. **Diagnostics** (also off by default) keeps a debug log of
 the plugin's errors and input that you can copy or save to a note on any device (when copying is refused, it is saved to a note; optionally kept
 across restarts), an optional on-screen touch panel (every pen and finger press, and whether a
-gesture was taken for a pinch, a pan or a palm), a **Bars check** note (written by itself each time a canvas comes to the front: what could hide its bars; also the command *Check why the canvas bars do not show*), and has a report of the canvas internals, the list of active patches and a
+gesture was taken for a pinch, a pan or a palm), a **Bars check** note (written by itself each time a canvas comes to the front: what could hide its bars; also the command *Check why the canvas bars do not show*), a **Debug log (freeze)** note written by itself when the app stops answering for more than a second and a half, and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
 explanation under every setting, and every module and option also shows up in Obsidian's
 settings search. The search box stays at the top with the tabs and suggests matching options; a
