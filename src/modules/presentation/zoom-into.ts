@@ -7,11 +7,18 @@
 import type { CanvasLike } from "../../internals/types";
 import { infinitePaperHost } from "../infinite-paper/api";
 
-/** How far past the limit a zoom must push (a pinch that just reaches the limit stays in the view). */
-const PUSH = 1.3;
+/**
+ * How far past the limit a zoom must push. Barely: the view stood still at its limit until the
+ * pinch had pushed 30 % more, and the zoom seemed to stop, then jump (10 Dec).
+ */
+const PUSH = 1.02;
+
+type Pt = { x: number; y: number };
 
 export class ZoomInto {
 	private push = 1;
+	/** The pinch that opened the paper goes on there (its fingers still press on this view). */
+	private following = false;
 
 	constructor(
 		private readonly canvas: CanvasLike,
@@ -39,6 +46,38 @@ export class ZoomInto {
 		const id = card?.dataset.id;
 		if (!card || !id || !this.canvas.nodes.get(id)) return false;
 		return infinitePaperHost.zoomInto(this.canvas, id, card.getBoundingClientRect(), () => undefined);
+	}
+
+	/** The paper is over the view now. */
+	over(): boolean {
+		return this.canvas.wrapperEl.hasClass("opc-paper-over");
+	}
+
+	/**
+	 * The fingers of the pinch that opened the paper moved: the paper zooms on with them (they
+	 * pressed on this view, so the paper never hears them). One gesture from the view into the card.
+	 */
+	follow(a: Pt, b: Pt): void {
+		this.following = true;
+		infinitePaperHost.pinchOver?.(this.canvas, a, b);
+	}
+
+	/**
+	 * The paper gave the view back while the same pinch went on: true once, and the view starts the
+	 * pinch afresh from where the fingers are (its old start would zoom it straight back in).
+	 */
+	backFromOver(): boolean {
+		if (!this.following || this.over()) return false;
+		this.following = false;
+		infinitePaperHost.pinchOver?.(this.canvas, null, null);
+		return true;
+	}
+
+	/** The pinch ended. */
+	end(): void {
+		if (!this.following) return;
+		this.following = false;
+		infinitePaperHost.pinchOver?.(this.canvas, null, null);
 	}
 
 	private cardAt(p: { x: number; y: number }): HTMLElement | null {

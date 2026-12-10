@@ -499,7 +499,7 @@ export const lassoModule = defineModule<LassoSettings>({
 		ctx.register(() => {
 			for (const c of [...sessions.keys()]) stop(c);
 		});
-		lassoHost.api = { toggle, active: (canvas) => sessions.has(canvas) };
+		lassoHost.api = { toggle, active: (canvas) => sessions.has(canvas), fingersMove: () => ctx.settings.fingers === "pan" || (ctx.settings.fingers === "auto" && penSeen) };
 		ctx.register(() => {
 			lassoHost.api = null;
 		});

@@ -85,7 +85,25 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			plugin: (app as unknown as { plugins?: { plugins?: Record<string, { manifest?: { version?: string } }> } }).plugins?.plugins?.["overpoweredcanvas-lyndilsaid-extension"]?.manifest?.version ?? "?",
 			platform: `${Platform.isIosApp ? "iOS" : Platform.isAndroidApp ? "Android" : Platform.isMacOS ? "macOS" : Platform.isWin ? "Windows" : Platform.isLinux ? "Linux" : "?"}${Platform.isTablet ? " tablet" : Platform.isPhone ? " phone" : ""}`,
 			screen: `${window.innerWidth}x${window.innerHeight} @${window.devicePixelRatio}`,
+			// The canvas in front: which views are open over it and whether its bars show (10 Dec:
+			// the bars were gone, even after a restart, and the log could not say why).
+			canvas: canvasState(),
 		});
+		const canvasState = (): string => {
+			const canvas = ctx.activeCanvas();
+			if (!canvas) return "none";
+			const w = canvas.wrapperEl;
+			const classes = [...w.classList].filter((c) => c.startsWith("opc-") || c.startsWith("is-")).join(" ");
+			const shown = (el: HTMLElement | null | undefined) => {
+				if (!el) return "missing";
+				if (!el.isConnected) return "detached";
+				const cs = el.win.getComputedStyle(el);
+				const r = el.getBoundingClientRect();
+				return `${cs.display === "none" ? "display none" : cs.visibility !== "visible" ? `visibility ${cs.visibility}` : "shown"} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)} z ${cs.zIndex} zoom ${(cs as unknown as { zoom?: string }).zoom ?? "?"}`;
+			};
+			const views = [...w.children].map((c) => (c as HTMLElement).className.split(" ")[0]).filter((c) => c?.startsWith("opc-")).join(" ");
+			return `${canvas.view?.file?.path ?? "?"} | classes: ${classes} | views: ${views} | bottom bar: ${shown(canvas.cardMenuEl)} | side bar: ${shown(canvas.canvasControlsEl)}${canvas.readonly ? " | read-only" : ""}`;
+		};
 		let dirty = false;
 		let saveTimer = 0;
 		const writeNote = async (path: string, text: string) => {

@@ -93,8 +93,9 @@ a grid go into it.
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
 goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
-writing inside it at any depth. Zoom back out past that point, or tap the back arrow on the paper's
-bar, and the grid or the column view is back as you left it.
+writing inside it at any depth. The same pinch carries on into the card without stopping, and the
+card keeps its colors, border and font however close you get. Zoom back out past that point, or tap
+the back arrow on the paper's bar, and the grid or the column view is back as you left it.
 
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
 note's grid in several panes of the same tab (two side by side, two stacked, one plus two, three,
@@ -215,6 +216,13 @@ collapses: the round button beside a card with children folds its branch away an
 collapsed frame or group is a small box with that number (tap to open it). A card can hold an infinite paper of its own (hold a finger on the paper → **New
 infinite paper card here**): a page of the same canvas, shown as a small picture in the card and drawn only while you are
 in it; double-tap it or tap **Go into its paper** to write in it, and the arrow at the start of its bar leads back.
+Any other card has **Go into this card** on its bar: the view glides until it fills the screen, to write and draw inside
+it. A single selected card has, besides its resize corners, the round corner that scales it whole (text and border too).
+A card dropped on another takes that card's look (a child: the look of the mother's last child). Several groups picked
+with the lasso: **Make the groups real groups** in their menu names them all at once. A frame's border is as thick as
+its cards' border. With the lasso on, fingers still move and zoom the paper (the lasso's **Fingers** setting), and the
+pen on a card moves it at once. The bar over a selection follows **Customize the bars** (popup over the selection), as
+on the board.
 **Background** on a selected card's bar gives it squares, lines or dots (on the board too). A card pulled out of another
 takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
 **Add a sibling card**, **Color** (the six colors, none or any color), **More** (the board's own card or connector

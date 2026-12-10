@@ -72,6 +72,20 @@ export interface PaperCard {
 	hidden?: boolean;
 	/** A free line or an infinite line: its box is not drawn, only its line (a connector of its own with points). */
 	bare?: boolean;
+	/**
+	 * How the board shows the card (read from its element): drawn so when the canvas draws it
+	 * (too large on screen for a real card), not as a plain outline with the theme's text (10 Dec).
+	 */
+	look?: CardLook;
+}
+
+/** A card's own look as the board shows it: resolved CSS colors, border width in card px, font family. */
+export interface CardLook {
+	bg: string;
+	edge: string;
+	edgeW: number;
+	ink: string;
+	font: string;
 }
 
 /** A collapse / expand button beside a card with children (view px). */
@@ -357,6 +371,48 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			const bw = cut(x1, w) - bx;
 			const bh = cut(y1, h) - by;
 			g.globalAlpha = 1;
+			const look = c.group ? undefined : c.look;
+			if (look) {
+				// As the board shows it: its fill, its border (inside the card, as CSS draws it), its text.
+				const kz = z * (c.scale ?? 1);
+				g.fillStyle = theme.card;
+				g.fillRect(bx, by, bw, bh);
+				if (look.bg) {
+					g.fillStyle = look.bg;
+					g.fillRect(bx, by, bw, bh);
+				}
+				const bwid = look.edgeW * kz;
+				if (bwid > 0 && look.edge) {
+					g.fillStyle = look.edge;
+					const ix0 = x0 + bwid;
+					const iy0 = y0 + bwid;
+					const ix1 = x1 - bwid;
+					const iy1 = y1 - bwid;
+					// Four bands, each cut to the view (a border metres wide stays drawable).
+					g.fillRect(bx, by, bw, cut(iy0, h) - by);
+					g.fillRect(bx, cut(iy1, h), bw, by + bh - cut(iy1, h));
+					g.fillRect(bx, cut(iy0, h), cut(ix0, w) - bx, cut(iy1, h) - cut(iy0, h));
+					g.fillRect(cut(ix1, w), cut(iy0, h), bx + bw - cut(ix1, w), cut(iy1, h) - cut(iy0, h));
+				}
+				const fs = (c.fontSize ?? 16) * (c.scale ?? 1) * z;
+				const own = { ...theme, text: look.ink || theme.text, font: look.font || theme.font };
+				if (c.text && fs >= 3) {
+					g.save();
+					g.beginPath();
+					g.rect(bx, by, bw, bh);
+					g.clip();
+					drawText(g, c, x0, y0, z, w, h, own, dpr);
+					g.restore();
+				} else if (c.label && 16 * z >= 5) {
+					g.save();
+					g.beginPath();
+					g.rect(bx, by, bw, bh);
+					g.clip();
+					drawLabel(g, c.label, x0 + 12 * z, y0 + 10 * z, 16 * z, w, h, own, dpr);
+					g.restore();
+				}
+				continue;
+			}
 			if (!c.group) {
 				g.fillStyle = theme.card;
 				g.fillRect(bx, by, bw, bh);

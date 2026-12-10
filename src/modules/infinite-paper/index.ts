@@ -114,6 +114,20 @@ export const infinitePaperModule = defineModule<Settings>({
 
 		const toggle = (canvas: CanvasLike) => (papers.has(canvas) ? close(canvas) : open(canvas));
 
+		// Marks left on a board with no paper behind them hide its bars or cover it (10 Dec): put right.
+		const heal = () => {
+			for (const canvas of ctx.canvases()) {
+				const w = canvas.wrapperEl;
+				const paper = papers.get(canvas);
+				if (!paper) {
+					w.querySelectorAll(":scope > .opc-paper").forEach((el) => el.remove());
+					for (const c of ["opc-paper-open", "opc-paper-over", "opc-paper-dragging"]) if (w.hasClass(c)) w.removeClass(c);
+				} else if (w.hasClass("opc-paper-over") && !paper.isOver()) w.removeClass("opc-paper-over");
+			}
+		};
+		ctx.registerEvent(ctx.app.workspace.on("active-leaf-change", heal));
+		ctx.registerInterval(window.setInterval(heal, 3000));
+
 		const changed = (canvas: CanvasLike | undefined) => {
 			if (canvas) papers.get(canvas)?.boardChanged();
 		};
@@ -199,10 +213,14 @@ export const infinitePaperModule = defineModule<Settings>({
 			});
 			return true;
 		};
+		// The selection's menu: the paper's groups picked whole can be made real groups.
+		ctx.onSelectionMenu((menu, canvas) => papers.get(canvas)?.groupsMenu(menu));
+		infinitePaperHost.pinchOver = (canvas, a, b) => papers.get(canvas)?.followPinch(a, b);
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
 			delete infinitePaperHost.refreshAll;
 			delete infinitePaperHost.zoomInto;
+			delete infinitePaperHost.pinchOver;
 		});
 
 		ctx.addCommand({

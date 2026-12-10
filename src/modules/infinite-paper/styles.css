@@ -1,5 +1,5 @@
 /* Infinite paper: a view over the board made for drawing, drawn on one 2D canvas (render.ts). */
-body.opc-mod-infinite-paper .opc-paper {
+body.opc-mod-infinite-paper .opc-paper:not(.canvas-wrapper) {
 	position: absolute;
 	inset: 0;
 	z-index: calc(var(--layer-popover) - 2);
@@ -428,6 +428,11 @@ body.opc-mod-infinite-paper .opc-paper-scale::after {
 	border-radius: var(--radius-s);
 	background-color: var(--interactive-accent);
 }
+/* One card: past its own resize corner, so both can be taken. */
+body.opc-mod-infinite-paper .opc-paper-scale.is-single {
+	left: calc(100% + 34px);
+	top: calc(100% + 34px);
+}
 body.opc-mod-infinite-paper .opc-paper-scale.is-hidden {
 	display: none;
 }
@@ -543,5 +548,13 @@ body.opc-mod-infinite-paper .opc-paper-hang-dot {
 	border-radius: 50%;
 	background: var(--interactive-accent);
 	box-shadow: 0 0 0 4px color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+	pointer-events: none;
+}
+
+/* Cards dragged on the paper: the selection's bars step aside (the drop choices showed under them). */
+.opc-paper-dragging .opc-paper-sel-bar,
+.opc-paper-dragging > .canvas-menu-container,
+.opc-paper-dragging .canvas-menu-container {
+	visibility: hidden;
 	pointer-events: none;
 }

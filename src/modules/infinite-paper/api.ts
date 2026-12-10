@@ -13,4 +13,9 @@ export const infinitePaperHost: {
 	 * (its back button, or zoomed out past where it came in). False: the paper is not available.
 	 */
 	zoomInto?: (canvas: CanvasLike, id: string, rect: { left: number; top: number; width: number; height: number }, back: () => void) => boolean;
+	/**
+	 * The pinch that zoomed the view into the paper goes on (its fingers pressed on the view, so
+	 * the paper never hears them): the paper zooms with them. Null: the pinch ended.
+	 */
+	pinchOver?: (canvas: CanvasLike, a: { x: number; y: number } | null, b: { x: number; y: number } | null) => void;
 } = { paper: null };
