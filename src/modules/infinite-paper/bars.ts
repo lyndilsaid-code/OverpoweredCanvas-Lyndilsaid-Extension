@@ -8,7 +8,7 @@ import type { ModuleContext } from "../../core/module";
 export type BarPlace = "bottom" | "side" | "off";
 
 /** Every button group's id, in its default order (new ones are added in their place here). */
-export const DEFAULT_BAR_ORDER = ["back", "pen", "lasso", "pick", "penLock", "sheets", "format", "link", "index", "allPages", "parent", "pin", "close", "zoom", "speed", "fit", "marks", "undo"];
+export const DEFAULT_BAR_ORDER = ["back", "pen", "lasso", "pick", "groupMode", "penLock", "sheets", "format", "link", "index", "allPages", "parent", "pin", "close", "zoom", "speed", "fit", "marks", "undo"];
 
 export interface BarLayout {
 	place: Record<string, BarPlace>;
