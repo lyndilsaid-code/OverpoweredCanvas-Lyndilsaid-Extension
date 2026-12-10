@@ -481,6 +481,8 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			},
 		});
 
+		const newCardPatch = (): Partial<OpcNode> | null =>
+			ctx.settings.newCards === "off" ? null : { ...PATCH[ctx.settings.newCards], ...(ctx.settings.newCards === "width" && ctx.settings.wrapNew ? { autoWrap: true } : {}) };
 		// New text cards start in the chosen size mode.
 		const patched = new WeakSet<object>();
 		ctx.onCanvas((canvas) => {
@@ -493,7 +495,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 						const node = next.apply(this, args);
 						if (ctx.settings.newCards !== "off" && node && !this.readonly)
 							try {
-								ctx.data.node(node).set({ ...PATCH[ctx.settings.newCards], ...(ctx.settings.newCards === "width" && ctx.settings.wrapNew ? { autoWrap: true } : {}) }, { history: false });
+								ctx.data.node(node).set(newCardPatch()!, { history: false });
 							} catch (error) {
 								logError("[overpowered-canvas] auto-resize: fitting a new card failed", error);
 							}
@@ -533,7 +535,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				for (const c of lifted) if (!wrapper.hasClass(c)) wrapper.addClass(c);
 			}
 		};
-		autoResizeHost.api = { settle };
+		autoResizeHost.api = { settle, newCardPatch };
 		ctx.register(() => {
 			if (autoResizeHost.api?.settle === settle) autoResizeHost.api = null;
 		});

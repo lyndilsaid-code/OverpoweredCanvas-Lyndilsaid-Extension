@@ -1,4 +1,5 @@
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import type { OpcNode } from "../../data/schema";
 
 /** What other modules can ask of the auto-resize module while it is on. */
 export interface AutoResizeApi {
@@ -9,6 +10,8 @@ export interface AutoResizeApi {
 	 * overlap once they are shown.
 	 */
 	settle(canvas: CanvasLike, nodes: readonly CanvasNodeLike[]): Promise<void>;
+	/** The size mode new text cards start in (the "New cards" setting), or null when that is off. */
+	newCardPatch(): Partial<OpcNode> | null;
 }
 
 /** Set while the auto-resize module is enabled. */

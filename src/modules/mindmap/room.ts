@@ -8,10 +8,10 @@ export const edgesOf = (canvas: CanvasLike): TEdge[] => [...canvas.edges.values(
  * Where a new sibling right after `node` goes; the later siblings (and their branches) move
  * along to make room. Call inside a history transaction.
  */
-export function makeSiblingRoom(canvas: CanvasLike, parent: CanvasNodeLike, node: CanvasNodeLike, size: { width: number; height: number }): { x: number; y: number } {
+export function makeSiblingRoom(canvas: CanvasLike, parent: CanvasNodeLike, node: CanvasNodeLike, size: { width: number; height: number }, gap?: number): { x: number; y: number } {
 	const edges = edgesOf(canvas);
 	const kids = childrenOf(edges, parent.id).map((id) => canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
-	const slot = siblingSlot(parent, node, kids, size, canvasDirection(canvas) === "rtl");
+	const slot = siblingSlot(parent, node, kids, size, canvasDirection(canvas) === "rtl", gap);
 	if (slot.shift.x || slot.shift.y) {
 		const moving = new Set(slot.later.flatMap((id) => [id, ...descendants(edges, id)]));
 		for (const id of moving) {

@@ -195,14 +195,14 @@ drag one onto another card to connect them, or onto the empty paper for a new co
 selects it (label, delete, and the board's connector buttons). The paper's **lasso** (bar) selects cards and strokes
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
 all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
-too). A card dragged onto another shows three choices: **Child**, **Sibling** (in that card's frame and group) and
-**Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to, in the order of where it was dropped (on a right-angled piece, **Hang here**: the branch hangs from that point, across the piece, as in the map); dropped in the empty gap between two siblings it becomes their sibling there. Moving a card among its siblings changes their order, and a new card in a map with a recorded layout lets the map arrange itself again. Two children of a
+too). A card dragged onto another shows three choices: **Child**, **Sibling** (in that card's frame, not in its group: only **Group with this** groups) and
+**Group with this**; dropped on a connector it becomes a sibling of the card the connector leads to, in the order of where it was dropped (on a right-angled piece, **Hang here**: the branch hangs from that point, across the piece, as in the map); dropped in the empty gap between two siblings it becomes their sibling there. Moving a card among its siblings changes their order, and a new card in a map with a recorded layout lets the map arrange itself again (not where its card has frames or groups: they keep their places). A dropped card takes the scale and text size of the card it joins and fits its text up to the maximum width (the auto-resize setting, at the card's scale); so do blocks from the drawer. **Add a child card** and **Add a sibling card** go the way the map grows (to the left in right-to-left maps, side by side in maps that grow downward), as on the board; a new card of a frame (a sibling of one of its cards, or a child of a card whose children are all framed) goes in that frame below its cards, and nothing else moves. Two children of a
 card grouped out of any frame form a **frame**, a box connected to their card by one connector (the Grid mode's frames:
 it is named after that card); grouping inside a frame makes groups and sub-groups with the Grid mode's outline presets,
 and a group left with one card goes away. **Name this group** (tap its outline) makes it a named group, a level of the hierarchy as in the
 Grid mode, its name above it; **Arrange the frames** lays a card's children out as the grid shows them, frame after
 frame beside the card. The grid reads its order from the paper: rows from top to bottom, each from left to right. Cards stay where they are put and boxes grow around them; drag a frame by its
-band or a group by its outline to move its cards, tap it to collapse it or remove it (the cards stay). Everything
+band or border, or a group from anywhere inside it (off its cards), to move its cards, tap it to collapse it or remove it (the cards stay). Everything
 collapses: the round button beside a card with children folds its branch away and shows how many cards it hides, and a
 collapsed frame or group is a small box with that number (tap to open it). A card can hold an infinite paper of its own (hold a finger on the paper → **New
 infinite paper card here**): a page of the same canvas, shown as a small picture in the card and drawn only while you are
@@ -211,7 +211,7 @@ in it; double-tap it or tap **Go into its paper** to write in it, and the arrow 
 takes its look and size, over the look chosen for new cards; a selected card's bar also has **Add a child card** and
 **Add a sibling card**, **Color** (the six colors, none or any color), **More** (the board's own card or connector
 menu: auto layout, fit, templates…), and **Scale everything** (25 %–200 %) shrinks or grows a selection in proportion;
-connectors show their thickness. Blocks dragged
+connectors show their thickness. Connectors leaving a frame (from one of its cards to that card's own children) start at the frame's border, named after their card when they go to a frame; with that card selected they leave from the card itself; the connector to a frame takes the route of the map's connectors (right angles, straight). Holding a finger on a card (or the selection) opens the board's full menu, every item of every module (Fit text, auto layout, templates…). A page link's sign selected alone gets the scale corner to shrink or grow it; a card resized by hand stops fitting its text (as on the board), so pictures shrink back. Blocks dragged
 from a note or the drawer get the same three choices. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
 drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
@@ -231,9 +231,11 @@ frames**, the grid order read from the paper and blocks dropped from the drawer.
 screen is drawn, on one 2D canvas, with tiny strokes skipped or drawn as dots, so thousands of strokes stay
 smooth. Card text is drawn at any zoom, even letters far bigger than the screen. With more than one page, **All pages as one map** shows every page at once, each hanging by a
 connector from the card that leads to it and laid out like a map (each page to the right of the page it
-comes from, nothing moves in the note); it is an overview: tap a card there to open its page. As on the board, the tools sit on a bar at the bottom and the view's buttons (zoom,
-whole drawing, bookmarks, undo) on a bar on the right; **Customize the bars** (last button on the side) moves each
-button to either bar, hides it or changes its order. Each note remembers on this device the
+comes from, nothing moves in the note); it is an overview: tap a card there to open its page. The paper uses the canvas's own bars over it: the bottom bar (new card, note, media, lasso, pen, shapes, layout, every
+module's button) and the side bar (zoom, undo, redo, modes, layers…), customized as on the board with **Bar buttons**
+(hide, reorder, add any command such as Fit text); a card added from the bottom bar lands in the middle of the paper's
+view at the size of the writing there, ready to type in. The paper's own buttons (pipette, pen size, bookmarks, pages…)
+come at the end of those bars; **Customize the bars** (gear) places them. Each note remembers on this device the
 page shown, its view, the last view of each page and the pen's size mode.
 With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the
 last one adds a page) and **One page at a time** keeps the view on one sheet like a notebook (a finger pushed on past
@@ -244,7 +246,10 @@ with the zoom like the writing; setting **Page link icon size**), on the board t
 **Show the page's name beside link icons** is on; drag it with a finger to move it; following it keeps the zoom last
 used on that page. A stroke that goes past its sheet's edge asks **Continue on a new page?** (next page or a new linked
 page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**); so does a connector pulled
-out of a card past the sheet's edge, and **New linked page** then connects it to the new page's sign. Hold a finger for **New card
+out of a card past the sheet's edge, and **New linked page** then connects it to the new page's sign; the new page starts
+with a copy of that card (text and look, `ghostOf`) by the edge the connector comes in from, the link back above it and a
+new card the connector goes on to, ready to type in (in **All pages as one map** the copy is hidden and the connector
+starts at the card itself). Hold a finger for **New card
 here** (made as big on the paper as a card looks at that zoom: deep in the zoom it is tiny on the board, `cardScale`).
 The pen bar keeps its own lasso for strokes only (move, resize, delete, lock, **Move to another page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
@@ -613,7 +618,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling** or **Group with this**; tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
+The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). A held finger (or a right click) on a card opens the board's full card menu; the canvas's own bars work over the paper. Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling** or **Group with this**; tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;

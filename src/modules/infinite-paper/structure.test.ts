@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideOf, boxesOf, frameOf, groupWith, levelOf, without, type Rect } from "./structure";
+import { besideOf, boxesOf, frameOf, groupWith, intoFrame, levelOf, without, type Rect } from "./structure";
 import { cardsOf, isGroup, readingOrder } from "../presentation/toc-layout";
 
 const kids = ["a", "b", "c", "d"];
@@ -49,14 +49,30 @@ describe("paper frames and groups in the grid's data", () => {
 		expect(frameOf(lv, "a")).toBe(1);
 	});
 
-	it("a sibling goes into the frame and group of its card", () => {
+	it("a sibling goes into the frame of its card, not into its group", () => {
 		const five = [...kids, "e"];
 		let lv = groupWith(levelOf(undefined, undefined, five, 3), five, "a", ["b"], "f");
-		lv = groupWith(lv, five, "a", ["b"], "g1");
+		lv = groupWith(lv, five, "a", ["c"], "g1");
 		lv = besideOf(lv, "a", ["e"]);
 		expect(frameOf(lv, "e")).toBe(1);
 		const g = lv.arr.rows.flat().find(isGroup)!;
-		expect(cardsOf(g.tree).sort()).toEqual(["a", "b", "e"]);
+		expect(cardsOf(g.tree).sort()).toEqual(["a", "c"]);
+	});
+
+	it("a sibling of an ungrouped card in a frame stays in that frame", () => {
+		let lv = groupWith(levelOf(undefined, undefined, [...kids, "e"], 3), [...kids, "e"], "a", ["b"], "f");
+		lv = besideOf(lv, "b", ["e"]);
+		expect(frameOf(lv, "e")).toBe(1);
+		expect(lv.arr.rows.flat().some(isGroup)).toBe(false);
+	});
+
+	it("a new card put in a frame keeps the frame's groups", () => {
+		const six = [...kids, "e", "x"];
+		let lv = groupWith(levelOf(undefined, undefined, six, 3), six, "a", ["b"], "f");
+		lv = groupWith(lv, six, "a", ["c"], "g1");
+		lv = intoFrame(lv, ["x"], 1, "n");
+		expect(frameOf(lv, "x")).toBe(1);
+		expect(cardsOf(lv.arr.rows.flat().find(isGroup)!.tree).sort()).toEqual(["a", "c"]);
 	});
 
 	it("boxes grow around their cards, a frame with its band on top", () => {
