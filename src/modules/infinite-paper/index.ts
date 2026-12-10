@@ -3,7 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
-import { addIcon, Setting, setIcon, setTooltip, type EventRef } from "obsidian";
+import { addIcon, Setting, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -120,7 +120,10 @@ export const infinitePaperModule = defineModule<Settings>({
 		};
 		ctx.on("node-set-data", one);
 		ctx.on("node-extra-change", one);
-		ctx.on("node-added", (n) => changed(n.canvas));
+		ctx.on("node-added", (n) => {
+			changed(n.canvas);
+			if (n.canvas) papers.get(n.canvas)?.nodeAdded(n);
+		});
 		ctx.on("node-removed", (n) => changed(n.canvas));
 		ctx.on("node-moved", one);
 		ctx.on("data-load", (c) => changed(c));
@@ -130,7 +133,14 @@ export const infinitePaperModule = defineModule<Settings>({
 		// Another page shown (the index, a link, the pages bar): the paper goes with it.
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
-		// The board's drawing mode turned on from the board while the paper shows it: the paper's pen.
+		// The board's full card menu (every module's items) opened from the paper: the paper's own items join it.
+		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, node: CanvasNodeLike) => void): EventRef }).on("canvas:node-menu", (menu, node) => node.canvas && papers.get(node.canvas)?.menuItems(menu, [node.id])));
+		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, canvas: CanvasLike) => void): EventRef }).on("canvas:selection-menu", (menu, canvas) => papers.get(canvas)?.menuItems(menu, null)));
+		// The board's own editor is under the paper: a card the board would edit is typed in on the paper.
+		ctx.intercept("node-start-editing", (node) => {
+			const paper = node.canvas ? papers.get(node.canvas) : undefined;
+			return paper?.editInstead(node) ? true : undefined;
+		});
 
 		// Phase 2: a canvas pinned to the paper (or every canvas, by the setting) opens in it. Once
 		// per file in a tab: closed by hand, it stays closed until the file is opened again.

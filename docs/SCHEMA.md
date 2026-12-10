@@ -130,6 +130,7 @@ interface OpcNode {
   linkSign?: boolean;                     // a page link made as a sign (Infinite paper): only the link, drawn as a small round icon
   cardPattern?: "grid" | "lines" | "dots"; // the card's background (squares, lines, dots), on the board and in every view
   paperCard?: boolean;                    // Infinite paper: a page link card that holds its page as a paper of its own (picture inside)
+  ghostOf?: string;                       // Infinite paper: copy of a card of another page where a connector went on to this page (hidden in the map of all pages)
   locked?: boolean; breakpoint?: number; collapsed?: boolean;
   styles?: Record<string, string>;        // custom style attributes → data-* attributes
   fill?: string; stroke?: string; strokeWidth?: number; opacity?: number; rotation?: number;

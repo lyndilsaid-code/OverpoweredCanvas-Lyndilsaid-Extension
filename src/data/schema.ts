@@ -431,6 +431,8 @@ export interface OpcNode {
 	linkSign?: boolean;
 	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
 	paperCard?: boolean;
+	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */
+	ghostOf?: string;
 	/** The card's background: squares, lines or dots, like the paper's sheets (absent = plain). */
 	cardPattern?: PaperPattern;
 	locked?: boolean;

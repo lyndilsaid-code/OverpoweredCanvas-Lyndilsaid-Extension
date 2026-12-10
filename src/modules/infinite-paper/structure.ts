@@ -66,13 +66,30 @@ export function groupWith(level: Level, children: readonly string[], target: str
 	return { arr, frames: withFrame(arr, base.frames, [target, ...moved], frame) };
 }
 
-/** `cells` put beside `target` as its siblings: in its frame, its group and its sub-group. */
+/**
+ * `cells` put beside `target` as its siblings, in its frame. Not in its group: a card joins a
+ * group only through "Group with this" (as in the grid); beside a grouped card it goes in the
+ * frame on a row of its own.
+ */
 export function besideOf(level: Level, target: string, cells: readonly string[]): Level {
 	const moved = cells.filter((c) => c !== target);
 	if (!moved.length) return level;
+	const block = level.arr.rows.flat().find((b) => cardsOf(b.tree).includes(target));
+	if (block && isGroup(block)) return intoFrame(level, moved, frameOf(level, target), `f-${moved[0]}`);
 	const base = without(level, moved);
 	const arr = insertCells(base.arr, moved, target);
 	return { arr, frames: withFrame(arr, base.frames, moved, frameOf(base, target)) };
+}
+
+/**
+ * `cells` put in frame `frame` on a row of their own, in no group (a new card of a frame: the
+ * frame's cards keep their places and groups, and the new one can go anywhere in the frame).
+ */
+export function intoFrame(level: Level, cells: readonly string[], frame: number, newId: string): Level {
+	if (!cells.length) return level;
+	const base = without(level, cells);
+	const arr = { rows: [...base.arr.rows, cells.map((c, i) => ({ id: `${newId}-${i}`, tree: c }))] };
+	return { arr, frames: withFrame(arr, base.frames, cells, frame) };
 }
 
 /** A box drawn on the paper: a frame, a group or a sub-group, with its cards. */
