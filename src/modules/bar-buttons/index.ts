@@ -6,6 +6,7 @@ import { BARS_TUTORIAL, TUTORIAL_KEY } from "../../tutorials/runner";
 import { IconPickerModal } from "../../ui/icon-picker";
 import { isImageCard, randomId } from "../shared";
 import { isNode } from "../../core/canvas-ui";
+import { barButtonsHost } from "./api";
 import { addSeen, BARS, buttonKeys, buttonLabel, customKey, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, itemTitle, MENU_KEYS, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type Bar, type BarButtonsSettings, type CustomButton, type MenuChoice, type MenuKey } from "./logic";
 
 type Ctx = ModuleContext<BarButtonsSettings>;
@@ -49,14 +50,17 @@ function popupOf(canvas: CanvasLike): Bar {
 
 const classes = (el: Element | null | undefined) => (el ? [...el.classList] : []);
 
-/** The buttons of a bar as they stand, without the added ones. */
-function buttonsOf(canvas: CanvasLike, bar: Bar): BarButton[] {
+/**
+ * The buttons of a bar as they stand, without the added ones. A popup bar: the board's popup, or
+ * `popupEl` (the Infinite paper's own popup over its selection).
+ */
+function buttonsOf(canvas: CanvasLike, bar: Bar, popupEl?: HTMLElement | null): BarButton[] {
 	const els =
 		bar === "bottom"
 			? [...canvas.cardMenuEl.querySelectorAll<HTMLElement>(`:scope > .canvas-card-menu-button:not(.${CUSTOM})`)]
 			: bar === "side"
 				? [...canvas.canvasControlsEl.querySelectorAll<HTMLElement>(`:scope > .canvas-control-group:not(.${CUSTOM_GROUP}) > .canvas-control-item`)]
-				: [...(canvas.menu?.menuEl.querySelectorAll<HTMLElement>(`:scope > .clickable-icon:not(.${CUSTOM})`) ?? [])];
+				: [...((popupEl ?? canvas.menu?.menuEl)?.querySelectorAll<HTMLElement>(`:scope > .clickable-icon:not(.${CUSTOM})`) ?? [])];
 	const labels = els.map((el) => el.getAttribute("aria-label") ?? "");
 	const keys = buttonKeys(
 		els.map((el, i) => {
@@ -88,10 +92,20 @@ function applyToPopup(ctx: Ctx, menu: CanvasMenuLike): void {
 	const canvas = menu.canvas;
 	const el = menu.menuEl;
 	if (!el.isConnected || canvas.selection.size === 0) return;
+	applyToPopupEl(ctx, canvas, el, false);
+	// Centered again over the selection, with its new width.
+	menu.render(false);
+}
+
+/**
+ * A popup over a selection (the board's, or the Infinite paper's own): as set in Customize the
+ * bars. `own`: not the board's popup (its order is applied to this element).
+ */
+function applyToPopupEl(ctx: Ctx, canvas: CanvasLike, el: HTMLElement, own: boolean): void {
 	const bar = popupOf(canvas);
 	el.querySelectorAll(`:scope > .${CUSTOM}`).forEach((b) => b.remove());
 	const hidden = hiddenOn(ctx, canvas);
-	for (const b of buttonsOf(canvas, bar)) {
+	for (const b of buttonsOf(canvas, bar, el)) {
 		seenOn(bar).set(b.key, { label: b.label, svg: b.el.querySelector("svg")?.outerHTML ?? "" });
 		b.el.toggleClass(HIDDEN, hidden.has(hiddenKey(bar, b.key)));
 	}
@@ -100,11 +114,12 @@ function applyToPopup(ctx: Ctx, menu: CanvasMenuLike): void {
 		const b = el.createEl("button", { cls: `clickable-icon ${CUSTOM}`, attr: { "aria-label": button.name, "data-opc-custom": button.id } });
 		setIcon(b, button.icon);
 		setTooltip(b, button.name, { placement: "top" });
-		b.addEventListener("click", () => run(ctx, canvas, button));
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			run(ctx, canvas, button);
+		});
 	}
-	applyOrder(ctx, canvas, bar);
-	// Centered again over the selection, with its new width.
-	menu.render(false);
+	applyOrder(ctx, canvas, bar, own ? el : null);
 }
 
 function mountCustom(ctx: Ctx, canvas: CanvasLike): void {
@@ -127,9 +142,10 @@ function mountCustom(ctx: Ctx, canvas: CanvasLike): void {
  * The order chosen for a bar, with CSS `order` (the bars are flex boxes): the app's own elements
  * stay where they are. On the side bar a group of buttons stays together, placed by its first one.
  */
-function applyOrder(ctx: Ctx, canvas: CanvasLike, bar: Bar): void {
+function applyOrder(ctx: Ctx, canvas: CanvasLike, bar: Bar, popupEl: HTMLElement | null = null): void {
 	const saved = ctx.settings.order[bar];
-	const entries = [...buttonsOf(canvas, bar).map((b) => ({ key: b.key, el: b.el })), ...customEls(canvas, bar).map((el) => ({ key: customKey(el.dataset.opcCustom ?? ""), el }))];
+	const customs = popupEl ? [...popupEl.querySelectorAll<HTMLElement>(`:scope > .${CUSTOM}`)] : customEls(canvas, bar);
+	const entries = [...buttonsOf(canvas, bar, popupEl).map((b) => ({ key: b.key, el: b.el })), ...customs.map((el) => ({ key: customKey(el.dataset.opcCustom ?? ""), el }))];
 	entries.forEach((e, natural) => e.el.setCssProps({ order: saved ? String(orderOf(e.key, natural, saved)) : "" }));
 	if (bar !== "side") return;
 	for (const group of Array.from(canvas.canvasControlsEl.children) as HTMLElement[]) {
@@ -574,6 +590,10 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 
 	enable(ctx) {
 		const mounted = new WeakMap<CanvasLike, string>();
+		barButtonsHost.applyPopup = (canvas, el) => applyToPopupEl(ctx, canvas, el, true);
+		ctx.register(() => {
+			barButtonsHost.applyPopup = null;
+		});
 
 		// The right-click and ⋮ menus: where the choices apply, and the items taken off.
 		const syncScope = () => {

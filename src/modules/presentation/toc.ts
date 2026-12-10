@@ -1282,8 +1282,10 @@ export class TocView {
 	private pinchTo(a: { x: number; y: number }, b: { x: number; y: number }): void {
 		const pinch = this.pinch;
 		if (!pinch) return;
-		// The pinch went on into the Infinite paper (zoom-into.ts): the grid stays as it was.
-		if (this.canvas.wrapperEl.hasClass("opc-paper-over")) return;
+		// The pinch went on into the Infinite paper (zoom-into.ts): the grid stays as it was, the
+		// paper zooms with these fingers. Given back during the same pinch: it starts afresh here.
+		if (this.zoomInto.over()) return this.zoomInto.follow(a, b);
+		if (this.zoomInto.backFromOver()) return this.startPinch(a, b);
 		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 		// Two fingers move the view as well as zoom it.
 		this.view = { ...this.view, x: this.view.x + mid.x - pinch.mid.x, y: this.view.y + mid.y - pinch.mid.y };
@@ -1339,7 +1341,10 @@ export class TocView {
 		if (evt.pointerType === "pen") this.pensDown.delete(evt.pointerId);
 		if (evt.pointerType !== "touch" || !this.fingers.delete(evt.pointerId)) return;
 		if (this.fingers.size < 2 && this.pinch) logTrace("grid: pinch end", `#${evt.pointerId} lifted`, `zoom ${this.view.zoom.toFixed(2)}`);
-		if (this.fingers.size < 2) this.pinch = null;
+		if (this.fingers.size < 2) {
+			this.pinch = null;
+			this.zoomInto.end();
+		}
 	};
 
 	private onDown = (evt: PointerEvent) => {
@@ -3437,13 +3442,34 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		}
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");
-		views.set(canvas, wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent })));
+		try {
+			views.set(canvas, wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent })));
+		} catch (e) {
+			// The grid could not be built: the board stays usable (its bars were hidden for good, 10 Dec).
+			canvas.wrapperEl.removeClass("opc-in-toc");
+			canvas.wrapperEl.querySelectorAll(":scope > .opc-toc").forEach((el) => el.remove());
+			logError("[overpowered-canvas] grid: open", e);
+			return;
+		}
 		// The panes this note had last time (on this device), the first one at the level just opened.
 		const stored = loadPanes(canvas);
 		if (stored && stored.layout !== "1") setLayout(canvas, stored.layout, stored);
 	};
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
+
+	// A board marked as showing the grid while no grid is open hides its bars for good (10 Dec):
+	// put right whenever the workspace changes.
+	const heal = () => {
+		for (const canvas of ctx.canvases()) {
+			if (!canvas.wrapperEl.hasClass("opc-in-toc") || views.has(canvas)) continue;
+			canvas.wrapperEl.removeClass("opc-in-toc");
+			logError("[overpowered-canvas] grid: the board was marked as in the grid with no grid open; its bars are back", new Error("stale opc-in-toc"));
+		}
+	};
+	ctx.registerEvent(ctx.app.workspace.on("active-leaf-change", heal));
+	ctx.registerEvent(ctx.app.workspace.on("layout-change", heal));
+	ctx.registerInterval(window.setInterval(heal, 3000));
 
 	// Blocks dragged from a note or the drawer can land in an open grid.
 	const target = (x: number, y: number): ViewSpot | null => {

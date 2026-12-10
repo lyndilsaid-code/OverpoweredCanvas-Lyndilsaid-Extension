@@ -6,7 +6,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { showPicker } from "../../ui/picker";
 import { canvasDirection, common, isTextBox, mutate, nodeType, onlyNodes, selectedNodes, textCardsIn } from "../shared";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import { shapeMinSize, sizeForTextRoom, textRoom } from "../../geometry/shapes";
 import { autoResizeHost } from "./api";
 
@@ -286,6 +286,11 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				if (textChanged || refitWidth.has(node) || shrunk) {
 					// While editing the width stays; it fits again once the text is shown.
 					const target = fittedWidth(node, ctx.settings.maxWidth);
+					// Why "Fit text" left a card as it was (10 Dec: some cards in the Infinite paper did not fit).
+					if (target === null && refitWidth.has(node)) {
+						const content = node.contentEl;
+						logTrace("fit text: not measured", node.id, `connected ${!!content?.isConnected}`, `editing ${!!node.isEditing}`, `lod ${node.canvas.wrapperEl.hasClass("opc-lod")}`, `shown ${!!content?.querySelector<HTMLElement>(".markdown-preview-sizer")?.isShown()}`, `scale ${k}`);
+					}
 					if (target !== null) {
 						const fitted = Math.max(Math.min(FIT_MIN_WIDTH, ctx.settings.maxWidth) * k, min, shapeMin?.width ?? 0, rnd(target));
 						// A shrunk card only grows back.

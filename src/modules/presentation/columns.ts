@@ -775,6 +775,12 @@ export class ColumnView {
 		if (this.pinch && this.pointers.size >= 2) {
 			evt.preventDefault();
 			const [a, b] = [...this.pointers.values()];
+			// Went on into the Infinite paper: it zooms with these fingers. Given back: afresh here.
+			if (this.zoomInto.over()) return this.zoomInto.follow(a!, b!);
+			if (this.zoomInto.backFromOver()) {
+				this.pinch = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1, zoom: this.view.zoom };
+				return;
+			}
 			const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
 			// Not capped here: zoomBy caps it, and a pinch pushed past the limit goes on in the Infinite paper.
 			const target = Math.max(MIN_ZOOM, (this.pinch.zoom * dist) / this.pinch.dist);
@@ -814,7 +820,10 @@ export class ColumnView {
 
 	private onUp = (evt: PointerEvent) => {
 		this.pointers.delete(evt.pointerId);
-		if (this.pointers.size < 2) this.pinch = null;
+		if (this.pointers.size < 2) {
+			this.pinch = null;
+			this.zoomInto.end();
+		}
 		this.clearLongPress();
 		const press = this.press;
 		if (press?.id !== evt.pointerId) return;
@@ -853,7 +862,10 @@ export class ColumnView {
 
 	private onCancel = (evt: PointerEvent) => {
 		this.pointers.delete(evt.pointerId);
-		if (this.pointers.size < 2) this.pinch = null;
+		if (this.pointers.size < 2) {
+			this.pinch = null;
+			this.zoomInto.end();
+		}
 		if (this.press?.id === evt.pointerId) this.press = null;
 		this.el.removeClass("is-dragging");
 		this.clearLongPress();
