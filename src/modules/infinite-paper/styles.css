@@ -27,6 +27,12 @@ body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-menu-contai
 /* The board's own bars (all their buttons, as customized) over the paper, unless another view is open over it. */
 body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open:not(.opc-in-toc, .opc-imap-open, .opc-walking, .opc-presenting, .opc-frames-presenting) > :is(.canvas-controls, .canvas-card-menu) {
 	z-index: calc(var(--layer-popover) - 1);
+	/* A layer of their own: on the iPad the bars could still be pressed but were no longer painted
+	   over the paper's canvases (10 Dec, new canvases opened in the paper). */
+	will-change: transform;
+	isolation: isolate;
+	visibility: visible;
+	opacity: 1;
 }
 body.opc-mod-infinite-paper .opc-paper-bar:empty {
 	display: none;
