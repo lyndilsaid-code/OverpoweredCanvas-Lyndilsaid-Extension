@@ -2,14 +2,22 @@
 body.opc-mod-toolbar-size .canvas-menu {
 	zoom: var(--opc-menu-zoom, 1);
 }
+/*
+ * The board's bars are scaled with a transform, not with zoom: on the iPad, zoom also scaled where
+ * they sit, so at 80 % the side bar was placed past the right edge and the bottom bar below the
+ * screen (10 Dec: "the bars are gone", in every canvas). The transform keeps them where the core
+ * puts them; the lengths below are divided by the scale, so the bars still fit on screen.
+ */
 body.opc-mod-toolbar-size .canvas-controls {
-	zoom: var(--opc-controls-zoom, 1);
+	transform: scale(var(--opc-controls-zoom, 1));
+	transform-origin: top right;
 }
 body.opc-mod-toolbar-size .canvas-wrapper:not([data-opc-phone-bar]) .canvas-card-menu {
-	zoom: var(--opc-card-zoom, 1);
+	transform: translateX(-50%) scale(var(--opc-card-zoom, 1));
+	transform-origin: bottom center;
 }
 
-/* More buttons than fit: the bars scroll, with a finger too. Their zoom scales these lengths too. */
+/* More buttons than fit: the bars scroll, with a finger too. Their scale shrinks these lengths, so they are divided by it. */
 body.opc-mod-toolbar-size .canvas-wrapper:not([data-opc-phone-bar]) .canvas-controls {
 	max-height: calc((100% - var(--size-4-3) - max(var(--size-4-3), var(--view-bottom-spacing, 0px) + var(--size-4-2))) / var(--opc-controls-zoom, 1));
 	overflow-x: hidden;
@@ -73,11 +81,12 @@ body.opc-mod-toolbar-size.is-phone .canvas-wrapper[data-opc-phone-bar].opc-drawi
 
 /*
  * Bottom of the screen: one row, centered, scrolls sideways. It sits above Obsidian's floating
- * navigation bar (--view-bottom-spacing). Lengths are divided by the zoom, which scales them too.
+ * navigation bar (--view-bottom-spacing). Its width is divided by the scale.
  */
 body.opc-mod-toolbar-size .canvas-wrapper[data-opc-phone-bar="bottom"] .canvas-controls {
 	top: auto;
-	bottom: calc(max(var(--size-4-3), var(--view-bottom-spacing, 0px) + var(--size-4-2)) / var(--opc-controls-zoom, 1));
+	bottom: max(var(--size-4-3), var(--view-bottom-spacing, 0px) + var(--size-4-2));
+	transform-origin: bottom center;
 	inset-inline: 0;
 	margin-inline: auto;
 	width: fit-content;
