@@ -846,6 +846,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.newPage.create": "创建",
 	"infinitePaper.longPress.follow": "打开链接的页面",
 	"infinitePaper.longPress.link": "在此处链接到新页面",
+	"infinitePaper.card.linkPage": "链接到新页面（附带此卡片的副本）",
+	"infinitePaper.edge.moveEnd": "拖动以移动连接线的这一端",
 	"infinitePaper.longPress.index": "在此处放置页面和子页面目录",
 	"infinitePaper.edge.ask": "在新页面继续？",
 	"infinitePaper.edge.next": "下一页",

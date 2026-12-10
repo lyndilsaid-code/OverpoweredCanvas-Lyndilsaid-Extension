@@ -848,6 +848,8 @@ export const en = {
 	"infinitePaper.newPage.create": "Create",
 	"infinitePaper.longPress.follow": "Open the linked page",
 	"infinitePaper.longPress.link": "Link to a new page here",
+	"infinitePaper.card.linkPage": "Link to a new page (with a copy of this card)",
+	"infinitePaper.edge.moveEnd": "Drag to move this end of the connector",
 	"infinitePaper.longPress.index": "Index of pages and subpages here",
 	"infinitePaper.edge.ask": "Continue on a new page?",
 	"infinitePaper.edge.next": "Next page",

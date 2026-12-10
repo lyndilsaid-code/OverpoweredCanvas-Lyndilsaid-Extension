@@ -192,7 +192,9 @@ selected), a corner resizes it, two taps type in it where it is, two taps on the
 a card open in a new tab; ink lies over the cards. The bar above a selection also holds the board's own selection
 buttons (color, border, fill, shape, text size, alignment, layers, lock, copy…). A selected card has a dot on each side:
 drag one onto another card to connect them, or onto the empty paper for a new connected card; a tap on a connector
-selects it (label, delete, and the board's connector buttons). The paper's **lasso** (bar) selects cards and strokes
+selects it (label, delete, and the board's connector buttons). A selected connector's arrow end has a dot: drag it to another card (the
+connector moves there), onto the empty paper (a new card) or past the sheet's edge (a link to a new page), also for
+connectors drawn from a frame's border. Free lines and infinite lines are drawn as lines in the paper too. The paper's **lasso** (bar) selects cards and strokes
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
 all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
 too). A card dragged onto another shows three choices: **Child**, **Sibling** (in that card's frame, not in its group: only **Group with this** groups) and
@@ -251,7 +253,9 @@ with a copy of that card (text and look, `ghostOf`) by the edge the connector co
 new card the connector goes on to, ready to type in (in **All pages as one map** the copy is hidden and the connector
 starts at the card itself). Hold a finger for **New card
 here** (made as big on the paper as a card looks at that zoom: deep in the zoom it is tiny on the board, `cardScale`).
-The pen bar keeps its own lasso for strokes only (move, resize, delete, lock, **Move to another page**). **Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
+The pen bar keeps its own lasso for strokes only (move, resize, delete, lock, **Move to another page**). **Link to a new page (with a copy of this card)** (selected card's bar or its menu) puts a link sign beside the card
+and starts the new page with an editable copy of the card (text and look) and the link back above it.
+**Link to a new page** (bar button, or hold a finger on the paper) leaves a card with the page's name where you
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.

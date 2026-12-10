@@ -338,7 +338,7 @@ export class InfinitePaper {
 		/** The selection's scale corner: its top-left corner (camera units) and size, and each item as it was. */
 		scale?: { ax: number; ay: number; w: number; h: number; f: number; cards: { c: PaperCard; x: number; y: number; w: number; h: number; ax: number; ay: number }[]; ink: { c: PaperCarrier & { f: string }; frame: Frame; box: { x: number; y: number; width: number; height: number }; ax: number; ay: number }[] };
 		/** A side's dot of the selected card: a new connector is pulled out of it. */
-		connect?: { from: string; side: PaperEdge["fromSide"] };
+		connect?: { from: string; side: PaperEdge["fromSide"]; edge?: string };
 		/** A frame's band or a group's outline: a drag moves its cards, a tap opens its menu. */
 		box?: PaperBox;
 		/** On a collapse / expand button: the card. */
@@ -444,6 +444,7 @@ export class InfinitePaper {
 		const pages = pagesHost.api;
 		this.pageShift = this.allPages && pages ? this.layoutPages() : new Map();
 		const ghosts = new Map<string, string>();
+		const lines: PaperEdge[] = [];
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
 			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl))) continue;
@@ -478,7 +479,12 @@ export class InfinitePaper {
 				place.x += shift.x * k;
 				place.y += shift.y * k;
 			}
-			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
+			// Free lines and infinite lines: drawn as lines (as on the board), not as boxes.
+			if (extra.kind === "line" || extra.kind === "guide") {
+				const line = this.lineOf(n, extra, place, usable ? fill : "");
+				if (line) lines.push(line);
+			}
+			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, group: type === "group", zIndex: n.zIndex, ...(extra.kind === "line" || extra.kind === "guide" ? { bare: true } : {}), ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
 		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
@@ -506,6 +512,7 @@ export class InfinitePaper {
 			const es = Math.min(this.ctx.data.node(e.from.node).get().cardScale ?? 1, this.ctx.data.node(e.to.node).get().cardScale ?? 1);
 			edges.push({ ...(ew ? { width: ew } : {}), ...(es !== 1 ? { scale: es } : {}), id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
+		edges.push(...lines);
 		// Folded away: collapsed branches, and what collapsed frames and groups hold (with their branches).
 		const hidden = this.readFolds(cards);
 		if (hidden.size) {
@@ -522,6 +529,26 @@ export class InfinitePaper {
 		this.localFor = null;
 		this.localize();
 		this.readSpec();
+	}
+
+	/** A free line (its points) or an infinite line (far across the view, through its middle), as a line of its own. */
+	private lineOf(n: CanvasNodeLike, extra: OpcNode, place: { x: number; y: number; w: number; h: number; f?: string }, color: string): PaperEdge | null {
+		const per = place.w / Math.max(1e-300, n.width);
+		const base = { id: undefined, from: n.id, to: n.id, fromSide: "right" as const, toSide: "left" as const, color, label: "" };
+		if (extra.kind === "line" && extra.line && extra.line.points.length >= 2) {
+			const pts = extra.line.points.map(([x, y]) => ({ x: place.x + x * per, y: place.y + y * per }));
+			const w = (extra as { strokeWidth?: number }).strokeWidth;
+			return { ...base, points: pts, fromEnd: !!extra.line.startArrow && extra.line.startArrow !== "none", toEnd: !!extra.line.endArrow && extra.line.endArrow !== "none", ...(w ? { width: w } : {}), ...(per !== 1 ? { scale: per } : {}) };
+		}
+		if (extra.kind === "guide" && extra.guide) {
+			const deg = extra.guide.angle ?? (extra.guide.axis === "v" ? 90 : 0);
+			const a = (deg * Math.PI) / 180;
+			const cx = place.x + place.w / 2;
+			const cy = place.y + place.h / 2;
+			const far = 1e7 * Math.max(place.w, place.h, 1e-300);
+			return { ...base, points: [{ x: cx - Math.cos(a) * far, y: cy - Math.sin(a) * far }, { x: cx + Math.cos(a) * far, y: cy + Math.sin(a) * far }], fromEnd: false, toEnd: false, width: extra.guide.width, ...(per !== 1 ? { scale: per } : {}) };
+		}
+		return null;
 	}
 
 	/** The page format's options (one page at a time, ruling, desk) and the sheets the bar shows. */
@@ -1269,6 +1296,9 @@ export class InfinitePaper {
 		const one = list.length === 1 ? list[0]! : null;
 		if (one && this.innerPageOf(one) !== null) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.inner.enter")).setIcon("log-in").onClick(() => this.enterPaperCard(one)));
 		if (one && this.levels.some((l) => l.parent === one)) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.frame.arrange")).setIcon("layout-grid").onClick(() => this.arrangeFrames(one)));
+		const oneNode = one ? this.canvas.nodes.get(one) : undefined;
+		if (oneNode && !this.locked && pagesHost.api && nodeType(oneNode) !== "group" && !pagesHost.api.isLink(this.canvas, one!))
+			menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.card.linkPage")).setIcon("file-plus-2").onClick(() => this.linkCardToPage(one!)));
 		if (!this.locked && list.length)
 			menu.addItem((i) => {
 				i.setSection("action").setTitle(t("infinitePaper.lasso.scaleBy")).setIcon("scaling");
@@ -1510,7 +1540,7 @@ export class InfinitePaper {
 				this.boardChanged();
 				if (this.sheets[0]) this.goSheet(0);
 				this.sel = new Set([next.id]);
-				this.el.win.setTimeout(() => !this.destroyed && this.canvas.nodes.get(next.id) === next && this.startEdit(next.id, true), 60);
+				if (!(next.text ?? "").trim()) this.el.win.setTimeout(() => !this.destroyed && this.canvas.nodes.get(next.id) === next && this.startEdit(next.id, true), 60);
 				return;
 			}
 			const r = this.el.getBoundingClientRect();
@@ -1529,7 +1559,7 @@ export class InfinitePaper {
 	 * (text and look) by the edge it comes in from, the link back to the first page just above it,
 	 * and a new card the connector goes on to (returned, to be typed in). One undo step.
 	 */
-	private continueOnPage(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string): CanvasNodeLike | null {
+	private continueOnPage(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string, kidToo = true): CanvasNodeLike | null {
 		const src = this.canvas.nodes.get(sourceId);
 		if (!src) return null;
 		const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
@@ -1559,10 +1589,10 @@ export class InfinitePaper {
 				this.canvas.importData(
 					{
 						nodes: [
-							{ ...data, id: ghostId, x: round(pos.x), y: round(pos.y), width: w, height: h, "x-opc": { ...look, v: 1, ghostOf: sourceId, page } },
-							{ id: kidId, type: "text", text: "", x: round(kid.x), y: round(kid.y), width: cw, height: ch, ...(src.color ? { color: src.color } : {}), "x-opc": { v: 1, page, ...(k !== 1 ? { cardScale: k } : {}) } },
+							{ ...data, ...(src.color ? { color: src.color } : {}), id: ghostId, x: round(pos.x), y: round(pos.y), width: w, height: h, "x-opc": { ...look, v: 1, ghostOf: sourceId, page } },
+							...(kidToo ? [{ id: kidId, type: "text", text: "", x: round(kid.x), y: round(kid.y), width: cw, height: ch, ...(src.color ? { color: src.color } : {}), "x-opc": { v: 1, page, ...(k !== 1 ? { cardScale: k } : {}) } }] : []),
 						] as never,
-						edges: [{ id: randomId(), fromNode: ghostId, fromSide: side, toNode: kidId, toSide: enter } as never],
+						edges: kidToo ? [{ id: randomId(), fromNode: ghostId, fromSide: side, toNode: kidId, toSide: enter } as never] : [],
 					},
 					false,
 				);
@@ -1571,10 +1601,43 @@ export class InfinitePaper {
 			// The link back to the first page sits just above the copy.
 			root.moveTo({ x: round(pos.x), y: round(pos.y - root.height - 8 * k) });
 			const ghost = this.canvas.nodes.get(ghostId);
-			made = this.canvas.nodes.get(kidId) ?? null;
-			if (ghost && made) copyCardStyle(this.ctx, ghost, made, true, true);
+			made = (kidToo ? this.canvas.nodes.get(kidId) : ghost) ?? null;
+			if (kidToo && ghost && made) copyCardStyle(this.ctx, ghost, made, true, true);
 		});
 		return made;
+	}
+
+	/**
+	 * A card linked to a new page: a link sign just beside it leads there, and the new page starts with
+	 * a copy of the card (text and look, editable) with the link back above it.
+	 */
+	linkCardToPage(id: string): void {
+		const n = this.canvas.nodes.get(id);
+		if (!n || this.locked) return;
+		const p = InfinitePaper.cardPlace(n, this.ctx.data.node(n).get());
+		const k = this.ctx.data.node(n).get().cardScale ?? 1;
+		const local = { x: p.x + p.w + 30 * k * (p.f ? scaleBetween("", p.f) : 1), y: p.y + p.h / 2 };
+		const at = p.f ? convert(p.f, local.x, local.y, "") : local;
+		const name = firstLine(n.text ?? "") || n.file?.basename || undefined;
+		this.newLinkedPageAt(at, name, undefined, (root, page) => this.continueOnPage(id, "right", root, page, false));
+	}
+
+	/** A connector being moved to another end: taken away (inside the caller's undo step); its look (color, label, style) goes to the new one. */
+	private takeEdge(id: string | undefined): Record<string, unknown> {
+		const e = id ? this.canvas.edges.get(id) : undefined;
+		if (!e) return {};
+		const d = e.getData() as unknown as Record<string, unknown>;
+		this.canvas.removeEdge(e);
+		const look: Record<string, unknown> = {};
+		for (const k of ["color", "label", "fromEnd", "toEnd", "x-opc"]) if (d[k] !== undefined) look[k] = d[k];
+		const opc = look["x-opc"] as Record<string, unknown> | undefined;
+		// Hand-placed bends belonged to the old route.
+		if (opc && "waypoints" in opc) {
+			const { waypoints: _w, ...rest } = opc;
+			look["x-opc"] = rest;
+		}
+		this.selEdge = null;
+		return look;
 	}
 
 	/** Puts a card listing every page and subpage (kept up to date) where the finger is. */
@@ -1657,7 +1720,7 @@ export class InfinitePaper {
 	 * page, its sign on the sheet by that edge and the connector going to it; or a new card where
 	 * it was let go.
 	 */
-	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number): boolean {
+	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number): boolean {
 		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length) return false;
 		const card = this.cards.find((c) => c.id === from.from);
 		if (!card) return false;
@@ -1702,7 +1765,7 @@ export class InfinitePaper {
 					undefined,
 					(sign) => {
 						mutate(this.ctx, this.canvas, () => {
-							this.canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: ({ top: "bottom", bottom: "top", left: "right", right: "left" } as const)[from.side] } as never] }, false);
+							this.canvas.importData({ nodes: [], edges: [{ ...this.takeEdge(from.edge), id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: ({ top: "bottom", bottom: "top", left: "right", right: "left" } as const)[from.side] } as never] }, false);
 						});
 					},
 					(root, page) => this.continueOnPage(from.from, crossed(sheet, p), root, page),
@@ -1824,7 +1887,7 @@ export class InfinitePaper {
 					press.badge = badge;
 					this.pan = null;
 				} else if (dot?.dataset.id) {
-					press.connect = { from: dot.dataset.id, side: (dot.dataset.side ?? "right") as PaperEdge["fromSide"] };
+					press.connect = { from: dot.dataset.id, side: (dot.dataset.side ?? "right") as PaperEdge["fromSide"], ...(dot.dataset.edge ? { edge: dot.dataset.edge } : {}) };
 					this.pan = null;
 				} else if (handle && own) {
 					press.resize = { id: own.id, corner: handle.dataset.corner ?? "se", x: own.x, y: own.y, w: own.w, h: own.h };
@@ -1973,9 +2036,10 @@ export class InfinitePaper {
 	 * A connector pulled out of a card's side and let go: onto another card (its nearest side),
 	 * or onto the empty paper, where a new card is made and typed in (one undo step each).
 	 */
-	private dropConnector(from: { from: string; side: PaperEdge["fromSide"] }, clientX: number, clientY: number, asked = false): void {
+	private dropConnector(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number, asked = false): void {
 		const target = this.anyCardAt(clientX, clientY);
 		if (target === from.from) return;
+		if (from.edge && target && this.canvas.edges.get(from.edge)?.to.node.id === target) return;
 		// Past the edge of its sheet: a new linked page, if wanted.
 		if (!target && !asked && this.askConnectorEdge(from, clientX, clientY)) return;
 		const id = randomId();
@@ -1986,7 +2050,7 @@ export class InfinitePaper {
 			const sides: [PaperEdge["toSide"], number, number][] = [["top", c.x + c.w / 2, c.y], ["bottom", c.x + c.w / 2, c.y + c.h], ["left", c.x, c.y + c.h / 2], ["right", c.x + c.w, c.y + c.h / 2]];
 			sides.sort((u, v) => Math.hypot(u[1] - p.x, u[2] - p.y) - Math.hypot(v[1] - p.x, v[2] - p.y));
 			mutate(this.ctx, this.canvas, () => {
-				this.canvas.importData({ nodes: [], edges: [{ id, fromNode: from.from, fromSide: from.side, toNode: target, toSide: sides[0]![0] } as never] }, false);
+				this.canvas.importData({ nodes: [], edges: [{ ...this.takeEdge(from.edge), id, fromNode: from.from, fromSide: from.side, toNode: target, toSide: sides[0]![0] } as never] }, false);
 			});
 			this.selEdge = null;
 			this.boardChanged();
@@ -2006,7 +2070,7 @@ export class InfinitePaper {
 		const card = randomId();
 		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 		mutate(this.ctx, this.canvas, () => {
-			this.canvas.importData({ nodes: [{ id: card, type: "text", text: "", x: round(x), y: round(y), width, height, ...(k !== 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [{ id, fromNode: from.from, fromSide: from.side, toNode: card, toSide } as never] }, false);
+			this.canvas.importData({ nodes: [{ id: card, type: "text", text: "", x: round(x), y: round(y), width, height, ...(k !== 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [{ ...this.takeEdge(from.edge), id, fromNode: from.from, fromSide: from.side, toNode: card, toSide } as never] }, false);
 			// Its card's look wins over the look new cards start with (that fills only what is left).
 			const made = this.canvas.nodes.get(card);
 			if (made && source) copyCardStyle(this.ctx, source, made, true, true);
@@ -3762,6 +3826,8 @@ export class InfinitePaper {
 			const edge = this.canvas.edges.get(id);
 			const svg = this.selEl.createSvg("svg", { cls: "opc-paper-edge-sel" });
 			svg.createSvg("polyline");
+			// Its arrow end: drag it to another card, onto the empty paper, or past the sheet's edge (a link to a new page).
+			if (edge && !this.locked) this.selEl.createDiv({ cls: "opc-paper-dot is-end", attr: { "data-id": edge.from.node.id, "data-side": edge.from.side, "data-edge": id, "aria-label": this.ctx.t("infinitePaper.edge.moveEnd") } });
 			if (edge && !this.locked) {
 				const t = this.ctx.t;
 				const bar = this.selEl.createDiv({ cls: "opc-paper-sel-bar", attr: { role: "toolbar" } });
@@ -3825,13 +3891,18 @@ export class InfinitePaper {
 				}
 			}
 		}
-		const e = this.edges.find((v) => v.id === id);
-		const a = e && this.cards.find((c) => c.id === e.from);
-		const b = e && this.cards.find((c) => c.id === e.to);
+		// As drawn (a connector leaving a frame starts at its border).
+		const shown = this.structured();
+		const e = shown.edges.find((v) => v.id === id);
+		const a = e && shown.cards.find((c) => c.id === e.from);
+		const b = e && shown.cards.find((c) => c.id === e.to);
 		const line = this.selEl.querySelector("svg.opc-paper-edge-sel > polyline");
 		if (!e || !a || !b || !line) return;
 		const pts = this.toScreen(edgeSamples(e, a, b)).map((p) => ({ x: Math.max(-1e5, Math.min(1e5, p.x)), y: Math.max(-1e5, Math.min(1e5, p.y)) }));
 		line.setAttribute("points", pts.map((p) => `${p.x},${p.y}`).join(" "));
+		const end = this.selEl.querySelector<HTMLElement>(".opc-paper-dot.is-end");
+		const last = pts[pts.length - 1];
+		if (end && last) end.setCssStyles({ left: `${last.x}px`, top: `${last.y}px` });
 		const bar = this.selEl.querySelector<HTMLElement>(".opc-paper-sel-bar");
 		if (bar) {
 			const m = pts[Math.floor(pts.length / 2)]!;
@@ -3872,6 +3943,7 @@ export class InfinitePaper {
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
 		if (one && nodeType(one) !== "group") {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
+			if (pagesHost.api && !pagesHost.api.isLink(this.canvas, one.id)) button("file-plus-2", t("infinitePaper.card.linkPage"), () => this.linkCardToPage(one.id));
 			if (this.levels.some((l) => l.parent === one.id)) button("layout-grid", t("infinitePaper.frame.arrange"), () => this.arrangeFrames(one.id));
 			if (this.parentOfCard(one.id)) button("list-plus", t("infinitePaper.card.addSibling"), () => this.addCardFrom(one.id, "sibling"));
 		}
