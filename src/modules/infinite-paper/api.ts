@@ -6,4 +6,11 @@ export const infinitePaperHost: {
 	paper: ((canvas: CanvasLike) => InfinitePaper | null) | null;
 	/** Every open paper draws again (a setting changed). */
 	refreshAll?: () => void;
+	/**
+	 * The grid or the column view zoomed past its own limit on a card: the paper opens over the
+	 * view, on that card where it was on screen, so the zoom goes on without end (and the pen writes
+	 * at any depth). `rect`: the card on screen; `back`: called once the paper gives the view back
+	 * (its back button, or zoomed out past where it came in). False: the paper is not available.
+	 */
+	zoomInto?: (canvas: CanvasLike, id: string, rect: { left: number; top: number; width: number; height: number }, back: () => void) => boolean;
 } = { paper: null };

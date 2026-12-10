@@ -15,6 +15,11 @@ body.opc-mod-infinite-paper .opc-paper {
 body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open:is(.opc-in-toc, .opc-imap-open, .opc-walking, .opc-presenting, .opc-frames-presenting) > .opc-paper {
 	visibility: hidden;
 }
+/* Zoomed into a card of the grid or the column view: the paper goes on over that view. */
+body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open.opc-paper-over > .opc-paper {
+	visibility: visible;
+	z-index: calc(var(--layer-popover) - 1);
+}
 /* The board's selection popup stays under the paper (the paper has its own selection bar). */
 body.opc-mod-infinite-paper .canvas-wrapper.opc-paper-open > .canvas-menu-container {
 	display: none;

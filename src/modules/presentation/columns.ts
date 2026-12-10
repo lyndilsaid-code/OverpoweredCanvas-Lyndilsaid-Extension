@@ -1,3 +1,4 @@
+import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Notice, setIcon, type App } from "obsidian";
 import { inPolygon } from "../../geometry/ink";
 import { showCardMenu } from "./card-menu";
@@ -131,6 +132,8 @@ export class ColumnView {
 	private middle = -1;
 	/** Zoom and pan of the whole view (screen px). */
 	private view: View = { zoom: 1, x: 0, y: 0 };
+	/** Zoomed past the limit over a card: the Infinite paper goes on from there. */
+	private readonly zoomInto: ZoomInto;
 	/** Extra vertical shift of each column, from dragging it (px at zoom 1). */
 	private shifts: number[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
@@ -174,6 +177,7 @@ export class ColumnView {
 	) {
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-columns" });
+		this.zoomInto = new ZoomInto(canvas, this.el, ".opc-columns-card[data-id]");
 		this.zoomEl = this.el.createDiv({ cls: "opc-columns-zoom" });
 		// The root is always on the left, as the arrows expect; card text keeps its own direction.
 		this.track = this.zoomEl.createDiv({ cls: "opc-columns-track", attr: { dir: "ltr" } });
@@ -692,7 +696,8 @@ export class ColumnView {
 	}
 
 	/** Zooms by `factor` around a screen point (default: the middle). */
-	zoomBy(factor: number, at?: { x: number; y: number }): void {
+	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
+		if (this.zoomInto.step(this.view.zoom, MAX_ZOOM, factor, at, pinch)) return;
 		const { width, height } = this.size();
 		const r = this.el.getBoundingClientRect();
 		const point = at ? { x: at.x - r.left, y: at.y - r.top } : { x: width / 2, y: height / 2 };
@@ -771,8 +776,9 @@ export class ColumnView {
 			evt.preventDefault();
 			const [a, b] = [...this.pointers.values()];
 			const dist = Math.hypot(a!.x - b!.x, a!.y - b!.y);
-			const target = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (this.pinch.zoom * dist) / this.pinch.dist));
-			this.zoomBy(target / this.view.zoom, { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 });
+			// Not capped here: zoomBy caps it, and a pinch pushed past the limit goes on in the Infinite paper.
+			const target = Math.max(MIN_ZOOM, (this.pinch.zoom * dist) / this.pinch.dist);
+			this.zoomBy(target / this.view.zoom, { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 }, true);
 			return;
 		}
 		const press = this.press;

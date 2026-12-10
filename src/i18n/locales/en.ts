@@ -906,6 +906,7 @@ export const en = {
 	"infinitePaper.allPages": "All pages as one map",
 	"infinitePaper.allPages.on": "Back to one page (or tap a card to open its page)",
 	"infinitePaper.close": "Close the infinite paper",
+	"infinitePaper.over.back": "Back to the view this card was opened from",
 	"infiniteMap.name": "Infinite mind map",
 	"infiniteMap.desc": "A view of the canvas's mind map with a zoom that has no limit: every branch can be smaller than the level above (75%, 50%, 25% or any size), and you fly into it as deep as you like.",
 	"infiniteMap.toggle": "Infinite mind map: open or close",

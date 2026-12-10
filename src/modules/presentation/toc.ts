@@ -1,3 +1,4 @@
+import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
@@ -331,6 +332,8 @@ export class TocView {
 	private readonly resizer: ResizeObserver;
 	private component = new Component();
 	private view: View = { zoom: 1, x: 0, y: 0 };
+	/** Zoomed past the limit over a card: the Infinite paper goes on from there. */
+	private readonly zoomInto: ZoomInto;
 	private level: Level;
 	private arrangement: TocArrangement = { rows: [] };
 	private children: string[] = [];
@@ -385,6 +388,7 @@ export class TocView {
 		this.level = start;
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
+		this.zoomInto = new ZoomInto(canvas, this.el, ".opc-toc-card[data-id]");
 		// The frames scroll and zoom inside a clip of their own, so a cell dragged out of a pane can
 		// show over the pane next to it.
 		this.zoomEl = this.el.createDiv({ cls: "opc-toc-clip" }).createDiv({ cls: "opc-toc-zoom" });
@@ -1212,7 +1216,8 @@ export class TocView {
 		else this.canvas.undo();
 	}
 
-	zoomBy(factor: number, at?: { x: number; y: number }): void {
+	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
+		if (this.zoomInto.step(this.view.zoom, MAX_ZOOM, factor, at, pinch)) return;
 		const r = this.el.getBoundingClientRect();
 		const point = at ? { x: at.x - r.left, y: at.y - r.top } : { x: r.width / 2, y: r.height / 2 };
 		this.view = zoomAround(this.view, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.view.zoom * factor)), point);
@@ -1277,12 +1282,14 @@ export class TocView {
 	private pinchTo(a: { x: number; y: number }, b: { x: number; y: number }): void {
 		const pinch = this.pinch;
 		if (!pinch) return;
+		// The pinch went on into the Infinite paper (zoom-into.ts): the grid stays as it was.
+		if (this.canvas.wrapperEl.hasClass("opc-paper-over")) return;
 		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 		// Two fingers move the view as well as zoom it.
 		this.view = { ...this.view, x: this.view.x + mid.x - pinch.mid.x, y: this.view.y + mid.y - pinch.mid.y };
 		pinch.mid = mid;
 		const target = (pinch.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.dist;
-		this.zoomBy(target / this.view.zoom, mid);
+		this.zoomBy(target / this.view.zoom, mid, true);
 	}
 
 	private onFingerDown = (evt: PointerEvent) => {

@@ -90,6 +90,12 @@ sisters dimmed), the grid's own children sit right below it, centered, and the g
 cards and grids are cut short, so a very long or wide sister never pushes the mother away from her children. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
 a grid go into it.
 
+**Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
+Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
+goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
+writing inside it at any depth. Zoom back out past that point, or tap the back arrow on the paper's
+bar, and the grid or the column view is back as you left it.
+
 **Grid panes** (Lyndilsaid Extension) — the panes button in the grid's bottom bar shows the same
 note's grid in several panes of the same tab (two side by side, two stacked, one plus two, three,
 or two by two); the tab bar stays on top. Each pane has its own level and zoom, so a card's grid

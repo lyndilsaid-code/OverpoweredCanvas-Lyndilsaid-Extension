@@ -848,6 +848,7 @@ export class InfinitePaper {
 		this.normalize(cam);
 		this.host.moved(this.state());
 		this.request();
+		this.checkOver();
 	}
 
 	/** Zooms by `factor` keeping the point under (clientX, clientY) still. */
@@ -979,6 +980,7 @@ export class InfinitePaper {
 		// Inside a card's own paper: back to the paper that holds it.
 		const outer = this.outerCard();
 		item("back", false, () => {
+		if (this.over) button("arrow-left", t("infinitePaper.over.back"), () => this.leaveOver());
 		if (outer) button("arrow-up-left", t("infinitePaper.inner.back", { name: pagesHost.api?.title(this.canvas, pagesHost.api.pageOf(this.canvas.nodes.get(outer)!)) || (this.canvas.view?.file?.basename ?? "") }), () => this.goBack());
 		});
 		// On the board's own bars: zoom, fit, undo and speed are its buttons (they act on the paper).
@@ -1052,7 +1054,7 @@ export class InfinitePaper {
 		}
 		if (!this.locked) {
 			const pinned = !!this.ctx.data.root(this.canvas).get().paperView;
-			item("pin", false, () =>
+			if (!this.over) item("pin", false, () =>
 				button(pinned ? "pin-off" : "pin", t(pinned ? "infinitePaper.openHere.on" : "infinitePaper.openHere"), () => {
 					mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ paperView: pinned ? undefined : true }));
 					this.renderBar();
@@ -1067,7 +1069,7 @@ export class InfinitePaper {
 			if (inkHost.api && !real?.bottom.querySelector(":scope > .opc-card-drawing")) item("pen", false, () => button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking));
 			if (!real?.bottom.querySelector(":scope > .opc-card-lasso")) item("lasso", false, () => button("lasso-select", t("infinitePaper.lasso.board"), () => this.toggleLasso(), this.lassoOn));
 		}
-		item("close", false, () => button("x", t("infinitePaper.close"), () => this.host.close()));
+		if (!this.over) item("close", false, () => button("x", t("infinitePaper.close"), () => this.host.close()));
 		// Each to its bar (the bottom one or the side one, as chosen), in the chosen order; the gear always ends the side bar.
 		const layout = barLayout(this.ctx.settings);
 		const rank = (id: string) => {
@@ -1116,6 +1118,8 @@ export class InfinitePaper {
 
 	/** The board's bars (its bottom bar and its side bar), shown over the paper with all their buttons. */
 	private realBars(): { bottom: HTMLElement; side: HTMLElement } | null {
+		// Over the grid or the column view: the board's bars are under it, the paper shows its own.
+		if (this.over) return null;
 		const bottom = this.canvas.cardMenuEl;
 		const side = this.canvas.canvasControlsEl;
 		return bottom?.isConnected && side?.isConnected ? { bottom, side } : null;
@@ -1194,8 +1198,59 @@ export class InfinitePaper {
 		if (Math.hypot(e.clientX - arm.x, e.clientY - arm.y) > 12 && this.el.contains(this.el.doc.elementFromPoint(e.clientX, e.clientY))) arm.up = { x: e.clientX, y: e.clientY };
 	};
 
+	/**
+	 * Opened from the grid or the column view, zoomed into one of its cards (enterFrom): the paper
+	 * sits over that view with its own bars, and gives it back with its back button or once zoomed
+	 * out past where it came in.
+	 */
+	private over: { id: string; width: number; prev: PaperCamera; done: () => void } | null = null;
+	private overLeaving = false;
+
+	/** Over the grid or the column view, on card `node` where it shows there (`rect`, on screen). */
+	enterFrom(node: CanvasNodeLike, rect: { left: number; top: number; width: number; height: number }, done: () => void): void {
+		if (this.over) this.leaveOver(false);
+		const prev = this.camera();
+		this.over = { id: node.id, width: rect.width, prev, done };
+		this.overLeaving = false;
+		this.canvas.wrapperEl.addClass("opc-paper-over");
+		const r = this.el.getBoundingClientRect();
+		const z = rect.width / Math.max(1, node.width);
+		const sx = rect.left + rect.width / 2 - (r.left + r.width / 2);
+		const sy = rect.top + rect.height / 2 - (r.top + r.height / 2);
+		this.setCamera({ cx: node.x + node.width / 2 - sx / z, cy: node.y + node.height / 2 - sy / z, z });
+		this.renderBar();
+		this.request();
+	}
+
+	/** Back to the view the paper was opened from (at the paper's own place from before). */
+	leaveOver(notify = true): void {
+		const o = this.over;
+		if (!o) return;
+		this.over = null;
+		this.canvas.wrapperEl.removeClass("opc-paper-over");
+		if (this.inking) inkHost.api?.stop(this.canvas);
+		this.setCamera(o.prev);
+		this.renderBar();
+		if (notify) o.done();
+	}
+
+	/** Zoomed out past where it came in from the grid or the column view: back to it. */
+	private checkOver(): void {
+		const o = this.over;
+		if (!o || this.overLeaving) return;
+		const node = this.canvas.nodes.get(o.id);
+		const width = node ? node.width * this.cam.z * scaleBetween("", this.cam.f ?? "") : 0;
+		if (width >= o.width * 0.8) return;
+		this.overLeaving = true;
+		window.setTimeout(() => {
+			this.overLeaving = false;
+			if (this.over === o) this.leaveOver();
+		}, 0);
+	}
+
 	/** Another view (grid, columns, the map, a presentation) open over the paper: its bars are its own. */
 	private otherView(): boolean {
+		if (this.over) return false;
 		const w = this.canvas.wrapperEl;
 		return ["opc-in-toc", "opc-imap-open", "opc-walking", "opc-presenting", "opc-frames-presenting"].some((c) => w.hasClass(c));
 	}
@@ -4723,6 +4778,8 @@ export class InfinitePaper {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.over = null;
+		this.canvas.wrapperEl.removeClass("opc-paper-over");
 		this.canvas.wrapperEl.removeEventListener("pointerdown", this.onBarPress, true);
 		this.canvas.wrapperEl.removeEventListener("click", this.onBarPress, true);
 		this.el.win.removeEventListener("pointerup", this.onBarUp, true);
