@@ -12,6 +12,11 @@ export interface AutoResizeApi {
 	settle(canvas: CanvasLike, nodes: readonly CanvasNodeLike[]): Promise<void>;
 	/** The size mode new text cards start in (the "New cards" setting), or null when that is off. */
 	newCardPatch(): Partial<OpcNode> | null;
+	/**
+	 * Cards scaled as a whole (their text, border and box together): their content is the same in
+	 * its own units, so they are not refitted for `ms` (a refit then broke their proportions).
+	 */
+	hold(nodes: readonly CanvasNodeLike[], ms: number): void;
 }
 
 /** Set while the auto-resize module is enabled. */
