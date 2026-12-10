@@ -257,8 +257,30 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		/** Cards whose width the command asked to fit again. */
 		const refitWidth = new WeakSet<CanvasNodeLike>();
 
+		// A card that keeps resizing itself (its new size changes what it measures) froze the app:
+		// nothing could be pressed, even after a restart (10 Dec). More than LOOP_MAX automatic
+		// resizes in LOOP_MS stops fitting that card until it is edited or fitted by hand again.
+		const resizes = new WeakMap<CanvasNodeLike, number[]>();
+		const stopped = new WeakSet<CanvasNodeLike>();
+		const LOOP_MAX = 12;
+		const LOOP_MS = 2000;
+		const counted = (node: CanvasNodeLike): boolean => {
+			const now = performance.now();
+			const list = (resizes.get(node) ?? []).filter((t) => now - t < LOOP_MS);
+			list.push(now);
+			resizes.set(node, list);
+			if (list.length <= LOOP_MAX) return true;
+			stopped.add(node);
+			logTrace("fit text: STOPPED a resize loop", node.id, `size ${Math.round(node.width)}x${Math.round(node.height)}`, `scale ${contentScale(node)}`);
+			return false;
+		};
 		const fit = (node: CanvasNodeLike) => {
 			if (resizing.has(node)) return;
+			if (stopped.has(node)) {
+				if (!node.isEditing && !refitWidth.has(node)) return;
+				stopped.delete(node);
+				resizes.delete(node);
+			}
 			// An empty text card keeps its size: a new card that took a "fit" mode from its
 			// neighbours shrank to one short line before anything was written in it.
 			if (isEmptyText(node)) {
@@ -300,6 +322,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 					}
 				}
 				if (Math.abs(width - node.width) > k) {
+					if (!counted(node)) return;
 					setWidth(node, width);
 					node.render();
 					widthChanged = true;
@@ -313,6 +336,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 					node.nodeEl.toggleAttribute("data-opc-wrap", !!extra.autoWrap && rnd(target) > cap);
 				}
 				if (Math.abs(width - node.width) > k) {
+					if (!counted(node)) return;
 					setWidth(node, width);
 					node.render();
 					widthChanged = true;
@@ -324,6 +348,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			// A width within a pixel was left alone above: resizing to the same size would still
 			// redraw the card's arrows (and drop a label the core has just opened for editing).
 			if (Math.abs(height - node.height) <= k && !widthChanged) return;
+			if (!widthChanged && !counted(node)) return;
 			node.resize({ width: node.width, height });
 			node.render();
 			// An automatic fit is not a user action: fold it into the current undo step.
