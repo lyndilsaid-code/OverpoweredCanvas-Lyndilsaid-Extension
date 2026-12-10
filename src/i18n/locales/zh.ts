@@ -904,6 +904,7 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.allPages": "所有页面作为一张导图",
 	"infinitePaper.allPages.on": "返回单页（或点按卡片打开其页面）",
 	"infinitePaper.close": "关闭无限纸张",
+	"infinitePaper.over.back": "返回打开此卡片的视图",
 	"infiniteMap.name": "无限思维导图",
 	"infiniteMap.desc": "以无限缩放查看画布的思维导图：每个分支都可以比上一级更小（75%、50%、25% 或任意大小），你可以无限深入。",
 	"infiniteMap.toggle": "无限思维导图：打开或关闭",

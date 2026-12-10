@@ -183,9 +183,24 @@ export const infinitePaperModule = defineModule<Settings>({
 			names();
 			papers.forEach((p) => p.refresh());
 		};
+		infinitePaperHost.zoomInto = (canvas, id, rect, back) => {
+			const node = canvas.nodes.get(id);
+			if (!node) return false;
+			const had = papers.has(canvas);
+			if (!had) open(canvas);
+			const paper = papers.get(canvas);
+			if (!paper) return false;
+			paper.enterFrom(node, rect, () => {
+				// Opened only for this: closed again (the paper the user had open stays open, under the view).
+				if (!had) close(canvas);
+				back();
+			});
+			return true;
+		};
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
 			delete infinitePaperHost.refreshAll;
+			delete infinitePaperHost.zoomInto;
 		});
 
 		ctx.addCommand({
