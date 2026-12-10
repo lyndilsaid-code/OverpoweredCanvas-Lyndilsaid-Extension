@@ -1429,8 +1429,8 @@ export class InfinitePaper {
 				const h = node.height * k;
 				const dx = (node.x - cx) * k;
 				const dy = (node.y - cy) * k;
-				node.moveAndResize({ x: b.x + dx, y: b.y + dy, width: w, height: h });
 				if (k !== 1 && nodeType(node) !== "group") this.ctx.data.node(node).set({ cardScale: (this.ctx.data.node(node).get().cardScale ?? 1) * k });
+				node.moveAndResize({ x: b.x + dx, y: b.y + dy, width: w, height: h });
 				// Deep in the paper: exactly there, in the view's frame.
 				if (f) this.storeCard(node, f, { x: local.x + dx * per, y: local.y + dy * per, w: w * per, h: h * per });
 			}
@@ -3139,8 +3139,10 @@ export class InfinitePaper {
 				for (const n of made) {
 					const nx = x + (n.x - ox) * k;
 					const ny = y + (n.y - oy) * k;
-					n.moveAndResize({ x: k >= 1 ? Math.round(nx) : nx, y: k >= 1 ? Math.round(ny) : ny, width: n.width * k, height: n.height * k });
+					const w0 = n.width;
+					const h0 = n.height;
 					if (k !== 1 && nodeType(n) !== "group") this.ctx.data.node(n).set({ cardScale: (this.ctx.data.node(n).get().cardScale ?? 1) * k });
+					n.moveAndResize({ x: k >= 1 ? Math.round(nx) : nx, y: k >= 1 ? Math.round(ny) : ny, width: w0 * k, height: h0 * k });
 					if (target) copyCardStyle(this.ctx, target, n, true, true);
 				}
 				this.textSized(made, target ?? null);
@@ -3748,8 +3750,10 @@ export class InfinitePaper {
 				const nk = data.get().cardScale ?? 1;
 				if (Math.abs(nk / tk - 1) > 1e-9) {
 					const r = tk / nk;
-					n.moveAndResize({ x: n.x, y: n.y, width: n.width * r, height: n.height * r });
+					const w0 = n.width;
+					const h0 = n.height;
 					data.set({ cardScale: Math.abs(tk - 1) > 1e-9 ? tk : undefined });
+					n.moveAndResize({ x: n.x, y: n.y, width: w0 * r, height: h0 * r });
 				}
 				if (nodeType(n) === "text" && nodeType(targetNode) === "text" && data.get().fontSize !== tFont) data.set({ fontSize: tFont });
 				moved.push(n);
@@ -4060,17 +4064,22 @@ export class InfinitePaper {
 	private dropScale(press: NonNullable<InfinitePaper["press"]>): void {
 		const sc = press.scale as (NonNullable<NonNullable<InfinitePaper["press"]>["scale"]> & { bx: number; by: number }) | undefined;
 		if (!sc || sc.f === 1) return;
+		// Scaled whole, their text fits as before: auto-resize must not refit them meanwhile (it broke
+		// their proportions and made them overlap, 10 Dec).
+		const scaled = sc.cards.map((it) => this.canvas.nodes.get(it.c.id)).filter((n): n is CanvasNodeLike => !!n);
+		autoResizeHost.api?.hold(scaled, 1500);
 		mutate(this.ctx, this.canvas, () => {
 			for (const it of sc.cards) {
 				const n = this.canvas.nodes.get(it.c.id);
 				if (!n) continue;
-				if (it.c.f) this.storeCard(n, it.c.f, it.c);
-				else n.moveAndResize({ x: it.c.x, y: it.c.y, width: it.c.w, height: it.c.h });
 				// Its content (text, border) shrinks or grows with it: new children take this scale.
+				// The scale first, so the card is never measured at its new size with its old scale.
 				if (nodeType(n) !== "group") {
 					const k = (this.ctx.data.node(n).get().cardScale ?? 1) * sc.f;
 					this.ctx.data.node(n).set({ cardScale: Math.abs(k - 1) < 1e-9 ? undefined : k });
 				}
+				if (it.c.f) this.storeCard(n, it.c.f, it.c);
+				else n.moveAndResize({ x: it.c.x, y: it.c.y, width: it.c.w, height: it.c.h });
 			}
 			for (const it of sc.ink) {
 				const n = this.canvas.nodes.get(it.c.id);

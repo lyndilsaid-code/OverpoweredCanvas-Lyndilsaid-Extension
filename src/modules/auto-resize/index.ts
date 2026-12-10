@@ -274,8 +274,22 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			logTrace("fit text: STOPPED a resize loop", node.id, `size ${Math.round(node.width)}x${Math.round(node.height)}`, `scale ${contentScale(node)}`);
 			return false;
 		};
+		const held = new WeakMap<CanvasNodeLike, number>();
+		const hold = (nodes: readonly CanvasNodeLike[], ms: number) => {
+			const until = performance.now() + ms;
+			for (const n of nodes) {
+				held.set(n, until);
+				// Its text is unchanged: nothing to fit once the hold ends either.
+				fittedText.set(n, n.text ?? "");
+			}
+		};
 		const fit = (node: CanvasNodeLike) => {
 			if (resizing.has(node)) return;
+			const until = held.get(node);
+			if (until !== undefined) {
+				if (performance.now() < until) return;
+				held.delete(node);
+			}
 			if (stopped.has(node)) {
 				if (!node.isEditing && !refitWidth.has(node)) return;
 				stopped.delete(node);
@@ -353,6 +367,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 			// redraw the card's arrows (and drop a label the core has just opened for editing).
 			if (Math.abs(height - node.height) <= tol && !widthChanged) return;
 			if (!widthChanged && !counted(node)) return;
+			if (k !== 1) logTrace("fit text: scaled card", node.id, `scale ${k}`, `${Math.round(node.width)}x${Math.round(node.height)} -> height ${Math.round(height)}`);
 			node.resize({ width: node.width, height });
 			node.render();
 			// An automatic fit is not a user action: fold it into the current undo step.
@@ -569,7 +584,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				for (const c of lifted) if (!wrapper.hasClass(c)) wrapper.addClass(c);
 			}
 		};
-		autoResizeHost.api = { settle, newCardPatch };
+		autoResizeHost.api = { settle, newCardPatch, hold };
 		ctx.register(() => {
 			if (autoResizeHost.api?.settle === settle) autoResizeHost.api = null;
 		});
