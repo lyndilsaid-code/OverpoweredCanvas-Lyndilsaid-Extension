@@ -271,6 +271,11 @@ export class InfinitePaper {
 	private levels: { parent: string; level: Level }[] = [];
 	/** Their frames and groups around where their cards are now (camera's frame). */
 	private boxes: PaperBox[] = [];
+	/** The frame or group last tapped: its handles make it wider or taller. */
+	private sizingBox: string | null = null;
+	/** While a box's handle is dragged: its added room (units of its cards), shown before it is saved. */
+	private liveGrow: { id: string; w: number; h: number } | null = null;
+	private boxSizeEl!: HTMLElement;
 	/** Connectors to cards in a frame: one connector to the frame is drawn instead. */
 	private hiddenEdges = new Set<string>();
 	/** All pages shown at once as one map (each page link drawn as a connector to its page). */
@@ -392,6 +397,11 @@ export class InfinitePaper {
 		this.gi = this.inkBoard.getContext("2d");
 		this.selEl = this.el.createDiv({ cls: "opc-paper-sel" });
 		this.zoneEl = this.el.createDiv({ cls: "opc-paper-zones" });
+		this.boxSizeEl = this.el.createDiv({ cls: "opc-paper-box-size" });
+		this.boxSizeEl.addEventListener("pointerdown", (e) => {
+			const side = (e.target as HTMLElement).closest<HTMLElement>("[data-grow]")?.dataset.grow;
+			if (side) this.startBoxGrow(e, side);
+		});
 		// Blocks dragged from a note or the drawer land on the paper with its own choices.
 		viewTargets.add(this.spotOf);
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
@@ -791,6 +801,7 @@ export class InfinitePaper {
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
 		this.drawSelection(w, h);
+		this.drawBoxHandles();
 		this.placeLayer();
 		this.updateZoomLabel();
 		this.updateSheetLabel();
@@ -2269,6 +2280,7 @@ export class InfinitePaper {
 
 	/** A tap: a second one on a card types in it (on the paper: a new card); one selects the card under it, or nothing. */
 	private tap(x: number, y: number, card: string | null): void {
+		this.sizingBox = null;
 		const now = performance.now();
 		const last = this.lastTap;
 		this.lastTap = { t: now, x, y };
@@ -2720,7 +2732,7 @@ export class InfinitePaper {
 		const names = new Set<string>();
 		const t = this.ctx.t;
 		for (const { parent, level } of this.levels) {
-			for (const b of boxesOf(parent, level, rect)) {
+			for (const b of boxesOf(parent, level, rect, this.growOf)) {
 				const closed = shut.has(b.id);
 				// Inside a collapsed one: not drawn.
 				if (!closed && b.cards.every((id) => stand.has(id))) continue;
@@ -2845,6 +2857,88 @@ export class InfinitePaper {
 			out.push({ id: c.id, x, y, r: rad, count: n ? String(n) : "" });
 		}
 		return out;
+	}
+
+	/** Room added by hand to a frame or group (its handles), the one being dragged as it is now. */
+	private growOf = (id: string): { w: number; h: number } | undefined => {
+		if (this.liveGrow?.id === id) return this.liveGrow;
+		return this.ctx.data.root(this.canvas).get().paperBoxGrow?.[id];
+	};
+
+	/** The handles of the frame or group last tapped: right side wider, bottom taller, corner both. */
+	private drawBoxHandles(): void {
+		const el = this.boxSizeEl;
+		const b = this.sizingBox && !this.locked && !this.inking ? this.boxes.find((x) => x.id === this.sizingBox && !x.folded) : undefined;
+		if (!b) {
+			if (el.childElementCount) el.empty();
+			if (this.sizingBox && !this.liveGrow && !this.boxes.some((x) => x.id === this.sizingBox)) this.sizingBox = null;
+			return;
+		}
+		if (!el.childElementCount) {
+			el.createDiv({ cls: "opc-paper-box-outline" });
+			for (const side of ["right", "bottom", "corner"]) el.createDiv({ cls: `opc-paper-box-handle is-${side}`, attr: { "data-grow": side, "aria-label": this.ctx.t("infinitePaper.box.resize") } });
+		}
+		const r = this.mid();
+		const z = this.cam.z;
+		const x = (b.x - this.cam.cx) * z + r.x;
+		const y = (b.y - this.cam.cy) * z + r.y;
+		const w = b.w * z;
+		const h = b.h * z;
+		el.querySelector<HTMLElement>(".opc-paper-box-outline")?.setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+		el.querySelector<HTMLElement>(".is-right")?.setCssStyles({ left: `${x + w}px`, top: `${y + h / 2}px` });
+		el.querySelector<HTMLElement>(".is-bottom")?.setCssStyles({ left: `${x + w / 2}px`, top: `${y + h}px` });
+		el.querySelector<HTMLElement>(".is-corner")?.setCssStyles({ left: `${x + w}px`, top: `${y + h}px` });
+	}
+
+	/** A box's handle pressed: the drag adds room right or below (never less than its cards need). */
+	private startBoxGrow(e: PointerEvent, side: string): void {
+		const id = this.sizingBox;
+		const b = id ? this.boxes.find((x) => x.id === id) : undefined;
+		if (!id || !b) return;
+		e.preventDefault();
+		e.stopPropagation();
+		// Units of its cards: the smallest scale among them (the box's margins use it too).
+		const s = Math.min(...b.cards.map((c) => { const v = this.cards.find((x) => x.id === c); const own = this.ownSize.get(c); return v && own && own.w > 0 ? v.w / own.w : 1; })) || 1;
+		const start = this.growOf(id) ?? { w: 0, h: 0 };
+		const x0 = e.clientX;
+		const y0 = e.clientY;
+		const win = this.el.win;
+		const target = e.target as HTMLElement;
+		try {
+			target.setPointerCapture(e.pointerId);
+		} catch {
+			// A pen or finger already gone.
+		}
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			const per = 1 / (this.cam.z * s);
+			const dw = side === "bottom" ? 0 : (ev.clientX - x0) * per;
+			const dh = side === "right" ? 0 : (ev.clientY - y0) * per;
+			this.liveGrow = { id, w: Math.max(0, start.w + dw), h: Math.max(0, start.h + dh) };
+			this.modelDirty = true;
+			this.request();
+		};
+		const up = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			win.removeEventListener("pointermove", move, true);
+			win.removeEventListener("pointerup", up, true);
+			win.removeEventListener("pointercancel", up, true);
+			const live = this.liveGrow;
+			this.liveGrow = null;
+			if (!live) return;
+			mutate(this.ctx, this.canvas, () => {
+				const root = this.ctx.data.root(this.canvas);
+				const all = { ...(root.get().paperBoxGrow ?? {}) };
+				if (live.w < 1e-9 && live.h < 1e-9) delete all[id];
+				else all[id] = { w: live.w, h: live.h };
+				root.set({ paperBoxGrow: Object.keys(all).length ? all : undefined });
+				this.fitNames();
+			});
+			this.boardChanged();
+		};
+		win.addEventListener("pointermove", move, true);
+		win.addEventListener("pointerup", up, true);
+		win.addEventListener("pointercancel", up, true);
 	}
 
 	/** A frame's band on top or its border, or a group (outline or inside, off its cards), under a point on screen (innermost first). */
@@ -3261,7 +3355,7 @@ export class InfinitePaper {
 				const p = this.placeIn(n, ff);
 				return { ...p, s: (this.ctx.data.node(n).get().cardScale ?? 1) * per };
 			};
-			for (const b of boxesOf(parent, level, rect)) {
+			for (const b of boxesOf(parent, level, rect, this.growOf)) {
 				const box = b.kind === "group" ? nameBox(this.canvas, b.style.card) : null;
 				if (!box) continue;
 				if (ff) this.storeCard(box, ff, { x: b.x, y: b.y, w: b.w, h: b.h });
@@ -4987,6 +5081,7 @@ export class InfinitePaper {
 			} else if (press.badge) {
 				if (!press.moved) this.toggleFold(press.badge);
 			} else if (press.box && !press.moved) {
+				this.sizingBox = press.box.id;
 				// A collapsed frame or group opens with a tap; an open one shows its menu.
 				if (press.box.folded) this.toggleFold(press.box.id, true);
 				else this.boxMenu(press.box, e.clientX, e.clientY);

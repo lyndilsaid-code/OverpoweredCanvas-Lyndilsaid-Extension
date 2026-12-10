@@ -903,6 +903,7 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.group.dissolve": "समूह हटाएँ (कार्ड बने रहें)",
 	"infinitePaper.frame.select": "इसके कार्ड चुनें",
 	"infinitePaper.frame.arrange": "फ़्रेम व्यवस्थित करें (ग्रिड की तरह)",
+	"infinitePaper.box.resize": "चौड़ा या लंबा करने के लिए खींचें",
 	"infinitePaper.bars.customize": "पट्टियाँ अनुकूलित करें",
 	"infinitePaper.bars.hint": "हर बटन को नीचे की पट्टी या बगल की पट्टी पर रखें, या छिपाएँ, और क्रम में उसकी जगह बदलें।",
 	"infinitePaper.bars.bottom": "नीचे की पट्टी",

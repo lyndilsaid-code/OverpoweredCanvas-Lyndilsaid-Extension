@@ -215,6 +215,8 @@ export interface OpcRoot {
 	paperMarks?: PaperMark[];
 	/** Infinite paper: frames and groups collapsed (their ids: "card#2" for a frame, the grid's group id). */
 	paperFolded?: string[];
+	/** Infinite paper: frames and groups made bigger by hand (room added right and below, in their cards' units). */
+	paperBoxGrow?: Record<string, { w: number; h: number }>;
 }
 
 export interface PaperMark {

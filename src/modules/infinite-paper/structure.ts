@@ -165,7 +165,14 @@ const grow = (r: Rect, by: number, top = by): Rect => ({ x: r.x - by, y: r.y - t
  * first: frames, then groups, then sub-groups). Cards not on the paper are left out; a box
  * with none of its cards there is not drawn.
  */
-export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect | null): PaperBox[] {
+export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect | null, extra?: (id: string) => { w: number; h: number } | undefined): PaperBox[] {
+	// Made bigger by hand (wider, taller): that much more room on its right and below, at its cards' scale.
+	const more = (id: string, r: Rect): Rect => {
+		const e = extra?.(id);
+		if (!e) return r;
+		const k = r.s ?? 1;
+		return { ...r, w: r.w + Math.max(0, e.w) * k, h: r.h + Math.max(0, e.h) * k };
+	};
 	const frames: PaperBox[] = [];
 	const groups: PaperBox[] = [];
 	const byFrame = new Map<number, { r: Rect | null; cards: string[] }>();
@@ -175,7 +182,7 @@ export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect
 		const inner = t.group ? depth + 1 : depth;
 		for (const item of t.items) r = union(r, tree(item, frame, inner));
 		if (!t.group || !r) return r;
-		const out = grow(r, GROUP_PAD * (r.s ?? 1));
+		const out = more(t.group.id, grow(r, GROUP_PAD * (r.s ?? 1)));
 		groups.push({ id: t.group.id, kind: "group", parent, frame, depth, style: t.group, cards: cardsOf(t), ...out });
 		return out;
 	};
@@ -184,7 +191,7 @@ export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect
 		for (const b of row) {
 			let r = tree(b.tree, frame, isGroup(b) ? 1 : 0);
 			if (r && isGroup(b) && !b.stack) {
-				r = grow(r, GROUP_PAD * (r.s ?? 1));
+				r = more(b.id, grow(r, GROUP_PAD * (r.s ?? 1)));
 				groups.push({ id: b.id, kind: "group", parent, frame, depth: 0, style: b, cards: cardsOf(b.tree), ...r });
 			}
 			if (!frame) continue;
@@ -197,7 +204,8 @@ export function boxesOf(parent: string, level: Level, rect: (id: string) => Rect
 	for (const [frame, { r, cards }] of [...byFrame].sort((a, b) => a[0] - b[0])) {
 		if (!r) continue;
 		const s = r.s ?? 1;
-		frames.push({ id: `${parent}#${frame}`, kind: "frame", parent, frame, depth: 0, style: {}, cards, ...grow(r, FRAME_PAD * s, (FRAME_PAD + FRAME_HEAD) * s) });
+		const id = `${parent}#${frame}`;
+		frames.push({ id, kind: "frame", parent, frame, depth: 0, style: {}, cards, ...more(id, grow(r, FRAME_PAD * s, (FRAME_PAD + FRAME_HEAD) * s)) });
 	}
 	// Deeper groups were found first: outermost first, so inner outlines are drawn over outer ones.
 	groups.sort((a, b) => a.depth - b.depth);

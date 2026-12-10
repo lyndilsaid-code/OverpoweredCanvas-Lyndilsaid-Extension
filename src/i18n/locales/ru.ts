@@ -903,6 +903,7 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.group.dissolve": "Разгруппировать (карточки остаются)",
 	"infinitePaper.frame.select": "Выбрать его карточки",
 	"infinitePaper.frame.arrange": "Упорядочить рамки (как в сетке)",
+	"infinitePaper.box.resize": "Потяните, чтобы сделать шире или выше",
 	"infinitePaper.bars.customize": "Настроить панели",
 	"infinitePaper.bars.hint": "Поместите каждую кнопку на нижнюю или боковую панель либо скройте её и измените её место в порядке.",
 	"infinitePaper.bars.bottom": "Нижняя панель",
