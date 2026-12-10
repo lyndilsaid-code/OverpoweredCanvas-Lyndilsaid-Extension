@@ -68,6 +68,33 @@ body.opc-mod-infinite-paper .opc-paper-button {
 	min-width: 36px;
 	min-height: 36px;
 }
+/* The paper's buttons on the board's own bars: drawn like the board's buttons, on the bar's band
+   (they are <button>s, which the app otherwise gives a raised background of their own). */
+body.opc-mod-infinite-paper :is(.canvas-card-menu, .canvas-controls) .opc-paper-item {
+	background: transparent;
+	box-shadow: none;
+	border: none;
+	border-radius: var(--radius-s);
+	margin: 0;
+	min-width: 0;
+	min-height: 0;
+	font: inherit;
+	color: inherit;
+	-webkit-appearance: none;
+	appearance: none;
+}
+body.opc-mod-infinite-paper .canvas-card-menu .opc-paper-item {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-infinite-paper :is(.canvas-card-menu, .canvas-controls) .opc-paper-item:hover {
+	background: var(--background-modifier-hover);
+}
+body.opc-mod-infinite-paper :is(.canvas-card-menu, .canvas-controls) .opc-paper-item.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
 body.opc-mod-infinite-paper .opc-paper-button.is-active {
 	color: var(--text-on-accent);
 	background-color: var(--interactive-accent);

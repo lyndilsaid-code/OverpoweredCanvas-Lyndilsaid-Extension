@@ -1198,6 +1198,11 @@ export class InfinitePaper {
 			this.renderBar();
 			return;
 		}
+		// What it selected on the board (Select all, Select connected…) is the paper's selection too.
+		if (e.type === "click") {
+			const before = new Set(this.canvas.selection);
+			this.el.win.setTimeout(() => this.adoptBoardSelection(before), 0);
+		}
 		// Any other: the board's view is put where the paper's is first, so what it adds lands there.
 		if (e.type === "pointerdown") {
 			this.syncBoardView();
@@ -4303,6 +4308,27 @@ export class InfinitePaper {
 	}
 
 	/** The board's selection is the paper's (the board's buttons act on it; its menu stays hidden under the paper). */
+	/** The board's selection changed by one of its buttons (it was `before`): the paper selects the same cards and drawings. */
+	private adoptBoardSelection(before: ReadonlySet<unknown>): void {
+		if (this.destroyed) return;
+		const now = this.canvas.selection;
+		if (now.size === before.size && [...now].every((x) => before.has(x))) return;
+		const sel = new Set<string>();
+		const ink = new Set<string>();
+		for (const item of now) {
+			const id = (item as { id?: string }).id;
+			const node = id ? this.canvas.nodes.get(id) : undefined;
+			if (!node || node !== item) continue;
+			if (this.ctx.data.node(node).get().kind === "ink") ink.add(id!);
+			else sel.add(id!);
+		}
+		this.sel = sel;
+		this.selInk = ink;
+		this.selEdge = null;
+		this.boardChanged();
+		this.draw();
+	}
+
 	private syncBoardSelection(nodes: CanvasNodeLike[]): void {
 		const sel = this.canvas.selection;
 		if (sel.size === nodes.length && nodes.every((n) => sel.has(n))) return;
