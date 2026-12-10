@@ -1,5 +1,9 @@
-/** The drawing-mode toolbar: tools, colors (with a recent row), size and more options. */
-import { Menu, setIcon, setTooltip } from "obsidian";
+/**
+ * The drawing-mode toolbar: one compact bar (as the canvas's own bars) with the tools, the pen
+ * rack, the color and the size; colors, size and pen types open in a small panel under their
+ * button. Every item can be shown, hidden and moved (More options → Customize the bar).
+ */
+import { Menu, Modal, setIcon, setTooltip, type App } from "obsidian";
 import type { I18nKey, Translate } from "../../i18n";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 
@@ -42,6 +46,30 @@ export interface DrawingSettings {
 	pens: PenPreset[];
 	/** New strokes join a nearby drawing; off: every stroke is its own drawing. */
 	groupStrokes: boolean;
+	/** The pen type the bar's pen button picks (pen, fountain, ballpoint, pencil, marker). */
+	penKind: PenTool;
+	/** The bar's items in the person's order (missing ones follow in their default place). */
+	barOrder: string[];
+	/** Items hidden from the bar; null: the default ones. */
+	barHidden: string[] | null;
+}
+
+/** The pen bar's items in their default order (see PEN_BAR_GROUP). */
+export const PEN_BAR_ITEMS = ["penType", "highlighter", "eraser", "select", "line", "arrow", "tool:pen", "tool:fountain", "tool:ballpoint", "tool:pencil", "tool:marker", "pan", "palm", "pens", "color", "palette", "size", "sizeSlider", "more"] as const;
+/** Hidden until shown: each pen type on its own, the colors and the size slider laid out on the bar. */
+export const PEN_BAR_HIDDEN: readonly string[] = ["tool:pen", "tool:fountain", "tool:ballpoint", "tool:pencil", "tool:marker", "palette", "sizeSlider"];
+/** Pen types under the pen button. */
+export const PEN_KINDS = ["pen", "fountain", "ballpoint", "pencil", "marker"] as const;
+
+const PEN_BAR_GROUP = (id: string): string => (id === "pan" || id === "palm" ? "nav" : id === "pens" ? "pens" : id === "color" || id === "palette" || id === "size" || id === "sizeSlider" ? "style" : id === "more" ? "more" : "tools");
+
+/** The bar's items as shown: the person's order, the others in their default place, hidden ones left out. */
+export function penBarItems(s: Pick<DrawingSettings, "barOrder" | "barHidden">): string[] {
+	const known = new Set<string>(PEN_BAR_ITEMS);
+	const order = s.barOrder.filter((id) => known.has(id));
+	for (const id of PEN_BAR_ITEMS) if (!order.includes(id)) order.splice(Math.min(order.length, PEN_BAR_ITEMS.indexOf(id)), 0, id);
+	const hidden = new Set(s.barHidden ?? PEN_BAR_HIDDEN);
+	return order.filter((id) => !hidden.has(id) || id === "more");
 }
 
 export const DRAWING_DEFAULTS: DrawingSettings = {
@@ -63,6 +91,9 @@ export const DRAWING_DEFAULTS: DrawingSettings = {
 		{ tool: "marker", color: "#e03131", size: 10, pressure: false },
 	],
 	groupStrokes: false,
+	penKind: "pen",
+	barOrder: [],
+	barHidden: null,
 };
 
 /** Brush widths the size controls accept. */
@@ -117,6 +148,8 @@ export interface ToolbarHost {
 	embed?(at: { x: number; y: number }): void;
 	/** The lasso's strokes to another page (a link stays): the choice of page, by the button at `at`. */
 	toPage?(at: { x: number; y: number }): void;
+	/** For the bar's customization dialog. */
+	app?: App;
 }
 
 export class InkToolbar {
@@ -138,45 +171,68 @@ export class InkToolbar {
 		this.el.remove();
 	}
 
+	/** A small panel under a button of the bar (colors, size, pen types); one at a time. */
+	private pop: { el: HTMLElement; id: string } | null = null;
+	private popOff: (() => void) | null = null;
+
+	private closePop(): void {
+		this.pop?.el.remove();
+		this.pop = null;
+		this.popOff?.();
+		this.popOff = null;
+	}
+
+	private openPop(id: string, anchor: HTMLElement, build: (el: HTMLElement) => void): void {
+		const again = this.pop?.id === id;
+		this.closePop();
+		if (again) return;
+		const el = this.el.createDiv({ cls: "opc-ink-pop" });
+		el.setCssStyles({ left: `${Math.max(0, anchor.offsetLeft + anchor.offsetWidth / 2)}px` });
+		build(el);
+		this.pop = { el, id };
+		// A press anywhere else closes it.
+		const doc = this.el.doc;
+		const outside = (e: PointerEvent) => {
+			if (!this.el.contains(e.target as Node)) this.closePop();
+		};
+		doc.addEventListener("pointerdown", outside, true);
+		this.popOff = () => doc.removeEventListener("pointerdown", outside, true);
+	}
+
 	render(): void {
 		const { t } = this.host;
 		const s = this.host.settings();
+		const open = this.pop?.id ?? null;
+		this.closePop();
 		this.el.empty();
 		// Another plugin's pencil bar sits at the top centre too: ours goes below it.
 		this.el.toggleClass("mod-below-bar", !!this.el.parentElement?.querySelector(":scope > .canvas-pencil-bar"));
-		const button = (icon: string, label: string, onClick: () => void, active = false, cls = "") => {
+		const button = (icon: string, label: string, onClick: (b: HTMLElement) => void, active = false, cls = "") => {
 			const b = this.el.createEl("button", { cls: `clickable-icon opc-ink-button ${cls}`, attr: { "aria-label": label, "aria-pressed": String(active) } });
 			setIcon(b, icon);
 			setTooltip(b, label, { placement: "bottom" });
 			if (active) b.addClass("is-active");
-			b.addEventListener("click", onClick);
+			b.addEventListener("click", () => onClick(b));
 			return b;
 		};
 		const panning = this.host.panning();
 		const hidden = this.host.hiddenTools ?? [];
-		for (const { tool, icon, key } of TOOLS) if (!hidden.includes(tool)) button(icon, t(key), () => this.host.update({ tool }), !panning && (s.tool === tool || (tool === "pen" && hidden.includes(s.tool))));
-		this.el.createDiv({ cls: "opc-ink-separator" });
-		button("move", t("drawing.pan"), () => this.host.togglePan(), panning);
-		button("hand", t("drawing.palm"), () => this.host.update({ penOnly: !s.penOnly }), s.penOnly);
-		this.el.createDiv({ cls: "opc-ink-separator" });
-		this.renderPens();
-		this.el.createDiv({ cls: "opc-ink-separator" });
-
-		const colors = [...new Set([...PALETTE, ...s.recent])].slice(0, PALETTE.length + 6);
-		for (const color of colors) {
-			const b = this.el.createEl("button", { cls: "opc-ink-swatch", attr: { "aria-label": color, "aria-pressed": String(color === s.color) } });
-			b.style.setProperty("--swatch", color);
-			if (color === s.color) b.addClass("is-active");
-			b.addEventListener("click", () => this.host.update({ color }));
-		}
-		const custom = this.el.createEl("input", { type: "color", cls: "opc-ink-custom-color", attr: { "aria-label": t("drawing.customColor") } });
-		custom.value = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#000000";
-		custom.addEventListener("change", () => {
-			const recent = [custom.value, ...s.recent.filter((c) => c !== custom.value)].slice(0, 6);
-			this.host.update({ color: custom.value, recent });
-		});
-		this.el.createDiv({ cls: "opc-ink-separator" });
-
+		const anchors = new Map<string, HTMLElement>();
+		const toolInfo = (tool: InkTool) => TOOLS.find((x) => x.tool === tool)!;
+		const toolButton = (tool: InkTool) => {
+			if (hidden.includes(tool)) return;
+			const info = toolInfo(tool);
+			const active = !panning && (s.tool === tool || (tool === "pen" && hidden.includes(s.tool)));
+			const b = button(info.icon, t(info.key), (el) => {
+				// The eraser tapped again: its mode and size.
+				if (active && tool === "eraser") return this.openPop("eraser", el, (p) => this.eraserPanel(p));
+				this.host.update({ tool });
+			}, active);
+			if (tool === "eraser") {
+				b.createSpan({ cls: "opc-ink-caret" });
+				anchors.set("eraser", b);
+			}
+		};
 		const penTool = (PEN_TOOLS as readonly string[]).includes(s.tool) ? (s.tool as PenTool) : null;
 		const sizeOf = () => {
 			const now = this.host.settings();
@@ -188,8 +244,155 @@ export class InkToolbar {
 			else if (now.tool === "eraser") this.host.update({ eraserSize: v }, render);
 			else this.host.update({ sizes: { ...now.sizes, pen: v } }, render);
 		};
+		let group = "";
+		const sep = (id: string) => {
+			const g = PEN_BAR_GROUP(id);
+			if (group && g !== group) this.el.createDiv({ cls: "opc-ink-separator" });
+			group = g;
+		};
+		for (const id of penBarItems(s)) {
+			const before = this.el.childElementCount;
+			if (id === "more") {
+				// Actions on the lasso's strokes, before the last buttons.
+				this.selectionButtons(button);
+				sep(id);
+				button("sliders-horizontal", t("drawing.more"), () => this.toggleMore());
+				button("x", t("drawing.exit"), () => this.host.close(), false, "mod-close");
+				continue;
+			}
+			sep(id);
+			if (id === "penType") {
+				const kind = (PEN_KINDS as readonly string[]).includes(s.tool) ? (s.tool as PenTool) : s.penKind;
+				if (hidden.includes(kind)) continue;
+				const active = !panning && s.tool === kind;
+				const b = button(toolInfo(kind).icon, `${t(toolInfo(kind).key)} · ${t("drawing.penType")}`, (el) => {
+					if (active) this.openPop("penType", el, (p) => this.penKindsPanel(p));
+					else this.host.update({ tool: kind });
+				}, active, "opc-ink-pen-type");
+				b.createSpan({ cls: "opc-ink-caret" });
+				anchors.set(id, b);
+			} else if (id.startsWith("tool:")) {
+				const tool = id.slice(5) as InkTool;
+				if (id === "tool:pen" && penBarItems(s).includes("penType")) continue;
+				toolButton(tool);
+			} else if (id === "highlighter" || id === "eraser" || id === "select" || id === "line" || id === "arrow") toolButton(id);
+			else if (id === "pan") button("move", t("drawing.pan"), () => this.host.togglePan(), panning);
+			else if (id === "palm") button("hand", t("drawing.palm"), () => this.host.update({ penOnly: !s.penOnly }), s.penOnly);
+			else if (id === "pens") this.renderPens();
+			else if (id === "color") {
+				const b = this.el.createEl("button", { cls: "clickable-icon opc-ink-button opc-ink-color", attr: { "aria-label": t("drawing.color") } });
+				b.createSpan({ cls: "opc-ink-color-dot" }).style.setProperty("--swatch", s.color);
+				setTooltip(b, t("drawing.color"), { placement: "bottom" });
+				b.addEventListener("click", () => this.openPop("color", b, (el) => this.colorPanel(el)));
+				anchors.set(id, b);
+			} else if (id === "palette") {
+				const box = this.el.createDiv({ cls: "opc-ink-inline" });
+				this.swatches(box);
+			} else if (id === "size") {
+				const b = this.el.createEl("button", { cls: "clickable-icon opc-ink-button opc-ink-size-button", attr: { "aria-label": t("drawing.size") } });
+				const v = sizeOf();
+				const d = Math.max(3, Math.min(18, Math.round(v / 2 + 2)));
+				b.createSpan({ cls: "opc-ink-size-dot" }).setCssStyles({ width: `${d}px`, height: `${d}px` });
+				b.createSpan({ cls: "opc-ink-size-label", text: String(v) });
+				setTooltip(b, t("drawing.size"), { placement: "bottom" });
+				b.addEventListener("click", () => this.openPop("size", b, (el) => this.sizeControls(el, sizeOf, setSize, true)));
+				anchors.set(id, b);
+			} else if (id === "sizeSlider") this.sizeControls(this.el.createDiv({ cls: "opc-ink-inline" }), sizeOf, setSize, false);
+			if (this.el.childElementCount === before && group) group = PEN_BAR_GROUP(id);
+		}
+		// A panel open before the bar was drawn again stays open (a color picked, a size set).
+		const keep = open ? anchors.get(open) : undefined;
+		if (open && keep) keep.click();
+	}
+
+	/** Lock, put into a card, move to another page, handwriting: shown when they apply. */
+	private selectionButtons(button: (icon: string, label: string, onClick: (b: HTMLElement) => void) => HTMLElement): void {
+		const { t } = this.host;
+		if (this.host.hasSelection()) button("lock", t("drawing.lockSelection"), () => this.host.lockSelection());
+		if (this.host.hasSelection() && this.host.embed)
+			button("square-plus", t("drawing.embedCard.button"), (b) => {
+				const r = b.getBoundingClientRect();
+				this.host.embed?.({ x: r.left, y: r.bottom + 4 });
+			}).addClass("opc-ink-embed");
+		if (this.host.hasSelection() && this.host.toPage)
+			button("file-output", t("drawing.toPage.button"), (b) => {
+				const r = b.getBoundingClientRect();
+				this.host.toPage?.({ x: r.left, y: r.bottom + 4 });
+			});
+		if (this.host.handwrite) button("text-cursor-input", t("drawing.handwrite.button"), () => this.host.handwrite?.());
+	}
+
+	/** The colors: the palette and the recent ones, and one of your own. */
+	private swatches(box: HTMLElement): void {
+		const { t } = this.host;
+		const s = this.host.settings();
+		const colors = [...new Set([...PALETTE, ...s.recent])].slice(0, PALETTE.length + 6);
+		for (const color of colors) {
+			const b = box.createEl("button", { cls: "opc-ink-swatch", attr: { "aria-label": this.host.colorName(color), "aria-pressed": String(color === s.color) } });
+			b.style.setProperty("--swatch", color);
+			if (color === s.color) b.addClass("is-active");
+			b.addEventListener("click", () => this.host.update({ color }));
+		}
+		const custom = box.createEl("input", { type: "color", cls: "opc-ink-custom-color", attr: { "aria-label": t("drawing.customColor") } });
+		custom.value = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#000000";
+		custom.addEventListener("change", () => {
+			const now = this.host.settings();
+			const recent = [custom.value, ...now.recent.filter((c) => c !== custom.value)].slice(0, 6);
+			this.host.update({ color: custom.value, recent });
+		});
+	}
+
+	private colorPanel(el: HTMLElement): void {
+		this.swatches(el.createDiv({ cls: "opc-ink-pop-row opc-ink-pop-colors" }));
+	}
+
+	/** Pen types: picking one makes the bar's pen button that pen. */
+	private penKindsPanel(el: HTMLElement): void {
+		const { t } = this.host;
+		const s = this.host.settings();
+		const hidden = this.host.hiddenTools ?? [];
+		for (const kind of PEN_KINDS) {
+			if (hidden.includes(kind)) continue;
+			const info = TOOLS.find((x) => x.tool === kind)!;
+			const row = el.createEl("button", { cls: "opc-ink-pop-item", attr: { "aria-pressed": String(s.tool === kind) } });
+			if (s.tool === kind) row.addClass("is-active");
+			setIcon(row.createSpan({ cls: "opc-ink-pop-icon" }), info.icon);
+			row.createSpan({ text: t(info.key) });
+			row.addEventListener("click", () => {
+				this.closePop();
+				this.host.update({ tool: kind, penKind: kind });
+			});
+		}
+	}
+
+	private eraserPanel(el: HTMLElement): void {
+		const { t } = this.host;
+		const s = this.host.settings();
+		for (const mode of ["stroke", "partial"] as const) {
+			const row = el.createEl("button", { cls: "opc-ink-pop-item", attr: { "aria-pressed": String(s.eraserMode === mode) } });
+			if (s.eraserMode === mode) row.addClass("is-active");
+			row.createSpan({ text: t(mode === "stroke" ? "drawing.eraser.stroke" : "drawing.eraser.partial") });
+			row.addEventListener("click", () => this.host.update({ eraserMode: mode }));
+		}
+		const sizeOf = () => this.host.settings().eraserSize;
+		this.sizeControls(el.createDiv({ cls: "opc-ink-pop-row" }), sizeOf, (v, render) => this.host.update({ eraserSize: v }, render), true);
+	}
+
+	/** A slider, the exact number, and (in the panel) a few sizes to tap. */
+	private sizeControls(box: HTMLElement, sizeOf: () => number, setSize: (v: number, render: boolean) => void, presets: boolean): void {
+		const { t } = this.host;
 		const clamp = (v: number) => Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(v * 10) / 10));
-		const sizeBox = this.el.createDiv({ cls: "opc-ink-size-box" });
+		if (presets) {
+			const row = box.createDiv({ cls: "opc-ink-pop-row opc-ink-size-presets" });
+			for (const v of [1, 2, 4, 8, 16, 32]) {
+				const b = row.createEl("button", { cls: "clickable-icon opc-ink-size-preset", attr: { "aria-label": String(v) } });
+				if (v === sizeOf()) b.addClass("is-active");
+				const d = Math.max(2, Math.min(22, Math.round(v * 0.7 + 1)));
+				b.createSpan({ cls: "opc-ink-size-dot" }).setCssStyles({ width: `${d}px`, height: `${d}px` });
+				b.addEventListener("click", () => setSize(v, true));
+			}
+		}
+		const sizeBox = box.createDiv({ cls: "opc-ink-size-box" });
 		const size = sizeBox.createEl("input", { type: "range", cls: "opc-ink-size", attr: { min: String(MIN_SIZE), max: String(MAX_SIZE), step: "1", "aria-label": t("drawing.size") } });
 		const exact = sizeBox.createEl("input", { type: "number", cls: "opc-ink-size-number", attr: { min: String(MIN_SIZE), max: String(MAX_SIZE), step: "1", inputmode: "decimal", "aria-label": t("drawing.sizeExact") } });
 		// Not a text field until pressed or focused: the system's handwriting input (Scribble on
@@ -209,7 +412,7 @@ export class InkToolbar {
 		setTooltip(size, t("drawing.size"), { placement: "bottom" });
 		setTooltip(exact, t("drawing.sizeExact"), { placement: "bottom" });
 		// Dragging must not rebuild the toolbar (that drops the slider under the pointer): save
-		// while it moves, redraw the pens once it is let go.
+		// while it moves, redraw once it is let go.
 		size.addEventListener("input", () => {
 			exact.value = size.value;
 			setSize(Number(size.value), false);
@@ -239,22 +442,6 @@ export class InkToolbar {
 				exact.blur();
 			}
 		});
-		if (this.host.hasSelection()) button("lock", t("drawing.lockSelection"), () => this.host.lockSelection());
-		if (this.host.hasSelection() && this.host.embed) {
-			const b = button("square-plus", t("drawing.embedCard.button"), () => {
-				const r = b.getBoundingClientRect();
-				this.host.embed?.({ x: r.left, y: r.bottom + 4 });
-			}, false, "opc-ink-embed");
-		}
-		if (this.host.hasSelection() && this.host.toPage) {
-			const b = button("file-output", t("drawing.toPage.button"), () => {
-				const r = b.getBoundingClientRect();
-				this.host.toPage?.({ x: r.left, y: r.bottom + 4 });
-			});
-		}
-		if (this.host.handwrite) button("text-cursor-input", t("drawing.handwrite.button"), () => this.host.handwrite?.());
-		button("sliders-horizontal", t("drawing.more"), () => this.toggleMore());
-		button("x", t("drawing.exit"), () => this.host.close(), false, "mod-close");
 	}
 
 	/** The pen rack: one tap picks a saved pen; long-press or right-click to update or remove it. */
@@ -371,5 +558,82 @@ export class InkToolbar {
 		toggle(t("drawing.recognize"), s.recognize, (v) => this.host.update({ recognize: v }));
 		toggle(t("drawing.stickToCards"), s.stickToCards, (v) => this.host.update({ stickToCards: v }));
 		toggle(t("drawing.groupStrokes"), s.groupStrokes, (v) => this.host.update({ groupStrokes: v }));
+		const app = this.host.app;
+		if (app) {
+			const custom = el.createEl("button", { text: t("drawing.bar.customize"), cls: "opc-ink-more-customize" });
+			custom.addEventListener("click", () => {
+				this.toggleMore();
+				new PenBarModal(app, this.host).open();
+			});
+		}
+	}
+}
+
+/** Customize the pen bar: each item shown or hidden, and moved up or down. */
+class PenBarModal extends Modal {
+	constructor(
+		app: App,
+		private readonly host: ToolbarHost,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		this.modalEl.addClass("opc-pen-bar-modal");
+		this.setTitle(this.host.t("drawing.bar.customize"));
+		this.draw();
+	}
+
+	private label(id: string): string {
+		const { t } = this.host;
+		if (id.startsWith("tool:")) return t(TOOLS.find((x) => x.tool === id.slice(5))!.key);
+		const tool = TOOLS.find((x) => x.tool === id);
+		if (tool) return t(tool.key);
+		const keys: Record<string, I18nKey> = { penType: "drawing.penType", pan: "drawing.pan", palm: "drawing.palm", pens: "drawing.bar.pens", color: "drawing.color", palette: "drawing.bar.palette", size: "drawing.size", sizeSlider: "drawing.bar.sizeSlider", more: "drawing.more" };
+		return t(keys[id] ?? "drawing.more");
+	}
+
+	private draw(): void {
+		const { t } = this.host;
+		const { contentEl } = this;
+		contentEl.empty();
+		contentEl.createEl("p", { cls: "setting-item-description", text: t("drawing.bar.hint") });
+		const s = this.host.settings();
+		const known = new Set<string>(PEN_BAR_ITEMS);
+		const order = s.barOrder.filter((id) => known.has(id));
+		for (const id of PEN_BAR_ITEMS) if (!order.includes(id)) order.splice(Math.min(order.length, PEN_BAR_ITEMS.indexOf(id)), 0, id);
+		const hidden = new Set(s.barHidden ?? PEN_BAR_HIDDEN);
+		const save = (patch: Partial<DrawingSettings>) => {
+			this.host.update(patch);
+			window.setTimeout(() => this.draw(), 30);
+		};
+		order.forEach((id, i) => {
+			const row = contentEl.createDiv({ cls: "opc-ink-bar-row" });
+			if (id !== "more") {
+				const cb = row.createEl("input", { type: "checkbox" });
+				cb.checked = !hidden.has(id);
+				cb.addEventListener("change", () => {
+					const next = new Set(hidden);
+					if (cb.checked) next.delete(id);
+					else next.add(id);
+					save({ barHidden: [...next] });
+				});
+			}
+			row.createSpan({ cls: "opc-ink-bar-name", text: this.label(id) });
+			const move = (by: number, icon: string, label: string) => {
+				const b = row.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+				setIcon(b, icon);
+				b.disabled = i + by < 0 || i + by >= order.length;
+				b.addEventListener("click", () => {
+					const next = [...order];
+					[next[i], next[i + by]] = [next[i + by]!, next[i]!];
+					save({ barOrder: next });
+				});
+			};
+			move(-1, "arrow-up", t("drawing.bar.up"));
+			move(1, "arrow-down", t("drawing.bar.down"));
+		});
+		const reset = contentEl.createEl("button", { text: t("common.reset") });
+		reset.addEventListener("click", () => save({ barOrder: [], barHidden: null }));
 	}
 }

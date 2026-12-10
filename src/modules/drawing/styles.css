@@ -244,6 +244,146 @@ body.opc-mod-drawing .opc-ink-more-row {
 	}
 }
 
+/* Compact bar: a button opens its panel (pen types, eraser, color, size) under it. */
+body.opc-mod-drawing .opc-ink-toolbar {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	overflow-y: visible;
+	scrollbar-width: none;
+	border-radius: var(--radius-xl, 14px);
+	padding: var(--size-2-1) var(--size-2-3);
+}
+body.opc-mod-drawing .opc-ink-toolbar:has(.opc-ink-pop),
+body.opc-mod-drawing .opc-ink-toolbar:has(.opc-ink-more) {
+	overflow: visible;
+}
+body.opc-mod-drawing .opc-ink-button {
+	position: relative;
+	flex: none;
+	border-radius: var(--radius-m);
+}
+body.opc-mod-drawing .opc-ink-caret {
+	position: absolute;
+	right: 2px;
+	bottom: 2px;
+	width: 0;
+	height: 0;
+	border-left: 3px solid transparent;
+	border-top: 3px solid transparent;
+	border-right: 3px solid currentColor;
+	border-bottom: 3px solid currentColor;
+	opacity: 0.6;
+}
+body.opc-mod-drawing .opc-ink-color-dot {
+	display: block;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--swatch);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: inset 0 0 0 2px var(--background-primary);
+}
+body.opc-mod-drawing .opc-ink-size-button {
+	gap: 4px;
+	min-width: 44px;
+}
+body.opc-mod-drawing .opc-ink-size-dot {
+	display: inline-block;
+	flex: none;
+	border-radius: 50%;
+	background: currentColor;
+}
+body.opc-mod-drawing .opc-ink-size-label {
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-drawing .opc-ink-inline {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+body.opc-mod-drawing .opc-ink-pop {
+	position: absolute;
+	top: calc(100% + var(--size-2-3));
+	transform: translateX(-50%);
+	z-index: 4;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	min-width: 180px;
+	max-width: min(360px, 90vw);
+	padding: var(--size-2-3) var(--size-4-2);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l, var(--shadow-s));
+}
+body.opc-mod-drawing .opc-ink-pop-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--size-2-2);
+}
+body.opc-mod-drawing .opc-ink-pop-colors {
+	max-width: 260px;
+}
+body.opc-mod-drawing .opc-ink-pop-item {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-3);
+	justify-content: flex-start;
+	width: 100%;
+	padding: var(--size-2-2) var(--size-2-3);
+	background: none;
+	box-shadow: none;
+	border-radius: var(--radius-s);
+	cursor: pointer;
+}
+body.opc-mod-drawing .opc-ink-pop-item.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+body.opc-mod-drawing .opc-ink-pop-icon {
+	display: flex;
+}
+body.opc-mod-drawing .opc-ink-size-presets {
+	flex-wrap: nowrap;
+}
+body.opc-mod-drawing .opc-ink-size-presets .opc-ink-size-preset {
+	width: 32px;
+	height: 32px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-drawing .opc-ink-size-preset.is-active {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+body.opc-mod-drawing .opc-ink-more-customize {
+	margin-top: var(--size-2-2);
+}
+.opc-pen-bar-modal .opc-ink-bar-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-3);
+	padding: var(--size-2-2) 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+.opc-pen-bar-modal .opc-ink-bar-row > span {
+	flex: 1;
+}
+@media (hover: none) {
+	body.opc-mod-drawing .opc-ink-pop-item {
+		min-height: 40px;
+	}
+	body.opc-mod-drawing .opc-ink-color-dot {
+		width: 24px;
+		height: 24px;
+	}
+}
+
 /* Pen rack: saved pens, each in its own color with a dot for its width. */
 body.opc-mod-drawing .opc-ink-pen {
 	position: relative;
