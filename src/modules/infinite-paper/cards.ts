@@ -21,6 +21,8 @@ import { pagesHost } from "../pages/api";
 export const CARD_MAX_SCALE = 48;
 /** Smallest card shown as a real card (screen px across). */
 const CARD_MIN_PX = 28;
+/** Text cards larger than this on screen (px) are drawn by the canvas (see sync). */
+const CARD_MAX_PX = 2400;
 /** Most real cards at once (the largest on screen first); the rest are drawn on the canvas. */
 const CARD_MAX_COUNT = 160;
 /** Real cards kept built while off screen, for coming back to them quickly. */
@@ -79,6 +81,7 @@ export class CardLayer {
 		this.tick++;
 		const z = cam.z;
 		const want: { c: PaperCard; place: CardPlace; area: number; order: number }[] = [];
+		const lookOnly: CardPlace[] = [];
 		cards.forEach((c, order) => {
 			if (c.group || c.link || c.bare) return;
 			const x0 = (c.x - cam.cx) * z + w / 2;
@@ -90,6 +93,13 @@ export class CardLayer {
 			if (!size || size.w <= 0) return;
 			const k = sw / size.w;
 			if (!(k <= CARD_MAX_SCALE)) return;
+			// A text card far bigger than the screen: the iPad stops painting a layer that large and the
+			// text vanished (10 Dec). The canvas draws it at any size.
+			if (c.text !== undefined && Math.max(sw, sh) > CARD_MAX_PX) {
+				// Still built (hidden): the canvas reads the card's look from it.
+				if (!this.items.has(c.id)) lookOnly.push({ id: c.id, x: x0, y: y0, k, w: size.w, h: size.h });
+				return;
+			}
 			want.push({ c, place: { id: c.id, x: x0, y: y0, k, w: size.w, h: size.h }, area: Math.min(sw, w) * Math.min(sh, h), order });
 		});
 		if (want.length > CARD_MAX_COUNT) {
@@ -117,6 +127,13 @@ export class CardLayer {
 			shown.add(c.id);
 			this.places.set(c.id, place);
 		}
+		for (const place of lookOnly.slice(0, 8)) {
+			const node = this.canvas.nodes.get(place.id);
+			if (!node) continue;
+			const it = this.item(node, place, version);
+			it.seen = this.tick - 1;
+			it.el.style.display = "none";
+		}
 		// Off screen: hidden, and the oldest let go.
 		for (const item of this.items.values()) if (item.seen !== this.tick) item.el.style.display = "none";
 		if (this.items.size > KEEP_BUILT) {
@@ -124,6 +141,11 @@ export class CardLayer {
 			for (const [id] of old.slice(0, this.items.size - KEEP_BUILT)) this.drop(id);
 		}
 		return shown;
+	}
+
+	/** A card's box as last built here (its look can be read from it while the board has none). */
+	boxOf(id: string): HTMLElement | null {
+		return this.items.get(id)?.el.querySelector<HTMLElement>(".canvas-node-container") ?? null;
 	}
 
 	/** Builds a card again on its next showing (its text, file or look changed). */

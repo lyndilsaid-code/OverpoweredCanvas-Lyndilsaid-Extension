@@ -96,6 +96,7 @@ export const ru: Record<I18nKey, string> = {
 	"diagnostics.persist.simple": "Включите, если проблема пропадает после перезапуска приложения: журнал до перезапуска останется в заметке.",
 	"diagnostics.cmd.copyLog": "Скопировать журнал отладки",
 	"diagnostics.cmd.saveLog": "Сохранить журнал отладки в заметку",
+	"diagnostics.cmd.checkBars": "Проверить, почему не видны панели холста",
 	"diagnostics.cmd.touchPanel": "Показать или скрыть панель касаний",
 	"diagnostics.touchPanel.name": "Панель касаний",
 	"diagnostics.touchPanel.desc": "Небольшая панель внизу слева показывает последние касания пера и пальцев (где они пришлись, какого размера, как закончились) и чем был признан каждый жест (щипок, сдвиг, касание, пропущенное как ладонь). Она никогда не перехватывает касания. Всё, что она показывает, попадает и в журнал отладки.",
@@ -103,6 +104,7 @@ export const ru: Record<I18nKey, string> = {
 	"diagnostics.cmd.clearLog": "Очистить журнал отладки",
 	"diagnostics.log.copied": "Журнал отладки скопирован (строк: {count}).",
 	"diagnostics.log.saved": "Журнал отладки сохранён.",
+	"diagnostics.log.copyFailed": "Не удалось скопировать журнал отладки: он сохранён в заметку.",
 	"diagnostics.log.cleared": "Журнал отладки очищен.",
 
 	"nodeShapes.name": "Фигуры карточек",

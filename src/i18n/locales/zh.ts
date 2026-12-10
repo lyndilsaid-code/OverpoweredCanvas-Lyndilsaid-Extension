@@ -96,6 +96,7 @@ export const zh: Record<I18nKey, string> = {
 	"diagnostics.persist.simple": "如果问题在重启应用后消失，请打开此项：重启前的日志会保留在笔记中。",
 	"diagnostics.cmd.copyLog": "复制调试日志",
 	"diagnostics.cmd.saveLog": "将调试日志保存为笔记",
+	"diagnostics.cmd.checkBars": "检查画布工具栏为何不显示",
 	"diagnostics.cmd.touchPanel": "显示或隐藏触控面板",
 	"diagnostics.touchPanel.name": "触控面板",
 	"diagnostics.touchPanel.desc": "左下角的小面板显示最近的笔和手指触控（落在哪里、面积多大、如何结束），以及每个手势被识别为什么（捏合、平移、被当作手掌而忽略的触控）。它不会拦截任何触控。它显示的内容也会写入调试日志。",
@@ -103,6 +104,7 @@ export const zh: Record<I18nKey, string> = {
 	"diagnostics.cmd.clearLog": "清空调试日志",
 	"diagnostics.log.copied": "已复制调试日志（{count} 行）。",
 	"diagnostics.log.saved": "调试日志已保存。",
+	"diagnostics.log.copyFailed": "无法复制调试日志：已改为保存到笔记中。",
 	"diagnostics.log.cleared": "调试日志已清空。",
 
 	"nodeShapes.name": "卡片形状",

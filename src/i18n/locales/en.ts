@@ -98,6 +98,7 @@ export const en = {
 	"diagnostics.persist.simple": "Turn this on when a problem goes away after restarting the app: the log from before the restart stays in a note.",
 	"diagnostics.cmd.copyLog": "Copy debug log",
 	"diagnostics.cmd.saveLog": "Save debug log to a note",
+	"diagnostics.cmd.checkBars": "Check why the canvas bars do not show",
 	"diagnostics.cmd.touchPanel": "Show or hide the touch panel",
 	"diagnostics.touchPanel.name": "Touch panel",
 	"diagnostics.touchPanel.desc": "A small panel at the bottom left shows the latest pen and finger presses (where they landed, how large they were, how they ended) and what each gesture was taken for (pinch, pan, a touch ignored as a palm). It never catches a touch. Everything it shows also goes into the debug log.",
@@ -105,6 +106,7 @@ export const en = {
 	"diagnostics.cmd.clearLog": "Clear debug log",
 	"diagnostics.log.copied": "Debug log copied ({count} lines).",
 	"diagnostics.log.saved": "Debug log saved.",
+	"diagnostics.log.copyFailed": "Could not copy the debug log: it was saved to a note instead.",
 	"diagnostics.log.cleared": "Debug log cleared.",
 
 	"nodeShapes.name": "Node shapes",
