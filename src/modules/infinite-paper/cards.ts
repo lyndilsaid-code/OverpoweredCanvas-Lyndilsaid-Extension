@@ -80,7 +80,7 @@ export class CardLayer {
 		const z = cam.z;
 		const want: { c: PaperCard; place: CardPlace; area: number; order: number }[] = [];
 		cards.forEach((c, order) => {
-			if (c.group || c.link) return;
+			if (c.group || c.link || c.bare) return;
 			const x0 = (c.x - cam.cx) * z + w / 2;
 			const y0 = (c.y - cam.cy) * z + h / 2;
 			const sw = c.w * z;

@@ -70,6 +70,8 @@ export interface PaperCard {
 	f?: string;
 	/** Folded away (a collapsed branch, a collapsed frame or group): kept for moving, not drawn. */
 	hidden?: boolean;
+	/** A free line or an infinite line: its box is not drawn, only its line (a connector of its own with points). */
+	bare?: boolean;
 }
 
 /** A collapse / expand button beside a card with children (view px). */
@@ -344,8 +346,8 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				drawBox(g, c, c.box, x0, y0, x1, y1, z * (c.scale ?? 1), cut, w, h, theme, dpr);
 				continue;
 			}
-			// Shown as a real card over this canvas.
-			if (only.skip?.has(c.id)) continue;
+			// Shown as a real card over this canvas; a line drawn as a line only.
+			if (only.skip?.has(c.id) || c.bare) continue;
 			if (c.link) {
 				drawLinkIcon(g, c, x0, y0, y1 - y0, w, h, theme, stats);
 				continue;

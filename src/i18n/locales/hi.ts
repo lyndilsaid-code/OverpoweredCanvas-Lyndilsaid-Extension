@@ -846,6 +846,8 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.newPage.create": "बनाएँ",
 	"infinitePaper.longPress.follow": "जुड़ा पेज खोलें",
 	"infinitePaper.longPress.link": "यहाँ नए पेज का लिंक",
+	"infinitePaper.card.linkPage": "नए पेज से लिंक करें (इस कार्ड की प्रति के साथ)",
+	"infinitePaper.edge.moveEnd": "कनेक्टर का यह सिरा हिलाने के लिए खींचें",
 	"infinitePaper.longPress.index": "यहाँ पेज और उप-पेज की सूची",
 	"infinitePaper.edge.ask": "नए पेज पर जारी रखें?",
 	"infinitePaper.edge.next": "अगला पेज",

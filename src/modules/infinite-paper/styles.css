@@ -327,6 +327,7 @@ body.opc-mod-infinite-paper .opc-paper-dot::after {
 	background-color: var(--interactive-accent);
 }
 body.opc-mod-infinite-paper .opc-paper-dot.is-top { left: 50%; top: -18px; }
+body.opc-mod-infinite-paper .opc-paper-dot.is-end { z-index: 2; cursor: grab; }
 body.opc-mod-infinite-paper .opc-paper-dot.is-bottom { left: 50%; top: calc(100% + 18px); }
 body.opc-mod-infinite-paper .opc-paper-dot.is-left { left: -18px; top: 50%; }
 body.opc-mod-infinite-paper .opc-paper-dot.is-right { left: calc(100% + 18px); top: 50%; }

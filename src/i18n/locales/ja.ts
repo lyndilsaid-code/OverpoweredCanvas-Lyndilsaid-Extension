@@ -846,6 +846,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.newPage.create": "作成",
 	"infinitePaper.longPress.follow": "リンク先のページを開く",
 	"infinitePaper.longPress.link": "ここに新しいページへのリンク",
+	"infinitePaper.card.linkPage": "新しいページにリンク（このカードのコピー付き）",
+	"infinitePaper.edge.moveEnd": "ドラッグしてコネクタのこの端を動かす",
 	"infinitePaper.longPress.index": "ここにページとサブページの目次",
 	"infinitePaper.edge.ask": "新しいページで続けますか？",
 	"infinitePaper.edge.next": "次のページ",

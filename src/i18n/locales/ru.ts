@@ -846,6 +846,8 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.newPage.create": "Создать",
 	"infinitePaper.longPress.follow": "Открыть связанную страницу",
 	"infinitePaper.longPress.link": "Ссылка на новую страницу здесь",
+	"infinitePaper.card.linkPage": "Связать с новой страницей (с копией этой карточки)",
+	"infinitePaper.edge.moveEnd": "Перетащите, чтобы перенести этот конец связи",
 	"infinitePaper.longPress.index": "Оглавление страниц и подстраниц здесь",
 	"infinitePaper.edge.ask": "Продолжить на новой странице?",
 	"infinitePaper.edge.next": "Следующая страница",
