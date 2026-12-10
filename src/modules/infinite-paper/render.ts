@@ -939,6 +939,36 @@ function drawText(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: num
 	}
 }
 
+const fontOk = new Map<string, string>();
+let fontProbe: CanvasRenderingContext2D | null = null;
+
+/**
+ * A font family the canvas can use: a family list it cannot read (a theme's value still holding
+ * var(), a name it refuses) left the canvas on its last font, and big text came out in another font
+ * with the letters spread apart (10 Dec). Falls back to the family read from an element, then sans-serif.
+ */
+export function canvasFont(family: string, el?: Element): string {
+	const known = fontOk.get(family);
+	if (known !== undefined) return known;
+	fontProbe ??= document.createElement("canvas").getContext("2d");
+	let ok = "sans-serif";
+	if (fontProbe) {
+		const test = (f: string) => {
+			fontProbe!.font = "13px monospace";
+			fontProbe!.font = `13px ${f}`;
+			return fontProbe!.font !== "13px monospace";
+		};
+		if (family && !family.includes("var(") && test(family)) ok = family;
+		else if (el) {
+			const computed = el.win.getComputedStyle(el).fontFamily;
+			if (computed && test(computed)) ok = computed;
+		}
+	}
+	if (fontOk.size > 200) fontOk.clear();
+	fontOk.set(family, ok);
+	return ok;
+}
+
 /** Letters are drawn at this size and scaled: a font size of millions of pixels is not drawn at all. */
 const BASE_FONT = 128;
 const advances = new Map<string, number[]>();
