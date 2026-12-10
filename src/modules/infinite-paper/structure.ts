@@ -8,7 +8,7 @@
  * frames and groups.
  */
 import type { TocArrangement, TocBlock, TocGroupStyle, TocTree } from "../../data/schema";
-import { cardsOf, FRAME_LINE, groupCells, insertCells, isGroup, normalize, rowFrame, withFrame, withoutCells, type TocFrames } from "../presentation/toc-layout";
+import { cardsOf, FRAME_LINE, groupCells, insertCells, isGroup, moveIn, normalize, rowFrame, withFrame, withoutCells, type Side, type TocFrames } from "../presentation/toc-layout";
 
 /** A card's children as the grid arranges them: cells in rows and groups, and the frame of each row. */
 export interface Level {
@@ -79,6 +79,30 @@ export function besideOf(level: Level, target: string, cells: readonly string[])
 	const base = without(level, moved);
 	const arr = insertCells(base.arr, moved, target);
 	return { arr, frames: withFrame(arr, base.frames, moved, frameOf(base, target)) };
+}
+
+/**
+ * `cells` put right beside `target` on one `side`, as the grid places a cell dropped at the edge of
+ * another: inside the group or sub-group `target` is in (the group keeps its outline and gets one
+ * more card), else beside it in its frame with no outline. In `target`'s frame. The other cards
+ * keep their places.
+ */
+export function placeAt(level: Level, children: readonly string[], target: string, cells: readonly string[], side: Side, newId: string): Level {
+	const moved = cells.filter((c) => c !== target);
+	if (!moved.length) return level;
+	const frame = frameOf(level, target);
+	let arr = level.arr;
+	// One after the other, each beside the one before (left and top: the first ends up nearest).
+	let anchor = target;
+	for (const [i, c] of moved.entries()) {
+		const block = arr.rows.flat().find((b) => cardsOf(b.tree).includes(anchor));
+		const grouped = !!block && (isGroup(block) || typeof block.tree !== "string");
+		arr = moveIn(arr, { kind: "card", card: c }, { kind: "cell", card: anchor, side, ...(grouped ? {} : { stack: true }) }, children, `${newId}-${i}`);
+		if (side === "right" || side === "bottom") anchor = c;
+	}
+	const frames: TocFrames = {};
+	for (const [k, v] of Object.entries(level.frames)) if (!moved.includes(k)) frames[k] = v;
+	return { arr, frames: withFrame(arr, frames, moved, frame) };
 }
 
 /**

@@ -11,11 +11,17 @@ interface ToolbarSizeSettings {
 	/** Canvas controls bar (zoom, undo…), percent of the default size. */
 	controlsDesktop: number;
 	controlsMobile: number;
+	/** The card bar at the bottom (add card, shapes, pen…), percent of the default size. */
+	cardDesktop: number;
+	cardMobile: number;
 	/** Where the controls bar sits on phones. */
 	phoneBar: PhoneBar;
+	/** 2: the smaller tablet defaults (10 Dec) were applied once. */
+	version: number;
 }
 
-const DEFAULTS: ToolbarSizeSettings = { desktop: 100, mobile: 100, controlsDesktop: 100, controlsMobile: 100, phoneBar: "bottom" };
+/** On tablets the bars start smaller than the core's (their buttons are big for a finger already). */
+const DEFAULTS: ToolbarSizeSettings = { desktop: 100, mobile: 85, controlsDesktop: 100, controlsMobile: 80, cardDesktop: 100, cardMobile: 80, phoneBar: "bottom", version: 2 };
 const MIN = 60;
 const MAX = 200;
 const clampPercent = (n: number, fallback: number) => (Number.isFinite(n) ? Math.min(MAX, Math.max(MIN, Math.round(n))) : fallback);
@@ -54,12 +60,18 @@ export const toolbarSizeModule = defineModule<ToolbarSizeSettings>({
 	defaultSettings: DEFAULTS,
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
+		// Saved before the smaller tablet defaults: sizes still at the old default (100) take the new one; sizes changed by hand stay.
+		const old = (raw as { version?: unknown } | undefined)?.version !== 2;
+		const mobileOf = (key: "mobile" | "controlsMobile" | "cardMobile") => (old && (s[key] === 100 || s[key] === undefined) ? defaults[key] : clampPercent(s[key], defaults[key]));
 		return {
 			desktop: clampPercent(s.desktop, defaults.desktop),
-			mobile: clampPercent(s.mobile, defaults.mobile),
+			mobile: mobileOf("mobile"),
 			controlsDesktop: clampPercent(s.controlsDesktop, defaults.controlsDesktop),
-			controlsMobile: clampPercent(s.controlsMobile, defaults.controlsMobile),
+			controlsMobile: mobileOf("controlsMobile"),
+			cardDesktop: clampPercent(s.cardDesktop, defaults.cardDesktop),
+			cardMobile: mobileOf("cardMobile"),
 			phoneBar: s.phoneBar === "side" ? "side" : "bottom",
+			version: 2,
 		};
 	},
 
@@ -68,6 +80,7 @@ export const toolbarSizeModule = defineModule<ToolbarSizeSettings>({
 			const mobile = Platform.isMobile || isPhone();
 			document.body.style.setProperty("--opc-menu-zoom", String((mobile ? ctx.settings.mobile : ctx.settings.desktop) / 100));
 			document.body.style.setProperty("--opc-controls-zoom", String((mobile ? ctx.settings.controlsMobile : ctx.settings.controlsDesktop) / 100));
+			document.body.style.setProperty("--opc-card-zoom", String((mobile ? ctx.settings.cardMobile : ctx.settings.cardDesktop) / 100));
 			for (const canvas of ctx.canvases()) {
 				if (canvas.wrapperEl.hasAttribute("data-opc-phone-bar")) canvas.wrapperEl.setAttribute("data-opc-phone-bar", ctx.settings.phoneBar);
 				if (canvas.selection.size > 0) canvas.menu.render(true);
@@ -78,6 +91,7 @@ export const toolbarSizeModule = defineModule<ToolbarSizeSettings>({
 		ctx.register(() => {
 			document.body.style.removeProperty("--opc-menu-zoom");
 			document.body.style.removeProperty("--opc-controls-zoom");
+			document.body.style.removeProperty("--opc-card-zoom");
 		});
 
 		ctx.onCanvas((canvas) => {
@@ -111,7 +125,7 @@ export const toolbarSizeModule = defineModule<ToolbarSizeSettings>({
 	},
 
 	renderSettings(el, ctx) {
-		const slider = (name: string, key: "desktop" | "mobile" | "controlsDesktop" | "controlsMobile") =>
+		const slider = (name: string, key: "desktop" | "mobile" | "controlsDesktop" | "controlsMobile" | "cardDesktop" | "cardMobile") =>
 			new Setting(el)
 				.setName(name)
 				.setDesc(ctx.t("toolbarSize.percent.desc"))
@@ -128,6 +142,9 @@ export const toolbarSizeModule = defineModule<ToolbarSizeSettings>({
 		new Setting(el).setName(ctx.t("toolbarSize.controls.heading")).setHeading();
 		slider(ctx.t("toolbarSize.desktop.name"), "controlsDesktop");
 		slider(ctx.t("toolbarSize.mobile.name"), "controlsMobile");
+		new Setting(el).setName(ctx.t("toolbarSize.card.heading")).setHeading();
+		slider(ctx.t("toolbarSize.desktop.name"), "cardDesktop");
+		slider(ctx.t("toolbarSize.mobile.name"), "cardMobile");
 		new Setting(el)
 			.setName(ctx.t("toolbarSize.phoneBar.name"))
 			.setDesc(ctx.t("toolbarSize.phoneBar.desc"))

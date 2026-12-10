@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideOf, boxesOf, frameOf, groupWith, intoFrame, levelOf, without, type Rect } from "./structure";
+import { besideOf, boxesOf, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Rect } from "./structure";
 import { cardsOf, isGroup, readingOrder } from "../presentation/toc-layout";
 
 const kids = ["a", "b", "c", "d"];
@@ -47,6 +47,36 @@ describe("paper frames and groups in the grid's data", () => {
 		lv = without(lv, ["c"]);
 		expect(lv.arr.rows.flat().some(isGroup)).toBe(false);
 		expect(frameOf(lv, "a")).toBe(1);
+	});
+
+	it("placed beside a card of a sub-group, a card joins that sub-group on that side", () => {
+		const six = [...kids, "e", "f"];
+		let lv = groupWith(levelOf(undefined, undefined, six, 3), six, "a", ["b"], "fr");
+		lv = groupWith(lv, six, "a", ["c"], "g1");
+		lv = groupWith(lv, six, "a", ["d"], "g2");
+		const subBefore = boxesOf("p", lv, (id) => ({ x: id.charCodeAt(0) * 100, y: 0, w: 50, h: 20 })).filter((b) => b.kind === "group" && b.depth === 1)[0]!;
+		lv = placeAt(lv, six, "d", ["e"], "right", "p1");
+		expect(frameOf(lv, "e")).toBe(1);
+		const sub = boxesOf("p", lv, (id) => ({ x: id.charCodeAt(0) * 100, y: 0, w: 50, h: 20 })).find((b) => b.kind === "group" && b.depth === 1)!;
+		expect(sub.id).toBe(subBefore.id);
+		expect(sub.cards.sort()).toEqual([...subBefore.cards, "e"].sort());
+		// Right of d: read just after it.
+		const order = readingOrder(lv.arr, lv.frames);
+		expect(order.indexOf("e")).toBe(order.indexOf("d") + 1);
+		// Left of a: just before it, in the outer group.
+		lv = placeAt(lv, six, "a", ["f"], "left", "p2");
+		const o2 = readingOrder(lv.arr, lv.frames);
+		expect(o2.indexOf("f")).toBe(o2.indexOf("a") - 1);
+		expect(frameOf(lv, "f")).toBe(1);
+	});
+
+	it("placed beside a card in no group, a card stands beside it without an outline", () => {
+		let lv = groupWith(levelOf(undefined, undefined, kids, 3), kids, "a", ["b"], "fr");
+		lv = placeAt(lv, kids, "a", ["c"], "bottom", "p1");
+		expect(frameOf(lv, "c")).toBe(1);
+		expect(lv.arr.rows.flat().some(isGroup)).toBe(false);
+		const o = readingOrder(lv.arr, lv.frames);
+		expect(o.indexOf("c")).toBe(o.indexOf("a") + 1);
 	});
 
 	it("a sibling goes into the frame of its card, not into its group", () => {

@@ -371,6 +371,12 @@ body.opc-mod-infinite-paper .opc-paper-sel-all {
 	position: absolute;
 	pointer-events: none;
 }
+/* Several things picked: one dashed frame round all of them. */
+body.opc-mod-infinite-paper .opc-paper-sel-all.is-framed {
+	box-sizing: border-box;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: var(--radius-s);
+}
 body.opc-mod-infinite-paper .opc-paper-scale {
 	position: absolute;
 	/* Just outside the corner: a tiny selection stays free to drag. */
@@ -439,6 +445,17 @@ body.opc-mod-infinite-paper .opc-paper-zone.is-active {
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
 	border-color: var(--interactive-accent);
+}
+/* "Place it here": a bar along a side of the card under the finger (as the grid's drop line). */
+body.opc-mod-infinite-paper .opc-paper-zone.opc-paper-place {
+	padding: 0;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--interactive-accent) 35%, transparent);
+	border: 1px solid var(--interactive-accent);
+	box-shadow: none;
+}
+body.opc-mod-infinite-paper .opc-paper-zone.opc-paper-place.is-active {
+	background: var(--interactive-accent);
 }
 
 /* A card's background: squares, lines or dots (x-opc.cardPattern), like the paper's sheets. */
