@@ -214,6 +214,16 @@ function segDist(x: number, y: number, a: { x: number; y: number }, b: { x: numb
 	return Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
 }
 
+/**
+ * One move of a pinch as a zoom factor. Fingers (sped up by the navigation speed, so far apart or
+ * nearly on each other) closer than a few pixels say nothing about the zoom any more, and one move
+ * never zooms by more than half again: a pinch fell from 3,579 % to 1 % at once (10 Dec).
+ */
+export function pinchStep(d: number, prev: number): number {
+	if (d < 12 || prev < 12) return 1;
+	return Math.min(1.5, Math.max(1 / 1.5, d / prev));
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -715,14 +725,15 @@ export class InfinitePaper {
 	 * for when the canvas draws it. Undefined: no element to read.
 	 */
 	private lookOf(n: CanvasNodeLike): CardLook | undefined {
-		const el = n.nodeEl;
-		const box = el?.querySelector<HTMLElement>(":scope > .canvas-node-container");
-		if (!el || !box) return undefined;
-		const sig = `${el.className}|${box.className}|${box.getAttribute("style") ?? ""}|${el.style.getPropertyValue("--canvas-color")}|${n.color ?? ""}|${el.getAttribute("data-opc-pattern") ?? ""}`;
 		const kept = this.looks.get(n.id);
+		const own = n.nodeEl?.querySelector<HTMLElement>(":scope > .canvas-node-container") ?? null;
+		// The board has not drawn this card (far out of its view, or under the grid): our own copy of
+		// it, built when it showed as a real card, has the same look (10 Dec: cards drawn plain).
+		const box = own?.isConnected ? own : this.cardLayer.boxOf(n.id);
+		const el = box?.parentElement;
+		if (!el || !box || !box.isConnected) return kept?.look;
+		const sig = `${el.className}|${box.className}|${box.getAttribute("style") ?? ""}|${el.style.getPropertyValue("--canvas-color")}|${n.color ?? ""}|${el.getAttribute("data-opc-pattern") ?? ""}`;
 		if (kept && kept.sig === sig) return kept.look;
-		// Taken off the page by the board (far out of its view): nothing to read, the last look stays.
-		if (!box.isConnected) return kept?.look;
 		const win = el.win;
 		const cs = win.getComputedStyle(box);
 		const content = box.querySelector<HTMLElement>(".markdown-rendered, .canvas-node-content") ?? box;
@@ -764,6 +775,13 @@ export class InfinitePaper {
 		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
 		// Real cards where they can be shown; the canvas under them draws the rest, the ink goes over them.
 		const real = this.cardLayer.sync(this.cards, this.cam, w, h, (id) => this.ownSize.get(id) ?? null, this.modelVersion);
+		// Cards drawn by the canvas whose look the board could not give: read from our own copy now.
+		for (const c of this.cards) {
+			if (c.look || c.group || c.bare || c.link || real.has(c.id)) continue;
+			const n = this.canvas.nodes.get(c.id);
+			const look = n ? this.lookOf(n) : undefined;
+			if (look) c.look = look;
+		}
 		if (this.g && this.gi) {
 			// Frames and groups under the cards, one connector to each frame instead of one to each of its cards.
 			const shown = this.structured();
@@ -1313,7 +1331,7 @@ export class InfinitePaper {
 		}
 		this.stopFly();
 		this.panBy(mx - h.mx, my - h.my);
-		this.zoomAt(d / h.d, mx, my);
+		this.zoomAt(pinchStep(d, h.d), mx, my);
 	}
 
 	/** Back to the view the paper was opened from (at the paper's own place from before). */
@@ -1629,11 +1647,12 @@ export class InfinitePaper {
 	/** The zoom as on the board, readable however deep: 250%, 1:400, or 3.2·10¹⁵ %. */
 	private zoomText(z: number, f = this.cam.f): string {
 		const log = boardZoomLog10(f, z);
-		if (log < 10) {
+		// Up to 9,999 % as a plain percentage: longer numbers widened the side bar (10 Dec).
+		if (log < 2) {
 			const b = 10 ** log;
 			return b >= 0.01 ? `${Math.round(b * 100).toLocaleString()}%` : `1:${Math.round(1 / b).toLocaleString()}`;
 		}
-		// Past ten billion: a power of ten (of the percentage).
+		// Past 9,999 %: a power of ten (of the percentage).
 		const p = log + 2;
 		let e = Math.floor(p);
 		let m = Math.round(10 ** (p - e) * 10) / 10;
@@ -4890,7 +4909,7 @@ export class InfinitePaper {
 			const my = (a!.y + b!.y) / 2;
 			// The navigation speed is already in the fingers' positions (the speed layer moves them).
 			this.panBy(mx - this.pinch.mx, my - this.pinch.my);
-			this.zoomAt(d / this.pinch.d, mx, my);
+			this.zoomAt(pinchStep(d, this.pinch.d), mx, my);
 			this.pinch = { d, mx, my };
 			return;
 		}

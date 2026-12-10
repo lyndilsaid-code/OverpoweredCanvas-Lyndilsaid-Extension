@@ -96,6 +96,7 @@ export const ja: Record<I18nKey, string> = {
 	"diagnostics.persist.simple": "アプリを再起動すると直る問題があるときにオンにすると、再起動前のログがノートに残ります。",
 	"diagnostics.cmd.copyLog": "デバッグログをコピー",
 	"diagnostics.cmd.saveLog": "デバッグログをノートに保存",
+	"diagnostics.cmd.checkBars": "キャンバスのバーが表示されない理由を確認",
 	"diagnostics.cmd.touchPanel": "タッチパネルの表示／非表示",
 	"diagnostics.touchPanel.name": "タッチパネル",
 	"diagnostics.touchPanel.desc": "左下の小さなパネルに、最近のペンと指のタッチ（触れた場所、大きさ、終わり方）と、各ジェスチャーがどう判定されたか（ピンチ、パン、手のひらとして無視されたタッチ）を表示します。タッチを横取りすることはありません。表示内容はデバッグログにも記録されます。",
@@ -103,6 +104,7 @@ export const ja: Record<I18nKey, string> = {
 	"diagnostics.cmd.clearLog": "デバッグログを消去",
 	"diagnostics.log.copied": "デバッグログをコピーしました（{count} 行）。",
 	"diagnostics.log.saved": "デバッグログを保存しました。",
+	"diagnostics.log.copyFailed": "デバッグログをコピーできませんでした。代わりにノートに保存しました。",
 	"diagnostics.log.cleared": "デバッグログを消去しました。",
 
 	"nodeShapes.name": "カードの形",

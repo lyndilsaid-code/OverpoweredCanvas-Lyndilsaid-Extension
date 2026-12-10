@@ -7,6 +7,7 @@ import { probeCanvasInternals } from "../../internals/probe";
 import type { CanvasLike } from "../../internals/types";
 import { describe, formatLog, LogBuffer } from "./log";
 import { benchmarkViewport, frameStats, type FrameStats } from "./stats";
+import { checkBars } from "./bars-check";
 
 interface DiagnosticsSettings {
 	benchmarkFrames: number;
@@ -25,6 +26,7 @@ const PANEL_LINES = 10;
 const NOISY = new Set(["node-moved", "node-changed", "edge-changed", "viewport-changed", "data-requested"]);
 const LOG_NOTE = "Debug log.md";
 const PREVIOUS_NOTE = "Debug log (previous).md";
+const BARS_NOTE = "Bars check.md";
 
 /**
  * Developer tools. Also the reference module: it touches nothing in the canvas except the
@@ -90,6 +92,13 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			canvas: canvasState(),
 		});
 		const canvasState = (): string => {
+			try {
+				return canvasStateOf();
+			} catch (e) {
+				return `could not read (${String(e)})`;
+			}
+		};
+		const canvasStateOf = (): string => {
 			const canvas = ctx.activeCanvas();
 			if (!canvas) return "none";
 			const w = canvas.wrapperEl;
@@ -101,7 +110,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				const r = el.getBoundingClientRect();
 				return `${cs.display === "none" ? "display none" : cs.visibility !== "visible" ? `visibility ${cs.visibility}` : "shown"} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)} z ${cs.zIndex} zoom ${(cs as unknown as { zoom?: string }).zoom ?? "?"}`;
 			};
-			const views = [...w.children].map((c) => (c as HTMLElement).className.split(" ")[0]).filter((c) => c?.startsWith("opc-")).join(" ");
+			const views = [...w.children].map((c) => (c.getAttribute("class") ?? "").split(" ")[0]).filter((c) => c?.startsWith("opc-")).join(" ");
 			return `${canvas.view?.file?.path ?? "?"} | classes: ${classes} | views: ${views} | bottom bar: ${shown(canvas.cardMenuEl)} | side bar: ${shown(canvas.canvasControlsEl)}${canvas.readonly ? " | read-only" : ""}`;
 		};
 		let dirty = false;
@@ -236,8 +245,17 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			id: "copy-debug-log",
 			name: ctx.t("diagnostics.cmd.copyLog"),
 			callback: async () => {
-				await navigator.clipboard.writeText(formatLog(buffer.all(), header()));
-				new Notice(ctx.t("diagnostics.log.copied", { count: buffer.all().length }));
+				const text = formatLog(buffer.all(), header());
+				try {
+					await navigator.clipboard.writeText(text);
+					new Notice(ctx.t("diagnostics.log.copied", { count: buffer.all().length }));
+				} catch {
+					// The clipboard refused (10 Dec: pasting gave the old clipboard): a note instead.
+					const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-");
+					const file = await writeNote(notePath(`Debug log ${stamp}.md`), text);
+					if (file instanceof TFile) await app.workspace.getLeaf("tab").openFile(file);
+					new Notice(ctx.t("diagnostics.log.copyFailed"));
+				}
 			},
 		});
 		ctx.addCommand({
@@ -249,6 +267,49 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				if (file instanceof TFile) await app.workspace.getLeaf("tab").openFile(file);
 				new Notice(ctx.t("diagnostics.log.saved"));
 			},
+		});
+		// The bars check: each time a canvas comes to the front (and again a little later), what could
+		// hide its bars, kept in a note of its own so nothing has to be copied (10 Dec).
+		const barsReports: string[] = [];
+		let lastBars = "";
+		let barsTimer = 0;
+		const runBarsCheck = async (open: boolean) => {
+			const canvas = ctx.activeCanvas();
+			if (!canvas) {
+				if (open) new Notice(ctx.t("diagnostics.noCanvas"));
+				return;
+			}
+			let body: string;
+			let bad = false;
+			try {
+				const r = checkBars(canvas);
+				bad = r.bad;
+				body = r.lines.join("\n");
+			} catch (e) {
+				body = `the check failed: ${String(e)}`;
+			}
+			record(bad ? "warn" : "info", [`bars check: ${bad ? "PROBLEM" : "ok"}`, body]);
+			if (!open && body === lastBars) return;
+			lastBars = body;
+			const h = header();
+			barsReports.unshift(`## ${h.date} ${bad ? "PROBLEM FOUND" : "nothing wrong found"}\n\n- plugin: ${h.plugin}\n- platform: ${h.platform}\n- screen: ${h.screen}\n\n\`\`\`\n${body}\n\`\`\``);
+			barsReports.length = Math.min(barsReports.length, 8);
+			const file = await writeNote(notePath(BARS_NOTE), `# Bars check\n\n${barsReports.join("\n\n")}\n`).catch(() => null);
+			if (open && file instanceof TFile) await app.workspace.getLeaf("tab").openFile(file);
+		};
+		const barsSoon = () => {
+			window.clearTimeout(barsTimer);
+			barsTimer = window.setTimeout(() => {
+				void runBarsCheck(false);
+				barsTimer = window.setTimeout(() => void runBarsCheck(false), 4000);
+			}, 1500);
+		};
+		ctx.registerEvent(app.workspace.on("active-leaf-change", barsSoon));
+		ctx.register(() => window.clearTimeout(barsTimer));
+		ctx.addCommand({
+			id: "check-bars",
+			name: ctx.t("diagnostics.cmd.checkBars"),
+			callback: () => void runBarsCheck(true),
 		});
 		ctx.addCommand({
 			id: "toggle-touch-panel",

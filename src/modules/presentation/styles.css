@@ -1013,7 +1013,7 @@ body.opc-mod-presentation .opc-toc-color-input {
 	gap: var(--size-2-2);
 	margin-inline-end: var(--size-4-2);
 }
-.opc-toc-palette-swatch {
+body .opc-toc-palette > button.opc-toc-palette-swatch {
 	width: 22px;
 	height: 22px;
 	padding: 0;

@@ -96,6 +96,7 @@ export const hi: Record<I18nKey, string> = {
 	"diagnostics.persist.simple": "जब कोई समस्या ऐप रीस्टार्ट करने पर चली जाती है तब इसे चालू करें: रीस्टार्ट से पहले का लॉग एक नोट में रहता है।",
 	"diagnostics.cmd.copyLog": "डीबग लॉग कॉपी करें",
 	"diagnostics.cmd.saveLog": "डीबग लॉग को नोट में सहेजें",
+	"diagnostics.cmd.checkBars": "जाँचें कि कैनवास की पट्टियाँ क्यों नहीं दिखतीं",
 	"diagnostics.cmd.touchPanel": "टच पैनल दिखाएँ या छिपाएँ",
 	"diagnostics.touchPanel.name": "टच पैनल",
 	"diagnostics.touchPanel.desc": "नीचे बाईं ओर एक छोटा पैनल पेन और उँगली के ताज़ा स्पर्श दिखाता है (कहाँ पड़े, कितने बड़े थे, कैसे खत्म हुए) और हर इशारे को क्या समझा गया (पिंच, पैन, हथेली समझकर अनदेखा स्पर्श)। यह कभी कोई स्पर्श नहीं पकड़ता। जो कुछ यह दिखाता है वह डीबग लॉग में भी जाता है।",
@@ -103,6 +104,7 @@ export const hi: Record<I18nKey, string> = {
 	"diagnostics.cmd.clearLog": "डीबग लॉग साफ़ करें",
 	"diagnostics.log.copied": "डीबग लॉग कॉपी हुआ ({count} पंक्तियाँ)।",
 	"diagnostics.log.saved": "डीबग लॉग सहेजा गया।",
+	"diagnostics.log.copyFailed": "डीबग लॉग कॉपी नहीं हो सका: इसके बजाय इसे एक नोट में सहेजा गया।",
 	"diagnostics.log.cleared": "डीबग लॉग साफ़ हुआ।",
 
 	"nodeShapes.name": "कार्ड के आकार",

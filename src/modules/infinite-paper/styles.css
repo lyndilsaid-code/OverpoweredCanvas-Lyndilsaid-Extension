@@ -40,6 +40,8 @@ body.opc-mod-infinite-paper .opc-paper-bar:empty {
 body.opc-mod-infinite-paper .canvas-controls .opc-paper-zoom {
 	font-size: var(--font-ui-smaller);
 	min-width: 0;
+	max-width: 100%;
+	overflow: hidden;
 	padding: 0 2px;
 	background: none;
 	box-shadow: none;
