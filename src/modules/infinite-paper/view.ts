@@ -1206,11 +1206,14 @@ export class InfinitePaper {
 		if (!target || !real || target.closest(".opc-paper-item, .opc-paper-group")) return;
 		const control = target.closest<HTMLElement>(".canvas-control-item");
 		if (control && real.side.contains(control)) {
-			// The board's own zoom buttons (its first group): zoom in, actual size, fit, zoom out.
+			// The board's own zoom buttons: zoom in, actual size, fit, zoom out. Told by their icons:
+			// taken by place (the first group), the settings button zoomed in instead (10 Dec).
+			const icons = Array.from(control.querySelector("svg")?.classList ?? []);
+			const ZOOM_ICONS = ["lucide-plus", "lucide-rotate-ccw", "lucide-maximize", "lucide-minus"];
 			const group = control.parentElement;
-			if (group && group === real.side.querySelector(":scope > .canvas-control-group") && !group.className.includes("opc-")) {
-				const i = Array.from(group.children).indexOf(control);
-				if (i < 0 || i > 3) return;
+			if (group && !group.className.includes("opc-") && !control.className.includes("opc-")) {
+				const i = ZOOM_ICONS.findIndex((c) => icons.includes(c));
+				if (i < 0) return;
 				e.preventDefault();
 				e.stopImmediatePropagation();
 				if (e.type !== "click") return;

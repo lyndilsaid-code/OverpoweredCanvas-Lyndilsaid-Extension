@@ -193,6 +193,18 @@ body.opc-mod-drawer .opc-drawer-entry img {
 	pointer-events: none;
 	max-width: 100%;
 }
+/* Pictures and cropped PDF pictures in the drawer: small, so the list stays easy to use (10 Dec). */
+body.opc-mod-drawer .opc-drawer-entry :is(img, .pdf-cropped-embed canvas, .pdf-cropped-embed img) {
+	max-height: 96px;
+	width: auto !important;
+	height: auto;
+	object-fit: contain;
+}
+body.opc-mod-drawer .opc-drawer-entry .pdf-cropped-embed {
+	max-height: 104px;
+	overflow: hidden;
+	display: inline-block;
+}
 body.opc-mod-drawer .opc-drawer-entry.is-picked {
 	border-color: var(--interactive-accent);
 	background-color: hsla(var(--interactive-accent-hsl), 0.12);
