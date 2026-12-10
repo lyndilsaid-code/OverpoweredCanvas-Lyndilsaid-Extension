@@ -7,7 +7,7 @@ import type { CanvasLike } from "../../internals/types";
 import { carrierFrameIn } from "../drawing/carriers";
 import { pagesHost } from "../pages/api";
 import { nodeType } from "../shared";
-import { drawPaper, type PaperCard, type PaperCarrier, type PaperEdge, type PaperTheme } from "./render";
+import { canvasFont, drawPaper, type PaperCard, type PaperCarrier, type PaperEdge, type PaperTheme } from "./render";
 
 /** Draws `page`'s paper into `el` (fitted, centred). */
 export function drawPageThumb(ctx: ModuleContext<object>, canvas: CanvasLike, page: string, el: HTMLCanvasElement, w: number, h: number, theme: PaperTheme): void {
@@ -66,7 +66,7 @@ export function themeOf(el: HTMLElement): PaperTheme {
 		card: v("--background-primary-alt", "#f5f5f5"),
 		border: v("--background-modifier-border", "#ccc"),
 		text: v("--text-normal", "#222"),
-		font: v("--font-text", "sans-serif"),
+		font: canvasFont(v("--font-text", "sans-serif"), el),
 		page: v("--background-primary", "#fff"),
 		accent: v("--interactive-accent", "#7c5cff"),
 	};

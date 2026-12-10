@@ -54,7 +54,7 @@ type TBox = { id: string; x: number; y: number; width: number; height: number };
 import { openSelectionMenu } from "../lasso";
 import { recordChild, recordHandMove } from "../mindmap/order-store";
 import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
-import { drawBadges, drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBadge, type PaperBoxLook, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
+import { canvasFont, drawBadges, drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBadge, type PaperBoxLook, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
 
 export interface PaperHost {
 	close(): void;
@@ -704,7 +704,7 @@ export class InfinitePaper {
 			card: v("--background-primary-alt", "#f5f5f5"),
 			border: v("--background-modifier-border", "#ccc"),
 			text: v("--text-normal", "#222"),
-			font: v("--font-text", "sans-serif"),
+			font: canvasFont(v("--font-text", "sans-serif"), this.el),
 			page: v("--background-primary", "#fff"),
 			accent: v("--interactive-accent", "#7b6cd9"),
 		};
@@ -744,7 +744,7 @@ export class InfinitePaper {
 			edge: solid(cs.borderTopColor),
 			edgeW: cs.borderTopStyle === "none" ? 0 : parseFloat(cs.borderTopWidth) || 0,
 			ink: solid(ct.color),
-			font: ct.fontFamily,
+			font: canvasFont(ct.fontFamily, content),
 		};
 		this.looks.set(n.id, { sig, look });
 		return look;
