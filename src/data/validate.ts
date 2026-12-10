@@ -262,6 +262,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paper: paperSpec,
 	paperView: bool,
 	paperFolded: arrayOf(nonEmptyStr),
+	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
 	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
 };
 

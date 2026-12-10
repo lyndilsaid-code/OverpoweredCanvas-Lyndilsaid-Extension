@@ -574,3 +574,36 @@ body.opc-mod-infinite-paper .opc-paper-hang-dot {
 	visibility: hidden;
 	pointer-events: none;
 }
+
+/* The frame or group last tapped: its outline and the handles that make it wider or taller. */
+body.opc-mod-infinite-paper .opc-paper-box-size {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-paper-box-outline {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: 8px;
+}
+body.opc-mod-infinite-paper .opc-paper-box-handle {
+	position: absolute;
+	width: 22px;
+	height: 22px;
+	margin: -11px 0 0 -11px;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+	border: 2px solid var(--background-primary);
+	pointer-events: auto;
+	touch-action: none;
+	cursor: ew-resize;
+}
+body.opc-mod-infinite-paper .opc-paper-box-handle.is-bottom {
+	cursor: ns-resize;
+}
+body.opc-mod-infinite-paper .opc-paper-box-handle.is-corner {
+	border-radius: 4px;
+	cursor: nwse-resize;
+}

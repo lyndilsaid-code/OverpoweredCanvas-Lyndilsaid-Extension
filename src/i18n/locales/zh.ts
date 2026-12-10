@@ -903,6 +903,7 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.group.dissolve": "取消分组（卡片保留）",
 	"infinitePaper.frame.select": "选择其中的卡片",
 	"infinitePaper.frame.arrange": "整理框（与网格一致）",
+	"infinitePaper.box.resize": "拖动以加宽或加高",
 	"infinitePaper.bars.customize": "自定义工具栏",
 	"infinitePaper.bars.hint": "将每个按钮放在底部栏或侧边栏，或将其隐藏，并调整其顺序。",
 	"infinitePaper.bars.bottom": "底部栏",

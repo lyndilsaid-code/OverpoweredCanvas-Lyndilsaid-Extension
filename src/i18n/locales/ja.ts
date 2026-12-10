@@ -903,6 +903,7 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.group.dissolve": "グループ解除（カードは残る）",
 	"infinitePaper.frame.select": "中のカードを選択",
 	"infinitePaper.frame.arrange": "枠を整列（グリッドと同じ）",
+	"infinitePaper.box.resize": "ドラッグして幅や高さを広げる",
 	"infinitePaper.bars.customize": "バーをカスタマイズ",
 	"infinitePaper.bars.hint": "各ボタンを下のバーか横のバーに置くか非表示にし、並び順を変えられます。",
 	"infinitePaper.bars.bottom": "下のバー",

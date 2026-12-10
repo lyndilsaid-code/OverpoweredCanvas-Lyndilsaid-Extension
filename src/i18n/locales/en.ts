@@ -905,6 +905,7 @@ export const en = {
 	"infinitePaper.group.dissolve": "Ungroup (cards stay)",
 	"infinitePaper.frame.select": "Select its cards",
 	"infinitePaper.frame.arrange": "Arrange the frames (as in the grid)",
+	"infinitePaper.box.resize": "Drag to make it wider or taller",
 	"infinitePaper.bars.customize": "Customize the bars",
 	"infinitePaper.bars.hint": "Put each button on the bottom bar or the side bar, or hide it, and change its place in the order.",
 	"infinitePaper.bars.bottom": "Bottom bar",
