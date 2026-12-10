@@ -2763,7 +2763,8 @@ export class InfinitePaper {
 					const start = sideAnchor(pb, fromSide);
 					const end = sideAnchor(bb, toSide);
 					const points = route === "straight" ? [start, end] : route === "orthogonal" || route === "astar" ? orthogonalRoute(start, fromSide, end, toSide, [pb, bb]) : undefined;
-					extra.push({ from: parent, to: `box:${b.id}`, fromSide, toSide, color: one?.color ?? "", fromEnd: false, toEnd: true, label: "", ...(one?.width ? { width: one.width } : {}), ...(one?.scale ? { scale: one.scale } : {}), ...(points && points.length >= 2 ? { points } : {}) });
+					// The color of the frame it goes to (10 Dec: a white frame took the card's connector color).
+					extra.push({ from: parent, to: `box:${b.id}`, fromSide, toSide, color: box.color && !box.color.includes("var(") ? box.color : (this.theme?.border ?? ""), fromEnd: false, toEnd: true, label: "", ...(one?.width ? { width: one.width } : {}), ...(one?.scale ? { scale: one.scale } : {}), ...(points && points.length >= 2 ? { points } : {}) });
 				}
 			}
 		}

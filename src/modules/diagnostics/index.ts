@@ -240,13 +240,26 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 		// Away from the app (another app in front): timers sleep, that is no freeze.
 		const awake = () => (tickAt = performance.now());
 		document.addEventListener("visibilitychange", awake);
-		ctx.register(() => document.removeEventListener("visibilitychange", awake));
+		// The iPad's home swipe or app switcher may not hide the page: a lost focus means away too.
+		let away = false;
+		const blur = () => (away = true);
+		const focus = () => {
+			away = false;
+			awake();
+		};
+		window.addEventListener("blur", blur);
+		window.addEventListener("focus", focus);
+		ctx.register(() => {
+			document.removeEventListener("visibilitychange", awake);
+			window.removeEventListener("blur", blur);
+			window.removeEventListener("focus", focus);
+		});
 		ctx.registerInterval(
 			window.setInterval(() => {
 				const now = performance.now();
 				const gap = now - tickAt - 500;
 				tickAt = now;
-				if (gap < FROZEN_MS || document.hidden) return;
+				if (gap < FROZEN_MS || document.hidden || away) return;
 				record("warn", [`app FROZEN for ${Math.round(gap)} ms (canvas: ${canvasState()})`]);
 				void writeNote(notePath(FROZEN_NOTE), formatLog(buffer.all(), header())).catch(() => undefined);
 			}, 500),
