@@ -899,6 +899,8 @@ export const en = {
 	"infinitePaper.drop.hang": "Hang here",
 	"infinitePaper.drop.group": "Group with this",
 	"infinitePaper.drop.place": "Place it right here, beside this card (in its group)",
+	"infinitePaper.drop.besideSub": "Outside this sub-group, in its group",
+	"infinitePaper.drop.besideGroup": "Outside this group, in its frame",
 	"infinitePaper.drop.cannot": "A card cannot go under itself or its own branch",
 	"infinitePaper.drop.noParent": "Only cards with a card above them can be grouped: a frame belongs to that card",
 	"infinitePaper.frame.dissolve": "Remove the frame (cards stay)",

@@ -897,6 +897,8 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.drop.hang": "Подвесить здесь",
 	"infinitePaper.drop.group": "Сгруппировать",
 	"infinitePaper.drop.place": "Поставить прямо здесь, рядом с этой карточкой (в её группе)",
+	"infinitePaper.drop.besideSub": "Вне этой подгруппы, в её группе",
+	"infinitePaper.drop.besideGroup": "Вне этой группы, в её рамке",
 	"infinitePaper.drop.cannot": "Карточку нельзя поместить под саму себя или в свою ветвь",
 	"infinitePaper.drop.noParent": "Группировать можно только карточки, у которых есть карточка выше: рамка принадлежит ей",
 	"infinitePaper.frame.dissolve": "Убрать рамку (карточки остаются)",

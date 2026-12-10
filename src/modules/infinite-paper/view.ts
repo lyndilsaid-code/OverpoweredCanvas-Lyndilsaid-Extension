@@ -41,7 +41,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
-import { besideOf, boxesOf, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Level, type PaperBox } from "./structure";
+import { besideOf, boxesOf, placeByBox, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Level, type PaperBox } from "./structure";
 import type { Side } from "../presentation/toc-layout";
 import { gridLookHost, type GridLook } from "../presentation/api";
 import { cardsOf, isGroup, namedGroups, rowFrame, setGroupName, ungroup, type TocBlock, type TocTree } from "../presentation/toc-layout";
@@ -103,9 +103,11 @@ const TAP_SLOP = 8;
  * What a card dropped on another becomes: its child, its sibling, grouped with it, or placed
  * right beside it on one side inside its group or sub-group (as in the grid).
  */
-type DropPick = "child" | "sibling" | "group" | `place-${Side}`;
+type DropPick = "child" | "sibling" | "group" | `place-${Side}` | `box-${Side}`;
 const PLACE_SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
 const placeSide = (pick: DropPick): Side | null => (pick.startsWith("place-") ? (pick.slice(6) as Side) : null);
+/** A bar just outside a group or sub-group: the card goes there, outside it (as the grid's drop line). */
+const boxSide = (pick: DropPick): Side | null => (pick.startsWith("box-") ? (pick.slice(4) as Side) : null);
 
 /**
  * A branch dropped on a right-angled piece of a connector hangs from that point (as in the map):
@@ -291,7 +293,7 @@ export class InfinitePaper {
 	/** The collapse / expand buttons drawn last (view px). */
 	private badges: PaperBadge[] = [];
 	/** Where the cards being dragged would go: the card under the finger, and the choice under it. */
-	private dropZone: { target: string; pick: DropPick | null; edge: boolean; hang?: PaperHang } | null = null;
+	private dropZone: { target: string; pick: DropPick | null; edge: boolean; hang?: PaperHang; box?: string } | null = null;
 	private readonly zoneEl: HTMLElement;
 	private zoneHide = 0;
 	private readonly spotOf = (x: number, y: number): ViewSpot | null => this.spotAt(x, y);
@@ -3596,6 +3598,10 @@ export class InfinitePaper {
 		}
 		const target = this.cardUnder(clientX, clientY, moving);
 		if (target) return this.showZone(target);
+		// Inside a group or sub-group, off its cards: bars just outside its sides (as the grid's drop
+		// lines) put the card there, outside it: beside a sub-group in its group, beside a group in its frame.
+		const gb = this.groupBoxAt(clientX, clientY, moving);
+		if (gb) return this.showBoxZone(gb, moving);
 		// Over a connector: a sibling of the card it leads to; on a right-angled piece, hanging from that point.
 		const edge = this.edgeAt(clientX, clientY);
 		const e = edge ? this.canvas.edges.get(edge) : undefined;
@@ -3611,6 +3617,50 @@ export class InfinitePaper {
 			return this.edgePill(x, y, "infinitePaper.drop.sibling", null);
 		}
 		this.clearDropZone();
+	}
+
+	/** The innermost group or sub-group around a point on screen (not one that only holds what is dragged). */
+	private groupBoxAt(clientX: number, clientY: number, moving: ReadonlySet<string>): PaperBox | null {
+		const p = this.toLocal(clientX, clientY);
+		const near = 12 / this.cam.z;
+		let best: PaperBox | null = null;
+		for (const b of this.boxes) {
+			if (b.kind !== "group" || b.folded) continue;
+			if (b.cards.every((id) => moving.has(id))) continue;
+			// Fluid groups follow the dragged card: only its own group while it is held (rigid) counts.
+			if (!this.held && b.cards.some((id) => moving.has(id))) continue;
+			if (p.x < b.x - near || p.y < b.y - near || p.x > b.x + b.w + near || p.y > b.y + b.h + near) continue;
+			if (!best || b.depth > best.depth || b.w * b.h < best.w * best.h) best = b;
+		}
+		return best;
+	}
+
+	/** The bars round a group or sub-group: let go on one and the card goes just outside it on that side. */
+	private showBoxZone(b: PaperBox, moving: ReadonlySet<string>): void {
+		const anchor = b.cards.find((id) => !moving.has(id));
+		if (!anchor) return this.clearDropZone();
+		if (this.dropZone?.box === b.id) return;
+		this.dropZone = { target: anchor, pick: null, edge: false, box: b.id };
+		this.zoneEl.empty();
+		const r = this.mid();
+		const z = this.cam.z;
+		const x = (b.x - this.cam.cx) * z + r.x;
+		const y = (b.y - this.cam.cy) * z + r.y;
+		const w = b.w * z;
+		const h = b.h * z;
+		const outline = this.zoneEl.createDiv({ cls: "opc-paper-zone-card" });
+		outline.setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+		const thick = 14;
+		const gap = 4;
+		const t = this.ctx.t;
+		for (const side of PLACE_SIDES) {
+			const across = side === "left" || side === "right";
+			const len = Math.max(36, (across ? h : w) * 0.6);
+			const el = this.zoneEl.createDiv({ cls: `opc-paper-zone opc-paper-place is-${side}`, attr: { "data-pick": `box-${side}`, "aria-label": t(b.depth > 0 ? "infinitePaper.drop.besideSub" : "infinitePaper.drop.besideGroup") } });
+			const bx = side === "left" ? x - gap - thick : side === "right" ? x + w + gap : x + w / 2 - len / 2;
+			const by = side === "top" ? y - gap - thick : side === "bottom" ? y + h + gap : y + h / 2 - len / 2;
+			el.setCssStyles({ left: `${bx}px`, top: `${by}px`, width: `${across ? thick : len}px`, height: `${across ? len : thick}px` });
+		}
 	}
 
 	/** The choice shown beside the finger over a connector or a gap (and the point a branch would hang from). */
@@ -3804,11 +3854,14 @@ export class InfinitePaper {
 	 * grouped with it (out of any frame the two first make a frame). The cards stay where they
 	 * were dropped, moved just clear of `target` when they cover it. One undo step.
 	 */
-	private restructure(pick: DropPick, target: string, ids: string[], byPlace = false, hang?: PaperHang): void {
+	private restructure(pick: DropPick, target: string, ids: string[], byPlace = false, hang?: PaperHang, boxId?: string): void {
 		const t = this.ctx.t;
 		const targetNode = this.canvas.nodes.get(target);
 		if (!targetNode) return;
-		const parent = pick === "child" ? target : this.parentOfCard(target);
+		const outSide = boxSide(pick);
+		const box = outSide && boxId ? this.boxes.find((b) => b.id === boxId) : undefined;
+		if (outSide && !box) return;
+		const parent = box ? box.parent : pick === "child" ? target : this.parentOfCard(target);
 		const parentNode = parent ? this.canvas.nodes.get(parent) : undefined;
 		const side = placeSide(pick);
 		// Never under itself or under one of its own branch.
@@ -3856,6 +3909,10 @@ export class InfinitePaper {
 			sized.push(...moved);
 			// Right beside the card on that side (one after the other), the cards beyond moved along to make room.
 			if (side) this.placeBesideCard(targetNode, cards, side);
+			// Just outside the group on that side (on the board; deep in the paper they stay where dropped).
+			else if (box && outSide) {
+				if (!(this.cam.f ?? "")) this.placeBesideBox(box, cards, outSide, tk);
+			}
 			// Clear of the card it was dropped on: a child to its side, a sibling or a group mate below it.
 			else for (const id of cards) {
 				const n = this.canvas.nodes.get(id);
@@ -3923,12 +3980,27 @@ export class InfinitePaper {
 			if (!parent) return;
 			const level = this.storedLevel(parent);
 			const kids = this.kidsOf(parent);
-			if (pick === "group") this.saveLevel(parent, groupWith(level, kids, target, cards, `g-${Date.now().toString(36)}`));
+			if (box && outSide) this.saveLevel(parent, placeByBox(level, kids, box, cards, outSide, `o-${Date.now().toString(36)}`));
+			else if (pick === "group") this.saveLevel(parent, groupWith(level, kids, target, cards, `g-${Date.now().toString(36)}`));
 			else if (side) this.saveLevel(parent, placeAt(level, kids, target, cards, side, `p-${Date.now().toString(36)}`));
 			else if (pick === "sibling" && (frameOf(level, target) || this.levels.some((l) => l.parent === parent))) this.saveLevel(parent, besideOf(level, target, cards));
 		});
 		this.boardChanged();
 		this.settleText(sized);
+	}
+
+	/** `ids` put just outside `box` on `side`, a gap apart, one after the other (board units). */
+	private placeBesideBox(box: PaperBox, ids: string[], side: Side, k: number): void {
+		const gap = 24 * k;
+		let x = side === "right" ? box.x + box.w + gap : side === "left" ? box.x - gap : box.x;
+		let y = side === "bottom" ? box.y + box.h + gap : side === "top" ? box.y - gap : box.y;
+		for (const id of ids) {
+			const n = this.canvas.nodes.get(id);
+			if (!n) continue;
+			n.moveTo({ x: side === "left" ? x - n.width : x, y: side === "top" ? y - n.height : y });
+			if (side === "right" || side === "left") y += n.height + gap;
+			else x += n.width + gap;
+		}
 	}
 
 	/**
@@ -5076,7 +5148,7 @@ export class InfinitePaper {
 			} else if (press.resize && press.moved) this.dropResize(press);
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
-				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang);
+				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
 				else if (leaving.length) this.leaveGroups(leaving);
 			} else if (press.badge) {
 				if (!press.moved) this.toggleFold(press.badge);

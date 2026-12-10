@@ -897,6 +897,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.drop.hang": "挂在这里",
 	"infinitePaper.drop.group": "与此分组",
 	"infinitePaper.drop.place": "放在这里，紧挨这张卡片（在它的组内）",
+	"infinitePaper.drop.besideSub": "在此子组之外，位于其组内",
+	"infinitePaper.drop.besideGroup": "在此组之外，位于其框架内",
 	"infinitePaper.drop.cannot": "卡片不能放到自身或自己的分支下",
 	"infinitePaper.drop.noParent": "只有上方有卡片的卡片才能分组：框属于那张卡片",
 	"infinitePaper.frame.dissolve": "移除框（卡片保留）",

@@ -8,7 +8,7 @@
  * frames and groups.
  */
 import type { TocArrangement, TocBlock, TocGroupStyle, TocTree } from "../../data/schema";
-import { cardsOf, FRAME_LINE, groupCells, insertCells, isGroup, moveIn, normalize, rowFrame, withFrame, withoutCells, type Side, type TocFrames } from "../presentation/toc-layout";
+import { cardsOf, findSub, FRAME_LINE, groupCells, insertCells, isGroup, moveIn, normalize, rowFrame, withFrame, withoutCells, type Side, type TocDrop, type TocFrames } from "../presentation/toc-layout";
 
 /** A card's children as the grid arranges them: cells in rows and groups, and the frame of each row. */
 export interface Level {
@@ -103,6 +103,38 @@ export function placeAt(level: Level, children: readonly string[], target: strin
 	const frames: TocFrames = {};
 	for (const [k, v] of Object.entries(level.frames)) if (!moved.includes(k)) frames[k] = v;
 	return { arr, frames: withFrame(arr, frames, moved, frame) };
+}
+
+/**
+ * `cells` put just outside group or sub-group `box`, on `side`, as the grid's drop line there:
+ * beside a sub-group inside the group around it, or beside a whole group in its frame (not in
+ * it). Taken out of where they were first (a card of that sub-group leaves it). In `box`'s frame.
+ */
+export function placeByBox(level: Level, children: readonly string[], box: { id: string; depth: number; frame: number }, cells: readonly string[], side: Side, newId: string): Level {
+	const moved = cells.filter((c) => children.includes(c));
+	if (!moved.length) return level;
+	const set = new Set(moved);
+	let arr = level.arr;
+	// A card of the sub-group itself would be put back at its end inside it: out of it first.
+	const own = box.depth > 0 ? findSub(arr, box.id) : null;
+	if (own && cardsOf(own.split).some((c) => set.has(c))) {
+		const rest = withoutCells(arr, set);
+		if (findSub(rest, box.id)) arr = rest;
+	}
+	const first: TocDrop | null = box.depth > 0 ? (findSub(arr, box.id) ? { kind: "beside", sub: box.id, side } : null) : arr.rows.flat().some((b) => b.id === box.id) ? { kind: "block", block: box.id, side } : null;
+	if (!first) return level;
+	const kids = [...children.filter((c) => !set.has(c)), ...moved];
+	// The cards that were taken out above go back in through moveIn (it adds them where dropped).
+	for (const c of moved) if (!cardsOf({ dir: "row", items: arr.rows.flat().map((b) => b.tree) }).includes(c)) arr = { rows: [...arr.rows, [{ id: `${newId}-t-${c}`, tree: c }]] };
+	let prev: string | null = null;
+	for (const [i, c] of moved.entries()) {
+		const drop: TocDrop = prev === null ? first : { kind: "cell", card: prev, side: side === "left" || side === "right" ? side : "bottom" };
+		arr = moveIn(arr, { kind: "card", card: c }, drop, kids, `${newId}-${i}`);
+		if (side === "right" || side === "bottom" || prev === null) prev = c;
+	}
+	const frames: TocFrames = {};
+	for (const [k, v] of Object.entries(level.frames)) if (!set.has(k)) frames[k] = v;
+	return { arr, frames: withFrame(arr, frames, moved, box.frame) };
 }
 
 /**
