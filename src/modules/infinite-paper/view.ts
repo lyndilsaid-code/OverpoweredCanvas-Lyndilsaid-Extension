@@ -2939,7 +2939,10 @@ export class InfinitePaper {
 		if (!node || this.locked) return;
 		const parentId = kind === "child" ? id : this.parentOfCard(id);
 		const parent = parentId ? this.canvas.nodes.get(parentId) : undefined;
-		if (!parent) return;
+		if (!parent) {
+			if (kind === "sibling") this.addLooseSibling(node);
+			return;
+		}
 		const k = this.ctx.data.node(node).get().cardScale ?? 1;
 		const width = (kind === "sibling" ? node.width : 260 * k);
 		const height = 60 * k;
@@ -3009,6 +3012,31 @@ export class InfinitePaper {
 			recordChild(this.ctx, this.canvas, parent, made, kind === "sibling" ? id : null);
 			if (frame) this.saveLevel(parent.id, intoFrame(this.storedLevel(parent.id), [card], frame, `n-${card}`));
 			else if (kind === "sibling" && stored) this.saveLevel(parent.id, besideOf(this.storedLevel(parent.id), id, [card]));
+		});
+		this.sel = new Set([card]);
+		this.boardChanged();
+		this.draw();
+		this.startEdit(card, true);
+	}
+
+	/** A sibling of a card with no mother: a new card of the same look beside it (no connector), then edited. */
+	private addLooseSibling(node: CanvasNodeLike): void {
+		const k = this.ctx.data.node(node).get().cardScale ?? 1;
+		const rtl = canvasDirection(this.canvas) === "rtl";
+		const gap = 24 * k;
+		const card = randomId();
+		const x = rtl ? node.x - node.width - gap : node.x + node.width + gap;
+		mutate(this.ctx, this.canvas, () => {
+			this.canvas.importData({ nodes: [{ id: card, type: "text", text: "", x, y: node.y, width: node.width, height: 60 * k, ...(k !== 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
+			const made = this.canvas.nodes.get(card);
+			if (!made) return;
+			copyCardStyle(this.ctx, node, made, true, true);
+			const f = this.ctx.data.node(node).get().cardFrame ?? "";
+			if (f) {
+				const b = this.boxOf(this.placeIn(node, f));
+				const per = scaleBetween("", f);
+				this.storeCard(made, f, { x: rtl ? b.x - made.width * per - gap * per : b.x + b.width + gap * per, y: b.y, w: made.width * per, h: made.height * per });
+			} else this.clearOfOthers(made, gap);
 		});
 		this.sel = new Set([card]);
 		this.boardChanged();
@@ -4355,7 +4383,8 @@ export class InfinitePaper {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
 			if (pagesHost.api && !pagesHost.api.isLink(this.canvas, one.id)) button("file-plus-2", t("infinitePaper.card.linkPage"), () => this.linkCardToPage(one.id));
 			if (this.levels.some((l) => l.parent === one.id)) button("layout-grid", t("infinitePaper.frame.arrange"), () => this.arrangeFrames(one.id));
-			if (this.parentOfCard(one.id)) button("list-plus", t("infinitePaper.card.addSibling"), () => this.addCardFrom(one.id, "sibling"));
+			// Always (10 Dec): a card with no mother gets a sibling beside it, as a root's sibling on the board.
+			button("list-plus", t("infinitePaper.card.addSibling"), () => this.addCardFrom(one.id, "sibling"));
 		}
 		// The card's color (its border on the board): the six colors, none, or one of your own.
 		const colored = nodes0(ids);
