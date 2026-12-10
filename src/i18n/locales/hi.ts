@@ -897,6 +897,8 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.drop.hang": "यहाँ लटकाएँ",
 	"infinitePaper.drop.group": "इसके साथ समूह",
 	"infinitePaper.drop.place": "इसे यहीं रखें, इस कार्ड के बगल में (इसके समूह में)",
+	"infinitePaper.drop.besideSub": "इस उप-समूह के बाहर, उसके समूह में",
+	"infinitePaper.drop.besideGroup": "इस समूह के बाहर, उसके फ़्रेम में",
 	"infinitePaper.drop.cannot": "कोई कार्ड अपने ही नीचे या अपनी शाखा में नहीं जा सकता",
 	"infinitePaper.drop.noParent": "केवल ऊपर किसी कार्ड वाले कार्ड ही समूह बन सकते हैं: फ़्रेम उसी कार्ड का होता है",
 	"infinitePaper.frame.dissolve": "फ़्रेम हटाएँ (कार्ड बने रहें)",

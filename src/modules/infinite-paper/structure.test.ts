@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { besideOf, boxesOf, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Rect } from "./structure";
+import { placeByBox, besideOf, boxesOf, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Rect } from "./structure";
 import { cardsOf, isGroup, readingOrder } from "../presentation/toc-layout";
 
 const kids = ["a", "b", "c", "d"];
@@ -120,5 +120,37 @@ describe("paper frames and groups in the grid's data", () => {
 		const lv = groupWith(levelOf(undefined, undefined, kids, 3), kids, "a", ["b"], "f");
 		const [frame] = boxesOf("p", lv, (id) => (id === "a" || id === "b" ? { x: 0, y: 0, w: 1e-3, h: 1e-3, s: 1e-5 } : null));
 		expect(frame!.w).toBeLessThan(0.01);
+	});
+
+	it("dropped beside a sub-group or a group, a card goes just outside it (the grid's drop line)", () => {
+		const six = [...kids, "e", "f"];
+		const rect = (id: string) => ({ x: id.charCodeAt(0) * 100, y: 0, w: 50, h: 20 });
+		let lv = groupWith(levelOf(undefined, undefined, six, 3), six, "a", ["b"], "fr");
+		lv = groupWith(lv, six, "a", ["c"], "g1");
+		lv = groupWith(lv, six, "a", ["d"], "g2");
+		const boxes = boxesOf("p", lv, rect);
+		const group = boxes.find((b) => b.kind === "group" && b.depth === 0)!;
+		const sub = boxes.find((b) => b.kind === "group" && b.depth === 1)!;
+		const subCard = sub.cards.find((c) => c !== "a") ?? sub.cards[0]!;
+		// A card of the sub-group taken out beside it: still in the group, no longer in the sub-group.
+		let out = placeByBox(lv, six, sub, [subCard], "right", "x1");
+		let b2 = boxesOf("p", out, rect);
+		const g2 = b2.find((b) => b.id === group.id)!;
+		expect(g2.cards).toContain(subCard);
+		expect(b2.find((b) => b.id === sub.id)?.cards ?? []).not.toContain(subCard);
+		expect(frameOf(out, subCard)).toBe(1);
+		// A card from outside beside the sub-group: joins the group, not the sub-group.
+		out = placeByBox(lv, six, sub, ["e"], "bottom", "x2");
+		b2 = boxesOf("p", out, rect);
+		expect(b2.find((b) => b.id === group.id)!.cards).toContain("e");
+		expect(b2.find((b) => b.id === sub.id)?.cards ?? []).not.toContain("e");
+		// Beside the whole group: in its frame, outside the group.
+		out = placeByBox(lv, six, group, ["f"], "bottom", "x3");
+		b2 = boxesOf("p", out, rect);
+		expect(frameOf(out, "f")).toBe(1);
+		expect(b2.find((b) => b.id === group.id)!.cards).not.toContain("f");
+		const order = readingOrder(out.arr, out.frames);
+		expect(order).toContain("f");
+		expect(new Set(order).size).toBe(order.length);
 	});
 });

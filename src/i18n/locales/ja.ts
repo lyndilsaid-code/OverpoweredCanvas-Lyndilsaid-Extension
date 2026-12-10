@@ -897,6 +897,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.drop.hang": "ここに吊るす",
 	"infinitePaper.drop.group": "これとグループ化",
 	"infinitePaper.drop.place": "ここに置く(このカードの隣、そのグループ内)",
+	"infinitePaper.drop.besideSub": "このサブグループの外、そのグループ内",
+	"infinitePaper.drop.besideGroup": "このグループの外、そのフレーム内",
 	"infinitePaper.drop.cannot": "カードを自分自身や自分の枝の下には置けません",
 	"infinitePaper.drop.noParent": "上にカードがあるカードだけをグループ化できます（枠はそのカードに属します）",
 	"infinitePaper.frame.dissolve": "枠を外す（カードは残る）",
