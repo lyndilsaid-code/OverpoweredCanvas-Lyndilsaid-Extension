@@ -65,7 +65,7 @@ export function checkBars(canvas: CanvasLike): BarsReport {
 		}
 		const r = el.getBoundingClientRect();
 		const cs = win.getComputedStyle(el);
-		lines.push(`${name}: ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}, z-index ${cs.zIndex}, position ${cs.position}, in ${el.parentElement ? cls(el.parentElement) : "?"}`);
+		lines.push(`${name}: ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}, z-index ${cs.zIndex}${el.style.zIndex ? ` (set on the element: ${el.style.zIndex})` : ""}, position ${cs.position}, in ${el.parentElement ? cls(el.parentElement) : "?"}`);
 		if (r.width < 4 || r.height < 4) {
 			bad = true;
 			lines.push(`  NO SIZE`);
