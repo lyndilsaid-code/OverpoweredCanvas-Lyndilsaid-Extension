@@ -16,6 +16,8 @@ export interface PaperApi {
 	setUp(canvas: CanvasLike): void;
 	/** The canvas's page format with the default look (Settings) where it has none of its own (ruling, desk). */
 	spec(canvas: CanvasLike): PaperSpec | undefined;
+	/** The sheets of any page (at least `count`), where its sheets were placed; none if never shown. */
+	sheetsOf(canvas: CanvasLike, page: string, count: number): Box[];
 }
 
 export const paperHost: { api: PaperApi | null } = { api: null };

@@ -29,7 +29,12 @@ interface Settings {
 	groupRigid: boolean;
 	/** A child of a card in a group: a copy of its mother (outside the hierarchy) is made where it goes, the child right beside it. */
 	motherCopy: boolean;
+	/** Where a page made by a connector or cards going past the edge starts (its link back): a corner, or facing the edge they went through. */
+	entryCorner: EntryCorner;
 }
+
+const ENTRY_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right", "edge"] as const;
+type EntryCorner = (typeof ENTRY_CORNERS)[number];
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
 const LINK_SIZES = [20, 28, 36, 48, 64];
@@ -45,12 +50,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left" },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -107,6 +112,8 @@ export const infinitePaperModule = defineModule<Settings>({
 					load(canvas),
 				);
 				papers.set(canvas, paper);
+				// Page links that belong on a sheet's edge: back on it (older ones get their place there).
+				paper.snapEdgeSigns();
 				paths.set(canvas, canvas.view?.file?.path ?? "");
 			} catch (e) {
 				canvas.wrapperEl.removeClass("opc-paper-open");
@@ -152,7 +159,12 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
 		// Auto layout moved the cards: page links set on a sheet's edge go back onto it.
-		ctx.registerEvent(ws.on("overpowered-canvas:layout-applied", (c) => papers.get(c)?.snapEdgeSigns()));
+		ctx.registerEvent(ws.on("overpowered-canvas:layout-applied", (c) => {
+			const paper = papers.get(c);
+			// After the layout's animation has ended (it moves the cards to where the layout put them).
+			if (paper) window.setTimeout(() => paper.placeCopies(), 450);
+			paper?.snapEdgeSigns();
+		}));
 		// A stroke drawn from inside a card: it is that card's own.
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (c: CanvasLike, carrier: CanvasNodeLike) => void): EventRef }).on("overpowered-canvas:stroke-added", (c, carrier) => papers.get(c)?.strokeAdded(carrier)));
 		// The board's full card menu (every module's items) opened from the paper: the paper's own items join it.
@@ -284,6 +296,13 @@ export const infinitePaperModule = defineModule<Settings>({
 			.setName(ctx.t("infinitePaper.edgeAsk.name"))
 			.setDesc(ctx.t("infinitePaper.edgeAsk.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.edgeAsk).onChange((v) => void ctx.updateSettings({ edgeAsk: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.entryCorner.name"))
+			.setDesc(ctx.t("infinitePaper.entryCorner.desc"))
+			.addDropdown((d) => {
+				for (const k of ENTRY_CORNERS) d.addOption(k, ctx.t(`infinitePaper.entryCorner.${k}`));
+				d.setValue(ctx.settings.entryCorner).onChange((v) => void ctx.updateSettings({ entryCorner: v as EntryCorner }));
+			});
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.motherCopy.name"))
 			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))

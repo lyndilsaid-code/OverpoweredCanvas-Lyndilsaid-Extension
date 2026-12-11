@@ -15,6 +15,9 @@ import { computeLayout, interpolate, spanningTree, type Algorithm, type LayoutDi
 import { radialKids } from "./radial";
 import { axisOf } from "../canvas-markdown/structure";
 import { logError } from "../../core/log";
+import { autoLayoutHost } from "./api";
+import { mapRootOf } from "./arrange";
+import { SCHEMA_KEY } from "../../data/schema";
 
 interface LayoutSettings {
 	algorithm: Algorithm;
@@ -37,7 +40,12 @@ const DIRECTIONS: LayoutDirection[] = ["right", "left", "down", "up", "balanced"
 /** Which nodes a layout applies to: the selection (plus subtrees of a single root) or the whole canvas. */
 export function layoutTargets(canvas: CanvasLike, scope: LayoutSettings["scope"]): CanvasNodeLike[] {
 	// Drawings (ink, lines, guides) are not cards to arrange: lines follow the cards they connect.
-	const usable = (n: CanvasNodeLike) => nodeType(n) !== "group" && !isDrawingNode(n) && !n.id.includes("~") && !isOutOfView(n);
+	// Page links on a sheet's edge and copies of a mother beside her children are placed by the paper, not here.
+	const placedElsewhere = (n: CanvasNodeLike) => {
+		const x = n.unknownData?.[SCHEMA_KEY] as { linkSign?: boolean; edgeAt?: string; motherCopy?: boolean } | undefined;
+		return !!(x?.edgeAt || x?.motherCopy);
+	};
+	const usable = (n: CanvasNodeLike) => nodeType(n) !== "group" && !isDrawingNode(n) && !placedElsewhere(n) && !n.id.includes("~") && !isOutOfView(n);
 	const all = [...canvas.nodes.values()].filter(usable);
 	const selected = selectedNodes(canvas).filter(usable);
 	if (scope === "canvas" || selected.length === 0) return all;
@@ -98,7 +106,7 @@ export function mapLayoutOf(choice: Pick<LayoutSettings, "algorithm" | "directio
 	return choice.direction;
 }
 
-async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike, choice: LayoutSettings): Promise<void> {
+async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike, choice: LayoutSettings, only?: CanvasNodeLike[]): Promise<void> {
 	// Cards that size themselves to their text get their real size first (fonts and CSS classes
 	// included), so the layout places them as they will be shown and they don't overlap later.
 	try {
@@ -106,11 +114,11 @@ async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike,
 	} catch (error) {
 		logError("[overpowered-canvas] layout: sizing cards first failed", error);
 	}
-	const targets = layoutTargets(canvas, choice.scope);
+	const targets = only ?? layoutTargets(canvas, choice.scope);
 	// Groups move as rigid blocks: the chosen ones, and the outermost group around any target.
-	const whole = choice.scope === "canvas" || selectedNodes(canvas).length === 0;
+	const whole = !only && (choice.scope === "canvas" || selectedNodes(canvas).length === 0);
 	const allNodes = [...canvas.nodes.values()].filter((n) => !n.id.includes("~") && !isOutOfView(n));
-	const chosenGroups = new Set((whole ? allNodes : selectedNodes(canvas)).filter((n) => nodeType(n) === "group").map((n) => n.id));
+	const chosenGroups = new Set((whole ? allNodes : (only ?? selectedNodes(canvas))).filter((n) => nodeType(n) === "group").map((n) => n.id));
 	const box = (n: CanvasNodeLike) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height });
 	const shownIds = new Set(allNodes.map((n) => n.id));
 	const allEdges: TEdge[] = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })).filter((e) => shownIds.has(e.from) && shownIds.has(e.to));
@@ -119,7 +127,7 @@ async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike,
 	const open = whole ? new Set<string>() : groupsAround(boxes, targets.map((n) => n.id));
 	const blocks = collapseGroups(boxes, new Set(targets.map((n) => n.id)), chosenGroups, allEdges, open);
 	if (blocks.nodes.length < 2) {
-		new Notice(ctx.t("autoLayout.nothing"));
+		if (!only) new Notice(ctx.t("autoLayout.nothing"));
 		return;
 	}
 	const rtl = canvasDirection(canvas) === "rtl";
@@ -272,6 +280,43 @@ export const autoLayoutModule = defineModule<LayoutSettings>({
 		});
 
 		const run = (canvas: CanvasLike, patch: Partial<LayoutSettings> = {}) => void runLayout(ctx, canvas, { ...ctx.settings, ...patch });
+		// A map arranged once arranges itself again, the same way, after its cards change (one run per pause).
+		const again = new WeakMap<CanvasLike, { timer: number; roots: Set<string> }>();
+		autoLayoutHost.api = {
+			relayout: (canvas, card) => {
+				if (canvas.readonly) return false;
+				const edges: TEdge[] = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })).filter((e) => e.from !== e.to);
+				const root = mapRootOf(edges, card);
+				const layout = ctx.data.root(canvas).get().mapLayouts?.[root];
+				if (!layout) return false;
+				const pending = again.get(canvas) ?? { timer: 0, roots: new Set<string>() };
+				pending.roots.add(root);
+				window.clearTimeout(pending.timer);
+				pending.timer = window.setTimeout(() => {
+					again.delete(canvas);
+					void (async () => {
+						for (const r of pending.roots) {
+							const kind = ctx.data.root(canvas).get().mapLayouts?.[r];
+							const rootNode = canvas.nodes.get(r);
+							if (!kind || !rootNode) continue;
+							const now: TEdge[] = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })).filter((e) => e.from !== e.to);
+							const ids = new Set([r, ...descendants(now, r)]);
+							const usable = layoutTargets(canvas, "canvas").filter((n) => ids.has(n.id));
+							const algorithm: Algorithm = kind === "grid" ? "grid" : kind.startsWith("layered-") ? "layered" : "mindmap";
+							const direction = (kind === "grid" ? ctx.settings.direction : kind.replace("layered-", "")) as LayoutDirection;
+							try {
+								await runLayout(ctx, canvas, { ...ctx.settings, algorithm, direction, animate: false }, usable);
+							} catch (error) {
+								logError("[overpowered-canvas] auto layout again", error);
+							}
+						}
+					})();
+				}, 350);
+				again.set(canvas, pending);
+				return true;
+			},
+		};
+		ctx.register(() => (autoLayoutHost.api = null));
 		const command = (id: string, name: string, icon: string, fn: (c: CanvasLike) => void) =>
 			ctx.addCommand({
 				id,

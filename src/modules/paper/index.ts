@@ -513,6 +513,11 @@ export const paperModule = defineModule<PaperSettings>({
 				const layer = layers.get(canvas);
 				return spec && layer ? layer.compute(spec) : [];
 			},
+			sheetsOf: (canvas, page, count) => {
+				const spec = ctx.data.root(canvas).get().paper;
+				const stack = spec?.stacks?.[page];
+				return spec && stack ? stackSheets(stack, spec, Math.max(stack.count ?? 1, count, 1)) : [];
+			},
 			addSheet: (canvas, quiet) => addPage(canvas, quiet),
 			setUp: (canvas) => setUp(canvas),
 		};

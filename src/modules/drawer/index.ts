@@ -271,6 +271,9 @@ class DrawerPanel {
 	}
 
 	/** Follows a pointer from a press until its release (pointer and touch events: iPad). */
+	/** The drawer was moved by its bar since the press (the title's tap then opens nothing). */
+	private gripMoved = false;
+
 	private follow(e: PointerEvent, onMove: (dx: number, dy: number) => void): void {
 		const x0 = e.clientX;
 		const y0 = e.clientY;
@@ -822,9 +825,14 @@ class DrawerPanel {
 		// The title is the section menu: tap it to switch section or note.
 		const title = grip.createEl("button", { cls: "opc-drawer-title" });
 		this.titleEl = title;
-		title.addEventListener("pointerdown", (e) => e.stopPropagation());
+		// Pressed and dragged, the title moves the drawer like the rest of its bar (11 Dec: it is most
+		// of the bar, so the drawer could hardly be moved); only a tap opens the section menu.
 		title.addEventListener("click", (e) => {
 			e.stopPropagation();
+			if (this.gripMoved) {
+				this.gripMoved = false;
+				return;
+			}
 			this.sectionMenu(e);
 		});
 		setIcon(grip.createSpan({ cls: "opc-drawer-caret" }), "chevron-down");
@@ -919,10 +927,13 @@ class DrawerPanel {
 			activeDocument.addEventListener("pointercancel", done, true);
 		});
 		grip.addEventListener("pointerdown", (e) => {
+			this.gripMoved = false;
 			if (this.docked()) return;
 			const start = { ...this.place };
 			e.preventDefault();
 			this.follow(e, (dx, dy) => {
+				if (!this.gripMoved && Math.hypot(dx, dy) < 5) return;
+				this.gripMoved = true;
 				this.place.x = start.x + dx;
 				this.place.y = start.y + dy;
 				this.applyPlace();
