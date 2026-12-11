@@ -567,7 +567,9 @@ export class ColumnView {
 				const node = id ? this.canvas.nodes.get(id) : undefined;
 				if (!card || !node) return;
 				if (svg.parentElement !== card) card.appendChild(svg);
-				layer.setAttribute("transform", `translate(${-node.x} ${-node.y})`);
+				// A card scaled in the Infinite paper shows u times its board size: so does its live stroke.
+				const u = unscale(this.ctx, node);
+				layer.setAttribute("transform", u === 1 ? `translate(${-node.x} ${-node.y})` : `scale(${u}) translate(${-node.x} ${-node.y})`);
 				this.raiseInked(card);
 			},
 			settled: () => new Promise<void>((resolve) => this.settleWaiters.push(resolve)),

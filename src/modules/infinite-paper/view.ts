@@ -537,7 +537,9 @@ export class InfinitePaper {
 				continue;
 			}
 			if (!shown.has(e.from.node.id) || !shown.has(e.to.node.id)) continue;
-			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : "";
+			// No color of its own: the color of the card it leads to (11 Dec: a connector reads as part of the card it goes to).
+			const toColor = e.to.node.color;
+			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : toColor ? colorAt(e.to.node.nodeEl, toColor) : "";
 			// Its route as on the board (right angles, straight, bends dragged by hand), else the curve.
 			let points: { x: number; y: number }[] | undefined;
 			try {
@@ -546,7 +548,8 @@ export class InfinitePaper {
 				points = undefined;
 			}
 			const ew = this.ctx.data.edge(e).get().width;
-			const es = Math.min(this.ctx.data.node(e.from.node).get().cardScale ?? 1, this.ctx.data.node(e.to.node).get().cardScale ?? 1);
+			// As thick as the card it leads to is scaled: a smaller child, a thinner connector to it.
+			const es = this.ctx.data.node(e.to.node).get().cardScale ?? 1;
 			edges.push({ ...(ew ? { width: ew } : {}), ...(es !== 1 ? { scale: es } : {}), id: e.id, from: e.from.node.id, to: e.to.node.id, fromSide: e.from.side, toSide: e.to.side, color: color && !color.includes("var(") ? color : "", fromEnd: e.from.end === "arrow", toEnd: (e.to.end ?? "arrow") === "arrow", label: e.label ?? "", ...(points && points.length >= 2 ? { points } : {}) });
 		}
 		edges.push(...lines);
@@ -4530,6 +4533,42 @@ export class InfinitePaper {
 		}
 	}
 
+	/**
+	 * The map's two "+" beside a selected card, as on the board: a child the way its map grows, a
+	 * sibling the way its siblings line up (never on the same side). No keyboard needed.
+	 */
+	private addDots(box: HTMLElement, node: CanvasNodeLike): void {
+		const child = growthOf(this.canvas, node);
+		const across = canvasDirection(this.canvas) === "rtl" ? "left" : "right";
+		const up = this.parentOfCard(node.id);
+		const parent = up ? this.canvas.nodes.get(up) : undefined;
+		const inbound = parent ? [...this.canvas.edges.values()].find((e) => e.from.node === parent && e.to.node === node) : undefined;
+		let sibling: typeof child;
+		if (inbound?.to.side === "left" || inbound?.to.side === "right") sibling = "down";
+		else if (inbound?.to.side === "top" || inbound?.to.side === "bottom") sibling = across;
+		else {
+			const g = parent ? directionBetween(parent, node) : "right";
+			sibling = g === "down" || g === "up" ? across : "down";
+		}
+		if (sibling === child) sibling = sibling === "right" || sibling === "left" ? "down" : across;
+		const t = this.ctx.t;
+		const dot = (kind: "child" | "sibling", at: string) => {
+			const b = box.createDiv({ cls: `opc-paper-add-dot is-${kind} at-${at}`, attr: { role: "button", "aria-label": t(kind === "child" ? "infinitePaper.card.addChild" : "infinitePaper.card.addSibling") } });
+			setIcon(b, "plus");
+			b.addEventListener("pointerdown", (e) => {
+				e.stopPropagation();
+				e.preventDefault();
+			});
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				e.preventDefault();
+				this.addCardFrom(node.id, kind);
+			});
+		};
+		dot("child", child);
+		dot("sibling", sibling);
+	}
+
 	private buildSelection(ids: string[], ink: string[] = []): void {
 		const t = this.ctx.t;
 		// More than one card, or drawings: one corner scales everything together.
@@ -4547,6 +4586,8 @@ export class InfinitePaper {
 			if (ids.length === 1 && !ink.length && !this.locked && !sign) {
 				for (const corner of ["nw", "ne", "sw", "se"]) box.createDiv({ cls: `opc-paper-handle is-${corner}`, attr: { "data-corner": corner, "data-id": id } });
 				for (const side of ["top", "right", "bottom", "left"]) box.createDiv({ cls: `opc-paper-dot is-${side}`, attr: { "data-side": side, "data-id": id, "aria-label": t("infinitePaper.edge.connect") } });
+				const node = this.canvas.nodes.get(id);
+				if (node && nodeType(node) !== "group") this.addDots(box, node);
 			}
 		}
 		if (this.locked) return;

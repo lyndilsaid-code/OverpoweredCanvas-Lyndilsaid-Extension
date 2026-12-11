@@ -3083,7 +3083,9 @@ export class TocView {
 	}
 
 	private cardEl(id: string): HTMLElement | null {
-		return this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(id)}"]`);
+		// The current frame first, then the cascade's frames (above it and the child frames).
+		const sel = `.opc-toc-card[data-id="${CSS.escape(id)}"]`;
+		return this.sheet.querySelector<HTMLElement>(sel) ?? this.zoomEl.querySelector<HTMLElement>(sel);
 	}
 
 	/** The element of the view under a screen point, below the tools' overlays. */
@@ -3099,7 +3101,8 @@ export class TocView {
 	/** The cell shown at its board size under (or right next to) a screen point. */
 	private actualCardAt(x: number, y: number): string | null {
 		let best: { id: string; d: number } | null = null;
-		for (const card of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-actual"))) {
+		// Every card shown at its size: the cascade's child frames too (11 Dec: the pen only panned there).
+		for (const card of Array.from(this.zoomEl.querySelectorAll<HTMLElement>(".opc-toc-card.is-actual"))) {
 			const r = card.getBoundingClientRect();
 			const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
 			if (d <= INK_REACH && card.dataset.id && (!best || d < best.d)) best = { id: card.dataset.id, d };
@@ -3152,8 +3155,10 @@ export class TocView {
 				const node = id ? this.canvas.nodes.get(id) : undefined;
 				if (!card || !node) return;
 				if (svg.parentElement !== card) card.appendChild(svg);
-				layer.setAttribute("transform", `translate(${-node.x} ${-node.y})`);
-				for (const el of Array.from(this.sheet.querySelectorAll(".opc-toc-cell.is-inking"))) el.removeClass("is-inking");
+				// A card scaled in the Infinite paper shows u times its board size: so does its live stroke.
+				const u = unscale(this.ctx, node);
+				layer.setAttribute("transform", u === 1 ? `translate(${-node.x} ${-node.y})` : `scale(${u}) translate(${-node.x} ${-node.y})`);
+				for (const el of Array.from(this.zoomEl.querySelectorAll(".opc-toc-cell.is-inking"))) el.removeClass("is-inking");
 				card.closest(".opc-toc-cell")?.addClass("is-inking");
 			},
 			settled: () => new Promise<void>((resolve) => this.settleWaiters.push(resolve)),
@@ -3174,7 +3179,7 @@ export class TocView {
 			view: this.viewState(),
 			cardAt: (x, y) => {
 				const hit = this.el.doc.elementFromPoint(x, y);
-				const card = hit && this.sheet.contains(hit) ? hit.closest<HTMLElement>(".opc-toc-card") : null;
+				const card = hit && this.zoomEl.contains(hit) ? hit.closest<HTMLElement>(".opc-toc-card") : null;
 				const node = card?.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
 				if (!card || !node || card.hasClass("is-editing")) return null;
 				const root = card.querySelector<HTMLElement>(".markdown-preview-sizer") ?? card.querySelector<HTMLElement>(".opc-columns-body");
@@ -3185,7 +3190,7 @@ export class TocView {
 
 	/** Draws the cells' ink again (strokes added, erased or moved), nothing else. */
 	refreshInk(): void {
-		for (const card of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-actual, .opc-toc-card.is-drawing"))) {
+		for (const card of Array.from(this.zoomEl.querySelectorAll<HTMLElement>(".opc-toc-card.is-actual, .opc-toc-card.is-drawing"))) {
 			const node = card.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
 			if (!node) continue;
 			card.querySelector(".opc-columns-ink")?.remove();
