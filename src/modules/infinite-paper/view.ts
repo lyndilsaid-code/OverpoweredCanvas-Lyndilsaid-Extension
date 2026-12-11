@@ -284,6 +284,8 @@ export class InfinitePaper {
 	private looks = new Map<string, { sig: string; look: CardLook | undefined }>();
 	/** A card gone into (Go into this card), and the view to go back to. */
 	private inside: { id: string; back: PaperCamera } | null = null;
+	/** Drawings that belong to a card's own paper: carrier id → card id. */
+	private readonly innerInk = new Map<string, string>();
 	private insideEl: HTMLElement | null = null;
 	private modelVersion = 0;
 	private readonly bar: HTMLElement;
@@ -508,6 +510,7 @@ export class InfinitePaper {
 		this.ownSize.clear();
 		const cards: PaperCard[] = [];
 		const carriers: (PaperCarrier & { f: string })[] = [];
+		this.innerInk.clear();
 		const pages = pagesHost.api;
 		this.pageShift = this.allPages && pages ? this.layoutPages() : new Map();
 		const ghosts = new Map<string, string>();
@@ -525,6 +528,7 @@ export class InfinitePaper {
 			const shift = this.pageShift.get(extra.page ?? "");
 			if (extra.kind === "ink" && type === "text") {
 				const c = InfinitePaper.carrierOf(n, extra);
+				if (extra.innerOf) this.innerInk.set(c.id, extra.innerOf);
 				if (shift) {
 					const k = c.f ? scaleBetween("", c.f) : 1;
 					c.frame = { ...c.frame, x: c.frame.x + shift.x * k, y: c.frame.y + shift.y * k };
@@ -823,9 +827,24 @@ export class InfinitePaper {
 			this.inkBoard.style.height = `${h}px`;
 		}
 		this.theme ??= this.readTheme();
-		const sheets = this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
+		// Inside a card: its own paper, only it and its drawings (all of them, past its edges too).
+		const inside = this.inside && this.cards.some((c) => c.id === this.inside!.id) ? this.inside.id : null;
+		const allCards = this.cards;
+		const allCarriers = this.carriers;
+		const viewCards = inside ? allCards.filter((c) => c.id === inside) : allCards;
+		const viewCarriers = inside ? allCarriers.filter((c) => this.innerInk.get(c.id) === inside || this.anchorOfInk(c.id) === inside) : allCarriers;
+		// Outside: a card's own drawings show only within it.
+		if (!inside && this.innerInk.size) {
+			const byId = new Map(allCards.map((c) => [c.id, c]));
+			for (const c of allCarriers) {
+				const of = this.innerInk.get(c.id);
+				const card = of ? byId.get(of) : undefined;
+				c.clip = card ? { x: card.x, y: card.y, w: card.w, h: card.h } : undefined;
+			}
+		} else for (const c of allCarriers) c.clip = undefined;
+		const sheets = inside ? [] : this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets;
 		// Real cards where they can be shown; the canvas under them draws the rest, the ink goes over them.
-		const real = this.cardLayer.sync(this.cards, this.cam, w, h, (id) => this.ownSize.get(id) ?? null, this.modelVersion);
+		const real = this.cardLayer.sync(viewCards, this.cam, w, h, (id) => this.ownSize.get(id) ?? null, this.modelVersion);
 		// Cards drawn by the canvas whose look the board could not give: read from our own copy now.
 		for (const c of this.cards) {
 			if (c.group || c.bare || c.link || real.has(c.id)) continue;
@@ -838,9 +857,9 @@ export class InfinitePaper {
 		}
 		if (this.g && this.gi) {
 			// Frames and groups under the cards, one connector to each frame instead of one to each of its cards.
-			const shown = this.structured();
-			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
-			const ink = drawPaper(this.gi, w, h, dpr, this.cam, this.cards, this.carriers, this.theme, sheets, this.pattern, this.ruling, this.edges, { part: "ink", free: this.free });
+			const shown = inside ? { cards: viewCards, edges: [] as PaperEdge[] } : this.structured();
+			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
+			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
@@ -2524,6 +2543,8 @@ export class InfinitePaper {
 		const p = this.toLocal(clientX, clientY);
 		for (let i = this.cards.length - 1; i >= 0; i--) {
 			const c = this.cards[i]!;
+			// Inside a card: only it is there.
+			if (this.inside && c.id !== this.inside.id) continue;
 			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
 			const n = this.canvas.nodes.get(c.id);
 			if (n && nodeType(n) === "text" && this.ctx.data.node(n).get().kind !== "ink") return c.id;
@@ -2540,6 +2561,8 @@ export class InfinitePaper {
 		const p = this.toLocal(clientX, clientY);
 		for (let i = this.cards.length - 1; i >= 0; i--) {
 			const c = this.cards[i]!;
+			// Inside a card: only it is there.
+			if (this.inside && c.id !== this.inside.id) continue;
 			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
 			return c.id;
 		}
@@ -2587,6 +2610,7 @@ export class InfinitePaper {
 
 	/** The connector under a point on screen (within a finger's width), if any. */
 	private edgeAt(clientX: number, clientY: number): string | null {
+		if (this.inside) return null;
 		if (this.modelDirty) this.build();
 		this.localize();
 		const r = this.el.getBoundingClientRect();
@@ -3227,7 +3251,7 @@ export class InfinitePaper {
 
 	/** A frame's band on top or its border, or a group (outline or inside, off its cards), under a point on screen (innermost first). */
 	private boxAt(clientX: number, clientY: number): PaperBox | null {
-		if (!this.boxes.length) return null;
+		if (!this.boxes.length || this.inside) return null;
 		const p = this.toLocal(clientX, clientY);
 		const z = this.cam.z;
 		const near = 16 / z;
@@ -4463,8 +4487,9 @@ export class InfinitePaper {
 					const a = !c.f ? board : c.f === f ? { x: ax, y: ay } : convert(f, ax, ay, c.f);
 					return { c, x: c.x, y: c.y, w: c.w, h: c.h, ax: a.x, ay: a.y };
 				}),
+			// The drawings picked, and those of the cards picked (stuck to them, or their own inner paper's): they shrink and grow with their cards.
 			ink: this.native.carriers
-				.filter((c) => this.selInk.has(c.id))
+				.filter((c) => this.selInk.has(c.id) || this.sel.has(this.anchorOfInk(c.id) ?? "") || this.sel.has(this.innerInk.get(c.id) ?? ""))
 				.map((c) => {
 					const a = c.f === f ? { x: ax, y: ay } : convert(f, ax, ay, c.f);
 					return { c, frame: { ...c.frame }, box: { ...c.box }, ax: a.x, ay: a.y };
@@ -4970,6 +4995,12 @@ export class InfinitePaper {
 		this.select([id]);
 		this.renderBar();
 		this.flyTo({ ...this.frameOnly(), cx: c.x + c.w / 2, cy: c.y + c.h / 2, z });
+	}
+
+	/** The card a drawing is stuck to, if any. */
+	private anchorOfInk(id: string): string | undefined {
+		const n = this.canvas.nodes.get(id);
+		return n ? this.ctx.data.node(n).get().anchor : undefined;
 	}
 
 	/** Out of the card gone into: back to the view it was gone into from. */
@@ -5690,7 +5721,18 @@ export class InfinitePaper {
 				}),
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
+			// Inside a card: what is drawn is that card's own (it moves with it).
+			card: () => this.inside?.id ?? null,
 		};
+	}
+
+	/** A stroke landed: drawn from inside a card, its drawing belongs to that card's own paper. */
+	strokeAdded(carrier: CanvasNodeLike): void {
+		const id = this.inside?.id;
+		if (!id || !this.canvas.nodes.has(id) || this.ctx.data.node(carrier).get().kind !== "ink") return;
+		const extra = this.ctx.data.node(carrier).get();
+		if (extra.innerOf === id && extra.anchor === id) return;
+		this.ctx.data.node(carrier).set({ innerOf: id, anchor: id });
 	}
 
 	/** A stroke starts at `p` (camera units): the sheet it starts on and the strokes already there (the edge question). */
@@ -5713,8 +5755,11 @@ export class InfinitePaper {
 			// the lasso leave it alone (redone in these units, its detail would be lost).
 			near: (box, margin) => {
 				const depth = depthOf(this.cam.f);
+				const inside = this.inside?.id;
+				// Inside a card only its own drawings are there (the pen joins them, the eraser takes them).
+				const own = (n: CanvasNodeLike) => !inside || this.ctx.data.node(n).get().innerOf === inside || this.ctx.data.node(n).get().anchor === inside;
 				const reachable = (f: string | undefined) => depthOf(f) - depth < 2;
-				if (!this.cam.f) return this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }).filter((n) => reachable(this.ctx.data.node(n).get().inkFrame));
+				if (!this.cam.f) return this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }).filter((n) => reachable(this.ctx.data.node(n).get().inkFrame) && own(n));
 				if (this.modelDirty) this.build();
 				this.localize();
 				const out: CanvasNodeLike[] = [];
@@ -5723,7 +5768,7 @@ export class InfinitePaper {
 					const b = c.box;
 					if (b.x > box.maxX + margin || b.y > box.maxY + margin || b.x + b.width < box.minX - margin || b.y + b.height < box.minY - margin) continue;
 					const n = this.canvas.nodes.get(c.id);
-					if (n) out.push(n);
+					if (n && own(n)) out.push(n);
 				}
 				return out;
 			},

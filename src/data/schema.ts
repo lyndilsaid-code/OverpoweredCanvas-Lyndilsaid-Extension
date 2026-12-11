@@ -436,6 +436,8 @@ export interface OpcNode {
 	 * "side:along:sheet" (along 0 to 1, sheet its index on the page). Auto layout puts it back there.
 	 */
 	edgeAt?: string;
+	/** Infinite paper: ink of a card's own inner paper (drawn from inside it); seen from outside only within that card. */
+	innerOf?: string;
 	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
 	paperCard?: boolean;
 	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */

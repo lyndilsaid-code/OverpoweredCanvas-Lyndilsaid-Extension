@@ -42,6 +42,8 @@ export interface PaperCarrier {
 	 * depth (the frame and box above are the same thing in the camera's units).
 	 */
 	src?: { f: string; x: number; y: number; s: number; to: string };
+	/** Ink of a card's own inner paper: seen from outside only within the card (its box, cards' units). */
+	clip?: { x: number; y: number; w: number; h: number };
 }
 
 export interface PaperCard {
@@ -496,6 +498,19 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 			const bx0 = sx(c.box.x);
 			const by0 = sy(c.box.y);
 			if (!visible(bx0, by0, sx(c.box.x + c.box.width), sy(c.box.y + c.box.height))) continue;
+			if (c.clip) {
+				// Only what lies inside its card shows from outside (a window on the card's own paper).
+				const cx0 = cut(sx(c.clip.x), w);
+				const cy0 = cut(sy(c.clip.y), h);
+				const cx1 = cut(sx(c.clip.x + c.clip.w), w);
+				const cy1 = cut(sy(c.clip.y + c.clip.h), h);
+				if (cx1 <= cx0 || cy1 <= cy0) continue;
+				g.save();
+				g.setTransform(dpr, 0, 0, dpr, 0, 0);
+				g.beginPath();
+				g.rect(cx0, cy0, cx1 - cx0, cy1 - cy0);
+				g.clip();
+			}
 			const k = c.frame.s ?? 1;
 			const sk = k * z;
 			const ox = sx(c.frame.x);
@@ -537,6 +552,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
 				g.fill(geo.path, "nonzero");
 			}
+			if (c.clip) g.restore();
 			if (any) stats.carriers++;
 		}
 		g.restore();
