@@ -135,6 +135,8 @@ export interface PaperBoxLook {
 	folded?: string;
 	/** Groups: its name (a named group, a level of the hierarchy), written above its top-left corner. */
 	name?: string;
+	/** Lines dividing it, in its border's look: ends as fractions (0–1) of the box. */
+	dividers?: { x1: number; y1: number; x2: number; y2: number }[];
 }
 
 /** A connector between two cards (board data; drawn between the cards as they are drawn). */
@@ -1112,6 +1114,14 @@ function drawBox(g: CanvasRenderingContext2D, c: PaperCard, look: PaperBoxLook, 
 	g.setLineDash(look.line === "dashed" ? [lw * 4, lw * 3] : look.line === "dotted" ? [lw, lw * 2] : []);
 	path();
 	g.stroke();
+	if (look.dividers?.length) {
+		g.beginPath();
+		for (const d of look.dividers) {
+			g.moveTo(x0 + d.x1 * (x1 - x0), y0 + d.y1 * (y1 - y0));
+			g.lineTo(x0 + d.x2 * (x1 - x0), y0 + d.y2 * (y1 - y0));
+		}
+		g.stroke();
+	}
 	if (look.name && by === y0) {
 		const size = Math.min(15 * k, 96);
 		if (size >= 5) {

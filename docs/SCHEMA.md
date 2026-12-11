@@ -94,6 +94,7 @@ interface OpcRoot {                       // file root "x-opc"
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
+  paperDividers?: Record<string, { x1: number; y1: number; x2: number; y2: number }[]>; // infinite paper: lines dividing a frame or group (box id), ends as fractions of its box
   paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)
@@ -131,6 +132,7 @@ interface OpcNode {
   cardPattern?: "grid" | "lines" | "dots"; // the card's background (squares, lines, dots), on the board and in every view
   paperCard?: boolean;                    // Infinite paper: a page link card that holds its page as a paper of its own (picture inside)
   ghostOf?: string;                       // Infinite paper: copy of a card of another page where a connector went on to this page (hidden in the map of all pages)
+  motherCopy?: boolean;                   // Infinite paper: with ghostOf, a copy of the mother card beside her children (outside the hierarchy; her connectors drawn through it)
   locked?: boolean; breakpoint?: number; collapsed?: boolean;
   styles?: Record<string, string>;        // custom style attributes → data-* attributes
   fill?: string; stroke?: string; strokeWidth?: number; opacity?: number; rotation?: number;

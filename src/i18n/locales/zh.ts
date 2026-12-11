@@ -801,6 +801,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.pickSize": "按此大小书写：点按一笔",
 	"infinitePaper.penFixed": "笔的大小：在任何缩放下屏幕上都相同（点按以固定在纸上）",
 	"infinitePaper.groups.fluid": "组：灵活（在组内拖动卡片会撑大组；点按切换为固定）",
+	"infinitePaper.divider": "分隔线：在组或框中画一条横贯的线",
+	"infinitePaper.divider.hint": "分隔线已开启：在组或框中，从一条边框画到另一条边框（或另一条分隔线）。点按分隔线可将其删除。",
 	"infinitePaper.groups.rigid": "组：固定（边框不动：用卡片边上的条放置卡片；在外面松开，卡片离开其组；点按切换为灵活）",
 	"infinitePaper.groups.fluidDone": "组现在是灵活的：拖动的卡片会撑大组",
 	"infinitePaper.groups.rigidDone": "组现在是固定的：边框不动；把卡片放到某张卡片边上的条上即可放在那里",
