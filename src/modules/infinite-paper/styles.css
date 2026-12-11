@@ -639,3 +639,16 @@ body.opc-mod-infinite-paper .opc-paper-add-dot.at-right { left: calc(100% + var(
 body.opc-mod-infinite-paper .opc-paper-add-dot.at-left { right: calc(100% + var(--opc-dot) * 1.7); top: calc(50% - var(--opc-dot) / 2); }
 body.opc-mod-infinite-paper .opc-paper-add-dot.at-down { top: calc(100% + var(--opc-dot) * 1.7); left: calc(50% - var(--opc-dot) / 2); }
 body.opc-mod-infinite-paper .opc-paper-add-dot.at-up { bottom: calc(100% + var(--opc-dot) * 1.7); left: calc(50% - var(--opc-dot) / 2); }
+
+/* Inside a card (Go into this card): all around it dimmed, its edges marked. */
+body.opc-mod-infinite-paper .opc-paper-inside {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	box-shadow: 0 0 0 200000px rgba(0, 0, 0, 0.55);
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: 2px;
+	border-radius: 4px;
+	z-index: 1;
+}

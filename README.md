@@ -216,8 +216,10 @@ collapses: the round button beside a card with children folds its branch away an
 collapsed frame or group is a small box with that number (tap to open it). A card can hold an infinite paper of its own (hold a finger on the paper → **New
 infinite paper card here**): a page of the same canvas, shown as a small picture in the card and drawn only while you are
 in it; double-tap it or tap **Go into its paper** to write in it, and the arrow at the start of its bar leads back.
-Any other card has **Go into this card** on its bar: the view glides until it fills the screen, to write and draw inside
-it. A single selected card has, besides its resize corners, the round corner that scales it whole (text and border too).
+Any other card has **Go into this card** on its bar (always shown, first; also in its menu): the view glides into it as
+into a canvas of its own, all around it dimmed and its edges marked (what is in it and what is out); write and draw
+inside it, drag its corners to give it more room (its text wraps again), and **Leave the card** on the paper's bar goes
+back to the whole paper. A single selected card has, besides its resize corners, the round corner that scales it whole (text and border too).
 A card dropped on another takes that card's look (a child: the look of the mother's last child). Several groups picked
 with the lasso: **Make the groups real groups** in their menu names them all at once. A frame's border is as thick as
 its cards' border. With the lasso on, fingers still move and zoom the paper (the lasso's **Fingers** setting), and the

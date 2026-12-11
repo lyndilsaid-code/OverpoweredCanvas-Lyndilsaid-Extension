@@ -282,6 +282,9 @@ export class InfinitePaper {
 	private ownSize = new Map<string, { w: number; h: number }>();
 	/** Each card's look as the board shows it, read again only when its classes or style change. */
 	private looks = new Map<string, { sig: string; look: CardLook | undefined }>();
+	/** A card gone into (Go into this card), and the view to go back to. */
+	private inside: { id: string; back: PaperCamera } | null = null;
+	private insideEl: HTMLElement | null = null;
 	private modelVersion = 0;
 	private readonly bar: HTMLElement;
 	/** The side bar (as on Obsidian's canvas), and where the bars' buttons are made before being placed. */
@@ -842,6 +845,7 @@ export class InfinitePaper {
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
 		this.drawSelection(w, h);
+		this.drawInside();
 		this.drawBoxHandles();
 		this.placeLayer();
 		this.updateZoomLabel();
@@ -1094,6 +1098,7 @@ export class InfinitePaper {
 		// Inside a card's own paper: back to the paper that holds it.
 		const outer = this.outerCard();
 		item("back", false, () => {
+		if (this.inside) button("log-out", t("infinitePaper.card.leave"), () => this.leaveInside()).addClass("opc-paper-leave");
 		if (this.over) button("arrow-left", t("infinitePaper.over.back"), () => this.leaveOver());
 		if (outer) button("arrow-up-left", t("infinitePaper.inner.back", { name: pagesHost.api?.title(this.canvas, pagesHost.api.pageOf(this.canvas.nodes.get(outer)!)) || (this.canvas.view?.file?.basename ?? "") }), () => this.goBack());
 		});
@@ -1629,6 +1634,8 @@ export class InfinitePaper {
 		const t = this.ctx.t;
 		const one = list.length === 1 ? list[0]! : null;
 		if (one && this.innerPageOf(one) !== null) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.inner.enter")).setIcon("log-in").onClick(() => this.enterPaperCard(one)));
+		else if (one && this.canvas.nodes.get(one) && nodeType(this.canvas.nodes.get(one)!) !== "group" && this.inside?.id !== one) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.card.goInto")).setIcon("log-in").onClick(() => this.goInto(one)));
+		if (this.inside) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.card.leave")).setIcon("log-out").onClick(() => this.leaveInside()));
 		if (one && this.levels.some((l) => l.parent === one)) menu.addItem((i) => i.setSection("action").setTitle(t("infinitePaper.frame.arrange")).setIcon("layout-grid").onClick(() => this.arrangeFrames(one)));
 		const oneNode = one ? this.canvas.nodes.get(one) : undefined;
 		if (oneNode && !this.locked && pagesHost.api && nodeType(oneNode) !== "group" && !pagesHost.api.isLink(this.canvas, one!))
@@ -1808,6 +1815,8 @@ export class InfinitePaper {
 	pageShown(): void {
 		const page = pagesHost.api?.current(this.canvas) ?? "";
 		if (page === this.page) return this.boardChanged();
+		// Another page: out of a card gone into on this one.
+		this.inside = null;
 		this.pageCams.set(this.page, this.camera());
 		this.page = page;
 		this.sheetIdx = 0;
@@ -4866,7 +4875,7 @@ export class InfinitePaper {
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
 		// Any card: the view goes into it (it fills the screen), to write and draw inside it at any depth.
-		else if (one && nodeType(one) !== "group") button("maximize", t("infinitePaper.card.goInto"), () => this.goInto(one.id));
+		else if (one && nodeType(one) !== "group" && this.inside?.id !== one.id) button("log-in", t("infinitePaper.card.goInto"), () => this.goInto(one.id));
 		button("trash-2", t("infinitePaper.card.delete"), () => this.deleteSelected());
 		if (one && nodeType(one) !== "group") {
 			button("corner-down-right", t("infinitePaper.card.addChild"), () => this.addCardFrom(one.id, "child"));
@@ -4934,6 +4943,12 @@ export class InfinitePaper {
 		} catch (e) {
 			logError("infinite-paper: customized selection bar", e);
 		}
+		// Going into a card is always offered (11 Dec: taken off with the board's buttons, it could not be found).
+		const into = bar.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(t("infinitePaper.card.goInto"))}"]`);
+		if (into) {
+			into.removeClass("opc-bar-hidden");
+			into.style.order = "-1";
+		}
 	}
 
 	/**
@@ -4946,9 +4961,50 @@ export class InfinitePaper {
 		this.localize();
 		const c = this.cards.find((v) => v.id === id);
 		if (!c) return;
+		// Where to come back to (the first card gone into, when going into one inside another).
+		const back = this.inside?.back ?? { ...this.cam };
+		this.inside = { id, back };
 		const r = this.el.getBoundingClientRect();
-		const z = Math.min((r.width * 0.92) / Math.max(1e-9, c.w), (r.height * 0.92) / Math.max(1e-9, c.h));
+		// Room left around it for its corners (to make it bigger from inside) and the bars.
+		const z = Math.min((r.width * 0.8) / Math.max(1e-9, c.w), (r.height * 0.75) / Math.max(1e-9, c.h));
+		this.select([id]);
+		this.renderBar();
 		this.flyTo({ ...this.frameOnly(), cx: c.x + c.w / 2, cy: c.y + c.h / 2, z });
+	}
+
+	/** Out of the card gone into: back to the view it was gone into from. */
+	leaveInside(): void {
+		const inside = this.inside;
+		if (!inside) return;
+		this.inside = null;
+		this.insideEl?.remove();
+		this.insideEl = null;
+		this.renderBar();
+		this.flyTo(inside.back);
+	}
+
+	/**
+	 * Inside a card: all around it is dimmed and its edges show what is in it and what is out; its
+	 * corners still resize it (wider, more room inside, the text wraps again).
+	 */
+	private drawInside(): void {
+		const inside = this.inside;
+		const c = inside ? this.cards.find((v) => v.id === inside.id) : undefined;
+		if (!inside || !c) {
+			if (inside && !this.canvas.nodes.has(inside.id)) this.leaveInside();
+			this.insideEl?.remove();
+			this.insideEl = null;
+			return;
+		}
+		const r = this.screenBox(c);
+		if (!this.insideEl) {
+			// Over the cards and the ink, under the selection and its buttons.
+			this.insideEl = this.el.createDiv({ cls: "opc-paper-inside" });
+			if (this.selEl.parentElement === this.el) this.el.insertBefore(this.insideEl, this.selEl);
+		}
+		this.insideEl.style.transform = `translate(${r.x}px, ${r.y}px)`;
+		this.insideEl.style.width = `${r.w}px`;
+		this.insideEl.style.height = `${r.h}px`;
 	}
 
 	/** The cards' color (the board's six, none, or any color), one undo step. */
