@@ -226,6 +226,34 @@ export function pinchStep(d: number, prev: number): number {
 	return Math.min(1.5, Math.max(1 / 1.5, d / prev));
 }
 
+const OPPOSITE = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
+type SheetBox = { x: number; y: number; width: number; height: number };
+
+/** The sheet's edge a point past it went over (the farthest out). */
+function crossedEdge(sh: SheetBox, q: { x: number; y: number }): Side {
+	const out = { left: sh.x - q.x, right: q.x - (sh.x + sh.width), top: sh.y - q.y, bottom: q.y - (sh.y + sh.height) };
+	return (Object.entries(out) as [Side, number][]).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+
+/** Where a point past a sheet's `side` meets that edge (kept off the corners), and how far along the edge it is (0 to 1). */
+function onEdge(sh: SheetBox, side: Side, q: { x: number; y: number }): { at: { x: number; y: number }; along: number } {
+	const across = side === "left" || side === "right";
+	const len = across ? sh.height : sh.width;
+	const start = across ? sh.y : sh.x;
+	const pad = Math.min(len * 0.08, len / 2);
+	const v = Math.min(start + len - pad, Math.max(start + pad, across ? q.y : q.x));
+	const along = len ? (v - start) / len : 0.5;
+	return { at: edgePoint(sh, side, along), along };
+}
+
+/** The point `along` (0 to 1) a sheet's edge. */
+function edgePoint(sh: SheetBox, side: Side, along: number): { x: number; y: number } {
+	if (side === "left") return { x: sh.x, y: sh.y + along * sh.height };
+	if (side === "right") return { x: sh.x + sh.width, y: sh.y + along * sh.height };
+	if (side === "top") return { x: sh.x + along * sh.width, y: sh.y };
+	return { x: sh.x + along * sh.width, y: sh.y + sh.height };
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -542,8 +570,10 @@ export class InfinitePaper {
 			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : toColor ? colorAt(e.to.node.nodeEl, toColor) : "";
 			// Its route as on the board (right angles, straight, bends dragged by hand), else the curve.
 			let points: { x: number; y: number }[] | undefined;
+			// To or from a page link: into its icon (the board's route ends at the sign's whole box).
+			const toLink = !!this.ctx.data.node(e.from.node).get().linkSign || !!this.ctx.data.node(e.to.node).get().linkSign;
 			try {
-				points = routeEdge(e, this.ctx.data.edge(e).get(), routingState.defaultRoute, 0)?.points;
+				points = toLink ? undefined : routeEdge(e, this.ctx.data.edge(e).get(), routingState.defaultRoute, 0)?.points;
 			} catch {
 				points = undefined;
 			}
@@ -1858,7 +1888,8 @@ export class InfinitePaper {
 	 * (text and look) by the edge it comes in from, the link back to the first page just above it,
 	 * and a new card the connector goes on to (returned, to be typed in). One undo step.
 	 */
-	private continueOnPage(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string, kidToo = true): CanvasNodeLike | null {
+	private continueOnPage(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string, kidToo = true, along?: number): CanvasNodeLike | null {
+		if (kidToo && along !== undefined) return this.continueThroughEdge(sourceId, side, root, page, along);
 		const src = this.canvas.nodes.get(sourceId);
 		if (!src) return null;
 		const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
@@ -1902,6 +1933,65 @@ export class InfinitePaper {
 			const ghost = this.canvas.nodes.get(ghostId);
 			made = (kidToo ? this.canvas.nodes.get(kidId) : ghost) ?? null;
 			if (kidToo && ghost && made) copyCardStyle(this.ctx, ghost, made, true, true);
+		});
+		return made;
+	}
+
+	/**
+	 * A connector that went out through a sheet's edge, on its new page: the link back ON the edge it
+	 * comes in from (as far along it as it went out), the connector going on from it to a new card
+	 * (returned, to be typed in), and a copy of the card it came from (text and look) beside the
+	 * link, out of the connector's way. One undo step.
+	 */
+	private continueThroughEdge(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string, along: number): CanvasNodeLike | null {
+		const src = this.canvas.nodes.get(sourceId);
+		if (!src) return null;
+		const enter = OPPOSITE[side];
+		const k = this.ctx.data.node(src).get().cardScale ?? 1;
+		const sheet = paperHost.api?.sheets(this.canvas)[0] ?? { x: root.x, y: root.y, width: Math.max(800 * k, src.width * 3), height: Math.max(1000 * k, src.height * 6) };
+		const c = edgePoint(sheet, enter, along);
+		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		const m = 40 * k;
+		const gap = Math.max(root.height * 3, 80 * k);
+		const cw = 260 * k;
+		const ch = 60 * k;
+		const w = src.width;
+		const h = src.height;
+		const clampY = (y: number, size: number) => Math.min(sheet.y + sheet.height - m - size, Math.max(sheet.y + m, y));
+		const clampX = (x: number, size: number) => Math.min(sheet.x + sheet.width - m - size, Math.max(sheet.x + m, x));
+		// The new card on the connector's line, past the link.
+		const kid =
+			enter === "left" ? { x: sheet.x + gap, y: clampY(c.y - ch / 2, ch) } : enter === "right" ? { x: sheet.x + sheet.width - gap - cw, y: clampY(c.y - ch / 2, ch) } : enter === "top" ? { x: clampX(c.x - cw / 2, cw), y: sheet.y + gap } : { x: clampX(c.x - cw / 2, cw), y: sheet.y + sheet.height - gap - ch };
+		// The copy of the card it came from: by the edge, beside the link (above it, or to its right).
+		const across = enter === "left" || enter === "right";
+		const ghost = across
+			? { x: enter === "left" ? sheet.x + m : sheet.x + sheet.width - m - w, y: c.y - root.height / 2 - 12 * k - h < sheet.y + m ? c.y + root.height / 2 + 12 * k : c.y - root.height / 2 - 12 * k - h }
+			: { x: c.x + root.width + 12 * k + w > sheet.x + sheet.width - m ? c.x - 12 * k - w - root.height * 0.32 : c.x + root.width + 12 * k, y: enter === "top" ? sheet.y + m : sheet.y + sheet.height - m - h };
+		const ghostId = randomId();
+		const kidId = randomId();
+		const data = src.getData() as unknown as Record<string, unknown>;
+		const look = { ...((data["x-opc"] as Record<string, unknown> | undefined) ?? {}) };
+		for (const key of ["cardFrame", "cardPos", "cardAt", "collapsed", "anchor", "page", "linkSign", "paperCard", "ghostOf", "locked", "layer"]) delete look[key];
+		let made: CanvasNodeLike | null = null;
+		const pages = pagesHost.api;
+		mutate(this.ctx, this.canvas, () => {
+			const run = () =>
+				this.canvas.importData(
+					{
+						nodes: [
+							{ ...data, ...(src.color ? { color: src.color } : {}), id: ghostId, x: round(ghost.x), y: round(ghost.y), width: w, height: h, "x-opc": { ...look, v: 1, ghostOf: sourceId, page } },
+							{ id: kidId, type: "text", text: "", x: round(kid.x), y: round(kid.y), width: cw, height: ch, ...(src.color ? { color: src.color } : {}), "x-opc": { v: 1, page, ...(k !== 1 ? { cardScale: k } : {}) } },
+						] as never,
+						edges: [{ id: randomId(), fromNode: root.id, fromSide: side, toNode: kidId, toSide: enter } as never],
+					},
+					false,
+				);
+			if (pages) pages.keepingPages(run);
+			else run();
+			root.moveTo({ x: round(c.x - root.height * 0.32), y: round(c.y - root.height / 2) });
+			const g = this.canvas.nodes.get(ghostId);
+			made = this.canvas.nodes.get(kidId) ?? null;
+			if (g && made) copyCardStyle(this.ctx, g, made, true, true);
 		});
 		return made;
 	}
@@ -2037,51 +2127,176 @@ export class InfinitePaper {
 			logTrace("paper: connector edge: not past", sheet ? "inside its sheet" : "card on no sheet", `card ${Math.round(card.x)},${Math.round(card.y)} ${Math.round(card.w)}x${Math.round(card.h)}`, `end ${Math.round(p.x)},${Math.round(p.y)}`, `sheets ${this.sheets.map((s) => `${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.width)}x${Math.round(s.height)}`).join(" ")}`);
 			return false;
 		}
-		// The sign goes on the sheet, by the edge the connector crossed.
-		const m = Math.min(24 / this.cam.z, sheet.width / 2, sheet.height / 2);
-		const on = { x: Math.min(sheet.x + sheet.width - m, Math.max(sheet.x + m, p.x)), y: Math.min(sheet.y + sheet.height - m, Math.max(sheet.y + m, p.y)) };
-		const at = this.cam.f ? convert(this.cam.f, on.x, on.y, "") : on;
-		/** The sheet's edge a point past it went over (the farthest out). */
-		const crossed = (sh: { x: number; y: number; width: number; height: number }, q: { x: number; y: number }): PaperEdge["fromSide"] => {
-			const out = { left: sh.x - q.x, right: q.x - (sh.x + sh.width), top: sh.y - q.y, bottom: q.y - (sh.y + sh.height) };
-			return (Object.entries(out) as [PaperEdge["fromSide"], number][]).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-		};
-		this.ask?.remove();
+		// The sign sits ON the edge the connector crossed: the connector goes out of the page through it.
+		const side = crossedEdge(sheet, p);
+		const cross = onEdge(sheet, side, p);
+		const at = this.cam.f ? convert(this.cam.f, cross.at.x, cross.at.y, "") : cross.at;
 		const t = this.ctx.t;
+		this.edgeQuestion([
+			{
+				label: t("infinitePaper.edge.linked"),
+				cta: true,
+				run: () =>
+					this.newLinkedPageAt(
+						at,
+						undefined,
+						(sign) => {
+							mutate(this.ctx, this.canvas, () => {
+								this.canvas.importData({ nodes: [], edges: [{ ...this.takeEdge(from.edge), id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: OPPOSITE[side] } as never] }, false);
+							});
+						},
+						(root, page) => this.continueOnPage(from.from, side, root, page, true, cross.along),
+					),
+			},
+			{ label: t("infinitePaper.edge.no"), run: () => this.dropConnector(from, clientX, clientY, true) },
+		]);
+		return true;
+	}
+
+	/** The question at a sheet's edge, with its answers (it goes away by itself after a while). */
+	private edgeQuestion(answers: { label: string; run: () => void; cta?: boolean }[]): void {
+		this.ask?.remove();
 		const box = this.el.createDiv({ cls: "opc-paper-ask" });
 		this.ask = box;
 		box.addEventListener("pointerdown", (e) => e.stopPropagation());
-		box.createSpan({ text: t("infinitePaper.edge.ask") });
+		box.createSpan({ text: this.ctx.t("infinitePaper.edge.ask") });
 		const close = () => {
 			box.remove();
 			if (this.ask === box) this.ask = null;
 		};
-		const add = (label: string, run: () => void, cta = false) => {
-			const b = box.createEl("button", { text: label, cls: cta ? "mod-cta" : "" });
+		for (const a of answers) {
+			const b = box.createEl("button", { text: a.label, cls: a.cta ? "mod-cta" : "" });
 			b.addEventListener("click", (e) => {
 				e.preventDefault();
 				e.stopPropagation();
 				close();
-				run();
+				a.run();
 			});
+		}
+		this.el.win.setTimeout(() => {
+			if (this.ask === box) close();
+		}, 12000);
+	}
+
+	/**
+	 * Cards let go past the edge of the sheet they were on (onto the desk, not onto another sheet):
+	 * "Continue on a new page?" They then move to a new page; a connector between them and a card
+	 * left behind goes out through the sheet's edge to the link there, and on the new page comes in
+	 * from the edge, through the link back, to them.
+	 */
+	private askCardEdge(drag: PaperCard[], dx: number, dy: number): void {
+		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length || this.cam.f || this.locked) return;
+		const cards = drag.filter((c) => !c.group && !c.bare && this.canvas.nodes.has(c.id) && !pagesHost.api!.isLink(this.canvas, c.id));
+		if (!cards.length || (!dx && !dy)) return;
+		// Where the cards stand now (moved already), and where they were.
+		const nodes = cards.map((c) => this.canvas.nodes.get(c.id)!);
+		const box = (mx: number, my: number) => {
+			const x0 = Math.min(...nodes.map((n) => n.x)) + mx;
+			const y0 = Math.min(...nodes.map((n) => n.y)) + my;
+			const x1 = Math.max(...nodes.map((n) => n.x + n.width)) + mx;
+			const y1 = Math.max(...nodes.map((n) => n.y + n.height)) + my;
+			return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
 		};
-		add(
-			t("infinitePaper.edge.linked"),
-			() =>
-				this.newLinkedPageAt(
-					at,
-					undefined,
-					(sign) => {
-						mutate(this.ctx, this.canvas, () => {
-							this.canvas.importData({ nodes: [], edges: [{ ...this.takeEdge(from.edge), id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: ({ top: "bottom", bottom: "top", left: "right", right: "left" } as const)[from.side] } as never] }, false);
-						});
-					},
-					(root, page) => this.continueOnPage(from.from, crossed(sheet, p), root, page),
-				),
-			true,
+		const after = box(0, 0);
+		const before = box(-dx, -dy);
+		const on = (q: { x: number; y: number }) => this.sheets.find((s) => q.x >= s.x && q.y >= s.y && q.x <= s.x + s.width && q.y <= s.y + s.height);
+		const sheet = on({ x: before.cx, y: before.cy });
+		// Off its sheet onto the desk; another sheet of this page is only a move.
+		if (!sheet || on({ x: after.cx, y: after.cy })) return;
+		const p = { x: after.cx, y: after.cy };
+		const side = crossedEdge(sheet, p);
+		const cross = onEdge(sheet, side, p);
+		const ids = cards.map((c) => c.id);
+		const t = this.ctx.t;
+		logTrace("paper: cards past the edge", `${ids.length} card(s)`, `side ${side}`);
+		this.edgeQuestion([
+			{ label: t("infinitePaper.edge.linked"), cta: true, run: () => this.cardsToNewPage(ids, side, cross) },
+			{ label: t("infinitePaper.edge.no"), run: () => undefined },
+		]);
+	}
+
+	/** Moves cards to a new page linked from the sheet's edge they went over (see askCardEdge). */
+	private cardsToNewPage(ids: string[], side: PaperEdge["fromSide"], cross: { at: { x: number; y: number }; along: number }): void {
+		const nodes = ids.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		if (!nodes.length) return;
+		const moving = new Set(nodes.map((n) => n.id));
+		// Drawings stuck to the cards go along.
+		for (const n of this.canvas.nodes.values()) {
+			const a = this.ctx.data.node(n).get().anchor;
+			if (a && moving.has(a)) moving.add(n.id);
+		}
+		// Connectors between them and the cards left behind: they go through the links at the edges.
+		const crossing = [...this.canvas.edges.values()]
+			.filter((e) => moving.has(e.from.node.id) !== moving.has(e.to.node.id))
+			.map((e) => ({ id: e.id, data: e.getData() as unknown as Record<string, unknown>, out: moving.has(e.from.node.id) }));
+		const name = firstLine(nodes[0]!.text ?? "") || nodes[0]!.file?.basename || "";
+		const look = (d: Record<string, unknown>) => {
+			const out: Record<string, unknown> = {};
+			for (const k of ["color", "label", "fromEnd", "toEnd"]) if (d[k] !== undefined) out[k] = d[k];
+			const opc = d["x-opc"] as Record<string, unknown> | undefined;
+			if (opc) {
+				const { waypoints: _w, ...rest } = opc;
+				if (Object.keys(rest).length) out["x-opc"] = rest;
+			}
+			return out;
+		};
+		const inward = OPPOSITE[side];
+		this.newLinkedPageAt(
+			cross.at,
+			name,
+			(sign) => {
+				// On this page: from the card left behind to the link on the edge (or back from it).
+				mutate(this.ctx, this.canvas, () => {
+					const edges = crossing.map((c) =>
+						c.out
+							? { ...look(c.data), id: randomId(), fromNode: sign, fromSide: inward, toNode: c.data.toNode, toSide: c.data.toSide }
+							: { ...look(c.data), id: randomId(), fromNode: c.data.fromNode, fromSide: c.data.fromSide, toNode: sign, toSide: inward },
+					);
+					if (edges.length) this.canvas.importData({ nodes: [], edges: edges as never }, false);
+				});
+			},
+			(root, page) => {
+				const k = this.ctx.data.node(nodes[0]!).get().cardScale ?? 1;
+				const x0 = Math.min(...nodes.map((n) => n.x));
+				const y0 = Math.min(...nodes.map((n) => n.y));
+				const w = Math.max(...nodes.map((n) => n.x + n.width)) - x0;
+				const h = Math.max(...nodes.map((n) => n.y + n.height)) - y0;
+				const sheet = paperHost.api?.sheets(this.canvas)[0] ?? { x: root.x, y: root.y, width: Math.max(800 * k, w * 3), height: Math.max(1000 * k, h * 3) };
+				const enter = inward;
+				// The link back sits ON the edge they come in from, as far along it as they went out.
+				const c = edgePoint(sheet, enter, cross.along);
+				const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+				const gap = Math.max(root.height * 3, 60 * k);
+				const m = 40 * k;
+				const clampY = (y: number) => Math.min(sheet.y + sheet.height - m - h, Math.max(sheet.y + m, y));
+				const clampX = (x: number) => Math.min(sheet.x + sheet.width - m - w, Math.max(sheet.x + m, x));
+				const to =
+					enter === "left" ? { x: sheet.x + gap, y: clampY(c.y - h / 2) } : enter === "right" ? { x: sheet.x + sheet.width - gap - w, y: clampY(c.y - h / 2) } : enter === "top" ? { x: clampX(c.x - w / 2), y: sheet.y + gap } : { x: clampX(c.x - w / 2), y: sheet.y + sheet.height - gap - h };
+				const ddx = to.x - x0;
+				const ddy = to.y - y0;
+				mutate(this.ctx, this.canvas, () => {
+					root.moveTo({ x: round(c.x - root.height * 0.32), y: round(c.y - root.height / 2) });
+					for (const id of moving) {
+						const n = this.canvas.nodes.get(id);
+						if (!n) continue;
+						n.moveTo({ x: round(n.x + ddx), y: round(n.y + ddy) });
+						this.ctx.data.node(n).set({ page: page || undefined });
+					}
+					// On the new page: from the edge, through the link back, to the card (or out to it).
+					const edges = crossing.map((cr) =>
+						cr.out
+							? { ...look(cr.data), id: randomId(), fromNode: cr.data.fromNode, fromSide: cr.data.fromSide, toNode: root.id, toSide: enter }
+							: { ...look(cr.data), id: randomId(), fromNode: root.id, fromSide: enter === "left" ? "right" : enter === "right" ? "left" : enter === "top" ? "bottom" : "top", toNode: cr.data.toNode, toSide: cr.data.toSide },
+					);
+					for (const cr of crossing) {
+						const e = this.canvas.edges.get(cr.id);
+						if (e) this.canvas.removeEdge(e);
+					}
+					if (edges.length) this.canvas.importData({ nodes: [], edges: edges as never }, false);
+				});
+				return nodes[0] ?? null;
+			},
 		);
-		add(t("infinitePaper.edge.no"), () => this.dropConnector(from, clientX, clientY, true));
-		return true;
 	}
 
 	private askEdge(at: { x: number; y: number }, from: number): void {
@@ -5203,6 +5418,7 @@ export class InfinitePaper {
 				this.dropCards(press);
 				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
 				else if (leaving.length) this.leaveGroups(leaving);
+				else if (press.drag?.length) this.askCardEdge(press.drag, press.dx ?? 0, press.dy ?? 0);
 			} else if (press.badge) {
 				if (!press.moved) this.toggleFold(press.badge);
 			} else if (press.box && !press.moved) {
