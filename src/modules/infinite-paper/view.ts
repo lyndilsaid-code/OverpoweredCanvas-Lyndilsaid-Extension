@@ -47,6 +47,7 @@ import { gridLookHost, type GridLook } from "../presentation/api";
 import { cardsOf, isGroup, namedGroups, rowFrame, setGroupName, ungroup, type TocBlock, type TocTree } from "../presentation/toc-layout";
 import { gridRects, type GridTree } from "../presentation/named-board";
 import { copyCardStyle, layoutNewCard } from "../mindmap/new-card";
+import { autoLayoutHost } from "../auto-layout/api";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { childPosition, directionBetween, siblingSlot } from "../mindmap/tree";
 
@@ -1615,6 +1616,23 @@ export class InfinitePaper {
 			}
 		});
 		this.boardChanged();
+		this.arrangeAgain(cards.map((c) => c.id));
+	}
+
+	/**
+	 * After cards of a map changed (a child added, cards dropped, taken out of a group, deleted):
+	 * a map that was arranged with Auto layout arranges itself again, the same way (11 Dec: always,
+	 * whatever changed, groups and frames too). Maps never arranged keep their places.
+	 */
+	private arrangeAgain(ids: readonly string[]): void {
+		const api = autoLayoutHost.api;
+		if (!api || this.locked) return;
+		const done = new Set<string>();
+		for (const id of ids) {
+			if (!this.canvas.nodes.has(id) || done.has(id)) continue;
+			done.add(id);
+			api.relayout(this.canvas, id);
+		}
 	}
 
 	/** The card a new card is connected to (its mother, or the card it was made beside). */
@@ -2020,7 +2038,11 @@ export class InfinitePaper {
 	private continueThroughEdge(sourceId: string, side: PaperEdge["fromSide"], root: CanvasNodeLike, page: string, along: number): CanvasNodeLike | null {
 		const src = this.canvas.nodes.get(sourceId);
 		if (!src) return null;
-		const enter = OPPOSITE[side];
+		// The new page starts in the corner chosen in the settings (top left), or facing the edge it came through.
+		const entry = this.entryOf(OPPOSITE[side], along);
+		const enter = entry.enter;
+		along = entry.along;
+		side = OPPOSITE[enter];
 		const k = this.ctx.data.node(src).get().cardScale ?? 1;
 		const sheet = paperHost.api?.sheets(this.canvas)[0] ?? { x: root.x, y: root.y, width: Math.max(800 * k, src.width * 3), height: Math.max(1000 * k, src.height * 6) };
 		const c = edgePoint(sheet, enter, along);
@@ -2111,8 +2133,15 @@ export class InfinitePaper {
 	}
 
 	/** A finger held still: the paper's menu at that point. */
+	/** When the last long press opened its menu: the system's own long press (contextmenu) coming after ours opens no second one. */
+	private longAt = 0;
+
 	private longPress(clientX: number, clientY: number): void {
 		const t = this.ctx.t;
+		// One menu per press: iPadOS can send its long press after the finger is up (11 Dec: a menu over the menu).
+		const now = Date.now();
+		if (now - this.longAt < 1200) return;
+		this.longAt = now;
 		// On a card (or the selection): the board's own menu, every item, as on the board.
 		const held = this.anyCardAt(clientX, clientY);
 		if (held && !this.linkAt(clientX, clientY)) {
@@ -2235,27 +2264,101 @@ export class InfinitePaper {
 		if (n) this.ctx.data.node(n).set({ edgeAt: `${side}:${along}:${Math.max(0, sheet)}` });
 	}
 
-	/** Page links set on a sheet's edge, moved away by auto layout: back on their edge. */
+	/** Where a new page's link back goes: the corner chosen in the settings (top left by default), or the edge it came through. */
+	private entryOf(enter: PaperEdge["fromSide"], along: number): { enter: PaperEdge["fromSide"]; along: number } {
+		const corner = (this.ctx.settings as { entryCorner?: string }).entryCorner ?? "top-left";
+		if (corner === "edge") return { enter, along };
+		return { enter: corner.startsWith("bottom") ? "bottom" : "top", along: corner.endsWith("right") ? 0.95 : 0.05 };
+	}
+
+	/** The sheets of a page (at least `count`): the page shown's as drawn, another's where its sheets were placed. */
+	private sheetsOfPage(page: string, count: number): SheetBox[] {
+		const pages = pagesHost.api;
+		if (!pages || page === pages.current(this.canvas)) {
+			if (this.sheets.length >= count || !paperHost.api?.sheetsOf) return this.sheets;
+		}
+		return paperHost.api?.sheetsOf?.(this.canvas, page, count) ?? [];
+	}
+
+	/** The nearest point on the edge of the nearest sheet to `q`, as an edge place ("side:along:sheet"). */
+	private nearestEdge(sheets: readonly SheetBox[], q: { x: number; y: number }): string | null {
+		let best: { d: number; at: string } | null = null;
+		sheets.forEach((sh, i) => {
+			const cx = Math.min(sh.x + sh.width, Math.max(sh.x, q.x));
+			const cy = Math.min(sh.y + sh.height, Math.max(sh.y, q.y));
+			for (const side of ["top", "right", "bottom", "left"] as const) {
+				const across = side === "left" || side === "right";
+				const p = side === "left" ? { x: sh.x, y: cy } : side === "right" ? { x: sh.x + sh.width, y: cy } : side === "top" ? { x: cx, y: sh.y } : { x: cx, y: sh.y + sh.height };
+				const d = Math.hypot(p.x - q.x, p.y - q.y);
+				const along = across ? (p.y - sh.y) / (sh.height || 1) : (p.x - sh.x) / (sh.width || 1);
+				if (!best || d < best.d) best = { d, at: `${side}:${Math.min(1, Math.max(0, along))}:${i}` };
+			}
+		});
+		return best ? (best as { at: string }).at : null;
+	}
+
+	/** Page links moved by hand (dragged, lassoed): they slide along the edge, to the point of it nearest where they were let go. */
+	private reEdge(nodes: readonly CanvasNodeLike[]): void {
+		const pages = pagesHost.api;
+		for (const n of nodes) {
+			const x = this.ctx.data.node(n).get();
+			if (!x.linkSign || !x.edgeAt) continue;
+			const at = this.nearestEdge(this.sheetsOfPage(pages?.pageOf(n) ?? "", Number(x.edgeAt.split(":")[2]) + 1 || 1), { x: n.x + n.height * 0.32, y: n.y + n.height / 2 });
+			if (at) this.ctx.data.node(n).set({ edgeAt: at });
+		}
+	}
+
+	/**
+	 * Page links that belong on a sheet's edge stay on it, on every page: after auto layout, the
+	 * lasso, a drag (they slide along the edge) and on opening. Those are the links a connector or
+	 * cards went out through, and the links back at the start of those pages (links made from the
+	 * paper's own button stay where they were put). Older ones without their place on the edge
+	 * get it now: the nearest point of the edge, the start of a page the corner chosen in the settings.
+	 */
 	snapEdgeSigns(): void {
 		const run = () => {
-			if (this.destroyed) return;
+			if (this.destroyed || this.canvas.readonly) return;
 			if (this.modelDirty) this.build();
 			const pages = pagesHost.api;
-			const page = pages?.current(this.canvas) ?? "";
+			const links = pages?.links(this.canvas) ?? [];
+			const wired = new Set<string>();
+			for (const e of this.canvas.edges.values()) wired.add(e.from.node.id).add(e.to.node.id);
+			const tied = (id: string) => {
+				const n = this.canvas.nodes.get(id);
+				return !!n && (!!this.ctx.data.node(n).get().edgeAt || wired.has(id));
+			};
+			const marks: { n: CanvasNodeLike; at: string }[] = [];
 			const moves: { n: CanvasNodeLike; x: number; y: number }[] = [];
 			for (const n of this.canvas.nodes.values()) {
-				const at = this.ctx.data.node(n).get().edgeAt;
-				if (!at || (pages && pages.pageOf(n) !== page)) continue;
+				const x = this.ctx.data.node(n).get();
+				if (!x.linkSign && !x.edgeAt) continue;
+				const page = pages?.pageOf(n) ?? "";
+				let at = x.edgeAt;
+				if (!at) {
+					const link = links.find((l) => l.root === n.id);
+					if (link ? !tied(link.anchor) : !wired.has(n.id)) continue;
+					const sheets = this.sheetsOfPage(page, 1);
+					if (!sheets.length) continue;
+					const corner = (this.ctx.settings as { entryCorner?: string }).entryCorner ?? "top-left";
+					if (link && corner !== "edge") {
+						const e = this.entryOf("left", 0);
+						at = `${e.enter}:${e.along}:0`;
+					} else at = this.nearestEdge(sheets, { x: n.x + n.height * 0.32, y: n.y + n.height / 2 }) ?? undefined;
+					if (!at) continue;
+					marks.push({ n, at });
+				}
 				const [side, along, idx] = at.split(":");
-				const sheet = this.sheets[Number(idx) || 0] ?? this.sheets[0];
+				const sheets = this.sheetsOfPage(page, (Number(idx) || 0) + 1);
+				const sheet = sheets[Number(idx) || 0] ?? sheets[0];
 				if (!sheet || !["top", "right", "bottom", "left"].includes(side!) || !Number.isFinite(Number(along))) continue;
 				const c = edgePoint(sheet, side as PaperEdge["fromSide"], Number(along));
-				const x = c.x - n.height * 0.32;
-				const y = c.y - n.height / 2;
-				if (Math.abs(n.x - x) > 0.5 || Math.abs(n.y - y) > 0.5) moves.push({ n, x, y });
+				const nx = c.x - n.height * 0.32;
+				const ny = c.y - n.height / 2;
+				if (Math.abs(n.x - nx) > 0.5 || Math.abs(n.y - ny) > 0.5) moves.push({ n, x: nx, y: ny });
 			}
-			if (!moves.length) return;
+			if (!moves.length && !marks.length) return;
 			mutate(this.ctx, this.canvas, () => {
+				for (const m of marks) this.ctx.data.node(m.n).set({ edgeAt: m.at });
 				for (const m of moves) m.n.moveTo({ x: Math.round(m.x), y: Math.round(m.y) });
 			});
 			this.boardChanged();
@@ -2375,9 +2478,10 @@ export class InfinitePaper {
 				const w = Math.max(...nodes.map((n) => n.x + n.width)) - x0;
 				const h = Math.max(...nodes.map((n) => n.y + n.height)) - y0;
 				const sheet = paperHost.api?.sheets(this.canvas)[0] ?? { x: root.x, y: root.y, width: Math.max(800 * k, w * 3), height: Math.max(1000 * k, h * 3) };
-				const enter = inward;
-				// The link back sits ON the edge they come in from, as far along it as they went out.
-				const c = edgePoint(sheet, enter, cross.along);
+				// The link back: in the corner chosen in the settings (top left), or ON the edge they come in from, as far along it as they went out.
+				const entry = this.entryOf(inward, cross.along);
+				const enter = entry.enter;
+				const c = edgePoint(sheet, enter, entry.along);
 				const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 				const gap = Math.max(root.height * 3, 60 * k);
 				const m = 40 * k;
@@ -2389,7 +2493,7 @@ export class InfinitePaper {
 				const ddy = to.y - y0;
 				mutate(this.ctx, this.canvas, () => {
 					root.moveTo({ x: round(c.x - root.height * 0.32), y: round(c.y - root.height / 2) });
-					this.markOnEdge(root.id, enter, cross.along, 0);
+					this.markOnEdge(root.id, enter, entry.along, 0);
 					for (const id of moving) {
 						const n = this.canvas.nodes.get(id);
 						if (!n) continue;
@@ -2901,6 +3005,12 @@ export class InfinitePaper {
 			for (const p of parents) this.orderFromPaper(p);
 			this.fitNames();
 		});
+		// Page links dragged: they slide along their edge, to the point nearest where they were let go.
+		const signs = nodes.filter((n) => this.ctx.data.node(n).get().edgeAt);
+		if (signs.length) {
+			mutate(this.ctx, this.canvas, () => this.reEdge(signs));
+			this.snapEdgeSigns();
+		}
 		this.boardChanged();
 	}
 
@@ -3580,6 +3690,53 @@ export class InfinitePaper {
 		const dx = copy.x - round(at.x);
 		const dy = copy.y - round(at.y);
 		if (dx || dy) for (const n of kids) n.moveAndResize({ x: round(n.x + dx), y: round(n.y + dy), width: n.width, height: n.height });
+	}
+
+	/**
+	 * After Auto layout: each copy of a mother goes back right before her children, and her children
+	 * (with their branches) move along to make room for it, the way the map grows. Copies already in
+	 * place stay. One undo step.
+	 */
+	placeCopies(): void {
+		if (this.destroyed || this.canvas.readonly) return;
+		const work: (() => void)[] = [];
+		for (const n of this.canvas.nodes.values()) {
+			const x = this.ctx.data.node(n).get();
+			const mother = x.motherCopy && x.ghostOf ? this.canvas.nodes.get(x.ghostOf) : undefined;
+			if (!mother) continue;
+			const kids = this.kidsOf(mother.id).map((id) => this.canvas.nodes.get(id)).filter((k): k is CanvasNodeLike => !!k && k !== n);
+			if (!kids.length) continue;
+			const k = this.ctx.data.node(mother).get().cardScale ?? 1;
+			const gap = 80 * k;
+			const dir = growthOf(this.canvas, mother);
+			const minX = Math.min(...kids.map((c) => c.x));
+			const maxX = Math.max(...kids.map((c) => c.x + c.width));
+			const minY = Math.min(...kids.map((c) => c.y));
+			const maxY = Math.max(...kids.map((c) => c.y + c.height));
+			const at = dir === "left" ? { x: maxX - n.width, y: minY } : dir === "down" ? { x: minX, y: minY } : dir === "up" ? { x: minX, y: maxY - n.height } : { x: minX, y: minY };
+			const want = dir === "left" ? { x: maxX + gap, y: minY } : dir === "down" ? { x: minX, y: minY - gap - n.height } : dir === "up" ? { x: minX, y: maxY + gap } : { x: minX - gap - n.width, y: minY };
+			if (Math.abs(n.x - want.x) < 2 && Math.abs(n.y - want.y) < 2) continue;
+			const shift = dir === "left" ? { x: -(n.width + gap), y: 0 } : dir === "down" ? { x: 0, y: n.height + gap } : dir === "up" ? { x: 0, y: -(n.height + gap) } : { x: n.width + gap, y: 0 };
+			// Her children and everything below them.
+			const branch = new Set<string>();
+			const walk = (id: string) => {
+				for (const c of this.kidsOf(id)) if (!branch.has(c) && c !== mother.id) (branch.add(c), walk(c));
+			};
+			walk(mother.id);
+			branch.delete(n.id);
+			work.push(() => {
+				for (const id of branch) {
+					const b = this.canvas.nodes.get(id);
+					if (b) b.moveTo({ x: Math.round(b.x + shift.x), y: Math.round(b.y + shift.y) });
+				}
+				n.moveTo({ x: Math.round(at.x), y: Math.round(at.y) });
+			});
+		}
+		if (!work.length) return;
+		mutate(this.ctx, this.canvas, () => {
+			for (const w of work) w();
+		});
+		this.boardChanged();
 	}
 
 	/** A sibling of a card with no mother: a new card of the same look beside it (no connector), then edited. */
@@ -4459,6 +4616,7 @@ export class InfinitePaper {
 		});
 		this.boardChanged();
 		this.settleText(sized);
+		this.arrangeAgain([target, ...cards]);
 	}
 
 	/** `ids` put just outside `box` on `side`, a gap apart, one after the other (board units). */
@@ -4854,8 +5012,12 @@ export class InfinitePaper {
 				if (n) this.placeCarrier(n, this.ctx.data.node(n).get(), it.c.frame, it.c.f, { dx: 0, dy: 0, f: sc.f, ax: sc.bx, ay: sc.by });
 			}
 			this.fitNames();
+			// Page links in the selection slide along their edge to where they were scaled to.
+			this.reEdge(sc.cards.map((it) => this.canvas.nodes.get(it.c.id)).filter((n): n is CanvasNodeLike => !!n));
 		});
 		this.boardChanged();
+		// Page links on a sheet's edge stay on it (connectors going out keep their point on the edge).
+		this.snapEdgeSigns();
 	}
 
 	/** Resizes the selected card by the corner under the finger (shown at once, saved when it lifts). */
@@ -4912,10 +5074,13 @@ export class InfinitePaper {
 		this.sel.clear();
 		this.selInk.clear();
 		if (!nodes.length) return;
+		const gone = new Set(nodes.map((n) => n.id));
+		const mothers = nodes.map((n) => this.parentOfCard(n.id)).filter((id): id is string => !!id && !gone.has(id));
 		mutate(this.ctx, this.canvas, () => {
 			for (const n of nodes) this.canvas.removeNode(n);
 		});
 		this.boardChanged();
+		this.arrangeAgain(mothers);
 	}
 
 	/**
@@ -5474,7 +5639,10 @@ export class InfinitePaper {
 			const mother = this.parentOfCard(node.id);
 			const fresh = ed.fresh && !!mother && !this.levels.some((l) => l.parent === mother);
 			autoResizeHost.api?.settle(this.canvas, [node]).then(() => {
-				if (fresh && !this.destroyed) layoutNewCard(this.ctx, this.canvas, node);
+				if (this.destroyed) return;
+				// A map arranged with Auto layout arranges itself again (groups and frames too); else the map's own rule for new cards.
+				const again = ed.fresh && !!mother && !!autoLayoutHost.api?.relayout(this.canvas, node.id);
+				if (fresh && !again) layoutNewCard(this.ctx, this.canvas, node);
 				this.boardChanged();
 			}, () => undefined);
 		}

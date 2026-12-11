@@ -577,7 +577,14 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		 * placeholders lifted for the moment) and fits them until their sizes stop changing.
 		 */
 		const settle = async (canvas: CanvasLike, nodes: readonly CanvasNodeLike[]) => {
-			const list = nodes.filter((n) => (nodeType(n) === "text" || nodeType(n) === "file") && modeOf(ctx.data.node(n).get()) !== "off" && canvas.nodes.get(n.id) === n);
+			// Cards with pen strokes on them keep their size: refitted, their text would flow anew and
+			// the strokes (a circle round a word, an underline) would no longer sit on what they marked.
+			const inked = new Set<string>();
+			for (const n of canvas.nodes.values()) {
+				const x = ctx.data.node(n).get();
+				if (x.kind === "ink" && x.anchor) inked.add(x.anchor);
+			}
+			const list = nodes.filter((n) => (nodeType(n) === "text" || nodeType(n) === "file") && modeOf(ctx.data.node(n).get()) !== "off" && canvas.nodes.get(n.id) === n && !inked.has(n.id));
 			if (!list.length) return;
 			const wrapper = canvas.wrapperEl;
 			const lifted = ["opc-lod", "opc-lod-moving"].filter((c) => wrapper.hasClass(c));
