@@ -97,7 +97,8 @@ export class CardFaces {
 			pending = MarkdownRenderer.render(this.app, text, body, source, component);
 		}
 		if (actual) {
-			card.setCssProps({ "--opc-card-width": `${node.width}px`, "--opc-card-height": `${node.height}px` });
+			const u = unscale(this.ctx, node);
+			card.setCssProps({ "--opc-card-width": `${node.width * u}px`, "--opc-card-height": `${node.height * u}px` });
 			this.drawInk(card, node);
 		}
 		// A card with its own text size keeps it, in proportion to the view's size.
@@ -158,7 +159,15 @@ export class CardFaces {
 				if (rgb) vars["--canvas-color"] = rgb;
 			}
 		}
-		shell.setCssProps({ ...vars, "--canvas-node-width": `${node.width}px`, "--canvas-node-height": `${node.height}px` });
+		// A card made smaller or bigger in the Infinite paper (its scale): shown here at its own size,
+		// text and border as written (11 Dec: scaled cards were narrow columns of big letters, and the
+		// grid's frames looked thick around them).
+		const u = unscale(this.ctx, node);
+		if (u !== 1) {
+			shell.removeClass("opc-card-scaled");
+			delete vars["--opc-card-scale"];
+		}
+		shell.setCssProps({ ...vars, "--canvas-node-width": `${node.width * u}px`, "--canvas-node-height": `${node.height * u}px` });
 		return shell.createDiv({ cls: "canvas-node-container" });
 	}
 
@@ -261,10 +270,12 @@ export class CardFaces {
 		const maxX = Math.max(node.x + node.width, ...carriers.map((c) => c.x + c.width));
 		const maxY = Math.max(node.y + node.height, ...carriers.map((c) => c.y + c.height));
 		const svg = card.createSvg("svg", { cls: fit ? ["opc-columns-ink", "is-fit"] : "opc-columns-ink" });
+		// At the card's own size, as the card is shown (see unscale).
+		const u = fit ? 1 : unscale(this.ctx, node);
 		svg.setAttribute("viewBox", `0 0 ${maxX - minX} ${maxY - minY}`);
-		svg.setAttribute("width", String(maxX - minX));
-		svg.setAttribute("height", String(maxY - minY));
-		svg.setCssProps({ "--opc-ink-left": `${minX - node.x}px`, "--opc-ink-top": `${minY - node.y}px` });
+		svg.setAttribute("width", String((maxX - minX) * u));
+		svg.setAttribute("height", String((maxY - minY) * u));
+		svg.setCssProps({ "--opc-ink-left": `${(minX - node.x) * u}px`, "--opc-ink-top": `${(minY - node.y) * u}px` });
 		for (const carrier of carriers) {
 			const g = svg.createSvg("g");
 			const f = frames.get(carrier)!;
@@ -277,6 +288,12 @@ export class CardFaces {
 			}
 		}
 	}
+}
+
+/** How much bigger a card is shown than on the board: 1 / its Infinite paper scale (1 without one). */
+export function unscale(ctx: { data: { node(n: CanvasNodeLike): { get(): { cardScale?: number } } } }, node: CanvasNodeLike): number {
+	const k = ctx.data.node(node).get().cardScale;
+	return k && k > 0 && Number.isFinite(k) ? 1 / k : 1;
 }
 
 /** Classes of a board card that describe it, not its state on the board (selected, hidden…). */

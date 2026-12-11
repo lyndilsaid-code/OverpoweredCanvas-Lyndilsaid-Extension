@@ -10,7 +10,7 @@ import type { InkSurface } from "../drawing/api";
 import { nodeType } from "../shared";
 import type { MarkSurface } from "../text-highlight/api";
 import type { ViewState } from "../../ui/palm-guard";
-import { CardFaces } from "./card-face";
+import { CardFaces, unscale } from "./card-face";
 import { columnClips, columnPositions, keepZoom, zoomAround, type View } from "./column-layout";
 
 export { firstStrongDir, wrapBlocks } from "./card-face";
@@ -248,7 +248,7 @@ export class ColumnView {
 				if (id === current) this.middle = this.placed.length;
 				// A group is its name: at its size on the board it would be a big empty box.
 				const actual = opts.actualSize && nodeType(node) !== "group";
-				const width = actual ? node.width : opts.width;
+				const width = actual ? node.width * unscale(this.ctx, node) : opts.width;
 				const filled = this.faces.fill(card, node, { actual: opts.actualSize, font: columnFont, canvasFont }, this.component);
 				if (filled) pending.push(filled);
 				if (id === current && editable) this.addButtons(card, path.length > 1);
@@ -459,7 +459,10 @@ export class ColumnView {
 			}
 			this.layout(false);
 		};
-		const commit = (size: { width: number; height: number }) => {
+		// Sizes here are as shown: a card scaled in the Infinite paper is shown u times its board size.
+		const u = unscale(this.ctx, node);
+		const commit = (shown: { width: number; height: number }) => {
+			const size = u === 1 ? shown : { width: shown.width / u, height: shown.height / u };
 			if (size.width === node.width && size.height === node.height) return;
 			if (!this.host.resize(node.id, size)) new Notice(this.ctx.t("presentation.columns.saveFailed"));
 		};
@@ -467,7 +470,7 @@ export class ColumnView {
 		handle.addEventListener("pointerdown", (e) => {
 			e.preventDefault();
 			e.stopPropagation();
-			drag = { id: e.pointerId, x: e.clientX, y: e.clientY, width: node.width, height: node.height, size: { width: node.width, height: node.height } };
+			drag = { id: e.pointerId, x: e.clientX, y: e.clientY, width: node.width * u, height: node.height * u, size: { width: node.width * u, height: node.height * u } };
 			try {
 				handle.setPointerCapture(e.pointerId);
 			} catch {
@@ -506,7 +509,7 @@ export class ColumnView {
 			if (!d) return;
 			e.preventDefault();
 			e.stopPropagation();
-			const size = sizeFor(node.width + d[0], node.height + d[1]);
+			const size = sizeFor(node.width * u + d[0], node.height * u + d[1]);
 			apply(size);
 			commit(size);
 		});

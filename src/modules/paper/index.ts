@@ -8,9 +8,10 @@ import { exportCanvasSvg, svgToPng } from "../image-export/exporter";
 import { pagesHost } from "../pages/api";
 import { isOffBoard, mutate } from "../shared";
 import { paperHost } from "./api";
+import { paperSpec } from "../../data/validate";
 import { paperMm, pdfPageSize, sheetsFor, stackOrigin, stackSheets, type Box } from "./layout";
 
-type Ctx = ModuleContext<object>;
+type Ctx = ModuleContext<PaperSettings>;
 
 interface WebContentsLike {
 	printToPDF(options: object): Promise<Uint8Array>;
@@ -103,7 +104,7 @@ class PaperLayer {
 	}
 
 	render(): void {
-		const spec = this.ctx.data.root(this.canvas).get().paper;
+		const spec = withDefaultLook(this.ctx.data.root(this.canvas).get().paper, this.ctx.settings.defaults);
 		// The board may have been emptied and filled again (another file in this tab).
 		if (this.el.parentElement !== this.canvas.canvasEl) this.canvas.canvasEl.prepend(this.el);
 		this.el.empty();
@@ -312,13 +313,36 @@ class PaperModal extends Modal {
  * the canvas (Pages) has a stack of its own in the same format. The sheets export to PDF, one PDF
  * page per sheet (desktop), or to one picture per sheet.
  */
-export const paperModule = defineModule<object>({
+interface PaperSettings {
+	/** The look new page formats start with, and the ruling and desk of those without their own. */
+	defaults: PaperSpec | null;
+}
+
+/** The parts of the default look a canvas's own page format falls back to. */
+const LOOK_KEYS = ["desk", "ruleColor", "ruleWidth", "ruleGap"] as const;
+
+/** `spec` with the default look where it has none of its own. */
+export function withDefaultLook(spec: PaperSpec | undefined, defaults: PaperSpec | null): PaperSpec | undefined {
+	if (!spec || !defaults) return spec;
+	const out: PaperSpec = { ...spec };
+	for (const k of LOOK_KEYS) if (out[k] === undefined && defaults[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = defaults[k];
+	return out;
+}
+
+export const paperModule = defineModule<PaperSettings>({
 	id: "paper",
 	name: "paper.name",
 	description: "paper.desc",
 	group: "navigation",
 	defaultEnabled: true,
-	defaultSettings: {},
+	defaultSettings: { defaults: null },
+	sanitizeSettings: (raw) => {
+		const r = (raw ?? {}) as { defaults?: unknown };
+		const d = r.defaults ? paperSpec(r.defaults) : undefined;
+		if (!d) return { defaults: null };
+		const { stacks: _stacks, ...rest } = d;
+		return { defaults: rest };
+	},
 
 	enable(ctx) {
 		const layers = new Map<CanvasLike, PaperLayer>();
@@ -357,7 +381,7 @@ export const paperModule = defineModule<object>({
 
 		const setUp = (canvas: CanvasLike) => {
 			const current = ctx.data.root(canvas).get().paper;
-			new PaperModal(ctx.app, t, current, (spec) => {
+			new PaperModal(ctx.app, t, current ?? ctx.settings.defaults ?? undefined, (spec) => {
 				// A new size keeps where the stacks are (their top-left corners) and the sheets added.
 				mutate(ctx, canvas, () => ctx.data.root(canvas).set({ paper: spec ? { ...spec, ...(current?.stacks ? { stacks: current.stacks } : {}) } : undefined }));
 				layers.get(canvas)?.render();
@@ -483,6 +507,7 @@ export const paperModule = defineModule<object>({
 		command("set-up", t("paper.command"), "file-text", (c) => !c.readonly, setUp);
 		command("add-page", t("paper.add"), "file-plus", (c) => hasPaper(c) && !c.readonly, (c) => void addPage(c));
 		paperHost.api = {
+			spec: (canvas) => withDefaultLook(ctx.data.root(canvas).get().paper, ctx.settings.defaults),
 			sheets: (canvas) => {
 				const spec = ctx.data.root(canvas).get().paper;
 				const layer = layers.get(canvas);
@@ -499,4 +524,23 @@ export const paperModule = defineModule<object>({
 			layers.clear();
 		});
 	},
+
+	renderSettings(el, ctx) {
+		const d = ctx.settings.defaults;
+		const summary = d ? `${d.format}${d.landscape ? " ↔" : ""}${d.pattern ? ` · ${ctx.t(`paper.pattern.${d.pattern}`)}` : ""}` : ctx.t("paper.defaults.none");
+		new Setting(el)
+			.setName(ctx.t("paper.defaults.name"))
+			.setDesc(`${ctx.t("paper.defaults.desc")} (${summary})`)
+			.addButton((b) =>
+				b.setButtonText(ctx.t("paper.defaults.edit")).onClick(() =>
+					new PaperModal(ctx.app, ctx.t, ctx.settings.defaults ?? undefined, (spec) => {
+						const { stacks: _stacks, ...rest } = spec ?? ({} as PaperSpec);
+						void ctx.updateSettings({ defaults: spec ? (rest as PaperSpec) : null }).then(() => {
+							el.empty();
+							paperModule.renderSettings?.(el, ctx);
+						});
+					}).open(),
+				),
+			);
+	}
 });

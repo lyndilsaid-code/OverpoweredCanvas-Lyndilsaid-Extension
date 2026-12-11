@@ -133,6 +133,25 @@ function neededHeight(node: CanvasNodeLike): number | null {
 	preview.setCssStyles({ height: "1px" });
 	const needed = preview.scrollHeight;
 	preview.setCssStyles({ height: "" });
+	// A card drawn scaled (Infinite paper): its content's laid-out height did not follow the card's
+	// (11 Dec: each fit grew it a little more, up to the unscaled text height, so scaled cards came
+	// out tall and overlapped). Its text needs `needed` content units whatever the card is now: the
+	// room is solved from that alone, plus the content's own padding and border.
+	const k = contentScale(node);
+	if (k !== 1) {
+		const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
+		const cs = content.win.getComputedStyle(content);
+		// The content's own padding and border are drawn scaled with it.
+		const pad = num(cs.paddingTop) + num(cs.paddingBottom) + num(cs.borderTopWidth) + num(cs.borderBottomWidth);
+		// The card's own frame around the content (its border, the container's padding) is in board units.
+		const box = content.parentElement;
+		const bs = box ? box.win.getComputedStyle(box) : null;
+		const inner = box && bs ? box.clientHeight - num(bs.paddingTop) - num(bs.paddingBottom) : null;
+		const shape = shapeOf(node);
+		const room = textRoom(shape, node.width, node.height).y;
+		const frame = inner !== null && inner > 0 ? Math.max(0, room - inner) : 0;
+		return sizeForTextRoom(shape, "y", node.width, (needed + 1 + pad) * k + frame, 1, MAX_HEIGHT * k);
+	}
 	return sizeFor(node, "y", needed - available + 1);
 }
 
