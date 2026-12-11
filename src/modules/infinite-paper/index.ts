@@ -149,6 +149,8 @@ export const infinitePaperModule = defineModule<Settings>({
 		// Another page shown (the index, a link, the pages bar): the paper goes with it.
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
+		// Auto layout moved the cards: page links set on a sheet's edge go back onto it.
+		ctx.registerEvent(ws.on("overpowered-canvas:layout-applied", (c) => papers.get(c)?.snapEdgeSigns()));
 		// The board's full card menu (every module's items) opened from the paper: the paper's own items join it.
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, node: CanvasNodeLike) => void): EventRef }).on("canvas:node-menu", (menu, node) => node.canvas && papers.get(node.canvas)?.menuItems(menu, [node.id])));
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, canvas: CanvasLike) => void): EventRef }).on("canvas:selection-menu", (menu, canvas) => papers.get(canvas)?.menuItems(menu, null)));

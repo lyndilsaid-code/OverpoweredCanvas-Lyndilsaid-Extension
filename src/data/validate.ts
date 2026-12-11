@@ -296,6 +296,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	anchor: str,
 	drawingCard: bool,
 	linkSign: bool,
+	edgeAt: str,
 	paperCard: bool,
 	ghostOf: str,
 	cardPattern: oneOf(PAPER_PATTERNS),

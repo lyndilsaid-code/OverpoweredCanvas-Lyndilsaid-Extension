@@ -77,6 +77,25 @@ export interface PaperCard {
 	 * (too large on screen for a real card), not as a plain outline with the theme's text (10 Dec).
 	 */
 	look?: CardLook;
+	/**
+	 * The lines of its text exactly as the real card lays them out (read from it, in its own px):
+	 * drawn so when the canvas draws it, so zooming in never wraps the text differently (11 Dec).
+	 */
+	lines?: TextLine[];
+}
+
+/** A line of a card's text as laid out on the real card: its words, place (card px, top left) and font. */
+export interface TextLine {
+	t: string;
+	x: number;
+	y: number;
+	/** Font size (card px). */
+	fs: number;
+	/** Font family (CSS). */
+	font: string;
+	/** Font style and weight (CSS, before the size), e.g. "italic 700". */
+	pre: string;
+	color: string;
 }
 
 /** A card's own look as the board shows it: resolved CSS colors, border width in card px, font family. */
@@ -156,6 +175,8 @@ export interface Ruling {
 
 export interface PaperTheme {
 	dark: boolean;
+	/** Font style and weight put before the size (a card's own lines: bold, italic). */
+	fontPre?: string;
 	/** The sheets' color and the color around them. */
 	page?: string;
 	desk?: string;
@@ -917,6 +938,24 @@ function wrapText(g: CanvasRenderingContext2D, text: string, width: number, font
 /** A text card's text, wrapped as on the board (12 px padding, 1.5 line height), only the lines in view. */
 function drawText(g: CanvasRenderingContext2D, c: PaperCard, x0: number, y0: number, z: number, w: number, h: number, theme: PaperTheme, dpr: number): void {
 	const k = c.scale ?? 1;
+	if (c.lines?.length) {
+		// Its real card's own lines, at their places: the same words on each line at every zoom.
+		const kz = k * z;
+		for (const l of c.lines) {
+			const fs = l.fs * kz;
+			const y = y0 + l.y * kz;
+			if (y > h || y + fs * 1.6 < 0) continue;
+			if (fs < 5) {
+				g.globalAlpha = 0.35;
+				g.fillStyle = l.color || theme.text;
+				g.fillRect(x0 + l.x * kz, y + fs * 0.3, Math.max(1, l.t.length * l.fs * 0.5 * kz), Math.max(0.5, fs * 0.6));
+				g.globalAlpha = 1;
+				continue;
+			}
+			drawLabel(g, l.t, x0 + l.x * kz, y, fs, w, h, { ...theme, text: l.color || theme.text, font: l.font || theme.font, fontPre: l.pre }, dpr);
+		}
+		return;
+	}
 	const size = (c.fontSize ?? 16) / 16;
 	const lines = wrapText(g, c.text ?? "", Math.max(10, (c.w / k - 24) / size), theme.font);
 	const fs = 16 * size * k * z;
@@ -984,13 +1023,14 @@ const advances = new Map<string, number[]>();
 function drawLabel(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, w: number, h: number, theme: PaperTheme, dpr: number): void {
 	g.fillStyle = theme.text;
 	g.textBaseline = "top";
+	const pre = theme.fontPre ? `${theme.fontPre} ` : "";
 	if (size <= BASE_FONT * 2) {
-		g.font = `${size}px ${theme.font}`;
+		g.font = `${pre}${size}px ${theme.font}`;
 		g.fillText(text, x, y);
 		return;
 	}
-	g.font = `${BASE_FONT}px ${theme.font}`;
-	const key = `${theme.font}|${text}`;
+	g.font = `${pre}${BASE_FONT}px ${theme.font}`;
+	const key = `${pre}${theme.font}|${text}`;
 	let adv = advances.get(key);
 	const chars = Array.from(text);
 	if (!adv) {

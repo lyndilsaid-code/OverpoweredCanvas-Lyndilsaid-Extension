@@ -566,8 +566,11 @@ export class InfinitePaper {
 			}
 			if (!shown.has(e.from.node.id) || !shown.has(e.to.node.id)) continue;
 			// No color of its own: the color of the card it leads to (11 Dec: a connector reads as part of the card it goes to).
+			// The border it shows, which may be set apart from the card's color (11 Dec: arrows came out
+			// yellow, the card's color, beside a purple border).
 			const toColor = e.to.node.color;
-			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : toColor ? colorAt(e.to.node.nodeEl, toColor) : "";
+			const shownEdge = e.color ? "" : this.lookOf(e.to.node)?.edge ?? "";
+			const color = e.color ? colorAt(e.lineGroupEl as unknown as HTMLElement, e.color) : shownEdge || (toColor ? colorAt(e.to.node.nodeEl, toColor) : "");
 			// Its route as on the board (right angles, straight, bends dragged by hand), else the curve.
 			let points: { x: number; y: number }[] | undefined;
 			// To or from a page link: into its icon (the board's route ends at the sign's whole box).
@@ -822,7 +825,10 @@ export class InfinitePaper {
 		const real = this.cardLayer.sync(this.cards, this.cam, w, h, (id) => this.ownSize.get(id) ?? null, this.modelVersion);
 		// Cards drawn by the canvas whose look the board could not give: read from our own copy now.
 		for (const c of this.cards) {
-			if (c.look || c.group || c.bare || c.link || real.has(c.id)) continue;
+			if (c.group || c.bare || c.link || real.has(c.id)) continue;
+			// Its text in the real card's own lines (zooming in never wraps it differently).
+			if (c.text !== undefined) c.lines = this.cardLayer.linesOf(c.id);
+			if (c.look) continue;
 			const n = this.canvas.nodes.get(c.id);
 			const look = n ? this.lookOf(n) : undefined;
 			if (look) c.look = look;
@@ -1989,6 +1995,7 @@ export class InfinitePaper {
 			if (pages) pages.keepingPages(run);
 			else run();
 			root.moveTo({ x: round(c.x - root.height * 0.32), y: round(c.y - root.height / 2) });
+			this.markOnEdge(root.id, enter, along, 0);
 			const g = this.canvas.nodes.get(ghostId);
 			made = this.canvas.nodes.get(kidId) ?? null;
 			if (g && made) copyCardStyle(this.ctx, g, made, true, true);
@@ -2143,6 +2150,7 @@ export class InfinitePaper {
 						(sign) => {
 							mutate(this.ctx, this.canvas, () => {
 								this.canvas.importData({ nodes: [], edges: [{ ...this.takeEdge(from.edge), id: randomId(), fromNode: from.from, fromSide: from.side, toNode: sign, toSide: OPPOSITE[side] } as never] }, false);
+								this.markOnEdge(sign, side, cross.along, this.sheets.indexOf(sheet));
 							});
 						},
 						(root, page) => this.continueOnPage(from.from, side, root, page, true, cross.along),
@@ -2151,6 +2159,42 @@ export class InfinitePaper {
 			{ label: t("infinitePaper.edge.no"), run: () => this.dropConnector(from, clientX, clientY, true) },
 		]);
 		return true;
+	}
+
+	/** Remembers that a page link sits on a sheet's edge (auto layout puts it back there). */
+	private markOnEdge(id: string, side: PaperEdge["fromSide"], along: number, sheet: number): void {
+		const n = this.canvas.nodes.get(id);
+		if (n) this.ctx.data.node(n).set({ edgeAt: `${side}:${along}:${Math.max(0, sheet)}` });
+	}
+
+	/** Page links set on a sheet's edge, moved away by auto layout: back on their edge. */
+	snapEdgeSigns(): void {
+		const run = () => {
+			if (this.destroyed) return;
+			if (this.modelDirty) this.build();
+			const pages = pagesHost.api;
+			const page = pages?.current(this.canvas) ?? "";
+			const moves: { n: CanvasNodeLike; x: number; y: number }[] = [];
+			for (const n of this.canvas.nodes.values()) {
+				const at = this.ctx.data.node(n).get().edgeAt;
+				if (!at || (pages && pages.pageOf(n) !== page)) continue;
+				const [side, along, idx] = at.split(":");
+				const sheet = this.sheets[Number(idx) || 0] ?? this.sheets[0];
+				if (!sheet || !["top", "right", "bottom", "left"].includes(side!) || !Number.isFinite(Number(along))) continue;
+				const c = edgePoint(sheet, side as PaperEdge["fromSide"], Number(along));
+				const x = c.x - n.height * 0.32;
+				const y = c.y - n.height / 2;
+				if (Math.abs(n.x - x) > 0.5 || Math.abs(n.y - y) > 0.5) moves.push({ n, x, y });
+			}
+			if (!moves.length) return;
+			mutate(this.ctx, this.canvas, () => {
+				for (const m of moves) m.n.moveTo({ x: Math.round(m.x), y: Math.round(m.y) });
+			});
+			this.boardChanged();
+		};
+		// After the layout's own moves have landed.
+		this.el.win.setTimeout(run, 60);
+		this.el.win.setTimeout(run, 500);
 	}
 
 	/** The question at a sheet's edge, with its answers (it goes away by itself after a while). */
@@ -2210,13 +2254,13 @@ export class InfinitePaper {
 		const t = this.ctx.t;
 		logTrace("paper: cards past the edge", `${ids.length} card(s)`, `side ${side}`);
 		this.edgeQuestion([
-			{ label: t("infinitePaper.edge.linked"), cta: true, run: () => this.cardsToNewPage(ids, side, cross) },
+			{ label: t("infinitePaper.edge.linked"), cta: true, run: () => this.cardsToNewPage(ids, side, cross, this.sheets.indexOf(sheet)) },
 			{ label: t("infinitePaper.edge.no"), run: () => undefined },
 		]);
 	}
 
 	/** Moves cards to a new page linked from the sheet's edge they went over (see askCardEdge). */
-	private cardsToNewPage(ids: string[], side: PaperEdge["fromSide"], cross: { at: { x: number; y: number }; along: number }): void {
+	private cardsToNewPage(ids: string[], side: PaperEdge["fromSide"], cross: { at: { x: number; y: number }; along: number }, sheetIdx: number): void {
 		const nodes = ids.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 		if (!nodes.length) return;
 		const moving = new Set(nodes.map((n) => n.id));
@@ -2253,6 +2297,7 @@ export class InfinitePaper {
 							: { ...look(c.data), id: randomId(), fromNode: c.data.fromNode, fromSide: c.data.fromSide, toNode: sign, toSide: inward },
 					);
 					if (edges.length) this.canvas.importData({ nodes: [], edges: edges as never }, false);
+					this.markOnEdge(sign, side, cross.along, sheetIdx);
 				});
 			},
 			(root, page) => {
@@ -2276,6 +2321,7 @@ export class InfinitePaper {
 				const ddy = to.y - y0;
 				mutate(this.ctx, this.canvas, () => {
 					root.moveTo({ x: round(c.x - root.height * 0.32), y: round(c.y - root.height / 2) });
+					this.markOnEdge(root.id, enter, cross.along, 0);
 					for (const id of moving) {
 						const n = this.canvas.nodes.get(id);
 						if (!n) continue;
