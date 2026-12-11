@@ -431,6 +431,11 @@ export interface OpcNode {
 	drawingCard?: boolean;
 	/** A page link made as a sign (Infinite paper): only a link, shown as a small round link icon with its name. */
 	linkSign?: boolean;
+	/**
+	 * Infinite paper: a page link sign set on a sheet's edge (a connector or cards went past it):
+	 * "side:along:sheet" (along 0 to 1, sheet its index on the page). Auto layout puts it back there.
+	 */
+	edgeAt?: string;
 	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
 	paperCard?: boolean;
 	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */

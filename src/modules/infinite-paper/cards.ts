@@ -13,7 +13,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { CardFaces, wrapBlocks } from "../presentation/card-face";
 import { IMAGE_EXTENSIONS, nodeType } from "../shared";
-import type { PaperCamera, PaperCard } from "./render";
+import type { PaperCamera, PaperCard, TextLine } from "./render";
 import { drawPageThumb, themeOf } from "./thumb";
 import { pagesHost } from "../pages/api";
 
@@ -38,6 +38,11 @@ interface Item {
 	seen: number;
 	w: number;
 	h: number;
+	/** Its text's rendering is done (lines can be read). */
+	ready?: boolean;
+	/** Its text's lines as laid out (card px), and for which build and width. */
+	lines?: TextLine[];
+	linesKey?: string;
 }
 
 /** Where a card is on screen (view px) and its own size (card px: its content's layout size). */
@@ -126,12 +131,23 @@ export class CardLayer {
 			prev = el;
 			shown.add(c.id);
 			this.places.set(c.id, place);
+			if (item.ready && item.linesKey !== `${item.sig}|${item.w}`) this.readLines(item, place.k);
 		}
 		for (const place of lookOnly.slice(0, 8)) {
 			const node = this.canvas.nodes.get(place.id);
 			if (!node) continue;
 			const it = this.item(node, place, version);
 			it.seen = this.tick - 1;
+			// Laid out unseen at its own size (not painted): its lines can be read from it.
+			if (it.ready && it.linesKey !== `${it.sig}|${it.w}`) {
+				it.el.style.transform = "translate(-200000px, 0px) scale(1)";
+				it.el.style.width = `${place.w}px`;
+				it.el.style.height = `${place.h}px`;
+				it.el.style.visibility = "hidden";
+				it.el.style.display = "";
+				this.readLines(it, 1);
+				it.el.style.visibility = "";
+			}
 			it.el.style.display = "none";
 		}
 		// Off screen: hidden, and the oldest let go.
@@ -141,6 +157,59 @@ export class CardLayer {
 			for (const [id] of old.slice(0, this.items.size - KEEP_BUILT)) this.drop(id);
 		}
 		return shown;
+	}
+
+	/** A text card's lines as its real card lays them out (card px), once read. */
+	linesOf(id: string): TextLine[] | undefined {
+		return this.items.get(id)?.lines;
+	}
+
+	/**
+	 * Reads where the card's text breaks into lines (each word's place on screen, `k` screen px per
+	 * card px): the canvas then draws those same lines when the card is too big to be a real one.
+	 */
+	private readLines(it: Item, k: number): void {
+		it.linesKey = `${it.sig}|${it.w}`;
+		const root = it.el.querySelector<HTMLElement>(".markdown-preview-sizer, .markdown-rendered");
+		if (!root || !(k > 0)) {
+			it.lines = undefined;
+			return;
+		}
+		const box = it.el.getBoundingClientRect();
+		const doc = it.el.doc;
+		const win = it.el.win;
+		const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		const range = doc.createRange();
+		const lines: (TextLine & { bottom: number })[] = [];
+		let words = 0;
+		for (let n = walker.nextNode(); n && words < 4000; n = walker.nextNode()) {
+			const text = n.nodeValue ?? "";
+			const parent = n.parentElement;
+			if (!parent || !text.trim()) continue;
+			const cs = win.getComputedStyle(parent);
+			if (cs.visibility === "hidden" || cs.display === "none") continue;
+			const fs = parseFloat(cs.fontSize) || 16;
+			const pre = `${cs.fontStyle === "normal" ? "" : cs.fontStyle} ${cs.fontWeight === "400" ? "" : cs.fontWeight}`.trim();
+			const re = /\S+/g;
+			for (let m = re.exec(text); m; m = re.exec(text)) {
+				words++;
+				range.setStart(n, m.index);
+				range.setEnd(n, m.index + m[0].length);
+				const r = range.getClientRects()[0];
+				if (!r || !r.width) continue;
+				const x = (r.left - box.left) / k;
+				const y = (r.top - box.top) / k;
+				const bottom = (r.bottom - box.top) / k;
+				// Same line: overlapping the last line's height, to its right.
+				const last = lines[lines.length - 1];
+				if (last && y < last.bottom - 1 && x >= last.x) {
+					const gap = n === undefined ? "" : " ";
+					last.t += (last.t && !/\s$/.test(last.t) ? gap : "") + m[0];
+					last.bottom = Math.max(last.bottom, bottom);
+				} else lines.push({ t: m[0], x, y, bottom, fs, font: cs.fontFamily, pre, color: cs.color });
+			}
+		}
+		it.lines = lines.length ? lines.map(({ bottom: _b, ...l }) => l) : undefined;
 	}
 
 	/** A card's box as last built here (its look can be read from it while the board has none). */
@@ -248,7 +317,16 @@ export class CardLayer {
 		}
 		if (type === "text") {
 			const sizer = this.faces.textReplica(container, node);
-			void MarkdownRenderer.render(this.app, data.text ?? "", sizer, source, comp).then(() => wrapBlocks(sizer));
+			const item = this.items.get(node.id);
+			if (item) item.ready = false;
+			void MarkdownRenderer.render(this.app, data.text ?? "", sizer, source, comp).then(() => {
+				wrapBlocks(sizer);
+				const it = this.items.get(node.id);
+				if (it && it.comp === comp) {
+					it.ready = true;
+					it.linesKey = undefined;
+				}
+			});
 			return;
 		}
 		if (type === "file" && typeof data.file === "string") {
