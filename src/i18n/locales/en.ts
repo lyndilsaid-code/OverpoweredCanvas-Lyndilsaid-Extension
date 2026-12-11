@@ -803,6 +803,8 @@ export const en = {
 	"infinitePaper.pickSize": "Write at this size: tap a stroke",
 	"infinitePaper.penFixed": "Pen size: the same on screen at every zoom (tap to keep it on the paper)",
 	"infinitePaper.groups.fluid": "Groups: fluid (a card dragged in a group stretches it; tap for rigid)",
+	"infinitePaper.divider": "Divider: draw a line across a group or frame",
+	"infinitePaper.divider.hint": "Divider on: in a group or frame, draw a line from one border to another (or to another divider). Tap a divider to take it away.",
 	"infinitePaper.groups.rigid": "Groups: rigid (borders stay put: place cards with the bars on a card's sides; let go outside, a card leaves its group; tap for fluid)",
 	"infinitePaper.groups.fluidDone": "Groups are fluid: a card dragged in a group stretches it",
 	"infinitePaper.groups.rigidDone": "Groups are rigid: their borders stay put; drop a card on the bar along a card's side to place it there",

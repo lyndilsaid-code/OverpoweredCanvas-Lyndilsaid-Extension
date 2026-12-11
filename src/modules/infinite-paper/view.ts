@@ -344,6 +344,10 @@ export class InfinitePaper {
 	private inking = false;
 	/** "Write at this size": the next tap on a stroke takes the zoom it was written at. */
 	private picking = false;
+	/** The divider tool: lines drawn across a frame or group divide it (11 Dec). */
+	private dividing = false;
+	/** The divider being drawn: its box and the line as it would be kept (fractions of the box). */
+	private divLive: { box: string; line: { x1: number; y1: number; x2: number; y2: number } | null } | null = null;
 	/** "Link to a new page": the next tap places the link. */
 	private linking = false;
 	/** Sheets of paper of the page shown (page format), and one at a time or all. */
@@ -1192,6 +1196,11 @@ export class InfinitePaper {
 					void this.ctx.updateSettings({ groupRigid: !rigid } as never).then(() => this.renderBar());
 					new Notice(t(rigid ? "infinitePaper.groups.fluidDone" : "infinitePaper.groups.rigidDone"));
 				}, rigid);
+			});
+		// Lines dividing a frame or group, in its border's look: drawn from one border to another (or to another divider).
+		if (!this.locked)
+			item("divider", false, () => {
+				button("square-split-horizontal", t("infinitePaper.divider"), () => this.toggleDividing(), this.dividing);
 			});
 		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
 		item("penLock", false, () => {
@@ -2446,6 +2455,7 @@ export class InfinitePaper {
 			this.newLinkedPage(e.clientX, e.clientY);
 			return;
 		}
+		if (this.dividing && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar")) return this.divideFrom(e);
 		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
@@ -3077,6 +3087,7 @@ export class InfinitePaper {
 		/** The boxes naming groups (drawn as the group's name, not as cards). */
 		const names = new Set<string>();
 		const t = this.ctx.t;
+		const dividers = this.ctx.data.root(this.canvas).get().paperDividers ?? {};
 		for (const { parent, level } of this.levels) {
 			for (const b of boxesOf(parent, level, rect, this.growOf)) {
 				const closed = shut.has(b.id);
@@ -3102,6 +3113,9 @@ export class InfinitePaper {
 					box = { kind: "group", color: css(color), width: b.style.width ?? preset.width ?? look.group.width, line: b.style.line ?? preset.line ?? look.group.line, radius: b.style.radius ?? preset.radius ?? look.group.radius, ...(label ? { folded: label } : {}), ...(named ? { name: nameOf(named) } : {}) };
 				}
 				const scale = b.kind === "frame" ? s : Math.min(...b.cards.map((id) => rect(id)?.s ?? 1)) || 1;
+				// Its dividers, and the one being drawn.
+				const lines = [...(dividers[b.id] ?? []), ...(this.divLive?.box === b.id && this.divLive.line ? [this.divLive.line] : [])];
+				if (lines.length && !closed) box.dividers = lines;
 				boxCards.push({ id: `box:${b.id}`, x: b.x, y: b.y, w: b.w, h: b.h, fill: "", border: "", label: "", group: true, zIndex: -1, scale, box });
 				if (b.kind === "frame") {
 					const p = byId.get(parent);
@@ -4506,9 +4520,138 @@ export class InfinitePaper {
 
 	// ---------- the paper's lasso: cards and strokes at any depth ----------
 
+	/** The divider tool on or off (exclusive: it ends the pen and the lasso). */
+	toggleDividing(): void {
+		this.dividing = !this.dividing;
+		this.divLive = null;
+		if (this.dividing) {
+			if (this.allPages) this.toggleAllPages();
+			this.lassoOn = false;
+			this.picking = false;
+			this.linking = false;
+			if (this.inking) inkHost.api?.stop(this.canvas);
+			new Notice(this.ctx.t("infinitePaper.divider.hint"));
+		}
+		this.renderBar();
+		this.draw();
+	}
+
+	/** The frame or group a point (local) is in or on the border of, the innermost; with how close it must be (local units). */
+	private divBoxAt(p: { x: number; y: number }, tol: number): PaperBox | null {
+		let best: PaperBox | null = null;
+		for (const b of this.boxes) {
+			if (b.folded || p.x < b.x - tol || p.y < b.y - tol || p.x > b.x + b.w + tol || p.y > b.y + b.h + tol) continue;
+			if (!best || b.w * b.h < best.w * best.h) best = b;
+		}
+		return best;
+	}
+
+	/** The dividers of a box, in local units. */
+	private dividersOf(b: PaperBox): { x1: number; y1: number; x2: number; y2: number }[] {
+		return (this.ctx.data.root(this.canvas).get().paperDividers?.[b.id] ?? []).map((d) => ({ x1: b.x + d.x1 * b.w, y1: b.y + d.y1 * b.h, x2: b.x + d.x2 * b.w, y2: b.y + d.y2 * b.h }));
+	}
+
+	/**
+	 * The line kept for a stroke from `p0` to `p1` in box `b`: straight across or down (the way it
+	 * mostly went), from the border or divider nearest where it began to the one nearest where it
+	 * ended. Null when it would join nothing.
+	 */
+	private divLine(b: PaperBox, p0: { x: number; y: number }, p1: { x: number; y: number }): { x1: number; y1: number; x2: number; y2: number } | null {
+		const lines = this.dividersOf(b);
+		const across = Math.abs(p1.x - p0.x) >= Math.abs(p1.y - p0.y);
+		const pad = Math.min(b.w, b.h) * 0.02;
+		// The position along which it runs (kept inside the box), and where it may end: the borders and the dividers it crosses.
+		const at = across ? Math.min(b.y + b.h - pad, Math.max(b.y + pad, p0.y)) : Math.min(b.x + b.w - pad, Math.max(b.x + pad, p0.x));
+		const stops = across ? [b.x, b.x + b.w] : [b.y, b.y + b.h];
+		for (const l of lines) {
+			if (across && Math.abs(l.x1 - l.x2) < 1e-9 && at >= Math.min(l.y1, l.y2) && at <= Math.max(l.y1, l.y2)) stops.push(l.x1);
+			if (!across && Math.abs(l.y1 - l.y2) < 1e-9 && at >= Math.min(l.x1, l.x2) && at <= Math.max(l.x1, l.x2)) stops.push(l.y1);
+		}
+		stops.sort((u, v) => u - v);
+		const v0 = across ? p0.x : p0.y;
+		const v1 = across ? p1.x : p1.y;
+		const near = (v: number) => stops.reduce((m, s) => (Math.abs(s - v) < Math.abs(m - v) ? s : m), stops[0]!);
+		const a = near(v0);
+		let z = near(v1);
+		if (z === a) {
+			// Ended by the border it began from: the next one the way it went.
+			const i = stops.indexOf(a);
+			z = v1 >= v0 ? (stops[i + 1] ?? a) : (stops[i - 1] ?? a);
+		}
+		if (Math.abs(z - a) < 1e-9) return null;
+		const f = (x: number, y: number) => ({ x: Math.min(1, Math.max(0, (x - b.x) / b.w)), y: Math.min(1, Math.max(0, (y - b.y) / b.h)) });
+		const s = across ? f(a, at) : f(at, a);
+		const e = across ? f(z, at) : f(at, z);
+		return { x1: s.x, y1: s.y, x2: e.x, y2: e.y };
+	}
+
+	/**
+	 * A press with the divider tool: in a frame or group, drag to draw a divider (shown as it will
+	 * be kept, straight, while the finger moves); a tap on a divider takes it away. Elsewhere the
+	 * press moves the view as usual. One undo step each.
+	 */
+	private divideFrom(e: PointerEvent): void {
+		const z = this.cam.z;
+		const p0 = this.toLocal(e.clientX, e.clientY);
+		const b = this.divBoxAt(p0, 16 / z);
+		if (!b) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		const id = e.pointerId;
+		const sx = e.clientX;
+		const sy = e.clientY;
+		const win = this.el.win;
+		this.divLive = { box: b.id, line: null };
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId !== id || !this.divLive) return;
+			const far = Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8;
+			this.divLive.line = far ? this.divLine(b, p0, this.toLocal(ev.clientX, ev.clientY)) : null;
+			this.draw();
+		};
+		const end = (ev: PointerEvent) => {
+			if (ev.pointerId !== id) return;
+			win.removeEventListener("pointermove", move, true);
+			win.removeEventListener("pointerup", end, true);
+			win.removeEventListener("pointercancel", end, true);
+			const live = this.divLive;
+			this.divLive = null;
+			const far = Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8;
+			const root = this.ctx.data.root(this.canvas);
+			const all = { ...(root.get().paperDividers ?? {}) };
+			const list = [...(all[b.id] ?? [])];
+			if (ev.type === "pointerup" && far && live?.line) {
+				list.push(live.line);
+				all[b.id] = list;
+				mutate(this.ctx, this.canvas, () => root.set({ paperDividers: all }));
+			} else if (ev.type === "pointerup" && !far) {
+				// A tap on a divider: it goes away.
+				const p = this.toLocal(ev.clientX, ev.clientY);
+				const tol = 12 / z;
+				const lines = this.dividersOf(b);
+				const i = lines.findIndex((l) => {
+					const dx = l.x2 - l.x1;
+					const dy = l.y2 - l.y1;
+					const t = Math.max(0, Math.min(1, ((p.x - l.x1) * dx + (p.y - l.y1) * dy) / (dx * dx + dy * dy || 1)));
+					return Math.hypot(l.x1 + t * dx - p.x, l.y1 + t * dy - p.y) <= tol;
+				});
+				if (i >= 0) {
+					list.splice(i, 1);
+					if (list.length) all[b.id] = list;
+					else delete all[b.id];
+					mutate(this.ctx, this.canvas, () => root.set({ paperDividers: Object.keys(all).length ? all : undefined }));
+				}
+			}
+			this.draw();
+		};
+		win.addEventListener("pointermove", move, true);
+		win.addEventListener("pointerup", end, true);
+		win.addEventListener("pointercancel", end, true);
+	}
+
 	toggleLasso(): void {
 		if (this.allPages) this.toggleAllPages();
 		this.lassoOn = !this.lassoOn;
+		if (this.lassoOn) this.dividing = false;
 		if (this.lassoOn && this.inking) inkHost.api?.stop(this.canvas);
 		if (this.lassoOn) new Notice(this.ctx.t("infinitePaper.lasso.boardHint"));
 		this.renderBar();
@@ -5760,6 +5903,11 @@ export class InfinitePaper {
 			else this.deleteSelected();
 			return;
 		}
+		if (e.key === "Escape" && this.dividing) {
+			e.preventDefault();
+			this.toggleDividing();
+			return;
+		}
 		if (e.key === "Escape" && (this.sel.size || this.selInk.size || this.selEdge)) {
 			e.preventDefault();
 			this.selEdge = null;
@@ -5792,8 +5940,10 @@ export class InfinitePaper {
 	private startInk(): void {
 		const api = inkHost.api;
 		if (!api) return;
-		// Tools are exclusive: the pen ends the paper's lasso.
+		// Tools are exclusive: the pen ends the paper's lasso and the divider tool.
 		this.lassoOn = false;
+		this.dividing = false;
+		this.divLive = null;
 		const token = {};
 		this.inkToken = token;
 		this.inking = true;

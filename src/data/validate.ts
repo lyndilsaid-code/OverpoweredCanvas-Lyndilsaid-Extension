@@ -40,6 +40,7 @@ import {
 	type StickyData,
 	type Stroke,
 	type TocArrangement,
+	type PaperDivider,
 	type PaperMark,
 	type PaperSpec,
 	PAPER_FORMAT_IDS,
@@ -262,6 +263,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paper: paperSpec,
 	paperView: bool,
 	paperFolded: arrayOf(nonEmptyStr),
+	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
 	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
 };

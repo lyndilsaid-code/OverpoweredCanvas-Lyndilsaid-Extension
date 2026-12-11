@@ -101,6 +101,14 @@ export type StrokeTool = (typeof STROKE_TOOLS)[number];
 export type Point = [x: number, y: number];
 
 /** Where an end of a free line attaches. Without `side` the end floats to the nearest side. */
+/** A dividing line in a frame or group: from (x1, y1) to (x2, y2), as fractions (0–1) of its box. */
+export interface PaperDivider {
+	x1: number;
+	y1: number;
+	x2: number;
+	y2: number;
+}
+
 export interface Attach {
 	node: string;
 	side?: EdgeSide;
@@ -217,6 +225,8 @@ export interface OpcRoot {
 	paperFolded?: string[];
 	/** Infinite paper: frames and groups made bigger by hand (room added right and below, in their cards' units). */
 	paperBoxGrow?: Record<string, { w: number; h: number }>;
+	/** Infinite paper: lines dividing a frame or group (its id), drawn in its border's look; ends as fractions of its box. */
+	paperDividers?: Record<string, PaperDivider[]>;
 }
 
 export interface PaperMark {

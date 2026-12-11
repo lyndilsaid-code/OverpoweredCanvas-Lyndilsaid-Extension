@@ -801,6 +801,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.pickSize": "この大きさで書く: 線をタップ",
 	"infinitePaper.penFixed": "ペンのサイズ:どのズームでも画面上で同じ(タップで紙の上に固定)",
 	"infinitePaper.groups.fluid": "グループ: 流動(グループ内でドラッグしたカードがグループを広げる。タップで固定に)",
+	"infinitePaper.divider": "仕切り線：グループやフレームを横切る線を引く",
+	"infinitePaper.divider.hint": "仕切り線オン：グループやフレームの中で、枠から枠へ（または別の仕切り線へ）線を引きます。仕切り線をタップすると消えます。",
 	"infinitePaper.groups.rigid": "グループ: 固定(枠は動かない。カードの辺のバーで配置。外で離すとカードはグループから出る。タップで流動に)",
 	"infinitePaper.groups.fluidDone": "グループは流動になりました: ドラッグしたカードがグループを広げます",
 	"infinitePaper.groups.rigidDone": "グループは固定になりました: 枠は動きません。カードの辺のバーに落とすとそこに置けます",
