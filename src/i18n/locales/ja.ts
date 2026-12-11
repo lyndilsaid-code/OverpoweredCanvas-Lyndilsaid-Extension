@@ -832,6 +832,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.zoomStep.desc": "ペーパーのズームボタン 1 回でどれだけズームするか。同じ倍率で拡大して戻すとまったく同じズームに戻るので、ペンは同じ大きさで書けます。",
 	"infinitePaper.edgeAsk.name": "新しいページで続けるか尋ねる",
 	"infinitePaper.edgeAsk.desc": "用紙サイズがあるとき、用紙の端を越えたストロークは、次のページか新しいリンクページで続けるかを尋ねます。",
+	"infinitePaper.motherCopy.name": "新しい子の横に親のコピー",
+	"infinitePaper.motherCopy.desc": "グループ内のカードの子（+ で追加、または「子」にドロップ）は、すぐ横に親のコピーが付きます。グループのどのカードに属するかがわかります。コピーは親のテキストに従い、階層には含まれません。",
 	"infinitePaper.openAll.name": "すべてのキャンバスを無限の紙で開く",
 	"infinitePaper.openAll.desc": "オフ：紙のバーのピンボタンで固定したキャンバスだけが直接開きます。ボードにはいつでも戻れます（X ボタン）。",
 	"infinitePaper.linkSize.name": "ページリンクのアイコンの大きさ",

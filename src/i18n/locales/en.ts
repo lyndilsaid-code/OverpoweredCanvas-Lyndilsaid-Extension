@@ -834,6 +834,8 @@ export const en = {
 	"infinitePaper.zoomStep.desc": "How much one tap on the paper's zoom buttons zooms. Zooming in and back out by the same step returns to exactly the same zoom, so the pen writes at the same size again.",
 	"infinitePaper.edgeAsk.name": "Ask to continue on a new page",
 	"infinitePaper.edgeAsk.desc": "With a page format, a stroke that goes past the edge of its sheet asks whether to continue on the next page or on a new linked page.",
+	"infinitePaper.motherCopy.name": "Copy of the mother beside a new child",
+	"infinitePaper.motherCopy.desc": "A child of a card inside a group (added with + or dropped on Child) comes with a copy of its mother right beside it, so you see which card of the group it belongs to. The copy follows the mother’s text and is not part of the hierarchy.",
 	"infinitePaper.openAll.name": "Open every canvas in the Infinite paper",
 	"infinitePaper.openAll.desc": "Off: only canvases pinned with the pin button on the paper's bar open straight in it. The board stays one tap away (the X button).",
 	"infinitePaper.linkSize.name": "Page link icon size",

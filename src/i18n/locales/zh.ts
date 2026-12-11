@@ -832,6 +832,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.zoomStep.desc": "在画纸上点一次缩放按钮缩放多少。用同一步长放大再缩小会回到完全相同的缩放，笔就会再次按相同大小书写。",
 	"infinitePaper.edgeAsk.name": "询问是否在新页面继续",
 	"infinitePaper.edgeAsk.desc": "设置纸张格式后，越过纸张边缘的笔画会询问是在下一页还是在新的链接页面继续。",
+	"infinitePaper.motherCopy.name": "在新子卡片旁放置母卡片的副本",
+	"infinitePaper.motherCopy.desc": "组内卡片的子卡片（用 + 添加或拖放到“子卡片”上）旁边会出现其母卡片的副本，让你看清它属于组里的哪张卡片。副本跟随母卡片的文字，不计入层级。",
 	"infinitePaper.openAll.name": "所有画布都在无限纸张中打开",
 	"infinitePaper.openAll.desc": "关闭：只有用纸张工具栏上的图钉按钮固定的画布会直接在其中打开。随时可回到白板（X 按钮）。",
 	"infinitePaper.linkSize.name": "页面链接图标大小",

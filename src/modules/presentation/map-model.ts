@@ -26,7 +26,7 @@ export function mapModel(ctx: ModuleContext<object>, canvas: CanvasLike, page?: 
 	const boxes: WalkBox[] = [];
 	const api = pagesHost.api;
 	for (const n of canvas.nodes.values()) {
-		if (!shownInMap(n) || DRAWINGS.has(ctx.data.node(n).get().kind ?? "")) continue;
+		if (!shownInMap(n) || DRAWINGS.has(ctx.data.node(n).get().kind ?? "") || ctx.data.node(n).get().motherCopy) continue;
 		const on = api ? api.pageOf(n) : "";
 		if (page !== undefined && api && on !== page) continue;
 		const box = { id: n.id, x: n.x, y: n.y, width: n.width, height: n.height };

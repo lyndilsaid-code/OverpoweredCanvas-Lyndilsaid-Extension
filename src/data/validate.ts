@@ -300,6 +300,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	innerOf: str,
 	paperCard: bool,
 	ghostOf: str,
+	motherCopy: bool,
 	cardPattern: oneOf(PAPER_PATTERNS),
 	locked: bool,
 	breakpoint: finite,

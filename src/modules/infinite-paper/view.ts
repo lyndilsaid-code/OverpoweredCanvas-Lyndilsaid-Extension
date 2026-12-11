@@ -321,6 +321,8 @@ export class InfinitePaper {
 	private allCards: PaperCard[] = [];
 	/** Each card's children (where its connectors lead, cards only). */
 	private kidsMap = new Map<string, string[]>();
+	/** Copies of a mother card beside her children (copy → mother): her connectors to them start at the copy. */
+	private copies = new Map<string, string>();
 	/** Collapsed cards, frames and groups: how many cards each hides. */
 	private foldCount = new Map<string, number>();
 	/** The collapse / expand buttons drawn last (view px). */
@@ -514,6 +516,9 @@ export class InfinitePaper {
 		const pages = pagesHost.api;
 		this.pageShift = this.allPages && pages ? this.layoutPages() : new Map();
 		const ghosts = new Map<string, string>();
+		const copies = new Map<string, string>();
+		const orphans = new Set<string>();
+		const copyTexts: [CanvasNodeLike, string][] = [];
 		const lines: PaperEdge[] = [];
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
@@ -524,6 +529,14 @@ export class InfinitePaper {
 			if (this.allPages && extra.ghostOf && this.canvas.nodes.has(extra.ghostOf)) {
 				ghosts.set(n.id, extra.ghostOf);
 				continue;
+			}
+			if (extra.motherCopy) {
+				const m = extra.ghostOf ? this.canvas.nodes.get(extra.ghostOf) : undefined;
+				if (m) {
+					copies.set(n.id, m.id);
+					// It reads as its mother: the same text (kept up to date after she is edited).
+					if (type === "text" && nodeType(m) === "text" && (n.text ?? "") !== (m.text ?? "")) copyTexts.push([n, m.text ?? ""]);
+				} else orphans.add(n.id);
 			}
 			const shift = this.pageShift.get(extra.page ?? "");
 			if (extra.kind === "ink" && type === "text") {
@@ -599,6 +612,24 @@ export class InfinitePaper {
 			for (const c of cards) if (hidden.has(c.id)) c.hidden = true;
 			for (const id of hidden) this.sel.delete(id);
 		}
+		// A copy of a mother is shown while some of her children are (not once they are folded away or gone).
+		this.copies = copies;
+		if (copies.size || orphans.size) {
+			const shownKids = new Set<string>();
+			for (const e of this.canvas.edges.values()) if (shown.has(e.to.node.id) && !hidden.has(e.to.node.id)) shownKids.add(e.from.node.id);
+			for (const c of cards) {
+				if (c.hidden || !(orphans.has(c.id) || (copies.has(c.id) && !shownKids.has(copies.get(c.id)!)))) continue;
+				c.hidden = true;
+				hidden.add(c.id);
+				this.sel.delete(c.id);
+			}
+		}
+		if (copyTexts.length)
+			this.el.win.setTimeout(() => {
+				if (this.destroyed) return;
+				for (const [n, text] of copyTexts) if (this.canvas.nodes.get(n.id) === n && n.text !== text) n.setData({ ...n.getData(), text } as never);
+				this.canvas.requestSave();
+			}, 0);
 		// The map of all pages: each page hangs from the card that leads to it.
 		if (this.allPages && pages) {
 			const shownIds = new Set(cards.map((c) => c.id));
@@ -2649,7 +2680,14 @@ export class InfinitePaper {
 	 * or onto the empty paper, where a new card is made and typed in (one undo step each).
 	 */
 	private dropConnector(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number, asked = false): void {
-		const target = this.anyCardAt(clientX, clientY);
+		// A copy of a mother stands for her: connectors from or to it are hers.
+		const stand = (id: string | null) => {
+			const n = id ? this.canvas.nodes.get(id) : undefined;
+			const x = n ? this.ctx.data.node(n).get() : undefined;
+			return x?.motherCopy && x.ghostOf && this.canvas.nodes.has(x.ghostOf) ? x.ghostOf : id;
+		};
+		from = { ...from, from: stand(from.from)! };
+		const target = stand(this.anyCardAt(clientX, clientY));
 		if (target === from.from) return;
 		if (from.edge && target && this.canvas.edges.get(from.edge)?.to.node.id === target) return;
 		// Past the edge of its sheet: a new linked page, if wanted.
@@ -3005,8 +3043,8 @@ export class InfinitePaper {
 		this.boxes = [];
 		this.hiddenEdges.clear();
 		this.badges = this.badgesFor();
-		if (!this.levels.length) return { cards: this.cards, edges: this.edges };
 		const byId = new Map(this.cards.map((c) => [c.id, c]));
+		if (!this.levels.length) return { cards: this.cards, edges: this.throughCopies(this.edges, (id) => byId.get(id)) };
 		const allById = new Map(this.allCards.map((c) => [c.id, c]));
 		const rectOf = (c: PaperCard | undefined) => {
 			if (!c) return null;
@@ -3089,8 +3127,58 @@ export class InfinitePaper {
 			}
 		}
 		for (const e of this.edges) if (e.id && framed.get(e.from)?.has(e.to)) this.hiddenEdges.add(e.id);
-		const edges = this.fromFrames([...this.edges.filter((e) => !e.id || !this.hiddenEdges.has(e.id)), ...extra], boxCards, byId);
+		const boxById = new Map(boxCards.map((c) => [c.id, c]));
+		const through = this.throughCopies([...this.edges.filter((e) => !e.id || !this.hiddenEdges.has(e.id)), ...extra], (id) => byId.get(id) ?? boxById.get(id));
+		const edges = this.fromFrames(through, boxCards, byId);
 		return { cards: [...boxCards, ...(names.size ? this.cards.filter((c) => !names.has(c.id)) : this.cards)], edges };
+	}
+
+	/**
+	 * A mother with a copy of her beside her children (11 Dec, instead of her name on the connector):
+	 * her connectors to them (or to their frame) start at the copy, and one plain connector goes from
+	 * her (her frame's border) to the copy, so the copy reads as "this card of the group".
+	 */
+	private throughCopies(edges: PaperEdge[], cardOf: (id: string) => PaperCard | undefined): PaperEdge[] {
+		if (!this.copies.size) return edges;
+		const copyOf = new Map<string, PaperCard>();
+		for (const [copy, mother] of this.copies) {
+			const c = cardOf(copy);
+			if (c && !c.hidden && cardOf(mother)) copyOf.set(mother, c);
+		}
+		if (!copyOf.size) return edges;
+		const opposite = { top: "bottom", bottom: "top", left: "right", right: "left" } as const;
+		const link = (a: PaperCard, b: PaperCard, route: string) => {
+			const dx = b.x + b.w / 2 - (a.x + a.w / 2);
+			const dy = b.y + b.h / 2 - (a.y + a.h / 2);
+			const across = Math.abs(dx) * a.h >= Math.abs(dy) * a.w;
+			const fromSide: PaperEdge["fromSide"] = across ? (dx >= 0 ? "right" : "left") : dy >= 0 ? "bottom" : "top";
+			const toSide = opposite[fromSide];
+			const ab: Box = { minX: a.x, minY: a.y, maxX: a.x + a.w, maxY: a.y + a.h };
+			const bb: Box = { minX: b.x, minY: b.y, maxX: b.x + b.w, maxY: b.y + b.h };
+			const start = sideAnchor(ab, fromSide);
+			const end = sideAnchor(bb, toSide);
+			const points = route === "straight" ? [start, end] : route === "orthogonal" || route === "astar" ? orthogonalRoute(start, fromSide, end, toSide, [ab, bb]) : undefined;
+			return { fromSide, toSide, ...(points && points.length >= 2 ? { points } : {}) };
+		};
+		const out: PaperEdge[] = [];
+		const joined = new Set<string>();
+		for (const e of edges) {
+			const copy = copyOf.get(e.from);
+			const to = copy && e.to !== copy.id ? cardOf(e.to) : undefined;
+			if (!copy || !to) {
+				out.push(e);
+				continue;
+			}
+			const real = e.id ? this.canvas.edges.get(e.id) : undefined;
+			const route = (real ? this.ctx.data.edge(real).get().route : undefined) ?? routingState.defaultRoute;
+			const { points: _old, ...rest } = e;
+			out.push({ ...rest, from: copy.id, ...link(copy, to, route), label: "" });
+			if (joined.has(e.from)) continue;
+			joined.add(e.from);
+			const mother = cardOf(e.from)!;
+			out.push({ from: e.from, to: copy.id, color: e.color, fromEnd: false, toEnd: true, label: "", ...(e.width ? { width: e.width } : {}), ...(e.scale ? { scale: e.scale } : {}), ...link(mother, copy, route) });
+		}
+		return out;
 	}
 
 	/**
@@ -3130,7 +3218,7 @@ export class InfinitePaper {
 			const points = route === "straight" ? [start, end] : route === "orthogonal" || route === "astar" ? orthogonalRoute(start, fromSide, end, toSide, [fb, tb]) : undefined;
 			// Named after the card it comes from (the frame alone would not say whose it is), to a frame or a card.
 			const mother = byId.get(e.from);
-			const name = !e.label ? (mother?.text ?? mother?.label ?? "").split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 40) ?? "" : e.label;
+			const name = this.copies.has(e.to) ? "" : !e.label ? (mother?.text ?? mother?.label ?? "").split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 40) ?? "" : e.label;
 			const { points: _old, ...rest } = e;
 			return { ...rest, from: frame.id, fromSide, toSide, label: name, ...(points && points.length >= 2 ? { points } : {}) };
 		});
@@ -3337,6 +3425,10 @@ export class InfinitePaper {
 	 * (below it, in its frame and group). It takes the card's look and scale, and is typed in at once.
 	 */
 	addCardFrom(id: string, kind: "child" | "sibling"): void {
+		// A copy of a mother stands for her: a card added from it is one more child of hers.
+		const mine = this.canvas.nodes.get(id);
+		const of = mine ? this.ctx.data.node(mine).get() : undefined;
+		if (of?.motherCopy && of.ghostOf && this.canvas.nodes.has(of.ghostOf)) return this.addCardFrom(of.ghostOf, "child");
 		const node = this.canvas.nodes.get(id);
 		if (!node || this.locked) return;
 		const parentId = kind === "child" ? id : this.parentOfCard(id);
@@ -3359,7 +3451,10 @@ export class InfinitePaper {
 		const childAt = (from: TBox, kids: TBox[], size: { width: number; height: number }, per: number) => childPosition(from, kids, size, dir, { main: 80 * k * per, cross: 24 * k * per });
 		const siblingAt = (p: TBox, from: TBox, kids: TBox[], size: { width: number; height: number }, per: number) => siblingSlot(p, from, kids, size, rtl, 24 * k * per);
 		const size = { width, height };
-		const self: TBox = { id, x: node.x, y: node.y, width: node.width, height: node.height };
+		// Her copy beside her children stands for her there: the next child goes beside it, below the others.
+		const copy = kind === "child" ? this.copyOfMother(id) : null;
+		const from = copy ?? node;
+		const self: TBox = { id, x: from.x, y: from.y, width: from.width, height: from.height };
 		const pBox: TBox = { id: parent.id, x: parent.x, y: parent.y, width: parent.width, height: parent.height };
 		// In a frame (as in the grid): a sibling of a framed card, or a child of a card whose children are
 		// all framed, goes in that frame (not in a group), below its cards; the frame grows, nothing moves.
@@ -3412,6 +3507,7 @@ export class InfinitePaper {
 				made.moveTo({ x: round(pos.x), y: round(pos.y) });
 			} else this.clearOfOthers(made, 24 * k);
 			recordChild(this.ctx, this.canvas, parent, made, kind === "sibling" ? id : null);
+			if (kind === "child" && !f && !frame) this.copyBeside(node, [made]);
 			if (frame) this.saveLevel(parent.id, intoFrame(this.storedLevel(parent.id), [card], frame, `n-${card}`));
 			else if (kind === "sibling" && stored) this.saveLevel(parent.id, besideOf(this.storedLevel(parent.id), id, [card]));
 		});
@@ -3419,6 +3515,57 @@ export class InfinitePaper {
 		this.boardChanged();
 		this.draw();
 		this.startEdit(card, true);
+	}
+
+	/** The copy of `mother` beside her children, if she has one. */
+	private copyOfMother(mother: string): CanvasNodeLike | null {
+		for (const n of this.canvas.nodes.values()) {
+			const x = this.ctx.data.node(n).get();
+			if (x.motherCopy && x.ghostOf === mother) return n;
+		}
+		return null;
+	}
+
+	/**
+	 * The first child of a card inside a group or frame (setting, on by default, 11 Dec): a copy of
+	 * the mother where the child would go, the child (children) moved right beside it, so it shows
+	 * which card of the group they belong to. The copy is outside the hierarchy (no connector of its
+	 * own; the paper draws hers through it). Called inside the change that made the children.
+	 */
+	private copyBeside(mother: CanvasNodeLike, kids: CanvasNodeLike[]): void {
+		if (!(this.ctx.settings as { motherCopy?: boolean }).motherCopy || !kids.length) return;
+		if (nodeType(mother) === "group" || this.ctx.data.node(mother).get().kind) return;
+		if (!this.boxes.some((b) => b.cards.includes(mother.id)) || this.copyOfMother(mother.id)) return;
+		// Placed deep (own frame): where its children are is kept in that frame; left as it is.
+		if (this.ctx.data.node(mother).get().cardFrame || kids.some((n) => this.ctx.data.node(n).get().cardFrame)) return;
+		const k = this.ctx.data.node(mother).get().cardScale ?? 1;
+		const gap = 24 * k;
+		const dir = growthOf(this.canvas, mother);
+		const rtl = canvasDirection(this.canvas) === "rtl";
+		const back = dir === "left" || ((dir === "up" || dir === "down") && rtl);
+		const minX = Math.min(...kids.map((n) => n.x));
+		const maxX = Math.max(...kids.map((n) => n.x + n.width));
+		const top = Math.min(...kids.map((n) => n.y));
+		const w = mother.width;
+		const h = mother.height;
+		// Where the children began, they move along by its width.
+		const at = { x: back ? maxX - w : minX, y: top };
+		// As far from it as a child from its mother (the map's spacing), so later children line up with it.
+		const shift = (w + 80 * k) * (back ? -1 : 1);
+		const data = mother.getData() as unknown as Record<string, unknown>;
+		const look = { ...((data["x-opc"] as Record<string, unknown> | undefined) ?? {}) };
+		for (const key of ["cardFrame", "cardPos", "cardAt", "collapsed", "anchor", "linkSign", "paperCard", "ghostOf", "locked", "header", "mapDir", "mapHang", "innerOf", "edgeAt"]) delete look[key];
+		const id = randomId();
+		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
+		for (const n of kids) n.moveAndResize({ x: round(n.x + shift), y: n.y, width: n.width, height: n.height });
+		this.canvas.importData({ nodes: [{ ...data, id, x: round(at.x), y: round(at.y), width: w, height: h, "x-opc": { ...look, v: 1, ghostOf: mother.id, motherCopy: true } }] as never, edges: [] }, false);
+		const copy = this.canvas.nodes.get(id);
+		if (!copy) return;
+		this.clearOfOthers(copy, gap);
+		// Moved clear of other cards: its children stay right beside it.
+		const dx = copy.x - round(at.x);
+		const dy = copy.y - round(at.y);
+		if (dx || dy) for (const n of kids) n.moveAndResize({ x: round(n.x + dx), y: round(n.y + dy), width: n.width, height: n.height });
 	}
 
 	/** A sibling of a card with no mother: a new card of the same look beside it (no connector), then edited. */
@@ -4286,6 +4433,8 @@ export class InfinitePaper {
 			}
 			// On a right-angled piece: the first card hangs from that point, the others follow it as siblings.
 			if (hang && parentNode && cards[0]) this.hangFrom(parentNode, cards[0], hang);
+			// Dropped on Child of a card in a group: a copy of the mother beside them, as for a child made with +.
+			if (pick === "child" && parentNode && !(this.cam.f ?? "")) this.copyBeside(parentNode, cards.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) !== "group"));
 			if (!parent) return;
 			const level = this.storedLevel(parent);
 			const kids = this.kidsOf(parent);
@@ -5170,7 +5319,13 @@ export class InfinitePaper {
 			this.sel.delete(ed.id);
 			mutate(this.ctx, this.canvas, () => this.canvas.removeNode(node));
 		} else if (text !== (node.text ?? "")) {
-			mutate(this.ctx, this.canvas, () => node.setData({ ...node.getData(), text } as never));
+			mutate(this.ctx, this.canvas, () => {
+				node.setData({ ...node.getData(), text } as never);
+				// Typed in a copy of a mother: her text (the copy follows her).
+				const of = this.ctx.data.node(node).get();
+				const mother = of.motherCopy && of.ghostOf ? this.canvas.nodes.get(of.ghostOf) : undefined;
+				if (mother && nodeType(mother) === "text") mother.setData({ ...mother.getData(), text } as never);
+			});
 			// A new card of a map with a recorded layout: the map arranges itself again (as on the board), once it fits its text.
 			// Not where the card's mother has frames or groups: they keep their places (only Auto layout arranges them).
 			const mother = this.parentOfCard(node.id);

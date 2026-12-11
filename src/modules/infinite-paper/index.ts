@@ -27,6 +27,8 @@ interface Settings {
 	barOrder: string[];
 	/** Cards dragged in a group: the group grows with them (fluid) or keeps its borders (rigid: place them with the bars, out of the group when let go outside it). */
 	groupRigid: boolean;
+	/** A child of a card in a group: a copy of its mother (outside the hierarchy) is made where it goes, the child right beside it. */
+	motherCopy: boolean;
 }
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
@@ -43,12 +45,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -282,6 +284,10 @@ export const infinitePaperModule = defineModule<Settings>({
 			.setName(ctx.t("infinitePaper.edgeAsk.name"))
 			.setDesc(ctx.t("infinitePaper.edgeAsk.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.edgeAsk).onChange((v) => void ctx.updateSettings({ edgeAsk: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.motherCopy.name"))
+			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.motherCopy).onChange((v) => void ctx.updateSettings({ motherCopy: v })));
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.openAll.name"))
 			.setDesc(ctx.t("infinitePaper.openAll.desc"))
