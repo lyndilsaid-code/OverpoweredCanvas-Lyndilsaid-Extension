@@ -917,9 +917,25 @@ export const drawingModule = defineModule<DrawingSettings>({
 		const sessions = new Map<CanvasLike, InkSession>();
 		/** Drawings being resized by hand → the size their strokes are laid out for. */
 		const resizing = new Map<CanvasNodeLike, { width: number; height: number }>();
+		/** A card's own inner paper (drawn from inside it in the Infinite paper): on the board too, seen only within the card. */
+		const clipInner = (node: CanvasNodeLike, extra: { innerOf?: string }) => {
+			const card = extra.innerOf ? node.canvas?.nodes.get(extra.innerOf) : undefined;
+			if (!card) {
+				if (node.nodeEl.style.clipPath) node.nodeEl.style.clipPath = "";
+				return;
+			}
+			const top = Math.max(0, card.y - node.y);
+			const left = Math.max(0, card.x - node.x);
+			const right = Math.max(0, node.x + node.width - (card.x + card.width));
+			const bottom = Math.max(0, node.y + node.height - (card.y + card.height));
+			node.nodeEl.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+		};
 		const rerender = (node: CanvasNodeLike) => {
 			const extra = ctx.data.node(node).get();
-			if (extra.kind === "ink") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
+			if (extra.kind === "ink") {
+				renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
+				clipInner(node, extra);
+			}
 		};
 		/** Clicking ink selects / drags its carrier like a card (the card box itself is click-through). */
 		const forward = (node: CanvasNodeLike) => (evt: PointerEvent) => (node as unknown as { onPointerdown(e: PointerEvent): void }).onPointerdown(evt);
@@ -963,8 +979,10 @@ export const drawingModule = defineModule<DrawingSettings>({
 		ctx.decorateNodes({
 			apply: (node, extra) => {
 				patchDetach(node);
-				if (extra.kind === "ink" && nodeType(node) === "text") renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
-				else if (node.nodeEl.getAttribute("data-opc-kind") === "ink") renderInk(node, undefined, new Set(), forward(node));
+				if (extra.kind === "ink" && nodeType(node) === "text") {
+					renderInk(node, extra.strokes ?? [], sessions.get(node.canvas)?.selectedOf(node) ?? new Set(), forward(node), resizing.get(node), extra);
+					clipInner(node, extra);
+				} else if (node.nodeEl.getAttribute("data-opc-kind") === "ink") renderInk(node, undefined, new Set(), forward(node));
 			},
 			clear: (node) => {
 				if (node.nodeEl.getAttribute("data-opc-kind") === "ink") renderInk(node, undefined, new Set(), forward(node));

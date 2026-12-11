@@ -265,11 +265,15 @@ export class CardFaces {
 		});
 		if (!carriers.length) return;
 		const frames = new Map(carriers.map((c) => [c, carrierFrame(c, this.ctx.data.node(c).get())]));
-		const minX = Math.min(node.x, ...carriers.map((c) => c.x));
-		const minY = Math.min(node.y, ...carriers.map((c) => c.y));
-		const maxX = Math.max(node.x + node.width, ...carriers.map((c) => c.x + c.width));
-		const maxY = Math.max(node.y + node.height, ...carriers.map((c) => c.y + c.height));
+		// The card's own inner paper (drawn from inside it in the Infinite paper): seen only within the card.
+		const inner = carriers.some((c) => this.ctx.data.node(c).get().innerOf === node.id);
+		const out = inner ? [] : carriers;
+		const minX = Math.min(node.x, ...out.map((c) => c.x));
+		const minY = Math.min(node.y, ...out.map((c) => c.y));
+		const maxX = Math.max(node.x + node.width, ...out.map((c) => c.x + c.width));
+		const maxY = Math.max(node.y + node.height, ...out.map((c) => c.y + c.height));
 		const svg = card.createSvg("svg", { cls: fit ? ["opc-columns-ink", "is-fit"] : "opc-columns-ink" });
+		if (inner) svg.style.overflow = "hidden";
 		// At the card's own size, as the card is shown (see unscale).
 		const u = fit ? 1 : unscale(this.ctx, node);
 		svg.setAttribute("viewBox", `0 0 ${maxX - minX} ${maxY - minY}`);
