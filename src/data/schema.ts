@@ -442,6 +442,8 @@ export interface OpcNode {
 	paperCard?: boolean;
 	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */
 	ghostOf?: string;
+	/** Infinite paper: with ghostOf, a copy of the mother card (ghostOf) beside her children, outside the hierarchy (it shows which card of a group they belong to). */
+	motherCopy?: boolean;
 	/** The card's background: squares, lines or dots, like the paper's sheets (absent = plain). */
 	cardPattern?: PaperPattern;
 	locked?: boolean;
