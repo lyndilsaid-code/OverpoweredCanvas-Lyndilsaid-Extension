@@ -607,3 +607,35 @@ body.opc-mod-infinite-paper .opc-paper-box-handle.is-corner {
 	border-radius: 4px;
 	cursor: nwse-resize;
 }
+
+/* The map's "+" beside a selected card: a child, a sibling (as on the board). */
+body.opc-mod-infinite-paper .opc-paper-add-dot {
+	--opc-dot: 26px;
+	position: absolute;
+	width: var(--opc-dot);
+	height: var(--opc-dot);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	box-shadow: var(--shadow-s);
+	pointer-events: auto;
+	cursor: pointer;
+	touch-action: none;
+	z-index: 2;
+}
+body.opc-mod-infinite-paper .opc-paper-add-dot svg {
+	width: 70%;
+	height: 70%;
+}
+body.opc-mod-infinite-paper .opc-paper-add-dot.is-sibling {
+	background: var(--background-primary);
+	color: var(--interactive-accent);
+	border: 2px solid var(--interactive-accent);
+}
+body.opc-mod-infinite-paper .opc-paper-add-dot.at-right { left: calc(100% + var(--opc-dot) * 1.7); top: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-infinite-paper .opc-paper-add-dot.at-left { right: calc(100% + var(--opc-dot) * 1.7); top: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-infinite-paper .opc-paper-add-dot.at-down { top: calc(100% + var(--opc-dot) * 1.7); left: calc(50% - var(--opc-dot) / 2); }
+body.opc-mod-infinite-paper .opc-paper-add-dot.at-up { bottom: calc(100% + var(--opc-dot) * 1.7); left: calc(50% - var(--opc-dot) / 2); }
