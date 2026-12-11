@@ -5,6 +5,7 @@
  */
 import type { CanvasLike } from "../../internals/types";
 import type { Box } from "./layout";
+import type { PaperSpec } from "../../data/schema";
 
 export interface PaperApi {
 	/** The sheets of the page shown, top to bottom (none without a page format). */
@@ -13,6 +14,8 @@ export interface PaperApi {
 	addSheet(canvas: CanvasLike, quiet?: boolean): Box | null;
 	/** Opens the page format dialog. */
 	setUp(canvas: CanvasLike): void;
+	/** The canvas's page format with the default look (Settings) where it has none of its own (ruling, desk). */
+	spec(canvas: CanvasLike): PaperSpec | undefined;
 }
 
 export const paperHost: { api: PaperApi | null } = { api: null };

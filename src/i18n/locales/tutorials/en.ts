@@ -1138,7 +1138,7 @@ export const tutorialsEn = {
 	"tut.paper.add.task": "Click **+ Add a page** below the last sheet (or `Ctrl/Cmd+P` → **Add a page**).",
 	"tut.paper.add.touch": "Tap **+ Add a page** below the last sheet.",
 	"tut.paper.landscape.title": "Portrait or landscape",
-	"tut.paper.landscape.body": "**Page format…** changes the size or turns the sheets sideways at any time; the sheets keep their place and the pages you added. **Endless board** goes back to the infinite canvas.",
+	"tut.paper.landscape.body": "**Page format…** changes the size or turns the sheets sideways at any time; the sheets keep their place and the pages you added. **Endless board** goes back to the infinite canvas. Settings → Page format → **Default page format** sets what a new page format starts with: size, ruling, its color and width, and the desk around the sheets. Page formats without their own ruling or desk color use these too.",
 	"tut.paper.landscape.task": "`Ctrl/Cmd+P` → **Page format…** → turn on **Landscape** → **Use these pages**.",
 	"tut.paper.end.title": "Good to know",
 	"tut.paper.end.body": "**Export the pages as PDF** (`Ctrl/Cmd+P`) saves one PDF page per sheet, at the sheet's size, next to the canvas. On a tablet or phone the same command saves one picture per sheet instead.\n\nOn a canvas with pages, each page has its own sheets in the same format, so a branch moved to a page of its own starts on fresh paper.\n\nIn the Infinite paper the sheets lie on a desk; **One page at a time** (in **Page format…**) keeps the view on one sheet, turned with the arrows on the paper's bar.",

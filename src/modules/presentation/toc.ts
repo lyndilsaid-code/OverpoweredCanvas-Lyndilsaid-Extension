@@ -13,7 +13,7 @@ import { renderTitle, titleMarkdown } from "../../ui/card-title";
 import { plainTitle } from "../../ui/title-text";
 import { parentOf } from "../mindmap/tree";
 import { addSubmenu } from "../../ui/submenu";
-import { CardFaces } from "./card-face";
+import { CardFaces, unscale } from "./card-face";
 import { zoomAround, type View } from "./column-layout";
 import { mapModel } from "./map-model";
 import { cardToName, createNameBox, nameBox, nameOf, namedGroupsHost, nameToCard, relayoutAfter, setName, syncBoard } from "./named-groups";
@@ -2834,10 +2834,14 @@ export class TocView {
 			if (!drag || e.pointerId !== drag.id) return;
 			e.preventDefault();
 			e.stopPropagation();
-			const k = this.view.zoom || 1;
-			drag.size = { width: Math.max(MIN_CARD, Math.round(node.width + (e.clientX - drag.x) / k)), height: Math.max(MIN_CARD, Math.round(node.height + (e.clientY - drag.y) / k)) };
-			card.setCssProps({ "--opc-card-width": `${drag.size.width}px`, "--opc-card-height": `${drag.size.height}px` });
-			card.querySelector<HTMLElement>(":scope > .opc-columns-replica")?.setCssProps({ "--canvas-node-width": `${drag.size.width}px`, "--canvas-node-height": `${drag.size.height}px` });
+			// A card scaled in the Infinite paper is shown at its own size (u times its board size).
+			const u = unscale(this.ctx, node);
+			const k = (this.view.zoom || 1) * u;
+			const min = MIN_CARD / u;
+			const round = (v: number) => (u === 1 ? Math.round(v) : v);
+			drag.size = { width: Math.max(min, round(node.width + (e.clientX - drag.x) / k)), height: Math.max(min, round(node.height + (e.clientY - drag.y) / k)) };
+			card.setCssProps({ "--opc-card-width": `${drag.size.width * u}px`, "--opc-card-height": `${drag.size.height * u}px` });
+			card.querySelector<HTMLElement>(":scope > .opc-columns-replica")?.setCssProps({ "--canvas-node-width": `${drag.size.width * u}px`, "--canvas-node-height": `${drag.size.height * u}px` });
 		});
 		const end = (e: PointerEvent) => {
 			if (!drag || e.pointerId !== drag.id) return;

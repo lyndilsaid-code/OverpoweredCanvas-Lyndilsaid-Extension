@@ -590,7 +590,7 @@ export class InfinitePaper {
 
 	/** The page format's options (one page at a time, ruling, desk) and the sheets the bar shows. */
 	private readSpec(): void {
-		const spec = this.ctx.data.root(this.canvas).get().paper;
+		const spec = paperHost.api?.spec?.(this.canvas) ?? this.ctx.data.root(this.canvas).get().paper;
 		this.single = !!spec?.single && this.native.sheets.length > 0;
 		this.free = !!spec?.free && !this.single;
 		this.pattern = spec?.pattern;
@@ -706,7 +706,7 @@ export class InfinitePaper {
 	private readTheme(): PaperTheme {
 		const s = getComputedStyle(this.el);
 		const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback;
-		const spec = this.ctx.data.root(this.canvas).get().paper;
+		const spec = paperHost.api?.spec?.(this.canvas) ?? this.ctx.data.root(this.canvas).get().paper;
 		const link = Number((this.ctx.settings as { linkSize?: number }).linkSize);
 		return {
 			...(spec?.desk ? { desk: spec.desk } : {}),
@@ -2017,14 +2017,23 @@ export class InfinitePaper {
 	 * it was let go.
 	 */
 	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number): boolean {
-		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length) return false;
+		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length) {
+			logTrace("paper: connector edge: off", `ask ${!!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk}`, `pages ${!!pagesHost.api}`, `sheets ${this.sheets.length}`);
+			return false;
+		}
 		const card = this.cards.find((c) => c.id === from.from);
 		if (!card) return false;
 		const mx = card.x + card.w / 2;
 		const my = card.y + card.h / 2;
-		const sheet = this.sheets.find((s) => mx >= s.x && my >= s.y && mx <= s.x + s.width && my <= s.y + s.height);
+		// Its sheet: the one under its middle, else the one it overlaps most (a card standing over
+		// the edge, or one in a group reaching past it).
+		const overlap = (s: { x: number; y: number; width: number; height: number }) => Math.max(0, Math.min(card.x + card.w, s.x + s.width) - Math.max(card.x, s.x)) * Math.max(0, Math.min(card.y + card.h, s.y + s.height) - Math.max(card.y, s.y));
+		const sheet = this.sheets.find((s) => mx >= s.x && my >= s.y && mx <= s.x + s.width && my <= s.y + s.height) ?? [...this.sheets].filter((s) => overlap(s) > 0).sort((a, b) => overlap(b) - overlap(a))[0];
 		const p = this.toLocal(clientX, clientY);
-		if (!sheet || (p.x >= sheet.x && p.y >= sheet.y && p.x <= sheet.x + sheet.width && p.y <= sheet.y + sheet.height)) return false;
+		if (!sheet || (p.x >= sheet.x && p.y >= sheet.y && p.x <= sheet.x + sheet.width && p.y <= sheet.y + sheet.height)) {
+			logTrace("paper: connector edge: not past", sheet ? "inside its sheet" : "card on no sheet", `card ${Math.round(card.x)},${Math.round(card.y)} ${Math.round(card.w)}x${Math.round(card.h)}`, `end ${Math.round(p.x)},${Math.round(p.y)}`, `sheets ${this.sheets.map((s) => `${Math.round(s.x)},${Math.round(s.y)} ${Math.round(s.width)}x${Math.round(s.height)}`).join(" ")}`);
+			return false;
+		}
 		// The sign goes on the sheet, by the edge the connector crossed.
 		const m = Math.min(24 / this.cam.z, sheet.width / 2, sheet.height / 2);
 		const on = { x: Math.min(sheet.x + sheet.width - m, Math.max(sheet.x + m, p.x)), y: Math.min(sheet.y + sheet.height - m, Math.max(sheet.y + m, p.y)) };
@@ -2822,9 +2831,9 @@ export class InfinitePaper {
 			const start = sideAnchor(fb, fromSide);
 			const end = sideAnchor(tb, toSide);
 			const points = route === "straight" ? [start, end] : route === "orthogonal" || route === "astar" ? orthogonalRoute(start, fromSide, end, toSide, [fb, tb]) : undefined;
-			// To a frame: named after the card it comes from (the frame alone would not say whose it is).
+			// Named after the card it comes from (the frame alone would not say whose it is), to a frame or a card.
 			const mother = byId.get(e.from);
-			const name = !e.label && to.box ? (mother?.text ?? mother?.label ?? "").split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 40) ?? "" : e.label;
+			const name = !e.label ? (mother?.text ?? mother?.label ?? "").split("\n").find((l) => l.trim())?.replace(/^[#>*\-\s]+/, "").slice(0, 40) ?? "" : e.label;
 			const { points: _old, ...rest } = e;
 			return { ...rest, from: frame.id, fromSide, toSide, label: name, ...(points && points.length >= 2 ? { points } : {}) };
 		});
@@ -3572,6 +3581,9 @@ export class InfinitePaper {
 		const x = clientX - r.left;
 		const y = clientY - r.top;
 		// Still near the card and its choices: the choice under the finger (the choices stay put).
+		// A group's bars cover the whole group: a card in it under the finger shows its own choices.
+		const inBox = this.dropZone?.box ? this.cardUnder(clientX, clientY, moving) : null;
+		if (inBox) return this.showZone(inBox);
 		if (this.dropZone && !this.dropZone.edge) {
 			const hit = [...this.zoneEl.querySelectorAll<HTMLElement>(".opc-paper-zone")];
 			const slack = 6;
@@ -3761,7 +3773,7 @@ export class InfinitePaper {
 
 	/** The three choices around the card `target`, close to it: Child below, Sibling beside, Group on it (screen-sized, kept in view). */
 	private showZone(target: string): void {
-		if (this.dropZone?.target === target && !this.dropZone.edge) return;
+		if (this.dropZone?.target === target && !this.dropZone.edge && !this.dropZone.box) return;
 		const c = this.cards.find((v) => v.id === target);
 		if (!c) return this.clearDropZone();
 		this.dropZone = { target, pick: null, edge: false };
