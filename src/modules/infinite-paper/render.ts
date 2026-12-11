@@ -696,6 +696,9 @@ function drawRuling(g: CanvasRenderingContext2D, pattern: NonNullable<SheetPatte
 const SIDE: Record<PaperEdge["fromSide"], [number, number]> = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
 
 function sidePoint(c: PaperCard, side: PaperEdge["fromSide"]): { x: number; y: number } {
+	// A page link: its connector goes right into the round icon (which sits on a sheet's edge when the
+	// connector went past it), so it reads as going on through the link.
+	if (c.link) return { x: c.x + c.h * 0.32, y: c.y + c.h / 2 };
 	return side === "top" ? { x: c.x + c.w / 2, y: c.y } : side === "bottom" ? { x: c.x + c.w / 2, y: c.y + c.h } : side === "left" ? { x: c.x, y: c.y + c.h / 2 } : { x: c.x + c.w, y: c.y + c.h / 2 };
 }
 

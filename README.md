@@ -262,10 +262,13 @@ with the zoom like the writing; setting **Page link icon size**), on the board t
 **Show the page's name beside link icons** is on; drag it with a finger to move it; following it keeps the zoom last
 used on that page. A stroke that goes past its sheet's edge asks **Continue on a new page?** (next page or a new linked
 page, whose link sits on the sheet by that edge; setting **Ask to continue on a new page**); so does a connector pulled
-out of a card past the sheet's edge, and **New linked page** then connects it to the new page's sign; the new page starts
-with a copy of that card (text and look, `ghostOf`) by the edge the connector comes in from, the link back above it and a
-new card the connector goes on to, ready to type in (in **All pages as one map** the copy is hidden and the connector
-starts at the card itself). Hold a finger for **New card
+out of a card past the sheet's edge, and **New linked page** then puts the new page's sign right on that edge, the connector
+going out of the page through it; the new page starts with the link back right on the edge the connector comes in from,
+the connector going on from it to a new card ready to type in, and a copy of the card it came from (text and look,
+`ghostOf`) beside the link (in **All pages as one map** the copy is hidden and the connector starts at the card itself).
+Cards (one, the selected ones, or a group) dragged past their sheet's edge onto the desk ask the same: **New linked page**
+moves them to a new page, and each connector between them and a card left behind goes out through the link on that edge
+and, on the new page, comes in from the facing edge through the link back to them. Hold a finger for **New card
 here** (made as big on the paper as a card looks at that zoom: deep in the zoom it is tiny on the board, `cardScale`).
 The pen bar keeps its own lasso for strokes only (move, resize, delete, lock, **Move to another page**). **Link to a new page (with a copy of this card)** (selected card's bar or its menu) puts a link sign beside the card
 and starts the new page with an editable copy of the card (text and look) and the link back above it.
