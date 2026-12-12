@@ -1,3 +1,4 @@
+import { betterDefaultsHost } from "./api";
 import { Setting, type Menu } from "obsidian";
 import { defineModule } from "../../core/module";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -259,6 +260,10 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 			if (s.newColor && !node.color) node.setColor(s.newColor);
 			if (Object.keys(patch).length) ctx.data.node(node).set(patch, { history: false });
 		};
+		betterDefaultsHost.api = { styleNew };
+		ctx.register(() => {
+			if (betterDefaultsHost.api?.styleNew === styleNew) betterDefaultsHost.api = null;
+		});
 		const lookWanted = () => {
 			const s = ctx.settings;
 			return !!(s.newColor || s.newBackground || s.newBorder || s.newBorderWidth || s.newBorderColor || s.newFontSize || s.newFont || s.newAlign);

@@ -42,8 +42,8 @@ export function layoutTargets(canvas: CanvasLike, scope: LayoutSettings["scope"]
 	// Drawings (ink, lines, guides) are not cards to arrange: lines follow the cards they connect.
 	// Page links on a sheet's edge and copies of a mother beside her children are placed by the paper, not here.
 	const placedElsewhere = (n: CanvasNodeLike) => {
-		const x = n.unknownData?.[SCHEMA_KEY] as { linkSign?: boolean; edgeAt?: string; motherCopy?: boolean } | undefined;
-		return !!(x?.edgeAt || x?.motherCopy);
+		const x = n.unknownData?.[SCHEMA_KEY] as { linkSign?: boolean; edgeAt?: string; motherCopy?: boolean; ghostOf?: string } | undefined;
+		return !!(x?.edgeAt || x?.motherCopy || x?.ghostOf);
 	};
 	const usable = (n: CanvasNodeLike) => nodeType(n) !== "group" && !isDrawingNode(n) && !placedElsewhere(n) && !n.id.includes("~") && !isOutOfView(n);
 	const all = [...canvas.nodes.values()].filter(usable);

@@ -154,15 +154,21 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.on("data-load", (c) => changed(c));
 		ctx.on("history-apply", (c) => changed(c));
 		ctx.on("root-extra-change", (c) => changed(c));
-		const ws = ctx.app.workspace as unknown as { on(name: string, cb: (canvas: CanvasLike) => void): EventRef };
+		const ws = ctx.app.workspace as unknown as { on(name: string, cb: (canvas: CanvasLike, nodes?: CanvasNodeLike[]) => void): EventRef };
 		// Another page shown (the index, a link, the pages bar): the paper goes with it.
 		ctx.registerEvent(ws.on("overpowered-canvas:page-shown", (c) => papers.get(c)?.pageShown()));
 		ctx.registerEvent(ws.on("overpowered-canvas:paper-changed", (c) => papers.get(c)?.refresh()));
 		// Auto layout moved the cards: page links set on a sheet's edge go back onto it.
-		ctx.registerEvent(ws.on("overpowered-canvas:layout-applied", (c) => {
+		ctx.registerEvent(ws.on("overpowered-canvas:layout-applied", (c, nodes) => {
 			const paper = papers.get(c);
-			// After the layout's animation has ended (it moves the cards to where the layout put them).
-			if (paper) window.setTimeout(() => paper.placeCopies(), 450);
+			// After the layout's animation has ended (it moves the cards to where the layout put them):
+			// copies of mothers beside their children, the map back on its sheet, link signs on the edge.
+			if (paper)
+				window.setTimeout(() => {
+					paper.placeCopies();
+					paper.keepInSheets(nodes ?? []);
+					paper.snapEdgeSigns();
+				}, 450);
 			paper?.snapEdgeSigns();
 		}));
 		// A stroke drawn from inside a card: it is that card's own.

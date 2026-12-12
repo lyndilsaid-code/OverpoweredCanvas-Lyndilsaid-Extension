@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { betterDefaultsHost } from "../better-defaults/api";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { Menu, Notice, setIcon, type App } from "obsidian";
@@ -920,11 +921,12 @@ export class InfinitePaper {
 		let z = cam.f ? cam.z : Math.max(MIN_ZOOM, cam.z);
 		const sheet = this.single ? this.sheets[this.sheetIdx] : undefined;
 		if (!sheet) return z === cam.z ? cam : { ...cam, z };
-		// One page at a time: the view stays on the sheet (it can't zoom out past the whole sheet).
+		// One page at a time: the view stays on the sheet. It can zoom out well past the whole
+		// sheet (a quarter of it on screen), so a page with a big map still fits.
 		const r = this.el.getBoundingClientRect();
 		const w = Math.max(1, r.width);
 		const h = Math.max(1, r.height);
-		z = Math.max(z, Math.min(w / sheet.width, h / sheet.height) * 0.96);
+		z = Math.max(z, Math.min(w / sheet.width, h / sheet.height) * 0.25);
 		// It moves freely over the sheet, up to an edge in the middle of the view (more turns the page).
 		const keep = (c: number, start: number, size: number) => Math.min(start + size, Math.max(start, c));
 		return { ...cam, z, cx: keep(cam.cx, sheet.x, sheet.width), cy: keep(cam.cy, sheet.y, sheet.height) };
@@ -1622,7 +1624,7 @@ export class InfinitePaper {
 	}
 
 	/** Rigid groups: cards let go outside their group leave it (they stay in its frame, where they were let go). */
-	private leaveGroups(cards: { id: string; parent: string }[]): void {
+	private leaveGroups(cards: { id: string; parent: string }[], arrange = true): void {
 		mutate(this.ctx, this.canvas, () => {
 			for (const { id, parent } of cards) {
 				const level = this.storedLevel(parent);
@@ -1631,7 +1633,7 @@ export class InfinitePaper {
 			}
 		});
 		this.boardChanged();
-		this.arrangeAgain(cards.map((c) => c.id));
+		if (arrange) this.arrangeAgain(cards.map((c) => c.id));
 	}
 
 	/**
@@ -2414,10 +2416,10 @@ export class InfinitePaper {
 	 * left behind goes out through the sheet's edge to the link there, and on the new page comes in
 	 * from the edge, through the link back, to them.
 	 */
-	private askCardEdge(drag: PaperCard[], dx: number, dy: number): void {
-		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length || this.cam.f || this.locked) return;
+	private askCardEdge(drag: PaperCard[], dx: number, dy: number): boolean {
+		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length || this.cam.f || this.locked) return false;
 		const cards = drag.filter((c) => !c.group && !c.bare && this.canvas.nodes.has(c.id) && !pagesHost.api!.isLink(this.canvas, c.id));
-		if (!cards.length || (!dx && !dy)) return;
+		if (!cards.length || (!dx && !dy)) return false;
 		// Where the cards stand now (moved already), and where they were.
 		const nodes = cards.map((c) => this.canvas.nodes.get(c.id)!);
 		const box = (mx: number, my: number) => {
@@ -2432,7 +2434,7 @@ export class InfinitePaper {
 		const on = (q: { x: number; y: number }) => this.sheets.find((s) => q.x >= s.x && q.y >= s.y && q.x <= s.x + s.width && q.y <= s.y + s.height);
 		const sheet = on({ x: before.cx, y: before.cy });
 		// Off its sheet onto the desk; another sheet of this page is only a move.
-		if (!sheet || on({ x: after.cx, y: after.cy })) return;
+		if (!sheet || on({ x: after.cx, y: after.cy })) return false;
 		const p = { x: after.cx, y: after.cy };
 		const side = crossedEdge(sheet, p);
 		const cross = onEdge(sheet, side, p);
@@ -2443,6 +2445,7 @@ export class InfinitePaper {
 			{ label: t("infinitePaper.edge.linked"), cta: true, run: () => this.cardsToNewPage(ids, side, cross, this.sheets.indexOf(sheet)) },
 			{ label: t("infinitePaper.edge.no"), run: () => undefined },
 		]);
+		return true;
 	}
 
 	/** Moves cards to a new page linked from the sheet's edge they went over (see askCardEdge). */
@@ -3648,7 +3651,7 @@ export class InfinitePaper {
 			recordChild(this.ctx, this.canvas, parent, made, kind === "sibling" ? id : null);
 			if (kind === "child" && !f && !frame) this.copyBeside(node, [made]);
 			if (frame) this.saveLevel(parent.id, intoFrame(this.storedLevel(parent.id), [card], frame, `n-${card}`));
-			else if (kind === "sibling" && stored) this.saveLevel(parent.id, besideOf(this.storedLevel(parent.id), id, [card]));
+			else if (kind === "sibling" && stored) this.saveLevel(parent.id, besideOf(this.storedLevel(parent.id), id, [card], this.kidsOf(parent.id), this.groupedSide(parent.id, id) ?? "bottom"));
 		});
 		this.sel = new Set([card]);
 		this.boardChanged();
@@ -3712,6 +3715,67 @@ export class InfinitePaper {
 	 * (with their branches) move along to make room for it, the way the map grows. Copies already in
 	 * place stay. One undo step.
 	 */
+	/**
+	 * After auto layout: a map that came out past the edges of its sheet is moved back onto it as a
+	 * whole (12 Dec: the layout grew a map out of the page). Bigger than the sheet, it starts at the
+	 * sheet's start corner. Copies of mothers go with it; link signs go back onto the edge after.
+	 */
+	keepInSheets(moved: readonly CanvasNodeLike[]): void {
+		if (this.destroyed || this.canvas.readonly) return;
+		const pages = pagesHost.api;
+		const byPage = new Map<string, CanvasNodeLike[]>();
+		const ids = new Set(moved.map((n) => n.id));
+		for (const n of this.canvas.nodes.values()) {
+			const x = this.ctx.data.node(n).get();
+			// The cards laid out, and the copies of their mothers (placed beside them).
+			if (!ids.has(n.id) && !(x.motherCopy && x.ghostOf && ids.has(x.ghostOf))) continue;
+			if (x.edgeAt || x.linkSign || x.kind === "ink" || nodeType(n) === "group" || isOffBoard(n)) continue;
+			const page = pages?.pageOf(n) ?? "";
+			const list = byPage.get(page) ?? [];
+			list.push(n);
+			byPage.set(page, list);
+		}
+		const rtl = canvasDirection(this.canvas) === "rtl";
+		const work: (() => void)[] = [];
+		for (const [page, list] of byPage) {
+			const sheets = this.sheetsOfPage(page, 1);
+			if (!sheets.length || !list.length) continue;
+			const x0 = Math.min(...list.map((n) => n.x));
+			const y0 = Math.min(...list.map((n) => n.y));
+			const x1 = Math.max(...list.map((n) => n.x + n.width));
+			const y1 = Math.max(...list.map((n) => n.y + n.height));
+			// The sheet the map is mostly on (else the nearest one).
+			let sheet = sheets[0]!;
+			let best = -Infinity;
+			for (const sh of sheets) {
+				const ox = Math.min(x1, sh.x + sh.width) - Math.max(x0, sh.x);
+				const oy = Math.min(y1, sh.y + sh.height) - Math.max(y0, sh.y);
+				const score = ox > 0 && oy > 0 ? ox * oy : -Math.hypot((x0 + x1) / 2 - (sh.x + sh.width / 2), (y0 + y1) / 2 - (sh.y + sh.height / 2));
+				if (score > best) (best = score, (sheet = sh));
+			}
+			const k = Math.min(...list.map((n) => this.ctx.data.node(n).get().cardScale ?? 1));
+			const m = Math.min(40 * k, sheet.width / 20, sheet.height / 20);
+			const fit = (lo: number, hi: number, start: number, size: number, fromEnd: boolean): number => {
+				if (hi - lo + 2 * m > size) return fromEnd ? start + size - m - hi : start + m - lo;
+				if (lo < start + m) return start + m - lo;
+				if (hi > start + size - m) return start + size - m - hi;
+				return 0;
+			};
+			const dx = fit(x0, x1, sheet.x, sheet.width, rtl);
+			const dy = fit(y0, y1, sheet.y, sheet.height, false);
+			if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+			logTrace("paper: map kept on its sheet", `${list.length} cards`, `moved ${Math.round(dx)},${Math.round(dy)}`);
+			work.push(() => {
+				for (const n of list) n.moveTo({ x: k >= 1 ? Math.round(n.x + dx) : n.x + dx, y: k >= 1 ? Math.round(n.y + dy) : n.y + dy });
+			});
+		}
+		if (!work.length) return;
+		mutate(this.ctx, this.canvas, () => {
+			for (const w of work) w();
+		});
+		this.boardChanged();
+	}
+
 	placeCopies(): void {
 		if (this.destroyed || this.canvas.readonly) return;
 		const work: (() => void)[] = [];
@@ -3863,6 +3927,7 @@ export class InfinitePaper {
 						const box = { x: lx + (n.x - ox) * k * per, y: ly + (n.y - oy) * k * per, w: n.width * k * per, h: n.height * k * per };
 						if (k !== 1 && nodeType(n) !== "group") this.ctx.data.node(n).set({ cardScale: (this.ctx.data.node(n).get().cardScale ?? 1) * k });
 						if (target) copyCardStyle(this.ctx, target, n, true, true);
+					else betterDefaultsHost.api?.styleNew(n);
 						this.storeCard(n, deep, box);
 					}
 					this.textSized(made, target ?? null);
@@ -3879,6 +3944,7 @@ export class InfinitePaper {
 					if (k !== 1 && nodeType(n) !== "group") this.ctx.data.node(n).set({ cardScale: (this.ctx.data.node(n).get().cardScale ?? 1) * k });
 					n.moveAndResize({ x: k >= 1 ? Math.round(nx) : nx, y: k >= 1 ? Math.round(ny) : ny, width: w0 * k, height: h0 * k });
 					if (target) copyCardStyle(this.ctx, target, n, true, true);
+					else betterDefaultsHost.api?.styleNew(n);
 				}
 				this.textSized(made, target ?? null);
 				all.push(...made);
@@ -3891,7 +3957,7 @@ export class InfinitePaper {
 			if (target && parent && tops.length) {
 				const ids = tops.map((n) => n.id);
 				if (zone?.pick === "group") this.saveLevel(parent, groupWith(this.storedLevel(parent), this.kidsOf(parent), target.id, ids, `g-${Date.now().toString(36)}`));
-				else if (zone?.pick === "sibling" && this.levels.some((l) => l.parent === parent)) this.saveLevel(parent, besideOf(this.storedLevel(parent), target.id, ids));
+				else if (zone?.pick === "sibling" && this.levels.some((l) => l.parent === parent)) this.saveLevel(parent, besideOf(this.storedLevel(parent), target.id, ids, this.kidsOf(parent), this.groupedSide(parent, target.id) ?? "bottom"));
 			}
 		});
 		if (!ok || !tops.length) return false;
@@ -4191,6 +4257,17 @@ export class InfinitePaper {
 	}
 
 	/** The level of `parent` as stored now, fitted to its children. */
+	/** The side a sibling of `target` goes on inside its group (null: `target` is in no group). */
+	private groupedSide(parent: string, target: string): Side | null {
+		const block = this.storedLevel(parent).arr.rows.flat().find((b) => cardsOf(b.tree).includes(target));
+		if (!block || !(isGroup(block) || typeof block.tree !== "string")) return null;
+		const tn = this.canvas.nodes.get(target);
+		const pn = this.canvas.nodes.get(parent);
+		const dir = tn && pn ? directionBetween(pn, tn) : "right";
+		if (dir === "right" || dir === "left") return "bottom";
+		return canvasDirection(this.canvas) === "rtl" ? "left" : "right";
+	}
+
 	private storedLevel(parent: string): Level {
 		const root = this.ctx.data.root(this.canvas).get();
 		return levelOf(root.tocLayouts?.[parent], root.tocFrames?.[parent], this.kidsOf(parent), this.look().perRow);
@@ -4413,9 +4490,16 @@ export class InfinitePaper {
 		const outline = this.zoneEl.createDiv({ cls: "opc-paper-zone-card" });
 		outline.setCssStyles({ left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
 		const gap = 8;
+		// Child the way the map grows, Sibling across it (11 Dec: in a map growing right, Child sat below and Sibling beside: inverted).
+		const tn = this.canvas.nodes.get(target);
+		const grow = tn ? growthOf(this.canvas, tn) : "right";
+		const right = { x: b.x + b.w + gap, y: b.y + b.h / 2 - PICK_H / 2 };
+		const left = { x: b.x - gap - PICK_W, y: b.y + b.h / 2 - PICK_H / 2 };
+		const below = { x: b.x + b.w / 2 - PICK_W / 2, y: b.y + b.h + gap };
+		const above = { x: b.x + b.w / 2 - PICK_W / 2, y: b.y - PICK_H - gap };
 		const at: Record<"child" | "sibling" | "group", { x: number; y: number }> = {
-			child: { x: b.x + b.w / 2 - PICK_W / 2, y: b.y + b.h + gap },
-			sibling: { x: b.x + b.w + gap, y: b.y + b.h / 2 - PICK_H / 2 },
+			child: grow === "right" ? right : grow === "left" ? left : grow === "up" ? above : below,
+			sibling: grow === "down" || grow === "up" ? (canvasDirection(this.canvas) === "rtl" ? left : right) : below,
 			group: { x: b.x + b.w / 2 - PICK_W / 2, y: b.y + b.h / 2 - PICK_H / 2 },
 		};
 		// A card too small for the choice on it: Group goes above it.
@@ -4505,7 +4589,9 @@ export class InfinitePaper {
 		if (outSide && !box) return;
 		const parent = box ? box.parent : pick === "child" ? target : this.parentOfCard(target);
 		const parentNode = parent ? this.canvas.nodes.get(parent) : undefined;
-		const side = placeSide(pick);
+		// A sibling of a card in a group or sub-group joins that group, right after the card (below it
+		// in a map growing sideways, beside it in one growing up or down), as a card dropped at its edge.
+		const side = placeSide(pick) ?? (pick === "sibling" && parent ? this.groupedSide(parent, target) : null);
 		// Never under itself or under one of its own branch.
 		const below = (id: string): Set<string> => {
 			const out = new Set<string>();
@@ -6031,8 +6117,13 @@ export class InfinitePaper {
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
 				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
-				else if (leaving.length) this.leaveGroups(leaving);
-				else if (press.drag?.length) this.askCardEdge(press.drag, press.dx ?? 0, press.dy ?? 0);
+				else {
+					// Past the sheet's edge: the new-page question, also for cards taken out of a group
+					// (12 Dec: a card dragged out of its group over the top edge was never asked). While
+					// it is asked, the map does not arrange itself again (that would pull the card back).
+					const asked = !!press.drag?.length && this.askCardEdge(press.drag, press.dx ?? 0, press.dy ?? 0);
+					if (leaving.length) this.leaveGroups(leaving, !asked);
+				}
 			} else if (press.badge) {
 				if (!press.moved) this.toggleFold(press.badge);
 			} else if (press.box && !press.moved) {

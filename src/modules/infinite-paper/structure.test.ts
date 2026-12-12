@@ -79,14 +79,14 @@ describe("paper frames and groups in the grid's data", () => {
 		expect(o.indexOf("c")).toBe(o.indexOf("a") + 1);
 	});
 
-	it("a sibling goes into the frame of its card, not into its group", () => {
+	it("a sibling of a grouped card joins its group, right after it", () => {
 		const five = [...kids, "e"];
 		let lv = groupWith(levelOf(undefined, undefined, five, 3), five, "a", ["b"], "f");
 		lv = groupWith(lv, five, "a", ["c"], "g1");
-		lv = besideOf(lv, "a", ["e"]);
+		lv = besideOf(lv, "a", ["e"], five, "bottom");
 		expect(frameOf(lv, "e")).toBe(1);
 		const g = lv.arr.rows.flat().find(isGroup)!;
-		expect(cardsOf(g.tree).sort()).toEqual(["a", "c"]);
+		expect(cardsOf(g.tree).sort()).toEqual(["a", "c", "e"]);
 	});
 
 	it("a sibling of an ungrouped card in a frame stays in that frame", () => {
