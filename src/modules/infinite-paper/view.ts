@@ -527,8 +527,10 @@ export class InfinitePaper {
 		const lines: PaperEdge[] = [];
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
-			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl))) continue;
 			const extra = this.ctx.data.node(n).get();
+			// The card zoomed into from the grid or the column view (and its drawings) is drawn even when the board hides it.
+			const into = this.over && (n.id === this.over.id || extra.anchor === this.over.id || extra.innerOf === this.over.id);
+			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl)) && !into) continue;
 			const type = nodeType(n);
 			// In the map of all pages a copy of another page's card is not drawn: its connectors start at the card itself.
 			if (this.allPages && extra.ghostOf && this.canvas.nodes.has(extra.ghostOf)) {
@@ -1410,6 +1412,14 @@ export class InfinitePaper {
 	/** Over the grid or the column view, on card `node` where it shows there (`rect`, on screen). */
 	enterFrom(node: CanvasNodeLike, rect: { left: number; top: number; width: number; height: number }, done: () => void): void {
 		if (this.over) this.leaveOver(false);
+		// The grid or the column view may show a page other than the board's: the paper turns to the card's own page
+		// (12 Dec: zooming into a card from the grid showed an empty grey sheet, the card being on another page).
+		const pages = pagesHost.api;
+		const page = pages?.pageOf(node) ?? "";
+		if (pages && page !== pages.current(this.canvas)) {
+			pages.show(this.canvas, page);
+			this.pageShown();
+		}
 		const prev = this.camera();
 		this.over = { id: node.id, width: rect.width, prev, done };
 		this.overLeaving = false;
@@ -1418,7 +1428,11 @@ export class InfinitePaper {
 		const z = rect.width / Math.max(1, node.width);
 		const sx = rect.left + rect.width / 2 - (r.left + r.width / 2);
 		const sy = rect.top + rect.height / 2 - (r.top + r.height / 2);
+		// No glide (turning the page starts one to its first sheet) takes the view away from the card.
+		this.stopFly();
 		this.setCamera({ cx: node.x + node.width / 2 - sx / z, cy: node.y + node.height / 2 - sy / z, z });
+		// Drawn even when the board hides it (a branch folded on the board, a hidden layer): the view showed it.
+		this.boardChanged();
 		this.renderBar();
 		this.request();
 	}
@@ -1459,6 +1473,7 @@ export class InfinitePaper {
 		this.handoff = null;
 		this.canvas.wrapperEl.removeClass("opc-paper-over");
 		if (this.inking) inkHost.api?.stop(this.canvas);
+		this.boardChanged();
 		this.setCamera(o.prev);
 		this.renderBar();
 		if (notify) o.done();
