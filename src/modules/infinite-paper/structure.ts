@@ -67,15 +67,18 @@ export function groupWith(level: Level, children: readonly string[], target: str
 }
 
 /**
- * `cells` put beside `target` as its siblings, in its frame. Not in its group: a card joins a
- * group only through "Group with this" (as in the grid); beside a grouped card it goes in the
- * frame on a row of its own.
+ * `cells` put beside `target` as its siblings, in its frame. Beside a card of a group or sub-group
+ * they join that group, right after the card on `side` (as a card dropped at its edge); beside an
+ * ungrouped card they go next to it in the frame.
  */
-export function besideOf(level: Level, target: string, cells: readonly string[]): Level {
+export function besideOf(level: Level, target: string, cells: readonly string[], children?: readonly string[], side: Side = "bottom"): Level {
 	const moved = cells.filter((c) => c !== target);
 	if (!moved.length) return level;
 	const block = level.arr.rows.flat().find((b) => cardsOf(b.tree).includes(target));
-	if (block && isGroup(block)) return intoFrame(level, moved, frameOf(level, target), `f-${moved[0]}`);
+	if (block && (isGroup(block) || typeof block.tree !== "string")) {
+		if (children) return placeAt(level, children, target, moved, side, `s-${moved[0]}`);
+		return intoFrame(level, moved, frameOf(level, target), `f-${moved[0]}`);
+	}
 	const base = without(level, moved);
 	const arr = insertCells(base.arr, moved, target);
 	return { arr, frames: withFrame(arr, base.frames, moved, frameOf(base, target)) };

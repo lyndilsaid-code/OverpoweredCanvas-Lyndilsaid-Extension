@@ -638,6 +638,10 @@ body.opc-mod-presentation .opc-toc-zoom {
 	top: 0;
 	transform-origin: 0 0;
 }
+/* While pinching: one layer that only scales (painted again sharp once the fingers lift). */
+body.opc-mod-presentation .opc-toc-zoom.is-pinching {
+	will-change: transform;
+}
 /* The frames of a level side by side (a card dragged out of the frame starts a new one). */
 /* The frames of a level: in lines, read left to right and line by line. */
 body.opc-mod-presentation .opc-toc-frames {

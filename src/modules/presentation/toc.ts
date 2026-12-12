@@ -1270,8 +1270,25 @@ export class TocView {
 		return this.pensDown.size > 0 && Date.now() - this.penLast < PEN_STALE_MS;
 	}
 
+	/**
+	 * After a pinch: the zoomed grid is painted again at its new zoom. While pinching it is one
+	 * layer (will-change) that only scales; the iPad otherwise kept painting old tiles over new
+	 * ones at high zoom, so letters faded, doubled or vanished (12 Dec, "il solito glitch").
+	 */
+	private sharpen(): void {
+		const el = this.zoomEl;
+		el.win.requestAnimationFrame(() => {
+			el.removeClass("is-pinching");
+			const t = el.style.transform;
+			el.style.transform = "";
+			void el.offsetWidth;
+			el.style.transform = t;
+		});
+	}
+
 	private startPinch(a: { x: number; y: number }, b: { x: number; y: number }): void {
 		this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.view.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+		this.zoomEl.addClass("is-pinching");
 		this.clearLongPress();
 		this.cancelDrag();
 		this.dropLasso();
@@ -1342,6 +1359,7 @@ export class TocView {
 		if (evt.pointerType !== "touch" || !this.fingers.delete(evt.pointerId)) return;
 		if (this.fingers.size < 2 && this.pinch) logTrace("grid: pinch end", `#${evt.pointerId} lifted`, `zoom ${this.view.zoom.toFixed(2)}`);
 		if (this.fingers.size < 2) {
+			if (this.pinch) this.sharpen();
 			this.pinch = null;
 			this.zoomInto.end();
 		}

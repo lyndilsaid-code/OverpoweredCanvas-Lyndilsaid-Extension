@@ -275,6 +275,8 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 		const fittedText = new WeakMap<CanvasNodeLike, string>();
 		/** Cards whose width the command asked to fit again. */
 		const refitWidth = new WeakSet<CanvasNodeLike>();
+		/** Cards "Fit text" was asked for: what their height became is written to the debug log. */
+		const refitHeight = new WeakSet<CanvasNodeLike>();
 
 		// A card that keeps resizing itself (its new size changes what it measures) froze the app:
 		// nothing could be pressed, even after a restart (10 Dec). More than LOOP_MAX automatic
@@ -380,8 +382,15 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				}
 			}
 			const target = neededHeight(node);
-			if (target === null) return;
+			const asked = refitHeight.has(node);
+			refitHeight.delete(node);
+			if (target === null) {
+				if (asked) logTrace("fit text: height not measured", node.id, `${Math.round(node.width)}x${Math.round(node.height)}`);
+				return;
+			}
 			const height = Math.max(min, shapeMin?.height ?? 0, rnd(target));
+			// What "Fit text" did to the height (12 Dec: cards kept empty room below their text).
+			if (asked) logTrace("fit text: height", node.id, `${Math.round(node.width)}x${Math.round(node.height)} -> ${Math.round(height)}`, `scale ${k}`, `mode ${mode}`);
 			// A width within a pixel was left alone above: resizing to the same size would still
 			// redraw the card's arrows (and drop a label the core has just opened for editing).
 			if (Math.abs(height - node.height) <= tol && !widthChanged) return;
@@ -633,7 +642,7 @@ export const autoResizeModule = defineModule<AutoResizeSettings>({
 				return !soft || !(extra.sizedByHand || extra.drawingCard || inked.has(n.id));
 			});
 			if (!nodes.length) return;
-			for (const node of nodes) refitWidth.add(node);
+			for (const node of nodes) (refitWidth.add(node), refitHeight.add(node));
 			mutate(ctx, canvas, () => {
 				for (const node of nodes) ctx.data.node(node).set({ ...PATCH.fit, sizedByHand: undefined });
 			});
