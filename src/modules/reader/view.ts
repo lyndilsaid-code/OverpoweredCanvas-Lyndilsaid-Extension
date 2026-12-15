@@ -4,6 +4,7 @@
  * the grid, the columns, a note or the drawer it becomes its words with a 📖 link in front, the
  * same link PDF++ writes for a PDF. A tap on a highlight leads to the notes that link to it.
  */
+import { logTrace } from "../../core/log";
 import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -76,7 +77,7 @@ interface Press {
 	dragged: boolean;
 	area?: HTMLElement;
 	/** The highlighter: where the drag over the text started. */
-	mark?: { start: { node: Node; offset: number } | null };
+	mark?: { start: { node: Node; offset: number } | null; range?: Range };
 	lasso?: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement };
 }
 
@@ -104,6 +105,9 @@ export class ReaderView extends FileView {
 	private made: { id: string; color?: string }[] = [];
 	private press: Press | null = null;
 	private selTimer = 0;
+	/** The highlighter's latest point, drawn at the next frame. */
+	private markAt: { x: number; y: number } | null = null;
+	private markFrame = 0;
 	private posTimer = 0;
 	private refsTimer = 0;
 	private cleanups: (() => void)[] = [];
@@ -567,8 +571,11 @@ export class ReaderView extends FileView {
 		this.made.push(before ? { id: h.id, color: was } : { id: h.id });
 		if (this.made.length > 100) this.made.shift();
 		this.bar.querySelector(".opc-reader-undo")?.removeClass("is-disabled");
-		void this.ctx.updateSettings({ lastColor: color });
+		// Saved only when it changes (each save writes all the settings).
+		if (this.ctx.settings.lastColor !== color) void this.ctx.updateSettings({ lastColor: color });
+		const t0 = performance.now();
 		this.redrawHighlights();
+		logTrace("reader: highlight made", `${this.store?.all().length ?? 0} in this book`, `drawn again in ${Math.round(performance.now() - t0)} ms`);
 		const e = this.entry(h.id) ?? null;
 		// While a drawer is open, new highlights go into it (setting).
 		if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
@@ -900,7 +907,10 @@ export class ReaderView extends FileView {
 		if (this.mode === "mark" && !key) {
 			e.preventDefault();
 			document.getSelection()?.removeAllRanges();
-			this.press = { ...base, key: null, mark: { start: this.caretIn(e.clientX, e.clientY) } };
+			if (s instanceof PdfSurface) s.marking = true;
+			const start = this.caretIn(e.clientX, e.clientY);
+			logTrace("reader: highlighter down", e.pointerType, `${Math.round(e.clientX)},${Math.round(e.clientY)}`, s instanceof PdfSurface ? s.describe(start) : start ? "text" : "none");
+			this.press = { ...base, key: null, mark: { start } };
 			return;
 		}
 		if (this.mode === "area") {
@@ -946,7 +956,15 @@ export class ReaderView extends FileView {
 		if (p.mark) {
 			e.preventDefault();
 			p.moved ||= far;
-			return this.markTo(p, e.clientX, e.clientY);
+			// Once a frame: the pen reports far more moves than the screen shows (each one measured the page's words).
+			this.markAt = { x: e.clientX, y: e.clientY };
+			if (!this.markFrame)
+				this.markFrame = window.requestAnimationFrame(() => {
+					this.markFrame = 0;
+					const at = this.markAt;
+					if (at && this.press === p) this.markTo(p, at.x, at.y);
+				});
+			return;
 		}
 		if (p.lasso) {
 			e.preventDefault();
@@ -971,7 +989,14 @@ export class ReaderView extends FileView {
 		if (p.mark) {
 			this.markTo(p, e.clientX, e.clientY);
 			this.endPress();
-			const place = this.surface?.selection();
+			const s = this.surface;
+			const place = s instanceof PdfSurface ? (p.mark.range ? s.placeOfRange(p.mark.range) : null) : s?.selection();
+			if (s instanceof PdfSurface) {
+				s.marking = false;
+				const at = this.caretIn(e.clientX, e.clientY);
+				const txt = place?.text ?? "";
+				logTrace("reader: highlighter up", `start ${s.describe(p.mark.start)}`, `end ${s.describe(at)}`, place ? `${place.anchor} ${txt.length} chars "${txt.slice(0, 30)}…${txt.slice(-30)}"` : "nothing selected");
+			}
 			document.getSelection()?.removeAllRanges();
 			if (place) this.create(place.anchor, place.text, this.ctx.settings.lastColor);
 			return;
@@ -1024,11 +1049,10 @@ export class ReaderView extends FileView {
 	 */
 	private caretIn(x: number, y: number): Caret | null {
 		const s = this.surface;
+		// On a PDF always by the page's words and lines (15 Dec: the browser's own answer under a pen
+		// often fell in another, stretched span, and the highlight took everything after or before).
+		if (s instanceof PdfSurface) return s.caretNear(x, y);
 		const c = caretAt(x, y);
-		if (s instanceof PdfSurface) {
-			const inWord = c && c.node.nodeType === Node.TEXT_NODE && s.el.contains(c.node) && !!c.node.parentElement?.closest("span[data-idx]");
-			return inWord ? c : s.caretNear(x, y);
-		}
 		return c && s?.el.contains(c.node) ? c : null;
 	}
 
@@ -1049,9 +1073,14 @@ export class ReaderView extends FileView {
 		} catch {
 			return;
 		}
-		const sel = document.getSelection();
-		sel?.removeAllRanges();
-		sel?.addRange(range);
+		// On a PDF the highlighter keeps its own range (the system's selection is off there, so the
+		// iPad's own text selection under the pen can't take over); in a book, the selection shows it.
+		if (this.surface instanceof PdfSurface) m.range = range;
+		else {
+			const sel = document.getSelection();
+			sel?.removeAllRanges();
+			sel?.addRange(range);
+		}
 		this.drawLive(range);
 	}
 
@@ -1103,7 +1132,10 @@ export class ReaderView extends FileView {
 		window.clearTimeout(p.timer);
 		p.area?.remove();
 		p.lasso?.svg.remove();
-		if (p.mark) this.drawLive(null);
+		if (p.mark) {
+			this.drawLive(null);
+			if (this.surface instanceof PdfSurface) this.surface.marking = false;
+		}
 		this.press = null;
 		this.contentEl.removeClass("is-holding");
 	}
@@ -1226,8 +1258,11 @@ export class ReaderView extends FileView {
 		const head = panel.createDiv({ cls: "opc-reader-panel-head" });
 		head.createSpan({ text: this.t("reader.panel") });
 		if (this.entries().some((e) => e.own && !e.refs.length)) this.button(head, "eraser", this.t("reader.removeUnused"), () => this.removeUnused());
+		// All colors together, in the order they were made (default), or in the book's order.
+		const taken = this.ctx.settings.panelOrder === "taken";
+		this.button(head, taken ? "history" : "book-open", this.t(taken ? "reader.orderTaken" : "reader.orderBook"), () => void this.ctx.updateSettings({ panelOrder: taken ? "book" : "taken" }).then(() => this.renderPanel()));
 		const list = panel.createDiv({ cls: "opc-reader-panel-list" });
-		const entries = this.entries();
+		const entries = taken ? [...this.entries()].sort((a, b) => (a.own?.at ?? Infinity) - (b.own?.at ?? Infinity)) : this.entries();
 		if (!entries.length) list.createDiv({ cls: "opc-reader-panel-empty", text: this.t("reader.panelEmpty") });
 		for (const e of entries) {
 			const row = list.createDiv({ cls: "opc-reader-panel-item", attr: { "data-key": e.key } });

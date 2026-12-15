@@ -80,6 +80,8 @@ export class PdfSurface implements Surface {
 	private shown: readonly ShownHighlight[] = [];
 	private measure = document.createElement("canvas").getContext("2d");
 	private destroyed = false;
+	/** The highlighter is drawing (it sets the selection itself). */
+	marking = false;
 	private resizeObs: ResizeObserver;
 	private lastWidth = 0;
 	private cleanups: (() => void)[] = [];
@@ -321,6 +323,9 @@ export class PdfSurface implements Surface {
 	 * word instead of taking everything up to the end of the page.
 	 */
 	private keepSelectionTidy(): void {
+		// The highlighter sets the selection itself (by the pen's place): nothing to tidy, and moving
+		// the page's "end" block while it draws could change what it covers.
+		if (this.marking) return;
 		const sel = document.getSelection();
 		if (!sel || !sel.rangeCount) return;
 		const range = sel.getRangeAt(0);
@@ -378,8 +383,21 @@ export class PdfSurface implements Surface {
 			if (!best) return null;
 			const text = best.span.firstChild!;
 			const len = text.textContent?.length ?? 0;
-			const f = (x - best.r.left) / Math.max(1, best.r.width);
-			return { node: text, offset: Math.max(0, Math.min(len, Math.round(f * len))) };
+			// The letter under the point, from the letters' own boxes (a span's letters are not all
+			// as wide, and the span is stretched to the PDF's width): before or after its middle.
+			const range = document.createRange();
+			let offset = len;
+			for (let i = 0; i < len; i++) {
+				range.setStart(text, i);
+				range.setEnd(text, i + 1);
+				const r = range.getBoundingClientRect();
+				if (r.width <= 0) continue;
+				if (x < r.left + r.width / 2) {
+					offset = i;
+					break;
+				}
+			}
+			return { node: text, offset };
 		}
 		return null;
 	}
@@ -478,10 +496,24 @@ export class PdfSurface implements Surface {
 		return isEnd ? [p.spans.length - 1, p.spans[p.spans.length - 1]?.textContent?.length ?? 0] : [0, 0];
 	}
 
+	/** For the debug log: which word of which page a text position is in. */
+	describe(c: { node: Node; offset: number } | null): string {
+		if (!c) return "none";
+		const span = (c.node.nodeType === Node.TEXT_NODE ? c.node.parentElement : (c.node as HTMLElement))?.closest?.("span[data-idx]");
+		const p = this.pageOfNode(c.node);
+		const t = c.node.textContent ?? "";
+		return `page ${p?.n ?? "?"} span ${span?.getAttribute("data-idx") ?? "-"} at ${c.offset} "${t.slice(Math.max(0, c.offset - 8), c.offset)}|${t.slice(c.offset, c.offset + 8)}"`;
+	}
+
 	selection(): SelectionPlace | null {
 		const sel = document.getSelection();
 		if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
-		const range = sel.getRangeAt(0);
+		return this.placeOfRange(sel.getRangeAt(0));
+	}
+
+	/** The words a range covers on the page it starts on, as a place of the book. */
+	placeOfRange(range: Range): SelectionPlace | null {
+		if (range.collapsed) return null;
 		const p = this.pageOfNode(range.startContainer);
 		if (!p || !p.items || !this.el.contains(range.startContainer)) return null;
 		const start = this.spanPoint(p, range.startContainer, range.startOffset, false);

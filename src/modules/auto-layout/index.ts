@@ -123,6 +123,27 @@ async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike,
 	const shownIds = new Set(allNodes.map((n) => n.id));
 	const allEdges: TEdge[] = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })).filter((e) => shownIds.has(e.from) && shownIds.has(e.to));
 	const boxes = allNodes.map((n) => ({ ...box(n), group: nodeType(n) === "group" }));
+	// The Infinite paper's groups and frames: rigid blocks too (the cards inside keep their places
+	// and spacing; 12 Dec: the layout spread cards placed close together in a group). Each is a
+	// group box around its cards, outermost first, a card in one block only.
+	const rigidBoxes = new Map<string, { id: string; x: number; y: number; width: number; height: number }>();
+	{
+		const byId = new Map(allNodes.map((n) => [n.id, n]));
+		const taken = new Set<string>();
+		const sets = (autoLayoutHost.rigid?.(canvas) ?? []).map((ids) => ids.filter((id) => byId.has(id))).sort((a, b) => b.length - a.length);
+		for (const ids of sets) {
+			const free = ids.filter((id) => !taken.has(id));
+			if (free.length < 2 || free.length !== ids.length) continue;
+			for (const id of ids) taken.add(id);
+			const ns = ids.map((id) => byId.get(id)!);
+			const x0 = Math.min(...ns.map((n) => n.x));
+			const y0 = Math.min(...ns.map((n) => n.y));
+			const r = { id: `opc-rigid:${ids[0]}`, x: x0, y: y0, width: Math.max(...ns.map((n) => n.x + n.width)) - x0, height: Math.max(...ns.map((n) => n.y + n.height)) - y0 };
+			rigidBoxes.set(r.id, r);
+			boxes.push({ ...r, group: true });
+			if (targets.some((t) => ids.includes(t.id))) chosenGroups.add(r.id);
+		}
+	}
 	// A group holding every card being arranged is the map's frame, not a block: it grows instead.
 	const open = whole ? new Set<string>() : groupsAround(boxes, targets.map((n) => n.id));
 	const blocks = collapseGroups(boxes, new Set(targets.map((n) => n.id)), chosenGroups, allEdges, open);
@@ -157,7 +178,7 @@ async function runLayout(ctx: ModuleContext<LayoutSettings>, canvas: CanvasLike,
 		return;
 	}
 	const byId = new Map(allNodes.map((n) => [n.id, n]));
-	const positions = expandPositions(blocks, laid, new Map(allNodes.map((n) => [n.id, box(n)])));
+	const positions = expandPositions(blocks, laid, new Map([...allNodes.map((n) => [n.id, box(n)] as const), ...rigidBoxes]));
 	const grown = fitGroups(boxes, open, positions);
 	const moved = [...positions.keys()].map((id) => byId.get(id)).filter((n): n is CanvasNodeLike => !!n);
 	const start: Positions = new Map(moved.map((n) => [n.id, { x: n.x, y: n.y }]));

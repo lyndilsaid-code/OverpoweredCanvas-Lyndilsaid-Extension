@@ -132,7 +132,11 @@ export class ModuleManager {
 		await this.startAll();
 	}
 
+	/** The plugin is unloading (Obsidian closing or reloading): open views stay in the saved layout. */
+	private unloading = false;
+
 	async stopAll(): Promise<void> {
+		this.unloading = true;
 		for (const def of [...this.ordered].reverse()) if (this.active.has(def.id)) this.deactivate(def.id);
 	}
 
@@ -285,8 +289,20 @@ export class ModuleManager {
 			registerView: (type, factory) => {
 				const app = host.plugin.app;
 				host.plugin.registerView(type, factory);
+				// Modules start once the layout is ready: tabs of this view restored before that were
+				// laid out without it (a tab named after the raw type, e.g. "opc-home", or an empty one).
+				// They are built again now with the real view.
+				app.workspace.iterateAllLeaves((leaf) => {
+					const l = leaf as unknown as { view: { getViewType(): string; getDisplayText?(): string }; isDeferred?: boolean; updateHeader?(): void; getViewState(): { type: string }; setViewState(s: unknown): Promise<void> };
+					const state = l.getViewState();
+					if (state.type !== type) return;
+					if (!l.isDeferred && l.view.getDisplayText?.() === type) void l.setViewState(state);
+					l.updateHeader?.();
+				});
 				component.register(() => {
-					app.workspace.detachLeavesOfType(type);
+					// Only when the module is turned off: closing its tabs while Obsidian closes saved the
+					// layout without them, so the readers (and other views) were gone at the next start (15 Dec).
+					if (!this.unloading) app.workspace.detachLeavesOfType(type);
 					(app as unknown as { viewRegistry: { unregisterView(type: string): void } }).viewRegistry.unregisterView(type);
 				});
 			},

@@ -694,7 +694,34 @@ export function groupCells(arr: TocArrangement, cells: readonly string[], childr
 		const rows = arr.rows.map((row, r) => (r !== first.row ? row : row.map((b, i) => (i === first.index ? { ...b, tree } : b))));
 		return normalize({ rows }, children, Number.POSITIVE_INFINITY);
 	}
-	const placed: TocBlock = { id: newId, tree: { dir: "col", items: [...ordered] } };
+	// The chosen cells keep how they were arranged (15 Dec: grouping everything undid every group and
+	// sub-group and lost the layout): a group chosen whole becomes a sub-group of the new group with
+	// its outline and arrangement, the cells of a group chosen in part keep its sub-groups, and the
+	// grid's rows stay rows.
+	const keep = (t: TocTree): TocTree | null => {
+		if (typeof t === "string") return set.has(t) ? t : null;
+		const items = t.items.map(keep).filter((x): x is TocTree => x !== null);
+		if (!items.length) return null;
+		if (items.length === 1 && !t.group) return items[0]!;
+		return { ...t, items };
+	};
+	const lines: TocTree[] = [];
+	for (const row of arr.rows) {
+		const line: TocTree[] = [];
+		for (const b of row) {
+			const cs = cardsOf(b.tree);
+			if (!cs.some((c) => set.has(c))) continue;
+			const tree = keep(b.tree);
+			if (!tree) continue;
+			if (isGroup(b) && cs.every((c) => set.has(c))) {
+				const split: TocSplit = typeof tree === "string" ? { dir: "col", items: [tree] } : { ...tree };
+				line.push({ ...split, group: { id: b.id, ...styleOf(b) } });
+			} else if (typeof tree !== "string" && !tree.group && tree.dir === "row") line.push(...tree.items);
+			else line.push(tree);
+		}
+		if (line.length) lines.push(line.length === 1 ? line[0]! : { dir: "row", items: line });
+	}
+	const placed: TocBlock = { id: newId, tree: lines.length === 1 && typeof lines[0] !== "string" && !lines[0]!.group ? lines[0]! : { dir: "col", items: lines.length ? lines : [...ordered] } };
 	const rows = arr.rows.map((row) => [...row]);
 	rows[first.row]!.splice(first.index, 0, placed);
 	const out = withoutCards({ rows }, set, placed);

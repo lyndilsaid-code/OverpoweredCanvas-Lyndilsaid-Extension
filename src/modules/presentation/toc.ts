@@ -53,6 +53,8 @@ export interface TocOptions {
 	palette: string[];
 	/** Outline presets by depth (0 = groups, 1 = their sub-groups, …); a group's own style wins. */
 	levels: TocLevelStyle[];
+	/** Ready-made bars and arrows (settings): offered when adding one. */
+	sepPresets?: TocSeparator[];
 	/** The box around the grid: background and border color ("" = the theme's), border, corners, padding, width. */
 	frame: { background: string; border: string; borderWidth: number; radius: number; padding: number; minWidth: number };
 	/** Size of the button that goes into a cell (px). */
@@ -1099,8 +1101,8 @@ export class TocView {
 			button("redo", "redo-2", t("presentation.toc.redo"), () => this.undo(true));
 			button("add", "plus", t("presentation.toc.addCard"), () => this.addCard());
 			if (opts.mode === "free" && !this.locked()) {
-				button("bar", "separator-horizontal", t("presentation.toc.addBar"), () => this.addSep(false));
-				button("arrow", "move-right", t("presentation.toc.addArrow"), () => this.addSep(true));
+				button("bar", "separator-horizontal", t("presentation.toc.addBar"), (b) => this.addSepFrom(false, b));
+				button("arrow", "move-right", t("presentation.toc.addArrow"), (b) => this.addSepFrom(true, b));
 			}
 			button("select", "lasso", t("presentation.toc.select"), () => this.toggleSelect(), this.selecting);
 			if (this.picked.size || this.selecting)
@@ -2717,7 +2719,8 @@ export class TocView {
 			setIcon(icon, axis === "row" ? (style.reverse ? "move-left" : "move-right") : style.reverse ? "move-up" : "move-down");
 		} else {
 			cell.createDiv({ cls: "opc-toc-sep-line" });
-			cell.toggleClass("is-full", !!style.full);
+			// Across the whole frame, border to border, unless set shorter (15 Dec: bars stopped short of the frame's edges).
+			cell.toggleClass("is-full", style.full !== false);
 		}
 	}
 
@@ -2730,10 +2733,14 @@ export class TocView {
 		const k = this.view.zoom || 1;
 		const rows = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .opc-toc-row")).map((r) => r.getBoundingClientRect());
 		if (!rows.length) return;
-		const left = Math.min(...rows.map((r) => r.left));
-		const right = Math.max(...rows.map((r) => r.right));
-		const top = rows[0]!.top;
-		const bottom = rows[rows.length - 1]!.bottom;
+		// To the frame's own borders (inside them): the grid of a frame fills it, its padding included.
+		const sheet = grid.parentElement?.hasClass("opc-toc-sheet") ? grid.parentElement : null;
+		const g = grid.getBoundingClientRect();
+		const s = sheet?.getBoundingClientRect();
+		const left = sheet && s ? s.left + sheet.clientLeft * k : Math.min(...rows.map((r) => r.left));
+		const right = sheet && s ? s.left + (sheet.clientLeft + sheet.clientWidth) * k : Math.max(...rows.map((r) => r.right));
+		const top = sheet ? g.top : rows[0]!.top;
+		const bottom = sheet && s ? s.top + (sheet.clientTop + sheet.clientHeight) * k : rows[rows.length - 1]!.bottom;
 		for (const cell of Array.from(grid.querySelectorAll<HTMLElement>(".opc-toc-cell.is-sep.is-full"))) {
 			const line = cell.querySelector<HTMLElement>(":scope > .opc-toc-sep-line");
 			if (!line) continue;
@@ -2743,12 +2750,31 @@ export class TocView {
 		}
 	}
 
+	/** "Add a bar" / "Add an arrow": with ready-made ones in the settings, a menu to pick which. */
+	private addSepFrom(arrow: boolean, from: HTMLElement): void {
+		const presets = (this.options().sepPresets ?? []).filter((p) => !!p.arrow === arrow);
+		if (!presets.length) return this.addSep(arrow);
+		const t = this.ctx.t;
+		const menu = new Menu();
+		menu.addItem((i) => i.setTitle(t(arrow ? "presentation.toc.addArrow" : "presentation.toc.addBar")).setIcon(arrow ? "move-right" : "separator-horizontal").onClick(() => this.addSep(arrow)));
+		presets.forEach((p, n) =>
+			menu.addItem((i) =>
+				i
+					.setTitle(t("presentation.tocSepPresets.item", { n: n + 1 }) + ` · ${p.width ?? 3} px${p.line && p.line !== "solid" ? ` · ${p.line}` : ""}`)
+					.setIcon(arrow ? "move-right" : "minus")
+					.onClick(() => this.addSep(arrow, p)),
+			),
+		);
+		const r = from.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+	}
+
 	/** Adds a bar (a row of its own: across the grid) or an arrow (after the last cell); drag it where it goes. */
-	private addSep(arrow: boolean): void {
+	private addSep(arrow: boolean, look?: TocSeparator): void {
 		if (!this.editable() || this.locked()) return;
 		const id = `${SEP_PREFIX}${randomId()}`;
 		this.save(() => {
-			this.writeSep(id, arrow ? { arrow: true } : { width: 3 });
+			this.writeSep(id, look ? { ...look, ...(arrow ? { arrow: true } : {}) } : arrow ? { arrow: true } : { width: 3 });
 			const rows = this.arrangement.rows.map((row) => [...row]);
 			const block = { id: `b-${id}`, tree: id };
 			if (arrow && rows.length) rows[rows.length - 1]!.push(block);
@@ -2787,7 +2813,7 @@ export class TocView {
 				.setIcon(style.arrow ? "separator-horizontal" : "move-right")
 				.onClick(() => set({ arrow: style.arrow ? undefined : true, reverse: undefined })),
 		);
-		if (!style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.full")).setIcon("move-horizontal").setChecked(!!style.full).onClick(() => set({ full: style.full ? undefined : true })));
+		if (!style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.full")).setIcon("move-horizontal").setChecked(style.full !== false).onClick(() => set({ full: style.full !== false ? false : undefined })));
 		if (style.arrow) menu.addItem((i) => i.setTitle(t("presentation.toc.sep.reverse")).setIcon("arrow-left-right").onClick(() => set({ reverse: style.reverse ? undefined : true })));
 		menu.addItem((i) => {
 			i.setTitle(t("presentation.toc.sep.delete"))

@@ -120,6 +120,8 @@ body.opc-mod-reader .opc-pdf-text > span {
 }
 body.opc-mod-reader .opc-reader.is-holding .opc-pdf-text,
 body.opc-mod-reader .opc-reader.is-holding .opc-pdf-text > span,
+body.opc-mod-reader .opc-reader.is-mark .opc-pdf-text,
+body.opc-mod-reader .opc-reader.is-mark .opc-pdf-text > span,
 body.opc-mod-reader .opc-reader.is-area .opc-pdf-text > span,
 body.opc-mod-reader .opc-reader.is-lasso .opc-pdf-text > span {
 	user-select: none;

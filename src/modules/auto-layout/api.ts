@@ -10,4 +10,11 @@ export interface AutoLayoutApi {
 	relayout(canvas: CanvasLike, card: string): boolean;
 }
 
-export const autoLayoutHost: { api: AutoLayoutApi | null } = { api: null };
+/**
+ * Set by the Infinite paper: its groups and frames (which are not canvas group nodes), each as
+ * the cards in it. The layout moves each one as a rigid block, so the cards inside keep the
+ * places and spacing the user gave them.
+ */
+export type RigidBlocks = (canvas: CanvasLike) => string[][];
+
+export const autoLayoutHost: { api: AutoLayoutApi | null; rigid: RigidBlocks | null } = { api: null, rigid: null };

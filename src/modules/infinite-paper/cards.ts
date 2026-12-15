@@ -8,6 +8,7 @@
  * pixels up to CARD_MAX_SCALE times its size. Smaller (or with too many on screen) and larger, the
  * paper's canvas draws it (render.ts): a box with its text, cut to the view.
  */
+import type { ShownText } from "../auto-resize/api";
 import { Component, MarkdownRenderer, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -159,6 +160,48 @@ export class CardLayer {
 		return shown;
 	}
 
+	/**
+	 * The text of card `node` measured on its real card here, laid out at its own size `w` × `h`
+	 * (as auto-resize measures the board's card), or null when it is not shown as a real card now.
+	 */
+	measure(node: CanvasNodeLike, w: number, h: number): ShownText | null {
+		const it = this.items.get(node.id);
+		if (!it?.ready || it.el.style.display === "none" || this.frozen === node.id) return null;
+		this.syncAttrs(it.el, node);
+		if (it.w !== w || it.h !== h) {
+			it.w = w;
+			it.h = h;
+			it.el.style.width = `${w}px`;
+			it.el.style.height = `${h}px`;
+			this.sizeVars(it.el, { id: node.id, x: 0, y: 0, k: 1, w, h });
+		}
+		const view = it.el.querySelector<HTMLElement>(".markdown-embed-content > .markdown-preview-view");
+		const sizer = view?.querySelector<HTMLElement>(":scope > .markdown-preview-sizer");
+		const content = view?.closest<HTMLElement>(".canvas-node-content");
+		if (!view || !sizer || !content || !sizer.textContent?.trim()) return null;
+		const available = view.clientHeight;
+		view.style.height = "1px";
+		const needed = view.scrollHeight;
+		view.style.height = "";
+		const win = view.win;
+		const outer = win.getComputedStyle(content);
+		const inner = win.getComputedStyle(view);
+		const room = content.clientWidth - parseFloat(outer.paddingLeft) - parseFloat(outer.paddingRight) - parseFloat(inner.paddingLeft) - parseFloat(inner.paddingRight);
+		const wAvail = Math.min(sizer.offsetWidth, room);
+		sizer.style.width = "max-content";
+		const wNeed = sizer.offsetWidth;
+		sizer.style.width = "";
+		if (!(needed > 0) || !(wNeed > 0)) return null;
+		return { height: { available, needed }, width: { available: wAvail, needed: wNeed } };
+	}
+
+	/** The board card's size-mode marks (grow sideways, wrap…) on the real card, as they are now. */
+	private syncAttrs(el: HTMLElement, node: CanvasNodeLike): void {
+		const shell = el.querySelector<HTMLElement>(":scope > .opc-columns-replica");
+		if (!shell) return;
+		for (const name of ["data-opc-auto-resize", "data-opc-auto-width", "data-opc-wrap"]) shell.toggleAttribute(name, node.nodeEl.hasAttribute(name));
+	}
+
 	/** A text card's lines as its real card lays them out (card px), once read. */
 	linesOf(id: string): TextLine[] | undefined {
 		return this.items.get(id)?.lines;
@@ -258,7 +301,11 @@ export class CardLayer {
 				this.sizeVars(it.el, place);
 			}
 		}
-		if (it && (it.sig === sig || this.frozen === node.id)) return it;
+		if (it && (it.sig === sig || this.frozen === node.id)) {
+			// Grow sideways / wrap marks change without the card changing: its lines wrap as on the board.
+			this.syncAttrs(it.el, node);
+			return it;
+		}
 		if (it) {
 			it.comp.unload();
 			it.el.empty();
