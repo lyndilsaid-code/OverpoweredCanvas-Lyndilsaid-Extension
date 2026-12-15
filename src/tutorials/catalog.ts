@@ -2219,6 +2219,20 @@ const handwriting: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.hand.weight.title",
+			body: "tut.hand.weight.body",
+			task: "tut.hand.weight.task",
+			touch: "tut.hand.weight.touch",
+			enter: (rt) => rt.select(["h-card"]),
+			target: () => document.querySelector<HTMLElement>(".canvas-menu .opc-menu-font-size"),
+			check: (rt) => rt.extra("h-card").fontWeight === 100,
+			demo: (rt) => {
+				const node = rt.node("h-card");
+				if (node) rt.change(() => rt.data.node(node).set({ fontWeight: 100 }));
+			},
+		},
+		{ title: "tut.hand.import.title", body: "tut.hand.import.body" },
+		{
 			title: "tut.hand.embed.title",
 			body: "tut.hand.embed.body",
 			task: "tut.hand.embed.task",

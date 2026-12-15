@@ -18,6 +18,9 @@ const CANDIDATES = [
 	"Roboto", "Roboto Slab", "Roboto Mono", "Noto Sans", "Noto Serif", "Noto Sans Mono", "Open Sans", "Droid Sans", "Droid Serif", "Ubuntu", "Ubuntu Mono", "Cantarell", "DejaVu Sans", "DejaVu Serif", "DejaVu Sans Mono", "Liberation Sans", "Liberation Serif", "Liberation Mono", "Fira Sans", "Fira Code", "Source Sans Pro", "Source Serif Pro", "Source Code Pro", "Inter", "Lato", "Montserrat", "Comic Neue", "JetBrains Mono", "Cascadia Code",
 ];
 
+/** The row that imports fonts. */
+const IMPORT = "\u0001import";
+
 const SAMPLE = "mmmmmmmmmmlliWWQ@#ãç 0123456789";
 const BASES = ["monospace", "serif", "sans-serif"] as const;
 
@@ -67,6 +70,8 @@ export class FontPickerModal extends SuggestModal<string> {
 		private readonly t: (key: I18nKey, vars?: Record<string, string | number>) => string,
 		private readonly current: string | undefined,
 		private readonly choose: (family: string) => void,
+		/** Fonts imported into the fonts folder, and the way to import more (first row of the list). */
+		private readonly imported: { families: () => string[]; add: () => void } | null = null,
 	) {
 		super(app);
 		this.setPlaceholder(t("textAlign.font.search"));
@@ -76,7 +81,8 @@ export class FontPickerModal extends SuggestModal<string> {
 	override onOpen(): void {
 		super.onOpen();
 		void systemFonts(this.containerEl.doc).then((fonts) => {
-			this.fonts = fonts;
+			const own = this.imported?.families() ?? [];
+			this.fonts = [...new Set([...own, ...fonts])].sort((a, b) => a.localeCompare(b));
 			// Show the list now that it is known.
 			this.inputEl.dispatchEvent(new Event("input"));
 		});
@@ -88,18 +94,26 @@ export class FontPickerModal extends SuggestModal<string> {
 		const typed = query.trim();
 		// A name the list doesn't have: offered as typed, first.
 		if (typed && FONT_FAMILY.test(typed) && !this.fonts.some((f) => f.toLowerCase() === q)) return [`\u0000${typed}`, ...found];
-		return found;
+		// Without a search: importing fonts comes first.
+		return this.imported && !typed ? [IMPORT, ...found] : found;
 	}
 
 	renderSuggestion(value: string, el: HTMLElement): void {
+		if (value === IMPORT) {
+			el.createDiv({ cls: "opc-font-row opc-font-import", text: this.t("textAlign.fonts.import") });
+			return;
+		}
+		const own = this.imported?.families().includes(value);
 		const typed = value.startsWith("\u0000");
 		const family = typed ? value.slice(1) : value;
 		const row = el.createDiv({ cls: "opc-font-row", text: typed ? this.t("textAlign.font.use", { name: family }) : family });
 		row.style.fontFamily = familyCss(family);
 		if (!typed && family === this.current) el.addClass("is-selected-font");
+		if (own) el.createDiv({ cls: "opc-font-note", text: this.t("textAlign.fonts.own") });
 	}
 
 	onChooseSuggestion(value: string): void {
+		if (value === IMPORT) return this.imported?.add();
 		this.choose(value.startsWith("\u0000") ? value.slice(1) : value);
 	}
 }
