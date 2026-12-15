@@ -1,3 +1,4 @@
+import { openColorPop } from "../../ui/color-pop";
 /**
  * The menu of the cards picked in a view (grid or columns): cut, copy, paste next to a card or
  * inside it, background, border, text size, font, delete. One menu for both views, so they
@@ -57,19 +58,12 @@ export function swatchItem(m: Menu, title: string, css: string | null, checked: 
 }
 
 /** The system's color picker; the color picked is kept among your own colors too (`keep`). */
-export function pickColor(host: HTMLElement, current: string | undefined, keep: (hex: string) => void, done: (hex: string) => void): void {
-	const input = host.createEl("input", { cls: "opc-toc-color-input", type: "color" });
-	input.value = current && /^#[0-9a-f]{6}$/i.test(current) ? current : "#4dabf7";
-	const finish = () => {
-		input.remove();
-		const hex = input.value.toLowerCase();
-		if (!/^#[0-9a-f]{6}$/.test(hex)) return;
+export function pickColor(host: HTMLElement, current: string | undefined, keep: (hex: string) => void, done: (hex: string) => void, label: string): void {
+	const r = host.getBoundingClientRect();
+	openColorPop(host, { x: r.left + r.width / 2 - 120, y: r.top + r.height / 2 - 32 }, current, label, (hex) => {
 		keep(hex);
 		done(hex);
-	};
-	input.addEventListener("change", finish, { once: true });
-	input.addEventListener("blur", () => host.win.setTimeout(() => input.remove(), 1000), { once: true });
-	input.click();
+	});
 }
 
 export interface CardMenuHost {
@@ -103,7 +97,7 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 		host.done();
 	};
 	const choices = colorChoices(t, readPresets(host.el.doc), host.palette());
-	const pick = (set: (hex: string) => void) => pickColor(host.el, undefined, (hex) => host.keepColor(hex), set);
+	const pick = (set: (hex: string) => void) => pickColor(host.el, undefined, (hex) => host.keepColor(hex), set, host.ctx.t("common.colorPop"));
 	const menu = new Menu();
 	const submenu = (title: string, icon: string, fill: (m: Menu) => void) => addSubmenu(menu, title, icon, fill, host.el.doc);
 	const count = ids.length;

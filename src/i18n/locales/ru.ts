@@ -184,6 +184,7 @@ export const ru: Record<I18nKey, string> = {
 	"common.save": "Сохранить",
 	"common.cancel": "Отмена",
 	"common.close": "Закрыть",
+	"common.colorPop": "Нажмите на квадрат, чтобы выбрать цвет.",
 
 	"iconPicker.name": "Название",
 	"iconPicker.icon": "Значок",
@@ -1077,6 +1078,7 @@ export const ru: Record<I18nKey, string> = {
 	"drawer.close": "Закрыть ящик",
 	"drawer.search": "Поиск в ящике",
 	"drawer.resize": "Потяните, чтобы изменить размер",
+	"drawer.scrollBar": "Полоса прокрутки: нажмите или перетащите, чтобы прокрутить список",
 	"drawer.nothing": "Этот раздел пуст. Перетащите на него блоки из заметки, скопируйте из PDF с помощью PDF++ или покажите другой раздел или заметку через заголовок.",
 	"drawer.noMatch": "Ничего не найдено.",
 	"drawer.allColors": "Все",

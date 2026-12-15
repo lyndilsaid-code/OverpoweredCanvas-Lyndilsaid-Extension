@@ -184,6 +184,7 @@ export const zh: Record<I18nKey, string> = {
 	"common.save": "保存",
 	"common.cancel": "取消",
 	"common.close": "关闭",
+	"common.colorPop": "点按方块选择颜色。",
 
 	"iconPicker.name": "名称",
 	"iconPicker.icon": "图标",
@@ -1077,6 +1078,7 @@ export const zh: Record<I18nKey, string> = {
 	"drawer.close": "关闭抽屉",
 	"drawer.search": "搜索抽屉",
 	"drawer.resize": "拖动以调整大小",
+	"drawer.scrollBar": "滚动条：按住或拖动以滚动列表",
 	"drawer.nothing": "这个分区是空的。从笔记把块拖到这里,用 PDF++ 从 PDF 复制,或点标题显示其他分区或笔记。",
 	"drawer.noMatch": "没有匹配项。",
 	"drawer.allColors": "全部",

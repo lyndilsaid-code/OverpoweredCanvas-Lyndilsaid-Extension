@@ -33,6 +33,8 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | R3 (`src/regressions`) | The canvas root keeps schema shapes |
 | paper-opens-clean | The paper opens styled and scaled cards without errors and leaves their look data alone |
 | paper-lasso-handles | The board's lasso over the paper took every press: corners could not resize (15 Dec 19:53) |
+| paper-pen-no-pinch | A finger release lost outside the paper made every pen press a pinch: the pen zoomed (15 Dec 20:11) |
+| paper-any-color | "Any color…" opened no picker on iPad; now a visible color square (15 Dec 20:11) |
 | schema-consequence-1900 | Bar + arrow = consequence of all; plain arrow = children of one card |
 | schema-bracket-sections | + beside a bracket bar makes Section headings |
 | schema-box-link | Box-to-box line: same level, arrow head one level down, tap menu |

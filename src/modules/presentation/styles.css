@@ -1000,16 +1000,6 @@ body.opc-mod-presentation .opc-toc-guide.is-sub .opc-toc-guide-label {
 	color: var(--opc-swatch);
 	fill: var(--opc-swatch);
 }
-/* The system color picker opened from a group's menu (not seen itself). */
-body.opc-mod-presentation .opc-toc-color-input {
-	position: absolute;
-	right: var(--size-4-4);
-	bottom: var(--size-4-4);
-	width: 1px;
-	height: 1px;
-	opacity: 0;
-	pointer-events: none;
-}
 /* Settings: your group colors. */
 .opc-toc-palette {
 	display: flex;

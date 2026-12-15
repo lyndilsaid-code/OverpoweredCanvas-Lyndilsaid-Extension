@@ -1,0 +1,27 @@
+/* A small panel with a visible color square (see color-pop.ts); not scoped to a module: any module may show it. */
+.opc-color-pop {
+	position: fixed;
+	z-index: var(--layer-menu, 60);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-3);
+	width: 240px;
+	padding: var(--size-4-2) var(--size-4-3);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+}
+.opc-color-pop-input {
+	flex: none;
+	width: 48px;
+	height: 48px;
+	padding: 0;
+	border: none;
+	background: none;
+	cursor: pointer;
+}
+.opc-color-pop-label {
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}

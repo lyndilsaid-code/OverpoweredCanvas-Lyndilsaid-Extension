@@ -190,6 +190,73 @@ class DrawerPanel {
 	 */
 	/** A quote was added at the end: the list shows it after its next drawing. */
 	private revealEnd = false;
+	private railStop: (() => void) | null = null;
+	private scrollRail(wrap: HTMLElement, list: HTMLElement): void {
+		this.railStop?.();
+		const rail = wrap.createDiv({ cls: "opc-drawer-rail", attr: { "aria-label": this.ctx.t("drawer.scrollBar") } });
+		const thumb = rail.createDiv({ cls: "opc-drawer-rail-thumb" });
+		const sizes = () => {
+			const railH = rail.clientHeight;
+			const thumbH = Math.max(44, Math.min(railH, (list.clientHeight / Math.max(1, list.scrollHeight)) * railH));
+			return { railH, thumbH, room: Math.max(0, list.scrollHeight - list.clientHeight) };
+		};
+		const update = () => {
+			const { railH, thumbH, room } = sizes();
+			rail.toggleClass("is-idle", room < 1);
+			thumb.style.height = `${thumbH}px`;
+			thumb.style.transform = `translateY(${room ? (list.scrollTop / room) * (railH - thumbH) : 0}px)`;
+		};
+		list.addEventListener("scroll", update, { passive: true });
+		const ro = new ResizeObserver(update);
+		ro.observe(list);
+		ro.observe(rail);
+		const mo = new MutationObserver(() => list.win.requestAnimationFrame(update));
+		mo.observe(list, { childList: true, subtree: true });
+		this.railStop = () => {
+			ro.disconnect();
+			mo.disconnect();
+		};
+		rail.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			const { thumbH } = sizes();
+			const tr = thumb.getBoundingClientRect();
+			// On the thumb: it keeps where it was taken; elsewhere: its middle jumps under the press.
+			const grab = e.clientY >= tr.top && e.clientY <= tr.bottom ? e.clientY - tr.top : thumbH / 2;
+			const go = (y: number) => {
+				const { railH, thumbH: h, room } = sizes();
+				const top = rail.getBoundingClientRect().top;
+				const f = railH - h > 0 ? (y - top - grab) / (railH - h) : 0;
+				list.scrollTop = Math.max(0, Math.min(1, f)) * room;
+			};
+			go(e.clientY);
+			rail.addClass("is-held");
+			try {
+				rail.setPointerCapture(e.pointerId);
+			} catch {
+				/* capture is a nicety */
+			}
+			const move = (ev: PointerEvent) => {
+				if (ev.pointerId !== e.pointerId) return;
+				ev.preventDefault();
+				go(ev.clientY);
+			};
+			const end = (ev: PointerEvent) => {
+				if (ev.pointerId !== e.pointerId) return;
+				rail.removeClass("is-held");
+				rail.removeEventListener("pointermove", move);
+				rail.win.removeEventListener("pointerup", end, true);
+				rail.win.removeEventListener("pointercancel", end, true);
+			};
+			rail.addEventListener("pointermove", move);
+			rail.win.addEventListener("pointerup", end, true);
+			rail.win.addEventListener("pointercancel", end, true);
+		});
+		// A stylus touch on the bar must not scroll the page or start anything under it.
+		rail.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+		update();
+	}
+
 	private bodies = new Map<string, { el: HTMLElement; comp: Component; ready: Promise<void> }[]>();
 	private query = "";
 	private color: string | null = null;
@@ -991,7 +1058,11 @@ class DrawerPanel {
 			void this.renderList();
 		});
 		this.chips = panel.createDiv({ cls: "opc-drawer-chips" });
-		this.list = panel.createDiv({ cls: "opc-drawer-list" });
+		const listWrap = panel.createDiv({ cls: "opc-drawer-listwrap" });
+		this.list = listWrap.createDiv({ cls: "opc-drawer-list" });
+		// A plain scroll bar beside the list: with the pen an entry is taken at once, so the list
+		// scrolls from here without taking any entry (15 Dec).
+		this.scrollRail(listWrap, this.list);
 		// Links in entries (a PDF++ quote's page link) open like in a note.
 		this.list.addEventListener("click", (e) => {
 			const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
@@ -1076,6 +1147,8 @@ class DrawerPanel {
 	destroy(forget: boolean): void {
 		if (this.index === 0) activeDocument.body.removeClass("opc-drawer-docked-left", "opc-drawer-docked-right");
 		this.component?.unload();
+		this.railStop?.();
+		this.railStop = null;
 		for (const l of this.bodies.values()) for (const b of l) b.comp.unload();
 		this.bodies.clear();
 		this.panel?.remove();
