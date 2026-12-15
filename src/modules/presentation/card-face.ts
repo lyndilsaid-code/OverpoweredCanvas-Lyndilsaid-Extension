@@ -94,6 +94,10 @@ export class CardFaces {
 				body.setAttribute("data-opc-font", "family");
 				body.setCssProps({ "--opc-font-family": familyCss(extra.fontFamily) });
 			} else if (extra.font) body.setAttribute("data-opc-font", extra.font);
+			if (extra.fontWeight) {
+				body.setAttribute("data-opc-weight", String(extra.fontWeight));
+				body.setCssProps({ "--opc-font-weight": String(extra.fontWeight) });
+			}
 			pending = MarkdownRenderer.render(this.app, text, body, source, component);
 		}
 		if (actual) {

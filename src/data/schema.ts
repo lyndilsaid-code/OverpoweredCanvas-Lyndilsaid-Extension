@@ -394,6 +394,8 @@ export interface LayerInfo {
 
 /** Fonts a card's text can take besides the canvas's own. */
 export const CARD_FONTS = ["hand", "serif", "sans", "mono"] as const;
+/** Font weights a card can take, thin (100) to black (900); 400 is the regular weight. */
+export const FONT_WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 export type CardFont = (typeof CARD_FONTS)[number];
 /** A font family name that is safe to put in CSS: letters, digits, spaces, dashes, dots. */
 export const FONT_FAMILY = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
@@ -422,6 +424,8 @@ export interface OpcNode {
 	font?: CardFont;
 	/** A font family of the system by name (the font list); wins over `font`. */
 	fontFamily?: string;
+	/** How thick the card's letters are: 100 (thin) to 900 (black); without it the font's regular. */
+	fontWeight?: number;
 	/** A header card: a heading in the Markdown note. 0 = automatic level, 1–6 = its own level, -1 = never (wins over the automatic header rules). */
 	header?: number;
 	dir?: Direction;

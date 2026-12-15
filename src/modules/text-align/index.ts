@@ -1,6 +1,6 @@
-import { Setting } from "obsidian";
+import { Setting, normalizePath } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { CARD_FONT_MAX, CARD_FONT_MIN, CARD_FONTS, TEXT_ALIGNS, type CardFont, VERTICAL_ALIGNS, type OpcNode, type TextAlign, type VerticalAlign } from "../../data/schema";
+import { CARD_FONT_MAX, CARD_FONT_MIN, CARD_FONTS, FONT_WEIGHTS, TEXT_ALIGNS, type CardFont, VERTICAL_ALIGNS, type OpcNode, type TextAlign, type VerticalAlign } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
@@ -9,13 +9,26 @@ import { showPicker } from "../../ui/picker";
 import { canvasDirection, common, mutate, nodeType, onlyNodes, selectedNodes, textCardsIn } from "../shared";
 import { logError } from "../../core/log";
 import { FontPickerModal, familyCss } from "./fonts";
+import { FontLibrary } from "./font-library";
 
 interface TextAlignSettings {
 	/** Center the text of every new card: not at all, horizontally, or horizontally and vertically. */
 	newCards: "off" | "horizontal" | "both";
+	/** Vault folder whose font files are loaded into Obsidian ("": Fonts in the plugin's files folder). */
+	fontsFolder: string;
 }
 
-const DEFAULTS: TextAlignSettings = { newCards: "off" };
+const DEFAULTS: TextAlignSettings = { newCards: "off", fontsFolder: "" };
+/** The fonts folder of the running module (the settings tab lists and imports through it). */
+let library: FontLibrary | null = null;
+
+/** A sample of a weight for the picker: "Aa" drawn at that weight. */
+function weightSvg(weight: number): SVGSVGElement {
+	const svg = createSvg("svg", { attr: { viewBox: "0 0 28 20", width: "28", height: "20" } });
+	const text = svg.createSvg("text", { attr: { x: "14", y: "15", "text-anchor": "middle", "font-size": "14", "font-weight": String(weight), fill: "currentColor" } });
+	text.textContent = "Aa";
+	return svg;
+}
 const NEW_CARDS = ["off", "horizontal", "both"] as const;
 /** Icons of the fonts in the pickers. */
 export const FONT_ICONS: Record<CardFont, string> = { hand: "signature", serif: "type", sans: "case-sensitive", mono: "code" };
@@ -67,10 +80,40 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 	overlapsWith: ["advanced-canvas"],
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
-		return { newCards: NEW_CARDS.includes(s.newCards) ? s.newCards : defaults.newCards };
+		const folder = typeof s.fontsFolder === "string" ? s.fontsFolder.trim().replace(/^\/+|\/+$/g, "") : "";
+		return { newCards: NEW_CARDS.includes(s.newCards) ? s.newCards : defaults.newCards, fontsFolder: folder };
 	},
 
 	enable(ctx) {
+		// The fonts folder: its font files loaded into every window, and again when they change.
+		const fontsFolder = () => normalizePath(ctx.settings.fontsFolder || `${ctx.filesFolder()}/Fonts`);
+		const fonts = (library = new FontLibrary(ctx.app, fontsFolder, () => ctx.app.workspace.trigger("css-change")));
+		ctx.register(() => {
+			fonts.destroy();
+			if (library === fonts) library = null;
+		});
+		fonts.addDocument(document);
+		// Another folder: its fonts instead.
+		let reload = 0;
+		ctx.register(() => window.clearTimeout(reload));
+		ctx.onSettingsChange((next, prev) => {
+			if (next.fontsFolder === prev.fontsFolder) return;
+			// Once typing stops.
+			window.clearTimeout(reload);
+			reload = window.setTimeout(() => {
+				fonts.clear();
+				void fonts.loadAll();
+			}, 800);
+		});
+		ctx.registerEvent(ctx.app.workspace.on("window-open", (win) => fonts.addDocument(win.doc)));
+		ctx.app.workspace.onLayoutReady(() => {
+			void fonts.loadAll();
+			ctx.registerEvent(ctx.app.vault.on("create", (f) => void fonts.fileChanged(f)));
+			ctx.registerEvent(ctx.app.vault.on("modify", (f) => void fonts.fileChanged(f)));
+			ctx.registerEvent(ctx.app.vault.on("rename", (f, old) => void fonts.fileChanged(f, old)));
+			ctx.registerEvent(ctx.app.vault.on("delete", (f) => fonts.fileRemoved(f.path)));
+		});
+
 		ctx.decorateNodes({
 			apply: (node, extra) => {
 				if (extra.align) node.nodeEl.setAttribute("data-opc-align", extra.align);
@@ -90,6 +133,11 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 				if (family) node.nodeEl.setAttribute("data-opc-font", "family");
 				else if (extra.font && nodeType(node) !== "group") node.nodeEl.setAttribute("data-opc-font", extra.font);
 				else node.nodeEl.removeAttribute("data-opc-font");
+				// Its own weight (thin to black), on the card and in its editor.
+				const weight = extra.fontWeight && nodeType(node) !== "group" ? extra.fontWeight : undefined;
+				node.nodeEl.setCssProps({ "--opc-font-weight": weight ? String(weight) : "" });
+				if (weight) node.nodeEl.setAttribute("data-opc-weight", String(weight));
+				else node.nodeEl.removeAttribute("data-opc-weight");
 				const valign = effectiveVAlign(extra);
 				// Stickies always carry it: their own CSS centers them when it is absent.
 				if ((valign !== "top" || extra.kind === "sticky") && nodeType(node) !== "group") node.nodeEl.setAttribute("data-opc-valign", valign);
@@ -100,7 +148,8 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 				node.nodeEl.removeAttribute("data-opc-valign");
 				node.nodeEl.removeAttribute("data-opc-font-size");
 				node.nodeEl.removeAttribute("data-opc-font");
-				node.nodeEl.setCssProps({ "--opc-card-font-size": "", "--opc-font-family": "" });
+				node.nodeEl.removeAttribute("data-opc-weight");
+				node.nodeEl.setCssProps({ "--opc-card-font-size": "", "--opc-font-family": "", "--opc-font-weight": "" });
 			},
 		});
 
@@ -154,13 +203,23 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 			mutate(ctx, canvas, () => {
 				for (const node of nodes) ctx.data.node(node).set({ font, fontFamily: undefined });
 			});
-		/** Gives these cards a font of the system's list. */
+		/** Gives these cards a font of the system's list (imported fonts included). */
 		const pickFamily = (canvas: CanvasLike, nodes: CanvasNodeLike[]) =>
-			new FontPickerModal(ctx.app, ctx.t, common(nodes, (n) => ctx.data.node(n).get().fontFamily) ?? undefined, (fontFamily) =>
-				mutate(ctx, canvas, () => {
-					for (const node of nodes) ctx.data.node(node).set({ fontFamily, font: undefined });
-				}),
+			new FontPickerModal(
+				ctx.app,
+				ctx.t,
+				common(nodes, (n) => ctx.data.node(n).get().fontFamily) ?? undefined,
+				(fontFamily) =>
+					mutate(ctx, canvas, () => {
+						for (const node of nodes) ctx.data.node(node).set({ fontFamily, font: undefined });
+					}),
+				{ families: () => fonts.families().map((f) => f.family), add: () => fonts.pick(activeDocument, ctx.t) },
 			).open();
+		/** Gives these cards a weight (undefined or 400: the font's regular). */
+		const setWeight = (canvas: CanvasLike, nodes: CanvasNodeLike[], weight: number | undefined) =>
+			mutate(ctx, canvas, () => {
+				for (const node of nodes) ctx.data.node(node).set({ fontWeight: weight === 400 ? undefined : weight });
+			});
 		/** Handwriting style on or off for these cards (on, unless all of them have it already). */
 		const toggleHand = (canvas: CanvasLike, nodes: CanvasNodeLike[]) => setFont(canvas, nodes, nodes.every((n) => ctx.data.node(n).get().font === "hand") ? undefined : "hand");
 		const setSize = (canvas: CanvasLike, nodes: CanvasNodeLike[], size: (node: CanvasNodeLike) => number | undefined) =>
@@ -182,7 +241,7 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 			order: 13,
 			command: false,
 			isVisible: (selection) => !!eligible(selection),
-			isActive: (selection) => (eligible(selection) ?? []).some((n) => !!ctx.data.node(n).get().fontSize || !!ctx.data.node(n).get().font),
+			isActive: (selection) => (eligible(selection) ?? []).some((n) => !!ctx.data.node(n).get().fontSize || !!ctx.data.node(n).get().font || !!ctx.data.node(n).get().fontWeight),
 			onClick: ({ canvas, selection, buttonEl }) => {
 				const nodes = eligible(selection) ?? [];
 				const current = common(nodes, (n) => ctx.data.node(n).get().fontSize);
@@ -208,9 +267,20 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 							],
 							columns: 6,
 						},
+						{
+							title: ctx.t("textAlign.weight.title"),
+							items: FONT_WEIGHTS.map((w) => ({
+								id: `weight:${w}`,
+								label: `${ctx.t(`textAlign.weight.${w}` as I18nKey)} (${w})`,
+								svg: weightSvg(w),
+								active: nodes.every((n) => (ctx.data.node(n).get().fontWeight ?? 400) === w),
+							})),
+							columns: 5,
+						},
 					],
 					(id) => {
 						if (id === "font-list") return pickFamily(canvas, nodes);
+						if (id.startsWith("weight:")) return setWeight(canvas, nodes, Number(id.slice(7)));
 						if (id.startsWith("font:")) return setFont(canvas, nodes, id === "font:normal" ? undefined : (id.slice(5) as CardFont));
 						if (id === "custom") return askSize(canvas, nodes);
 						if (id === "reset") return setSize(canvas, nodes, () => undefined);
@@ -238,6 +308,9 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 		sizeCommand("font-size-smaller", ctx.t("textAlign.size.smaller"), "a-arrow-down", (c, nodes) => setSize(c, nodes, (n) => stepCardFont(sizeOf(n), -1)));
 		sizeCommand("font-size-reset", ctx.t("textAlign.size.reset"), "rotate-ccw", (c, nodes) => setSize(c, nodes, () => undefined));
 		sizeCommand("font-hand", ctx.t("textAlign.font.toggle"), "signature", (c, nodes) => toggleHand(c, nodes));
+		sizeCommand("font-weight-lighter", ctx.t("textAlign.weight.lighter"), "minus", (c, nodes) => setWeight(c, nodes, Math.max(100, (ctx.data.node(nodes[0]!).get().fontWeight ?? 400) - 100)));
+		sizeCommand("font-weight-bolder", ctx.t("textAlign.weight.bolder"), "plus", (c, nodes) => setWeight(c, nodes, Math.min(900, (ctx.data.node(nodes[0]!).get().fontWeight ?? 400) + 100)));
+		ctx.addCommand({ id: "fonts-import", name: ctx.t("textAlign.fonts.import"), icon: "file-type", callback: () => fonts.pick(activeDocument, ctx.t) });
 
 		// New cards: center their text when the setting asks for it.
 		const centerNew = (node: CanvasNodeLike) => {
@@ -275,5 +348,33 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 					.setValue(ctx.settings.newCards)
 					.onChange((v) => ctx.updateSettings({ newCards: v as TextAlignSettings["newCards"] })),
 			);
+		// Imported fonts: the folder, the import button and what is there.
+		new Setting(el)
+			.setName(ctx.t("textAlign.fonts.folder.name"))
+			.setDesc(ctx.t("textAlign.fonts.folder.desc"))
+			.addText((t) =>
+				t
+					.setPlaceholder(`${ctx.filesFolder()}/Fonts`)
+					.setValue(ctx.settings.fontsFolder)
+					.onChange((v) => ctx.updateSettings({ fontsFolder: v })),
+			)
+			.addButton((b) => b.setButtonText(ctx.t("textAlign.fonts.import")).onClick(() => library?.pick(activeDocument, ctx.t)));
+		const list = new Setting(el).setName(ctx.t("textAlign.fonts.list.name"));
+		const files = library?.files() ?? [];
+		if (!files.length) list.setDesc(ctx.t("textAlign.fonts.list.empty"));
+		for (const { path, info } of files) {
+			new Setting(el)
+				.setName(`${info.family} · ${ctx.t(`textAlign.weight.${info.weight}` as I18nKey)}${info.style === "italic" ? ` ${ctx.t("textAlign.fonts.italic")}` : ""}`)
+				.setDesc(path)
+				.addExtraButton((b) =>
+					b
+						.setIcon("trash-2")
+						.setTooltip(ctx.t("textAlign.fonts.remove"))
+						.onClick(() => {
+							const file = ctx.app.vault.getFileByPath(path);
+							if (file) void ctx.app.fileManager.trashFile(file).then(() => b.extraSettingsEl.closest(".setting-item")?.remove());
+						}),
+				);
+		}
 	},
 });

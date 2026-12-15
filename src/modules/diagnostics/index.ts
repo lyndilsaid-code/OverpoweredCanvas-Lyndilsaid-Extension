@@ -17,6 +17,8 @@ interface DiagnosticsSettings {
 	persist: boolean;
 	/** A small panel on screen with the latest touches and what each gesture was taken for. */
 	touchPanel: boolean;
+	/** 2: diagnostics always on (module, log and the log note), set once for everyone. */
+	version: number;
 }
 
 const LOG_SIZE = 3000;
@@ -39,16 +41,19 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 	name: "diagnostics.name",
 	description: "diagnostics.desc",
 	group: "developer",
-	defaultEnabled: false,
-	defaultSettings: { benchmarkFrames: 300, log: true, persist: false, touchPanel: false },
+	// Always on: the owner wants every report in the log without turning anything on.
+	defaultEnabled: true,
+	defaultSettings: { benchmarkFrames: 300, log: true, persist: true, touchPanel: false, version: 2 },
 	sanitizeSettings: (raw, defaults) => {
 		const r = (raw ?? {}) as Partial<DiagnosticsSettings>;
 		const frames = r.benchmarkFrames;
 		return {
 			benchmarkFrames: typeof frames === "number" && frames >= 30 && frames <= 5000 ? Math.round(frames) : defaults.benchmarkFrames,
-			log: typeof r.log === "boolean" ? r.log : defaults.log,
-			persist: typeof r.persist === "boolean" ? r.persist : defaults.persist,
+			// Before version 2 the log and its note could be off: turned on once.
+			log: r.version === 2 && typeof r.log === "boolean" ? r.log : defaults.log,
+			persist: r.version === 2 && typeof r.persist === "boolean" ? r.persist : defaults.persist,
 			touchPanel: typeof r.touchPanel === "boolean" ? r.touchPanel : defaults.touchPanel,
+			version: 2,
 		};
 	},
 

@@ -71,6 +71,11 @@ export function sanitizeSettings(raw: unknown): PluginSettings {
 		}
 	}
 
+	// Diagnostics always on (once, for everyone): the module, its log and the log kept in a note.
+	const diag = out.modules["diagnostics"];
+	if (!diag || diag.settings.version !== 2)
+		out.modules["diagnostics"] = { enabled: true, settings: { ...(diag?.settings ?? {}), log: true, persist: true, version: 2 } };
+
 	if (isPlainObject(raw.coexistence) && Array.isArray(raw.coexistence.acknowledged))
 		out.coexistence.acknowledged = raw.coexistence.acknowledged.filter((x): x is string => typeof x === "string");
 

@@ -7,7 +7,7 @@ import { isFrameId } from "../geometry/frames";
 import {
 	ARROW_STYLES,
 	CARD_FONTS,
-	FONT_FAMILY,
+	FONT_FAMILY, FONT_WEIGHTS,
 	CARD_FONT_MAX,
 	CARD_FONT_MIN,
 	BORDER_STYLES,
@@ -284,6 +284,10 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	},
 	font: oneOf(CARD_FONTS),
 	fontFamily: (raw) => (typeof raw === "string" && FONT_FAMILY.test(raw.trim()) ? raw.trim() : undefined),
+	fontWeight: (raw) => {
+		const n = finite(raw);
+		return n !== undefined && (FONT_WEIGHTS as readonly number[]).includes(n) && n !== 400 ? n : undefined;
+	},
 	header: (raw) => {
 		const n = finite(raw);
 		// -1: never a header (wins over the automatic header rules).

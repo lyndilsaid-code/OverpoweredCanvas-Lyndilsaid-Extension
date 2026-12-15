@@ -12,7 +12,7 @@ import { nodeType } from "../shared";
 export const newCardHost: { inherit: boolean; layout: boolean } = { inherit: true, layout: true };
 
 /** What a new card copies from its card besides the color: how its text and outline look. */
-const STYLE_KEYS = ["fontSize", "font", "fontFamily", "styles", "border", "borderWidth", "borderColor", "background", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
+const STYLE_KEYS = ["fontSize", "font", "fontFamily", "fontWeight", "styles", "border", "borderWidth", "borderColor", "background", "align", "valign", "dir"] as const satisfies readonly (keyof OpcNode)[];
 
 /** How a card sizes itself to its text (auto-resize modes). */
 const SIZE_KEYS = ["autoResize", "autoWidth", "autoFit", "autoWrap"] as const satisfies readonly (keyof OpcNode)[];

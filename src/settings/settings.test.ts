@@ -22,10 +22,17 @@ describe("sanitizeSettings", () => {
 		});
 		expect(s.language).toBe("ja");
 		expect(s.modules).toEqual({
-			diagnostics: { enabled: true, settings: { benchmarkFrames: 100 } },
+			diagnostics: { enabled: true, settings: { benchmarkFrames: 100, log: true, persist: true, version: 2 } },
 			"future-module": { enabled: true, settings: {} },
 		});
 		expect(s.coexistence.acknowledged).toEqual(["advanced-canvas"]);
+	});
+
+	it("turns diagnostics and its log note on once, then keeps the choice", () => {
+		const first = sanitizeSettings({ modules: { diagnostics: { enabled: false, settings: { persist: false } } } });
+		expect(first.modules.diagnostics).toEqual({ enabled: true, settings: { log: true, persist: true, version: 2 } });
+		const later = sanitizeSettings({ modules: { diagnostics: { enabled: false, settings: { persist: false, version: 2 } } } });
+		expect(later.modules.diagnostics).toEqual({ enabled: false, settings: { persist: false, version: 2 } });
 	});
 
 	it("rejects an unknown or removed language", () => {

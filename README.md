@@ -462,7 +462,11 @@ thickness, line and corners per group, and a lock against moving them by acciden
 color work on the cells too, into the same ink and marks as on the board. Handwriting stays smooth on boards with thousands of strokes; the drawing
 bar turns pen writing into text cards (the device's own handwriting recognition), cards can show
 their text in a handwriting font or any font of the device (**All fonts…**: a searchable list of
-the device's fonts, or a typed font name), and a drawing can be embedded in a note as a picture that follows
+the device's fonts, or a typed font name) at any weight from **Thin** (100) to **Black** (900).
+**Import fonts…** (in that list, in the text settings and as a command) takes font files you downloaded
+(.ttf, .otf, .woff, .woff2, or the .zip a font site gives you; on the iPad it opens the Files app) into a
+fonts folder of the vault; every font file in that folder is loaded into Obsidian by itself, on every
+device, so cards and anything in Obsidian that names a font can use it. And a drawing can be embedded in a note as a picture that follows
 it when it changes. A canvas can also switch to fixed-size pages (A3, A4, A5, Letter, Legal or a
 size of its own, portrait or landscape) that grow as you write and export to PDF, one page per sheet. Also
 collapsible branches with child counts, and automatic layout that keeps the order the cards show
@@ -544,8 +548,8 @@ tick themselves off as you do them, a "Show me" button that does each task live 
 highlights on the controls involved. The board (and any practice notes it uses) is deleted when the tutorial closes. At the top of the settings you choose the vault folder for the plugin's own files (note data and
 tutorial practice boards); Apply moves the files already there. **Debug mode** (off by default) shows
 an on-screen message for every press on a page-navigation control and every page change, for
-checking problems on tablets and phones. **Diagnostics** (also off by default) keeps a debug log of
-the plugin's errors and input that you can copy or save to a note on any device (when copying is refused, it is saved to a note; optionally kept
+checking problems on tablets and phones (its messages always go to the debug log too). **Diagnostics** (on by default, so every report is there without turning anything on) keeps a debug log of
+the plugin's errors and input that you can copy or save to a note on any device (when copying is refused, it is saved to a note; it is also written to the note *Debug log.md* by itself and kept
 across restarts), an optional on-screen touch panel (every pen and finger press, and whether a
 gesture was taken for a pinch, a pan or a palm), a **Bars check** note (written by itself each time a canvas comes to the front: what could hide its bars; also the command *Check why the canvas bars do not show*), a **Debug log (freeze)** note written by itself when the app stops answering for more than a second and a half, slowness records in the debug log (each stall of the app with the view in front, the page's element count every 30 s, the paper's frame times per pinch, what the reader's highlighter picked and why, how long the drawer took to draw), and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
