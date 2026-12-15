@@ -64,6 +64,8 @@ export interface SchemaDots extends SchemaPlace {
 	id: string;
 	kind: "dots";
 	pts: Pt[];
+	/** A bar with a tick at each end (⊢—⊣) under or beside cards: they are one group, set apart from the others (pts = its two ends). */
+	bracket?: boolean;
 }
 
 export interface SchemaHead extends SchemaPlace {
@@ -83,6 +85,8 @@ export interface SchemaLink extends SchemaPlace {
 	to: string[];
 	/** The line as drawn (the part inside the starting box is not shown). */
 	pts: Pt[];
+	/** Box to box without an arrow: the second box's content is at the same level, right after the first's (with an arrow: one level down). */
+	same?: boolean;
 }
 
 export type SchemaShape = SchemaBox | SchemaBar | SchemaConseq | SchemaDots | SchemaHead | SchemaLink;

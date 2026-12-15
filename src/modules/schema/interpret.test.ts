@@ -145,7 +145,7 @@ describe("schema mode: reading the drawing", () => {
 		];
 		expect(shape(interpret({ cards, shapes, pages: [page] }))).toEqual(["# A", "## B", ["## C", [["### D", ["E"]]]]]);
 	});
-	it("reads an arrow pointing at what follows as a consequence", () => {
+	it("puts what an arrow between two cards leads to straight under the first card", () => {
 		const r = (id: string, x: number, y: number): SchemaCard => ({ id, text: id, x, y, w: 120, h: 50 });
 		const cards = [r("A", -280, -150), r("B", -280, -60), r("C", 60, -150), r("D", 60, 60)];
 		const shapes: SchemaShape[] = [
@@ -153,6 +153,54 @@ describe("schema mode: reading the drawing", () => {
 			{ id: "br", kind: "bar", pts: [p(-50, -180), p(-50, 140)] },
 			{ id: "cq", kind: "conseq", form: "arrow", pts: [p(120, -70), p(122, 20)], toward: p(122, 38) },
 		];
-		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", "C", ["So", ["D"]]]);
+		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", ["C", ["D"]]]);
+	});
+	it("reads arrows between cards, a bracket bar and a brace (15 Dec, second document)", () => {
+		const c = (id: string, x: number, y: number, w: number, h: number): SchemaCard => ({ id, text: id, x, y, w, h });
+		const cards = [
+			c("A", 350, 425, 80, 105), c("B", 470, 445, 90, 100), c("C", 600, 455, 70, 95), c("F", 385, 595, 120, 95), c("E", 575, 615, 90, 80), c("D", 715, 610, 110, 95),
+			c("A2", 745, 425, 75, 75), c("B2", 885, 435, 65, 75), c("C2", 1055, 440, 70, 95), c("E2", 930, 605, 80, 100), c("D2", 1055, 605, 85, 100),
+		];
+		const shapes: SchemaShape[] = [
+			{ id: "box", kind: "box", form: "rect", pts: [p(305, 365), p(1190, 365), p(1190, 750), p(305, 750)] },
+			{ id: "split", kind: "bar", pts: [p(705, 365), p(705, 528), p(905, 528), p(905, 750)] },
+			{ id: "d1", kind: "dots", pts: [p(448, 455), p(448, 480), p(448, 510)] },
+			{ id: "d2", kind: "dots", pts: [p(575, 465), p(575, 500), p(575, 535)] },
+			{ id: "br", kind: "dots", bracket: true, pts: [p(328, 568), p(650, 572)] },
+			{ id: "a1", kind: "conseq", form: "arrow", pts: [p(680, 548), p(730, 590)], toward: p(740, 600) },
+			{ id: "a2", kind: "conseq", form: "arrow", pts: [p(712, 655), p(668, 655)], toward: p(660, 655) },
+			{ id: "d3", kind: "dots", pts: [p(537, 615), p(537, 660), p(537, 705)] },
+			{ id: "d4", kind: "dots", pts: [p(848, 440), p(848, 470), p(848, 505)] },
+			{ id: "brace", kind: "conseq", form: "brace", pts: [p(990, 430), p(990, 560)], toward: p(1030, 495) },
+			{ id: "d5", kind: "dots", pts: [p(1052, 568), p(1080, 568), p(1112, 568)] },
+		];
+		// E2 has no dots of its own: it stays after the brace's consequence.
+		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", ["C", [["D", ["E", "F"]]]], "A2", "B2", ["So", ["C2", "D2"]], "E2"]);
+	});
+
+	it("puts a box joined by a plain connector at the same level, right after the first", () => {
+		const cards: SchemaCard[] = [{ id: "A", text: "A", x: 10, y: 10, w: 60, h: 30 }, { id: "B", text: "B", x: 410, y: 10, w: 60, h: 30 }, { id: "C", text: "C", x: 210, y: 210, w: 60, h: 30 }];
+		const shapes: SchemaShape[] = [
+			{ id: "b1", kind: "box", form: "rect", pts: [p(0, 0), p(100, 0), p(100, 60), p(0, 60)] },
+			{ id: "b2", kind: "box", form: "rect", pts: [p(400, 0), p(500, 0), p(500, 60), p(400, 60)] },
+			{ id: "b3", kind: "box", form: "rect", pts: [p(200, 200), p(300, 200), p(300, 260), p(200, 260)] },
+			{ id: "l", kind: "link", from: "b1", to: ["b3"], same: true, pts: [p(100, 30), p(200, 230)] },
+		];
+		expect(shape(interpret({ cards, shapes }))).toEqual(["A", "C", "B"]);
+	});
+	it("a bar with an arrow: a consequence of all the cards before it; a plain arrow: children of one card (15 Dec 19:00)", () => {
+		const c = (id: string, x: number, y: number): SchemaCard => ({ id, text: id, x, y, w: 210, h: 220 });
+		const cards = [c("A", 655, 505), c("B", 1020, 510), c("C", 1385, 510), c("D", 1745, 540), c("G", 650, 885), c("F", 1055, 870), c("E", 1460, 870)];
+		const shapes: SchemaShape[] = [
+			{ id: "box", kind: "box", form: "rect", pts: [p(515, 435), p(2050, 435), p(2050, 1200), p(515, 1200)] },
+			{ id: "d1", kind: "dots", pts: [p(950, 520), p(950, 620), p(958, 710)] },
+			{ id: "d2", kind: "dots", pts: [p(1318, 535), p(1318, 625), p(1325, 690)] },
+			{ id: "br", kind: "dots", bracket: true, pts: [p(648, 812), p(1510, 835)] },
+			{ id: "cq", kind: "conseq", form: "bar", pts: [p(1625, 542), p(1625, 770)], toward: p(1715, 660) },
+			{ id: "ar", kind: "conseq", form: "arrow", pts: [p(1838, 815), p(1838, 990), p(1710, 980)], toward: p(1690, 980) },
+			{ id: "d3", kind: "dots", pts: [p(955, 880), p(968, 970), p(975, 1025)] },
+			{ id: "d4", kind: "dots", pts: [p(1350, 910), p(1355, 980), p(1358, 1050)] },
+		];
+		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", "C", ["So", [["D", ["E", "F", "G"]]]]]);
 	});
 });

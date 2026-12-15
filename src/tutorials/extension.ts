@@ -8,6 +8,7 @@ import { drawerHost } from "../modules/note-blocks/api";
 import { infiniteMapHost } from "../modules/infinite-map/api";
 import { infinitePaperHost } from "../modules/infinite-paper/api";
 import { pagesHost } from "../modules/pages/api";
+import { HEADING_PRESETS } from "../modules/heading-styles/logic";
 import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
@@ -267,7 +268,8 @@ const newCards: TutorialDefinition = {
 	icon: "git-branch-plus",
 	title: "tut.newcards.title",
 	summary: "tut.newcards.summary",
-	modules: ["mindmap", "auto-resize", "auto-layout"],
+	modules: ["mindmap", "auto-resize", "auto-layout", "better-defaults"],
+	restoreSettings: ["newColor", "newBackground", "newBorder", "newBorderWidth", "newBorderColor", "newFontSize", "newFont", "newFontFamily", "newWeight", "newAlign"].map((key) => ({ module: "better-defaults", key })),
 	board: (t) => ({
 		nodes: [
 			card("nc-root", t("tut.newcards.board.root"), 0, 100, 240, 80, { color: "1", [SCHEMA_KEY]: { fontSize: 22 } }),
@@ -321,6 +323,18 @@ const newCards: TutorialDefinition = {
 			demo: (rt) => {
 				rt.select([]);
 				rt.command("auto-resize:fit-cards-soft");
+			},
+		},
+		{
+			title: "tut.newcards.s6.title",
+			body: "tut.newcards.s6.body",
+			task: "tut.newcards.s6.task",
+			touch: "tut.newcards.s6.touch",
+			focus: ["nc-root"],
+			check: (rt) => rt.setting("better-defaults", "newColor") === "1",
+			demo: (rt) => {
+				rt.select(["nc-root"]);
+				rt.command("better-defaults:use-look-for-new-cards");
 			},
 		},
 		{ title: "tut.newcards.end.title", body: "tut.newcards.end.body" },
@@ -503,6 +517,28 @@ const reader: TutorialDefinition = {
 
 const homeOpen = (rt: TutorialRuntime, page?: "start" | "notes") =>
 	rt.app.workspace.getLeavesOfType("opc-home").some((l) => !page || (l.view.getState() as { page?: string }).page === page);
+
+const headingStyles: TutorialDefinition = {
+	id: "heading-styles",
+	icon: "heading",
+	title: "tut.headings.title",
+	summary: "tut.headings.summary",
+	modules: ["heading-styles"],
+	restoreSettings: [{ module: "heading-styles", key: "levels" }],
+	board: (t) => ({ nodes: [card("hs-card", t("tut.headings.board.card"), 0, 0, 320, 220)], edges: [] }),
+	steps: [
+		{ title: "tut.headings.s1.title", body: "tut.headings.s1.body" },
+		{
+			title: "tut.headings.preset.title",
+			body: "tut.headings.preset.body",
+			task: "tut.headings.preset.task",
+			touch: "tut.headings.preset.touch",
+			check: (rt) => !!(rt.setting("heading-styles", "levels") as Record<string, { color?: string }> | undefined)?.["1"]?.color,
+			demo: (rt) => rt.setSetting("heading-styles", "levels", HEADING_PRESETS.rainbow),
+		},
+		{ title: "tut.headings.deep.title", body: "tut.headings.deep.body" },
+	],
+};
 
 const home: TutorialDefinition = {
 	id: "home",
@@ -778,4 +814,4 @@ const schemaMode: TutorialDefinition = {
 };
 
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, home];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, home];
