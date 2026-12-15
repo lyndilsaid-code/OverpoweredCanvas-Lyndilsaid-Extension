@@ -145,4 +145,14 @@ describe("schema mode: reading the drawing", () => {
 		];
 		expect(shape(interpret({ cards, shapes, pages: [page] }))).toEqual(["# A", "## B", ["## C", [["### D", ["E"]]]]]);
 	});
+	it("reads an arrow pointing at what follows as a consequence", () => {
+		const r = (id: string, x: number, y: number): SchemaCard => ({ id, text: id, x, y, w: 120, h: 50 });
+		const cards = [r("A", -280, -150), r("B", -280, -60), r("C", 60, -150), r("D", 60, 60)];
+		const shapes: SchemaShape[] = [
+			{ id: "bx", kind: "box", form: "rect", pts: [p(-310, -180), p(210, -180), p(210, 140), p(-310, 140)] },
+			{ id: "br", kind: "bar", pts: [p(-50, -180), p(-50, 140)] },
+			{ id: "cq", kind: "conseq", form: "arrow", pts: [p(120, -70), p(122, 20)], toward: p(122, 38) },
+		];
+		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", "C", ["So", ["D"]]]);
+	});
 });

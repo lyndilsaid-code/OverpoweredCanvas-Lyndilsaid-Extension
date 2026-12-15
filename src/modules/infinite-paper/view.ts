@@ -42,6 +42,8 @@ import { anchor as sideAnchor, orthogonalRoute, type Box } from "../../geometry/
 import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
+import { SchemaTool, type SchemaPen } from "./schema-tool";
+import { SchemaOutlineModal } from "./schema-outline";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
 import { besideOf, boxesOf, placeByBox, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Level, type PaperBox } from "./structure";
 import type { Side } from "../presentation/toc-layout";
@@ -357,6 +359,10 @@ export class InfinitePaper {
 	private divLive: { box: string; line: { x1: number; y1: number; x2: number; y2: number } | null } | null = null;
 	/** "Link to a new page": the next tap places the link. */
 	private linking = false;
+	/** Schema mode (15 Dec): its pens, symbols and outline. */
+	private readonly schema: SchemaTool;
+	/** Schema mode's buttons shown in the bar. */
+	private schemaOn = false;
 	/** Sheets of paper of the page shown (page format), and one at a time or all. */
 	private sheets: PaperSheet[] = [];
 	private single = false;
@@ -441,6 +447,7 @@ export class InfinitePaper {
 		this.board = this.el.createEl("canvas", { cls: "opc-paper-canvas" });
 		this.g = this.board.getContext("2d");
 		this.cardLayer = new CardLayer(app, ctx, canvas, this.el, null);
+		this.schema = new SchemaTool(this.schemaHost());
 		this.inkBoard = this.el.createEl("canvas", { cls: "opc-paper-canvas opc-paper-ink" });
 		this.gi = this.inkBoard.getContext("2d");
 		this.selEl = this.el.createDiv({ cls: "opc-paper-sel" });
@@ -922,6 +929,7 @@ export class InfinitePaper {
 			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
 			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
+			if (!inside) this.schema.draw(this.gi, w, h, dpr);
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
 		this.drawSelection(w, h);
@@ -1229,6 +1237,24 @@ export class InfinitePaper {
 			item("divider", false, () => {
 				button("square-split-horizontal", t("infinitePaper.divider"), () => this.toggleDividing(), this.dividing);
 			});
+		// Schema mode: pens whose boxes, bars and signs give the cards a hierarchy, and the outline they give.
+		item("schema", false, () => {
+			button("network", t("schema.mode"), () => {
+				this.schemaOn = !this.schemaOn;
+				if (!this.schemaOn) this.schema.setPen(null);
+				else new Notice(t("schema.mode.hint"));
+				this.renderBar();
+			}, this.schemaOn);
+			if (!this.schemaOn) return;
+			const pen = (p: SchemaPen, icon: string, key: string) => button(icon, t(key as never), () => this.setSchemaPen(this.schema.pen === p ? null : p), this.schema.pen === p).addClass("opc-schema-pen");
+			if (!this.locked) {
+				pen("box", "square-pen", "schema.pen.box");
+				pen("sign", "pen-tool", "schema.pen.sign");
+				pen("link", "spline", "schema.pen.link");
+				pen("erase", "eraser", "schema.pen.erase");
+			}
+			button("list-tree", t("schema.outline"), () => this.openSchemaOutline()).addClass("opc-schema-pen");
+		});
 		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
 		item("penLock", false, () => {
 		const fixed = this.penFixed();
@@ -2252,7 +2278,7 @@ export class InfinitePaper {
 	 * page, its sign on the sheet by that edge and the connector going to it; or a new card where
 	 * it was let go.
 	 */
-	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number): boolean {
+	private askConnectorEdge(from: { from: string; side: PaperEdge["fromSide"]; edge?: string }, clientX: number, clientY: number, onNo?: () => void): boolean {
 		if (!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk || !pagesHost.api || !this.sheets.length) {
 			logTrace("paper: connector edge: off", `ask ${!!(this.ctx.settings as { edgeAsk?: boolean }).edgeAsk}`, `pages ${!!pagesHost.api}`, `sheets ${this.sheets.length}`);
 			return false;
@@ -2292,7 +2318,7 @@ export class InfinitePaper {
 						(root, page) => this.continueOnPage(from.from, side, root, page, true, cross.along),
 					),
 			},
-			{ label: t("infinitePaper.edge.no"), run: () => this.dropConnector(from, clientX, clientY, true) },
+			{ label: t("infinitePaper.edge.no"), run: () => (onNo ? onNo() : this.dropConnector(from, clientX, clientY, true)) },
 		]);
 		return true;
 	}
@@ -2600,6 +2626,7 @@ export class InfinitePaper {
 			return;
 		}
 		if (this.dividing && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar")) return this.divideFrom(e);
+		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones") && this.schema.press(e)) return;
 		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
@@ -4827,6 +4854,7 @@ export class InfinitePaper {
 		this.divLive = null;
 		if (this.dividing) {
 			if (this.allPages) this.toggleAllPages();
+			this.schema.setPen(null);
 			this.lassoOn = false;
 			this.picking = false;
 			this.linking = false;
@@ -4949,10 +4977,73 @@ export class InfinitePaper {
 		win.addEventListener("pointercancel", end, true);
 	}
 
+	// ---------- schema mode ----------
+
+	/** A schema pen on (exclusive: it ends the drawing pen, the lasso and the divider tool) or off. */
+	setSchemaPen(pen: SchemaPen | null): void {
+		if (pen) {
+			if (this.allPages) this.toggleAllPages();
+			if (this.inking) inkHost.api?.stop(this.canvas);
+			this.lassoOn = false;
+			this.dividing = false;
+			this.divLive = null;
+			this.picking = false;
+			this.linking = false;
+			new Notice(this.ctx.t(`schema.pen.${pen}.hint` as never));
+		}
+		this.schema.setPen(pen);
+		this.renderBar();
+	}
+
+	/** The outline of the page shown, in a panel: copy it, or make a note of it. */
+	openSchemaOutline(): void {
+		new SchemaOutlineModal(this.app, this.ctx, this.schema.outline(), this.canvas.view?.file?.basename ?? "", (i) => (i.card ? this.canvas.nodes.get(i.card)?.text : undefined) ?? i.text).open();
+	}
+
+	private schemaHost(): import("./schema-tool").SchemaToolHost {
+		const settings = () => this.ctx.settings as { schemaConseq?: string; schemaConseqText?: string };
+		return {
+			el: this.el,
+			cam: () => this.cam,
+			toLocal: (x, y) => this.toLocal(x, y),
+			cards: () => this.cards.filter((c) => !c.group && !c.bare && !c.link && !c.box).map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text ?? c.label ?? "" })),
+			sheets: () => (this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets).map((sh) => ({ x: sh.x, y: sh.y, w: sh.width, h: sh.height })),
+			page: () => this.page,
+			shapes: () => this.ctx.data.root(this.canvas).get().schema ?? [],
+			save: (shapes) => {
+				const root = this.ctx.data.root(this.canvas);
+				mutate(this.ctx, this.canvas, () => root.set({ schema: shapes.length ? shapes : undefined }));
+			},
+			redraw: () => this.draw(),
+			notice: (key) => new Notice(this.ctx.t(key as never)),
+			portal: (fromCard, clientX, clientY) => {
+				const card = this.cards.find((c) => c.id === fromCard);
+				if (!card) return false;
+				const p = this.toLocal(clientX, clientY);
+				const dx = p.x - (card.x + card.w / 2);
+				const dy = p.y - (card.y + card.h / 2);
+				const side: PaperEdge["fromSide"] = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "bottom" : "top";
+				return this.askConnectorEdge({ from: fromCard, side }, clientX, clientY, () => undefined);
+			},
+			preset: () => {
+				const kind = settings().schemaConseq;
+				if (kind === "dot" || kind === "square" || kind === "none") return { kind };
+				return { kind: "text", text: settings().schemaConseqText?.trim() || this.ctx.t("schema.conseq.default") };
+			},
+			theme: () => {
+				const th = this.theme ?? this.readTheme();
+				return { text: th.text, accent: th.accent ?? th.text, page: th.page ?? "#fff", font: th.font };
+			},
+		};
+	}
+
 	toggleLasso(): void {
 		if (this.allPages) this.toggleAllPages();
 		this.lassoOn = !this.lassoOn;
-		if (this.lassoOn) this.dividing = false;
+		if (this.lassoOn) {
+			this.dividing = false;
+			this.schema.setPen(null);
+		}
 		if (this.lassoOn && this.inking) inkHost.api?.stop(this.canvas);
 		if (this.lassoOn) new Notice(this.ctx.t("infinitePaper.lasso.boardHint"));
 		this.renderBar();
@@ -6229,6 +6320,11 @@ export class InfinitePaper {
 			else this.deleteSelected();
 			return;
 		}
+		if (e.key === "Escape" && this.schema.pen) {
+			e.preventDefault();
+			this.setSchemaPen(null);
+			return;
+		}
 		if (e.key === "Escape" && this.dividing) {
 			e.preventDefault();
 			this.toggleDividing();
@@ -6266,9 +6362,10 @@ export class InfinitePaper {
 	private startInk(): void {
 		const api = inkHost.api;
 		if (!api) return;
-		// Tools are exclusive: the pen ends the paper's lasso and the divider tool.
+		// Tools are exclusive: the pen ends the paper's lasso, the divider tool and the schema pens.
 		this.lassoOn = false;
 		this.dividing = false;
+		this.schema.setPen(null);
 		this.divLive = null;
 		const token = {};
 		this.inkToken = token;
@@ -6441,6 +6538,7 @@ export class InfinitePaper {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.schema.destroy();
 		this.over = null;
 		this.handoff = null;
 		this.canvas.wrapperEl.removeClass("opc-paper-over");

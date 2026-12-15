@@ -55,7 +55,8 @@ export interface SchemaConseq extends SchemaPlace {
 	pts: Pt[];
 	/** A point on the side the arrow points to. */
 	toward: Pt;
-	form: "bar" | "brace";
+	/** bar: a short bar, its arrow across it; brace: a curly brace; arrow: an arrow pointing at what follows (pts = tail, tip). */
+	form: "bar" | "brace" | "arrow";
 	preset?: ConseqPreset;
 }
 

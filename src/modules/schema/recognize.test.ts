@@ -91,6 +91,12 @@ describe("schema mode: sign pen", () => {
 		if (b?.kind === "arrow") expect(b.toward.x).toBeLessThan(0);
 	});
 
+	it("reads a short bar with an arrow across its middle", () => {
+		const s = recognizeSign([hand([p(0, 0), p(0, 80)], 2, 0.4), hand([p(4, 30), p(16, 40), p(4, 50)], 1, 0.3)], 1);
+		expect(s?.kind).toBe("crossbar");
+		if (s?.kind === "crossbar") expect(s.toward.x).toBeGreaterThan(16);
+	});
+
 	it("reads a curly brace pointing right", () => {
 		const brace = hand([p(0, 0), p(8, 6), p(8, 40), p(18, 50), p(8, 60), p(8, 94), p(0, 100)], 2, 0.4);
 		const s = recognizeSign([brace], 1);

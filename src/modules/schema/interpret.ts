@@ -27,6 +27,8 @@ export interface SchemaInput {
 	pages?: SchemaPage[];
 	/** Text of a "ne consegue" line whose sign has no preset of its own. */
 	consequence?: string;
+	/** What a consequence sign without a preset of its own writes (default: the text above). */
+	defaultPreset?: ConseqPreset;
 	/** How near counts as touching, in board units (default: from the cards' size). */
 	tol?: number;
 }
@@ -381,7 +383,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		for (let i = 0; i < signs.length; i++) {
 			const anchor = anchorOf(i);
 			if (!anchor) continue;
-			const preset: ConseqPreset = signs[i]!.preset ?? { kind: "text", text: consequenceText };
+			const preset: ConseqPreset = signs[i]!.preset ?? input.defaultPreset ?? { kind: "text", text: consequenceText };
 			if (preset.kind === "none") continue;
 			const marker: SchemaItem = { text: preset.kind === "text" ? preset.text : preset.kind === "dot" ? "•" : "▪", marker: preset.kind, children: [] };
 			markerOf.set(i, marker);
@@ -588,6 +590,17 @@ function nearestOnSegmentLocal(p: Pt, a: Pt, b: Pt): { at: Pt; d: number } {
 
 /** Elements on each side of a consequence sign (within its span), with their distance to it. */
 function sidesOf(sign: SchemaConseq, els: Element[]): { before: Element[]; after: Map<Element, number> } {
+	if (sign.form === "arrow") {
+		// An arrow pointing at what follows: as a bar across its middle, as wide as three times its length.
+		const t = sign.pts[0]!;
+		const h = sign.pts[sign.pts.length - 1]!;
+		const len = Math.hypot(h.x - t.x, h.y - t.y) || 1;
+		const ux = (h.x - t.x) / len;
+		const uy = (h.y - t.y) / len;
+		const m = { x: (t.x + h.x) / 2, y: (t.y + h.y) / 2 };
+		const half = len * 1.5;
+		return sidesOf({ ...sign, form: "bar", pts: [{ x: m.x + uy * half, y: m.y - ux * half }, { x: m.x - uy * half, y: m.y + ux * half }], toward: h }, els);
+	}
 	const a = sign.pts[0]!;
 	const b = sign.pts[sign.pts.length - 1]!;
 	let ux = b.x - a.x;

@@ -262,6 +262,8 @@ export type Sign =
 	| { kind: "plus"; level: number; at: Pt }
 	| { kind: "arrow"; pts: Pt[]; toward: Pt }
 	| { kind: "brace"; pts: Pt[]; toward: Pt }
+	/** A short bar with an arrow across its middle (a consequence). */
+	| { kind: "crossbar"; pts: Pt[]; toward: Pt }
 	| { kind: "chevron"; tip: Pt; toward: Pt };
 
 const isStraight = (s: readonly Pt[]) => s.length < 3 || bend(s) < 0.15;
@@ -371,7 +373,14 @@ function twoStrokeArrow(s1: readonly Pt[], s2: readonly Pt[], px: number): Sign 
 	const reach = Math.max(10 * px, len * 0.3);
 	const atB = dist(chev.tip, b) <= reach;
 	const atA = dist(chev.tip, a) <= reach;
-	if (!atA && !atB) return null;
+	if (!atA && !atB) {
+		// Its head across the middle of a bar: a short bar with an arrow (the head's base on the bar, its tip away from it).
+		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		const base = { x: chev.tip.x - (chev.toward.x - chev.tip.x), y: chev.tip.y - (chev.toward.y - chev.tip.y) };
+		const across = Math.abs(((chev.toward.x - chev.tip.x) * (b.x - a.x) + (chev.toward.y - chev.tip.y) * (b.y - a.y)) / (len * (dist(chev.toward, chev.tip) || 1)));
+		if (across < 0.5 && Math.min(dist(chev.tip, mid), dist(base, mid)) <= len * 0.35) return { kind: "crossbar", pts: [a, b], toward: chev.toward };
+		return null;
+	}
 	const [from, to] = atB && (!atA || dist(chev.tip, b) <= dist(chev.tip, a)) ? [a, b] : [b, a];
 	return { kind: "arrow", pts: [from, to], toward: { x: to.x + (to.x - from.x) * 0.2, y: to.y + (to.y - from.y) * 0.2 } };
 }

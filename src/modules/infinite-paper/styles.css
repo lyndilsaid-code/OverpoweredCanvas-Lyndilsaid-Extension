@@ -663,3 +663,30 @@ body.opc-mod-infinite-paper .opc-paper-inside {
 	border-radius: 4px;
 	z-index: 1;
 }
+
+/* Schema mode: the outline panel. */
+.opc-schema-outline {
+	max-height: 60vh;
+	overflow: auto;
+	user-select: text;
+}
+.opc-schema-outline ul {
+	margin: 0;
+	padding-inline-start: 1.2em;
+}
+.opc-schema-outline li.is-heading > span {
+	font-weight: 600;
+}
+.opc-schema-outline li.is-marker > span {
+	font-style: italic;
+	color: var(--text-muted);
+}
+.opc-schema-h {
+	display: inline-block;
+	margin-inline-end: 0.4em;
+	padding: 0 0.35em;
+	border-radius: 4px;
+	font-size: 0.75em;
+	background: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
