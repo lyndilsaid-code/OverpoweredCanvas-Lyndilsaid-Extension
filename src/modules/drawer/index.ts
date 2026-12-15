@@ -31,6 +31,10 @@ interface DrawerSettings {
 	textSize: number;
 	/** The list scrolls by itself to the next entry to place and to new entries (off: it stays where it is). */
 	follow: boolean;
+	/** Entries side by side, left to right, wrapping into rows (off: one under the other). */
+	horizontal: boolean;
+	/** Width of an entry side by side, in pixels. */
+	entryWidth: number;
 }
 
 type Ctx = ModuleContext<DrawerSettings>;
@@ -39,11 +43,13 @@ type Ctx = ModuleContext<DrawerSettings>;
 const CAPTURE_SETTLE_MS = 700;
 /** The same quote again within this time is not added a second time. */
 const CAPTURE_REPEAT_MS = 60_000;
-const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true };
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true, horizontal: false, entryWidth: 220 };
 const DOCK_MIN = 220;
 const DOCK_MAX = 900;
 const TEXT_MIN = 60;
 const TEXT_MAX = 160;
+const ENTRY_W_MIN = 100;
+const ENTRY_W_MAX = 700;
 const SECTIONS = "Drawer";
 const FIRST_SECTION = "Drawer";
 /** Where the drawer's note was before sections (moved into the sections folder once). */
@@ -275,6 +281,8 @@ class DrawerPanel {
 		this.panel?.toggleClass("is-docked", !!dock);
 		this.panel?.toggleClass("is-left", dock === "left");
 		this.panel?.style.setProperty("--opc-drawer-text", `${this.ctx.settings.textSize / 100}`);
+		this.panel?.toggleClass("is-row", this.ctx.settings.horizontal);
+		this.panel?.style.setProperty("--opc-drawer-entry-w", `${this.ctx.settings.entryWidth}px`);
 		this.panel?.setCssProps({ "--opc-drawer-x": `${p.x}px`, "--opc-drawer-y": `${p.y}px`, "--opc-drawer-w": `${p.w}px`, "--opc-drawer-h": `${p.h}px` });
 		this.panel?.toggle(p.open && !p.collapsed);
 		this.tab?.toggle(p.open && p.collapsed);
@@ -953,6 +961,13 @@ class DrawerPanel {
 			const v = Math.min(TEXT_MAX, Math.max(TEXT_MIN, this.ctx.settings.textSize + d));
 			void this.ctx.updateSettings({ textSize: v }).then(() => this.s.placeAll());
 		};
+		const row = this.button(tools, "arrow-right-left", t("drawer.horizontal"), () => {
+			void this.ctx.updateSettings({ horizontal: !this.ctx.settings.horizontal }).then(() => {
+				row.toggleClass("is-active", this.ctx.settings.horizontal);
+				this.s.placeAll();
+			});
+		});
+		row.toggleClass("is-active", this.ctx.settings.horizontal);
 		this.button(tools, "a-arrow-down", t("drawer.textSmaller"), () => textBy(-10));
 		this.button(tools, "a-arrow-up", t("drawer.textBigger"), () => textBy(10));
 		tools.createDiv({ cls: "opc-drawer-spacer" });
@@ -1098,6 +1113,8 @@ export const drawerModule = defineModule<DrawerSettings>({
 			dockWidth: num(r.dockWidth, DOCK_MIN, DOCK_MAX, DEFAULTS.dockWidth),
 			textSize: num(r.textSize, TEXT_MIN, TEXT_MAX, DEFAULTS.textSize),
 			follow: r.follow !== false,
+			horizontal: r.horizontal === true,
+			entryWidth: num(r.entryWidth, ENTRY_W_MIN, ENTRY_W_MAX, DEFAULTS.entryWidth),
 		};
 	},
 
@@ -1120,6 +1137,14 @@ export const drawerModule = defineModule<DrawerSettings>({
 			.setDesc(t("drawer.dockWidth.desc"))
 			.addSlider((x) => x.setLimits(DOCK_MIN, DOCK_MAX, 10).setValue(ctx.settings.dockWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ dockWidth: v })));
 		new Setting(el)
+			.setName(t("drawer.horizontal"))
+			.setDesc(t("drawer.horizontal.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.horizontal).onChange((v) => void ctx.updateSettings({ horizontal: v })));
+		new Setting(el)
+			.setName(t("drawer.entryWidth.name"))
+			.setDesc(t("drawer.entryWidth.desc"))
+			.addSlider((x) => x.setLimits(ENTRY_W_MIN, ENTRY_W_MAX, 10).setValue(ctx.settings.entryWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ entryWidth: v })));
+		new Setting(el)
 			.setName(t("drawer.textSize.name"))
 			.setDesc(t("drawer.textSize.desc"))
 			.addSlider((x) => x.setLimits(TEXT_MIN, TEXT_MAX, 10).setValue(ctx.settings.textSize).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ textSize: v })));
@@ -1135,7 +1160,7 @@ export const drawerModule = defineModule<DrawerSettings>({
 		const pdfPlus = (): PdfPlus | null => ((app as unknown as { plugins?: { plugins?: Record<string, PdfPlus> } }).plugins?.plugins?.["pdf-plus"] ?? null);
 
 		ctx.onSettingsChange((next, prev) => {
-			if (next.dock !== prev.dock || next.dockWidth !== prev.dockWidth || next.textSize !== prev.textSize) for (const p of panels) p.applyPlace();
+			if (next.dock !== prev.dock || next.dockWidth !== prev.dockWidth || next.textSize !== prev.textSize || next.horizontal !== prev.horizontal || next.entryWidth !== prev.entryWidth) for (const p of panels) p.applyPlace();
 		});
 		const shared: Shared = {
 			ctx,
