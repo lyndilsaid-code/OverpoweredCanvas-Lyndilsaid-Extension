@@ -348,6 +348,24 @@ describe("groupCells", () => {
 		expect(cardsOf(block.tree)).toEqual(["A", "B", "C"]);
 		expect(findSub(out, "s")).not.toBeNull();
 	});
+	it("keeps the groups and sub-groups chosen inside the new group", () => {
+		const kids = ["A", "B", "C", "D", "E", "F"];
+		const arr: TocArrangement = {
+			rows: [
+				[{ id: "g1", color: "3", tree: { dir: "row", items: ["A", "B"] } }, { id: "g2", tree: { dir: "col", items: ["C", { dir: "row", items: ["D", "E"], group: { id: "s1", color: "5" } }] } }],
+				[{ id: "f", tree: "F" }],
+			],
+		};
+		const out = groupCells(arr, kids, kids, "g");
+		expect(out.rows.flat().length).toBe(1);
+		const g = out.rows[0]![0]!;
+		expect(g.id).toBe("g");
+		expect(cardsOf(g.tree)).toEqual(kids);
+		expect(findSub(out, "g1")?.split.group?.color).toBe("3");
+		expect(findSub(out, "g2")).not.toBeNull();
+		expect(findSub(out, "s1")?.split.group?.color).toBe("5");
+		expect(cardsOf(findSub(out, "s1")!.split)).toEqual(["D", "E"]);
+	});
 	it("leaves a single cell alone", () => {
 		const arr: TocArrangement = { rows: [[{ id: "a", tree: "A" }]] };
 		expect(groupCells(arr, ["A"], ["A"], "g")).toBe(arr);

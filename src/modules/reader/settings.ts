@@ -35,6 +35,8 @@ export interface ReaderSettings {
 	fingers: "scroll" | "draw";
 	/** The page bar at the bottom: a slider to move quickly through the pages. */
 	scrubber: boolean;
+	/** The highlights panel lists them in the order they were made (all colors together), or in the book's order. */
+	panelOrder: "taken" | "book";
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -57,6 +59,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	linkTab: "reuse",
 	fingers: "scroll",
 	scrubber: true,
+	panelOrder: "taken",
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -93,5 +96,6 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		linksInReader: typeof s.linksInReader === "boolean" ? s.linksInReader : d.linksInReader,
 		linkTab: s.linkTab === "new" ? "new" : "reuse",
 		scrubber: typeof s.scrubber === "boolean" ? s.scrubber : d.scrubber,
+		panelOrder: s.panelOrder === "book" ? "book" : "taken",
 	};
 }

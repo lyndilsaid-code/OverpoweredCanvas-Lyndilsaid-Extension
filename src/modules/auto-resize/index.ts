@@ -93,6 +93,8 @@ function measurable(node: CanvasNodeLike, preview: HTMLElement): boolean {
 
 /** The reading-mode width the text has now, and the width its longest line needs. */
 function previewWidths(node: CanvasNodeLike, content: HTMLElement): { available: number; needed: number } | null {
+	const shown = autoResizeHost.shown?.(node)?.width;
+	if (shown) return shown;
 	const sizer = content.querySelector<HTMLElement>(".markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer");
 	const view = sizer?.parentElement;
 	if (!sizer || !view || !sizer.isShown() || !measurable(node, view)) return null;
@@ -127,18 +129,27 @@ function neededHeight(node: CanvasNodeLike): number | null {
 		const inner = cm.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
 		return sizeFor(node, "y", inner - scroller.clientHeight);
 	}
+	// Where the card is shown on another surface (the Infinite paper), measured there.
+	const shown = autoResizeHost.shown?.(node)?.height;
 	const preview = content.querySelector<HTMLElement>(".markdown-embed-content > .markdown-preview-view");
-	if (!preview || !preview.isShown() || !measurable(node, preview)) return null;
-	const available = preview.clientHeight;
-	preview.setCssStyles({ height: "1px" });
-	const needed = preview.scrollHeight;
-	preview.setCssStyles({ height: "" });
+	if (!shown && (!preview || !preview.isShown() || !measurable(node, preview))) return null;
+	let available: number;
+	let needed: number;
+	if (shown) ({ available, needed } = shown);
+	else {
+		available = preview!.clientHeight;
+		preview!.setCssStyles({ height: "1px" });
+		needed = preview!.scrollHeight;
+		preview!.setCssStyles({ height: "" });
+	}
 	// A card drawn scaled (Infinite paper): its content's laid-out height did not follow the card's
 	// (11 Dec: each fit grew it a little more, up to the unscaled text height, so scaled cards came
 	// out tall and overlapped). Its text needs `needed` content units whatever the card is now: the
 	// room is solved from that alone, plus the content's own padding and border.
 	const k = contentScale(node);
-	if (k !== 1) {
+	// Measured on another surface: its text box may not fill the card there, so the room is solved
+	// from the text's needed height alone, as for a scaled card.
+	if (k !== 1 || shown) {
 		const num = (v: string) => (Number.isFinite(parseFloat(v)) ? parseFloat(v) : 0);
 		const cs = content.win.getComputedStyle(content);
 		// The content's own padding and border are drawn scaled with it.

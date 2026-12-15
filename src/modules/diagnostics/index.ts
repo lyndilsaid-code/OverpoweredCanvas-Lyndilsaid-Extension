@@ -254,11 +254,36 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			window.removeEventListener("blur", blur);
 			window.removeEventListener("focus", focus);
 		});
+		// Slowness (15 Dec: the app slowed down more and more while reading and highlighting): each stall
+		// of the app is logged with the view in front, and every 30 s the number of elements on the
+		// page (when it only grows, something keeps adding to the page and the app gets slower).
+		const SLOW_MS = 150;
+		let slowCount = 0;
+		let slowTotal = 0;
+		let lastSample = performance.now();
+		let lastNodes = 0;
+		const front = () => {
+			const leaf = app.workspace.getMostRecentLeaf?.() ?? null;
+			return leaf ? `${leaf.view.getViewType()} "${leaf.getDisplayText()}"` : "none";
+		};
 		ctx.registerInterval(
 			window.setInterval(() => {
 				const now = performance.now();
 				const gap = now - tickAt - 500;
 				tickAt = now;
+				if (!document.hidden && !away && gap >= SLOW_MS && gap < FROZEN_MS) {
+					slowCount++;
+					slowTotal += gap;
+					record("warn", [`perf: app blocked ${Math.round(gap)} ms`, `in ${front()}`]);
+				}
+				if (now - lastSample >= 30_000 && !document.hidden) {
+					lastSample = now;
+					const nodes = document.getElementsByTagName("*").length;
+					if (slowCount || Math.abs(nodes - lastNodes) > lastNodes * 0.05) record("info", [`perf: last 30 s ${slowCount} stalls (${Math.round(slowTotal)} ms in all)`, `page elements ${nodes}${lastNodes ? ` (was ${lastNodes})` : ""}`, `in ${front()}`]);
+					lastNodes = nodes;
+					slowCount = 0;
+					slowTotal = 0;
+				}
 				if (gap < FROZEN_MS || document.hidden || away) return;
 				record("warn", [`app FROZEN for ${Math.round(gap)} ms (canvas: ${canvasState()})`]);
 				void writeNote(notePath(FROZEN_NOTE), formatLog(buffer.all(), header())).catch(() => undefined);

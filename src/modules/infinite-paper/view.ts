@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import type { ShownText } from "../auto-resize/api";
 import { betterDefaultsHost } from "../better-defaults/api";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
@@ -107,6 +108,8 @@ const TAP_SLOP = 8;
  */
 type DropPick = "child" | "sibling" | "group" | `place-${Side}` | `box-${Side}`;
 const PLACE_SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
+/** How long the finger must stay on "Group with this" before letting go groups the cards. */
+const GROUP_HOLD_MS = 400;
 const placeSide = (pick: DropPick): Side | null => (pick.startsWith("place-") ? (pick.slice(6) as Side) : null);
 /** A bar just outside a group or sub-group: the card goes there, outside it (as the grid's drop line). */
 const boxSide = (pick: DropPick): Side | null => (pick.startsWith("box-") ? (pick.slice(4) as Side) : null);
@@ -331,6 +334,8 @@ export class InfinitePaper {
 	private badges: PaperBadge[] = [];
 	/** Where the cards being dragged would go: the card under the finger, and the choice under it. */
 	private dropZone: { target: string; pick: DropPick | null; edge: boolean; hang?: PaperHang; box?: string } | null = null;
+	/** Since when the finger has been on "Group with this" (it groups only after a short hold). */
+	private groupSince: { target: string; t: number } | null = null;
 	private readonly zoneEl: HTMLElement;
 	private zoneHide = 0;
 	private readonly spotOf = (x: number, y: number): ViewSpot | null => this.spotAt(x, y);
@@ -810,8 +815,25 @@ export class InfinitePaper {
 		if (this.frame || this.destroyed) return;
 		this.frame = this.el.win.requestAnimationFrame(() => {
 			this.frame = 0;
+			const t0 = performance.now();
 			this.draw();
+			const ms = performance.now() - t0;
+			// What the paper costs to draw (15 Dec: zooming into cards felt slow): per pinch, and any slow frame.
+			const st = this.drawStats;
+			st.frames++;
+			st.total += ms;
+			st.max = Math.max(st.max, ms);
+			if (ms > 100) logTrace("paper: slow frame", `${Math.round(ms)} ms`, this.drawCounts());
 		});
+	}
+
+	/** Frames drawn since the last pinch began (see request). */
+	private drawStats = { frames: 0, total: 0, max: 0 };
+
+	/** For the debug log: how the cards in view are drawn now. */
+	private drawCounts(): string {
+		const canvasText = this.cards.filter((c) => !c.group && !c.bare && !c.link && c.text !== undefined && !this.cardLayer.places.has(c.id)).length;
+		return `real cards ${this.cardLayer.places.size}, drawn by the canvas ${canvasText}, zoom ${this.zoomText(this.cam.z)}`;
 	}
 
 	/**
@@ -2619,6 +2641,7 @@ export class InfinitePaper {
 			if (this.press && (this.press.drag || this.press.resize || this.press.ink || this.press.scale) && this.press.moved) this.boardChanged();
 			this.cancelPress();
 			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
+			this.drawStats = { frames: 0, total: 0, max: 0 };
 			logTrace("paper: PINCH", `zoom ${this.zoomText(this.cam.z)}`, `apart ${Math.round(this.pinch.d)}`);
 			return;
 		}
@@ -3776,6 +3799,20 @@ export class InfinitePaper {
 		this.boardChanged();
 	}
 
+	/** A card's text measured on the paper's real card (see CardLayer.measure), or null. */
+	measureShown(node: CanvasNodeLike): ShownText | null {
+		if (this.destroyed || nodeType(node) !== "text") return null;
+		const k = this.ctx.data.node(node).get().cardScale ?? 1;
+		return this.cardLayer.measure(node, node.width / k, node.height / k);
+	}
+
+	/** The cards of each group and frame (for auto layout, which moves each as one block). */
+	rigidBlocks(): string[][] {
+		if (this.destroyed) return [];
+		if (this.modelDirty) this.build();
+		return this.boxes.filter((b) => !b.folded).map((b) => [...b.cards]);
+	}
+
 	placeCopies(): void {
 		if (this.destroyed || this.canvas.readonly) return;
 		const work: (() => void)[] = [];
@@ -4310,6 +4347,9 @@ export class InfinitePaper {
 			}
 			const near = 24;
 			if (clientX >= minX - near && clientX <= maxX + near && clientY >= minY - near && clientY <= maxY + near) {
+				if (pick === "group") {
+					if (this.groupSince?.target !== this.dropZone.target) this.groupSince = { target: this.dropZone.target, t: performance.now() };
+				} else this.groupSince = null;
 				this.dropZone.pick = pick;
 				for (const el of hit) el.toggleClass("is-active", el.dataset.pick === pick);
 				return;
@@ -4717,7 +4757,9 @@ export class InfinitePaper {
 		});
 		this.boardChanged();
 		this.settleText(sized);
-		this.arrangeAgain([target, ...cards]);
+		// Put exactly there by hand (beside a card, beside a group): the map keeps that place (15 Dec:
+		// a card set beside another was moved back below it by the automatic layout).
+		if (!placeSide(pick) && !outSide) this.arrangeAgain([target, ...cards]);
 	}
 
 	/** `ids` put just outside `box` on `side`, a gap apart, one after the other (board units). */
@@ -6097,7 +6139,14 @@ export class InfinitePaper {
 		const press = this.press;
 		// The lasso's line and the drop choice (cancelPress lets go of them).
 		const lassoPts = this.lassoPts;
-		const zone = this.dropZone;
+		let zone = this.dropZone;
+		// "Group with this" groups only when the finger stayed on it a moment (15 Dec: cards only moved
+		// close to another passed over it on the way and formed a sub-group): else the card stays where it was put.
+		if (zone?.pick === "group" && (!this.groupSince || this.groupSince.target !== zone.target || performance.now() - this.groupSince.t < GROUP_HOLD_MS)) {
+			logTrace("paper: drop on Group with this too quick, card placed only", zone.target);
+			zone = { ...zone, pick: null };
+		}
+		this.groupSince = null;
 		// Rigid groups: the cards let go outside the group they were in (as drawn while dragging).
 		const leaving = press && press.id === e.pointerId && this.held && press.drag && !zone?.pick ? this.leavingGroups(press.drag) : [];
 		if (press && press.id === e.pointerId) {
@@ -6139,7 +6188,10 @@ export class InfinitePaper {
 			}
 		}
 		this.pointers.delete(e.pointerId);
-		if (this.pointers.size < 2 && this.pinch) logTrace("paper: pinch end", `zoom ${this.zoomText(this.cam.z)}`, `apart ${Math.round(this.pinch.d)}`);
+		if (this.pointers.size < 2 && this.pinch) {
+			const st = this.drawStats;
+			logTrace("paper: pinch end", `zoom ${this.zoomText(this.cam.z)}`, `apart ${Math.round(this.pinch.d)}`, `${st.frames} frames, avg ${st.frames ? Math.round(st.total / st.frames) : 0} ms, slowest ${Math.round(st.max)} ms`, this.drawCounts());
+		}
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.pan?.id === e.pointerId) this.pan = null;
 		// One finger left after a pinch: it goes on moving the view.

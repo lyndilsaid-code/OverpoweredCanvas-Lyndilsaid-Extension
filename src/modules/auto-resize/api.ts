@@ -19,5 +19,18 @@ export interface AutoResizeApi {
 	hold(nodes: readonly CanvasNodeLike[], ms: number): void;
 }
 
-/** Set while the auto-resize module is enabled. */
-export const autoResizeHost: { api: AutoResizeApi | null } = { api: null };
+/** A card's text measured where it is shown, in the card's own content units. */
+export interface ShownText {
+	/** Height of the text box now, and the height its text needs. */
+	height: { available: number; needed: number };
+	/** Width of the text box now, and the width its longest line needs. */
+	width: { available: number; needed: number };
+}
+
+/**
+ * Set while the auto-resize module is enabled. `shown` is set by a module that shows cards on
+ * its own surface (the Infinite paper): sizes are then measured on what the user sees, not on
+ * the board under it (12 Dec: the board measured scaled cards taller than the paper showed
+ * them, so Fit text left empty room below the text).
+ */
+export const autoResizeHost: { api: AutoResizeApi | null; shown: ((node: CanvasNodeLike) => ShownText | null) | null } = { api: null, shown: null };

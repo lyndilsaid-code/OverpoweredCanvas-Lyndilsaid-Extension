@@ -110,6 +110,16 @@ body.opc-mod-drawer .opc-drawer-chip {
 	background-color: var(--opc-chip);
 	box-shadow: none;
 }
+/* "All": every color together. */
+body.opc-mod-drawer .opc-drawer-chip.is-all {
+	width: auto;
+	padding: 0 10px;
+	border-radius: 13px;
+	background: conic-gradient(#ffd43b, #8ce99a, #74c0fc, #faa2c1, #ffa94d, #ffd43b);
+	color: #000;
+	font-size: var(--font-ui-smaller);
+	font-weight: 600;
+}
 body.opc-mod-drawer .opc-drawer-chip.is-on {
 	border-color: var(--text-normal);
 	outline: 2px solid var(--interactive-accent);

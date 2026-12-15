@@ -4,7 +4,7 @@ import { fillHost } from "../node-borders";
 import { submenuOf } from "../../ui/submenu";
 import { Notice, Setting, setIcon, setTooltip, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { TOC_LINES, type OpcNode, type TocLine } from "../../data/schema";
+import { TOC_LINES, type OpcNode, type TocLine, type TocSeparator } from "../../data/schema";
 import { LOCALES } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { NumberPromptModal } from "../../ui/number-prompt";
@@ -71,6 +71,8 @@ interface PresentationSettings {
 	tocFrameRadius: number;
 	tocFramePadding: number;
 	tocFrameMinWidth: number;
+	/** Grid: ready-made bars and arrows (look set here), offered when adding one. */
+	tocSepPresets: TocSeparator[];
 	/** Table of contents: size of the button that goes into a cell (px). */
 	tocOpenSize: number;
 	/** Each grid frame opens at the zoom and place it was left at. */
@@ -142,7 +144,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -171,6 +173,20 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocFrameRadius: num(s.tocFrameRadius, 0, 48, defaults.tocFrameRadius),
 			tocFramePadding: num(s.tocFramePadding, 0, 120, defaults.tocFramePadding),
 			tocFrameMinWidth: num(s.tocFrameMinWidth, 120, 4000, defaults.tocFrameMinWidth),
+			tocSepPresets: Array.isArray(s.tocSepPresets)
+				? (s.tocSepPresets as unknown[])
+						.filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+						.map((x) => {
+							const out: TocSeparator = {};
+							if (x.arrow === true) out.arrow = true;
+							if (x.full === false) out.full = false;
+							if (typeof x.color === "string" && (/^#[0-9a-f]{6}$/i.test(x.color) || /^\d{1,2}$/.test(x.color))) out.color = x.color;
+							if (typeof x.width === "number" && Number.isFinite(x.width)) out.width = Math.min(32, Math.max(1, Math.round(x.width)));
+							if (typeof x.line === "string" && (TOC_LINES as readonly string[]).includes(x.line)) out.line = x.line as TocLine;
+							return out;
+						})
+						.slice(0, 12)
+				: [],
 			tocOpenSize: num(s.tocOpenSize, 16, 72, defaults.tocOpenSize),
 			tocRememberView: typeof s.tocRememberView === "boolean" ? s.tocRememberView : defaults.tocRememberView,
 			tocCascade: typeof s.tocCascade === "boolean" ? s.tocCascade : defaults.tocCascade,
@@ -229,6 +245,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 					padding: ctx.settings.tocFramePadding,
 					minWidth: ctx.settings.tocFrameMinWidth,
 				},
+				sepPresets: ctx.settings.tocSepPresets,
 				openSize: ctx.settings.tocOpenSize,
 				rememberView: ctx.settings.tocRememberView,
 				cascade: ctx.settings.tocCascade,
@@ -1006,6 +1023,37 @@ function renderFrameSettings(el: HTMLElement, ctx: PresentationCtx): void {
 				if (n >= 120 && n <= 4000) void ctx.updateSettings({ tocFrameMinWidth: Math.round(n) });
 			});
 		});
+	// Ready-made bars and arrows for the grid: each one's look, offered by "Add a bar" / "Add an arrow".
+	const presetsEl = el.createDiv();
+	const drawPresets = () => {
+		presetsEl.empty();
+		new Setting(presetsEl)
+			.setName(t("presentation.tocSepPresets.name"))
+			.setDesc(t("presentation.tocSepPresets.desc"))
+			.addButton((b) => b.setButtonText(t("presentation.tocSepPresets.add")).onClick(() => void ctx.updateSettings({ tocSepPresets: [...ctx.settings.tocSepPresets, { width: 3 }] }).then(drawPresets)));
+		ctx.settings.tocSepPresets.forEach((p, i) => {
+			const put = (patch: TocSeparator) => {
+				const list = ctx.settings.tocSepPresets.map((x, j) => (j === i ? { ...x, ...patch } : x));
+				void ctx.updateSettings({ tocSepPresets: list });
+			};
+			new Setting(presetsEl)
+				.setName(t("presentation.tocSepPresets.item", { n: i + 1 }))
+				.addDropdown((d) => d.addOption("bar", t("presentation.toc.addBar")).addOption("arrow", t("presentation.toc.addArrow")).setValue(p.arrow ? "arrow" : "bar").onChange((v) => put({ arrow: v === "arrow" ? true : undefined })))
+				.addDropdown((d) => {
+					for (const l of TOC_LINES) d.addOption(l, t(`presentation.toc.line.${l}`));
+					d.setValue(p.line ?? "solid").onChange((v) => put({ line: v as TocLine }));
+				})
+				.addSlider((sl) => sl.setLimits(1, 32, 1).setValue(p.width ?? 3).setDynamicTooltip().onChange((v) => put({ width: v })))
+				.addColorPicker((c) => c.setValue(p.color && p.color.startsWith("#") ? p.color : "#888888").onChange((v) => put({ color: v })))
+				.addExtraButton((b) =>
+					b
+						.setIcon("trash")
+						.setTooltip(t("presentation.tocSepPresets.remove"))
+						.onClick(() => void ctx.updateSettings({ tocSepPresets: ctx.settings.tocSepPresets.filter((_, j) => j !== i) }).then(drawPresets)),
+				);
+		});
+	};
+	drawPresets();
 }
 
 /**

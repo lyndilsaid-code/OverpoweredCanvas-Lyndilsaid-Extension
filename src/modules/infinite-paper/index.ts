@@ -3,6 +3,8 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { autoResizeHost } from "../auto-resize/api";
+import { autoLayoutHost } from "../auto-layout/api";
 import { addIcon, Setting, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -61,6 +63,18 @@ export const infinitePaperModule = defineModule<Settings>({
 	enable(ctx: ModuleContext<Settings>) {
 		addIcon(PAPER_ICON, PAPER_SVG);
 		const papers = new Map<CanvasLike, InfinitePaper>();
+		// Auto layout moves the paper's groups and frames as rigid blocks (cards inside keep their places).
+		const rigid = (canvas: CanvasLike) => papers.get(canvas)?.rigidBlocks() ?? [];
+		autoLayoutHost.rigid = rigid;
+		// Cards shown on the paper are sized to fit their text as the paper shows it.
+		const shown = (node: CanvasNodeLike) => (node.canvas ? (papers.get(node.canvas)?.measureShown(node) ?? null) : null);
+		autoResizeHost.shown = shown;
+		ctx.register(() => {
+			if (autoResizeHost.shown === shown) autoResizeHost.shown = null;
+		});
+		ctx.register(() => {
+			if (autoLayoutHost.rigid === rigid) autoLayoutHost.rigid = null;
+		});
 
 		/** The view of each note is kept on this device. */
 		const key = (canvas: CanvasLike, path = canvas.view?.file?.path ?? "") => `opc-paper|${ctx.app.vault.getName()}|${path}`;

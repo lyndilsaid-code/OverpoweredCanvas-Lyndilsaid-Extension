@@ -10,7 +10,7 @@
  */
 import { Component, FuzzySuggestModal, Keymap, MarkdownRenderer, Menu, Modal, Notice, Setting, TFile, normalizePath, setIcon, setTooltip, type App } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
@@ -175,6 +175,14 @@ class DrawerPanel {
 	private actions: HTMLElement | null = null;
 	private pickBtn: HTMLElement | null = null;
 	private component: Component | null = null;
+	/**
+	 * Entry texts already drawn, kept between renders: a new quote draws only itself. (15 Dec: every
+	 * quote drew the whole list again, twice: with hundreds of quotes the app slowed down more and
+	 * more, the tablet got hot, and the list emptied and refilled, jumping up and down.)
+	 */
+	/** A quote was added at the end: the list shows it after its next drawing. */
+	private revealEnd = false;
+	private bodies = new Map<string, { el: HTMLElement; comp: Component; ready: Promise<void> }[]>();
 	private query = "";
 	private color: string | null = null;
 	private picking = false;
@@ -316,6 +324,13 @@ class DrawerPanel {
 		chips.empty();
 		const colors = [...new Set(this.entries.map((e) => entryColor(this.blockText(e))).filter((c): c is string => !!c))];
 		chips.toggle(colors.length > 0);
+		// Every color together, in the order they were taken (what the drawer shows with no color chosen).
+		const all = chips.createEl("button", { cls: "opc-drawer-chip is-all", text: this.ctx.t("drawer.allColors"), attr: { "aria-pressed": String(this.color === null) } });
+		all.toggleClass("is-on", this.color === null);
+		all.addEventListener("click", () => {
+			this.color = null;
+			void this.renderList();
+		});
 		for (const c of colors) {
 			const chip = chips.createEl("button", { cls: "opc-drawer-chip", attr: { "aria-label": c, "aria-pressed": String(this.color === c) } });
 			chip.setCssProps({ "--opc-chip": cssColor(c, this.s.colors()) });
@@ -333,15 +348,36 @@ class DrawerPanel {
 		if (!list) return Promise.resolve();
 		const { app, t } = this.ctx;
 		const scroll = list.scrollTop;
-		this.component?.unload();
-		this.component = new Component();
-		this.component.load();
-		list.empty();
+		const started = performance.now();
+		// The drawn texts of the last render, reused where the text is the same.
+		const pool = this.bodies;
+		this.bodies = new Map();
+		const take = (text: string): { el: HTMLElement; comp: Component; ready: Promise<void> } | null => {
+			const list = pool.get(text);
+			const got = list?.shift() ?? null;
+			if (got) {
+				const kept = this.bodies.get(text) ?? [];
+				kept.push(got);
+				this.bodies.set(text, kept);
+			}
+			return got;
+		};
+		const dropPool = () => {
+			for (const l of pool.values()) for (const b of l) b.comp.unload();
+			pool.clear();
+		};
+		let reused = 0;
+		let drawn = 0;
+		// Rows are built aside and put in at once, so the list never empties (its scroll holds).
+		const out = list.doc.createDocumentFragment();
+		const rows = out as unknown as HTMLElement;
 		this.renderChips();
 		this.renderActions();
 		const used = this.s.usedSet(this.notePath());
 		const shown = this.visible();
 		if (!shown.some((e) => e.kind !== "gap")) {
+			dropPool();
+			list.empty();
 			list.createDiv({ cls: "opc-drawer-empty", text: this.entries.length ? t("drawer.noMatch") : t("drawer.nothing") });
 			return Promise.resolve();
 		}
@@ -350,7 +386,7 @@ class DrawerPanel {
 		const anchorLine = this.anchor ? (this.entries.find((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)?.line ?? null) : null;
 		for (const entry of shown) {
 			if (entry.kind === "gap") {
-				const gap = list.createDiv({ cls: "opc-drawer-gap" });
+				const gap = rows.createDiv({ cls: "opc-drawer-gap" });
 				gap.dataset.line = String(entry.line);
 				gap.addEventListener("contextmenu", (e) => {
 					e.preventDefault();
@@ -360,7 +396,7 @@ class DrawerPanel {
 				gap.toggleClass("is-picked", this.picked.has(entry.line));
 				continue;
 			}
-			const row = list.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
+			const row = rows.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
 			row.dataset.line = String(entry.line);
 			row.setCssProps({ "--opc-depth": String(entry.depth) });
 			// A PDF++ quote shows in its highlight color, as in the PDF.
@@ -378,20 +414,34 @@ class DrawerPanel {
 				row.addClass("is-anchor");
 				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
 			}
-			const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
-			const rendered = MarkdownRenderer.render(app, entry.text, body, this.notePath(), this.component)
-				.then(() => {
-					// Pictures are dragged with their entry: no system menu, no native drag of the image.
-					for (const img of Array.from(body.querySelectorAll("img"))) img.setAttribute("draggable", "false");
-				})
-				.catch((err) => logError("[overpowered-canvas] drawer: render", err));
-			rendering.push(rendered);
+			const old = take(entry.text);
+			if (old) {
+				row.appendChild(old.el);
+				rendering.push(old.ready);
+				reused++;
+			} else {
+				const body = row.createDiv({ cls: "opc-drawer-text markdown-rendered" });
+				const comp = new Component();
+				comp.load();
+				const ready = MarkdownRenderer.render(app, entry.text, body, this.notePath(), comp)
+					.then(() => {
+						// Pictures are dragged with their entry: no system menu, no native drag of the image.
+						for (const img of Array.from(body.querySelectorAll("img"))) img.setAttribute("draggable", "false");
+					})
+					.catch((err) => logError("[overpowered-canvas] drawer: render", err));
+				const kept = this.bodies.get(entry.text) ?? [];
+				kept.push({ el: body, comp, ready });
+				this.bodies.set(entry.text, kept);
+				rendering.push(ready);
+				drawn++;
+			}
 			this.wireEntry(row, entry);
 		}
-		// The entries' text is drawn a moment later: until then the list is short and the scroll
-		// position can't hold (the list jumped to the top after each quote). Set it again once
-		// the text is there.
+		dropPool();
+		list.replaceChildren(out);
+		// New entries' text is drawn a moment later (only theirs): the scroll is set again once it is there.
 		list.scrollTop = scroll;
+		logTrace("drawer: list drawn", `${shown.length} entries`, `${drawn} drawn, ${reused} kept`, `${Math.round(performance.now() - started)} ms`, `scroll ${Math.round(scroll)}`);
 		return Promise.all(rendering).then(() => {
 			if (this.list === list) list.scrollTop = scroll;
 		});
@@ -414,7 +464,18 @@ class DrawerPanel {
 		if (added) this.anchor = this.keyOf(added);
 		else if (this.anchor && !this.entries.some((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)) this.anchor = null;
 		await this.renderList();
-		if (added) this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`)?.scrollIntoView({ block: "nearest" });
+		const list = this.list;
+		const row = added ? list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`) : this.revealEnd ? ([...(list?.querySelectorAll<HTMLElement>(".opc-drawer-entry") ?? [])].pop() ?? null) : null;
+		this.revealEnd = false;
+		if (row && list) {
+			// Only as far as needed to show it, without moving the page around the drawer.
+			const lr = list.getBoundingClientRect();
+			const rr = row.getBoundingClientRect();
+			const before = list.scrollTop;
+			if (rr.bottom > lr.bottom) list.scrollTop += rr.bottom - lr.bottom + 8;
+			else if (rr.top < lr.top) list.scrollTop -= lr.top - rr.top + 8;
+			logTrace("drawer: new entry shown", `scroll ${Math.round(before)} -> ${Math.round(list.scrollTop)}`);
+		}
 	}
 
 	/** What a press on an entry drags: the picked entries (in their order) when it is one of them, else itself. */
@@ -655,11 +716,9 @@ class DrawerPanel {
 			});
 			this.ctx.events.emit("drawer-entry-added", once ? "pdf" : "drop", where);
 			if (!this.isShown() || this.place.collapsed) new Notice(this.ctx.t("drawer.added"));
-			else if (!below)
-				window.setTimeout(() => {
-					// The new entry is at the bottom: show it.
-					if (this.list) this.list.scrollTop = this.list.scrollHeight;
-				}, 150);
+			// The new entry at the bottom shows once the list is drawn again (load, on the note's change):
+			// the list only scrolls down to it when it is out of sight, never up and down.
+			else if (!below) this.revealEnd = true;
 		})().catch((e) => logError("[overpowered-canvas] drawer: add", e));
 	}
 
@@ -979,6 +1038,8 @@ class DrawerPanel {
 	destroy(forget: boolean): void {
 		if (this.index === 0) activeDocument.body.removeClass("opc-drawer-docked-left", "opc-drawer-docked-right");
 		this.component?.unload();
+		for (const l of this.bodies.values()) for (const b of l) b.comp.unload();
+		this.bodies.clear();
 		this.panel?.remove();
 		this.tab?.remove();
 		this.panel = null;
