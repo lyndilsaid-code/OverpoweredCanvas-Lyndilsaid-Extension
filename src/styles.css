@@ -5,6 +5,7 @@
  */
 @import "./ui/picker.css";
 @import "./ui/shapes.css";
+@import "./ui/color-pop.css";
 @import "./tutorials/styles.css";
 @import "./modules/node-borders/styles.css";
 @import "./modules/mindmap/styles.css";

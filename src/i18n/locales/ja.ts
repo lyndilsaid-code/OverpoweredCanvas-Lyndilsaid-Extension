@@ -184,6 +184,7 @@ export const ja: Record<I18nKey, string> = {
 	"common.save": "保存",
 	"common.cancel": "キャンセル",
 	"common.close": "閉じる",
+	"common.colorPop": "四角をタップして色を選びます。",
 
 	"iconPicker.name": "名前",
 	"iconPicker.icon": "アイコン",
@@ -1077,6 +1078,7 @@ export const ja: Record<I18nKey, string> = {
 	"drawer.close": "引き出しを閉じる",
 	"drawer.search": "引き出しを検索",
 	"drawer.resize": "ドラッグでサイズ変更",
+	"drawer.scrollBar": "スクロールバー：押すかドラッグしてリストをスクロール",
 	"drawer.nothing": "このセクションは空です。ノートからブロックをドラッグするか、PDF++ で PDF からコピーするか、タイトルから別のセクションやノートを表示してください。",
 	"drawer.noMatch": "一致するものはありません。",
 	"drawer.allColors": "すべて",

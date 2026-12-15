@@ -124,10 +124,48 @@ body.opc-mod-drawer .opc-drawer-chip.is-on {
 	border-color: var(--text-normal);
 	outline: 2px solid var(--interactive-accent);
 }
+body.opc-mod-drawer .opc-drawer-listwrap {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+}
 body.opc-mod-drawer .opc-drawer-list {
 	flex: 1 1 auto;
+	min-width: 0;
 	overflow-y: auto;
+	scrollbar-width: none;
 	padding: var(--size-4-1) var(--size-4-2) var(--size-4-4);
+}
+body.opc-mod-drawer .opc-drawer-list::-webkit-scrollbar {
+	display: none;
+}
+/* The drawer's own scroll bar: wide enough for a finger or the pen, always in sight. */
+body.opc-mod-drawer .opc-drawer-rail {
+	flex: none;
+	position: relative;
+	width: 22px;
+	margin: var(--size-4-1) var(--size-4-1) var(--size-4-4) 0;
+	border-radius: 11px;
+	background-color: var(--background-modifier-hover);
+	cursor: pointer;
+	touch-action: none;
+}
+body.opc-mod-drawer .opc-drawer-rail.is-idle {
+	opacity: 0.35;
+	pointer-events: none;
+}
+body.opc-mod-drawer .opc-drawer-rail-thumb {
+	position: absolute;
+	left: 3px;
+	right: 3px;
+	top: 0;
+	border-radius: 8px;
+	background-color: var(--interactive-accent);
+	opacity: 0.75;
+}
+body.opc-mod-drawer .opc-drawer-rail.is-held .opc-drawer-rail-thumb,
+body.opc-mod-drawer .opc-drawer-rail:hover .opc-drawer-rail-thumb {
+	opacity: 1;
 }
 body.opc-mod-drawer .opc-drawer-entry {
 	margin: 2px 0 2px calc(var(--opc-depth, 0) * 16px);

@@ -184,6 +184,7 @@ export const hi: Record<I18nKey, string> = {
 	"common.save": "सहेजें",
 	"common.cancel": "रद्द करें",
 	"common.close": "बंद करें",
+	"common.colorPop": "रंग चुनने के लिए वर्ग पर टैप करें।",
 
 	"iconPicker.name": "नाम",
 	"iconPicker.icon": "आइकन",
@@ -1077,6 +1078,7 @@ export const hi: Record<I18nKey, string> = {
 	"drawer.close": "दराज़ बंद करें",
 	"drawer.search": "दराज़ में खोजें",
 	"drawer.resize": "आकार बदलने के लिए खींचें",
+	"drawer.scrollBar": "स्क्रॉल बार: सूची स्क्रॉल करने के लिए दबाएँ या खींचें",
 	"drawer.nothing": "यह खंड खाली है। किसी नोट से ब्लॉक इस पर खींचें, PDF++ से किसी PDF से कॉपी करें, या शीर्षक से कोई और खंड या नोट दिखाएँ।",
 	"drawer.noMatch": "कुछ मेल नहीं खाता।",
 	"drawer.allColors": "सभी",

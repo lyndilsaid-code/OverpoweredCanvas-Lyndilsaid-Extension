@@ -20,7 +20,7 @@ function addNode(s: any) {
 	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
 		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
 		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
-		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor() {} };
+		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor(c: string) { n.color = c; } };
 	nodes.set(n.id, n);
 	if (s["x-opc"]) extra.set(n.id, s["x-opc"]);
 	emit("node-added", n);

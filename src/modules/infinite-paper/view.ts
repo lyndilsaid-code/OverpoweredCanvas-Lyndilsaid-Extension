@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { openColorPop } from "../../ui/color-pop";
 import type { ShownText } from "../auto-resize/api";
 import { betterDefaultsHost } from "../better-defaults/api";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -349,6 +350,8 @@ export class InfinitePaper {
 	private frame = 0;
 	private fly = 0;
 	private pointers = new Map<number, { x: number; y: number }>();
+	/** Pointer kinds by id: a pen never pairs with a finger into a pinch. */
+	private pointerKinds = new Map<number, string>();
 	private pan: { id: number; x: number; y: number } | null = null;
 	private pinch: { d: number; mx: number; my: number } | null = null;
 	private inking = false;
@@ -489,6 +492,9 @@ export class InfinitePaper {
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
 		this.el.addEventListener("pointercancel", this.onCancel);
+		this.el.win.addEventListener("pointerdown", this.onWinDown, true);
+		this.el.win.addEventListener("pointerup", this.onWinUp, true);
+		this.el.win.addEventListener("pointercancel", this.onWinUp, true);
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
 		this.el.addEventListener("keydown", this.onKey);
 		this.el.addEventListener("contextmenu", (e) => {
@@ -2662,7 +2668,13 @@ export class InfinitePaper {
 		if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
 		e.preventDefault();
 		this.stopFly();
+		// A release can be lost (a menu opened under the finger, a swipe at the screen's edge): a
+		// pointer kept from then made every later press the second finger of a pinch, so the pen
+		// zoomed (15 Dec). A pen press drops every other pointer (one pen, and a pen never pinches
+		// with a finger); any press drops pointers of its own kind that are no longer down.
+		this.dropStalePointers(e);
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		this.pointerKinds.set(e.pointerId, e.pointerType);
 		capturePointer(this.el, e.pointerId);
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
@@ -5794,14 +5806,8 @@ export class InfinitePaper {
 				.setTitle(t("infinitePaper.color.custom"))
 				.setIcon("pipette")
 				.onClick(() => {
-					const input = this.el.doc.body.createEl("input", { attr: { type: "color", value: current?.startsWith("#") ? current : "#4caf50" } });
-					input.setCssStyles({ position: "fixed", left: "-100px", top: "0", opacity: "0" });
-					input.addEventListener("change", () => {
-						set(input.value);
-						input.remove();
-					});
-					input.addEventListener("blur", () => window.setTimeout(() => input.remove(), 500));
-					input.click();
+					const r = near.getBoundingClientRect();
+					openColorPop(this.el, { x: r.left, y: r.bottom + 4 }, current?.startsWith("#") ? current : "#4caf50", t("common.colorPop"), (hex) => set(hex));
 				}),
 		);
 		const r = near.getBoundingClientRect();
@@ -6316,6 +6322,7 @@ export class InfinitePaper {
 			}
 		}
 		this.pointers.delete(e.pointerId);
+		this.pointerKinds.delete(e.pointerId);
 		if (this.pointers.size < 2 && this.pinch) {
 			const st = this.drawStats;
 			logTrace("paper: pinch end", `zoom ${this.zoomText(this.cam.z)}`, `apart ${Math.round(this.pinch.d)}`, `${st.frames} frames, avg ${st.frames ? Math.round(st.total / st.frames) : 0} ms, slowest ${Math.round(st.max)} ms`, this.drawCounts());
@@ -6328,6 +6335,40 @@ export class InfinitePaper {
 			this.pan = { id, x: p.x, y: p.y };
 		}
 	};
+
+	/** Down pointers as the window saw them: a release outside the paper still counts. */
+	private downIds = new Set<number>();
+	private onWinDown = (e: PointerEvent) => {
+		this.downIds.add(e.pointerId);
+	};
+	private onWinUp = (e: PointerEvent) => {
+		this.downIds.delete(e.pointerId);
+		const id = e.pointerId;
+		// After the paper's own handlers: a release they never got still ends the pointer.
+		this.el.win.setTimeout(() => {
+			if (!this.pointers.has(id) || this.downIds.has(id)) return;
+			this.forgetPointer(id);
+		}, 0);
+	};
+
+	private forgetPointer(id: number): void {
+		if (this.press?.id === id) this.cancelPress();
+		this.pointers.delete(id);
+		this.pointerKinds.delete(id);
+		if (this.pointers.size < 2) this.pinch = null;
+		if (this.pan?.id === id) this.pan = null;
+	}
+
+	private dropStalePointers(e: PointerEvent): void {
+		for (const id of [...this.pointers.keys()]) {
+			if (id === e.pointerId) continue;
+			const kind = this.pointerKinds.get(id);
+			if (e.pointerType === "pen" || kind === "pen" || !this.downIds.has(id)) {
+				logTrace("paper: dropped pointer", `${kind ?? "?"}#${id}`, `on ${e.pointerType} press`);
+				this.forgetPointer(id);
+			}
+		}
+	}
 
 	private onCancel = (e: PointerEvent) => {
 		if (this.press?.id === e.pointerId) {
@@ -6584,6 +6625,9 @@ export class InfinitePaper {
 		this.canvas.wrapperEl.removeEventListener("pointerdown", this.onBarPress, true);
 		this.canvas.wrapperEl.removeEventListener("click", this.onBarPress, true);
 		this.el.win.removeEventListener("pointerup", this.onBarUp, true);
+		this.el.win.removeEventListener("pointerdown", this.onWinDown, true);
+		this.el.win.removeEventListener("pointerup", this.onWinUp, true);
+		this.el.win.removeEventListener("pointercancel", this.onWinUp, true);
 		this.clearRealItems();
 		this.sideGroup?.remove();
 		this.canvas.cardMenuEl?.querySelectorAll(":scope > :is(.opc-card-drawing, .opc-card-lasso)").forEach((el) => el.removeClass("is-active"));

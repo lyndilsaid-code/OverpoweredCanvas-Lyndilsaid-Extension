@@ -186,6 +186,7 @@ export const en = {
 	"common.save": "Save",
 	"common.cancel": "Cancel",
 	"common.close": "Close",
+	"common.colorPop": "Tap the square to choose a color.",
 
 	"iconPicker.name": "Name",
 	"iconPicker.icon": "Icon",
@@ -1079,6 +1080,7 @@ export const en = {
 	"drawer.close": "Close the drawer",
 	"drawer.search": "Search the drawer",
 	"drawer.resize": "Drag to resize",
+	"drawer.scrollBar": "Scroll bar: press or drag to scroll the list",
 	"drawer.nothing": "This section is empty. Drag blocks from a note onto it, copy from a PDF with PDF++, or show another section or note with the title.",
 	"drawer.noMatch": "Nothing matches.",
 	"drawer.allColors": "All",

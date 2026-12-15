@@ -2669,7 +2669,7 @@ export class TocView {
 
 	/** The system's color picker; the color picked is kept among your own colors too. */
 	private pickColor(current: string | undefined, done: (hex: string) => void): void {
-		pickColor(this.el, current, (hex) => this.keepColor(hex), done);
+		pickColor(this.el, current, (hex) => this.keepColor(hex), done, this.ctx.t("common.colorPop"));
 	}
 
 	private keepColor(hex: string): void {
