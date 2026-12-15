@@ -44,7 +44,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
-import { hoverAt, dropOptions, placementProblems, type DropOption, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { hoverAt, dropOptions, placementProblems, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 import { SchemaOutlineModal } from "./schema-outline";
 import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
@@ -5090,6 +5090,11 @@ export class InfinitePaper {
 				if (clientX >= b.left - 8 && clientX <= b.right + 8 && clientY >= b.top - 8 && clientY <= b.bottom + 8) near = true;
 				if (el.dataset.opt && clientX >= b.left - slack && clientX <= b.right + slack && clientY >= b.top - slack && clientY <= b.bottom + slack) pick = el;
 			}
+			// Off the border's pills, a card under the finger wins over the border just crossed.
+			if (near && !pick && this.schemaHover.includes('"side"')) {
+				const h = hoverAt(this.schema.autoState(), moving, this.toLocal(clientX, clientY), 22 / this.cam.z);
+				if (h && "card" in h) near = false;
+			}
 			if (near) {
 				for (const el of els) el.toggleClass("is-active", el === pick);
 				const opt = pick?.dataset.opt ? (JSON.parse(pick.dataset.opt) as DropOption) : null;
@@ -5194,18 +5199,19 @@ export class InfinitePaper {
 			}
 			const label = o.kind === "section" ? t("schema.drop.section") : o.kind === "childBox" ? t("schema.drop.childBox") : t("schema.drop.siblingBox");
 			const icon = o.kind === "section" ? "columns-2" : o.kind === "childBox" ? "square-arrow-out-down-right" : "copy";
-			const inner = o.kind === "section";
-			// Inside the border: a new section; outside: a box of its own (child above, sister below, or left and right).
-			const dir = inner ? -out : out;
-			const idx = inner ? 0 : k++;
+			// All outside the border, so they never cover the cards inside (a card next to the
+			// border stays reachable): the new section first, then the boxes of their own.
+			const idx = k++;
+			const n = opts.filter((x) => x.kind !== "title").length;
+			const lift = side === "top" && opts.some((x) => x.kind === "title") ? PH / 2 + 2 : 0;
 			if (across) {
-				const px = dir > 0 ? edge + gap : edge - gap - PW;
-				const py = inner ? along - PH / 2 : along - PH - 1 + idx * (PH + 2);
-				pill(o, px, py, PW, PH, icon, label, inner ? "is-inner" : "is-outer");
+				const px = out > 0 ? edge + gap : edge - gap - PW;
+				const py = along - (n * (PH + 2)) / 2 + idx * (PH + 2);
+				pill(o, px, py, PW, PH, icon, label, o.kind === "section" ? "is-inner" : "is-outer");
 			} else {
-				const py = dir > 0 ? edge + gap : edge - gap - PH;
-				const px = inner ? along - PW / 2 : along - PW - 1 + idx * (PW + 2);
-				pill(o, px, py, PW, PH, icon, label, inner ? "is-inner" : "is-outer");
+				const py = out > 0 ? edge + gap : edge - gap - PH - lift;
+				const px = along - (n * (PW + 2)) / 2 + idx * (PW + 2);
+				pill(o, px, py, PW, PH, icon, label, o.kind === "section" ? "is-inner" : "is-outer");
 			}
 		}
 	}
@@ -5234,8 +5240,16 @@ export class InfinitePaper {
 
 	/** Applies the drop choice, then checks the cards are where the plan put them (debug log: "schema: drop"). */
 	private applySchemaDrop(opt: DropOption, ids: string[]): void {
-		const r = this.schema.drop(ids, opt);
-		const what = `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`;
+		this.checkSchemaDrop(this.schema.drop(ids, opt), `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`, ids);
+	}
+
+	/** Selected cards side by side at the same level, in a box (or a sub-group inside a box). */
+	schemaGroup(ids: string[]): void {
+		this.checkSchemaDrop(this.schema.group(ids), "group selection", ids);
+	}
+
+	/** After a drop: are the cards where the plan put them? (debug log: "schema: drop"). */
+	private checkSchemaDrop(r: DropResult | null, what: string, ids: string[]): void {
 		if (!r) {
 			logTrace("schema: drop", what, "nothing to do");
 			return;
@@ -6027,6 +6041,7 @@ export class InfinitePaper {
 		// Schema mode, without drawing: its symbols placed for these cards (first, while the mode is on).
 		if (this.schemaOn && ids.length && !ink.length) {
 			const auto = (icon: string, key: string, kind: SchemaAuto) => button(icon, t(key as never), () => this.schema.auto(kind, ids));
+			if (ids.length > 1) button("group", t("schema.auto.group"), () => this.schemaGroup(ids));
 			auto("square-dashed", "schema.auto.box", "box");
 			auto("heading", "schema.auto.head", "head");
 			if (ids.length > 1) auto("grip-horizontal", "schema.auto.dots", "dots");
@@ -6705,7 +6720,11 @@ export class InfinitePaper {
 				if (this.schemaOn && press.drag?.length) {
 					// Automatic schema mode: the indicator chosen places the cards; none: they stay where let go.
 					if (schemaPick) this.applySchemaDrop(schemaPick, press.drag.map((c) => c.id));
-					else logTrace("schema: cards moved freely", press.drag.map((c) => c.id).join(","));
+					else {
+						logTrace("schema: cards moved freely", press.drag.map((c) => c.id).join(","));
+						// Bars the cards were put on step round them (15 Dec 21:00).
+						if (this.schema.adaptBars()) logTrace("schema: bars follow the cards");
+					}
 				} else if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
 				else {
 					// Past the sheet's edge: the new-page question, also for cards taken out of a group

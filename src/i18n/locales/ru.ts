@@ -871,6 +871,7 @@ export const ru: Record<I18nKey, string> = {
 	"schema.sign.plusNoBar": "Знак + рисуется рядом с линией.",
 	"schema.link.noStart": "Начните связь на карточке или внутри рамки.",
 	"schema.auto.box": "Схема: рамка вокруг",
+	"schema.auto.group": "Схема: группа (один уровень, рядом)",
 	"schema.auto.head": "Схема: заголовок (H)",
 	"schema.auto.dots": "Схема: один уровень (точки)",
 	"schema.auto.conseqDown": "Схема: следствие ниже",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDrop, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
+import { adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
 import { interpret } from "./interpret";
 import { inside, rectPoly } from "./geometry";
 import type { SchemaBox, SchemaItem, SchemaShape } from "./model";
@@ -32,6 +32,14 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		expect(cards.find((c) => c.id === "M")).toMatchObject({ x: 120, y: 0 });
 		expect(cards.find((c) => c.id === "B")!.x).toBe(260);
 		expect(outline(cards, shapes)).toEqual(["A", "M", "B"]);
+	});
+
+	it("a card far off on the same row stays put (only what is in the way moves)", () => {
+		for (const opt of [{ kind: "sibling", side: "right", target: "A" }, { kind: "group", target: "A" }, { kind: "child", side: "right", target: "A" }] as DropOption[]) {
+			const s = state([card("A", 0, 0), card("C", 450, 0), M]);
+			const { cards } = after(s, ["M"], opt);
+			expect(cards.find((c) => c.id === "C")!.x).toBe(450);
+		}
 	});
 
 	it("sibling left and above take the target's place; the target moves on", () => {
@@ -73,14 +81,36 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		expect(bb.x).toBeGreaterThanOrEqual(boxRect(b).x + boxRect(b).w);
 	});
 
-	it("group inside a box: a box in the box, the outer box grows", () => {
-		const s = state([card("A", 20, 20), card("B", 140, 20), M], [box("X", 0, 0, 260, 90)]);
-		const { cards, shapes } = after(s, ["M"], { kind: "group", target: "A" });
-		const outer = boxRect(shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === "X")!);
-		for (const c of cards.filter((c) => c.id !== "M" || true)) {
-			if (c.id === "M" || c.id === "A" || c.id === "B") expect(c.x + c.w).toBeLessThanOrEqual(outer.x + outer.w);
+	it("group inside a box: a sub-group between level-2 bars from the box's borders, order kept", () => {
+		const s = state([card("A", 20, 20), card("B", 140, 20), card("C", 260, 20), card("D", 20, 100), M], [box("X", 0, 0, 380, 170)]);
+		const { cards, shapes } = after(s, ["M"], { kind: "group", target: "B" });
+		const X = boxRect(shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === "X")!);
+		const bars = shapes.filter((x) => x.kind === "bar");
+		expect(bars.length).toBe(2);
+		for (const b of bars) {
+			expect(b.kind === "bar" && b.color).toBe("#3b82f6");
+			const xs = b.pts.map((p) => p.x);
+			expect(Math.min(...xs)).toBeCloseTo(X.x);
+			expect(Math.max(...xs)).toBeCloseTo(X.x + X.w);
 		}
-		expect(shapes.filter((x) => x.kind === "box").length).toBe(2);
+		expect(shapes.filter((x) => x.kind === "box").length).toBe(1);
+		for (const c of cards.filter((c) => c.id !== "M" || true)) {
+			expect(c.x + c.w).toBeLessThanOrEqual(X.x + X.w);
+			expect(c.y + c.h).toBeLessThanOrEqual(X.y + X.h);
+		}
+		const o = JSON.stringify(outline(cards, shapes));
+		for (const [a, b] of [["A", "B"], ["B", "M"], ["M", "C"], ["C", "D"]]) expect(o.indexOf(`"${a}"`)).toBeLessThan(o.indexOf(`"${b}"`));
+		console.log(o);
+	});
+
+	it("card from one box dropped on a card of another: joins it as a sub-group", () => {
+		const s = state([card("A", 20, 20), card("B", 20, 100), card("M", 420, 20)], [box("X", 0, 0, 140, 170), box("Y", 400, 0, 140, 90)]);
+		const { cards, shapes } = after(s, ["M"], { kind: "group", target: "B" });
+		const X = shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === "X")!;
+		const m = cards.find((c) => c.id === "M")!;
+		expect(inside(X.pts, { x: m.x + m.w / 2, y: m.y + m.h / 2 })).toBe(true);
+		expect(shapes.filter((x) => x.kind === "bar").length).toBe(2);
+		console.log(JSON.stringify(outline(cards, shapes)));
 	});
 
 	it("title of a box: on its top border, heading of what it holds", () => {
@@ -206,5 +236,39 @@ describe("schema symbols placed from the palette", () => {
 		const moved = moveVertex(bent, 1, { x: 20, y: 30 });
 		if (moved.kind !== "bar") throw new Error();
 		for (let i = 1; i < moved.pts.length; i++) expect(moved.pts[i]!.x === moved.pts[i - 1]!.x || moved.pts[i]!.y === moved.pts[i - 1]!.y).toBe(true);
+	});
+
+	it("bars follow the cards: a card put on a bar gets a right-angle step round it, on the side its middle is", () => {
+		const bar = { id: "b", kind: "bar", pts: [{ x: 0, y: 100 }, { x: 400, y: 100 }], tags: [{ level: 1, at: { x: 200, y: 114 } }] } as SchemaShape;
+		const hits = (pts: { x: number; y: number }[], c: AutoCard) => pts.some((q, i) => i > 0 && Math.max(q.y, pts[i - 1]!.y) > c.y + 1 && Math.min(q.y, pts[i - 1]!.y) < c.y + c.h - 1 && Math.max(q.x, pts[i - 1]!.x) > c.x + 1 && Math.min(q.x, pts[i - 1]!.x) < c.x + c.w - 1);
+		for (const [cy, below] of [[80, true], [60, false]] as const) {
+			const cards = [card("A", 20, 20), card("B", 20, 130), card("C", 200, cy)];
+			const next = adaptBars(cards, [bar], G)!;
+			expect(next).toBeTruthy();
+			const pts = next[0]!.kind === "bar" ? next[0]!.pts : [];
+			expect(pts[0]!.x).toBe(0);
+			expect(pts[pts.length - 1]!.x).toBe(400);
+			for (const c of cards) expect(hits(pts, c)).toBe(false);
+			for (let i = 1; i < pts.length; i++) expect(pts[i]!.x === pts[i - 1]!.x || pts[i]!.y === pts[i - 1]!.y).toBe(true);
+			const run = pts.find((q, i) => i > 0 && q.y === pts[i - 1]!.y && Math.min(q.x, pts[i - 1]!.x) <= 250 && Math.max(q.x, pts[i - 1]!.x) >= 250)!;
+			if (below) expect(run.y).toBeLessThanOrEqual(cy);
+			else expect(run.y).toBeGreaterThanOrEqual(cy + 50);
+		}
+		expect(adaptBars([card("A", 20, 20)], [bar], G)).toBeNull();
+	});
+
+	it("Group on a selection: side by side in reading order, one box, same level", () => {
+		const s = state([card("C", 300, 300), card("A", 0, 0), card("B", 500, 120), card("Z", 900, 600)]);
+		const r = groupCards(s, ["C", "A", "B"])!;
+		const cards = s.cards.map((c) => ({ ...c, ...(r.moves.get(c.id) ?? {}) }));
+		expect(placementProblems(r.moves, cards, 0.5)).toEqual([]);
+		const get = (id: string) => cards.find((c) => c.id === id)!;
+		expect(get("A")).toMatchObject({ x: 0, y: 0 });
+		expect(get("B").y).toBe(0);
+		expect(get("C").y).toBe(0);
+		expect(get("B").x).toBeGreaterThan(get("A").x + 100);
+		expect(get("C").x).toBeGreaterThan(get("B").x + 100);
+		expect(r.shapes.filter((x) => x.kind === "box").length).toBe(1);
+		expect(outline(cards, r.shapes)).toEqual(["A", "B", "C", "Z"]);
 	});
 });

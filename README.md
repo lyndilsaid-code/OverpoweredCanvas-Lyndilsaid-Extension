@@ -284,10 +284,12 @@ canvas always open straight in the paper, or the setting **Open every canvas in 
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: **Box with this** (the first box), or a strip along a side, whose two halves mean
 **child** (with an arrow) and **sibling** (same level, dots between them appear by themselves); the cards around make
-room. Drag a card to a box's border for **Title of this section**, **New section here** (the box grows on that side,
+room; inside a box, **Box with this** makes a sub-group between blue level-2 bars from border to border. With
+several cards selected, **Group** puts them side by side in reading order in a box of their own (same level). Drag
+a card to a box's border (the choices sit outside it) for **Title of this section**, **New section here** (the box grows on that side,
 with a bar), **Child box** or **Sibling box**. The schema bar's symbols — box, a bar per ready-made look (settings:
 **Bar looks**, by default purple + and blue ++), short bar, dots, bracket, arrow, consequence, brace, heading — are
-dragged onto the paper (or tapped, then tap the spot); bars route around the cards with right angles. Tap a placed
+dragged onto the paper (or tapped, then tap the spot); bars route around the cards with right angles, and step round a card later moved onto them. Tap a placed
 symbol to select it: drag it to move (a box takes its cards), drag its round handles for the corners and the square
 ones to bend a side at right angles, and its ⋯ button changes the look, flips, straightens or deletes it. Each drop
 writes "schema: drop … placement OK" (or the problem found) in the Debug log. Drawing the symbols with pens is
