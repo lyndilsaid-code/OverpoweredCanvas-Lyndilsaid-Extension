@@ -4,6 +4,7 @@
  * never put bad data into a canvas file.
  */
 import { isFrameId } from "../geometry/frames";
+import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaConseq, SchemaDots, SchemaHead, SchemaLink, SchemaShape } from "./schema-shapes";
 import {
 	ARROW_STYLES,
 	CARD_FONTS,
@@ -240,6 +241,25 @@ export const paperSpec = objectOf<PaperSpec>(
 const layerStep = objectOf<LayerStepInfo>({ layer: nonEmptyStr, reveal: oneOf(LAYER_REVEALS), camera: oneOf(LAYER_CAMERAS) }, { required: ["layer"] });
 const layerSequence = objectOf<LayerSequence>({ steps: arrayOf(layerStep), reveal: oneOf(LAYER_REVEALS), camera: oneOf(LAYER_CAMERAS), base: arrayOf(nonEmptyStr) });
 
+// ---- schema mode (root `schema`) ----
+const schemaPt = objectOf<Pt>({ x: finite, y: finite }, { required: ["x", "y"] });
+const schemaPts = (min: number) => arrayOf(schemaPt, { min });
+const schemaPlace = { f: (raw: unknown) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr };
+const conseqPreset: Sanitizer<ConseqPreset> = (raw) => {
+	if (!isPlainObject(raw)) return undefined;
+	if (raw.kind === "text") return typeof raw.text === "string" ? { kind: "text", text: raw.text.slice(0, 200) } : undefined;
+	return raw.kind === "dot" || raw.kind === "square" || raw.kind === "none" ? { kind: raw.kind } : undefined;
+};
+const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
+	box: objectOf<SchemaBox>({ id: nonEmptyStr, kind: oneOf(["box"] as const), pts: schemaPts(3), form: oneOf(["rect", "round", "ellipse", "poly"] as const), ...schemaPlace }, { required: ["id", "kind", "pts", "form"] }),
+	bar: objectOf<SchemaBar>({ id: nonEmptyStr, kind: oneOf(["bar"] as const), pts: schemaPts(2), arrows: arrayOf(schemaPt), tags: arrayOf(objectOf<{ level: number; at: Pt }>({ level: inRange(1, 99), at: schemaPt }, { required: ["level", "at"] })), ...schemaPlace }, { required: ["id", "kind", "pts"] }),
+	conseq: objectOf<SchemaConseq>({ id: nonEmptyStr, kind: oneOf(["conseq"] as const), pts: schemaPts(2), toward: schemaPt, form: oneOf(["bar", "brace", "arrow"] as const), preset: conseqPreset, ...schemaPlace }, { required: ["id", "kind", "pts", "toward", "form"] }),
+	dots: objectOf<SchemaDots>({ id: nonEmptyStr, kind: oneOf(["dots"] as const), pts: schemaPts(1), ...schemaPlace }, { required: ["id", "kind", "pts"] }),
+	head: objectOf<SchemaHead>({ id: nonEmptyStr, kind: oneOf(["head"] as const), at: schemaPt, card: nonEmptyStr, ...schemaPlace }, { required: ["id", "kind", "at"] }),
+	link: objectOf<SchemaLink>({ id: nonEmptyStr, kind: oneOf(["link"] as const), from: nonEmptyStr, to: arrayOf(nonEmptyStr), pts: schemaPts(2), ...schemaPlace }, { required: ["id", "kind", "from", "to", "pts"] }),
+};
+const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && typeof raw.kind === "string" && raw.kind in SCHEMA_SHAPES ? SCHEMA_SHAPES[raw.kind as SchemaShape["kind"]](raw) : undefined);
+
 export const ROOT_SHAPE: Shape<OpcRoot> = {
 	v: (raw) => {
 		const n = finite(raw);
@@ -264,6 +284,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paperView: bool,
 	paperFolded: arrayOf(nonEmptyStr),
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
+	schema: arrayOf(schemaShape),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
 	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
 };

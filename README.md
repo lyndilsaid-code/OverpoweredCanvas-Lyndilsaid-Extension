@@ -280,6 +280,22 @@ tap and opens the new page, whose first card leads back (Pages module); a tap on
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
 
+**Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by drawing around them;
+the cards never move. The **Schema mode** button of the paper's bar shows its pens: the **Box pen** (a closed shape
+becomes a straight rectangle, a rounded one, an ellipse or an L-shaped box; an open line becomes a straight bar whose
+ends snap to the box or page edge they reach), the **Sign pen** (dots = same level; an arrow, a short bar with an
+arrow head across it or a curly brace = consequence; H by a card = heading; +, ++, +++ by a bar = the level of the
+section under it; an arrow head on a bar = the order of its sections), the **Connector pen** (from a card to a box:
+the part inside the card's box is hidden, the box shows the card's text as its title, and past the sheet's edge it asks
+for a new page as connectors do) and the **Schema eraser** (tap a box, bar, sign, or one arrow or tag of a bar). With
+an Apple Pencil only the pen draws; fingers move the view. The same symbols without drawing: with the mode on, the
+bar over selected cards places a **box around**, **H**, **dots**, a **consequence** or a **bar** below or to the
+right, a **section level** on the bar above, or a **connector to a new box**. **Outline** shows the hierarchy read
+from positions only (boxes, sections between bars read in order, titles on borders, signs; never the cards' text),
+and copies it as Markdown, makes a note of it (card text, links and embeds untouched) or a mind map. What a
+consequence writes is a setting: a phrase (yours or the default), a dot, a square or nothing. Saved in the canvas
+(`x-opc.schema`), per page and zoom depth.
+
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
 open a PDF, new canvas, new base, the settings gear), two big tiles, **Notes** and **Library**, the favorites, and two
@@ -651,6 +667,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
+Schema mode has no keys you need: its pens and buttons are on the paper's bar and over the selection; Esc puts the pen away (or tap it again).
 The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). A held finger (or a right click) on a card opens the board's full card menu; the canvas's own bars work over the paper. Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling**, **Group with this** or one of the bars along its sides (right beside it, in its group); tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens

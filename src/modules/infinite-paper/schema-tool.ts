@@ -1,0 +1,772 @@
+/**
+ * Schema mode on the infinite paper (15 Dec): the box pen, the sign pen and the connector pen,
+ * the symbols they leave (saved in the canvas, root `schema`), drawn over the paper, and the
+ * outline they give its cards.
+ *
+ * The view hosts it: it sends the presses made while a schema pen is on and calls `draw` after
+ * the paper is drawn. Symbols are kept in the frame the camera was in when they were drawn and
+ * on the page shown then; they are drawn and read in the camera's frame.
+ */
+import { convert } from "../../geometry/frames";
+import type { SchemaShape } from "../../data/schema-shapes";
+import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } from "../schema/geometry";
+import { interpret } from "../schema/interpret";
+import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaItem, SchemaLink } from "../schema/model";
+import { ellipsePts, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
+
+export type SchemaPen = "box" | "sign" | "link" | "erase";
+export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
+
+export interface SchemaToolHost {
+	readonly el: HTMLElement;
+	/** The camera: its frame, the point at the middle of the view and its zoom (px per unit). */
+	cam(): { f?: string; cx: number; cy: number; z: number };
+	toLocal(clientX: number, clientY: number): Pt;
+	/** The cards shown (camera's frame): id, place, text. */
+	cards(): { id: string; x: number; y: number; w: number; h: number; text: string }[];
+	/** The sheets of the page shown (camera's frame); none on the infinite canvas. */
+	sheets(): Rect[];
+	page(): string;
+	shapes(): readonly SchemaShape[];
+	/** Saves the symbols (one undo step). */
+	save(shapes: SchemaShape[]): void;
+	redraw(): void;
+	notice(key: string): void;
+	/** The connector pen went past the sheet's edge: the link sign on the edge and the new page question, as for connectors. */
+	portal?(fromCard: string, clientX: number, clientY: number): boolean;
+	/** What "ne consegue" writes (settings). */
+	preset(): ConseqPreset;
+	theme(): { text: string; accent: string; page: string; font: string };
+}
+
+type Local = SchemaShape & { src: SchemaShape };
+type LocalBox = SchemaBox & { src: SchemaShape };
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+export class SchemaTool {
+	pen: SchemaPen | null = null;
+	/** A stroke being drawn (camera's frame). */
+	private live: Pt[] | null = null;
+	/** Sign pen: strokes drawn together, read as one sign a moment after the last. */
+	private pending: Pt[][] = [];
+	private pendingTimer = 0;
+	/** A pen (Apple Pencil) was used: from then on fingers move the view and only the pen draws. */
+	private penSeen = false;
+	/** Where the last stroke ended on screen. */
+	private lastClient: Pt | null = null;
+	private cacheKey = "";
+	private cache: Local[] = [];
+
+	constructor(private readonly host: SchemaToolHost) {}
+
+	setPen(pen: SchemaPen | null): void {
+		if (this.pen === pen) return;
+		this.flushSign();
+		this.pen = pen;
+		this.live = null;
+		this.host.redraw();
+	}
+
+	destroy(): void {
+		window.clearTimeout(this.pendingTimer);
+	}
+
+	// ---------------------------------------------------------------- symbols in the camera's frame
+
+	/** The symbols of the page shown, in the camera's frame. */
+	local(): Local[] {
+		const cam = this.host.cam();
+		const all = this.host.shapes();
+		const page = this.host.page();
+		const key = `${cam.f ?? ""}|${page}|${all.length}|${JSON.stringify(all).length}`;
+		if (key === this.cacheKey && this.cache.length === all.filter((s) => (s.page ?? "") === page).length) return this.cache;
+		const to = cam.f ?? "";
+		const mv = (f: string, p: Pt): Pt => (f === to ? p : convert(f, p.x, p.y, to));
+		this.cache = all
+			.filter((s) => (s.page ?? "") === page)
+			.map((s) => {
+				const f = s.f ?? "";
+				const pts = (l: readonly Pt[]) => l.map((p) => mv(f, p));
+				switch (s.kind) {
+					case "box":
+					case "dots":
+						return { ...s, pts: pts(s.pts), src: s };
+					case "bar":
+						return { ...s, pts: pts(s.pts), ...(s.arrows ? { arrows: pts(s.arrows) } : {}), ...(s.tags ? { tags: s.tags.map((t) => ({ level: t.level, at: mv(f, t.at) })) } : {}), src: s };
+					case "conseq":
+						return { ...s, pts: pts(s.pts), toward: mv(f, s.toward), src: s };
+					case "head":
+						return { ...s, at: mv(f, s.at), src: s };
+					case "link":
+						return { ...s, pts: pts(s.pts), src: s };
+				}
+			});
+		this.cacheKey = key;
+		return this.cache;
+	}
+
+	/** A symbol made now: in the camera's frame, on the page shown. */
+	private place<T extends SchemaShape>(s: T): T {
+		const f = this.host.cam().f ?? "";
+		const page = this.host.page();
+		return { ...s, ...(f ? { f } : {}), ...(page ? { page } : {}) };
+	}
+
+	/** Points in the camera's frame written back in a symbol's own frame. */
+	private back(s: SchemaShape, p: Pt): Pt {
+		const from = this.host.cam().f ?? "";
+		const f = s.f ?? "";
+		return f === from ? p : convert(from, p.x, p.y, f);
+	}
+
+	private save(next: SchemaShape[]): void {
+		this.cacheKey = "";
+		this.host.save(next);
+		this.host.redraw();
+	}
+
+	// ---------------------------------------------------------------- the outline
+
+	/** The outline the cards and symbols of the page shown give. */
+	outline(): SchemaItem[] {
+		const shapes = this.local().map(({ src: _src, ...s }) => s as SchemaShape);
+		const cards: SchemaCard[] = this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text }));
+		const pages = this.host.sheets();
+		return interpret({ cards, shapes, ...(pages.length ? { pages } : {}), defaultPreset: this.host.preset() });
+	}
+
+	// ---------------------------------------------------------------- input
+
+	/** A press while a schema pen is on. False when it is not for the pen (a finger once a pen was used: it moves the view). */
+	press(e: PointerEvent): boolean {
+		if (!this.pen) return false;
+		if (e.pointerType === "pen") this.penSeen = true;
+		if (e.pointerType === "touch" && this.penSeen) return false;
+		if (e.button > 0) return false;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		const id = e.pointerId;
+		const win = this.host.el.win;
+		const z = this.host.cam().z;
+		const start = this.host.toLocal(e.clientX, e.clientY);
+		if (this.pen === "erase") {
+			this.eraseAt(start, 14 / z);
+			return true;
+		}
+		// A sign drawn away from the strokes waiting is another sign: read those first.
+		if (this.pen === "sign" && this.pending.length) {
+			const b = boundsOf(this.pending.flat());
+			const pad = 50 / z;
+			if (start.x < b.x - pad || start.y < b.y - pad || start.x > b.x + b.w + pad || start.y > b.y + b.h + pad) this.flushSign();
+		}
+		window.clearTimeout(this.pendingTimer);
+		this.live = [start];
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId !== id || !this.live) return;
+			const list = typeof ev.getCoalescedEvents === "function" ? ev.getCoalescedEvents() : [];
+			for (const c of list.length ? list : [ev]) this.live.push(this.host.toLocal(c.clientX, c.clientY));
+			this.host.redraw();
+		};
+		const end = (ev: PointerEvent) => {
+			if (ev.pointerId !== id) return;
+			win.removeEventListener("pointermove", move, true);
+			win.removeEventListener("pointerup", end, true);
+			win.removeEventListener("pointercancel", end, true);
+			const pts = this.live ?? [];
+			this.live = null;
+			this.lastClient = { x: ev.clientX, y: ev.clientY };
+			if (ev.type === "pointerup") this.finish(pts);
+			this.host.redraw();
+		};
+		win.addEventListener("pointermove", move, true);
+		win.addEventListener("pointerup", end, true);
+		win.addEventListener("pointercancel", end, true);
+		this.host.redraw();
+		return true;
+	}
+
+	private finish(pts: Pt[]): void {
+		const px = 1 / this.host.cam().z;
+		if (this.pen === "box") this.finishBox(pts, px);
+		else if (this.pen === "link") this.finishLink(pts, px);
+		else if (this.pen === "sign") {
+			this.pending.push(pts);
+			this.pendingTimer = window.setTimeout(() => this.flushSign(), 650);
+		}
+	}
+
+	/** The outlines a bar's ends may reach: boxes, sheets, other bars. */
+	private outlines(): Pt[][] {
+		const out: Pt[][] = [];
+		for (const s of this.local()) {
+			if (s.kind === "box") out.push([...s.pts, s.pts[0]!]);
+			if (s.kind === "bar") out.push(s.pts);
+		}
+		for (const sh of this.host.sheets()) {
+			const p = rectPoly(sh);
+			out.push([...p, p[0]!]);
+		}
+		return out;
+	}
+
+	private finishBox(pts: Pt[], px: number): void {
+		const r = recognizeBoxStroke(pts, px);
+		if (!r) return;
+		const all = [...this.host.shapes()];
+		if (r.kind === "box") {
+			const box = this.place<SchemaBox>({ id: newId(), kind: "box", form: r.form, pts: r.pts });
+			all.push(box);
+			// Connectors waiting for a box at their end: this is theirs.
+			for (let i = 0; i < all.length; i++) {
+				const s = all[i]!;
+				if (s.kind !== "link" || s.to.length) continue;
+				const l = this.local().find((x) => x.src === s);
+				const endPt = l && l.kind === "link" ? l.pts[l.pts.length - 1]! : null;
+				if (endPt && inside(r.pts, endPt)) all[i] = { ...s, to: [box.id] };
+			}
+		} else {
+			const bar = snapBarEnds(r.pts, this.outlines(), 36 * px);
+			all.push(this.place<SchemaBar>({ id: newId(), kind: "bar", pts: bar }));
+		}
+		this.save(all);
+	}
+
+	/** The strokes waiting, read as one sign. */
+	private flushSign(): void {
+		window.clearTimeout(this.pendingTimer);
+		const strokes = this.pending;
+		this.pending = [];
+		if (!strokes.length) return;
+		const z = this.host.cam().z;
+		const sign = recognizeSign(strokes, 1 / z);
+		const all = [...this.host.shapes()];
+		const near = (p: Pt, max: number) => {
+			let best: { s: Local; d: number } | null = null;
+			for (const s of this.local()) {
+				if (s.kind !== "bar") continue;
+				const d = toPolyline(s.pts, p);
+				if (d <= max && (!best || d < best.d)) best = { s, d };
+			}
+			return best?.s ?? null;
+		};
+		const swap = (src: SchemaShape, next: SchemaShape) => {
+			const i = all.indexOf(src);
+			if (i >= 0) all[i] = next;
+		};
+		if (!sign) {
+			this.host.notice("schema.sign.unknown");
+			this.host.redraw();
+			return;
+		}
+		switch (sign.kind) {
+			case "dots":
+				all.push(this.place({ id: newId(), kind: "dots", pts: sign.pts }));
+				break;
+			case "head": {
+				const card = this.nearestCard(sign.at, 80 / z);
+				all.push(this.place({ id: newId(), kind: "head", at: sign.at, ...(card ? { card } : {}) }));
+				break;
+			}
+			case "plus": {
+				const bar = near(sign.at, 90 / z);
+				if (!bar || bar.kind !== "bar") {
+					this.host.notice("schema.sign.plusNoBar");
+					break;
+				}
+				const src = bar.src as SchemaBar;
+				swap(src, { ...src, tags: [...(src.tags ?? []), { level: sign.level, at: this.back(src, sign.at) }] });
+				break;
+			}
+			case "chevron": {
+				const bar = near(sign.tip, 40 / z);
+				if (!bar || bar.kind !== "bar") {
+					this.host.notice("schema.sign.unknown");
+					break;
+				}
+				const src = bar.src as SchemaBar;
+				swap(src, { ...src, arrows: [...(src.arrows ?? []), this.back(src, sign.toward)] });
+				break;
+			}
+			case "arrow": {
+				// Drawn along a bar: an arrow on that bar (it orders its sections); elsewhere a consequence.
+				const bar = near(sign.pts[0]!, 20 / z);
+				if (bar && bar.kind === "bar" && toPolyline(bar.pts, sign.pts[1]!) <= 20 / z) {
+					const src = bar.src as SchemaBar;
+					swap(src, { ...src, arrows: [...(src.arrows ?? []), this.back(src, sign.toward)] });
+				} else all.push(this.place({ id: newId(), kind: "conseq", form: "arrow", pts: sign.pts, toward: sign.toward }));
+				break;
+			}
+			case "brace":
+				all.push(this.place({ id: newId(), kind: "conseq", form: "brace", pts: sign.pts, toward: sign.toward }));
+				break;
+			case "crossbar":
+				all.push(this.place({ id: newId(), kind: "conseq", form: "bar", pts: sign.pts, toward: sign.toward }));
+				break;
+		}
+		this.save(all);
+	}
+
+	private nearestCard(p: Pt, max: number): string | null {
+		let best: { id: string; d: number } | null = null;
+		for (const c of this.host.cards()) {
+			const d = toOutline(rectPoly(c), p).d * (inside(rectPoly(c), p) ? 0 : 1);
+			if (d <= max && (!best || d < best.d)) best = { id: c.id, d };
+		}
+		return best?.id ?? null;
+	}
+
+	/** The innermost box a point is in. */
+	private boxAt(p: Pt, not?: string): LocalBox | null {
+		let best: LocalBox | null = null;
+		let bestA = Infinity;
+		for (const s of this.local()) {
+			if (s.kind !== "box" || s.id === not || !inside(s.pts, p)) continue;
+			const b = boundsOf(s.pts);
+			if (b.w * b.h < bestA) {
+				bestA = b.w * b.h;
+				best = s;
+			}
+		}
+		return best;
+	}
+
+	private finishLink(pts: Pt[], px: number): void {
+		if (pts.length < 2) return;
+		const a = pts[0]!;
+		const z = pts[pts.length - 1]!;
+		const card = this.host.cards().find((c) => a.x >= c.x && a.y >= c.y && a.x <= c.x + c.w && a.y <= c.y + c.h);
+		const fromBox = card ? null : this.boxAt(a);
+		if (!card && !fromBox) {
+			this.host.notice("schema.link.noStart");
+			return;
+		}
+		// Past the sheet's edge: a portal to a new page, as for connectors.
+		const sheets = this.host.sheets();
+		if (card && sheets.length && !sheets.some((s) => z.x >= s.x && z.y >= s.y && z.x <= s.x + s.w && z.y <= s.y + s.h) && this.lastClient && this.host.portal?.(card.id, this.lastClient.x, this.lastClient.y)) return;
+		const startBox = card ? this.boxAt(center(card)) : fromBox;
+		const target = this.boxAt(z, startBox?.id);
+		const line = simplify(pts, 3 * px);
+		const link: SchemaLink = this.place({ id: newId(), kind: "link", from: card?.id ?? fromBox!.id, to: target && target !== startBox ? [target.id] : [], pts: line });
+		this.save([...this.host.shapes(), link]);
+	}
+
+	/** The eraser: the symbol (or the arrow or tag on a bar) nearest the tap goes. */
+	private eraseAt(p: Pt, tol: number): void {
+		let best: { s: Local; d: number; part?: { arrows?: number; tags?: number } } | null = null;
+		const consider = (s: Local, d: number, part?: { arrows?: number; tags?: number }) => {
+			if (d <= tol && (!best || d < best.d)) best = { s, d, ...(part ? { part } : {}) };
+		};
+		const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
+		for (const s of this.local()) {
+			if (s.kind === "box") consider(s, toOutline(s.pts, p).d);
+			else if (s.kind === "bar") {
+				consider(s, toPolyline(s.pts, p));
+				s.tags?.forEach((t, i) => consider(s, dist(t.at, p) * 0.5, { tags: i }));
+				s.arrows?.forEach((a, i) => consider(s, dist(this.arrowSpot(s.pts, a), p) * 0.5, { arrows: i }));
+			} else if (s.kind === "conseq" || s.kind === "link") consider(s, toPolyline(s.pts, p));
+			else if (s.kind === "dots") consider(s, Math.min(...s.pts.map((q) => dist(q, p))));
+			else if (s.kind === "head") consider(s, dist(s.at, p));
+		}
+		const hit = best as { s: Local; d: number; part?: { arrows?: number; tags?: number } } | null;
+		if (!hit) return;
+		const all = [...this.host.shapes()];
+		const i = all.indexOf(hit.s.src);
+		if (i < 0) return;
+		const src = all[i]!;
+		if (hit.part && src.kind === "bar") {
+			if (hit.part.tags !== undefined) all[i] = { ...src, tags: src.tags?.filter((_, k) => k !== hit.part!.tags) };
+			else all[i] = { ...src, arrows: src.arrows?.filter((_, k) => k !== hit.part!.arrows) };
+		} else {
+			all.splice(i, 1);
+			// Connectors to a box gone wait for a new one.
+			if (src.kind === "box") for (let k = 0; k < all.length; k++) {
+				const l = all[k]!;
+				if (l.kind === "link" && (l.to.includes(src.id) || l.from === src.id)) all[k] = { ...l, to: l.to.filter((t) => t !== src.id) };
+			}
+		}
+		this.save(all.filter((s) => !(s.kind === "link" && hit.s.kind === "box" && s.from === hit.s.id)));
+	}
+
+	/** Where a bar's arrow is drawn: on the bar, at the point nearest where it points. */
+	private arrowSpot(bar: readonly Pt[], toward: Pt): Pt {
+		let best = bar[0]!;
+		let bd = Infinity;
+		for (let i = 1; i < bar.length; i++) {
+			const a = bar[i - 1]!;
+			const b = bar[i]!;
+			const dx = b.x - a.x;
+			const dy = b.y - a.y;
+			const t = Math.max(0, Math.min(1, ((toward.x - a.x) * dx + (toward.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+			const q = { x: a.x + t * dx, y: a.y + t * dy };
+			const d = Math.hypot(q.x - toward.x, q.y - toward.y);
+			if (d < bd) {
+				bd = d;
+				best = q;
+			}
+		}
+		return best;
+	}
+
+	// ---------------------------------------------------------------- automatic placing (buttons)
+
+	/**
+	 * The same symbols without drawing them: placed for the selected cards where they belong
+	 * (no card moves). Box around them, H, dots between them, a consequence or a bar below or
+	 * beside them, a section level on the bar above, a connector to a new box.
+	 */
+	auto(kind: SchemaAuto, ids: readonly string[]): void {
+		const cards = this.host.cards().filter((c) => ids.includes(c.id));
+		if (!cards.length) return;
+		const z = this.host.cam().z;
+		const b = boundsOf(cards.flatMap((c) => rectPoly(c)));
+		const unit = Math.min(...cards.map((c) => c.h));
+		const pad = Math.max(unit * 0.3, 10 / z);
+		const others = this.host.cards().filter((c) => !ids.includes(c.id));
+		const all = [...this.host.shapes()];
+		const container = this.boxAt(center(b));
+		const add = (shape: SchemaShape) => {
+			all.push(this.place(shape));
+			this.save(all);
+		};
+		const spanOf = (pts: Pt[]) => {
+			const snapped = snapBarEnds(pts, this.outlines(), Infinity);
+			return snapped;
+		};
+		switch (kind) {
+			case "box":
+				return add({ id: newId(), kind: "box", form: "rect", pts: rectPoly({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }) });
+			case "head":
+				for (const c of cards) all.push(this.place({ id: newId(), kind: "head", at: { x: c.x - Math.max(12 / z, unit * 0.25), y: c.y + c.h / 2 }, card: c.id }));
+				return this.save(all);
+			case "dots": {
+				if (cards.length < 2) return this.host.notice("schema.auto.needTwo");
+				const sorted = [...cards].sort((p, q) => p.y + p.h / 2 - (q.y + q.h / 2) > q.h / 2 ? 1 : q.y + q.h / 2 - (p.y + p.h / 2) > p.h / 2 ? -1 : p.x - q.x);
+				for (let i = 1; i < sorted.length; i++) {
+					const p = sorted[i - 1]!;
+					const q = sorted[i]!;
+					// From just off one card to just off the next, along the line between their middles.
+					const a = center(p);
+					const c = center(q);
+					const from = edgeToward(p, c);
+					const to = edgeToward(q, a);
+					const pts = [0.2, 0.5, 0.8].map((t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }));
+					all.push(this.place({ id: newId(), kind: "dots", pts }));
+				}
+				return this.save(all);
+			}
+			case "conseqDown":
+			case "conseqRight": {
+				const down = kind === "conseqDown";
+				const lane = others.filter((c) => (down ? c.y >= b.y + b.h && c.x < b.x + b.w && c.x + c.w > b.x : c.x >= b.x + b.w && c.y < b.y + b.h && c.y + c.h > b.y));
+				const next = lane.length ? Math.min(...lane.map((c) => (down ? c.y : c.x))) : (down ? b.y + b.h : b.x + b.w) + 3 * unit;
+				const from = down ? b.y + b.h : b.x + b.w;
+				const gap = Math.max(next - from, 2 * pad);
+				const s0 = from + gap * 0.2;
+				const s1 = from + gap * 0.8;
+				const mid = down ? b.x + b.w / 2 : b.y + b.h / 2;
+				const pts = down ? [{ x: mid, y: s0 }, { x: mid, y: s1 }] : [{ x: s0, y: mid }, { x: s1, y: mid }];
+				const tip = pts[1]!;
+				return add({ id: newId(), kind: "conseq", form: "arrow", pts, toward: down ? { x: tip.x, y: tip.y + gap * 0.2 } : { x: tip.x + gap * 0.2, y: tip.y } });
+			}
+			case "barDown":
+			case "barRight": {
+				const down = kind === "barDown";
+				const lane = others.filter((c) => (down ? c.y >= b.y + b.h : c.x >= b.x + b.w) && (!container || inside(container.pts, center(c))));
+				const from = down ? b.y + b.h : b.x + b.w;
+				const next = lane.length ? Math.min(...lane.map((c) => (down ? c.y : c.x))) : from + 2 * pad;
+				const at = (from + next) / 2;
+				const pts = down ? [{ x: b.x, y: at }, { x: b.x + b.w, y: at }] : [{ x: at, y: b.y }, { x: at, y: b.y + b.h }];
+				const snapped = spanOf(pts);
+				const same = snapped.every((p, i) => p.x === pts[i]!.x && p.y === pts[i]!.y);
+				const out = same ? (down ? [{ x: b.x - 4 * pad, y: at }, { x: b.x + b.w + 4 * pad, y: at }] : [{ x: at, y: b.y - 4 * pad }, { x: at, y: b.y + b.h + 4 * pad }]) : snapped;
+				return add({ id: newId(), kind: "bar", pts: out });
+			}
+			case "level": {
+				// The bar just above the cards (across them): its tag above them goes one level down (+, ++, +++, then none).
+				let best: { s: Local & SchemaBar; y: number } | null = null;
+				for (const sh of this.local()) {
+					if (sh.kind !== "bar") continue;
+					const bb = boundsOf(sh.pts);
+					if (bb.x > b.x + b.w || bb.x + bb.w < b.x) continue;
+					const y = bb.y + bb.h / 2;
+					if (y <= b.y + pad && (!best || y > best.y)) best = { s: sh as Local & SchemaBar, y };
+				}
+				if (!best) return this.host.notice("schema.auto.noBarAbove");
+				const src = best.s.src as SchemaBar;
+				const spot = { x: b.x + b.w / 2, y: best.y + Math.max(12 / z, (b.y - best.y) / 2) };
+				const tags = [...(best.s.tags ?? [])];
+				const i = tags.findIndex((t) => t.at.x >= b.x - pad && t.at.x <= b.x + b.w + pad && t.at.y >= best!.y - pad && t.at.y <= b.y + pad);
+				const keep = (src.tags ?? []).filter((_, k) => k !== i);
+				const level = i >= 0 ? tags[i]!.level + 1 : 1;
+				const next: SchemaBar = { ...src, tags: level > 3 ? keep : [...keep, { level, at: this.back(src, i >= 0 ? tags[i]!.at : spot) }] };
+				if (!next.tags?.length) delete next.tags;
+				all[all.indexOf(src)] = next;
+				return this.save(all);
+			}
+			case "link": {
+				if (cards.length !== 1) return this.host.notice("schema.auto.needOne");
+				const c = cards[0]!;
+				const around = container ? boundsOf(container.pts) : { x: c.x - pad, y: c.y - pad, w: c.w + 2 * pad, h: c.h + 2 * pad };
+				// A new box to the right of the box the card is in, as tall as three cards, and the connector to it.
+				const w = Math.max(c.w * 2, around.w * 0.6);
+				const h = Math.max(c.h * 3, unit * 4);
+				const bx = { x: around.x + around.w + 4 * pad, y: c.y + c.h / 2 - h / 2, w, h };
+				const box: SchemaBox = this.place({ id: newId(), kind: "box", form: "rect", pts: rectPoly(bx) });
+				all.push(box);
+				all.push(this.place({ id: newId(), kind: "link", from: c.id, to: [box.id], pts: [center(c), { x: bx.x, y: bx.y + bx.h / 2 }] }));
+				return this.save(all);
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- drawing
+
+	/** Draws the symbols (and the stroke being drawn) over the paper. */
+	draw(g: CanvasRenderingContext2D, w: number, h: number, dpr: number): void {
+		const shapes = this.local();
+		if (!shapes.length && !this.live && !this.pending.length) return;
+		const cam = this.host.cam();
+		const th = this.host.theme();
+		const S = (p: Pt): [number, number] => [(p.x - cam.cx) * cam.z + w / 2, (p.y - cam.cy) * cam.z + h / 2];
+		g.save();
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		g.lineCap = "round";
+		g.lineJoin = "round";
+		g.strokeStyle = th.text;
+		g.fillStyle = th.text;
+		g.lineWidth = 2;
+		const path = (pts: readonly Pt[], closed = false) => {
+			g.beginPath();
+			pts.forEach((p, i) => (i ? g.lineTo(...S(p)) : g.moveTo(...S(p))));
+			if (closed) g.closePath();
+			g.stroke();
+		};
+		const tiny = (pts: readonly Pt[]) => {
+			const b = boundsOf(pts);
+			return Math.max(b.w, b.h) * cam.z < 3;
+		};
+		const head = (from: Pt, tip: Pt, size = 9) => {
+			const [x1, y1] = S(from);
+			const [x2, y2] = S(tip);
+			const a = Math.atan2(y2 - y1, x2 - x1);
+			g.beginPath();
+			g.moveTo(x2 - size * Math.cos(a - 0.45), y2 - size * Math.sin(a - 0.45));
+			g.lineTo(x2, y2);
+			g.lineTo(x2 - size * Math.cos(a + 0.45), y2 - size * Math.sin(a + 0.45));
+			g.stroke();
+		};
+		const cards = new Map(this.host.cards().map((c) => [c.id, c]));
+		const boxes = new Map(shapes.filter((s): s is LocalBox => s.kind === "box").map((s) => [s.id, s]));
+		for (const s of shapes) {
+			if (s.kind !== "dots" && s.kind !== "head" && tiny(s.pts)) continue;
+			switch (s.kind) {
+				case "box": {
+					if (s.form === "round") {
+						const b = boundsOf(s.pts);
+						const [x, y] = S(b);
+						g.beginPath();
+						g.roundRect(x, y, b.w * cam.z, b.h * cam.z, Math.min(18, (Math.min(b.w, b.h) * cam.z) / 4));
+						g.stroke();
+					} else path(s.form === "ellipse" ? ellipsePts(boundsOf(s.pts)) : s.pts, true);
+					break;
+				}
+				case "bar": {
+					path(s.pts);
+					for (const a of s.arrows ?? []) {
+						const at = this.arrowSpot(s.pts, a);
+						// Drawn across the bar, pointing to the side it points to.
+						const dx = a.x - at.x;
+						const dy = a.y - at.y;
+						const len = Math.hypot(dx, dy) || 1;
+						const back = { x: at.x - (dx / len) * (14 / cam.z), y: at.y - (dy / len) * (14 / cam.z) };
+						const tip = { x: at.x + (dx / len) * (14 / cam.z), y: at.y + (dy / len) * (14 / cam.z) };
+						path([back, tip]);
+						head(back, tip);
+					}
+					for (const t of s.tags ?? []) this.tag(g, S(t.at), "+".repeat(Math.min(6, t.level)), th);
+					break;
+				}
+				case "conseq": {
+					if (s.form === "brace") this.brace(g, s.pts.map(S), S(s.toward));
+					else if (s.form === "arrow") {
+						path(s.pts);
+						head(s.pts[0]!, s.pts[s.pts.length - 1]!);
+					} else {
+						// A short bar, its arrow across its middle pointing to what follows.
+						path(s.pts);
+						const a = s.pts[0]!;
+						const z = s.pts[s.pts.length - 1]!;
+						const m = { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 };
+						const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
+						let nx = -(z.y - a.y) / len;
+						let ny = (z.x - a.x) / len;
+						if ((s.toward.x - m.x) * nx + (s.toward.y - m.y) * ny < 0) {
+							nx = -nx;
+							ny = -ny;
+						}
+						const tip = { x: m.x + (nx * 16) / cam.z, y: m.y + (ny * 16) / cam.z };
+						path([m, tip]);
+						head(m, tip);
+					}
+					break;
+				}
+				case "dots":
+					for (const p of s.pts) {
+						const [x, y] = S(p);
+						g.beginPath();
+						g.arc(x, y, 2.6, 0, Math.PI * 2);
+						g.fill();
+					}
+					break;
+				case "head":
+					this.tag(g, S(s.at), "H", th, true);
+					break;
+				case "link": {
+					// The part inside the box it starts from is not shown.
+					const from = cards.get(s.from);
+					const startBox = from ? this.boxAt(center(from)) : boxes.get(s.from) ?? null;
+					const shown = startBox ? s.pts.filter((p, i) => i === s.pts.length - 1 || !inside(startBox.pts, p)) : s.pts;
+					const first = startBox ? exitPoint(s.pts, startBox.pts) : null;
+					const line = first ? [first, ...shown] : shown;
+					if (line.length >= 2) {
+						path(line);
+						head(line[line.length - 2]!, line[line.length - 1]!);
+					}
+					// Its target's title: the text of the card it starts from (shown only; it is not in the outline).
+					if (from) for (const to of s.to) {
+						const box = boxes.get(to);
+						if (box) this.titleFrame(g, box.pts.map((p) => S(p)), from.text, th);
+					}
+					break;
+				}
+			}
+		}
+		// The stroke being drawn, and the strokes of a sign waiting to be read.
+		g.strokeStyle = th.accent;
+		g.lineWidth = 2.5;
+		for (const st of [...this.pending, ...(this.live ? [this.live] : [])]) if (st.length > 1) path(st);
+		else if (st.length === 1) {
+			const [x, y] = S(st[0]!);
+			g.fillStyle = th.accent;
+			g.beginPath();
+			g.arc(x, y, 2.5, 0, Math.PI * 2);
+			g.fill();
+		}
+		g.restore();
+	}
+
+	/** A small framed label (a tag's + signs, an H). */
+	private tag(g: CanvasRenderingContext2D, [x, y]: [number, number], text: string, th: { text: string; page: string; font: string }, round = false): void {
+		g.save();
+		g.font = `600 13px ${th.font}`;
+		const w = Math.max(18, g.measureText(text).width + 10);
+		const h = 18;
+		g.fillStyle = th.page;
+		g.strokeStyle = th.text;
+		g.lineWidth = 1.5;
+		g.beginPath();
+		g.roundRect(x - w / 2, y - h / 2, w, h, round ? h / 2 : 4);
+		g.fill();
+		g.stroke();
+		g.fillStyle = th.text;
+		g.textAlign = "center";
+		g.textBaseline = "middle";
+		g.fillText(text, x, y + 0.5);
+		g.restore();
+	}
+
+	/** The title frame on a box's top border, with a card's text. */
+	private titleFrame(g: CanvasRenderingContext2D, pts: [number, number][], text: string, th: { text: string; page: string; font: string; accent: string }): void {
+		const xs = pts.map((p) => p[0]);
+		const ys = pts.map((p) => p[1]);
+		const left = Math.min(...xs);
+		const right = Math.max(...xs);
+		const top = Math.min(...ys);
+		const width = right - left;
+		if (width < 40) return;
+		g.save();
+		g.font = `600 13px ${th.font}`;
+		let label = text.replace(/\s+/g, " ").trim();
+		const maxW = Math.min(width * 0.8, 320);
+		while (label.length > 1 && g.measureText(label).width > maxW - 16) label = `${label.slice(0, -2)}…`;
+		const w = Math.min(maxW, g.measureText(label).width + 16);
+		const h = 22;
+		const x = left + (width - w) / 2;
+		g.fillStyle = th.page;
+		g.strokeStyle = th.accent;
+		g.lineWidth = 1.5;
+		g.beginPath();
+		g.roundRect(x, top - h / 2, w, h, 6);
+		g.fill();
+		g.stroke();
+		g.fillStyle = th.text;
+		g.textAlign = "center";
+		g.textBaseline = "middle";
+		g.fillText(label, x + w / 2, top + 0.5);
+		g.restore();
+	}
+
+	/** A curly brace along its spine (screen px), its middle pointing to `toward`. */
+	private brace(g: CanvasRenderingContext2D, spine: [number, number][], toward: [number, number]): void {
+		const [a, b] = [spine[0]!, spine[spine.length - 1]!];
+		const dx = b[0] - a[0];
+		const dy = b[1] - a[1];
+		const len = Math.hypot(dx, dy) || 1;
+		const ux = dx / len;
+		const uy = dy / len;
+		// The side it points to.
+		let nx = -uy;
+		let ny = ux;
+		const mid: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+		if ((toward[0] - mid[0]) * nx + (toward[1] - mid[1]) * ny < 0) {
+			nx = -nx;
+			ny = -ny;
+		}
+		const d = Math.min(14, len / 6);
+		const P = (t: number, o: number): [number, number] => [a[0] + ux * len * t + nx * o, a[1] + uy * len * t + ny * o];
+		g.beginPath();
+		g.moveTo(...P(0, 0));
+		g.quadraticCurveTo(...P(0, d), ...P(0.08, d));
+		g.lineTo(...P(0.42, d));
+		g.quadraticCurveTo(...P(0.5, d), ...P(0.5, 2 * d));
+		g.quadraticCurveTo(...P(0.5, d), ...P(0.58, d));
+		g.lineTo(...P(0.92, d));
+		g.quadraticCurveTo(...P(1, d), ...P(1, 0));
+		g.stroke();
+	}
+
+	/** The stroke being drawn or a sign waiting (for the view: keep drawing while there is one). */
+	busy(): boolean {
+		return !!this.live || this.pending.length > 0;
+	}
+}
+
+/** The point on a card's border on the way to `to` (from its middle). */
+function edgeToward(c: Rect, to: Pt): Pt {
+	const m = center(c);
+	const dx = to.x - m.x;
+	const dy = to.y - m.y;
+	const k = Math.min(Math.abs(dx) > 1e-9 ? c.w / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? c.h / 2 / Math.abs(dy) : Infinity);
+	return Number.isFinite(k) ? { x: m.x + dx * k, y: m.y + dy * k } : m;
+}
+
+/** Where a line leaves a polygon it starts in. */
+function exitPoint(line: readonly Pt[], poly: readonly Pt[]): Pt | null {
+	for (let i = 1; i < line.length; i++) {
+		const a = line[i - 1]!;
+		const b = line[i]!;
+		if (inside(poly, a) && !inside(poly, b)) {
+			// Halve the step until the border.
+			let lo = a;
+			let hi = b;
+			for (let k = 0; k < 20; k++) {
+				const m = { x: (lo.x + hi.x) / 2, y: (lo.y + hi.y) / 2 };
+				if (inside(poly, m)) lo = m;
+				else hi = m;
+			}
+			return hi;
+		}
+	}
+	return null;
+}

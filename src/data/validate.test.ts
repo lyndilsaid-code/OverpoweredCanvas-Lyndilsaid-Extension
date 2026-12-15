@@ -58,6 +58,18 @@ describe("readEdge / readRoot", () => {
 		expect(readRoot({ v: 1.5 })).toBeUndefined();
 	});
 
+	it("keeps schema mode symbols and drops broken ones", () => {
+		const schema = [
+			{ id: "b", kind: "box", pts: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }], form: "rect", page: "p1" },
+			{ id: "c", kind: "conseq", pts: [{ x: 0, y: 0 }, { x: 0, y: 5 }], toward: { x: 0, y: 9 }, form: "brace", preset: { kind: "text", text: "Ne consegue che" } },
+			{ id: "x", kind: "box", pts: [{ x: 0, y: 0 }], form: "rect" },
+			{ id: "y", kind: "wobble", pts: [] },
+		];
+		const out = readRoot({ v: 1, schema })?.schema;
+		expect(out?.map((s) => s.id)).toEqual(["b", "c"]);
+		expect(out?.[1]).toMatchObject({ preset: { kind: "text", text: "Ne consegue che" } });
+	});
+
 	it("keeps JSON-safe frontmatter only", () => {
 		expect(readRoot({ v: 1, frontmatter: { tags: ["a"], n: 1 } })?.frontmatter).toEqual({ tags: ["a"], n: 1 });
 		expect(readRoot({ v: 1, frontmatter: { bad: Number.POSITIVE_INFINITY } })?.frontmatter).toBeUndefined();

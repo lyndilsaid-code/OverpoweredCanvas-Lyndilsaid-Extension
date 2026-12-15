@@ -4,6 +4,7 @@
  * migrations/ whenever a stored shape changes incompatibly.
  */
 import type { EdgeSide } from "./json-canvas";
+import type { SchemaShape } from "./schema-shapes";
 
 export const SCHEMA_KEY = "x-opc";
 export const SCHEMA_VERSION = 1;
@@ -227,6 +228,8 @@ export interface OpcRoot {
 	paperBoxGrow?: Record<string, { w: number; h: number }>;
 	/** Infinite paper: lines dividing a frame or group (its id), drawn in its border's look; ends as fractions of its box. */
 	paperDividers?: Record<string, PaperDivider[]>;
+	/** Schema mode: boxes, bars and signs drawn (or placed) on the infinite paper that give its cards a hierarchy. */
+	schema?: SchemaShape[];
 }
 
 export interface PaperMark {

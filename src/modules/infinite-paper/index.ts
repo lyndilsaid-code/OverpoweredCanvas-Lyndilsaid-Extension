@@ -33,9 +33,14 @@ interface Settings {
 	motherCopy: boolean;
 	/** Where a page made by a connector or cards going past the edge starts (its link back): a corner, or facing the edge they went through. */
 	entryCorner: EntryCorner;
+	/** Schema mode: what a consequence sign writes in the outline, and its phrase ("" = the default). */
+	schemaConseq: SchemaConseqKind;
+	schemaConseqText: string;
 }
 
 const ENTRY_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right", "edge"] as const;
+const SCHEMA_CONSEQ = ["text", "dot", "square", "none"] as const;
+type SchemaConseqKind = (typeof SCHEMA_CONSEQ)[number];
 type EntryCorner = (typeof ENTRY_CORNERS)[number];
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
@@ -52,12 +57,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left" },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "" },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -323,6 +328,17 @@ export const infinitePaperModule = defineModule<Settings>({
 				for (const k of ENTRY_CORNERS) d.addOption(k, ctx.t(`infinitePaper.entryCorner.${k}`));
 				d.setValue(ctx.settings.entryCorner).onChange((v) => void ctx.updateSettings({ entryCorner: v as EntryCorner }));
 			});
+		new Setting(el)
+			.setName(ctx.t("schema.conseq.name"))
+			.setDesc(ctx.t("schema.conseq.desc"))
+			.addDropdown((d) => {
+				for (const k of SCHEMA_CONSEQ) d.addOption(k, ctx.t(`schema.conseq.${k}`));
+				d.setValue(ctx.settings.schemaConseq).onChange((v) => void ctx.updateSettings({ schemaConseq: v as SchemaConseqKind }));
+			});
+		new Setting(el)
+			.setName(ctx.t("schema.conseqText.name"))
+			.setDesc(ctx.t("schema.conseqText.desc"))
+			.addText((tx) => tx.setPlaceholder(ctx.t("schema.conseq.default")).setValue(ctx.settings.schemaConseqText).onChange((v) => void ctx.updateSettings({ schemaConseqText: v })));
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.motherCopy.name"))
 			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))
