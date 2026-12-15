@@ -540,7 +540,9 @@ class DrawerPanel {
 			if ((e.target as HTMLElement).closest("a")) return;
 			const x0 = e.clientX;
 			const y0 = e.clientY;
-			const touch = e.pointerType !== "mouse";
+			// A finger holds a moment first (a finger that moves scrolls the list); the pen, like the
+			// mouse, drags as soon as it moves (15 Dec 19:58).
+			const touch = e.pointerType === "touch";
 			let started = false;
 			let timer = 0;
 			const begin = (x: number, y: number) => {
@@ -579,6 +581,14 @@ class DrawerPanel {
 			e.preventDefault();
 			this.entryMenu(entry, e);
 		});
+		// The Apple Pencil on an entry must not scroll the list (it would take the drag away).
+		row.addEventListener(
+			"touchstart",
+			(e) => {
+				if (Array.from(e.touches).some((t) => (t as Touch & { touchType?: string }).touchType === "stylus")) e.preventDefault();
+			},
+			{ passive: false },
+		);
 	}
 
 	private entryMenu(entry: DrawerEntry, e: MouseEvent): void {
