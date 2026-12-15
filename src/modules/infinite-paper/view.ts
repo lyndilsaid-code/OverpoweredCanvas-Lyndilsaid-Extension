@@ -42,7 +42,7 @@ import { anchor as sideAnchor, orthogonalRoute, type Box } from "../../geometry/
 import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
-import { SchemaTool, type SchemaPen } from "./schema-tool";
+import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
 import { SchemaOutlineModal } from "./schema-outline";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
 import { besideOf, boxesOf, placeByBox, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Level, type PaperBox } from "./structure";
@@ -1244,6 +1244,8 @@ export class InfinitePaper {
 				if (!this.schemaOn) this.schema.setPen(null);
 				else new Notice(t("schema.mode.hint"));
 				this.renderBar();
+				this.selSig = "\u0000";
+				this.draw();
 			}, this.schemaOn);
 			if (!this.schemaOn) return;
 			const pen = (p: SchemaPen, icon: string, key: string) => button(icon, t(key as never), () => this.setSchemaPen(this.schema.pen === p ? null : p), this.schema.pen === p).addClass("opc-schema-pen");
@@ -5587,6 +5589,20 @@ export class InfinitePaper {
 			});
 		};
 		const nodes0 = (list: string[]) => list.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
+		// Schema mode, without drawing: its symbols placed for these cards (first, while the mode is on).
+		if (this.schemaOn && ids.length && !ink.length) {
+			const auto = (icon: string, key: string, kind: SchemaAuto) => button(icon, t(key as never), () => this.schema.auto(kind, ids));
+			auto("square-dashed", "schema.auto.box", "box");
+			auto("heading", "schema.auto.head", "head");
+			if (ids.length > 1) auto("grip-horizontal", "schema.auto.dots", "dots");
+			auto("arrow-down", "schema.auto.conseqDown", "conseqDown");
+			auto("arrow-right", "schema.auto.conseqRight", "conseqRight");
+			auto("separator-horizontal", "schema.auto.barDown", "barDown");
+			auto("separator-vertical", "schema.auto.barRight", "barRight");
+			auto("plus", "schema.auto.level", "level");
+			if (ids.length === 1) auto("spline", "schema.auto.link", "link");
+			bar.createSpan({ cls: "opc-paper-sel-sep" });
+		}
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));

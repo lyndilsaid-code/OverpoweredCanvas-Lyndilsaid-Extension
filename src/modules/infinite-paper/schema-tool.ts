@@ -15,6 +15,7 @@ import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaItem, Sc
 import { ellipsePts, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
+export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
 
 export interface SchemaToolHost {
 	readonly el: HTMLElement;
@@ -407,6 +408,118 @@ export class SchemaTool {
 		return best;
 	}
 
+	// ---------------------------------------------------------------- automatic placing (buttons)
+
+	/**
+	 * The same symbols without drawing them: placed for the selected cards where they belong
+	 * (no card moves). Box around them, H, dots between them, a consequence or a bar below or
+	 * beside them, a section level on the bar above, a connector to a new box.
+	 */
+	auto(kind: SchemaAuto, ids: readonly string[]): void {
+		const cards = this.host.cards().filter((c) => ids.includes(c.id));
+		if (!cards.length) return;
+		const z = this.host.cam().z;
+		const b = boundsOf(cards.flatMap((c) => rectPoly(c)));
+		const unit = Math.min(...cards.map((c) => c.h));
+		const pad = Math.max(unit * 0.3, 10 / z);
+		const others = this.host.cards().filter((c) => !ids.includes(c.id));
+		const all = [...this.host.shapes()];
+		const container = this.boxAt(center(b));
+		const add = (shape: SchemaShape) => {
+			all.push(this.place(shape));
+			this.save(all);
+		};
+		const spanOf = (pts: Pt[]) => {
+			const snapped = snapBarEnds(pts, this.outlines(), Infinity);
+			return snapped;
+		};
+		switch (kind) {
+			case "box":
+				return add({ id: newId(), kind: "box", form: "rect", pts: rectPoly({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }) });
+			case "head":
+				for (const c of cards) all.push(this.place({ id: newId(), kind: "head", at: { x: c.x - Math.max(12 / z, unit * 0.25), y: c.y + c.h / 2 }, card: c.id }));
+				return this.save(all);
+			case "dots": {
+				if (cards.length < 2) return this.host.notice("schema.auto.needTwo");
+				const sorted = [...cards].sort((p, q) => p.y + p.h / 2 - (q.y + q.h / 2) > q.h / 2 ? 1 : q.y + q.h / 2 - (p.y + p.h / 2) > p.h / 2 ? -1 : p.x - q.x);
+				for (let i = 1; i < sorted.length; i++) {
+					const p = sorted[i - 1]!;
+					const q = sorted[i]!;
+					// From just off one card to just off the next, along the line between their middles.
+					const a = center(p);
+					const c = center(q);
+					const from = edgeToward(p, c);
+					const to = edgeToward(q, a);
+					const pts = [0.2, 0.5, 0.8].map((t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }));
+					all.push(this.place({ id: newId(), kind: "dots", pts }));
+				}
+				return this.save(all);
+			}
+			case "conseqDown":
+			case "conseqRight": {
+				const down = kind === "conseqDown";
+				const lane = others.filter((c) => (down ? c.y >= b.y + b.h && c.x < b.x + b.w && c.x + c.w > b.x : c.x >= b.x + b.w && c.y < b.y + b.h && c.y + c.h > b.y));
+				const next = lane.length ? Math.min(...lane.map((c) => (down ? c.y : c.x))) : (down ? b.y + b.h : b.x + b.w) + 3 * unit;
+				const from = down ? b.y + b.h : b.x + b.w;
+				const gap = Math.max(next - from, 2 * pad);
+				const s0 = from + gap * 0.2;
+				const s1 = from + gap * 0.8;
+				const mid = down ? b.x + b.w / 2 : b.y + b.h / 2;
+				const pts = down ? [{ x: mid, y: s0 }, { x: mid, y: s1 }] : [{ x: s0, y: mid }, { x: s1, y: mid }];
+				const tip = pts[1]!;
+				return add({ id: newId(), kind: "conseq", form: "arrow", pts, toward: down ? { x: tip.x, y: tip.y + gap * 0.2 } : { x: tip.x + gap * 0.2, y: tip.y } });
+			}
+			case "barDown":
+			case "barRight": {
+				const down = kind === "barDown";
+				const lane = others.filter((c) => (down ? c.y >= b.y + b.h : c.x >= b.x + b.w) && (!container || inside(container.pts, center(c))));
+				const from = down ? b.y + b.h : b.x + b.w;
+				const next = lane.length ? Math.min(...lane.map((c) => (down ? c.y : c.x))) : from + 2 * pad;
+				const at = (from + next) / 2;
+				const pts = down ? [{ x: b.x, y: at }, { x: b.x + b.w, y: at }] : [{ x: at, y: b.y }, { x: at, y: b.y + b.h }];
+				const snapped = spanOf(pts);
+				const same = snapped.every((p, i) => p.x === pts[i]!.x && p.y === pts[i]!.y);
+				const out = same ? (down ? [{ x: b.x - 4 * pad, y: at }, { x: b.x + b.w + 4 * pad, y: at }] : [{ x: at, y: b.y - 4 * pad }, { x: at, y: b.y + b.h + 4 * pad }]) : snapped;
+				return add({ id: newId(), kind: "bar", pts: out });
+			}
+			case "level": {
+				// The bar just above the cards (across them): its tag above them goes one level down (+, ++, +++, then none).
+				let best: { s: Local & SchemaBar; y: number } | null = null;
+				for (const sh of this.local()) {
+					if (sh.kind !== "bar") continue;
+					const bb = boundsOf(sh.pts);
+					if (bb.x > b.x + b.w || bb.x + bb.w < b.x) continue;
+					const y = bb.y + bb.h / 2;
+					if (y <= b.y + pad && (!best || y > best.y)) best = { s: sh as Local & SchemaBar, y };
+				}
+				if (!best) return this.host.notice("schema.auto.noBarAbove");
+				const src = best.s.src as SchemaBar;
+				const spot = { x: b.x + b.w / 2, y: best.y + Math.max(12 / z, (b.y - best.y) / 2) };
+				const tags = [...(best.s.tags ?? [])];
+				const i = tags.findIndex((t) => t.at.x >= b.x - pad && t.at.x <= b.x + b.w + pad && t.at.y >= best!.y - pad && t.at.y <= b.y + pad);
+				const keep = (src.tags ?? []).filter((_, k) => k !== i);
+				const level = i >= 0 ? tags[i]!.level + 1 : 1;
+				const next: SchemaBar = { ...src, tags: level > 3 ? keep : [...keep, { level, at: this.back(src, i >= 0 ? tags[i]!.at : spot) }] };
+				if (!next.tags?.length) delete next.tags;
+				all[all.indexOf(src)] = next;
+				return this.save(all);
+			}
+			case "link": {
+				if (cards.length !== 1) return this.host.notice("schema.auto.needOne");
+				const c = cards[0]!;
+				const around = container ? boundsOf(container.pts) : { x: c.x - pad, y: c.y - pad, w: c.w + 2 * pad, h: c.h + 2 * pad };
+				// A new box to the right of the box the card is in, as tall as three cards, and the connector to it.
+				const w = Math.max(c.w * 2, around.w * 0.6);
+				const h = Math.max(c.h * 3, unit * 4);
+				const bx = { x: around.x + around.w + 4 * pad, y: c.y + c.h / 2 - h / 2, w, h };
+				const box: SchemaBox = this.place({ id: newId(), kind: "box", form: "rect", pts: rectPoly(bx) });
+				all.push(box);
+				all.push(this.place({ id: newId(), kind: "link", from: c.id, to: [box.id], pts: [center(c), { x: bx.x, y: bx.y + bx.h / 2 }] }));
+				return this.save(all);
+			}
+		}
+	}
+
 	// ---------------------------------------------------------------- drawing
 
 	/** Draws the symbols (and the stroke being drawn) over the paper. */
@@ -627,6 +740,15 @@ export class SchemaTool {
 	busy(): boolean {
 		return !!this.live || this.pending.length > 0;
 	}
+}
+
+/** The point on a card's border on the way to `to` (from its middle). */
+function edgeToward(c: Rect, to: Pt): Pt {
+	const m = center(c);
+	const dx = to.x - m.x;
+	const dy = to.y - m.y;
+	const k = Math.min(Math.abs(dx) > 1e-9 ? c.w / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? c.h / 2 / Math.abs(dy) : Infinity);
+	return Number.isFinite(k) ? { x: m.x + dx * k, y: m.y + dy * k } : m;
 }
 
 /** Where a line leaves a polygon it starts in. */

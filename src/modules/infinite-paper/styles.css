@@ -690,3 +690,9 @@ body.opc-mod-infinite-paper .opc-paper-inside {
 	background: var(--background-modifier-hover);
 	color: var(--text-muted);
 }
+.opc-paper-sel-sep {
+	align-self: stretch;
+	width: 1px;
+	margin: 4px 2px;
+	background: var(--background-modifier-border);
+}
