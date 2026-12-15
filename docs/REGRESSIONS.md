@@ -1,0 +1,38 @@
+# Regressions: bugs that must never come back
+
+The owner asked (15 Dec 2026) for a tool that catches, in our own tests, every bug that already came
+back once, so he does not have to find it again on the iPad.
+
+## How to run
+
+- `npm run regress` — the data and settings checks (`src/regressions/*.test.ts`, also part of
+  `npm test`) and the browser checks (`tests/harness/run.mjs`: builds the Infinite paper test page
+  from `src/`, opens it in Chromium with Playwright, runs every file in `tests/harness/checks/`).
+- `node tests/harness/run.mjs <name>` runs the checks whose file name contains `<name>`.
+- Run `npm run build` first (the page uses the built `styles.css`).
+
+**Before every release: `npm run regress` must pass.**
+
+## Rule
+
+A bug reported a second time (or one that cost real time) gets a check here, in the same change
+that fixes it. Write the check first, see it fail on the old code (restore the touched files with
+`git show HEAD:<file>`), then see it pass with the fix.
+
+- Logic and data (validators, settings, interpretation): a test in `src/regressions/`.
+- Anything on screen (presses, tools, menus in the paper): a check in `tests/harness/checks/`
+  (`export const id, bug; export async function run(page, h)`; `h` has `board`, `button`, `stroke`,
+  `shapes`, `outline`, `expect`, `wait`). Return or throw a message to fail.
+
+## Checks
+
+| Id | Bug it guards |
+| --- | --- |
+| R1 (`src/regressions`) | A card's look (border, color slots 1–32, width, font, weight, scale) is kept on every load |
+| R2 (`src/regressions`) | No module's settings are changed by being read again (data eaten by sanitizing) |
+| R3 (`src/regressions`) | The canvas root keeps schema shapes |
+| paper-opens-clean | The paper opens styled and scaled cards without errors and leaves their look data alone |
+| paper-lasso-handles | The board's lasso over the paper took every press: corners could not resize (15 Dec 19:53) |
+| schema-consequence-1900 | Bar + arrow = consequence of all; plain arrow = children of one card |
+| schema-bracket-sections | + beside a bracket bar makes Section headings |
+| schema-box-link | Box-to-box line: same level, arrow head one level down, tap menu |

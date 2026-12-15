@@ -1,0 +1,72 @@
+import "./shim";
+import { drawingModule } from "../../../src/modules/drawing/index";
+import { lassoModule } from "../../../src/modules/lasso/index";
+import { lassoHost } from "../../../src/modules/lasso/api";
+import { DRAWING_DEFAULTS } from "../../../src/modules/drawing/toolbar";
+import { inkHost } from "../../../src/modules/drawing/api";
+import { InfinitePaper } from "../../../src/modules/infinite-paper/view";
+import { paperHost } from "../../../src/modules/paper/api";
+import { pagesHost } from "../../../src/modules/pages/api";
+import { pagesModule } from "../../../src/modules/pages/index";
+import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
+import { en } from "../../../src/i18n/locales/en";
+
+const listeners = new Map<string, ((...a: any[]) => void)[]>();
+const extra = new Map<string, any>();
+const nodes = new Map<string, any>();
+let canvas: any;
+const emit = (name: string, ...a: any[]) => (listeners.get(name) ?? []).forEach((f) => f(...a));
+function addNode(s: any) {
+	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
+		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
+		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
+		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor() {} };
+	nodes.set(n.id, n);
+	if (s["x-opc"]) extra.set(n.id, s["x-opc"]);
+	emit("node-added", n);
+	return n;
+}
+(window as any).setup = (spec: any[] = []) => {
+	const wrapper = document.getElementById("wrap")!;
+	wrapper.innerHTML = "";
+	nodes.clear(); extra.clear();
+	const canvasEl = wrapper.createDiv({ cls: "canvas" });
+	canvas = { wrapperEl: wrapper, canvasEl, nodes, edges: new Map(), selection: new Set(), readonly: false, x: 0, y: 0, zoom: 0, scale: 1, data: {},
+		getData: () => ({ nodes: [...nodes.values()].map((n) => n.getData()), edges: [] }),
+		getIntersectingNodes(b: any) { return [...nodes.values()].filter((n) => n.x <= b.maxX && n.x + n.width >= b.minX && n.y <= b.maxY && n.y + n.height >= b.minY); },
+		importData(d: any) { const out = new Set(); for (const nd of d.nodes) out.add(addNode(nd)); for (const ed of d.edges ?? []) { const e: any = { id: ed.id, canvas, from: { node: nodes.get(ed.fromNode), side: ed.fromSide, end: "none" }, to: { node: nodes.get(ed.toNode), side: ed.toSide, end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed }; }, setData() {} }; canvas.edges.set(e.id, e); emit("node-moved", e.from.node); } return out; },
+		removeEdge(e: any) { canvas.edges.delete(e.id); emit("edge-removed", e); }, removeNode(n: any) { nodes.delete(n.id); emit("node-removed", n); }, requestSave() {}, undo() {}, redo() {}, posFromEvt: (e: any) => ({ x: canvas.x + (e.clientX - 600) / canvas.scale, y: canvas.y + (e.clientY - 400) / canvas.scale }), setViewport(x: number, y: number, z: number) { canvas.tx = canvas.x = x; canvas.ty = canvas.y = y; canvas.tZoom = canvas.zoom = z; canvas.scale = 2 ** z; }, markViewportChanged() { const c = canvas; if ((window as any).coreClamp !== undefined && c.tZoom > (window as any).coreClamp) c.tZoom = c.zoom = (window as any).coreClamp; c.scale = 2 ** c.zoom; c.marks = (c.marks ?? 0) + 1; }, deselectAll() { canvas.selection.clear(); }, selectAll(s: any) { canvas.selection = new Set(s); }, cardMenuEl: document.createElement("div"), tx: 0, ty: 0, tZoom: 0, canvasRect: { left: 0, top: 0, width: 1200, height: 800, cx: 600, cy: 400 }, view: { file: { path: "p.canvas" } } };
+	for (const s of spec) addNode(s);
+	return canvas;
+};
+const t = (k: string) => (en as any)[k] ?? k;
+const noop = () => () => {};
+const ctx: any = new Proxy({
+	t, settings: { ...DRAWING_DEFAULTS, edgeAsk: true }, moduleId: "drawing", app: { vault: { getName: () => "v" }, workspace: { on: noop } },
+	data: { edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id)); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
+	history: { transaction: (_c: any, f: any) => f(), batch: (f: any) => f() },
+	events: { emit() {} },
+	on: (name: string, f: any) => { listeners.set(name, [...(listeners.get(name) ?? []), f]); },
+	isShortcut: () => false,
+	addMenuButton: (spec: any) => { ((window as any).menuButtons ??= []).push(spec); return () => {}; },
+	activeCanvas: () => canvas,
+	updateSettings: async (p: any) => Object.assign(ctx.settings, p),
+}, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+drawingModule.enable(ctx);
+(lassoModule as any).enable(ctx);
+(window as any).lassoHost = lassoHost;
+(window as any).open = (start?: any) => {
+	const paper = new InfinitePaper(ctx.app, ctx, canvas, { close() {}, moved() {} }, start ?? null);
+	for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"]) ctx.on(ev, () => paper.boardChanged());
+	Object.assign(window as any, { paper, nodes, extra, inkHost, paperHost, pagesHost, addNode, canvasRef: canvas });
+	infinitePaperHost.paper = (c: any) => (c === canvas ? paper : null);
+	return paper;
+};
+Object.assign(window as any, { paperHost, pagesHost, addNode, nodes });
+const deep = (): any => new Proxy(function () {}, { get: (_t: any, k: any) => (k === "then" || k === Symbol.toPrimitive ? undefined : deep()), apply: () => deep() });
+const withDeep = (o: any): any => new Proxy(o, { get: (t: any, k: any) => (k in t ? t[k] : deep()) });
+(window as any).enablePages = () => {
+	const pctx: any = new Proxy({ ...ctx, settings: { ...(pagesModule as any).defaultSettings }, moduleId: "pages", onCanvas: (f: any) => f(canvas), decorateNodes: () => {}, app: withDeep({ ...ctx.app, vault: withDeep({ getName: () => "v" }), metadataCache: { fileToLinktext: () => "p" }, workspace: new Proxy({ on: noop, getLeavesOfType: () => [], trigger() {}, onLayoutReady: (f: any) => f() }, { get: (o: any, k: string) => (k in o ? o[k] : noop) }) }) }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	(pagesModule as any).enable(pctx);
+};
+(window as any).ready = true;

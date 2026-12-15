@@ -1,0 +1,60 @@
+export class Component {
+	_kids: Component[] = []; _cb: (() => void)[] = []; _loaded = false;
+	load() { this._loaded = true; this.onload(); this._kids.forEach((k) => k.load()); }
+	onload() {}
+	onunload() {}
+	unload() { this._kids.forEach((k) => k.unload()); this._kids = []; this._cb.splice(0).forEach((f) => f()); this._loaded = false; this.onunload(); }
+	addChild<T extends Component>(c: T): T { this._kids.push(c); if (this._loaded) c.load(); return c; }
+	removeChild<T extends Component>(c: T): T { this._kids = this._kids.filter((k) => k !== c); c.unload(); return c; }
+	register(f: () => void) { this._cb.push(f); }
+	registerEvent() {}
+	registerDomEvent(el: any, t: string, f: any, o?: any) { el.addEventListener(t, f, o); this.register(() => el.removeEventListener(t, f, o)); }
+	registerInterval(i: number) { return i; }
+}
+class MenuItem {
+	title = ""; icon = ""; checked = false; cb: any = null; sub: Menu | null = null;
+	setTitle(t: any) { this.title = String(t); return this; }
+	setIcon(i: string) { this.icon = i; return this; }
+	setChecked(c: boolean) { this.checked = c; return this; }
+	setDisabled() { return this; }
+	setSection() { return this; }
+	setWarning() { return this; }
+	onClick(cb: any) { this.cb = cb; return this; }
+	setSubmenu() { this.sub = new Menu(); return this.sub; }
+}
+export class Menu {
+	items: any[] = [];
+	addItem(f: (i: MenuItem) => void) { const i = new MenuItem(); f(i); this.items.push(i); return this; }
+	addSeparator() { this.items.push({ sep: true }); return this; }
+	showAtPosition(p: any) { (window as any).lastMenu = this; (window as any).menuLog = this.dump(); return this; }
+	showAtMouseEvent(e: any) { return this.showAtPosition(e); }
+	hide() { return this; }
+	onHide() {}
+	setUseNativeMenu() { return this; }
+	dump(): any { return this.items.map((i) => (i.sep ? "---" : i.sub ? { [i.title]: i.sub.dump() } : i.title + (i.checked ? " ✓" : ""))); }
+	click(title: string) { const i = this.items.find((x) => x.title === title); i?.cb?.({}); return i; }
+	get dom() { return document.createElement("div"); }
+}
+export class Notice { constructor(m: any) { console.log("NOTICE", String(m)); (window as any).notices = [...((window as any).notices ?? []), String(m)]; } setMessage() { return this; } hide() {} }
+export const Platform = { isMobile: false, isPhone: false, isTablet: false, isDesktop: true, isIosApp: false, isMacOS: false };
+export const Keymap = { isModEvent: () => false, isModifier: () => false };
+export const MarkdownRenderer = { render: async (_a: any, md: string, el: HTMLElement) => { for (const line of md.split("\n")) el.createEl("p", { text: line }); }, renderMarkdown: async (md: string, el: HTMLElement) => { el.createEl("p", { text: md }); } };
+export const sanitizeHTMLToDom = (h: string) => { const t = document.createElement("template"); t.innerHTML = h; return t.content; };
+export const setIcon = (el: HTMLElement, name: string) => { el.setAttribute("data-icon", name); el.textContent = name.slice(0, 2); };
+export const setTooltip = () => {};
+export class Modal { app: any; contentEl = document.createElement("div"); titleEl = document.createElement("div"); modalEl = document.createElement("div"); constructor(app: any) { this.app = app; } open() { (window as any).lastModal = this; this.onOpen(); } close() { this.onClose(); } onOpen() {} onClose() {} setTitle(t: string) { this.titleEl.textContent = t; return this; } }
+export class Setting { constructor(_el: any) {} setName() { return this; } setDesc() { return this; } addText() { return this; } addButton() { return this; } addToggle() { return this; } setHeading() { return this; } }
+export class SuggestModal extends Modal {}
+export class TFile {}
+export const normalizePath = (p: string) => p;
+export class TFolder {}
+export class ItemView extends Component { constructor(public leaf: any) { super(); } }
+export class WorkspaceLeaf {}
+export class FileView extends ItemView {}
+export class MarkdownView extends ItemView {}
+export class TextFileView extends ItemView {}
+export class PluginSettingTab {}
+export class App {}
+export const debounce = (f: any) => f;
+export const requestUrl = async () => ({});
+export const addIcon = () => {};
