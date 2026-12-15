@@ -1,0 +1,35 @@
+/* Heading styles: the deep headings H7 to H9 that schema mode writes past H6 (collapsible callouts), shown as headings. */
+.callout:is([data-callout="h7"], [data-callout="h8"], [data-callout="h9"]) {
+	--callout-color: var(--text-normal-rgb, 0, 0, 0);
+	--callout-icon: none;
+	background: none;
+	border: none;
+	box-shadow: none;
+	padding: 0;
+	margin: 0.4em 0;
+	mix-blend-mode: normal;
+}
+.callout:is([data-callout="h7"], [data-callout="h8"], [data-callout="h9"]) > .callout-title {
+	padding: 0;
+	gap: 0.3em;
+	font-weight: var(--h6-weight, 600);
+}
+.callout:is([data-callout="h7"], [data-callout="h8"], [data-callout="h9"]) > .callout-title .callout-icon {
+	display: none;
+}
+.callout[data-callout="h7"] > .callout-title {
+	color: var(--opc-h7-color, var(--h6-color, var(--text-normal)));
+	font-size: var(--opc-h7-size, 1em);
+}
+.callout[data-callout="h8"] > .callout-title {
+	color: var(--opc-h8-color, var(--h6-color, var(--text-muted)));
+	font-size: var(--opc-h8-size, 0.95em);
+}
+.callout[data-callout="h9"] > .callout-title {
+	color: var(--opc-h9-color, var(--h6-color, var(--text-muted)));
+	font-size: var(--opc-h9-size, 0.9em);
+}
+.callout:is([data-callout="h7"], [data-callout="h8"], [data-callout="h9"]) > .callout-content {
+	padding: 0 0 0 0.8em;
+	background: none;
+}

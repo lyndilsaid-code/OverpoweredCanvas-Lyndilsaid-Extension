@@ -66,6 +66,7 @@ import { viewMemoryModule } from "./view-memory";
 import { smartGroupsModule } from "./smart-groups";
 import { paragraphIndentModule } from "./paragraph-indent";
 import { noteFontSizeModule } from "./note-font-size";
+import { headingStylesModule } from "./heading-styles";
 import { emojiPickerModule } from "./emoji-picker";
 import { menuStyleModule } from "./menu-style";
 import { flowchartReviewModule } from "./flowchart-review";
@@ -151,6 +152,7 @@ export const MODULES: readonly AnyModule[] = [
 	canvasMarkdownModule,
 	paragraphIndentModule,
 	noteFontSizeModule,
+	headingStylesModule,
 	noteBlocksModule,
 	kanbanModule,
 	queryGroupsModule,

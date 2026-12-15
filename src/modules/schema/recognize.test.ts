@@ -54,6 +54,15 @@ describe("schema mode: box pen", () => {
 		expect(s[1]!.x).toBeCloseTo(200);
 	});
 
+	it("reads stepped boxes with many right angles (15 Dec drawing)", () => {
+		const a = recognizeBoxStroke(hand([p(325, 322), p(685, 310), p(688, 408), p(508, 408), p(518, 545), p(335, 542), p(327, 330)], 3, 2), 1);
+		expect(a).toMatchObject({ kind: "box", form: "poly" });
+		if (a?.kind === "box") expect(a.pts).toHaveLength(6);
+		const b = recognizeBoxStroke(hand([p(745, 303), p(822, 307), p(822, 685), p(368, 693), p(370, 598), p(568, 598), p(570, 457), p(675, 455), p(678, 527), p(745, 528), p(747, 310)], 3, 2), 1);
+		expect(b).toMatchObject({ kind: "box", form: "poly" });
+		if (b?.kind === "box") expect(b.pts).toHaveLength(10);
+	});
+
 	it("keeps a bar with a right-angle bend", () => {
 		const r = recognizeBoxStroke(hand([p(0, 50), p(100, 50), p(100, 150)]), 1);
 		expect(r?.kind).toBe("bar");
@@ -106,6 +115,27 @@ describe("schema mode: sign pen", () => {
 
 	it("reads an arrow head alone", () => {
 		expect(recognizeSign([hand([p(0, 0), p(10, 10), p(0, 20)], 1, 0.3)], 1)).toMatchObject({ kind: "chevron" });
+	});
+
+	it("reads a bar with a tick at each end, in three strokes and in one", () => {
+		const three = [hand([p(0, 50), p(300, 52)], 3, 0.6), hand([p(2, 38), p(2, 62)], 2, 0.4), hand([p(298, 40), p(298, 64)], 2, 0.4)];
+		expect(recognizeSign(three, 1)).toMatchObject({ kind: "bracket" });
+		const one = hand([p(0, 38), p(0, 62), p(0, 50), p(300, 50), p(300, 38), p(300, 62)], 2, 0.4);
+		expect(recognizeSign([one], 1)).toMatchObject({ kind: "bracket" });
+	});
+
+	it("reads an I-shaped bar with an arrow from its middle (15 Dec 19:00)", () => {
+		const bar = hand([p(1590, 542), p(1670, 542), p(1625, 542), p(1625, 770), p(1595, 770), p(1670, 770)], 3, 0.8);
+		const arrow = hand([p(1625, 655), p(1715, 660), p(1680, 635), p(1715, 660), p(1665, 685)], 3, 0.8);
+		const s = recognizeSign([bar, arrow], 1);
+		expect(s?.kind).toBe("crossbar");
+		if (s?.kind === "crossbar") expect(s.toward.x).toBeGreaterThan(1715);
+	});
+
+	it("reads an arrow with a bend (down, then left)", () => {
+		const s = recognizeSign([hand([p(1838, 815), p(1838, 990), p(1710, 980), p(1745, 950), p(1710, 980), p(1745, 1010)], 3, 0.8)], 1);
+		expect(s?.kind).toBe("arrow");
+		if (s?.kind === "arrow") expect(s.toward.x).toBeLessThan(1710);
 	});
 
 	it("reads a scribble as nothing", () => {

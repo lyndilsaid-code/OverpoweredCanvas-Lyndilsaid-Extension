@@ -204,6 +204,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	// ---- links: targets leave their place and hang under their source ----
 	const targetOf = new Map<Region, SchemaLink>();
 	for (const link of links) {
+		if (link.same) continue;
 		for (const id of link.to) {
 			const r = regionById.get(id);
 			if (!r || r === regionById.get(link.from)) continue;
@@ -234,7 +235,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	const cardItem = (c: SchemaCard, hd: number): SchemaItem => {
 		const item: SchemaItem = { text: c.text, card: c.id, children: [] };
 		if (marked.has(c.id)) item.heading = hd + 1;
-		for (const link of links.filter((l) => l.from === c.id)) attachTargets(item, link, item.heading ?? hd, false);
+		for (const link of links.filter((l) => l.from === c.id && !l.same)) attachTargets(item, link, item.heading ?? hd, false);
 		return item;
 	};
 
@@ -257,12 +258,12 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 
 	/** The box's own connectors, under its heading item. */
 	const withBoxLinks = (r: Region, item: SchemaItem, hd: number): SchemaItem => {
-		for (const l of links.filter((x) => x.from === r.id)) attachTargets(item, l, item.heading ?? hd, true);
+		for (const l of links.filter((x) => x.from === r.id && !x.same)) attachTargets(item, l, item.heading ?? hd, true);
 		return item;
 	};
 	/** The box's own connectors when it has no heading: under its only card, else under a "ne consegue" line. */
 	const withBoxLinksList = (r: Region, content: SchemaItem[], hd: number): SchemaItem[] => {
-		const own = links.filter((x) => x.from === r.id);
+		const own = links.filter((x) => x.from === r.id && !x.same);
 		if (!own.length) return content;
 		const only = content.length === 1 && content[0]!.card ? content[0]! : null;
 		if (only) {
@@ -277,7 +278,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	/** Items of a box placed freely in a section. */
 	const boxItems = (r: Region, hd: number): SchemaItem[] => {
 		const title = titleOfBox.get(r);
-		const sourceLinks = links.filter((l) => l.from === r.id);
+		const sourceLinks = links.filter((l) => l.from === r.id && !l.same);
 		if (title) {
 			const level = hd + 1;
 			const item: SchemaItem = { text: title.text, card: title.id, heading: level, children: regionContent(r, level) };
@@ -322,6 +323,35 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		return elementsItems(z, hd);
 	};
 
+	/** Boxes joined by a connector without an arrow: the second comes right after the first (a chain follows its connectors). */
+	const sameLevelOrder = (els: Element[]): Element[] => {
+		const same = links.filter((l) => l.same);
+		if (!same.length) return els;
+		const byBox = new Map<string, Element>();
+		for (const e of els) if (e.kind === "box") byBox.set(e.region.id, e);
+		const next = new Map<Element, Element[]>();
+		const follows = new Set<Element>();
+		for (const l of same) {
+			const a = byBox.get(l.from);
+			if (!a) continue;
+			for (const id of l.to) {
+				const b = byBox.get(id);
+				if (!b || b === a || follows.has(b)) continue;
+				next.set(a, [...(next.get(a) ?? []), b]);
+				follows.add(b);
+			}
+		}
+		const out: Element[] = [];
+		const put = (e: Element) => {
+			if (out.includes(e)) return;
+			out.push(e);
+			for (const n of next.get(e) ?? []) put(n);
+		};
+		for (const e of els) if (!follows.has(e)) put(e);
+		for (const e of els) put(e);
+		return out;
+	};
+
 	/** The cards and boxes of a section, with consequence signs applied. */
 	const elementsItems = (z: Zone, hd: number): SchemaItem[] => {
 		const r = z.region;
@@ -336,9 +366,34 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 			if (zoneAt(r, center(boundsOf(child.poly))) !== z) continue;
 			els.push({ kind: "box", region: child, rect: boundsOf(child.poly) });
 		}
-		const ordered = orderRects(els, (e) => e.rect);
+		const ordered = sameLevelOrder(orderRects(els, (e) => e.rect));
 		const signs = conseqs.filter((s) => regionOfLine(s.pts) === r && zoneAt(r, midpointOf(s.pts)) === z);
 		return applyConsequences(ordered, signs, hd);
+	};
+
+	/** Dots between cards spaced far apart: the nearest element on each side of them (within one and a half card sizes). */
+	const dotsNeighbours = (pts: Pt[], els: Element[]): Element[] => {
+		const b = boundsOf(pts);
+		const c = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+		const upright = b.h >= b.w;
+		const reach = typical * 1.5;
+		const pick = (side: -1 | 1) => {
+			let best: Element | undefined;
+			let bestD = Infinity;
+			for (const e of els) {
+				const ec = center(e.rect);
+				if (Math.sign((upright ? ec.x - c.x : ec.y - c.y)) !== side) continue;
+				// Level with the dots: the element spans their middle across.
+				if (upright ? c.y < e.rect.y - typical * 0.3 || c.y > e.rect.y + e.rect.h + typical * 0.3 : c.x < e.rect.x - typical * 0.3 || c.x > e.rect.x + e.rect.w + typical * 0.3) continue;
+				const dist = touchDistance(e.rect, pts, false);
+				if (dist <= reach && dist < bestD) {
+					best = e;
+					bestD = dist;
+				}
+			}
+			return best;
+		};
+		return [pick(-1), pick(1)].filter((e): e is Element => !!e);
 	};
 
 	const applyConsequences = (els: Element[], signs: SchemaConseq[], hd: number): SchemaItem[] => {
@@ -350,7 +405,9 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		// Elements joined by dots are one row of siblings: a consequence takes all of them.
 		const joined = new Map<Element, Element[]>();
 		for (const d of dots) {
-			const near = els.filter((e) => touchDistance(e.rect, d.pts, false) <= typical * 0.6);
+			let near = els.filter((e) => touchDistance(e.rect, d.pts, false) <= typical * 0.6);
+			if (d.bracket && d.pts.length >= 2) near = bracketSide(d.pts, near);
+			else near = [...new Set([...near, ...dotsNeighbours(d.pts, els)])];
 			for (const e of near) joined.set(e, [...new Set([...(joined.get(e) ?? [e]), ...near])]);
 		}
 		for (const side of sides) {
@@ -383,6 +440,8 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		for (let i = 0; i < signs.length; i++) {
 			const anchor = anchorOf(i);
 			if (!anchor) continue;
+			// An arrow from one card to another: what it leads to goes straight under that card (no line of its own).
+			if (sides[i]!.direct) continue;
 			const preset: ConseqPreset = signs[i]!.preset ?? input.defaultPreset ?? { kind: "text", text: consequenceText };
 			if (preset.kind === "none") continue;
 			const marker: SchemaItem = { text: preset.kind === "text" ? preset.text : preset.kind === "dot" ? "•" : "▪", marker: preset.kind, children: [] };
@@ -417,6 +476,31 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 				holder.push(...markers);
 			}
 		}
+		// What an arrow leads to comes in the order it is reached: the card at its tip first, then those joined to it by dots.
+		const elementOf = new Map<SchemaItem, Element>();
+		for (const [e, list] of itemsOf) for (const it of list) elementOf.set(it, e);
+		signs.forEach((sign, i) => {
+			if (sign.form !== "arrow") return;
+			const marker = markerOf.get(i);
+			const anchor = anchorOf(i);
+			const list = marker ? marker.children : anchor && sides[i]!.direct ? childrenOf(anchor) : null;
+			if (!list) return;
+			const tip = sign.pts[sign.pts.length - 1]!;
+			const key = (it: SchemaItem) => {
+				const e = elementOf.get(it);
+				return e ? rectDistance(e.rect, tip) : Infinity;
+			};
+			// Only this arrow's items are reordered, in the places they hold.
+			const slots = list.map((it, k) => ({ it, k })).filter(({ it }) => {
+				const e = elementOf.get(it);
+				return !!e && parentSign.get(e) === i;
+			});
+			// Reading order, or its reverse when the arrow reaches the row from its far end (a tip in the middle keeps reading order).
+			const inOrder = slots.map((x) => x.it);
+			const reversed = [...inOrder].reverse();
+			const sorted = inOrder.length > 1 && key(reversed[0]!) < key(inOrder[0]!) - 1e-6 ? reversed : inOrder;
+			slots.forEach((slot, j) => (list[slot.k] = sorted[j]!));
+		});
 		return top;
 	};
 
@@ -589,7 +673,25 @@ function nearestOnSegmentLocal(p: Pt, a: Pt, b: Pt): { at: Pt; d: number } {
 }
 
 /** Elements on each side of a consequence sign (within its span), with their distance to it. */
-function sidesOf(sign: SchemaConseq, els: Element[]): { before: Element[]; after: Map<Element, number> } {
+function sidesOf(sign: SchemaConseq, els: Element[]): { before: Element[]; after: Map<Element, number>; direct?: boolean } {
+	if (sign.form === "arrow" && els.length) {
+		// Between two elements: from the one at its tail to the one at its tip.
+		const t = sign.pts[0]!;
+		const h = sign.pts[sign.pts.length - 1]!;
+		const len = Math.hypot(h.x - t.x, h.y - t.y) || 1;
+		const near = (p: Pt, not?: Element) => {
+			let best: { e: Element; d: number } | null = null;
+			for (const e of els) {
+				if (e === not) continue;
+				const d = rectDistance(e.rect, p);
+				if (!best || d < best.d) best = { e, d };
+			}
+			return best && best.d <= len * 0.8 ? best : null;
+		};
+		const tail = near(t);
+		const tip = near(h, tail?.e);
+		if (tail && tip) return { before: [tail.e], after: new Map([[tip.e, tip.d]]), direct: true };
+	}
 	if (sign.form === "arrow") {
 		// An arrow pointing at what follows: as a bar across its middle, as wide as three times its length.
 		const t = sign.pts[0]!;
@@ -628,6 +730,35 @@ function sidesOf(sign: SchemaConseq, els: Element[]): { before: Element[]; after
 		else if (Math.max(...side) <= 0) before.push(e);
 	}
 	return { before, after };
+}
+
+/** How far a point is from a rectangle (0 inside). */
+function rectDistance(r: Rect, p: Pt): number {
+	const dx = Math.max(r.x - p.x, 0, p.x - r.x - r.w);
+	const dy = Math.max(r.y - p.y, 0, p.y - r.y - r.h);
+	return Math.hypot(dx, dy);
+}
+
+/** The elements a bracket bar groups: those on its nearer side (above or left when even). */
+function bracketSide(pts: readonly Pt[], near: Element[]): Element[] {
+	const a = pts[0]!;
+	const b = pts[pts.length - 1]!;
+	const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+	// The normal pointing up (or left for an upright bar).
+	let nx = -(b.y - a.y) / len;
+	let ny = (b.x - a.x) / len;
+	if (ny > 0 || (Math.abs(ny) < 1e-9 && nx > 0)) {
+		nx = -nx;
+		ny = -ny;
+	}
+	const sideOf = (e: Element) => {
+		const c = center(e.rect);
+		return (c.x - a.x) * nx + (c.y - a.y) * ny;
+	};
+	const pos = near.filter((e) => sideOf(e) > 0);
+	const neg = near.filter((e) => sideOf(e) <= 0);
+	const avg = (l: Element[]) => (l.length ? l.reduce((s, e) => s + Math.abs(sideOf(e)), 0) / l.length : Infinity);
+	return avg(neg) < avg(pos) ? neg : pos;
 }
 
 /** Headings that ended up under a bullet move up to the nearest heading (after its bullets). */

@@ -126,7 +126,9 @@ export function ellipsePts(b: Rect, n = 48): Pt[] {
  */
 function orthoPolygon(raw: readonly Pt[], small: number): Pt[] | null {
 	const closedPts = [...raw, raw[0]!];
-	const corners = simplify(closedPts, small * 0.08);
+	// Fine enough for the small steps of a stepped box, coarse enough to ignore the hand's wobble.
+	const b = boundsOf(raw);
+	const corners = simplify(closedPts, Math.max(small * 0.035, Math.max(b.w, b.h) * 0.012));
 	type Side = { across: boolean; at: number; len: number };
 	const sides: Side[] = [];
 	for (let i = 1; i < corners.length; i++) {
@@ -135,7 +137,7 @@ function orthoPolygon(raw: readonly Pt[], small: number): Pt[] | null {
 		const dx = c.x - a.x;
 		const dy = c.y - a.y;
 		const len = Math.hypot(dx, dy);
-		if (len < small * 0.08) continue;
+		if (len < small * 0.03) continue;
 		const across = Math.abs(dx) >= Math.abs(dy);
 		// A side that runs at a slant (more than ~25°) is not a right-angle polygon.
 		if (Math.min(Math.abs(dx), Math.abs(dy)) > len * 0.45) return null;
@@ -264,6 +266,8 @@ export type Sign =
 	| { kind: "brace"; pts: Pt[]; toward: Pt }
 	/** A short bar with an arrow across its middle (a consequence). */
 	| { kind: "crossbar"; pts: Pt[]; toward: Pt }
+	/** A bar with a tick at each end (⊢—⊣): the cards along it are one group. */
+	| { kind: "bracket"; pts: Pt[] }
 	| { kind: "chevron"; tip: Pt; toward: Pt };
 
 const isStraight = (s: readonly Pt[]) => s.length < 3 || bend(s) < 0.15;
@@ -295,6 +299,14 @@ export function recognizeSign(strokes: readonly (readonly Pt[])[], px: number): 
 			if (apart) return { kind: "plus", level: across.length, at: mid };
 		}
 	}
+	// A bar (ticks at its ends or not) with an arrow leaving its middle: a consequence of everything along the bar.
+	if (list.length >= 2) {
+		const barArrow = barArrowOf(list, px);
+		if (barArrow) return barArrow;
+	}
+	// ⊢—⊣: a long bar and a short tick across each of its ends (three strokes, or one).
+	const bracket = list.length === 3 ? bracketOf3(list, px) : list.length === 1 ? bracketOf1(list[0]!, px) : null;
+	if (bracket) return bracket;
 	// H: two strokes down side by side and one across between them.
 	if (straight && list.length === 3) {
 		const down = list.filter((s) => dirOf(s) === "down");
@@ -302,7 +314,7 @@ export function recognizeSign(strokes: readonly (readonly Pt[])[], px: number): 
 		if (down.length === 2 && across.length === 1) {
 			const [l, r] = down.map((d) => boundsOf(d)).sort((a, b) => a.x - b.x);
 			const c = boundsOf(across[0]!);
-			if (l && r && c.x <= l.x + l.w + 6 * px && c.x + c.w >= r.x - 6 * px && c.y + c.h / 2 > Math.min(l.y, r.y) && c.y + c.h / 2 < Math.max(l.y + l.h, r.y + r.h)) return { kind: "head", at: mid };
+			if (l && r && Math.min(l.h, r.h) >= c.w * 0.5 && c.x <= l.x + l.w + 6 * px && c.x + c.w >= r.x - 6 * px && c.y + c.h / 2 > Math.min(l.y, r.y) && c.y + c.h / 2 < Math.max(l.y + l.h, r.y + r.h)) return { kind: "head", at: mid };
 		}
 	}
 	// H in one stroke: down, back up the middle, across, down again (corners mostly across / down).
@@ -350,21 +362,38 @@ function oneStrokeArrow(s: readonly Pt[], px: number): Sign | null {
 	if (ti < 0) ti = s.length - 1;
 	const tip = s[ti]!;
 	const shaft = s.slice(0, ti + 1);
+	const line = shaftLine(shaft, px);
+	if (!line) return null;
 	const shaftLen = dist(start, tip);
-	if (shaftLen < 16 * px || !isStraight(shaft)) return null;
+	if (pathLength(line) < 16 * px) return null;
 	const head = s.slice(ti);
 	const headLen = pathLength(head);
-	if (headLen < shaftLen * 0.12 || headLen > shaftLen * 1.6) return null;
+	if (headLen < pathLength(line) * 0.12 || headLen > pathLength(line) * 2.2) return null;
 	// The head comes back from the tip (towards the shaft), not on past it.
 	const back = head.some((p) => dist(p, start) < shaftLen - Math.max(4 * px, shaftLen * 0.08));
 	if (!back) return null;
-	return { kind: "arrow", pts: [start, tip], toward: { x: tip.x + (tip.x - start.x) * 0.2, y: tip.y + (tip.y - start.y) * 0.2 } };
+	return { kind: "arrow", pts: line, toward: pastTip(line) };
 }
 
 /** Two strokes: a straight shaft and a head (chevron) at one of its ends. */
 function twoStrokeArrow(s1: readonly Pt[], s2: readonly Pt[], px: number): Sign | null {
 	const [shaft, head] = pathLength(s1) >= pathLength(s2) ? [s1, s2] : [s2, s1];
-	if (!isStraight(shaft)) return null;
+	const line = shaftLine(shaft, px);
+	if (!line) return null;
+	if (line.length > 2) {
+		// A bent shaft: its head at its end.
+		const chevB = chevronOf(head, px);
+		if (!chevB || chevB.kind !== "chevron") return null;
+		const end = line[line.length - 1]!;
+		const first = line[0]!;
+		const reach = Math.max(10 * px, pathLength(line) * 0.2);
+		if (dist(chevB.tip, end) <= reach) return { kind: "arrow", pts: line, toward: pastTip(line) };
+		if (dist(chevB.tip, first) <= reach) {
+			const back = [...line].reverse();
+			return { kind: "arrow", pts: back, toward: pastTip(back) };
+		}
+		return null;
+	}
 	const chev = chevronOf(head, px);
 	if (!chev || chev.kind !== "chevron") return null;
 	const a = shaft[0]!;
@@ -432,4 +461,141 @@ function isOneStrokeH(s: readonly Pt[], px: number): boolean {
 	}
 	const xs = c.map((p) => p.x);
 	return downs >= 2 && acrosses >= 1 && Math.max(...xs) - Math.min(...xs) > b.w * 0.6;
+}
+
+/** Three strokes: a long straight one and two short ones across it near its ends. */
+function bracketOf3(list: readonly (readonly Pt[])[], px: number): Sign | null {
+	const byLen = [...list].sort((a, b) => pathLength(b) - pathLength(a));
+	const main = byLen[0]!;
+	if (!isStraight(main)) return null;
+	const a = main[0]!;
+	const b = main[main.length - 1]!;
+	const len = dist(a, b);
+	if (len < 30 * px) return null;
+	const ends = [a, b];
+	const used = new Set<number>();
+	for (const tick of byLen.slice(1)) {
+		if (!isStraight(tick) || pathLength(tick) > len * 0.4) return null;
+		const tb = boundsOf(tick);
+		const mid = { x: tb.x + tb.w / 2, y: tb.y + tb.h / 2 };
+		// Across the bar: its direction far from the bar's.
+		const t0 = tick[0]!;
+		const t1 = tick[tick.length - 1]!;
+		const cos = Math.abs(((t1.x - t0.x) * (b.x - a.x) + (t1.y - t0.y) * (b.y - a.y)) / ((dist(t0, t1) || 1) * len));
+		if (cos > 0.5) return null;
+		const k = dist(mid, a) <= dist(mid, b) ? 0 : 1;
+		if (used.has(k) || dist(mid, ends[k]!) > Math.max(12 * px, len * 0.15)) return null;
+		used.add(k);
+	}
+	return used.size === 2 ? { kind: "bracket", pts: [a, b] } : null;
+}
+
+/** One stroke: a tick, the long bar, a tick (its corners: short, long, short; the short ones across the long one). */
+function bracketOf1(s: readonly Pt[], px: number): Sign | null {
+	const c = simplify(s, Math.max(3 * px, pathLength(s) * 0.03));
+	if (c.length < 4 || c.length > 7) return null;
+	const segs: { a: Pt; b: Pt; len: number }[] = [];
+	for (let i = 1; i < c.length; i++) segs.push({ a: c[i - 1]!, b: c[i]!, len: dist(c[i - 1]!, c[i]!) });
+	const longest = segs.reduce((m, x) => (x.len > m.len ? x : m), segs[0]!);
+	if (longest.len < 30 * px) return null;
+	const others = segs.filter((x) => x !== longest);
+	if (others.some((x) => x.len > longest.len * 0.4)) return null;
+	const ux = (longest.b.x - longest.a.x) / longest.len;
+	const uy = (longest.b.y - longest.a.y) / longest.len;
+	// Every other piece lies near one end of the bar and runs across it.
+	const nearEnd = (p: Pt) => Math.min(dist(p, longest.a), dist(p, longest.b)) <= Math.max(14 * px, longest.len * 0.18);
+	const across = (x: { a: Pt; b: Pt; len: number }) => Math.abs(((x.b.x - x.a.x) * ux + (x.b.y - x.a.y) * uy) / (x.len || 1)) < 0.5;
+	if (!others.every((x) => across(x) && nearEnd({ x: (x.a.x + x.b.x) / 2, y: (x.a.y + x.b.y) / 2 }))) return null;
+	const atA = others.some((x) => dist({ x: (x.a.x + x.b.x) / 2, y: (x.a.y + x.b.y) / 2 }, longest.a) < dist({ x: (x.a.x + x.b.x) / 2, y: (x.a.y + x.b.y) / 2 }, longest.b));
+	const atB = others.some((x) => dist({ x: (x.a.x + x.b.x) / 2, y: (x.a.y + x.b.y) / 2 }, longest.b) < dist({ x: (x.a.x + x.b.x) / 2, y: (x.a.y + x.b.y) / 2 }, longest.a));
+	return atA && atB ? { kind: "bracket", pts: [longest.a, longest.b] } : null;
+}
+
+/**
+ * A connector's arrow head, if it ends with one: the stroke goes out to its tip, then comes back
+ * a little (the head's sides). Returns the line up to the tip, or null when it has no head.
+ */
+export function headOf(s: readonly Pt[], px: number): Pt[] | null {
+	if (s.length < 4) return null;
+	const start = s[0]!;
+	let far = 0;
+	for (const q of s) far = Math.max(far, dist(q, start));
+	const ti = s.findIndex((q) => dist(q, start) >= far - Math.max(3 * px, far * 0.03));
+	if (ti < 0 || ti >= s.length - 2) return null;
+	const rest = s.slice(ti);
+	const back = pathLength(rest);
+	if (back < 8 * px || back > far * 0.8) return null;
+	return rest.some((p) => dist(p, start) < far - Math.max(4 * px, far * 0.04)) ? s.slice(0, ti + 1) : null;
+}
+
+/**
+ * A bar with an arrow leaving its middle across it (ticks at the bar's ends allowed, as one
+ * stroke with the bar or apart): a consequence of all that lies along the bar.
+ */
+function barArrowOf(list: readonly (readonly Pt[])[], px: number): Sign | null {
+	const order = list.map((s, i) => ({ s, i, len: pathLength(s) })).sort((a, b) => b.len - a.len);
+	for (const cand of order) {
+		// The bar: straight, or drawn with its ticks in one stroke.
+		let bar: [Pt, Pt] | null = null;
+		if (isStraight(cand.s)) bar = [cand.s[0]!, cand.s[cand.s.length - 1]!];
+		else {
+			const br = bracketOf1(cand.s, px);
+			if (br && br.kind === "bracket") bar = [br.pts[0]!, br.pts[1]!];
+		}
+		if (!bar) continue;
+		const [a, b] = bar;
+		const len = dist(a, b);
+		if (len < 24 * px) continue;
+		const rest = list.filter((_, k) => k !== cand.i);
+		// The arrow: one stroke, or a shaft and a head.
+		let arrow: Sign | null = null;
+		let used: number[] = [];
+		for (let k = 0; k < rest.length && !arrow; k++) {
+			const one = oneStrokeArrow(rest[k]!, px);
+			if (one) {
+				arrow = one;
+				used = [k];
+			}
+			for (let m = 0; m < rest.length && !arrow; m++) {
+				if (m === k) continue;
+				const two = twoStrokeArrow(rest[k]!, rest[m]!, px);
+				if (two && two.kind === "arrow") {
+					arrow = two;
+					used = [k, m];
+				}
+			}
+		}
+		if (!arrow || arrow.kind !== "arrow") continue;
+		const tail = arrow.pts[0]!;
+		const tip = arrow.pts[1]!;
+		// Its tail on the bar, away from its ends; across the bar.
+		const on = nearestOnSegment(tail, a, b);
+		if (on.d > Math.max(14 * px, len * 0.2) || on.t < 0.15 || on.t > 0.85) continue;
+		const cos = Math.abs(((tip.x - tail.x) * (b.x - a.x) + (tip.y - tail.y) * (b.y - a.y)) / ((dist(tip, tail) || 1) * len));
+		if (cos > 0.5) continue;
+		// What is left: short ticks near the bar's ends.
+		const ticks = rest.filter((_, k) => !used.includes(k));
+		if (ticks.some((t) => pathLength(t) > len * 0.45 || Math.min(dist(center4(t), a), dist(center4(t), b)) > Math.max(16 * px, len * 0.25))) continue;
+		return { kind: "crossbar", pts: [a, b], toward: arrow.toward };
+	}
+	return null;
+}
+
+function center4(s: readonly Pt[]): Pt {
+	const b = boundsOf(s);
+	return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+}
+
+/** An arrow's shaft: straight (its two ends), or with up to two bends (its corners). Null when it wanders more. */
+function shaftLine(shaft: readonly Pt[], px: number): Pt[] | null {
+	if (isStraight(shaft)) return [shaft[0]!, shaft[shaft.length - 1]!];
+	const c = simplify(shaft, Math.max(4 * px, pathLength(shaft) * 0.06));
+	return c.length <= 4 ? c : null;
+}
+
+/** A point a little past an arrow's tip, the way its last piece goes. */
+function pastTip(line: readonly Pt[]): Pt {
+	const tip = line[line.length - 1]!;
+	const prev = line[line.length - 2]!;
+	return { x: tip.x + (tip.x - prev.x) * 0.2, y: tip.y + (tip.y - prev.y) * 0.2 };
 }

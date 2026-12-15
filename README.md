@@ -282,19 +282,28 @@ canvas always open straight in the paper, or the setting **Open every canvas in 
 
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by drawing around them;
 the cards never move. The **Schema mode** button of the paper's bar shows its pens: the **Box pen** (a closed shape
-becomes a straight rectangle, a rounded one, an ellipse or an L-shaped box; an open line becomes a straight bar whose
-ends snap to the box or page edge they reach), the **Sign pen** (dots = same level; an arrow, a short bar with an
-arrow head across it or a curly brace = consequence; H by a card = heading; +, ++, +++ by a bar = the level of the
-section under it; an arrow head on a bar = the order of its sections), the **Connector pen** (from a card to a box:
-the part inside the card's box is hidden, the box shows the card's text as its title, and past the sheet's edge it asks
-for a new page as connectors do) and the **Schema eraser** (tap a box, bar, sign, or one arrow or tag of a bar). With
+becomes a straight rectangle, a rounded one, an ellipse, an L-shaped or stepped box with many right angles; an open
+line becomes a straight bar whose ends snap to the box or page edge they reach; a line from one box to another joins
+them at the same level, in that order, and with an arrow head drawn at its end the box goes one level down), the
+**Sign pen** (dots = same level; a bracket bar ⊢—⊣ under cards joined by dots keeps them as one row; a bar with ticks
+and an arrow from its middle, a short bar with an arrow head across it or a curly brace = consequence of all the cards
+before, under a line at their level; a plain arrow from a card = what it points at goes straight under that card;
+H by a card = heading; +, ++, +++ by a bar = the level of the section under it; an arrow head on a bar = the order of
+its sections; tap a consequence sign or a box connector to choose what it writes or its level), the **Connector pen**
+(from a card to a box: the part inside the card's box is hidden, the box shows the card's text as its title, and past
+the sheet's edge it asks for a new page as connectors do; from box to box with no arrow head: same level) and the **Schema eraser** (tap a box, bar, sign, or one arrow or tag of a bar). With
 an Apple Pencil only the pen draws; fingers move the view. The same symbols without drawing: with the mode on, the
 bar over selected cards places a **box around**, **H**, **dots**, a **consequence** or a **bar** below or to the
 right, a **section level** on the bar above, or a **connector to a new box**. **Outline** shows the hierarchy read
 from positions only (boxes, sections between bars read in order, titles on borders, signs; never the cards' text),
 and copies it as Markdown, makes a note of it (card text, links and embeds untouched) or a mind map. What a
-consequence writes is a setting: a phrase (yours or the default), a dot, a square or nothing. Saved in the canvas
+consequence writes is a setting: a phrase (yours or the default), a dot, a square or nothing. Headings deeper than
+level 6 are written as collapsible callouts (`> [!h7]+`), or, as set, as bold lines or level 6. Saved in the canvas
 (`x-opc.schema`), per page and zoom depth.
+
+**Heading styles** (Lyndilsaid Extension, notes) — a color and a size for each Markdown heading level, in notes and
+cards, reading view and editing, plus levels 7 to 9 for the deep headings of Schema mode. Ready-made styles (the
+theme's, rainbow, blues, grays) set every level at once; each level can then be changed or reset on its own.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
@@ -410,7 +419,7 @@ or fit their text up to a maximum width (a fitted card keeps its width until its
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
 minimum card sizes, backgrounds by hierarchy (each card's children share a background, each family
 its own, neighbors never alike; a setting or a command), the look new cards and connectors start with (color, background, border, text size,
-font, alignment; connector color and thickness; colors picked from swatches you see, your own colors or any color), labels and line widths that keep their size at every zoom, a group made
+font, letter weight, alignment; connector color and thickness; colors picked from swatches you see, your own colors or any color; or **Use this look for new cards** in a card's menu, which takes that card's look for every new card, from an empty spot, the bottom bar or the drawer, while cards made beside, inside or connected to another card still copy that card; **New cards: back to the board's look** undoes it), labels and line widths that keep their size at every zoom, a group made
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
 rename, reorder, hide, lock and delete them; new items go to the active layer; move the
 selection to a layer or one layer up or down; present a canvas layer by layer), custom colors from CSS, card templates in the bottom bar, empty groups, card
@@ -668,6 +677,8 @@ or hold and drag it to move its branch (the pen drags at once), tap the **+** be
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
 Schema mode has no keys you need: its pens and buttons are on the paper's bar and over the selection; Esc puts the pen away (or tap it again).
+
+**Use this look for new cards** has no key: it is in the card's menu (long-press on touch) and in the command palette.
 The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). A held finger (or a right click) on a card opens the board's full card menu; the canvas's own bars work over the paper. Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling**, **Group with this** or one of the bars along its sides (right beside it, in its group); tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).
 The home screen has no keys you need: the house button of the side ribbon or a new tab opens it; tap a tile to open it, hold it a moment and let go for its menu (rename, move, delete, color, favorites), hold and drag it onto a folder to move it; tap a preset to open it, hold it for its menu; **Select several** in the bar replaces Ctrl/Cmd+click and the mouse lasso; Ctrl/Cmd+X / C / V, Delete and Esc work with a keyboard.
 The reader has no keys you need: the library icon of the side ribbon or **Open the library** opens

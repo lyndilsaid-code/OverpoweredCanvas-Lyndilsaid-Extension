@@ -44,6 +44,7 @@ import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
 import { SchemaOutlineModal } from "./schema-outline";
+import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
 import { besideOf, boxesOf, placeByBox, FRAME_HEAD, FRAME_PAD, GROUP_PAD, frameOf, groupWith, intoFrame, levelOf, placeAt, without, type Level, type PaperBox } from "./structure";
 import type { Side } from "../presentation/toc-layout";
@@ -5018,7 +5019,7 @@ export class InfinitePaper {
 
 	/** The outline of the page shown, in a panel: copy it, or make a note of it. */
 	openSchemaOutline(): void {
-		new SchemaOutlineModal(this.app, this.ctx, this.schema.outline(), this.canvas.view?.file?.basename ?? "", (i) => (i.card ? this.canvas.nodes.get(i.card)?.text : undefined) ?? i.text).open();
+		new SchemaOutlineModal(this.app, this.ctx, this.schema.outline(), this.canvas.view?.file?.basename ?? "", (i) => (i.card ? this.canvas.nodes.get(i.card)?.text : undefined) ?? i.text, (this.ctx.settings as { schemaDeep?: DeepHeadings }).schemaDeep ?? "callout").open();
 	}
 
 	private schemaHost(): import("./schema-tool").SchemaToolHost {
@@ -5037,6 +5038,7 @@ export class InfinitePaper {
 			},
 			redraw: () => this.draw(),
 			notice: (key) => new Notice(this.ctx.t(key as never)),
+			t: (key) => this.ctx.t(key as never),
 			portal: (fromCard, clientX, clientY) => {
 				const card = this.cards.find((c) => c.id === fromCard);
 				if (!card) return false;

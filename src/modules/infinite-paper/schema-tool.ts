@@ -7,12 +7,13 @@
  * the paper is drawn. Symbols are kept in the frame the camera was in when they were drawn and
  * on the page shown then; they are drawn and read in the camera's frame.
  */
+import { Menu } from "obsidian";
 import { convert } from "../../geometry/frames";
 import type { SchemaShape } from "../../data/schema-shapes";
 import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } from "../schema/geometry";
 import { interpret } from "../schema/interpret";
-import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaItem, SchemaLink } from "../schema/model";
-import { ellipsePts, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
+import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaItem, SchemaLink } from "../schema/model";
+import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -37,6 +38,7 @@ export interface SchemaToolHost {
 	/** What "ne consegue" writes (settings). */
 	preset(): ConseqPreset;
 	theme(): { text: string; accent: string; page: string; font: string };
+	t(key: string): string;
 }
 
 type Local = SchemaShape & { src: SchemaShape };
@@ -191,6 +193,9 @@ export class SchemaTool {
 		if (this.pen === "box") this.finishBox(pts, px);
 		else if (this.pen === "link") this.finishLink(pts, px);
 		else if (this.pen === "sign") {
+			// A tap on a consequence sign or on a connector between boxes: what it writes, or its level.
+			const b = boundsOf(pts);
+			if (Math.max(b.w, b.h) < 6 * px && !this.pending.length && this.lastClient && this.signMenu(pts[0]!, 12 * px, this.lastClient)) return;
 			this.pending.push(pts);
 			this.pendingTimer = window.setTimeout(() => this.flushSign(), 650);
 		}
@@ -227,7 +232,25 @@ export class SchemaTool {
 			}
 		} else {
 			const bar = snapBarEnds(r.pts, this.outlines(), 36 * px);
-			all.push(this.place<SchemaBar>({ id: newId(), kind: "bar", pts: bar }));
+			// From one box's outline to another's, outside both: a connector between them (same level).
+			const onBox = (q: Pt) => {
+				let best: LocalBox | null = null;
+				let bd = 12 * px;
+				for (const sh of this.local()) {
+					if (sh.kind !== "box") continue;
+					const d = toOutline(sh.pts, q).d;
+					if (d <= bd) {
+						bd = d;
+						best = sh as LocalBox;
+					}
+				}
+				return best;
+			};
+			const ba = onBox(bar[0]!);
+			const bb = onBox(bar[bar.length - 1]!);
+			const mid = bar.length > 2 ? bar[Math.floor(bar.length / 2)]! : { x: (bar[0]!.x + bar[1]!.x) / 2, y: (bar[0]!.y + bar[1]!.y) / 2 };
+			if (ba && bb && ba !== bb && !inside(ba.pts, mid) && !inside(bb.pts, mid)) all.push(this.place<SchemaLink>({ id: newId(), kind: "link", from: ba.id, to: [bb.id], same: true, pts: bar }));
+			else all.push(this.place<SchemaBar>({ id: newId(), kind: "bar", pts: bar }));
 		}
 		this.save(all);
 	}
@@ -263,6 +286,9 @@ export class SchemaTool {
 			case "dots":
 				all.push(this.place({ id: newId(), kind: "dots", pts: sign.pts }));
 				break;
+			case "bracket":
+				all.push(this.place({ id: newId(), kind: "dots", bracket: true, pts: sign.pts }));
+				break;
 			case "head": {
 				const card = this.nearestCard(sign.at, 80 / z);
 				all.push(this.place({ id: newId(), kind: "head", at: sign.at, ...(card ? { card } : {}) }));
@@ -279,6 +305,11 @@ export class SchemaTool {
 				break;
 			}
 			case "chevron": {
+				const link = this.boxLinkNear(sign.tip, 40 / z);
+				if (link) {
+					swap(link.src, this.pointed(link, sign.toward));
+					break;
+				}
 				const bar = near(sign.tip, 40 / z);
 				if (!bar || bar.kind !== "bar") {
 					this.host.notice("schema.sign.unknown");
@@ -289,9 +320,15 @@ export class SchemaTool {
 				break;
 			}
 			case "arrow": {
+				// Drawn along a connector between boxes: that connector gets its arrow.
+				const link = this.boxLinkNear(sign.pts[sign.pts.length - 1]!, 30 / z);
+				if (link && toPolyline(link.pts, sign.pts[0]!) <= 30 / z) {
+					swap(link.src, this.pointed(link, sign.toward));
+					break;
+				}
 				// Drawn along a bar: an arrow on that bar (it orders its sections); elsewhere a consequence.
 				const bar = near(sign.pts[0]!, 20 / z);
-				if (bar && bar.kind === "bar" && toPolyline(bar.pts, sign.pts[1]!) <= 20 / z) {
+				if (bar && bar.kind === "bar" && toPolyline(bar.pts, sign.pts[sign.pts.length - 1]!) <= 20 / z) {
 					const src = bar.src as SchemaBar;
 					swap(src, { ...src, arrows: [...(src.arrows ?? []), this.back(src, sign.toward)] });
 				} else all.push(this.place({ id: newId(), kind: "conseq", form: "arrow", pts: sign.pts, toward: sign.toward }));
@@ -305,6 +342,81 @@ export class SchemaTool {
 				break;
 		}
 		this.save(all);
+	}
+
+	/** The menu of the consequence sign or box connector at a point; false when there is none. */
+	private signMenu(p: Pt, tol: number, at: Pt): boolean {
+		let sign: (Local & SchemaConseq) | null = null;
+		let bd = tol;
+		for (const sh of this.local()) {
+			if (sh.kind !== "conseq") continue;
+			const d = toPolyline(sh.pts, p);
+			if (d <= bd) {
+				bd = d;
+				sign = sh as Local & SchemaConseq;
+			}
+		}
+		const link = sign ? null : this.boxLinkNear(p, tol);
+		if (!sign && !link) return false;
+		const t = (k: string) => this.host.t(k);
+		const menu = new Menu();
+		const all = [...this.host.shapes()];
+		const put = (src: SchemaShape, next: SchemaShape) => {
+			const i = all.indexOf(src);
+			if (i < 0) return;
+			all[i] = next;
+			this.save(all);
+		};
+		if (sign) {
+			const src = sign.src as SchemaConseq;
+			const now = src.preset?.kind;
+			const set = (preset: ConseqPreset | undefined) => {
+				const { preset: _p, ...rest } = src;
+				put(src, preset ? { ...rest, preset } : rest);
+			};
+			menu.addItem((i) => i.setTitle(t("schema.menu.default")).setChecked(!now).onClick(() => set(undefined)));
+			const phrase = this.host.preset();
+			menu.addItem((i) => i.setTitle(`${t("schema.conseq.text")}: ${phrase.kind === "text" ? phrase.text : t("schema.conseq.default")}`).setChecked(now === "text").onClick(() => set({ kind: "text", text: phrase.kind === "text" ? phrase.text : t("schema.conseq.default") })));
+			for (const k of ["dot", "square", "none"] as const) menu.addItem((i) => i.setTitle(t(`schema.conseq.${k}`)).setChecked(now === k).onClick(() => set({ kind: k })));
+		} else if (link) {
+			const src = link.src as SchemaLink;
+			menu.addItem((i) =>
+				i.setTitle(t("schema.link.same")).setChecked(!!src.same).onClick(() => put(src, { ...src, same: true })),
+			);
+			menu.addItem((i) =>
+				i.setTitle(t("schema.link.down")).setChecked(!src.same).onClick(() => {
+					const { same: _s, ...rest } = src;
+					put(src, rest);
+				}),
+			);
+		}
+		menu.showAtPosition({ x: at.x, y: at.y });
+		return true;
+	}
+
+	/** The connector between two boxes nearest a point. */
+	private boxLinkNear(p: Pt, max: number): (Local & SchemaLink) | null {
+		const boxIds = new Set(this.local().filter((x) => x.kind === "box").map((x) => x.id));
+		let best: { s: Local & SchemaLink; d: number } | null = null;
+		for (const sh of this.local()) {
+			if (sh.kind !== "link" || !boxIds.has(sh.from)) continue;
+			const d = toPolyline(sh.pts, p);
+			if (d <= max && (!best || d < best.d)) best = { s: sh as Local & SchemaLink, d };
+		}
+		return best?.s ?? null;
+	}
+
+	/** A connector between boxes given its arrow: it points to the box nearest `toward`, one level down. */
+	private pointed(link: Local & SchemaLink, toward: Pt): SchemaLink {
+		const src = link.src as SchemaLink;
+		const ends = [src.from, ...src.to];
+		const boxes = this.local().filter((x): x is LocalBox => x.kind === "box" && ends.includes(x.id));
+		const dist = (b: LocalBox) => toOutline(b.pts, toward).d * (inside(b.pts, toward) ? 0 : 1);
+		const target = boxes.sort((a, b) => dist(a) - dist(b))[0];
+		const from = boxes.find((b) => b !== target);
+		if (!target || !from) return { ...src, same: false };
+		const { same: _same, ...rest } = src;
+		return { ...rest, from: from.id, to: [target.id], pts: target.id === src.to[0] ? src.pts : [...src.pts].reverse() };
 	}
 
 	private nearestCard(p: Pt, max: number): string | null {
@@ -346,8 +458,11 @@ export class SchemaTool {
 		if (card && sheets.length && !sheets.some((s) => z.x >= s.x && z.y >= s.y && z.x <= s.x + s.w && z.y <= s.y + s.h) && this.lastClient && this.host.portal?.(card.id, this.lastClient.x, this.lastClient.y)) return;
 		const startBox = card ? this.boxAt(center(card)) : fromBox;
 		const target = this.boxAt(z, startBox?.id);
-		const line = simplify(pts, 3 * px);
-		const link: SchemaLink = this.place({ id: newId(), kind: "link", from: card?.id ?? fromBox!.id, to: target && target !== startBox ? [target.id] : [], pts: line });
+		// Ending with an arrow head: one level down; between boxes without one: the same level.
+		const shaft = headOf(pts, px);
+		const line = simplify(shaft ?? pts, 3 * px);
+		const same = !card && !shaft;
+		const link: SchemaLink = this.place({ id: newId(), kind: "link", from: card?.id ?? fromBox!.id, to: target && target !== startBox ? [target.id] : [], pts: line, ...(same ? { same: true } : {}) });
 		this.save([...this.host.shapes(), link]);
 	}
 
@@ -612,6 +727,18 @@ export class SchemaTool {
 					break;
 				}
 				case "dots":
+					if (s.bracket && s.pts.length >= 2) {
+						// ⊢—⊣
+						const a = s.pts[0]!;
+						const z2 = s.pts[s.pts.length - 1]!;
+						const len = Math.hypot(z2.x - a.x, z2.y - a.y) || 1;
+						const nx = (-(z2.y - a.y) / len) * (8 / cam.z);
+						const ny = ((z2.x - a.x) / len) * (8 / cam.z);
+						path([a, z2]);
+						path([{ x: a.x - nx, y: a.y - ny }, { x: a.x + nx, y: a.y + ny }]);
+						path([{ x: z2.x - nx, y: z2.y - ny }, { x: z2.x + nx, y: z2.y + ny }]);
+						break;
+					}
 					for (const p of s.pts) {
 						const [x, y] = S(p);
 						g.beginPath();
@@ -631,7 +758,7 @@ export class SchemaTool {
 					const line = first ? [first, ...shown] : shown;
 					if (line.length >= 2) {
 						path(line);
-						head(line[line.length - 2]!, line[line.length - 1]!);
+						if (!s.same) head(line[line.length - 2]!, line[line.length - 1]!);
 					}
 					// Its target's title: the text of the card it starts from (shown only; it is not in the outline).
 					if (from) for (const to of s.to) {

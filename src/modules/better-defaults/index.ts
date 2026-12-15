@@ -1,9 +1,9 @@
 import { betterDefaultsHost } from "./api";
-import { Setting, type Menu } from "obsidian";
+import { Notice, Setting, type Menu } from "obsidian";
 import { defineModule } from "../../core/module";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { BORDER_STYLES, CARD_FONTS, TEXT_ALIGNS, type OpcNode } from "../../data/schema";
-import { nodeType } from "../shared";
+import { nodeType, selectedNodes } from "../shared";
 import type { I18nKey } from "../../i18n";
 import { mergeWithDefaults } from "../../settings/settings";
 import { borderCss, fillHost } from "../node-borders";
@@ -28,6 +28,9 @@ interface BetterDefaultsSettings {
 	newFontSize: number;
 	newFont: string;
 	newAlign: string;
+	/** A font of the system by name (wins over newFont) and the letter weight (100–900, 0: regular). */
+	newFontFamily: string;
+	newWeight: number;
 	/** New connectors: color slot and thickness (0: the theme's). */
 	newEdgeColor: string;
 	newEdgeWidth: number;
@@ -55,6 +58,8 @@ const DEFAULTS: BetterDefaultsSettings = {
 	newFontSize: 0,
 	newFont: "",
 	newAlign: "",
+	newFontFamily: "",
+	newWeight: 0,
 	newEdgeColor: "",
 	newEdgeWidth: 0,
 };
@@ -98,6 +103,8 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 			newFontSize: numIn(s.newFontSize, 6, 200),
 			newFont: slotOr(s.newFont, CARD_FONTS),
 			newAlign: slotOr(s.newAlign, TEXT_ALIGNS),
+			newFontFamily: typeof s.newFontFamily === "string" ? s.newFontFamily.slice(0, 120) : "",
+			newWeight: numIn(s.newWeight, 100, 900),
 			newEdgeColor: slotOr(s.newEdgeColor),
 			newEdgeWidth: numIn(s.newEdgeWidth, 1, 40),
 		};
@@ -255,18 +262,64 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 			if (nodeType(node) === "text") {
 				if (s.newFontSize && extra.fontSize === undefined) patch.fontSize = s.newFontSize;
 				if (s.newFont && extra.font === undefined && extra.fontFamily === undefined) patch.font = s.newFont as OpcNode["font"];
+				if (s.newFontFamily && extra.font === undefined && extra.fontFamily === undefined) patch.fontFamily = s.newFontFamily;
+				if (s.newWeight && extra.fontWeight === undefined) patch.fontWeight = s.newWeight;
 				if (s.newAlign && extra.align === undefined) patch.align = s.newAlign as OpcNode["align"];
 			}
 			if (s.newColor && !node.color) node.setColor(s.newColor);
 			if (Object.keys(patch).length) ctx.data.node(node).set(patch, { history: false });
 		};
 		betterDefaultsHost.api = { styleNew };
+
+		// "Use this look for new cards": the card becomes the look every new card starts with
+		// (cards made beside another, or dropped into or connected to one, still copy that card).
+		const takeLook = (node: CanvasNodeLike) => {
+			const extra = ctx.data.node(node).get();
+			const text = nodeType(node) === "text";
+			const str = (v: unknown) => (typeof v === "string" ? v : "");
+			void ctx
+				.updateSettings({
+					newColor: str(node.color),
+					newBackground: str(extra.background),
+					newBorder: str(extra.border),
+					newBorderWidth: extra.borderWidth ?? 0,
+					newBorderColor: str(extra.borderColor),
+					newFontSize: text ? (extra.fontSize ?? 0) : 0,
+					newFont: text ? str(extra.font) : "",
+					newFontFamily: text ? str(extra.fontFamily) : "",
+					newWeight: text ? (extra.fontWeight ?? 0) : 0,
+					newAlign: text ? str(extra.align) : "",
+				})
+				.then(() => new Notice(ctx.t("betterDefaults.useLook.done")));
+		};
+		const resetLook = () =>
+			void ctx
+				.updateSettings({ newColor: "", newBackground: "", newBorder: "", newBorderWidth: 0, newBorderColor: "", newFontSize: 0, newFont: "", newFontFamily: "", newWeight: 0, newAlign: "" })
+				.then(() => new Notice(ctx.t("betterDefaults.useLook.resetDone")));
+		const lookable = (node: CanvasNodeLike) => (nodeType(node) === "text" || nodeType(node) === "file") && !ctx.data.node(node).get().kind;
+		ctx.onNodeMenu((menu, node) => {
+			if (node.canvas.selection.size > 1 || !lookable(node)) return;
+			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.useLook")).setIcon("paintbrush").onClick(() => takeLook(node)));
+		});
+		ctx.addCommand({
+			id: "use-look-for-new-cards",
+			name: ctx.t("betterDefaults.useLook"),
+			icon: "paintbrush",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				const nodes = canvas ? selectedNodes(canvas) : [];
+				if (nodes.length !== 1 || !lookable(nodes[0]!)) return false;
+				if (!checking) takeLook(nodes[0]!);
+				return true;
+			},
+		});
+		ctx.addCommand({ id: "reset-look-for-new-cards", name: ctx.t("betterDefaults.useLook.reset"), icon: "eraser", callback: resetLook });
 		ctx.register(() => {
 			if (betterDefaultsHost.api?.styleNew === styleNew) betterDefaultsHost.api = null;
 		});
 		const lookWanted = () => {
 			const s = ctx.settings;
-			return !!(s.newColor || s.newBackground || s.newBorder || s.newBorderWidth || s.newBorderColor || s.newFontSize || s.newFont || s.newAlign);
+			return !!(s.newColor || s.newBackground || s.newBorder || s.newBorderWidth || s.newBorderColor || s.newFontSize || s.newFont || s.newAlign || s.newFontFamily || s.newWeight);
 		};
 		ctx.on("node-added", (node) => {
 			if (!lookWanted()) return;
@@ -347,6 +400,11 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 		pick("betterDefaults.newLook.fontSize", "newFontSize", [12, 14, 16, 18, 20, 24, 28, 32, 40, 48].map((px) => [String(px), `${px} px`]));
 		pick("betterDefaults.newLook.font", "newFont", CARD_FONTS.map((f) => [f, t(`textAlign.font.${f}` as I18nKey)]));
 		pick("betterDefaults.newLook.align", "newAlign", TEXT_ALIGNS.map((a) => [a, t(`textAlign.${a}` as I18nKey)]));
+		pick("betterDefaults.newLook.weight", "newWeight", [100, 200, 300, 400, 500, 600, 700, 800, 900].map((w) => [String(w), String(w)]));
+		new Setting(el)
+			.setName(t("betterDefaults.newLook.fontFamily"))
+			.setDesc(t("betterDefaults.newLook.fontFamily.desc"))
+			.addText((tx) => tx.setValue(ctx.settings.newFontFamily).onChange((v) => ctx.updateSettings({ newFontFamily: v.trim() })));
 		colorPick("betterDefaults.newLook.edgeColor", "newEdgeColor");
 		pick("betterDefaults.newLook.edgeWidth", "newEdgeWidth", [1, 2, 3, 4, 6, 8, 12].map((px) => [String(px), `${px} px`]));
 		new Setting(el)

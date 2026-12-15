@@ -4,7 +4,7 @@
  */
 import { Modal, Notice, normalizePath, type App, type TFile } from "obsidian";
 import type { ModuleContext } from "../../core/module";
-import { outlineToMarkdown } from "../schema/markdown";
+import { outlineToMarkdown, type DeepHeadings } from "../schema/markdown";
 import type { SchemaItem } from "../schema/model";
 
 export class SchemaOutlineModal extends Modal {
@@ -15,6 +15,7 @@ export class SchemaOutlineModal extends Modal {
 		private readonly name: string,
 		/** A card's text as it is in the card (links and marks untouched). */
 		private readonly textOf: (item: SchemaItem) => string = (i) => i.text,
+		private readonly deep: DeepHeadings = "callout",
 	) {
 		super(app);
 	}
@@ -40,7 +41,7 @@ export class SchemaOutlineModal extends Modal {
 			}
 		};
 		list(this.items, body);
-		const md = outlineToMarkdown(this.items, this.textOf);
+		const md = outlineToMarkdown(this.items, this.textOf, this.deep);
 		const row = this.contentEl.createDiv({ cls: "modal-button-container" });
 		const add = (label: string, run: () => void | Promise<void>, cta = false) => {
 			const b = row.createEl("button", { text: label, cls: cta ? "mod-cta" : "" });
