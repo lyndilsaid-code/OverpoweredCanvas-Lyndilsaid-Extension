@@ -704,5 +704,78 @@ const infinitePaper: TutorialDefinition = {
 	],
 };
 
+const schemaOf = (rt: TutorialRuntime) => (rt.root() as { schema?: { kind: string; form?: string }[] }).schema ?? [];
+
+const schemaMode: TutorialDefinition = {
+	id: "schema-mode",
+	icon: "network",
+	title: "tut.schema.title",
+	summary: "tut.schema.summary",
+	modules: ["infinite-paper", "drawing", "pages", "paper", "canvas-markdown"],
+	board: (t) => ({
+		nodes: [
+			card("sc-a", t("tut.schema.board.a"), 0, 0, 220, 70, { color: "5" }),
+			card("sc-b", t("tut.schema.board.b"), 300, 0, 220, 70),
+			card("sc-c", t("tut.schema.board.c"), 0, 200, 220, 70),
+		],
+		edges: [],
+	}),
+	steps: [
+		{ title: "tut.schema.s1.title", body: "tut.schema.s1.body" },
+		{
+			title: "tut.schema.open.title",
+			body: "tut.schema.open.body",
+			task: "tut.schema.open.task",
+			touch: "tut.schema.open.touch",
+			check: (rt) => !!paperOf(rt)?.isSchemaOn(),
+			demo: async (rt) => {
+				if (!paperOf(rt)) await rt.command("infinite-paper:toggle");
+				window.setTimeout(() => paperOf(rt)?.setSchemaOn(true), 300);
+			},
+		},
+		{
+			title: "tut.schema.box.title",
+			body: "tut.schema.box.body",
+			task: "tut.schema.box.task",
+			touch: "tut.schema.box.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "box"),
+			demo: (rt) => paperOf(rt)?.schemaAuto("box", ["sc-a", "sc-b", "sc-c"]),
+		},
+		{
+			title: "tut.schema.sign.title",
+			body: "tut.schema.sign.body",
+			task: "tut.schema.sign.task",
+			touch: "tut.schema.sign.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "conseq" || s.kind === "dots" || s.kind === "head"),
+			demo: (rt) => paperOf(rt)?.schemaAuto("conseqDown", ["sc-a"]),
+		},
+		{
+			title: "tut.schema.auto.title",
+			body: "tut.schema.auto.body",
+			task: "tut.schema.auto.task",
+			touch: "tut.schema.auto.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "bar"),
+			demo: (rt) => paperOf(rt)?.schemaAuto("barRight", ["sc-a"]),
+		},
+		{
+			title: "tut.schema.link.title",
+			body: "tut.schema.link.body",
+			task: "tut.schema.link.task",
+			touch: "tut.schema.link.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "link"),
+			demo: (rt) => paperOf(rt)?.schemaAuto("link", ["sc-b"]),
+		},
+		{
+			title: "tut.schema.outline.title",
+			body: "tut.schema.outline.body",
+			task: "tut.schema.outline.task",
+			touch: "tut.schema.outline.touch",
+			check: (rt) => !!activeDocument.querySelector(".opc-schema-outline-modal"),
+			demo: (rt) => paperOf(rt)?.openSchemaOutline(),
+		},
+		{ title: "tut.schema.end.title", body: "tut.schema.end.body" },
+	],
+};
+
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, home];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, home];

@@ -4997,6 +4997,25 @@ export class InfinitePaper {
 		this.renderBar();
 	}
 
+	/** Schema mode's buttons on or off (tutorials, commands). */
+	setSchemaOn(on: boolean): void {
+		if (this.schemaOn === on) return;
+		this.schemaOn = on;
+		if (!on) this.schema.setPen(null);
+		this.renderBar();
+		this.selSig = "\u0000";
+		this.draw();
+	}
+
+	isSchemaOn(): boolean {
+		return this.schemaOn;
+	}
+
+	/** Schema mode's automatic placing for these cards (tutorials). */
+	schemaAuto(kind: SchemaAuto, ids: string[]): void {
+		this.schema.auto(kind, ids);
+	}
+
 	/** The outline of the page shown, in a panel: copy it, or make a note of it. */
 	openSchemaOutline(): void {
 		new SchemaOutlineModal(this.app, this.ctx, this.schema.outline(), this.canvas.view?.file?.basename ?? "", (i) => (i.card ? this.canvas.nodes.get(i.card)?.text : undefined) ?? i.text).open();
