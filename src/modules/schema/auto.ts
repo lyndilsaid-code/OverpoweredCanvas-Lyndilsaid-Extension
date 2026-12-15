@@ -28,6 +28,8 @@ export interface AutoState {
 	/** The room between cards (board units); boxes keep this much inside their outline. */
 	gap: number;
 	newId(): string;
+	/** Look of the bars that set a sub-group apart inside a box (default: the level-2 preset). */
+	sub?: SchemaPreset;
 }
 
 /** A choice an indicator offers while cards are dragged. */
@@ -123,11 +125,13 @@ class Plan {
 	cards: Map<string, Rect>;
 	shapes: SchemaShape[];
 	moved = new Set<string>();
+	private readonly gap: number;
 
 	constructor(
 		state: AutoState,
 		private readonly fixed: ReadonlySet<string>,
 	) {
+		this.gap = state.gap;
 		this.cards = new Map(state.cards.filter((c) => !fixed.has(c.id)).map((c) => [c.id, rectOf(c)]));
 		this.shapes = state.shapes.map((s) => mapShape(s, (p) => ({ ...p })));
 	}
@@ -142,6 +146,27 @@ class Plan {
 		const cross = axis === "x" ? "y" : "x";
 		const past = (v: number) => (dir > 0 ? v >= at : v <= at);
 		const inBand = (lo: number, hi: number) => hi >= band[0] - EPS && lo <= band[1] + EPS;
+		// Only what is in the way moves: when the first thing past the line is far enough already
+		// (the new room plus a gap), nothing moves (a card far off on the same row stays put).
+		let free = Infinity;
+		const reach = (v: number) => {
+			if (past(v)) free = Math.min(free, Math.abs(v - at));
+		};
+		for (const r of this.cards.values()) {
+			const lo = cross === "x" ? r.x : r.y;
+			const len = cross === "x" ? r.w : r.h;
+			const mid = axis === "x" ? r.x + r.w / 2 : r.y + r.h / 2;
+			if (!inBand(lo, lo + len) || !past(mid)) continue;
+			reach(dir > 0 ? (axis === "x" ? r.x : r.y) : axis === "x" ? r.x + r.w : r.y + r.h);
+		}
+		for (const s of this.shapes) {
+			const b = boundsOf(shapePoints(s));
+			const lo = cross === "x" ? b.x : b.y;
+			const len = cross === "x" ? b.w : b.h;
+			if (!inBand(lo, lo + len)) continue;
+			for (const p of shapePoints(s)) reach(p[axis]);
+		}
+		if (free >= delta + this.gap) return;
 		for (const [id, r] of this.cards) {
 			const lo = cross === "x" ? r.x : r.y;
 			const len = cross === "x" ? r.w : r.h;
@@ -310,22 +335,18 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			if (!t0) return null;
 			const pd = g;
 			const around = plan.boxesAround(center(t0))[0];
+			if (around) {
+				// Inside a box (user, 15 Dec 21:00): a sub-group set apart by level-2 bars from the box's borders.
+				place = subGroup(plan, state, around, opt.target, M);
+				if (!place) return null;
+				break;
+			}
 			// Room for the dropped cards beside the target, and for the new box's padding.
 			plan.insertSpace("x", t0.x + t0.w + EPS, M.w + g + 2 * pd, bandOf(t0, "x"));
 			const t = plan.cards.get(opt.target)!;
 			place = { x: t.x + t.w + g, y: t.y };
-			const inner = union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]);
-			const R = pad(inner, pd);
 			const keep = new Set([opt.target, ...movingIds]);
-			if (around) {
-				// A box inside a box: make room on the left and above too, inside the outer box only.
-				const ab = boxRect(around);
-				plan.insertSpace("x", t.x - EPS, pd, [ab.y, ab.y + ab.h]);
-				plan.insertSpace("y", t.y - EPS, pd, [R.x, R.x + R.w]);
-			}
-			const t2 = plan.cards.get(opt.target)!;
-			if (around) place = { x: t2.x + t2.w + g, y: t2.y };
-			const R2 = pad(union([t2, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
+			const R2 = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
 			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2) };
 			plan.clear(R2, keep, g, box.id);
 			plan.shapes.push(box);
@@ -419,7 +440,87 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 		if (r) moves.set(id, { x: r.x, y: r.y });
 	}
 	for (const c of moving) moves.set(c.id, { x: place.x + (c.x - M.x), y: place.y + (c.y - M.y) });
+	// Bars the cards now sit on step round them.
+	const final = state.cards.map((c) => ({ ...rectOf(c), ...(moves.get(c.id) ?? {}) }));
+	plan.shapes = adaptBars(final, plan.shapes, g) ?? plan.shapes;
 	return { moves, shapes: plan.shapes, placed: { x: place.x, y: place.y, w: M.w, h: M.h } };
+}
+
+/**
+ * Cards dropped as "group" on a card inside a box: the target's row splits into what is before the
+ * target, the sub-group (target + dropped cards) and what is after it, one above the other, with a
+ * bar from border to border between them in the sub-group look (level 2 by default). Order kept.
+ */
+function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: string, M: Rect): Pt | null {
+	const g = state.gap;
+	const t = plan.cards.get(target);
+	if (!t) return null;
+	const inBox = (c: Rect) => inside(around.pts, center(c)) && !plan.boxesAround(center(c)).some((b) => b.id !== around.id && area(b.pts) < area(around.pts));
+	const row = [...plan.cards.entries()].filter(([, c]) => inBox(c) && c.y < t.y + t.h && c.y + c.h > t.y);
+	const before = row.filter(([id, c]) => id !== target && c.x + c.w / 2 < t.x + t.w / 2);
+	const after = row.filter(([id, c]) => id !== target && c.x + c.w / 2 >= t.x + t.w / 2);
+	const y0 = Math.min(...row.map(([, c]) => c.y));
+	const rowBottom = Math.max(...row.map(([, c]) => c.y + c.h));
+	const left = Math.min(...row.map(([, c]) => c.x));
+	const hOf = (cs: [string, Rect][]) => (cs.length ? Math.max(...cs.map(([, c]) => c.y + c.h)) - Math.min(...cs.map(([, c]) => c.y)) : 0);
+	const beforeBottom = before.length ? Math.max(...before.map(([, c]) => c.y + c.h)) : y0;
+	const sy = before.length ? beforeBottom + 2 * g : y0;
+	const H = Math.max(t.h, M.h);
+	const ay = sy + H + 2 * g;
+	const newBottom = after.length ? ay + hOf(after) : sy + H;
+	const b0 = boxRect(around);
+	plan.insertSpace("y", rowBottom + EPS, newBottom - rowBottom + (after.length ? 0 : g), [b0.x, b0.x + b0.w]);
+	// The sub-group row: the target at the row's start, the dropped cards beside it.
+	t.x = left;
+	t.y = sy;
+	plan.moved.add(target);
+	const place = { x: left + t.w + g, y: sy };
+	if (after.length) {
+		const ax = Math.min(...after.map(([, c]) => c.x));
+		const atop = Math.min(...after.map(([, c]) => c.y));
+		for (const [id, c] of after) {
+			c.x += left - ax;
+			c.y += ay - atop;
+			plan.moved.add(id);
+		}
+	}
+	// The box widens when the sub-group row is wider than it.
+	const need = place.x + M.w + g - (b0.x + b0.w);
+	if (need > 0) plan.insertSpace("x", b0.x + b0.w - EPS, need, [b0.y, b0.y + b0.h + newBottom - rowBottom + g]);
+	const b = boxRect(plan.box(around.id) ?? around);
+	const look = state.sub ?? DEFAULT_PRESETS[1]!;
+	const bar = (y: number): SchemaBar => applyPreset({ id: state.newId(), kind: "bar", pts: [{ x: b.x, y }, { x: b.x + b.w, y }] }, look, g) as SchemaBar;
+	const top = before.length ? beforeBottom + g : sy - g / 2;
+	const bottom = sy + H + (after.length ? g : g / 2);
+	const upper = bar(top);
+	// The level tag hangs into the sub-group, under its upper bar.
+	if (upper.tags) upper.tags = upper.tags.map((x) => ({ ...x, at: { x: b.x + g * 0.7, y: top + g * 0.45 } }));
+	const lower = bar(bottom);
+	if (lower.tags) delete lower.tags;
+	plan.shapes.push(upper, lower);
+	return place;
+}
+
+/**
+ * Selected cards grouped (user, 15 Dec 21:00: multi-select "Group" = same level): side by side in
+ * reading order, beside the first of them, in a box of their own (inside a box: a sub-group between
+ * level-2 bars). Same rules as dropping them on the first card's "Box with this".
+ */
+export function groupCards(state: AutoState, ids: readonly string[]): DropResult | null {
+	const sel = state.cards.filter((c) => ids.includes(c.id));
+	if (sel.length < 2) return null;
+	const rowOf = (a: AutoCard, b: AutoCard) => Math.abs(a.y + a.h / 2 - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
+	const sorted = [...sel].sort((a, b) => (rowOf(a, b) ? a.x - b.x : a.y - b.y));
+	const [first, ...rest] = sorted;
+	// The others lined up in a row (their relative place is what the drop keeps).
+	let x = 0;
+	const lined = new Map<string, AutoCard>();
+	for (const c of rest) {
+		lined.set(c.id, { ...c, x, y: 0 });
+		x += c.w + state.gap;
+	}
+	const tmp: AutoState = { ...state, cards: state.cards.map((c) => lined.get(c.id) ?? c) };
+	return applyDrop(tmp, rest.map((c) => c.id), { kind: "group", target: first!.id });
 }
 
 function opposite(s: Side): Side {
@@ -567,35 +668,58 @@ function gapAxis(cards: readonly Rect[], p: Pt): "x" | "y" {
  * the other; where they are not lined up the bar steps around them at right angles.
  */
 export function routeBar(cards: readonly Rect[], p: Pt, horiz: boolean, g: number): Pt[] {
+	const B = horiz ? "y" : "x";
+	const mid = (c: Rect) => (B === "x" ? c.x + c.w / 2 : c.y + c.h / 2);
+	return routeSplit(
+		cards.filter((c) => mid(c) < p[B]),
+		cards.filter((c) => mid(c) >= p[B]),
+		p,
+		horiz,
+		g,
+	);
+}
+
+/** The bar between two given sets of cards (before = above / left), over `span` when given. */
+function routeSplit(before: readonly Rect[], after: readonly Rect[], p: Pt, horiz: boolean, g: number, span?: [number, number]): Pt[] {
 	const A = horiz ? "x" : "y";
 	const B = horiz ? "y" : "x";
 	const lo = (c: Rect, k: "x" | "y") => (k === "x" ? c.x : c.y);
 	const len = (c: Rect, k: "x" | "y") => (k === "x" ? c.w : c.h);
-	const before = cards.filter((c) => lo(c, B) + len(c, B) / 2 < p[B]);
-	const after = cards.filter((c) => lo(c, B) + len(c, B) / 2 >= p[B]);
 	const all = [...before, ...after];
-	if (!all.length) return horiz ? [{ x: p.x - 3 * g, y: p.y }, { x: p.x + 3 * g, y: p.y }] : [{ x: p.x, y: p.y - 3 * g }, { x: p.x, y: p.y + 3 * g }];
-	const start = Math.min(...all.map((c) => lo(c, A))) - g;
-	const end = Math.max(...all.map((c) => lo(c, A) + len(c, A))) + g;
+	if (!all.length && !span) return horiz ? [{ x: p.x - 3 * g, y: p.y }, { x: p.x + 3 * g, y: p.y }] : [{ x: p.x, y: p.y - 3 * g }, { x: p.x, y: p.y + 3 * g }];
+	const start = span ? span[0] : Math.min(...all.map((c) => lo(c, A))) - g;
+	const end = span ? span[1] : Math.max(...all.map((c) => lo(c, A) + len(c, A))) + g;
 	// Breakpoints along the bar: where a card begins or ends.
 	const xs = [...new Set([start, end, ...all.flatMap((c) => [lo(c, A) - g / 2, lo(c, A) + len(c, A) + g / 2])])].filter((v) => v >= start && v <= end).sort((a, b) => a - b);
-	const level = (a: number, b: number): number => {
+	// Where the bar may run over each stretch: below the cards before it, above the cards after it.
+	const range = (a: number, b: number): [number, number] => {
 		const m = (a + b) / 2;
 		const covers = (c: Rect) => lo(c, A) - g / 2 <= m && lo(c, A) + len(c, A) + g / 2 >= m;
 		const top = Math.max(-Infinity, ...before.filter(covers).map((c) => lo(c, B) + len(c, B)));
 		const bottom = Math.min(Infinity, ...after.filter(covers).map((c) => lo(c, B)));
-		if (top === -Infinity && bottom === Infinity) return p[B];
-		if (top === -Infinity) return Math.min(p[B], bottom - g / 2);
-		if (bottom === Infinity) return Math.max(p[B], top + g / 2);
-		return top <= p[B] && p[B] <= bottom ? p[B] : (top + bottom) / 2;
+		const l = top + g / 2;
+		const h = bottom - g / 2;
+		if (l <= h) return [l, h];
+		const mid = Number.isFinite(top) && Number.isFinite(bottom) ? (top + bottom) / 2 : Number.isFinite(top) ? top + g / 2 : bottom - g / 2;
+		return [mid, mid];
 	};
+	// As few steps as possible: a run goes on while one level suits every stretch it passes.
+	const clampP = (r: [number, number]) => Math.max(r[0], Math.min(r[1], p[B]));
 	const steps: { a: number; b: number; v: number }[] = [];
+	let cur: { a: number; b: number; r: [number, number] } | null = null;
 	for (let i = 1; i < xs.length; i++) {
-		const v = level(xs[i - 1]!, xs[i]!);
-		const last = steps[steps.length - 1];
-		if (last && Math.abs(last.v - v) < EPS) last.b = xs[i]!;
-		else steps.push({ a: xs[i - 1]!, b: xs[i]!, v });
+		const r = range(xs[i - 1]!, xs[i]!);
+		if (cur) {
+			const both: [number, number] = [Math.max(cur.r[0], r[0]), Math.min(cur.r[1], r[1])];
+			if (both[0] <= both[1] + EPS) {
+				cur = { a: cur.a, b: xs[i]!, r: [both[0], Math.max(both[0], both[1])] };
+				continue;
+			}
+			steps.push({ a: cur.a, b: cur.b, v: clampP(cur.r) });
+		}
+		cur = { a: xs[i - 1]!, b: xs[i]!, r };
 	}
+	if (cur) steps.push({ a: cur.a, b: cur.b, v: clampP(cur.r) });
 	const mk = (a: number, v: number): Pt => (horiz ? { x: a, y: v } : { x: v, y: a });
 	const pts: Pt[] = [];
 	for (const s of steps) {
@@ -611,6 +735,88 @@ export function routeBar(cards: readonly Rect[], p: Pt, horiz: boolean, g: numbe
 		const dup = Math.abs(a.x - q.x) < EPS && Math.abs(a.y - q.y) < EPS;
 		return !same && !dup;
 	});
+}
+
+/** A segment crosses the inside of a rectangle (Liang–Barsky clipping). */
+function segHitsRect(a: Pt, b: Pt, r: Rect): boolean {
+	let t0 = 0;
+	let t1 = 1;
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const clip = (p: number, q: number): boolean => {
+		if (Math.abs(p) < 1e-9) return q > 0;
+		const t = q / p;
+		if (p < 0) {
+			if (t > t1) return false;
+			if (t > t0) t0 = t;
+		} else {
+			if (t < t0) return false;
+			if (t < t1) t1 = t;
+		}
+		return true;
+	};
+	return clip(-dx, a.x - r.x) && clip(dx, r.x + r.w - a.x) && clip(-dy, a.y - r.y) && clip(dy, r.y + r.h - a.y) && t1 - t0 > 1e-6;
+}
+
+/**
+ * Bars follow the cards (user, 15 Dec 21:00): a bar that a card now sits on is routed again at right
+ * angles, each card kept on the side of the bar its middle is on, over the bar's own length (its ends
+ * stay on the borders they reach). Returns the new symbols, or null when no bar had to change.
+ */
+export function adaptBars(cards: readonly Rect[], shapes: readonly SchemaShape[], g: number): SchemaShape[] | null {
+	let changed = false;
+	const out = shapes.map((s) => {
+		if (s.kind !== "bar" || s.pts.length < 2) return s;
+		const inner = (c: Rect): Rect => ({ x: c.x + 1, y: c.y + 1, w: c.w - 2, h: c.h - 2 });
+		if (!cards.some((c) => s.pts.some((q, i) => i > 0 && segHitsRect(s.pts[i - 1]!, q, inner(c))))) return s;
+		const first = s.pts[0]!;
+		const last = s.pts[s.pts.length - 1]!;
+		const horiz = isH(first, last);
+		const A = horiz ? "x" : "y";
+		const B = horiz ? "y" : "x";
+		const aMin = Math.min(...s.pts.map((q) => q[A]));
+		const aMax = Math.max(...s.pts.map((q) => q[A]));
+		// Where the bar runs at a point along it: its run there (a slanted run: in between).
+		const levelAt = (a: number): number | undefined => {
+			for (let i = 1; i < s.pts.length; i++) {
+				const p = s.pts[i - 1]!;
+				const q = s.pts[i]!;
+				const l = Math.min(p[A], q[A]);
+				const h = Math.max(p[A], q[A]);
+				if (a < l - EPS || a > h + EPS || h - l < EPS) continue;
+				return p[B] + ((q[B] - p[B]) * (a - p[A])) / (q[A] - p[A] || 1);
+			}
+			return undefined;
+		};
+		const before: Rect[] = [];
+		const after: Rect[] = [];
+		for (const c of cards) {
+			const ca = A === "x" ? c.x + c.w / 2 : c.y + c.h / 2;
+			if (ca <= aMin || ca >= aMax) continue;
+			const v = levelAt(ca);
+			if (v === undefined) continue;
+			const cb = B === "x" ? c.x + c.w / 2 : c.y + c.h / 2;
+			(cb < v ? before : after).push(c);
+		}
+		// The level it prefers: its longest run.
+		let best = 0;
+		let pref = first[B];
+		for (let i = 1; i < s.pts.length; i++) {
+			const l = Math.abs(s.pts[i]![A] - s.pts[i - 1]![A]);
+			if (l > best) {
+				best = l;
+				pref = s.pts[i]![B];
+			}
+		}
+		let pts = routeSplit(before, after, horiz ? { x: aMin, y: pref } : { x: pref, y: aMin }, horiz, g, [aMin, aMax]);
+		if (first[A] > last[A]) pts = pts.reverse();
+		if (pts.length === s.pts.length && pts.every((q, i) => Math.abs(q.x - s.pts[i]!.x) < EPS && Math.abs(q.y - s.pts[i]!.y) < EPS)) return s;
+		changed = true;
+		const next: SchemaBar = { ...s, pts };
+		if (s.tags?.length) next.tags = s.tags.map((t, i) => ({ level: t.level, at: i === 0 ? tagSpot(pts, horiz, g) : t.at }));
+		return next;
+	});
+	return changed ? out : null;
 }
 
 function stretch(pts: Pt[], cards: readonly Rect[], horiz: boolean, extra: number): Pt[] {

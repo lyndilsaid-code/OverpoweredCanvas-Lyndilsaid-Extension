@@ -14,7 +14,7 @@ import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } 
 import { interpret } from "../schema/interpret";
 import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
-import { applyDrop, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { adaptBars, applyDrop, groupCards, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -929,7 +929,8 @@ export class SchemaTool {
 	}
 
 	autoState(): AutoState {
-		return { cards: this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h })), shapes: this.plain(), gap: this.gap(), newId };
+		const sub = this.presetList().find((p) => p.level === 2);
+		return { cards: this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h })), shapes: this.plain(), gap: this.gap(), newId, ...(sub ? { sub } : {}) };
 	}
 
 	/** Symbols in the camera's frame written back for saving: each in its own frame, the other pages' kept. */
@@ -952,6 +953,22 @@ export class SchemaTool {
 		if (this.host.commit) this.host.commit(moves, stored);
 		else this.host.save(stored);
 		this.host.redraw();
+	}
+
+	/** Bars that cards now sit on step round them (after cards were moved freely). */
+	adaptBars(): boolean {
+		const st = this.autoState();
+		const next = adaptBars(st.cards, st.shapes, st.gap);
+		if (!next) return false;
+		this.commitLocal(new Map(), next);
+		return true;
+	}
+
+	/** Selected cards grouped side by side at one level (selection bar's Group). */
+	group(ids: readonly string[]): DropResult | null {
+		const r = groupCards(this.autoState(), ids);
+		if (r) this.commitLocal(r.moves, r.shapes);
+		return r;
 	}
 
 	/** What a drop choice would do (nothing is changed). */

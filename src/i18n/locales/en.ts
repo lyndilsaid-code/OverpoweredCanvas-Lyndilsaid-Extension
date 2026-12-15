@@ -873,6 +873,7 @@ export const en = {
 	"schema.sign.plusNoBar": "A + sign goes next to a bar.",
 	"schema.link.noStart": "Start the connector on a card or inside a box.",
 	"schema.auto.box": "Schema: box around",
+	"schema.auto.group": "Schema: group (same level, side by side)",
 	"schema.auto.head": "Schema: heading (H)",
 	"schema.auto.dots": "Schema: same level (dots)",
 	"schema.auto.conseqDown": "Schema: consequence below",

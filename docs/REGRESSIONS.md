@@ -40,4 +40,7 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-box-link | Box-to-box line: same level, arrow head one level down, tap menu |
 | schema-auto-drop | Card dropped on a side half lands as sibling / child where shown, no overlaps (15 Dec 21:02) |
 | schema-auto-box | Box with this, title and new section on a border, palette bar with preset look, bend keeps right angles |
+| schema-auto-subgroup | A card from one box dropped on a card of another: sub-group between blue level-2 bars, no new box |
+| schema-bars-follow | A card moved freely onto a bar: the bar steps round it at right angles |
+| schema-group-selection | Group on a selection: side by side in reading order, one box, same level |
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |
