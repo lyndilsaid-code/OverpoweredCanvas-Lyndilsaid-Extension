@@ -335,11 +335,22 @@ export class InkToolbar {
 		}
 		const custom = box.createEl("input", { type: "color", cls: "opc-ink-custom-color", attr: { "aria-label": t("drawing.customColor") } });
 		custom.value = /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : "#000000";
-		custom.addEventListener("change", () => {
+		// iPad sends `input` while choosing and `change` only when its picker is put away (which a
+		// tap outside can skip): the pen takes the color on both (15 Dec).
+		let timer = 0;
+		const take = () => {
+			window.clearTimeout(timer);
 			const now = this.host.settings();
-			const recent = [custom.value, ...now.recent.filter((c) => c !== custom.value)].slice(0, 6);
-			this.host.update({ color: custom.value, recent });
+			const hex = custom.value.toLowerCase();
+			if (now.color === hex) return;
+			const recent = [hex, ...now.recent.filter((c) => c !== hex)].slice(0, 6);
+			this.host.update({ color: hex, recent });
+		};
+		custom.addEventListener("input", () => {
+			window.clearTimeout(timer);
+			timer = window.setTimeout(take, 250);
 		});
+		custom.addEventListener("change", take);
 	}
 
 	private colorPanel(el: HTMLElement): void {
