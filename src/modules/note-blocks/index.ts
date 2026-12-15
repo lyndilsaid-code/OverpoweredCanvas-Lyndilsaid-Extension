@@ -1,3 +1,4 @@
+import { betterDefaultsHost } from "../better-defaults/api";
 import { MarkdownView, Notice, Platform, Setting, setIcon, setTooltip } from "obsidian";
 import { syncCanvasRect } from "../../core/canvas-rect";
 import { defineModule, type ModuleContext } from "../../core/module";
@@ -248,6 +249,9 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 					pos = { x: n.x, y: n.y + n.height + 30 };
 				} else pos = { x: target.pos.x - size.width / 2, y: target.pos.y - size.height / 2 };
 				created = canvas.createTextNode({ pos: { x: Math.round(pos.x), y: Math.round(pos.y) }, size, text, save: false, focus: false });
+				// A card of its own (no card it hangs from) starts with the look chosen for new cards, before
+				// its own children copy it (board, grid, columns and paper alike).
+				if (!parent && created) betterDefaultsHost.api?.styleNew(created);
 				if (parent && created) {
 					const color = parent.color;
 					canvas.importData({ nodes: [], edges: [{ id: randomId(), fromNode: parent.id, fromSide: SIDE[dir], toNode: created.id, toSide: OPPOSITE[dir], ...(color ? { color } : {}) }] }, false);

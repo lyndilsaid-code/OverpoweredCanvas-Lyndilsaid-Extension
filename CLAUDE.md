@@ -48,6 +48,13 @@ Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas-
 - `npm test` — vitest
 - `npm run typecheck`
 
+## Regressions
+
+- `npm run regress` must pass before every release (see `docs/REGRESSIONS.md`).
+- Every bug reported a second time gets a regression check in the same change that fixes it
+  (`src/regressions/` for logic and data, `tests/harness/checks/` for what happens on screen). Show it
+  failing on the old code, then passing.
+
 ## Releases
 
 - Standing approval from the owner: when asked to push or release a version, merge the PR into

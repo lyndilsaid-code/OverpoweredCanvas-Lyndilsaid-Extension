@@ -28,9 +28,16 @@ export const BORDER_WIDTHS = [1, 2, 3, 4, 6, 8, 10, 12, 16, 24];
  */
 export function borderCss(color: string): string {
 	if (!/^\d+$/.test(color)) return color;
+	// Measured on a stand-in card (a custom palette or a theme may give a slot only to a card that has
+	// that color, not to the page): without it a border in such a color was invalid and showed white.
+	const measured = measuredSlots.get(color);
+	if (measured) return measured;
 	const value = getComputedStyle(activeDocument.body).getPropertyValue(`--canvas-color-${color}`).trim();
 	return !value || /^\d+(\.\d+)?\s*,?\s+\d|^\d+(\.\d+)?\s*,/.test(value) ? `rgb(var(--canvas-color-${color}))` : `var(--canvas-color-${color})`;
 }
+
+/** Each color slot as a concrete CSS color, measured on a stand-in card (see measureSlots). */
+const measuredSlots = new Map<string, string>();
 
 /** The color slots a card can have (Obsidian's 6 and the custom palette's). */
 const MAX_COLOR_SLOT = 32;
@@ -209,6 +216,9 @@ export const nodeBordersModule = defineModule({
 				else node.nodeEl.style.removeProperty("--opc-border-width");
 				if (extra.borderColor) node.nodeEl.style.setProperty("--opc-border-color", borderCss(extra.borderColor));
 				else node.nodeEl.style.removeProperty("--opc-border-color");
+				// A color slot: measured again when the palette changes (and once at start, after this ran).
+				if (extra.borderColor && /^\d+$/.test(extra.borderColor)) node.nodeEl.setAttribute("data-opc-border-slot", extra.borderColor);
+				else node.nodeEl.removeAttribute("data-opc-border-slot");
 				// Its background, apart from its color (the border), with text that stays readable.
 				node.nodeEl.toggleClass("opc-has-fill", !!extra.background);
 				paintNode(node.nodeEl, extra.background, node.canvas?.wrapperEl);
@@ -218,6 +228,7 @@ export const nodeBordersModule = defineModule({
 				node.nodeEl.removeClass("opc-has-border-width", "opc-has-border-color", "opc-has-fill", "opc-fill-dark", "opc-fill-light");
 				node.nodeEl.style.removeProperty("--opc-border-width");
 				node.nodeEl.style.removeProperty("--opc-border-color");
+				node.nodeEl.removeAttribute("data-opc-border-slot");
 				node.nodeEl.style.removeProperty("--opc-bg-fill");
 				paintFill(node.nodeEl, null);
 			},
@@ -235,10 +246,14 @@ export const nodeBordersModule = defineModule({
 			for (let i = 1; i <= MAX_COLOR_SLOT; i++) {
 				probe.className = `canvas-node is-themed mod-canvas-color-${i}`;
 				const css = slotColor(getComputedStyle(probe).getPropertyValue("--canvas-color").trim(), getComputedStyle(probe).getPropertyValue(`--canvas-color-${i}`).trim());
+				if (css) measuredSlots.set(String(i), css);
+				else measuredSlots.delete(String(i));
 				if (css) rules.push(`body.opc-mod-node-borders.opc-full-borders .canvas-node.is-themed.mod-canvas-color-${i}:not(.opc-has-border-color) > .canvas-node-container { border-color: ${css}; }`);
 			}
 			host.remove();
 			fullStyle.textContent = rules.join("\n");
+			// Cards with a border in a color slot take the measured color.
+			for (const el of Array.from(body.querySelectorAll<HTMLElement>(".canvas-node[data-opc-border-slot]"))) el.style.setProperty("--opc-border-color", borderCss(el.getAttribute("data-opc-border-slot") ?? ""));
 		};
 		measureSlots();
 		ctx.app.workspace.onLayoutReady(measureSlots);

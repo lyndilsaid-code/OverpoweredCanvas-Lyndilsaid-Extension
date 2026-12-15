@@ -3,6 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { lassoHost } from "../lasso/api";
 import { autoResizeHost } from "../auto-resize/api";
 import { autoLayoutHost } from "../auto-layout/api";
 import { addIcon, Setting, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
@@ -118,6 +119,8 @@ export const infinitePaperModule = defineModule<Settings>({
 		const open = (canvas: CanvasLike) => {
 			if (papers.has(canvas)) return;
 			try {
+				// The board's lasso left on would cover the paper and take every press: the paper has its own.
+				lassoHost.api?.stop?.(canvas);
 				canvas.wrapperEl.addClass("opc-paper-open");
 				const paper = new InfinitePaper(
 					ctx.app,

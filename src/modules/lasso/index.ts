@@ -11,6 +11,7 @@ import { NumberPromptModal } from "../../ui/number-prompt";
 import { capturePointer, claimTool, mutate, releaseTool, nodeType, isHiddenNode, randomId, selectedNodes } from "../shared";
 import { caught, type P } from "./select";
 import { lassoHost } from "./api";
+import { infinitePaperHost } from "../infinite-paper/api";
 
 interface LassoSettings {
 	/** The tool stays on after a selection (until Esc, L or its button). */
@@ -488,6 +489,10 @@ export const lassoModule = defineModule<LassoSettings>({
 		};
 		const toggle = (canvas: CanvasLike) => {
 			if (sessions.has(canvas)) return stop(canvas);
+			// The Infinite paper open on the board has its own lasso: the board's overlay over it would take
+			// every press, so the selection's corners and dots could no longer be used (15 Dec 19:53).
+			const paper = infinitePaperHost.paper?.(canvas);
+			if (paper) return paper.toggleLasso();
 			// Drawing mode or the highlighter ends first.
 			claimTool(canvas, "lasso", () => stop(canvas));
 			sessions.set(canvas, new LassoSession(ctx, canvas, () => stop(canvas)));
@@ -499,7 +504,7 @@ export const lassoModule = defineModule<LassoSettings>({
 		ctx.register(() => {
 			for (const c of [...sessions.keys()]) stop(c);
 		});
-		lassoHost.api = { toggle, active: (canvas) => sessions.has(canvas), fingersMove: () => ctx.settings.fingers === "pan" || (ctx.settings.fingers === "auto" && penSeen) };
+		lassoHost.api = { toggle, stop: (canvas) => sessions.has(canvas) && stop(canvas), active: (canvas) => sessions.has(canvas), fingersMove: () => ctx.settings.fingers === "pan" || (ctx.settings.fingers === "auto" && penSeen) };
 		ctx.register(() => {
 			lassoHost.api = null;
 		});

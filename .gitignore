@@ -12,3 +12,6 @@ data.json
 # Local tooling
 .vscode/
 .DS_Store
+
+# Regression harness build output
+tests/harness/paper/out/

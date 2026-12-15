@@ -1,6 +1,6 @@
 {
 	"name": "overpowered-canvas",
-	"version": "0.106.0",
+	"version": "0.106.1",
 	"private": true,
 	"description": "Turns Obsidian Canvas into a full whiteboard.",
 	"main": "main.js",
@@ -11,7 +11,8 @@
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"stress": "node scripts/gen-stress-canvas.mjs"
+		"stress": "node scripts/gen-stress-canvas.mjs",
+		"regress": "vitest run src/regressions && node tests/harness/run.mjs"
 	},
 	"author": "kfirg",
 	"license": "MIT",

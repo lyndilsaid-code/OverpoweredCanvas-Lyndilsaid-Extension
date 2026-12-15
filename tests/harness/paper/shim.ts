@@ -1,0 +1,30 @@
+import "../shim";
+(window as any).activeDocument ??= document;
+(window as any).activeWindow ??= window;
+const P = HTMLElement.prototype as any;
+const S = SVGElement.prototype as any;
+const E = Element.prototype as any;
+function svg(this: any, tag: string, o: any = {}) {
+	const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+	if (o.cls) for (const c of Array.isArray(o.cls) ? o.cls : [o.cls]) el.classList.add(c);
+	if (o.attr) for (const [k, v] of Object.entries(o.attr)) el.setAttribute(k, String(v));
+	this.appendChild(el);
+	return el;
+}
+P.createSvg = svg; S.createSvg = svg;
+for (const k of ["addClass", "removeClass", "toggleClass", "hasClass", "empty"]) if (!E[k]) E[k] = P[k];
+E.addClass = function (...c: string[]) { this.classList.add(...c); };
+E.removeClass = function (...c: string[]) { this.classList.remove(...c); };
+E.toggleClass = function (c: string, on: boolean) { this.classList.toggle(c, on); };
+E.hasClass = function (c: string) { return this.classList.contains(c); };
+E.empty = function () { while (this.firstChild) this.removeChild(this.firstChild); };
+P.setCssStyles = function (s: any) { Object.assign(this.style, s); };
+P.setAttr = function (k: string, v: any) { this.setAttribute(k, String(v)); };
+Object.defineProperty(Node.prototype, "win", { get() { return window; } });
+Object.defineProperty(Node.prototype, "doc", { get() { return document; } });
+P.instanceOf = function (c: any) { return this instanceof c; };
+(Node.prototype as any).instanceOf = function (c: any) { return this instanceof c; };
+P.find = function (s: string) { return this.querySelector(s); };
+P.findAll = function (s: string) { return [...this.querySelectorAll(s)]; };
+(window as any).createSvg = (tag: string, o: any = {}) => { const d = document.createElement("div"); const el = svg.call(d, tag, o); d.removeChild(el); return el; };
+(Element.prototype as any).setCssProps = function (props: Record<string, string>) { for (const [k, v] of Object.entries(props)) (this as any).style.setProperty(k, v); };

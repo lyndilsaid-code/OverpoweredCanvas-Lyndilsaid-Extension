@@ -10,6 +10,26 @@ export class SuggestModal extends Modal {}
 export class FuzzySuggestModal extends SuggestModal {}
 export class View extends Component {}
 export class ItemView extends View {}
+export class FileView extends ItemView {}
+export class TextFileView extends FileView {}
+export class EditableFileView extends FileView {}
+export class MarkdownRenderChild extends Component {}
+export class Menu {}
+export class MenuItem {}
+export class AbstractInputSuggest {}
+export class MarkdownRenderer {}
+export class Events {}
+export class Scope {}
+export class Keymap {}
+export class TAbstractFile {}
+export class HoverPopover extends Component {}
+export class ButtonComponent {}
+export class TextComponent {}
+export class ToggleComponent {}
+export class DropdownComponent {}
+export class SliderComponent {}
+export class ColorComponent {}
+export class WorkspaceLeaf {}
 export class PluginSettingTab {}
 export class Setting {}
 export class Notice {}
