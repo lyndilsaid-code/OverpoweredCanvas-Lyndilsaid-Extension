@@ -183,6 +183,11 @@ body.opc-mod-drawer .opc-drawer-entry.is-next {
 	border-color: var(--interactive-accent);
 	box-shadow: 0 0 0 2px hsla(var(--interactive-accent-hsl), 0.35);
 }
+/* The entry placed last stays marked (also with the list standing still). */
+body.opc-mod-drawer .opc-drawer-entry.is-last {
+	border-color: var(--color-orange, var(--interactive-accent));
+	box-shadow: 0 0 0 3px rgba(var(--color-orange-rgb, 255, 140, 0), 0.4);
+}
 /* A space between entries (two blank lines in the note). */
 body.opc-mod-drawer .opc-drawer-gap {
 	height: 18px;

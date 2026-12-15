@@ -29,6 +29,8 @@ interface DrawerSettings {
 	dockWidth: number;
 	/** Size of the entries' text, in percent. */
 	textSize: number;
+	/** The list scrolls by itself to the next entry to place and to new entries (off: it stays where it is). */
+	follow: boolean;
 }
 
 type Ctx = ModuleContext<DrawerSettings>;
@@ -37,7 +39,7 @@ type Ctx = ModuleContext<DrawerSettings>;
 const CAPTURE_SETTLE_MS = 700;
 /** The same quote again within this time is not added a second time. */
 const CAPTURE_REPEAT_MS = 60_000;
-const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100 };
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true };
 const DOCK_MIN = 220;
 const DOCK_MAX = 900;
 const TEXT_MIN = 60;
@@ -197,6 +199,8 @@ class DrawerPanel {
 	 * their order. Kept by the entry's text (its line moves as the note changes).
 	 */
 	private anchor: string | null = null;
+	/** The entry placed last: it stays marked, so the place in the list is not lost. */
+	private last: number | null = null;
 	/** The line of the entry just added below the insertion point, to move the point onto it. */
 	private anchorNext: number | null = null;
 	place: Place;
@@ -410,6 +414,7 @@ class DrawerPanel {
 			if (done) setIcon(row.createSpan({ cls: "opc-drawer-done", attr: { "aria-label": t("drawer.usedMark") } }), "check");
 			row.toggleClass("is-picked", this.picked.has(entry.line));
 			row.toggleClass("is-next", this.next === entry.line);
+			row.toggleClass("is-last", this.last === entry.line);
 			if (anchorLine === entry.line) {
 				row.addClass("is-anchor");
 				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
@@ -467,7 +472,7 @@ class DrawerPanel {
 		const list = this.list;
 		const row = added ? list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${added.line}"]`) : this.revealEnd ? ([...(list?.querySelectorAll<HTMLElement>(".opc-drawer-entry") ?? [])].pop() ?? null) : null;
 		this.revealEnd = false;
-		if (row && list) {
+		if (row && list && this.ctx.settings.follow) {
 			// Only as far as needed to show it, without moving the page around the drawer.
 			const lr = list.getBoundingClientRect();
 			const rr = row.getBoundingClientRect();
@@ -504,8 +509,9 @@ class DrawerPanel {
 		const used = this.s.usedSet(this.notePath());
 		const after = this.entries.filter((e) => e.line > last.line && (e.kind === "item" || e.kind === "para") && !this.isUsed(e, used));
 		this.next = after[0]?.line ?? null;
+		this.last = last.line;
 		void this.renderList().then(() => {
-			if (this.next === null) return;
+			if (this.next === null || !this.ctx.settings.follow) return;
 			const row = this.list?.querySelector<HTMLElement>(`.opc-drawer-entry[data-line="${this.next}"]`);
 			row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 		});
@@ -927,6 +933,13 @@ class DrawerPanel {
 			panel.toggleClass("is-picking", this.picking);
 			void this.renderList();
 		});
+		const follow = this.button(tools, "locate-fixed", t("drawer.follow"), () => {
+			void this.ctx.updateSettings({ follow: !this.ctx.settings.follow }).then(() => {
+				follow.toggleClass("is-active", this.ctx.settings.follow);
+				new Notice(this.ctx.settings.follow ? t("drawer.followOn") : t("drawer.followOff"));
+			});
+		});
+		follow.toggleClass("is-active", this.ctx.settings.follow);
 		this.button(tools, "eraser", t("drawer.removeUsed"), () => this.removeUsed());
 		this.button(tools, "archive-x", t("drawer.empty.title"), () => this.empty());
 		const capture = this.button(tools, "highlighter", t("drawer.capture"), () => {
@@ -1084,6 +1097,7 @@ export const drawerModule = defineModule<DrawerSettings>({
 			dock: r.dock === "left" || r.dock === "right" ? r.dock : "float",
 			dockWidth: num(r.dockWidth, DOCK_MIN, DOCK_MAX, DEFAULTS.dockWidth),
 			textSize: num(r.textSize, TEXT_MIN, TEXT_MAX, DEFAULTS.textSize),
+			follow: r.follow !== false,
 		};
 	},
 

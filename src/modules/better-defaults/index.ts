@@ -313,6 +313,61 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 				return true;
 			},
 		});
+		// The look of new cards given to cards already made (one, several or all selected): what is set
+		// in the look replaces theirs; what is left "as the board makes it" stays as it is.
+		const giveLook = (canvas: CanvasLike, nodes: CanvasNodeLike[]) => {
+			const s = ctx.settings;
+			const cards = nodes.filter(lookable);
+			if (!cards.length || canvas.readonly) return;
+			if (!lookWanted()) return void new Notice(ctx.t("betterDefaults.giveLook.none"));
+			const apply = () => {
+				for (const node of cards) {
+					const text = nodeType(node) === "text";
+					const patch: Partial<OpcNode> = {};
+					if (s.newBackground) patch.background = s.newBackground;
+					if (s.newBorder) patch.border = s.newBorder as OpcNode["border"];
+					if (s.newBorderWidth) patch.borderWidth = s.newBorderWidth;
+					if (s.newBorderColor) patch.borderColor = s.newBorderColor;
+					if (text) {
+						if (s.newFontSize) patch.fontSize = s.newFontSize;
+						if (s.newFontFamily) patch.fontFamily = s.newFontFamily;
+						else if (s.newFont) {
+							patch.font = s.newFont as OpcNode["font"];
+							patch.fontFamily = undefined;
+						}
+						if (s.newWeight) patch.fontWeight = s.newWeight;
+						if (s.newAlign) patch.align = s.newAlign as OpcNode["align"];
+					}
+					if (s.newColor && node.color !== s.newColor) node.setColor(s.newColor);
+					if (Object.keys(patch).length) ctx.data.node(node).set(patch);
+				}
+			};
+			if (canvas.updateSelection) canvas.updateSelection(apply);
+			else apply();
+			canvas.requestSave?.();
+			new Notice(ctx.t("betterDefaults.giveLook.done", { n: String(cards.length) }));
+		};
+		ctx.onSelectionMenu((menu, canvas) => {
+			const nodes = selectedNodes(canvas).filter(lookable);
+			if (nodes.length < 2) return;
+			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.giveLook")).setIcon("paintbrush-vertical").onClick(() => giveLook(canvas, nodes)));
+		});
+		ctx.onNodeMenu((menu, node) => {
+			if (node.canvas.selection.size > 1 || !lookable(node) || !lookWanted()) return;
+			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.giveLook")).setIcon("paintbrush-vertical").onClick(() => giveLook(node.canvas, [node])));
+		});
+		ctx.addCommand({
+			id: "give-new-card-look",
+			name: ctx.t("betterDefaults.giveLook"),
+			icon: "paintbrush-vertical",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				const nodes = canvas ? selectedNodes(canvas).filter(lookable) : [];
+				if (!canvas || !nodes.length) return false;
+				if (!checking) giveLook(canvas, nodes);
+				return true;
+			},
+		});
 		ctx.addCommand({ id: "reset-look-for-new-cards", name: ctx.t("betterDefaults.useLook.reset"), icon: "eraser", callback: resetLook });
 		ctx.register(() => {
 			if (betterDefaultsHost.api?.styleNew === styleNew) betterDefaultsHost.api = null;
