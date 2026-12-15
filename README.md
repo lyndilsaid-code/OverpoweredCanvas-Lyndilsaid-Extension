@@ -144,7 +144,7 @@ show as bullet entries with their levels, quotes from PDF++ in their highlight c
 lines as a space (add or remove one from the picked entries). While a drawer is shown, text you
 select in a PDF with PDF++ goes straight into its current section (the highlighter button turns it
 off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). A new entry draws only itself (the list keeps its place and scrolls down to it only when it is out of sight), and the **All** chip shows every color together in the order taken. A tap on an entry makes it the insertion point: what comes in goes right below it, in order, instead of at the end (tap it again to go back to the end). Entries already
-used get a check and are struck through; the next one is highlighted and scrolled to. Up to six
+used get a check and are struck through; the next one is highlighted and scrolled to, and the one placed last stays marked in orange; the target button turns the scrolling by itself off (the list then stays still, also for new entries). Up to six
 drawers can be open at once (the ⧉ button), each with its own section. The first drawer can also be a **column** at the left or right (the button next to ×, or the settings): the rest of the window gets narrower instead of being covered; drag its inner edge for its width. **A− / A+** (and a setting) make the entries' text smaller or bigger. Its button is in the side
 bar of the canvas, in the grid's bar, in the infinite map's bar and on the walking pad of the columns; its commands (new
 section, find a note, empty, capture) are in its own buttons too. Images in entries are dragged as
@@ -419,7 +419,7 @@ or fit their text up to a maximum width (a fitted card keeps its width until its
 grows enough to keep its text inside the outline), new cards that snap to the grid, default and
 minimum card sizes, backgrounds by hierarchy (each card's children share a background, each family
 its own, neighbors never alike; a setting or a command), the look new cards and connectors start with (color, background, border, text size,
-font, letter weight, alignment; connector color and thickness; colors picked from swatches you see, your own colors or any color; or **Use this look for new cards** in a card's menu, which takes that card's look for every new card, from an empty spot, the bottom bar or the drawer, while cards made beside, inside or connected to another card still copy that card; **New cards: back to the board's look** undoes it), labels and line widths that keep their size at every zoom, a group made
+font, letter weight, alignment; connector color and thickness; colors picked from swatches you see, your own colors or any color; or **Use this look for new cards** in a card's menu, which takes that card's look for every new card, from an empty spot, the bottom bar or the drawer, while cards made beside, inside or connected to another card still copy that card; **New cards: back to the board's look** undoes it; **Give these cards the look of new cards** gives that look to one, several or all selected cards), labels and line widths that keep their size at every zoom, a group made
 straight from the bottom bar (click or drag) without selecting cards first, layers like in image editors (a Layers panel to create,
 rename, reorder, hide, lock and delete them; new items go to the active layer; move the
 selection to a layer or one layer up or down; present a canvas layer by layer), custom colors from CSS, card templates in the bottom bar, empty groups, card
