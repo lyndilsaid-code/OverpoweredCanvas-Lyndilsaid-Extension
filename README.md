@@ -280,8 +280,18 @@ tap and opens the new page, whose first card leads back (Pages module); a tap on
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
 
-**Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by drawing around them;
-the cards never move. The **Schema mode** button of the paper's bar shows its pens: the **Box pen** (a closed shape
+**Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
+**Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
+and lift it on an indicator: **Box with this** (the first box), or a strip along a side, whose two halves mean
+**child** (with an arrow) and **sibling** (same level, dots between them appear by themselves); the cards around make
+room. Drag a card to a box's border for **Title of this section**, **New section here** (the box grows on that side,
+with a bar), **Child box** or **Sibling box**. The schema bar's symbols — box, a bar per ready-made look (settings:
+**Bar looks**, by default purple + and blue ++), short bar, dots, bracket, arrow, consequence, brace, heading — are
+dragged onto the paper (or tapped, then tap the spot); bars route around the cards with right angles. Tap a placed
+symbol to select it: drag it to move (a box takes its cards), drag its round handles for the corners and the square
+ones to bend a side at right angles, and its ⋯ button changes the look, flips, straightens or deletes it. Each drop
+writes "schema: drop … placement OK" (or the problem found) in the Debug log. Drawing the symbols with pens is
+shelved: the setting **Schema pens** brings them back. The pens: the **Box pen** (a closed shape
 becomes a straight rectangle, a rounded one, an ellipse, an L-shaped or stepped box with many right angles; an open
 line becomes a straight bar whose ends snap to the box or page edge they reach; a line from one box to another joins
 them at the same level, in that order, and with an arrow head drawn at its end the box goes one level down), the
@@ -676,7 +686,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-Schema mode has no keys you need: its pens and buttons are on the paper's bar and over the selection; Esc puts the pen away (or tap it again).
+Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
 **Use this look for new cards** has no key: it is in the card's menu (long-press on touch) and in the command palette.
 The infinite paper has no keys you need: the board-with-∞ button of the side bar opens it; the pen draws, one finger moves, two fingers pinch to zoom (Ctrl + wheel and the bar's buttons with a mouse); Esc closes it when the pen is off (with a card selected, Esc deselects it and Delete / Backspace deletes it; on a touch screen the trash button above the selection does the same). A held finger (or a right click) on a card opens the board's full card menu; the canvas's own bars work over the paper. Frames and groups need no keys: drag a card onto another and lift it on **Child**, **Sibling**, **Group with this** or one of the bars along its sides (right beside it, in its group); tap the round button beside a card, or a frame's band, to collapse or expand. Pages in the paper have no keys either: tap a link card to follow it, hold a finger on the paper for **Link to a new page here** and the **index card**, and turn sheets with the bar's arrows (right click with a mouse opens the same menu).

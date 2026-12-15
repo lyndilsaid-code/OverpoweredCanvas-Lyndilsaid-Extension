@@ -14,6 +14,7 @@ import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } 
 import { interpret } from "../schema/interpret";
 import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
+import { applyDrop, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -39,6 +40,14 @@ export interface SchemaToolHost {
 	preset(): ConseqPreset;
 	theme(): { text: string; accent: string; page: string; font: string };
 	t(key: string): string;
+	/** Automatic mode: moves cards (camera's frame) and saves the symbols, in one undo step. */
+	commit?(moves: ReadonlyMap<string, Pt>, shapes: SchemaShape[]): void;
+	/** Automatic mode: the presets of bars and brackets (settings). */
+	presets?(): readonly SchemaPreset[];
+	/** Automatic mode: dots drawn by themselves between cards side by side (settings). */
+	autoDots?(): boolean;
+	/** The selected symbol changed (the view shows its menu button). */
+	selected?(id: string | null): void;
 }
 
 type Local = SchemaShape & { src: SchemaShape };
@@ -687,6 +696,11 @@ export class SchemaTool {
 		const boxes = new Map(shapes.filter((s): s is LocalBox => s.kind === "box").map((s) => [s.id, s]));
 		for (const s of shapes) {
 			if (s.kind !== "dots" && s.kind !== "head" && tiny(s.pts)) continue;
+			// A preset's color and width (automatic mode); else the text's.
+			const look = s as { color?: string; width?: number };
+			g.strokeStyle = look.color ?? th.text;
+			g.fillStyle = look.color ?? th.text;
+			g.lineWidth = look.width ?? 2;
 			switch (s.kind) {
 				case "box": {
 					if (s.form === "round") {
@@ -889,8 +903,347 @@ export class SchemaTool {
 
 	/** The stroke being drawn or a sign waiting (for the view: keep drawing while there is one). */
 	busy(): boolean {
-		return !!this.live || this.pending.length > 0;
+		return !!this.live || this.pending.length > 0 || !!this.edit;
 	}
+
+	// ---------------------------------------------------------------- automatic mode (15 Dec 21:00)
+
+	/** The symbol selected (a tap on it): handles to drag, a menu beside it. */
+	sel: string | null = null;
+	/** A palette symbol being dragged in: drawn where it would go. */
+	ghost: SchemaShape | null = null;
+	/** Where cards dragged with an indicator chosen would go (camera's frame). */
+	dropPreview: Rect | null = null;
+	private edit: { id: number; mode: "move" | "vertex" | "segment"; i: number; start: Pt; orig: SchemaShape; cur: SchemaShape; moved: boolean; inside: string[]; innerShapes: string[] } | null = null;
+
+	/** The room between cards: from the cards' usual size. */
+	gap(): number {
+		const sizes = this.host.cards().map((c) => Math.min(c.w, c.h)).sort((a, b) => a - b);
+		const typical = sizes.length ? sizes[Math.floor(sizes.length / 2)]! : 60 / this.host.cam().z;
+		return Math.max(typical * 0.35, 6 / this.host.cam().z);
+	}
+
+	/** The symbols of the page shown, in the camera's frame, without their stored copy. */
+	plain(): SchemaShape[] {
+		return this.local().map(({ src: _src, ...rest }) => rest as SchemaShape);
+	}
+
+	autoState(): AutoState {
+		return { cards: this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h })), shapes: this.plain(), gap: this.gap(), newId };
+	}
+
+	/** Symbols in the camera's frame written back for saving: each in its own frame, the other pages' kept. */
+	toStored(next: readonly SchemaShape[]): SchemaShape[] {
+		const page = this.host.page();
+		const all = this.host.shapes();
+		const byId = new Map(all.map((x) => [x.id, x]));
+		const others = all.filter((x) => (x.page ?? "") !== page);
+		const conv = next.map((x) => {
+			const orig = byId.get(x.id);
+			if (!orig) return this.place(x);
+			return { ...mapShape(x, (p) => this.back(orig, p)), ...(orig.f ? { f: orig.f } : {}), ...(orig.page ? { page: orig.page } : {}) } as SchemaShape;
+		});
+		return [...others, ...conv];
+	}
+
+	private commitLocal(moves: ReadonlyMap<string, Pt>, next: readonly SchemaShape[]): void {
+		this.cacheKey = "";
+		const stored = this.toStored(next);
+		if (this.host.commit) this.host.commit(moves, stored);
+		else this.host.save(stored);
+		this.host.redraw();
+	}
+
+	/** What a drop choice would do (nothing is changed). */
+	planDrop(ids: readonly string[], opt: DropOption): DropResult | null {
+		return applyDrop(this.autoState(), ids, opt);
+	}
+
+	/** Applies a drop choice: cards moved, symbols made. Returns the plan, for the placement check. */
+	drop(ids: readonly string[], opt: DropOption): DropResult | null {
+		const r = this.planDrop(ids, opt);
+		if (!r) return null;
+		this.commitLocal(r.moves, r.shapes);
+		return r;
+	}
+
+	private presetList(): readonly SchemaPreset[] {
+		return this.host.presets?.() ?? [];
+	}
+
+	/** A palette symbol dragged to (clientX, clientY): shown where it would go. */
+	ghostAt(kind: SymbolKind, preset: string | null, clientX: number, clientY: number): void {
+		const p = this.host.toLocal(clientX, clientY);
+		const pr = preset ? this.presetList().find((x) => x.id === preset) : undefined;
+		this.ghost = placeSymbol(this.autoState(), kind, p, this.host.sheets(), pr);
+		this.host.redraw();
+	}
+
+	/** The palette symbol let go: it is made (and selected). False when it fits nowhere. */
+	ghostDrop(): boolean {
+		const g = this.ghost;
+		this.ghost = null;
+		if (!g) {
+			this.host.redraw();
+			return false;
+		}
+		this.commitLocal(new Map(), [...this.plain(), g]);
+		this.select(g.id);
+		return true;
+	}
+
+	select(id: string | null): void {
+		if (this.sel === id) return;
+		this.sel = id;
+		this.host.selected?.(id);
+		this.host.redraw();
+	}
+
+	selectedShape(): SchemaShape | null {
+		return this.sel ? (this.plain().find((x) => x.id === this.sel) ?? null) : null;
+	}
+
+	/**
+	 * A press in automatic mode, not on a card (`onCard`: the view found one under it): a handle of
+	 * the selected symbol, or a symbol (selected, and dragged if the press moves). False: not ours.
+	 */
+	editPress(e: PointerEvent, onCard: boolean): boolean {
+		if (this.pen || e.button > 0) return false;
+		const z = this.host.cam().z;
+		const p = this.host.toLocal(e.clientX, e.clientY);
+		const tol = (e.pointerType === "mouse" ? 8 : 16) / z;
+		const shapes = this.plain();
+		const cur = this.selectedShape();
+		let mode: "move" | "vertex" | "segment" | null = null;
+		let i = -1;
+		let target: SchemaShape | null = null;
+		if (cur) {
+			const h = handlesOf(cur)
+				.map((x) => ({ ...x, d: Math.hypot(x.at.x - p.x, x.at.y - p.y) }))
+				.filter((x) => x.d <= tol * 1.2)
+				.sort((a, b) => a.d - b.d)[0];
+			if (h) {
+				mode = h.kind;
+				i = h.i;
+				target = cur;
+			}
+		}
+		if (!target && !onCard) {
+			const hit = shapeAt(shapes, p, tol);
+			if (hit) {
+				target = hit;
+				mode = "move";
+				this.select(hit.id);
+			}
+		}
+		if (!target || !mode) {
+			if (this.sel && !onCard) this.select(null);
+			return false;
+		}
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		// A box moves with what it holds.
+		const insideCards = target.kind === "box" && mode === "move" ? this.host.cards().filter((c) => inside(target!.pts, center(c))).map((c) => c.id) : [];
+		const innerShapes = target.kind === "box" && mode === "move" ? shapes.filter((x) => x.id !== target!.id && shapePoints(x).every((q) => inside(target!.pts, q))).map((x) => x.id) : [];
+		this.edit = { id: e.pointerId, mode, i, start: p, orig: target, cur: target, moved: false, inside: insideCards, innerShapes };
+		const win = this.host.el.win;
+		const move = (ev: PointerEvent) => {
+			if (!this.edit || ev.pointerId !== this.edit.id) return;
+			const q = this.host.toLocal(ev.clientX, ev.clientY);
+			const ed = this.edit;
+			if (!ed.moved && Math.hypot(q.x - ed.start.x, q.y - ed.start.y) * z < 4) return;
+			ed.moved = true;
+			ed.cur = ed.mode === "move" ? translateShape(ed.orig, q.x - ed.start.x, q.y - ed.start.y) : ed.mode === "vertex" ? moveVertex(ed.orig, ed.i, q) : moveSegment(ed.orig, ed.i, q);
+			this.host.redraw();
+		};
+		const end = (ev: PointerEvent) => {
+			if (!this.edit || ev.pointerId !== this.edit.id) return;
+			win.removeEventListener("pointermove", move, true);
+			win.removeEventListener("pointerup", end, true);
+			win.removeEventListener("pointercancel", end, true);
+			const ed = this.edit;
+			this.edit = null;
+			if (ev.type !== "pointerup" || !ed.moved) return this.host.redraw();
+			this.finishEdit(ed);
+		};
+		win.addEventListener("pointermove", move, true);
+		win.addEventListener("pointerup", end, true);
+		win.addEventListener("pointercancel", end, true);
+		this.host.redraw();
+		return true;
+	}
+
+	private finishEdit(ed: NonNullable<SchemaTool["edit"]>): void {
+		let next = ed.cur;
+		const z = this.host.cam().z;
+		// A bar moved or stretched near a border reaches it (the end within reach snaps on).
+		if (next.kind === "bar" && (ed.mode === "move" || (ed.mode === "vertex" && (ed.i === 0 || ed.i === next.pts.length - 1)))) {
+			const outlines = outlinesOf(this.plain().filter((x) => x.id !== next.id), this.host.sheets());
+			const snapped = snapBarEnds(next.pts, outlines, 24 / z);
+			next = { ...next, pts: snapped };
+		}
+		const dx = ed.mode === "move" ? next.kind === "head" ? next.at.x - (ed.orig as { at: Pt }).at.x : (next.pts[0]!.x - (ed.orig as { pts: Pt[] }).pts[0]!.x) : 0;
+		const dy = ed.mode === "move" ? next.kind === "head" ? next.at.y - (ed.orig as { at: Pt }).at.y : (next.pts[0]!.y - (ed.orig as { pts: Pt[] }).pts[0]!.y) : 0;
+		const moves = new Map<string, Pt>();
+		if (ed.inside.length) {
+			const cards = new Map(this.host.cards().map((c) => [c.id, c]));
+			for (const id of ed.inside) {
+				const c = cards.get(id);
+				if (c) moves.set(id, { x: c.x + dx, y: c.y + dy });
+			}
+		}
+		const shapes = this.plain().map((x) => (x.id === next.id ? next : ed.innerShapes.includes(x.id) ? translateShape(x, dx, dy) : x));
+		this.commitLocal(moves, shapes);
+	}
+
+	/** Changes the selected symbol (its menu): a preset, the arrow's way, straight again, or gone. */
+	changeSelected(what: { preset: string } | "flip" | "straight" | "delete"): void {
+		const cur = this.selectedShape();
+		if (!cur) return;
+		let next: SchemaShape | null = cur;
+		if (what === "delete") next = null;
+		else if (what === "flip" && cur.kind === "conseq") {
+			const m = cur.form === "arrow" ? cur.pts[0]! : center(boundsOf(cur.pts));
+			if (cur.form === "arrow") {
+				const pts = [...cur.pts].reverse();
+				const a = pts[pts.length - 2]!;
+				const b = pts[pts.length - 1]!;
+				const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+				const d = Math.hypot(cur.toward.x - cur.pts[cur.pts.length - 1]!.x, cur.toward.y - cur.pts[cur.pts.length - 1]!.y);
+				next = { ...cur, pts, toward: { x: b.x + ((b.x - a.x) / l) * d, y: b.y + ((b.y - a.y) / l) * d } };
+			} else next = { ...cur, toward: { x: 2 * m.x - cur.toward.x, y: 2 * m.y - cur.toward.y } };
+		} else if (what === "straight" && "pts" in cur && cur.pts.length > 2 && cur.kind !== "box") {
+			const a = cur.pts[0]!;
+			const b = cur.pts[cur.pts.length - 1]!;
+			const horiz = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+			const mid = horiz ? cur.pts.reduce((s2, q) => s2 + q.y, 0) / cur.pts.length : cur.pts.reduce((s2, q) => s2 + q.x, 0) / cur.pts.length;
+			const pts = horiz ? [{ x: a.x, y: mid }, { x: b.x, y: mid }] : [{ x: mid, y: a.y }, { x: mid, y: b.y }];
+			next = { ...cur, pts } as SchemaShape;
+		} else if (typeof what === "object") {
+			const pr = this.presetList().find((x) => x.id === what.preset);
+			if (pr) next = applyPreset(cur, pr, this.gap());
+		}
+		const shapes = this.plain().flatMap((x) => (x.id === cur.id ? (next ? [next] : []) : [x]));
+		if (!next) this.select(null);
+		this.commitLocal(new Map(), shapes);
+	}
+
+	/** The selected symbol's bounds (camera's frame), for its menu button. */
+	selBounds(): Rect | null {
+		const s = this.selectedShape();
+		return s ? boundsOf(shapePoints(s)) : null;
+	}
+
+	/** Draws what automatic mode adds: dots between cards side by side, the palette symbol dragged, the selection and its handles, where dropped cards would go. */
+	drawAuto(g: CanvasRenderingContext2D, w: number, h: number, dpr: number): void {
+		const cam = this.host.cam();
+		const th = this.host.theme();
+		const S = (p: Pt): [number, number] => [(p.x - cam.cx) * cam.z + w / 2, (p.y - cam.cy) * cam.z + h / 2];
+		g.save();
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		g.lineCap = "round";
+		g.lineJoin = "round";
+		if (this.host.autoDots?.() !== false) {
+			g.fillStyle = th.text;
+			g.globalAlpha = 0.55;
+			for (const d of autoDotSpots(this.host.cards(), this.plain())) {
+				const [x, y] = S(d);
+				g.beginPath();
+				g.arc(x, y, 2.2, 0, Math.PI * 2);
+				g.fill();
+			}
+			g.globalAlpha = 1;
+		}
+		const outline = (sh: SchemaShape, color: string, width: number, dash: number[] = []) => {
+			g.strokeStyle = color;
+			g.lineWidth = width;
+			g.setLineDash(dash);
+			if (sh.kind === "head") {
+				const [x, y] = S(sh.at);
+				g.strokeRect(x - 9, y - 9, 18, 18);
+			} else {
+				g.beginPath();
+				const pts = sh.kind === "box" ? [...sh.pts, sh.pts[0]!] : sh.pts;
+				pts.forEach((q, i) => (i ? g.lineTo(...S(q)) : g.moveTo(...S(q))));
+				g.stroke();
+			}
+			g.setLineDash([]);
+		};
+		if (this.ghost) outline(this.ghost, th.accent, 3, [8, 5]);
+		const editing = this.edit?.moved ? this.edit.cur : null;
+		const sel = editing ?? this.selectedShape();
+		if (sel) {
+			outline(sel, th.accent, editing ? 3 : 2, editing ? [6, 4] : []);
+			for (const hd of handlesOf(sel)) {
+				const [x, y] = S(hd.at);
+				g.fillStyle = hd.kind === "vertex" ? th.accent : th.page;
+				g.strokeStyle = th.accent;
+				g.lineWidth = 2;
+				g.beginPath();
+				if (hd.kind === "vertex") g.arc(x, y, 7, 0, Math.PI * 2);
+				else g.rect(x - 6, y - 6, 12, 12);
+				g.fill();
+				g.stroke();
+			}
+		}
+		if (this.dropPreview) {
+			const r = this.dropPreview;
+			const [x, y] = S(r);
+			g.strokeStyle = th.accent;
+			g.lineWidth = 2;
+			g.setLineDash([6, 4]);
+			g.strokeRect(x, y, r.w * cam.z, r.h * cam.z);
+			g.setLineDash([]);
+		}
+		g.restore();
+	}
+}
+
+/**
+ * Where dots go by themselves (setting): between two cards side by side or one above the other in the
+ * same box and section, with nothing drawn between them. Only shown: the cards are at the same level
+ * anyway (no symbol between them means that).
+ */
+export function autoDotSpots(cards: readonly { id: string; x: number; y: number; w: number; h: number }[], shapes: readonly SchemaShape[]): Pt[] {
+	const out: Pt[] = [];
+	if (cards.length < 2) return out;
+	const sizes = cards.map((c) => Math.min(c.w, c.h)).sort((a, b) => a - b);
+	const typical = sizes[Math.floor(sizes.length / 2)]!;
+	const boxes = shapes.filter((x): x is SchemaBox => x.kind === "box");
+	const home = (c: Rect) => {
+		let best: SchemaBox | null = null;
+		for (const b of boxes) if (inside(b.pts, center(c)) && (!best || boxRect(b).w * boxRect(b).h < boxRect(best).w * boxRect(best).h)) best = b;
+		return best?.id ?? "";
+	};
+	const marks = shapes.filter((x) => x.kind !== "box").flatMap((x) => {
+		const pts = shapePoints(x);
+		// Lines count along their whole length: sample each run.
+		const lines: Pt[] = [];
+		for (let i = 1; i < pts.length; i++) for (let t = 0; t <= 1; t += 0.1) lines.push({ x: pts[i - 1]!.x + (pts[i]!.x - pts[i - 1]!.x) * t, y: pts[i - 1]!.y + (pts[i]!.y - pts[i - 1]!.y) * t });
+		return [...pts, ...lines];
+	});
+	const homes = new Map(cards.map((c) => [c.id, home(c)]));
+	// A box's title (a card across its outline) is not one of a row.
+	const titles = new Set(cards.filter((c) => boxes.some((b) => { const r = boxRect(b); const inX = c.x < r.x + r.w && c.x + c.w > r.x; const inY = c.y < r.y + r.h && c.y + c.h > r.y; return inX && inY && !(c.x >= r.x && c.y >= r.y && c.x + c.w <= r.x + r.w && c.y + c.h <= r.y + r.h); })).map((c) => c.id));
+	for (const a of cards)
+		for (const b of cards) {
+			if (a === b || homes.get(a.id) !== homes.get(b.id) || titles.has(a.id) || titles.has(b.id)) continue;
+			const rowOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+			const colOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+			let gapRect: Rect | null = null;
+			if (b.x >= a.x + a.w && rowOverlap > Math.min(a.h, b.h) * 0.5 && b.x - (a.x + a.w) < typical * 3) gapRect = { x: a.x + a.w, y: Math.max(a.y, b.y), w: b.x - a.x - a.w, h: rowOverlap };
+			else if (b.y >= a.y + a.h && colOverlap > Math.min(a.w, b.w) * 0.5 && b.y - (a.y + a.h) < typical * 2) gapRect = { x: Math.max(a.x, b.x), y: a.y + a.h, w: colOverlap, h: b.y - a.y - a.h };
+			if (!gapRect || gapRect.w <= 0 || gapRect.h <= 0) continue;
+			const g = gapRect;
+			const between = (q: Pt) => q.x > g.x && q.x < g.x + g.w && q.y > g.y && q.y < g.y + g.h;
+			if (cards.some((c) => c !== a && c !== b && c.x < g.x + g.w && c.x + c.w > g.x && c.y < g.y + g.h && c.y + c.h > g.y)) continue;
+			if (marks.some(between)) continue;
+			const across = b.x >= a.x + a.w;
+			const m = center(g);
+			const step = Math.min(across ? g.w : g.h, typical) * 0.22;
+			for (const k of [-1, 0, 1]) out.push(across ? { x: m.x + k * step, y: m.y } : { x: m.x, y: m.y + k * step });
+		}
+	return out;
 }
 
 /** The point on a card's border on the way to `to` (from its middle). */

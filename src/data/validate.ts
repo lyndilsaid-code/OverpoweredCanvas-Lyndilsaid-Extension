@@ -244,6 +244,7 @@ const layerSequence = objectOf<LayerSequence>({ steps: arrayOf(layerStep), revea
 // ---- schema mode (root `schema`) ----
 const schemaPt = objectOf<Pt>({ x: finite, y: finite }, { required: ["x", "y"] });
 const schemaPts = (min: number) => arrayOf(schemaPt, { min });
+const schemaLook = { look: nonEmptyStr, color: (raw: unknown) => (typeof raw === "string" && /^#[0-9a-f]{3,8}$/i.test(raw) ? raw : undefined), width: inRange(0.5, 24) };
 const schemaPlace = { f: (raw: unknown) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr };
 const conseqPreset: Sanitizer<ConseqPreset> = (raw) => {
 	if (!isPlainObject(raw)) return undefined;
@@ -252,9 +253,9 @@ const conseqPreset: Sanitizer<ConseqPreset> = (raw) => {
 };
 const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
 	box: objectOf<SchemaBox>({ id: nonEmptyStr, kind: oneOf(["box"] as const), pts: schemaPts(3), form: oneOf(["rect", "round", "ellipse", "poly"] as const), ...schemaPlace }, { required: ["id", "kind", "pts", "form"] }),
-	bar: objectOf<SchemaBar>({ id: nonEmptyStr, kind: oneOf(["bar"] as const), pts: schemaPts(2), arrows: arrayOf(schemaPt), tags: arrayOf(objectOf<{ level: number; at: Pt }>({ level: inRange(1, 99), at: schemaPt }, { required: ["level", "at"] })), ...schemaPlace }, { required: ["id", "kind", "pts"] }),
-	conseq: objectOf<SchemaConseq>({ id: nonEmptyStr, kind: oneOf(["conseq"] as const), pts: schemaPts(2), toward: schemaPt, form: oneOf(["bar", "brace", "arrow"] as const), preset: conseqPreset, ...schemaPlace }, { required: ["id", "kind", "pts", "toward", "form"] }),
-	dots: objectOf<SchemaDots>({ id: nonEmptyStr, kind: oneOf(["dots"] as const), pts: schemaPts(1), bracket: bool, level: inRange(1, 99), ...schemaPlace }, { required: ["id", "kind", "pts"] }),
+	bar: objectOf<SchemaBar>({ id: nonEmptyStr, kind: oneOf(["bar"] as const), pts: schemaPts(2), arrows: arrayOf(schemaPt), tags: arrayOf(objectOf<{ level: number; at: Pt }>({ level: inRange(1, 99), at: schemaPt }, { required: ["level", "at"] })), ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts"] }),
+	conseq: objectOf<SchemaConseq>({ id: nonEmptyStr, kind: oneOf(["conseq"] as const), pts: schemaPts(2), toward: schemaPt, form: oneOf(["bar", "brace", "arrow"] as const), preset: conseqPreset, ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts", "toward", "form"] }),
+	dots: objectOf<SchemaDots>({ id: nonEmptyStr, kind: oneOf(["dots"] as const), pts: schemaPts(1), bracket: bool, level: inRange(1, 99), ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts"] }),
 	head: objectOf<SchemaHead>({ id: nonEmptyStr, kind: oneOf(["head"] as const), at: schemaPt, card: nonEmptyStr, ...schemaPlace }, { required: ["id", "kind", "at"] }),
 	link: objectOf<SchemaLink>({ id: nonEmptyStr, kind: oneOf(["link"] as const), from: nonEmptyStr, to: arrayOf(nonEmptyStr), pts: schemaPts(2), same: bool, ...schemaPlace }, { required: ["id", "kind", "from", "to", "pts"] }),
 };

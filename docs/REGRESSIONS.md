@@ -38,3 +38,6 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-consequence-1900 | Bar + arrow = consequence of all; plain arrow = children of one card |
 | schema-bracket-sections | + beside a bracket bar makes Section headings |
 | schema-box-link | Box-to-box line: same level, arrow head one level down, tap menu |
+| schema-auto-drop | Card dropped on a side half lands as sibling / child where shown, no overlaps (15 Dec 21:02) |
+| schema-auto-box | Box with this, title and new section on a border, palette bar with preset look, bend keeps right angles |
+| `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |

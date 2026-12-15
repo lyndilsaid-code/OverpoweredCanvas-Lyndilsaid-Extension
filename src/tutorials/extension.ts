@@ -740,7 +740,15 @@ const infinitePaper: TutorialDefinition = {
 	],
 };
 
-const schemaOf = (rt: TutorialRuntime) => (rt.root() as { schema?: { kind: string; form?: string }[] }).schema ?? [];
+const schemaOf = (rt: TutorialRuntime) => (rt.root() as { schema?: { id: string; kind: string; form?: string; pts?: { x: number; y: number }[] }[] }).schema ?? [];
+/** A card on a box's border (its title). */
+const titled = (rt: TutorialRuntime) =>
+	schemaOf(rt).some((b) => {
+		if (b.kind !== "box" || !b.pts) return false;
+		const xs = b.pts.map((p) => p.x);
+		const top = Math.min(...b.pts.map((p) => p.y));
+		return [...rt.canvas.nodes.values()].some((n) => n.y < top && n.y + n.height > top && n.x < Math.max(...xs) && n.x + n.width > Math.min(...xs));
+	});
 
 const schemaMode: TutorialDefinition = {
 	id: "schema-mode",
@@ -770,36 +778,49 @@ const schemaMode: TutorialDefinition = {
 			},
 		},
 		{
-			title: "tut.schema.box.title",
-			body: "tut.schema.box.body",
-			task: "tut.schema.box.task",
-			touch: "tut.schema.box.touch",
+			title: "tut.schema.drop.title",
+			body: "tut.schema.drop.body",
+			task: "tut.schema.drop.task",
+			touch: "tut.schema.drop.touch",
 			check: (rt) => schemaOf(rt).some((s) => s.kind === "box"),
-			demo: (rt) => paperOf(rt)?.schemaAuto("box", ["sc-a", "sc-b", "sc-c"]),
+			demo: (rt) => paperOf(rt)?.schemaDrop(["sc-c"], { kind: "group", target: "sc-a" }),
 		},
 		{
-			title: "tut.schema.sign.title",
-			body: "tut.schema.sign.body",
-			task: "tut.schema.sign.task",
-			touch: "tut.schema.sign.touch",
-			check: (rt) => schemaOf(rt).some((s) => s.kind === "conseq" || s.kind === "dots" || s.kind === "head"),
-			demo: (rt) => paperOf(rt)?.schemaAuto("conseqDown", ["sc-a"]),
+			title: "tut.schema.border.title",
+			body: "tut.schema.border.body",
+			task: "tut.schema.border.task",
+			touch: "tut.schema.border.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "bar" || s.kind === "link") || schemaOf(rt).filter((s) => s.kind === "box").length > 1 || titled(rt),
+			demo: (rt) => {
+				const box = schemaOf(rt).find((s) => s.kind === "box");
+				if (box) paperOf(rt)?.schemaDrop(["sc-b"], { kind: "title", box: box.id });
+			},
 		},
 		{
-			title: "tut.schema.auto.title",
-			body: "tut.schema.auto.body",
-			task: "tut.schema.auto.task",
-			touch: "tut.schema.auto.touch",
-			check: (rt) => schemaOf(rt).some((s) => s.kind === "bar"),
-			demo: (rt) => paperOf(rt)?.schemaAuto("barRight", ["sc-a"]),
+			title: "tut.schema.symbols.title",
+			body: "tut.schema.symbols.body",
+			task: "tut.schema.symbols.task",
+			touch: "tut.schema.symbols.touch",
+			check: (rt) => schemaOf(rt).some((s) => s.kind === "bar" || s.kind === "conseq" || s.kind === "dots" || s.kind === "head"),
+			demo: (rt) => {
+				const a = rt.canvas.nodes.get("sc-a");
+				if (a) paperOf(rt)?.schemaPlace("arrow", null, { x: a.x + a.width / 2, y: a.y + a.height + 40 });
+			},
 		},
 		{
-			title: "tut.schema.link.title",
-			body: "tut.schema.link.body",
-			task: "tut.schema.link.task",
-			touch: "tut.schema.link.touch",
-			check: (rt) => schemaOf(rt).some((s) => s.kind === "link"),
-			demo: (rt) => paperOf(rt)?.schemaAuto("link", ["sc-b"]),
+			title: "tut.schema.edit.title",
+			body: "tut.schema.edit.body",
+			task: "tut.schema.edit.task",
+			touch: "tut.schema.edit.touch",
+			check: (rt) => !!activeDocument.querySelector(".opc-schema-sel"),
+			demo: (rt) => {
+				const s = schemaOf(rt).find((x) => x.kind !== "box") ?? schemaOf(rt)[0];
+				if (s) paperOf(rt)?.schemaSelect(s.id);
+			},
+		},
+		{
+			title: "tut.schema.pens.title",
+			body: "tut.schema.pens.body",
 		},
 		{
 			title: "tut.schema.outline.title",

@@ -3,6 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { DEFAULT_PRESETS, type SchemaPreset } from "../schema/auto";
 import { lassoHost } from "../lasso/api";
 import { autoResizeHost } from "../auto-resize/api";
 import { autoLayoutHost } from "../auto-layout/api";
@@ -39,6 +40,34 @@ interface Settings {
 	schemaConseqText: string;
 	/** Schema mode: how outline headings past H6 are written (collapsible callout, bold item, H6). */
 	schemaDeep: "callout" | "bold" | "h6";
+	/** Schema mode, automatic: the looks of bars and brackets (color, width, heading level). */
+	schemaPresets: SchemaPreset[];
+	/** Schema mode, automatic: dots shown by themselves between cards side by side. */
+	schemaAutoDots: boolean;
+	/** Schema mode: the drawing pens (box, sign, connector) on the schema bar (set aside for now, 15 Dec). */
+	schemaPens: boolean;
+}
+
+/** Presets as saved: kept when they make sense, else the ready-made ones. */
+function readPresets(raw: unknown): SchemaPreset[] {
+	if (!Array.isArray(raw)) return DEFAULT_PRESETS.map((p) => ({ ...p }));
+	const out: SchemaPreset[] = [];
+	const ids = new Set<string>();
+	for (const x of raw) {
+		if (!x || typeof x !== "object") continue;
+		const r = x as Partial<SchemaPreset>;
+		const id = typeof r.id === "string" && r.id && !ids.has(r.id) ? r.id : `p${out.length + 1}-${Math.random().toString(36).slice(2, 6)}`;
+		ids.add(id);
+		out.push({
+			id,
+			name: typeof r.name === "string" ? r.name.slice(0, 40) : "",
+			color: typeof r.color === "string" && /^#[0-9a-f]{6}$/i.test(r.color) ? r.color : "",
+			width: typeof r.width === "number" && r.width >= 0.5 && r.width <= 24 ? r.width : 2,
+			level: typeof r.level === "number" && Number.isInteger(r.level) && r.level >= 0 && r.level <= 9 ? r.level : 0,
+		});
+		if (out.length >= 20) break;
+	}
+	return out;
 }
 
 const ENTRY_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right", "edge"] as const;
@@ -60,12 +89,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout" },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout", schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })), schemaAutoDots: true, schemaPens: false },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", schemaPresets: readPresets(r.schemaPresets), schemaAutoDots: r.schemaAutoDots !== false, schemaPens: r.schemaPens === true, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -352,6 +381,15 @@ export const infinitePaperModule = defineModule<Settings>({
 				d.setValue(ctx.settings.schemaDeep).onChange((v) => void ctx.updateSettings({ schemaDeep: v as "callout" | "bold" | "h6" }));
 			});
 		new Setting(el)
+			.setName(ctx.t("schema.autoDots.name"))
+			.setDesc(ctx.t("schema.autoDots.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.schemaAutoDots).onChange((v) => void ctx.updateSettings({ schemaAutoDots: v })));
+		new Setting(el)
+			.setName(ctx.t("schema.pens.name"))
+			.setDesc(ctx.t("schema.pens.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.schemaPens).onChange((v) => void ctx.updateSettings({ schemaPens: v })));
+		presetSettings(el, ctx);
+		new Setting(el)
 			.setName(ctx.t("infinitePaper.motherCopy.name"))
 			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.motherCopy).onChange((v) => void ctx.updateSettings({ motherCopy: v })));
@@ -372,3 +410,39 @@ export const infinitePaperModule = defineModule<Settings>({
 			.addToggle((tg) => tg.setValue(ctx.settings.linkNames).onChange((v) => void ctx.updateSettings({ linkNames: v }).then(() => infinitePaperHost.refreshAll?.())));
 	},
 });
+
+/** Settings: the schema presets (bars and brackets): name, color, width, heading level; add, remove, ready-made again. */
+function presetSettings(el: HTMLElement, ctx: ModuleContext<Settings>): void {
+	const wrap = el.createDiv({ cls: "opc-schema-presets" });
+	const draw = () => {
+		wrap.empty();
+		new Setting(wrap).setName(ctx.t("schema.presets.name")).setDesc(ctx.t("schema.presets.desc")).setHeading();
+		const list = ctx.settings.schemaPresets;
+		const save = (next: SchemaPreset[]) => void ctx.updateSettings({ schemaPresets: next }).then(draw);
+		list.forEach((p, i) => {
+			const set = (patch: Partial<SchemaPreset>) => save(list.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+			const row = new Setting(wrap).setName(ctx.t("schema.presets.item", { n: String(i + 1) }));
+			row.addText((tx) => tx.setPlaceholder(ctx.t("schema.presets.label")).setValue(p.name).onChange((v) => {
+				list[i] = { ...list[i]!, name: v.slice(0, 40) };
+				void ctx.updateSettings({ schemaPresets: [...list] });
+			}));
+			row.addColorPicker((c) => c.setValue(p.color || "#888888").onChange((v) => set({ color: v })));
+			row.addExtraButton((b) => b.setIcon("rotate-ccw").setTooltip(ctx.t("schema.presets.textColor")).onClick(() => set({ color: "" })));
+			row.addDropdown((d) => {
+				for (const w of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) d.addOption(String(w), ctx.t("schema.presets.width", { n: String(w) }));
+				if (![1, 1.5, 2, 2.5, 3, 4, 5, 6, 8].includes(p.width)) d.addOption(String(p.width), ctx.t("schema.presets.width", { n: String(p.width) }));
+				d.setValue(String(p.width)).onChange((v) => set({ width: Number(v) }));
+			});
+			row.addDropdown((d) => {
+				d.addOption("0", ctx.t("schema.presets.noLevel"));
+				for (let l = 1; l <= 9; l++) d.addOption(String(l), "+".repeat(l));
+				d.setValue(String(p.level)).onChange((v) => set({ level: Number(v) }));
+			});
+			row.addExtraButton((b) => b.setIcon("trash-2").setTooltip(ctx.t("schema.presets.remove")).onClick(() => save(list.filter((_, k) => k !== i))));
+		});
+		new Setting(wrap)
+			.addButton((b) => b.setButtonText(ctx.t("schema.presets.add")).onClick(() => save([...list, { id: `p${Date.now().toString(36)}`, name: "", color: "", width: 2, level: 0 }])))
+			.addButton((b) => b.setButtonText(ctx.t("schema.presets.reset")).onClick(() => save(DEFAULT_PRESETS.map((p) => ({ ...p })))));
+	};
+	draw();
+}
