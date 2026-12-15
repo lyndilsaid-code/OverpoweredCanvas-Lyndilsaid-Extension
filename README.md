@@ -144,7 +144,7 @@ show as bullet entries with their levels, quotes from PDF++ in their highlight c
 lines as a space (add or remove one from the picked entries). While a drawer is shown, text you
 select in a PDF with PDF++ goes straight into its current section (the highlighter button turns it
 off; PDF++'s own auto-paste waits meanwhile and comes back when the drawer closes). A new entry draws only itself (the list keeps its place and scrolls down to it only when it is out of sight), and the **All** chip shows every color together in the order taken. A tap on an entry makes it the insertion point: what comes in goes right below it, in order, instead of at the end (tap it again to go back to the end). Entries already
-used get a check and are struck through; the next one is highlighted and scrolled to, and the one placed last stays marked in orange; the target button turns the scrolling by itself off (the list then stays still, also for new entries). Up to six
+used get a check and are struck through; the next one is highlighted and scrolled to, and the one placed last stays marked in orange; the target button turns the scrolling by itself off (the list then stays still, also for new entries). The arrows button (and a setting) lays the entries side by side, left to right, wrapping into rows, with a width you set. Up to six
 drawers can be open at once (the ⧉ button), each with its own section. The first drawer can also be a **column** at the left or right (the button next to ×, or the settings): the rest of the window gets narrower instead of being covered; drag its inner edge for its width. **A− / A+** (and a setting) make the entries' text smaller or bigger. Its button is in the side
 bar of the canvas, in the grid's bar, in the infinite map's bar and on the walking pad of the columns; its commands (new
 section, find a note, empty, capture) are in its own buttons too. Images in entries are dragged as
@@ -288,7 +288,7 @@ them at the same level, in that order, and with an arrow head drawn at its end t
 **Sign pen** (dots = same level; a bracket bar ⊢—⊣ under cards joined by dots keeps them as one row; a bar with ticks
 and an arrow from its middle, a short bar with an arrow head across it or a curly brace = consequence of all the cards
 before, under a line at their level; a plain arrow from a card = what it points at goes straight under that card;
-H by a card = heading; +, ++, +++ by a bar = the level of the section under it; an arrow head on a bar = the order of
+H by a card = heading; +, ++, +++ by a bar = the level of the section under it, and by a bracket bar = the cards it holds become a heading of that level (text: Section), with what follows forming the next one; an arrow head on a bar = the order of
 its sections; tap a consequence sign or a box connector to choose what it writes or its level), the **Connector pen**
 (from a card to a box: the part inside the card's box is hidden, the box shows the card's text as its title, and past
 the sheet's edge it asks for a new page as connectors do; from box to box with no arrow head: same level) and the **Schema eraser** (tap a box, bar, sign, or one arrow or tag of a bar). With

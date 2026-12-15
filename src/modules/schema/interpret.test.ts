@@ -203,4 +203,14 @@ describe("schema mode: reading the drawing", () => {
 		];
 		expect(shape(interpret({ cards, shapes, consequence: "So" }))).toEqual(["A", "B", "C", ["So", [["D", ["E", "F", "G"]]]]]);
 	});
+	it("bracket bars with + tags make section headings (15 Dec 19:33)", () => {
+		const c = (id: string, x: number, y: number): SchemaCard => ({ id, text: id, x, y, w: 130, h: 130 });
+		const cards = [c("A", 1090, 700), c("B", 1320, 705), c("C", 1495, 720), c("D", 1115, 905), c("E", 1335, 915), c("F", 1105, 1200), c("G", 1295, 1190)];
+		const shapes: SchemaShape[] = [
+			{ id: "box", kind: "box", form: "rect", pts: [p(995, 650), p(1660, 680), p(1655, 1410), p(995, 1375)] },
+			{ id: "plus", kind: "dots", bracket: true, level: 1, pts: [p(1295, 870), p(1575, 885)] },
+			{ id: "plus2", kind: "dots", bracket: true, level: 2, pts: [p(1135, 1090), p(1515, 1090)] },
+		];
+		expect(shape(interpret({ cards, shapes, section: "S" }))).toEqual(["A", ["# S", ["B", "C"]], ["# S", [["## S", ["D", "E"]], ["## S", ["F", "G"]]]]]);
+	});
 });

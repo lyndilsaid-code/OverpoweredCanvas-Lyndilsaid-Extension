@@ -12,7 +12,7 @@ import { convert } from "../../geometry/frames";
 import type { SchemaShape } from "../../data/schema-shapes";
 import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } from "../schema/geometry";
 import { interpret } from "../schema/interpret";
-import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaItem, SchemaLink } from "../schema/model";
+import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
@@ -135,7 +135,7 @@ export class SchemaTool {
 		const shapes = this.local().map(({ src: _src, ...s }) => s as SchemaShape);
 		const cards: SchemaCard[] = this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text }));
 		const pages = this.host.sheets();
-		return interpret({ cards, shapes, ...(pages.length ? { pages } : {}), defaultPreset: this.host.preset() });
+		return interpret({ cards, shapes, ...(pages.length ? { pages } : {}), defaultPreset: this.host.preset(), section: this.host.t("schema.sectionText") });
 	}
 
 	// ---------------------------------------------------------------- input
@@ -296,6 +296,18 @@ export class SchemaTool {
 			}
 			case "plus": {
 				const bar = near(sign.at, 90 / z);
+				// A bracket bar nearer than any bar: its cards become a heading of that level.
+				let bracket: { s: Local; d: number } | null = null;
+				for (const s of this.local()) {
+					if (s.kind !== "dots" || !s.bracket || s.pts.length < 2) continue;
+					const d = toPolyline(s.pts, sign.at);
+					if (d <= 90 / z && (!bracket || d < bracket.d)) bracket = { s, d };
+				}
+				if (bracket && (!bar || bar.kind !== "bar" || bracket.d < toPolyline(bar.pts, sign.at))) {
+					const src = bracket.s.src as SchemaDots;
+					swap(src, { ...src, level: sign.level });
+					break;
+				}
 				if (!bar || bar.kind !== "bar") {
 					this.host.notice("schema.sign.plusNoBar");
 					break;
@@ -737,6 +749,18 @@ export class SchemaTool {
 						path([a, z2]);
 						path([{ x: a.x - nx, y: a.y - ny }, { x: a.x + nx, y: a.y + ny }]);
 						path([{ x: z2.x - nx, y: z2.y - ny }, { x: z2.x + nx, y: z2.y + ny }]);
+						if (s.level) {
+							// Its + tag, beside the middle of the bar.
+							const [mx, my] = S({ x: (a.x + z2.x) / 2, y: (a.y + z2.y) / 2 });
+							const len2 = Math.hypot(nx, ny) || 1;
+							g.save();
+							g.font = "bold 15px sans-serif";
+							g.textAlign = "center";
+							g.textBaseline = "middle";
+							g.fillStyle = g.strokeStyle;
+							g.fillText("+".repeat(Math.min(6, s.level)), mx + (Math.abs(nx) / len2) * 14, my + (Math.abs(ny) / len2) * 14);
+							g.restore();
+						}
 						break;
 					}
 					for (const p of s.pts) {

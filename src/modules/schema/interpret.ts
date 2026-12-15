@@ -29,6 +29,8 @@ export interface SchemaInput {
 	consequence?: string;
 	/** What a consequence sign without a preset of its own writes (default: the text above). */
 	defaultPreset?: ConseqPreset;
+	/** Text of the heading a bracket bar with + tags makes (it has no card of its own). */
+	section?: string;
 	/** How near counts as touching, in board units (default: from the cards' size). */
 	tol?: number;
 }
@@ -53,6 +55,7 @@ interface Zone {
 type Element = { kind: "card"; card: SchemaCard; rect: Rect } | { kind: "box"; region: Region; rect: Rect };
 
 const DEFAULT_CONSEQ = "Ne consegue che";
+const DEFAULT_SECTION = "Sezione";
 
 export function interpret(input: SchemaInput): SchemaItem[] {
 	const cards = input.cards.filter((c) => c.w > 0 && c.h > 0);
@@ -66,6 +69,9 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	const heads = input.shapes.filter((s): s is SchemaHead => s.kind === "head");
 	const links = input.shapes.filter((s): s is SchemaLink => s.kind === "link");
 	const consequenceText = input.consequence ?? DEFAULT_CONSEQ;
+	const sectionText = input.section ?? DEFAULT_SECTION;
+	/** Which element each item of a section's list stands for (set as the list is made). */
+	const itemElement = new Map<SchemaItem, Element>();
 	const rectOf = (c: SchemaCard): Rect => ({ x: c.x, y: c.y, w: c.w, h: c.h });
 
 	// ---- regions: pages (or one endless region), boxes nested by where their middle lies ----
@@ -368,7 +374,98 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		}
 		const ordered = sameLevelOrder(orderRects(els, (e) => e.rect));
 		const signs = conseqs.filter((s) => regionOfLine(s.pts) === r && zoneAt(r, midpointOf(s.pts)) === z);
-		return applyConsequences(ordered, signs, hd);
+		const brackets = dots.filter((d) => d.bracket && d.level && d.pts.length >= 2 && regionOfLine(d.pts) === r && zoneAt(r, midpointOf(d.pts)) === z);
+		return bracketSections(ordered, applyConsequences(ordered, signs, hd), hd, brackets);
+	};
+
+	/**
+	 * Bracket bars with + tags (15 Dec 19:33): the cards a bar holds become a heading of that level
+	 * (a heading of its own, with the section text), closed by the bar; what follows, up to the next
+	 * such bar, is a new heading of the same level. A deeper level with no open heading above it
+	 * gets one, so `+` (B, C) then `++` (D, E) then F, G reads # (B, C), # (## (D, E), ## (F, G)).
+	 */
+	const bracketSections = (els: Element[], top: SchemaItem[], hd: number, tagged: SchemaDots[]): SchemaItem[] => {
+		if (!tagged.length) return top;
+		const index = new Map(els.map((e, i) => [e, i]));
+		const groups = tagged
+			.map((d) => ({ level: d.level!, members: new Set(bracketHeld(d.pts, els)) }))
+			.filter((g) => g.members.size)
+			.map((g) => ({ ...g, last: Math.max(...[...g.members].map((e) => index.get(e)!)), item: null as SchemaItem | null }))
+			.sort((a, b) => a.last - b.last);
+		if (!groups.length) return top;
+		const out: SchemaItem[] = [];
+		/** Open headings by level (1 = the first under this section): they take more sections below. */
+		const open: (SchemaItem | null)[] = [];
+		const heading = (level: number, children: SchemaItem[]): SchemaItem => ({ text: sectionText, heading: hd + level, children });
+		const place = (level: number, item: SchemaItem) => {
+			let parent: SchemaItem | null = null;
+			for (let l = level - 1; l >= 1; l--) {
+				if (open[l]) {
+					parent = open[l]!;
+					break;
+				}
+			}
+			// Missing levels in between get a section heading of their own.
+			const from = parent ? parent.heading! - hd + 1 : 1;
+			for (let l = from; l < level; l++) {
+				const h = heading(l, []);
+				(parent ? parent.children : out).push(h);
+				open[l] = h;
+				parent = h;
+			}
+			(parent ? parent.children : out).push(item);
+		};
+		let current: { level: number; item: SchemaItem; closed: boolean } | null = null;
+		const groupOf = (e: Element | undefined) => (e ? groups.find((g) => g.members.has(e)) : undefined);
+		for (const it of top) {
+			const e = itemElement.get(it);
+			const g = groupOf(e);
+			if (g) {
+				const same = current && !current.closed && current.item === g.item;
+				if (!same) {
+					const h = heading(g.level, []);
+					g.item = h;
+					place(g.level, h);
+					open.length = g.level;
+					current = { level: g.level, item: h, closed: false };
+				}
+				current!.item.children.push(it);
+				if (index.get(e!) === g.last) {
+					current!.closed = true;
+					open[g.level] = null;
+				}
+				continue;
+			}
+			if (!current) {
+				out.push(it);
+				continue;
+			}
+			if (current.closed) {
+				// After a bar: the next section of the same level.
+				const h = heading(current.level, []);
+				place(current.level, h);
+				open.length = current.level;
+				open[current.level] = h;
+				current = { level: current.level, item: h, closed: false };
+			}
+			current.item.children.push(it);
+		}
+		return out;
+	};
+
+	/** The cards a bracket bar holds: those along its length, on its nearer side, up to about a card size away. */
+	const bracketHeld = (pts: Pt[], els: Element[]): Element[] => {
+		const a = pts[0]!;
+		const z = pts[pts.length - 1]!;
+		const len = Math.hypot(z.x - a.x, z.y - a.y) || 1;
+		const ux = (z.x - a.x) / len;
+		const uy = (z.y - a.y) / len;
+		const along = els.filter((e) => {
+			const c = center(e.rect);
+			const t = (c.x - a.x) * ux + (c.y - a.y) * uy;
+			return t >= -typical * 0.3 && t <= len + typical * 0.3 && touchDistance(e.rect, pts, false) <= typical * 1.2;
+		});
+		return bracketSide(pts, along);
 	};
 
 	/** Dots between cards spaced far apart: the nearest element on each side of them (within one and a half card sizes). */
@@ -399,6 +496,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	const applyConsequences = (els: Element[], signs: SchemaConseq[], hd: number): SchemaItem[] => {
 		const itemsOf = new Map<Element, SchemaItem[]>();
 		for (const e of els) itemsOf.set(e, e.kind === "card" ? [cardItem(e.card, hd)] : boxItems(e.region, hd));
+		for (const [e, list] of itemsOf) for (const it of list) itemElement.set(it, e);
 		const index = new Map(els.map((e, i) => [e, i]));
 		// Which sign each element is a consequence of: the nearest sign it lies after.
 		const sides = signs.map((s) => sidesOf(s, els));
@@ -406,7 +504,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 		const joined = new Map<Element, Element[]>();
 		for (const d of dots) {
 			let near = els.filter((e) => touchDistance(e.rect, d.pts, false) <= typical * 0.6);
-			if (d.bracket && d.pts.length >= 2) near = bracketSide(d.pts, near);
+			if (d.bracket && d.pts.length >= 2) near = bracketHeld(d.pts, els);
 			else near = [...new Set([...near, ...dotsNeighbours(d.pts, els)])];
 			for (const e of near) joined.set(e, [...new Set([...(joined.get(e) ?? [e]), ...near])]);
 		}

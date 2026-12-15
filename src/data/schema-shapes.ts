@@ -66,6 +66,8 @@ export interface SchemaDots extends SchemaPlace {
 	pts: Pt[];
 	/** A bar with a tick at each end (⊢—⊣) under or beside cards: they are one group, set apart from the others (pts = its two ends). */
 	bracket?: boolean;
+	/** On a bracket bar: + tags (1 = +, 2 = ++…): the cards it holds are a heading of that level. */
+	level?: number;
 }
 
 export interface SchemaHead extends SchemaPlace {

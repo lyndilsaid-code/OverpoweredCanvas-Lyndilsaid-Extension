@@ -344,3 +344,23 @@ body.opc-mod-drawer .opc-drawer.is-docked.is-left .opc-drawer-dock-edge {
 	left: auto;
 	right: -6px;
 }
+
+/* Entries side by side, left to right, wrapping into rows (the arrows button, or the settings). */
+body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-list {
+	display: flex;
+	flex-wrap: wrap;
+	align-content: flex-start;
+	align-items: stretch;
+	gap: 6px;
+}
+body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-entry {
+	flex: 0 0 var(--opc-drawer-entry-w, 220px);
+	max-width: 100%;
+	margin: 0;
+	border-color: var(--background-modifier-border);
+}
+/* Headings and spaces between entries still start a row of their own. */
+body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-entry.is-heading,
+body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-gap {
+	flex: 0 0 100%;
+}
