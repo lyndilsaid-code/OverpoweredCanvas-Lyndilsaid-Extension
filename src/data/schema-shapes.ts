@@ -29,6 +29,13 @@ export interface SchemaPlace {
 	page?: string;
 }
 
+/** How a bar, bracket or sign looks (automatic mode presets): the preset's id, its color ("" or none = text color) and line width. */
+export interface SchemaLook {
+	look?: string;
+	color?: string;
+	width?: number;
+}
+
 export interface SchemaBox extends SchemaPlace {
 	id: string;
 	kind: "box";
@@ -37,7 +44,7 @@ export interface SchemaBox extends SchemaPlace {
 	form: "rect" | "round" | "ellipse" | "poly";
 }
 
-export interface SchemaBar extends SchemaPlace {
+export interface SchemaBar extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "bar";
 	/** A polyline: two points for a straight bar, more for a bar with bends. */
@@ -48,7 +55,7 @@ export interface SchemaBar extends SchemaPlace {
 	tags?: { level: number; at: Pt }[];
 }
 
-export interface SchemaConseq extends SchemaPlace {
+export interface SchemaConseq extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "conseq";
 	/** The bar (or the brace's spine) as a polyline. */
@@ -60,7 +67,7 @@ export interface SchemaConseq extends SchemaPlace {
 	preset?: ConseqPreset;
 }
 
-export interface SchemaDots extends SchemaPlace {
+export interface SchemaDots extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "dots";
 	pts: Pt[];

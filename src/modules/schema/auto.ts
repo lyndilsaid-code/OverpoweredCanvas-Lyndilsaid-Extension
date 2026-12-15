@@ -1,0 +1,859 @@
+/**
+ * Schema mode, automatic placing (Lyndilsaid Extension, 15 Dec 21:00): where a card dropped with
+ * the indicators goes, and which symbols are made, so that the outline read by `interpret` is the
+ * one the indicator promised. Pure: cards and symbols in, new places and symbols out. Coordinates
+ * are one frame (the camera's).
+ *
+ * Nothing already placed is drawn again or reflowed: room is made by moving what lies past a line
+ * (`insertSpace`), the way the grid makes room for a card, and boxes grow along with what they hold.
+ */
+import { boundsOf, center, inside, rectPoly, area, type Rect } from "./geometry";
+import { snapBarEnds } from "./recognize";
+import type { Pt, SchemaBar, SchemaBox, SchemaConseq, SchemaDots, SchemaHead, SchemaLink, SchemaShape } from "./model";
+
+export type Side = "left" | "right" | "top" | "bottom";
+export const SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
+
+export interface AutoCard {
+	id: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+export interface AutoState {
+	cards: readonly AutoCard[];
+	shapes: readonly SchemaShape[];
+	/** The room between cards (board units); boxes keep this much inside their outline. */
+	gap: number;
+	newId(): string;
+}
+
+/** A choice an indicator offers while cards are dragged. */
+export type DropOption =
+	| { kind: "sibling" | "child"; side: Side; target: string }
+	| { kind: "group"; target: string }
+	| { kind: "title"; box: string }
+	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string };
+
+export interface DropResult {
+	/** New top-left corners of the cards that move (the dropped ones included). */
+	moves: Map<string, Pt>;
+	shapes: SchemaShape[];
+	/** Where the dropped cards should be in the end (their bounds), for the placement check. */
+	placed: Rect;
+}
+
+/** A symbol of the palette. */
+export type SymbolKind = "box" | "bar" | "short" | "dots" | "bracket" | "arrow" | "conseq" | "brace" | "head";
+
+/** How a bar or bracket looks and what level it gives (settings: Schema presets). */
+export interface SchemaPreset {
+	id: string;
+	name: string;
+	/** "" = the text color. */
+	color: string;
+	width: number;
+	/** Heading level its section (or the cards it holds) gets; 0 = none. */
+	level: number;
+}
+
+export const DEFAULT_PRESETS: readonly SchemaPreset[] = [
+	{ id: "p1", name: "+", color: "#8b5cf6", width: 4, level: 1 },
+	{ id: "p2", name: "++", color: "#3b82f6", width: 3, level: 2 },
+	{ id: "p3", name: "+++", color: "#10b981", width: 2.5, level: 3 },
+	{ id: "plain", name: "—", color: "", width: 2, level: 0 },
+];
+
+const EPS = 0.01;
+
+// ------------------------------------------------------------------------------------- helpers
+
+const rectOf = (c: AutoCard): Rect => ({ x: c.x, y: c.y, w: c.w, h: c.h });
+const overlaps = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+const pad = (r: Rect, p: number): Rect => ({ x: r.x - p, y: r.y - p, w: r.w + 2 * p, h: r.h + 2 * p });
+const union = (rs: readonly Rect[]): Rect => boundsOf(rs.flatMap((r) => rectPoly(r)));
+
+/** Every point of a symbol, so a move or a stretch reaches all of them. */
+export function mapShape<T extends SchemaShape>(s: T, f: (p: Pt) => Pt): T {
+	switch (s.kind) {
+		case "box":
+		case "dots":
+		case "link":
+			return { ...s, pts: s.pts.map(f) };
+		case "bar":
+			return { ...s, pts: s.pts.map(f), ...(s.arrows ? { arrows: s.arrows.map(f) } : {}), ...(s.tags ? { tags: s.tags.map((t) => ({ level: t.level, at: f(t.at) })) } : {}) };
+		case "conseq":
+			return { ...s, pts: s.pts.map(f), toward: f(s.toward) };
+		case "head":
+			return { ...s, at: f(s.at) };
+	}
+	return s;
+}
+
+export function shapePoints(s: SchemaShape): Pt[] {
+	switch (s.kind) {
+		case "head":
+			return [s.at];
+		case "conseq":
+			return [...s.pts, s.toward];
+		case "bar":
+			return [...s.pts, ...(s.arrows ?? []), ...(s.tags ?? []).map((t) => t.at)];
+		default:
+			return [...s.pts];
+	}
+}
+
+/** A box's bounds (boxes made here are rectangles). */
+export const boxRect = (b: SchemaBox): Rect => boundsOf(b.pts);
+
+/** The innermost box around a point. */
+export function boxAt(shapes: readonly SchemaShape[], p: Pt, not?: string): SchemaBox | null {
+	let best: SchemaBox | null = null;
+	for (const s of shapes) {
+		if (s.kind !== "box" || s.id === not || !inside(s.pts, p)) continue;
+		if (!best || area(s.pts) < area(best.pts)) best = s;
+	}
+	return best;
+}
+
+/** The work copy an operation changes. */
+class Plan {
+	cards: Map<string, Rect>;
+	shapes: SchemaShape[];
+	moved = new Set<string>();
+
+	constructor(
+		state: AutoState,
+		private readonly fixed: ReadonlySet<string>,
+	) {
+		this.cards = new Map(state.cards.filter((c) => !fixed.has(c.id)).map((c) => [c.id, rectOf(c)]));
+		this.shapes = state.shapes.map((s) => mapShape(s, (p) => ({ ...p })));
+	}
+
+	/**
+	 * Makes room: what lies past the line `axis = at` (beyond it in `dir`) and across the band moves
+	 * by `delta` in `dir`. Cards move whole (by their middle); symbols move point by point, so a box
+	 * across the line grows and a bar across it stretches.
+	 */
+	insertSpace(axis: "x" | "y", at: number, delta: number, band: [number, number], dir: 1 | -1 = 1): void {
+		if (delta <= 0) return;
+		const cross = axis === "x" ? "y" : "x";
+		const past = (v: number) => (dir > 0 ? v >= at : v <= at);
+		const inBand = (lo: number, hi: number) => hi >= band[0] - EPS && lo <= band[1] + EPS;
+		for (const [id, r] of this.cards) {
+			const lo = cross === "x" ? r.x : r.y;
+			const len = cross === "x" ? r.w : r.h;
+			const mid = axis === "x" ? r.x + r.w / 2 : r.y + r.h / 2;
+			if (!inBand(lo, lo + len) || !past(mid)) continue;
+			if (axis === "x") r.x += dir * delta;
+			else r.y += dir * delta;
+			this.moved.add(id);
+		}
+		this.shapes = this.shapes.map((s) => {
+			const pts = shapePoints(s);
+			const b = boundsOf(pts);
+			const lo = cross === "x" ? b.x : b.y;
+			const len = cross === "x" ? b.w : b.h;
+			if (!inBand(lo, lo + len)) return s;
+			return mapShape(s, (p) => (past(p[axis]) ? { ...p, [axis]: p[axis] + dir * delta } : p));
+		});
+	}
+
+	box(id: string): SchemaBox | undefined {
+		return this.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === id);
+	}
+
+	setShape(s: SchemaShape): void {
+		const i = this.shapes.findIndex((x) => x.id === s.id);
+		if (i >= 0) this.shapes[i] = s;
+		else this.shapes.push(s);
+	}
+
+	/** The boxes around a point, innermost first. */
+	boxesAround(p: Pt, not?: string): SchemaBox[] {
+		return this.shapes.filter((s): s is SchemaBox => s.kind === "box" && s.id !== not && inside(s.pts, p)).sort((a, b) => area(a.pts) - area(b.pts));
+	}
+
+	/**
+	 * Pushes cards and boxes that overlap `r` out of it (to the right or down, whichever is nearer
+	 * to their place), so a new box or card never sits on others. `keep`: cards inside `r`.
+	 */
+	clear(r: Rect, keep: ReadonlySet<string>, gap: number, own?: string): void {
+		for (let round = 0; round < 12; round++) {
+			let hit: Rect | null = null;
+			for (const [id, c] of this.cards) if (!keep.has(id) && overlaps(c, r, gap / 2 - EPS)) {
+				hit = c;
+				break;
+			}
+			if (!hit) for (const s of this.shapes) {
+				if (s.kind !== "box" || s.id === own) continue;
+				const b = boxRect(s);
+				// Boxes around `r` grow with what moves; only boxes beside or inside it are in the way.
+				if (b.x <= r.x + EPS && b.y <= r.y + EPS && b.x + b.w >= r.x + r.w - EPS && b.y + b.h >= r.y + r.h - EPS) continue;
+				if (overlaps(b, r, gap / 2 - EPS) && !(r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h && [...keep].some((k) => { const kc = this.cards.get(k); return kc && inside(s.pts, center(kc)); }))) {
+					hit = b;
+					break;
+				}
+			}
+			if (!hit) return;
+			const right = r.x + r.w + gap - hit.x;
+			const down = r.y + r.h + gap - hit.y;
+			if (right <= down) this.insertSpace("x", hit.x - EPS, right, [r.y, r.y + r.h]);
+			else this.insertSpace("y", hit.y - EPS, down, [r.x, r.x + r.w]);
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------- drops
+
+/** What a point while dragging is over: a card (not a dragged one) or the border of a box. */
+export function hoverAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, near: number): { card: string } | { box: string; side: Side } | null {
+	let card: AutoCard | null = null;
+	for (const c of state.cards) {
+		if (moving.has(c.id)) continue;
+		if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h && (!card || c.w * c.h < card.w * card.h)) card = c;
+	}
+	if (card) return { card: card.id };
+	let best: { box: string; side: Side; d: number } | null = null;
+	for (const s of state.shapes) {
+		if (s.kind !== "box") continue;
+		const b = boxRect(s);
+		if (p.x < b.x - near || p.x > b.x + b.w + near || p.y < b.y - near || p.y > b.y + b.h + near) continue;
+		const ds: [Side, number][] = [
+			["left", Math.abs(p.x - b.x)],
+			["right", Math.abs(p.x - b.x - b.w)],
+			["top", Math.abs(p.y - b.y)],
+			["bottom", Math.abs(p.y - b.y - b.h)],
+		];
+		for (const [side, d] of ds) if (d <= near && (!best || d < best.d)) best = { box: s.id, side, d };
+	}
+	return best ? { box: best.box, side: best.side } : null;
+}
+
+/** The options an indicator set offers for what is under the point. */
+export function dropOptions(state: AutoState, hover: NonNullable<ReturnType<typeof hoverAt>>, moving: ReadonlySet<string> = new Set()): DropOption[] {
+	if ("card" in hover) {
+		const t = hover.card;
+		return [{ kind: "group", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }])];
+	}
+	const { box, side } = hover;
+	const b = state.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === box);
+	const hasTitle = !!b && state.cards.some((c) => !moving.has(c.id) && crossesRect(rectOf(c), boxRect(b)));
+	return [...(side === "top" && !hasTitle ? [{ kind: "title", box } as DropOption] : []), { kind: "section", side, box }, { kind: "childBox", side, box }, { kind: "siblingBox", side, box }];
+}
+
+/** A card lies across a rectangle's outline (a box's title). */
+function crossesRect(c: Rect, b: Rect): boolean {
+	const inX = c.x < b.x + b.w && c.x + c.w > b.x;
+	const inY = c.y < b.y + b.h && c.y + c.h > b.y;
+	if (!inX || !inY) return false;
+	const fully = c.x >= b.x && c.y >= b.y && c.x + c.w <= b.x + b.w && c.y + c.h <= b.y + b.h;
+	return !fully;
+}
+
+/** Applies a drop choice: the dropped cards' new place, the cards moved to make room, the symbols made. */
+export function applyDrop(state: AutoState, movingIds: readonly string[], opt: DropOption): DropResult | null {
+	const moving = state.cards.filter((c) => movingIds.includes(c.id));
+	if (!moving.length) return null;
+	const fixed = new Set(movingIds);
+	const plan = new Plan(state, fixed);
+	const M = union(moving.map(rectOf));
+	const g = state.gap;
+	let place: Pt | null = null;
+	const bandOf = (t: Rect, axis: "x" | "y"): [number, number] => {
+		// Rows move whole inside a box (its columns stay lined up); outside one, only the target's row.
+		const box = plan.boxesAround(center(t))[0];
+		const r = box ? boxRect(box) : t;
+		return axis === "x" ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
+	};
+
+	switch (opt.kind) {
+		case "sibling":
+		case "child": {
+			const t0 = plan.cards.get(opt.target);
+			if (!t0) return null;
+			const far = opt.kind === "child" ? 3 * g : g;
+			const s = opt.side;
+			const axis = s === "left" || s === "right" ? "x" : "y";
+			const size = axis === "x" ? M.w : M.h;
+			if (s === "right" || s === "bottom") {
+				const end = axis === "x" ? t0.x + t0.w : t0.y + t0.h;
+				plan.insertSpace(axis, end + EPS, size + far, bandOf(t0, axis));
+			} else {
+				// The target and what follows it make room; the dropped cards take its place.
+				plan.insertSpace(axis, (axis === "x" ? t0.x : t0.y) - EPS, size + far, bandOf(t0, axis));
+			}
+			const t = plan.cards.get(opt.target)!;
+			const cx = t.x + t.w / 2 - M.w / 2;
+			const cy = t.y + t.h / 2 - M.h / 2;
+			const alignX = opt.kind === "child" ? cx : t.x;
+			const alignY = opt.kind === "child" ? cy : t.y;
+			place =
+				s === "right" ? { x: t.x + t.w + far, y: alignY } : s === "left" ? { x: t.x - far - M.w, y: alignY } : s === "bottom" ? { x: alignX, y: t.y + t.h + far } : { x: alignX, y: t.y - far - M.h };
+			if (opt.kind === "child") {
+				const to: Rect = { x: place.x, y: place.y, w: M.w, h: M.h };
+				const a = edgeMid(t, s, g * 0.35);
+				const z = edgeMid(to, opposite(s), g * 0.35);
+				// Straight across when the two lie side by side.
+				const tail = s === "left" || s === "right" ? { x: a.x, y: (a.y + z.y) / 2 } : { x: (a.x + z.x) / 2, y: a.y };
+				const tip = s === "left" || s === "right" ? { x: z.x, y: tail.y } : { x: tail.x, y: z.y };
+				const dir = unit(tail, tip);
+				const arrow: SchemaConseq = { id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * g * 0.3, y: tip.y + dir.y * g * 0.3 } };
+				plan.shapes.push(arrow);
+			}
+			break;
+		}
+		case "group": {
+			const t0 = plan.cards.get(opt.target);
+			if (!t0) return null;
+			const pd = g;
+			const around = plan.boxesAround(center(t0))[0];
+			// Room for the dropped cards beside the target, and for the new box's padding.
+			plan.insertSpace("x", t0.x + t0.w + EPS, M.w + g + 2 * pd, bandOf(t0, "x"));
+			const t = plan.cards.get(opt.target)!;
+			place = { x: t.x + t.w + g, y: t.y };
+			const inner = union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]);
+			const R = pad(inner, pd);
+			const keep = new Set([opt.target, ...movingIds]);
+			if (around) {
+				// A box inside a box: make room on the left and above too, inside the outer box only.
+				const ab = boxRect(around);
+				plan.insertSpace("x", t.x - EPS, pd, [ab.y, ab.y + ab.h]);
+				plan.insertSpace("y", t.y - EPS, pd, [R.x, R.x + R.w]);
+			}
+			const t2 = plan.cards.get(opt.target)!;
+			if (around) place = { x: t2.x + t2.w + g, y: t2.y };
+			const R2 = pad(union([t2, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
+			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2) };
+			plan.clear(R2, keep, g, box.id);
+			plan.shapes.push(box);
+			break;
+		}
+		case "title": {
+			const box = plan.box(opt.box);
+			if (!box) return null;
+			const b = boxRect(box);
+			place = { x: b.x + g, y: b.y - M.h / 2 };
+			// What is inside under the title's lower half goes down.
+			const top = Math.min(...[...plan.cards.values()].filter((c) => inside(box.pts, center(c))).map((c) => c.y), Infinity);
+			const need = b.y + M.h / 2 + g - top;
+			if (Number.isFinite(top) && need > 0) {
+				const keepTop = b.y + EPS;
+				plan.insertSpace("y", keepTop, need, [b.x, b.x + b.w]);
+			}
+			break;
+		}
+		case "section": {
+			const box = plan.box(opt.box);
+			if (!box) return null;
+			const b = boxRect(box);
+			const s = opt.side;
+			const axis = s === "left" || s === "right" ? "x" : "y";
+			const delta = (axis === "x" ? M.w : M.h) + 2 * g;
+			const band: [number, number] = axis === "x" ? [b.y, b.y + b.h] : [b.x, b.x + b.w];
+			const titleCards = [...plan.cards.entries()].filter(([, c]) => crossesRect(c, b) && c.y < b.y + EPS + c.h).map(([id]) => id);
+			const titleBottom = Math.max(b.y, ...titleCards.map((id) => plan.cards.get(id)!.y + plan.cards.get(id)!.h));
+			// The box grows outward on that side; what is past it moves away; nothing inside reflows.
+			if (s === "right" || s === "bottom") {
+				const edge = axis === "x" ? b.x + b.w : b.y + b.h;
+				plan.insertSpace(axis, edge + EPS, delta, band);
+				plan.setShape(mapShape(plan.box(opt.box)!, (p) => (Math.abs(p[axis] - edge) < EPS ? { ...p, [axis]: p[axis] + delta } : p)));
+				const bar: Pt[] = axis === "x" ? [{ x: edge, y: b.y }, { x: edge, y: b.y + b.h }] : [{ x: b.x, y: edge }, { x: b.x + b.w, y: edge }];
+				plan.shapes.push({ id: state.newId(), kind: "bar", pts: bar } as SchemaBar);
+				place = axis === "x" ? { x: edge + g, y: titleBottom + g } : { x: b.x + g, y: edge + g };
+			} else {
+				const edge = axis === "x" ? b.x : b.y;
+				plan.insertSpace(axis, edge - EPS, delta, band, -1);
+				plan.setShape(mapShape(plan.box(opt.box)!, (p) => (Math.abs(p[axis] - edge) < EPS ? { ...p, [axis]: p[axis] - delta } : p)));
+				// A title on the top border goes up with it.
+				if (s === "top") for (const id of titleCards) {
+					plan.cards.get(id)!.y -= delta;
+					plan.moved.add(id);
+				}
+				const nb = boxRect(plan.box(opt.box)!);
+				const bar: Pt[] = axis === "x" ? [{ x: edge, y: nb.y }, { x: edge, y: nb.y + nb.h }] : [{ x: nb.x, y: edge }, { x: nb.x + nb.w, y: edge }];
+				plan.shapes.push({ id: state.newId(), kind: "bar", pts: bar } as SchemaBar);
+				const tb = s === "top" ? Math.max(nb.y, ...titleCards.map((id) => plan.cards.get(id)!.y + plan.cards.get(id)!.h)) : titleBottom;
+				place = axis === "x" ? { x: nb.x + g, y: tb + g } : { x: nb.x + g, y: tb + g };
+			}
+			break;
+		}
+		case "childBox":
+		case "siblingBox": {
+			const box = plan.box(opt.box);
+			if (!box) return null;
+			const b = boxRect(box);
+			const s = opt.side;
+			const W = M.w + 2 * g;
+			const H = M.h + 2 * g;
+			const far = 4 * g;
+			const nb: Rect =
+				s === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : s === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : s === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
+			const id = state.newId();
+			const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb) };
+			const busy = [...plan.cards.values()].some((c) => overlaps(c, nb, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== box.id && overlaps(boxRect(x), nb, g) && !inside(x.pts, center(nb)));
+			if (busy) {
+				// Room beside the box: what is past it on that side moves away.
+				const axis = s === "left" || s === "right" ? "x" : "y";
+				const band: [number, number] = axis === "x" ? [nb.y, nb.y + nb.h] : [nb.x, nb.x + nb.w];
+				const edge = s === "right" ? b.x + b.w : s === "left" ? b.x : s === "bottom" ? b.y + b.h : b.y;
+				plan.insertSpace(axis, edge + (s === "right" || s === "bottom" ? EPS : -EPS), (axis === "x" ? W : H) + far, band, s === "right" || s === "bottom" ? 1 : -1);
+			}
+			plan.shapes.push(nbox);
+			place = { x: nb.x + g, y: nb.y + g };
+			if (opt.kind === "childBox") {
+				const a = edgeMid(b, s, 0);
+				const z = edgeMid(nb, opposite(s), 0);
+				const pts = s === "left" || s === "right" ? [{ x: a.x, y: z.y }, z] : [{ x: z.x, y: a.y }, z];
+				plan.shapes.push({ id: state.newId(), kind: "link", from: box.id, to: [id], pts } as SchemaLink);
+			}
+			break;
+		}
+	}
+	if (!place) return null;
+	const moves = new Map<string, Pt>();
+	for (const id of plan.moved) {
+		const r = plan.cards.get(id);
+		if (r) moves.set(id, { x: r.x, y: r.y });
+	}
+	for (const c of moving) moves.set(c.id, { x: place.x + (c.x - M.x), y: place.y + (c.y - M.y) });
+	return { moves, shapes: plan.shapes, placed: { x: place.x, y: place.y, w: M.w, h: M.h } };
+}
+
+function opposite(s: Side): Side {
+	return s === "left" ? "right" : s === "right" ? "left" : s === "top" ? "bottom" : "top";
+}
+
+function edgeMid(r: Rect, s: Side, off: number): Pt {
+	switch (s) {
+		case "left":
+			return { x: r.x - off, y: r.y + r.h / 2 };
+		case "right":
+			return { x: r.x + r.w + off, y: r.y + r.h / 2 };
+		case "top":
+			return { x: r.x + r.w / 2, y: r.y - off };
+		case "bottom":
+			return { x: r.x + r.w / 2, y: r.y + r.h + off };
+	}
+}
+
+function unit(a: Pt, b: Pt): Pt {
+	const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+	return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+}
+
+// ------------------------------------------------------------------------------------- symbols
+
+/** The lines bars end on: boxes, other bars, pages. */
+export function outlinesOf(shapes: readonly SchemaShape[], sheets: readonly Rect[]): Pt[][] {
+	const out: Pt[][] = [];
+	for (const s of shapes) {
+		if (s.kind === "box") out.push([...s.pts, s.pts[0]!]);
+		else if (s.kind === "bar") out.push(s.pts);
+	}
+	for (const r of sheets) {
+		const p = rectPoly(r);
+		out.push([...p, p[0]!]);
+	}
+	return out;
+}
+
+/**
+ * The symbol a palette item makes when let go at `p`, fitted to the cards around: a bar runs along
+ * the gap it is dropped in, with right-angled steps where the cards on each side are not lined up
+ * (from border to border for a full bar, along the cards for a short one); dots, arrows and braces
+ * go between the cards nearest to the point. Null: nothing it fits there.
+ */
+export function placeSymbol(state: AutoState, kind: SymbolKind, p: Pt, sheets: readonly Rect[], preset?: SchemaPreset): SchemaShape | null {
+	const g = state.gap;
+	const id = state.newId();
+	const cards = state.cards.map(rectOf);
+	const box = boxAt(state.shapes, p);
+	const inZone = (c: Rect) => (box ? inside(box.pts, center(c)) : !boxAt(state.shapes, center(c)));
+	const zone = cards.filter(inZone);
+	const look = preset ? { look: preset.id, ...(preset.color ? { color: preset.color } : {}), width: preset.width } : {};
+	switch (kind) {
+		case "box": {
+			const w = Math.max(g * 12, ...cards.map((c) => c.w * 2));
+			const h = Math.max(g * 8, ...cards.map((c) => c.h * 3));
+			return { id, kind: "box", form: "rect", pts: rectPoly({ x: p.x - w / 2, y: p.y - h / 2, w, h }) };
+		}
+		case "head": {
+			const c = cards.find((r) => p.x >= r.x - g && p.x <= r.x + r.w + g && p.y >= r.y && p.y <= r.y + r.h);
+			const cid = c && state.cards.find((x) => x.x === c.x && x.y === c.y)?.id;
+			if (!c) return null;
+			return { id, kind: "head", at: { x: c.x - g * 0.6, y: c.y + c.h / 2 }, ...(cid ? { card: cid } : {}) } as SchemaHead;
+		}
+		case "bar":
+		case "short": {
+			const horiz = gapAxis(zone, p) === "y";
+			const route = routeBar(zone, p, horiz, g);
+			let pts: Pt[];
+			if (kind === "bar") {
+				// Border to border: the box it is in, else the page; on the endless paper, as long as the cards around plus a gap.
+				const sheet = sheets.find((r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h);
+				pts = box || sheet ? snapBarEnds(route, outlinesOf(state.shapes, sheet ? [sheet] : []), Infinity) : stretch(route, zone, horiz, g * 2);
+			} else pts = route;
+			const bar: SchemaBar = { id, kind: "bar", pts, ...look } as SchemaBar;
+			if (preset?.level) bar.tags = [{ level: preset.level, at: tagSpot(pts, horiz, g) }];
+			return bar;
+		}
+		case "bracket": {
+			// Under the row of cards just above the point (or beside the column just left of it).
+			const horiz = gapAxis(zone, p) === "y";
+			const held = zone.filter((c) => (horiz ? c.y + c.h <= p.y + g && c.y + c.h >= p.y - 3 * g : c.x + c.w <= p.x + g && c.x + c.w >= p.x - 3 * g));
+			const near = held.length ? held : zone.filter((c) => (horiz ? Math.abs(c.x + c.w / 2 - p.x) < c.w : Math.abs(c.y + c.h / 2 - p.y) < c.h)).slice(0, 1);
+			const span = near.length ? union(near) : { x: p.x - 3 * g, y: p.y - 3 * g, w: 6 * g, h: 6 * g };
+			const line = horiz ? Math.max(...near.map((c) => c.y + c.h), p.y - g) + g * 0.5 : Math.max(...near.map((c) => c.x + c.w), p.x - g) + g * 0.5;
+			const pts = horiz ? [{ x: span.x, y: line }, { x: span.x + span.w, y: line }] : [{ x: line, y: span.y }, { x: line, y: span.y + span.h }];
+			return { id, kind: "dots", bracket: true, pts, ...(preset?.level ? { level: preset.level } : {}), ...look } as SchemaDots;
+		}
+		case "dots": {
+			const [a, b] = nearestPair(zone, p);
+			if (!a || !b) return { id, kind: "dots", pts: [-g, 0, g].map((d) => ({ x: p.x + d, y: p.y })) } as SchemaDots;
+			const from = edgeToward(a, center(b));
+			const to = edgeToward(b, center(a));
+			return { id, kind: "dots", pts: [0.25, 0.5, 0.75].map((t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })) } as SchemaDots;
+		}
+		case "arrow":
+		case "conseq":
+		case "brace": {
+			const horiz = gapAxis(zone, p) === "y";
+			// What the sign follows: the cards just before the gap (above it, or left of it).
+			const before = zone.filter((c) => (horiz ? c.y + c.h <= p.y + EPS && c.x < p.x + 4 * g && c.x + c.w > p.x - 4 * g : c.x + c.w <= p.x + EPS && c.y < p.y + 4 * g && c.y + c.h > p.y - 4 * g));
+			const after = zone.filter((c) => (horiz ? c.y >= p.y - EPS : c.x >= p.x - EPS));
+			const lastBefore = horiz ? Math.max(...before.map((c) => c.y + c.h), p.y - 2 * g) : Math.max(...before.map((c) => c.x + c.w), p.x - 2 * g);
+			const nearAfter = after.filter((c) => (horiz ? c.x < p.x + 4 * g && c.x + c.w > p.x - 4 * g : c.y < p.y + 4 * g && c.y + c.h > p.y - 4 * g));
+			const firstAfter = horiz ? Math.min(...nearAfter.map((c) => c.y), lastBefore + 3 * g) : Math.min(...nearAfter.map((c) => c.x), lastBefore + 3 * g);
+			const a0 = lastBefore + (firstAfter - lastBefore) * 0.2;
+			const a1 = lastBefore + (firstAfter - lastBefore) * 0.8;
+			if (kind === "arrow") {
+				const pts = horiz ? [{ x: p.x, y: a0 }, { x: p.x, y: a1 }] : [{ x: a0, y: p.y }, { x: a1, y: p.y }];
+				const tip = pts[1]!;
+				return { id, kind: "conseq", form: "arrow", pts, toward: horiz ? { x: tip.x, y: tip.y + g * 0.3 } : { x: tip.x + g * 0.3, y: tip.y }, ...look } as SchemaConseq;
+			}
+			const span = before.length ? union(before) : { x: p.x - 3 * g, y: p.y - 3 * g, w: 6 * g, h: 6 * g };
+			const mid = (lastBefore + firstAfter) / 2;
+			const pts = horiz ? [{ x: span.x, y: mid }, { x: span.x + span.w, y: mid }] : [{ x: mid, y: span.y }, { x: mid, y: span.y + span.h }];
+			const m = { x: (pts[0]!.x + pts[1]!.x) / 2, y: (pts[0]!.y + pts[1]!.y) / 2 };
+			return { id, kind: "conseq", form: kind === "brace" ? "brace" : "bar", pts, toward: horiz ? { x: m.x, y: m.y + g } : { x: m.x + g, y: m.y }, ...look } as SchemaConseq;
+		}
+	}
+	return null;
+}
+
+/** Which way the gap at a point runs between the cards: "y" = cards above and below (a bar across). */
+function gapAxis(cards: readonly Rect[], p: Pt): "x" | "y" {
+	const dist = (axis: "x" | "y") => {
+		let best = Infinity;
+		for (const c of cards) {
+			const inCol = axis === "y" ? p.x >= c.x && p.x <= c.x + c.w : p.y >= c.y && p.y <= c.y + c.h;
+			if (!inCol) continue;
+			const d = axis === "y" ? Math.min(Math.abs(p.y - c.y), Math.abs(p.y - c.y - c.h)) : Math.min(Math.abs(p.x - c.x), Math.abs(p.x - c.x - c.w));
+			best = Math.min(best, d);
+		}
+		return best;
+	};
+	const dy = dist("y");
+	const dx = dist("x");
+	if (dy === Infinity && dx === Infinity) return "y";
+	return dy <= dx ? "y" : "x";
+}
+
+/**
+ * The bar along a gap: cards before the line (above it, or left of it) stay on one side, the rest on
+ * the other; where they are not lined up the bar steps around them at right angles.
+ */
+export function routeBar(cards: readonly Rect[], p: Pt, horiz: boolean, g: number): Pt[] {
+	const A = horiz ? "x" : "y";
+	const B = horiz ? "y" : "x";
+	const lo = (c: Rect, k: "x" | "y") => (k === "x" ? c.x : c.y);
+	const len = (c: Rect, k: "x" | "y") => (k === "x" ? c.w : c.h);
+	const before = cards.filter((c) => lo(c, B) + len(c, B) / 2 < p[B]);
+	const after = cards.filter((c) => lo(c, B) + len(c, B) / 2 >= p[B]);
+	const all = [...before, ...after];
+	if (!all.length) return horiz ? [{ x: p.x - 3 * g, y: p.y }, { x: p.x + 3 * g, y: p.y }] : [{ x: p.x, y: p.y - 3 * g }, { x: p.x, y: p.y + 3 * g }];
+	const start = Math.min(...all.map((c) => lo(c, A))) - g;
+	const end = Math.max(...all.map((c) => lo(c, A) + len(c, A))) + g;
+	// Breakpoints along the bar: where a card begins or ends.
+	const xs = [...new Set([start, end, ...all.flatMap((c) => [lo(c, A) - g / 2, lo(c, A) + len(c, A) + g / 2])])].filter((v) => v >= start && v <= end).sort((a, b) => a - b);
+	const level = (a: number, b: number): number => {
+		const m = (a + b) / 2;
+		const covers = (c: Rect) => lo(c, A) - g / 2 <= m && lo(c, A) + len(c, A) + g / 2 >= m;
+		const top = Math.max(-Infinity, ...before.filter(covers).map((c) => lo(c, B) + len(c, B)));
+		const bottom = Math.min(Infinity, ...after.filter(covers).map((c) => lo(c, B)));
+		if (top === -Infinity && bottom === Infinity) return p[B];
+		if (top === -Infinity) return Math.min(p[B], bottom - g / 2);
+		if (bottom === Infinity) return Math.max(p[B], top + g / 2);
+		return top <= p[B] && p[B] <= bottom ? p[B] : (top + bottom) / 2;
+	};
+	const steps: { a: number; b: number; v: number }[] = [];
+	for (let i = 1; i < xs.length; i++) {
+		const v = level(xs[i - 1]!, xs[i]!);
+		const last = steps[steps.length - 1];
+		if (last && Math.abs(last.v - v) < EPS) last.b = xs[i]!;
+		else steps.push({ a: xs[i - 1]!, b: xs[i]!, v });
+	}
+	const mk = (a: number, v: number): Pt => (horiz ? { x: a, y: v } : { x: v, y: a });
+	const pts: Pt[] = [];
+	for (const s of steps) {
+		pts.push(mk(s.a, s.v));
+		pts.push(mk(s.b, s.v));
+	}
+	// Drop points that sit on a straight run.
+	return pts.filter((q, i) => {
+		if (i === 0 || i === pts.length - 1) return true;
+		const a = pts[i - 1]!;
+		const c = pts[i + 1]!;
+		const same = (Math.abs(a.x - q.x) < EPS && Math.abs(c.x - q.x) < EPS) || (Math.abs(a.y - q.y) < EPS && Math.abs(c.y - q.y) < EPS);
+		const dup = Math.abs(a.x - q.x) < EPS && Math.abs(a.y - q.y) < EPS;
+		return !same && !dup;
+	});
+}
+
+function stretch(pts: Pt[], cards: readonly Rect[], horiz: boolean, extra: number): Pt[] {
+	if (!cards.length) return pts;
+	const out = pts.map((q) => ({ ...q }));
+	const k = horiz ? "x" : "y";
+	out[0]![k] -= extra;
+	out[out.length - 1]![k] += extra;
+	return out;
+}
+
+/** Where a level tag goes: just past the bar's longest run, on the side of the section it heads. */
+function tagSpot(pts: readonly Pt[], horiz: boolean, g: number): Pt {
+	let best = 0;
+	let at = pts[0]!;
+	for (let i = 1; i < pts.length; i++) {
+		const a = pts[i - 1]!;
+		const b = pts[i]!;
+		const l = Math.hypot(b.x - a.x, b.y - a.y);
+		if (l > best) {
+			best = l;
+			at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		}
+	}
+	return horiz ? { x: at.x, y: at.y + g * 0.7 } : { x: at.x + g * 0.7, y: at.y };
+}
+
+function nearestPair(cards: readonly Rect[], p: Pt): [Rect | undefined, Rect | undefined] {
+	const d = (c: Rect) => {
+		const dx = Math.max(c.x - p.x, 0, p.x - c.x - c.w);
+		const dy = Math.max(c.y - p.y, 0, p.y - c.y - c.h);
+		return Math.hypot(dx, dy);
+	};
+	const sorted = [...cards].sort((a, b) => d(a) - d(b));
+	const a = sorted[0];
+	if (!a) return [undefined, undefined];
+	// The second: the nearest on the other side of the point.
+	const side = (c: Rect) => Math.sign((center(c).x - p.x) * (center(a).x - p.x) + (center(c).y - p.y) * (center(a).y - p.y));
+	const b = sorted.slice(1).find((c) => side(c) < 0) ?? sorted[1];
+	return [a, b];
+}
+
+function edgeToward(c: Rect, to: Pt): Pt {
+	const m = center(c);
+	const dx = to.x - m.x;
+	const dy = to.y - m.y;
+	if (!dx && !dy) return m;
+	const t = Math.min(dx ? c.w / 2 / Math.abs(dx) : Infinity, dy ? c.h / 2 / Math.abs(dy) : Infinity);
+	return { x: m.x + dx * t, y: m.y + dy * t };
+}
+
+// ------------------------------------------------------------------------------------- editing
+
+/** The nearest symbol to a point (within `tol`), for a tap that selects it. */
+export function shapeAt(shapes: readonly SchemaShape[], p: Pt, tol: number): SchemaShape | null {
+	let best: { s: SchemaShape; d: number } | null = null;
+	for (const s of shapes) {
+		let d = Infinity;
+		if (s.kind === "head") d = Math.hypot(s.at.x - p.x, s.at.y - p.y);
+		else {
+			const pts = s.kind === "box" ? [...s.pts, s.pts[0]!] : s.pts;
+			if (pts.length === 1) d = Math.hypot(pts[0]!.x - p.x, pts[0]!.y - p.y);
+			for (let i = 1; i < pts.length; i++) d = Math.min(d, segDist(p, pts[i - 1]!, pts[i]!));
+			if (s.kind === "dots" && !s.bracket) for (const q of s.pts) d = Math.min(d, Math.hypot(q.x - p.x, q.y - p.y));
+		}
+		if (d <= tol && (!best || d < best.d || (d === best.d && s.kind !== "box"))) best = { s, d };
+	}
+	return best?.s ?? null;
+}
+
+export function segDist(p: Pt, a: Pt, b: Pt): number {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const l2 = dx * dx + dy * dy;
+	const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+	return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** The points a selected symbol can be dragged by: its corners and the middle of each run. */
+export function handlesOf(s: SchemaShape): { at: Pt; kind: "vertex" | "segment"; i: number }[] {
+	if (s.kind === "head") return [];
+	const pts = s.pts;
+	const out: { at: Pt; kind: "vertex" | "segment"; i: number }[] = pts.map((at, i) => ({ at, kind: "vertex" as const, i }));
+	if (s.kind === "dots" && !s.bracket) return [];
+	const closed = s.kind === "box";
+	const n = closed ? pts.length : pts.length - 1;
+	for (let i = 0; i < n; i++) {
+		const a = pts[i]!;
+		const b = pts[(i + 1) % pts.length]!;
+		out.push({ at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, kind: "segment", i });
+	}
+	return out;
+}
+
+const isH = (a: Pt, b: Pt) => Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+
+/**
+ * Drags a corner of a symbol to `to`, keeping right angles: the runs on each side follow it.
+ * A box stays a rectangle.
+ */
+export function moveVertex(s: SchemaShape, i: number, to: Pt): SchemaShape {
+	if (s.kind === "head") return s;
+	if (s.kind === "box") {
+		const b = boundsOf(s.pts);
+		const right = Math.abs(s.pts[i]!.x - (b.x + b.w)) < Math.abs(s.pts[i]!.x - b.x);
+		const down = Math.abs(s.pts[i]!.y - (b.y + b.h)) < Math.abs(s.pts[i]!.y - b.y);
+		const x0 = right ? b.x : to.x;
+		const x1 = right ? to.x : b.x + b.w;
+		const y0 = down ? b.y : to.y;
+		const y1 = down ? to.y : b.y + b.h;
+		return { ...s, pts: rectPoly({ x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }) };
+	}
+	const pts = s.pts.map((p) => ({ ...p }));
+	const old = pts[i]!;
+	const prev = pts[i - 1];
+	const next = pts[i + 1];
+	if (pts.length === 2) {
+		// A straight symbol: its end moves along it (a bar keeps its direction).
+		const other = pts[1 - i]!;
+		if (s.kind === "bar" || s.kind === "conseq" || s.kind === "dots") {
+			if (isH(old, other)) pts[i] = { x: to.x, y: old.y };
+			else pts[i] = { x: old.x, y: to.y };
+		} else pts[i] = to;
+		return withPts(s, pts);
+	}
+	if (prev) {
+		if (isH(prev, old)) prev.y = to.y;
+		else prev.x = to.x;
+	}
+	if (next) {
+		if (isH(old, next)) next.y = to.y;
+		else next.x = to.x;
+	}
+	pts[i] = to;
+	return withPts(s, pts);
+}
+
+/**
+ * Drags the run between points i and i+1 across itself by `d`: the run moves, its ends stay joined
+ * by right angles (a run at an end of the symbol gets a new corner, so the end stays put).
+ */
+export function moveSegment(s: SchemaShape, i: number, to: Pt): SchemaShape {
+	if (s.kind === "head") return s;
+	if (s.kind === "box") {
+		const b = boundsOf(s.pts);
+		const a = s.pts[i]!;
+		const c = s.pts[(i + 1) % s.pts.length]!;
+		const r = { ...b };
+		if (isH(a, c)) {
+			if (Math.abs(a.y - b.y) < Math.abs(a.y - b.y - b.h)) {
+				r.h += r.y - to.y;
+				r.y = to.y;
+			} else r.h = to.y - r.y;
+		} else if (Math.abs(a.x - b.x) < Math.abs(a.x - b.x - b.w)) {
+			r.w += r.x - to.x;
+			r.x = to.x;
+		} else r.w = to.x - r.x;
+		if (r.w <= 0 || r.h <= 0) return s;
+		return { ...s, pts: rectPoly(r) };
+	}
+	let pts = s.pts.map((p) => ({ ...p }));
+	const h = isH(pts[i]!, pts[i + 1]!);
+	// Ends stay where they are: a run at an end gets a corner first.
+	if (i + 1 === pts.length - 1) pts.push({ ...pts[pts.length - 1]! });
+	if (i === 0) {
+		pts = [{ ...pts[0]! }, ...pts];
+		i += 1;
+	}
+	if (h) {
+		pts[i]!.y = to.y;
+		pts[i + 1]!.y = to.y;
+	} else {
+		pts[i]!.x = to.x;
+		pts[i + 1]!.x = to.x;
+	}
+	return withPts(s, pts);
+}
+
+function withPts(s: SchemaShape, pts: Pt[]): SchemaShape {
+	if (s.kind === "head") return s;
+	if (s.kind === "conseq" && s.form === "arrow") {
+		const a = pts[pts.length - 2]!;
+		const b = pts[pts.length - 1]!;
+		const u = unit(a, b);
+		const l = Math.hypot(s.toward.x - s.pts[s.pts.length - 1]!.x, s.toward.y - s.pts[s.pts.length - 1]!.y) || 10;
+		return { ...s, pts, toward: { x: b.x + u.x * l, y: b.y + u.y * l } };
+	}
+	if (s.kind === "bar" && s.tags?.length) {
+		// Tags stay beside the bar: they follow its middle.
+		const b0 = boundsOf(s.pts);
+		const b1 = boundsOf(pts);
+		const dx = b1.x + b1.w / 2 - (b0.x + b0.w / 2);
+		const dy = b1.y + b1.h / 2 - (b0.y + b0.h / 2);
+		return { ...s, pts, tags: s.tags.map((t) => ({ level: t.level, at: { x: t.at.x + dx, y: t.at.y + dy } })) };
+	}
+	return { ...s, pts } as SchemaShape;
+}
+
+export function translateShape(s: SchemaShape, dx: number, dy: number): SchemaShape {
+	return mapShape(s, (p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+/** A bar's look and level from a preset (its tag moves to the new level). */
+export function applyPreset(s: SchemaShape, preset: SchemaPreset, g: number): SchemaShape {
+	if (s.kind === "bar") {
+		const horiz = isH(s.pts[0]!, s.pts[s.pts.length - 1]!);
+		const next: SchemaBar = { ...s, look: preset.id, width: preset.width };
+		if (preset.color) next.color = preset.color;
+		else delete next.color;
+		if (preset.level) next.tags = [{ level: preset.level, at: s.tags?.[0]?.at ?? tagSpot(s.pts, horiz, g) }];
+		else delete next.tags;
+		return next;
+	}
+	if (s.kind === "dots" && s.bracket) {
+		const next: SchemaDots = { ...s, look: preset.id, width: preset.width };
+		if (preset.color) next.color = preset.color;
+		else delete next.color;
+		if (preset.level) next.level = preset.level;
+		else delete next.level;
+		return next;
+	}
+	return s;
+}
+
+// ------------------------------------------------------------------------------------- checks
+
+/**
+ * The placement check (user's ask, 15 Dec 21:02): after a drop, are the cards where the plan put
+ * them, and does any card now sit on another? Returns what is wrong, empty when all is right.
+ */
+export function placementProblems(planned: ReadonlyMap<string, Pt>, actual: readonly AutoCard[], tol: number): string[] {
+	const out: string[] = [];
+	const byId = new Map(actual.map((c) => [c.id, c]));
+	for (const [id, p] of planned) {
+		const c = byId.get(id);
+		if (!c) out.push(`${id}: gone`);
+		else if (Math.abs(c.x - p.x) > tol || Math.abs(c.y - p.y) > tol) out.push(`${id}: planned ${Math.round(p.x)},${Math.round(p.y)} got ${Math.round(c.x)},${Math.round(c.y)}`);
+	}
+	for (let i = 0; i < actual.length; i++)
+		for (let j = i + 1; j < actual.length; j++) {
+			const a = actual[i]!;
+			const b = actual[j]!;
+			if ((planned.has(a.id) || planned.has(b.id)) && overlaps(a, b, -tol)) out.push(`${a.id} overlaps ${b.id}`);
+		}
+	return out;
+}

@@ -96,7 +96,7 @@ function helpers(page) {
 			);
 		},
 		async button(label) {
-			const el = await page.$(`.opc-paper-bar button[aria-label^="${label}"], .opc-paper-side button[aria-label^="${label}"]`);
+			const el = await page.$(`.opc-paper-bar button[aria-label^="${label}"], .opc-paper-side button[aria-label^="${label}"], .opc-schema-bar button[aria-label^="${label}"]`);
 			if (!el) throw new Error(`no button "${label}"`);
 			await el.click();
 		},

@@ -44,6 +44,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
+import { hoverAt, dropOptions, placementProblems, type DropOption, type SchemaPreset, type SymbolKind } from "../schema/auto";
 import { SchemaOutlineModal } from "./schema-outline";
 import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
@@ -367,6 +368,13 @@ export class InfinitePaper {
 	private readonly schema: SchemaTool;
 	/** Schema mode's buttons shown in the bar. */
 	private schemaOn = false;
+	/** Automatic schema mode: the drop choice under the finger, what it is over, the palette's symbol waiting for a tap. */
+	private schemaPick: DropOption | null = null;
+	private schemaHover: string | null = null;
+	private schemaArmed: { kind: SymbolKind; preset: string | null } | null = null;
+	private schemaBarEl: HTMLElement | null = null;
+	private schemaSelEl: HTMLElement | null = null;
+	private schemaCursor: HTMLElement | null = null;
 	/** Sheets of paper of the page shown (page format), and one at a time or all. */
 	private sheets: PaperSheet[] = [];
 	private single = false;
@@ -937,9 +945,11 @@ export class InfinitePaper {
 			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
 			if (!inside) this.schema.draw(this.gi, w, h, dpr);
+			if (!inside && this.schemaOn) this.schema.drawAuto(this.gi, w, h, dpr);
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
 		}
 		this.drawSelection(w, h);
+		this.placeSchemaSel();
 		this.drawInside();
 		this.drawBoxHandles();
 		this.placeLayer();
@@ -1167,6 +1177,7 @@ export class InfinitePaper {
 	// ---------- the bar ----------
 
 	private renderBar(): void {
+		this.renderSchemaBar();
 		const bar = this.stage;
 		bar.empty();
 		/** The bars' buttons, by id: each one goes to the bar chosen for it (settings), in its order. */
@@ -1248,21 +1259,17 @@ export class InfinitePaper {
 		item("schema", false, () => {
 			button("network", t("schema.mode"), () => {
 				this.schemaOn = !this.schemaOn;
-				if (!this.schemaOn) this.schema.setPen(null);
+				if (!this.schemaOn) {
+					this.schema.setPen(null);
+					this.schema.select(null);
+					this.schemaArmed = null;
+				}
 				else new Notice(t("schema.mode.hint"));
 				this.renderBar();
 				this.selSig = "\u0000";
 				this.draw();
 			}, this.schemaOn);
-			if (!this.schemaOn) return;
-			const pen = (p: SchemaPen, icon: string, key: string) => button(icon, t(key as never), () => this.setSchemaPen(this.schema.pen === p ? null : p), this.schema.pen === p).addClass("opc-schema-pen");
-			if (!this.locked) {
-				pen("box", "square-pen", "schema.pen.box");
-				pen("sign", "pen-tool", "schema.pen.sign");
-				pen("link", "spline", "schema.pen.link");
-				pen("erase", "eraser", "schema.pen.erase");
-			}
-			button("list-tree", t("schema.outline"), () => this.openSchemaOutline()).addClass("opc-schema-pen");
+			// Its tools are on the schema bar at the top (15 Dec 21:00: not in the bottom bar).
 		});
 		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
 		item("penLock", false, () => {
@@ -2635,7 +2642,23 @@ export class InfinitePaper {
 			return;
 		}
 		if (this.dividing && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar")) return this.divideFrom(e);
-		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones") && this.schema.press(e)) return;
+		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar") && this.schema.press(e)) return;
+		// Automatic schema mode: a palette symbol waiting for a tap goes there; a press on a symbol (or a handle of the selected one) edits it.
+		if (this.schemaOn && !this.schema.pen && !this.locked && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar, .opc-schema-sel")) {
+			if (this.schemaArmed) {
+				e.preventDefault();
+				e.stopImmediatePropagation();
+				const armed = this.schemaArmed;
+				this.schemaArmed = null;
+				this.schema.ghostAt(armed.kind, armed.preset, e.clientX, e.clientY);
+				const made = this.schema.ghostDrop();
+				logTrace("schema: symbol placed by tap", armed.kind, armed.preset ?? "", made ? "made" : "fits nowhere");
+				if (!made) new Notice(this.ctx.t("schema.symbol.nowhere"));
+				this.renderSchemaBar();
+				return;
+			}
+			if (this.schema.editPress(e, !!this.anyCardAt(e.clientX, e.clientY))) return;
+		}
 		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
@@ -4356,6 +4379,7 @@ export class InfinitePaper {
 	private updateDropZone(press: NonNullable<InfinitePaper["press"]>, clientX: number, clientY: number): void {
 		const moving = new Set((press.drag ?? []).map((c) => c.id));
 		if (!moving.size || press.box || this.locked) return this.clearDropZone();
+		if (this.schemaOn) return this.schemaZone(moving, clientX, clientY);
 		this.trackZone(clientX, clientY, moving);
 	}
 
@@ -4615,6 +4639,7 @@ export class InfinitePaper {
 	}
 
 	private clearDropZone(): void {
+		this.clearSchemaZone();
 		if (!this.dropZone && !this.zoneEl?.childElementCount) return;
 		this.dropZone = null;
 		this.zoneEl?.empty();
@@ -5024,9 +5049,369 @@ export class InfinitePaper {
 		return this.schemaOn;
 	}
 
+	/** Automatic schema mode, for tutorials and tests: a drop choice applied to cards, a palette symbol placed at a board point, a symbol selected. */
+	schemaDrop(ids: string[], opt: DropOption): void {
+		this.applySchemaDrop(opt, ids);
+	}
+
+	schemaPlace(kind: SymbolKind, preset: string | null, at: { x: number; y: number }): boolean {
+		const r = this.el.getBoundingClientRect();
+		const m = this.mid();
+		this.schema.ghostAt(kind, preset, r.left + m.x + (at.x - this.cam.cx) * this.cam.z, r.top + m.y + (at.y - this.cam.cy) * this.cam.z);
+		return this.schema.ghostDrop();
+	}
+
+	schemaSelect(id: string | null): void {
+		this.schema.select(id);
+	}
+
 	/** Schema mode's automatic placing for these cards (tutorials). */
 	schemaAuto(kind: SchemaAuto, ids: string[]): void {
 		this.schema.auto(kind, ids);
+	}
+
+	// ---------- schema mode, automatic (15 Dec 21:00) ----------
+
+	/** The indicators while cards are dragged in schema mode: round the card under the finger, or on the border of a box. */
+	private schemaZone(moving: ReadonlySet<string>, clientX: number, clientY: number): void {
+		if (this.modelDirty) this.build();
+		this.localize();
+		this.showSchemaCursor(clientX, clientY);
+		// Still on the indicators shown: the one under the finger (they stay put).
+		if (this.schemaHover) {
+			const els = [...this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-zone")];
+			let pick: HTMLElement | null = null;
+			let near = false;
+			// Kept while the finger is on the card or on one of its indicators (a few px round each):
+			// off them, what is under the finger is read again (a box border next to the card).
+			for (const el of [...els, ...this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-target")]) {
+				const b = el.getBoundingClientRect();
+				const slack = el.dataset.opt ? 3 : 8;
+				if (clientX >= b.left - 8 && clientX <= b.right + 8 && clientY >= b.top - 8 && clientY <= b.bottom + 8) near = true;
+				if (el.dataset.opt && clientX >= b.left - slack && clientX <= b.right + slack && clientY >= b.top - slack && clientY <= b.bottom + slack) pick = el;
+			}
+			if (near) {
+				for (const el of els) el.toggleClass("is-active", el === pick);
+				const opt = pick?.dataset.opt ? (JSON.parse(pick.dataset.opt) as DropOption) : null;
+				if (JSON.stringify(opt) !== JSON.stringify(this.schemaPick)) {
+					this.schemaPick = opt;
+					this.schema.dropPreview = opt ? (this.schema.planDrop([...moving], opt)?.placed ?? null) : null;
+					this.draw();
+				}
+				return;
+			}
+		}
+		const p = this.toLocal(clientX, clientY);
+		const hover = hoverAt(this.schema.autoState(), moving, p, 22 / this.cam.z);
+		if (!hover) {
+			if (this.schemaHover) this.clearSchemaZone(true);
+			return;
+		}
+		const key = JSON.stringify(hover);
+		if (key === this.schemaHover) return;
+		this.schemaHover = key;
+		this.schemaPick = null;
+		this.schema.dropPreview = null;
+		this.renderSchemaZone(hover, p, moving);
+		this.draw();
+	}
+
+	/** The indicators for what is under the finger. Each carries its drop choice. */
+	private renderSchemaZone(hover: NonNullable<ReturnType<typeof hoverAt>>, p: { x: number; y: number }, moving: ReadonlySet<string>): void {
+		const t = this.ctx.t;
+		const z = this.cam.z;
+		const m = this.mid();
+		const sx = (x: number) => (x - this.cam.cx) * z + m.x;
+		const sy = (y: number) => (y - this.cam.cy) * z + m.y;
+		this.zoneEl.empty();
+		const opts = dropOptions(this.schema.autoState(), hover, moving);
+		const pill = (opt: DropOption, x: number, y: number, w: number, h: number, icon: string, label: string, cls = "") => {
+			const el = this.zoneEl.createDiv({ cls: `opc-schema-zone ${cls}`, attr: { "data-opt": JSON.stringify(opt), "aria-label": label } });
+			el.setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+			setIcon(el.createSpan({ cls: "opc-schema-zone-icon" }), icon);
+			el.createSpan({ cls: "opc-schema-zone-label", text: label });
+			return el;
+		};
+		if ("card" in hover) {
+			const c = this.cards.find((x) => x.id === hover.card);
+			if (!c) return;
+			const x = sx(c.x);
+			const y = sy(c.y);
+			const w = c.w * z;
+			const h = c.h * z;
+			this.zoneEl.createDiv({ cls: "opc-schema-target" }).setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+			const gw = Math.min(Math.max(w * 0.7, 96), 150);
+			const gh = 34;
+			for (const o of opts) if (o.kind === "group") pill(o, x + w / 2 - gw / 2, y + h / 2 - gh / 2, gw, gh, "square-dashed", t("schema.drop.group"), "is-group");
+			const T = 70;
+			const gap = 6;
+			const icons: Record<string, string> = { left: "arrow-left", right: "arrow-right", top: "arrow-up", bottom: "arrow-down" };
+			for (const side of ["left", "right", "top", "bottom"] as const) {
+				const child = opts.find((o) => o.kind === "child" && o.side === side)!;
+				const sib = opts.find((o) => o.kind === "sibling" && o.side === side)!;
+				if (side === "left" || side === "right") {
+					const L = Math.max(80, h + 20);
+					const bx = side === "left" ? x - gap - T : x + w + gap;
+					const by = y + h / 2 - L / 2;
+					// Upper half: as a child; lower half: as a sister (15 Dec).
+					pill(child, bx, by, T, L / 2 - 1, icons[side]!, t("schema.drop.child"), `is-half is-${side}`);
+					pill(sib, bx, by + L / 2 + 1, T, L / 2 - 1, "ellipsis", t("schema.drop.sibling"), `is-half is-${side}`);
+				} else {
+					const L = Math.max(170, w + 20);
+					const bx = x + w / 2 - L / 2;
+					const by = side === "top" ? y - gap - 34 : y + h + gap;
+					pill(child, bx, by, L / 2 - 1, 34, icons[side]!, t("schema.drop.child"), `is-half is-${side}`);
+					pill(sib, bx + L / 2 + 1, by, L / 2 - 1, 34, "ellipsis", t("schema.drop.sibling"), `is-half is-${side}`);
+				}
+			}
+			return;
+		}
+		const box = this.schema.plain().find((s) => s.kind === "box" && s.id === hover.box);
+		if (!box || box.kind !== "box") return;
+		const xs = box.pts.map((q) => q.x);
+		const ys = box.pts.map((q) => q.y);
+		const bx0 = sx(Math.min(...xs));
+		const by0 = sy(Math.min(...ys));
+		const bx1 = sx(Math.max(...xs));
+		const by1 = sy(Math.max(...ys));
+		const side = hover.side;
+		const across = side === "left" || side === "right";
+		// The border lit up; the choices beside the finger along it.
+		const line = this.zoneEl.createDiv({ cls: "opc-schema-target is-border" });
+		if (across) line.setCssStyles({ left: `${(side === "left" ? bx0 : bx1) - 3}px`, top: `${by0}px`, width: "6px", height: `${by1 - by0}px` });
+		else line.setCssStyles({ left: `${bx0}px`, top: `${(side === "top" ? by0 : by1) - 3}px`, width: `${bx1 - bx0}px`, height: "6px" });
+		const along = across ? Math.max(by0 + 40, Math.min(by1 - 40, sy(p.y))) : Math.max(bx0 + 80, Math.min(bx1 - 80, sx(p.x)));
+		const edge = side === "left" ? bx0 : side === "right" ? bx1 : side === "top" ? by0 : by1;
+		const out = side === "left" || side === "top" ? -1 : 1;
+		const PW = 128;
+		const PH = 34;
+		const gap = 8;
+		let k = 0;
+		for (const o of opts) {
+			if (o.kind === "title") {
+				pill(o, bx0 + 8, by0 - PH / 2, PW, PH, "heading", t("schema.drop.title"), "is-title");
+				continue;
+			}
+			const label = o.kind === "section" ? t("schema.drop.section") : o.kind === "childBox" ? t("schema.drop.childBox") : t("schema.drop.siblingBox");
+			const icon = o.kind === "section" ? "columns-2" : o.kind === "childBox" ? "square-arrow-out-down-right" : "copy";
+			const inner = o.kind === "section";
+			// Inside the border: a new section; outside: a box of its own (child above, sister below, or left and right).
+			const dir = inner ? -out : out;
+			const idx = inner ? 0 : k++;
+			if (across) {
+				const px = dir > 0 ? edge + gap : edge - gap - PW;
+				const py = inner ? along - PH / 2 : along - PH - 1 + idx * (PH + 2);
+				pill(o, px, py, PW, PH, icon, label, inner ? "is-inner" : "is-outer");
+			} else {
+				const py = dir > 0 ? edge + gap : edge - gap - PH;
+				const px = inner ? along - PW / 2 : along - PW - 1 + idx * (PW + 2);
+				pill(o, px, py, PW, PH, icon, label, inner ? "is-inner" : "is-outer");
+			}
+		}
+	}
+
+	private clearSchemaZone(keepCursor = false): void {
+		if (!this.schemaHover && !this.schemaPick && !this.schema?.dropPreview && !this.schemaCursor) return;
+		this.schemaHover = null;
+		this.schemaPick = null;
+		if (this.schema.dropPreview) {
+			this.schema.dropPreview = null;
+			this.request();
+		}
+		this.zoneEl?.querySelectorAll(".opc-schema-zone, .opc-schema-target").forEach((el) => el.remove());
+		if (!keepCursor) {
+			this.schemaCursor?.remove();
+			this.schemaCursor = null;
+		}
+	}
+
+	/** A small mark under the finger while dragging in schema mode: exactly where the drop is read. */
+	private showSchemaCursor(clientX: number, clientY: number): void {
+		const r = this.el.getBoundingClientRect();
+		if (!this.schemaCursor) this.schemaCursor = this.el.createDiv({ cls: "opc-schema-cursor" });
+		this.schemaCursor.setCssStyles({ left: `${clientX - r.left}px`, top: `${clientY - r.top}px` });
+	}
+
+	/** Applies the drop choice, then checks the cards are where the plan put them (debug log: "schema: drop"). */
+	private applySchemaDrop(opt: DropOption, ids: string[]): void {
+		const r = this.schema.drop(ids, opt);
+		const what = `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`;
+		if (!r) {
+			logTrace("schema: drop", what, "nothing to do");
+			return;
+		}
+		const win = this.el.win;
+		win.requestAnimationFrame(() =>
+			win.setTimeout(() => {
+				if (this.destroyed) return;
+				if (this.modelDirty) this.build();
+				this.localize();
+				const now = this.schema.autoState().cards;
+				const problems = placementProblems(r.moves, now, 1);
+				const outline = this.schema.outline();
+				const flat = (items: typeof outline, d = 0): string[] => items.flatMap((i) => [`${"-".repeat(d)}${(i.text || "").slice(0, 18)}`, ...flat(i.children, d + 1)]);
+				logTrace("schema: drop", what, `${ids.length} card(s), ${r.moves.size - ids.length} moved to make room`, problems.length ? `PLACEMENT PROBLEM: ${problems.join("; ")}` : "placement OK", `outline: ${flat(outline).slice(0, 12).join(" | ")}`);
+			}, 60),
+		);
+	}
+
+	/** The schema bar at the top (15 Dec 21:00): symbols to drag (or tap, then tap the paper), the outline, the pens if kept. */
+	private renderSchemaBar(): void {
+		const show = this.schemaOn && !this.locked;
+		if (!show) {
+			this.schemaBarEl?.remove();
+			this.schemaBarEl = null;
+			this.schemaSelEl?.remove();
+			this.schemaSelEl = null;
+			return;
+		}
+		const t = this.ctx.t;
+		if (!this.schemaBarEl) {
+			this.schemaBarEl = this.el.createDiv({ cls: "opc-schema-bar" });
+			// Its presses are its own: the paper must not take (and capture) them.
+			this.schemaBarEl.addEventListener("pointerdown", (e) => e.stopPropagation());
+		}
+		const bar = this.schemaBarEl;
+		bar.empty();
+		bar.toggleClass("is-low", this.inking);
+		const presets = (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [];
+		const item = (kind: SymbolKind, preset: SchemaPreset | null, icon: string, label: string) => {
+			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label, "data-kind": kind, ...(preset ? { "data-preset": preset.id } : {}) } });
+			if (preset) {
+				const sw = el.createSpan({ cls: "opc-schema-swatch" });
+				if (preset.color) sw.setCssProps({ "--opc-schema-color": preset.color });
+				sw.setCssProps({ "--opc-schema-width": `${Math.min(6, preset.width)}px` });
+				el.createSpan({ cls: "opc-schema-plus", text: preset.level ? "+".repeat(Math.min(4, preset.level)) : preset.name || "—" });
+			} else setIcon(el, icon);
+			const armed = this.schemaArmed;
+			if (armed && armed.kind === kind && armed.preset === (preset?.id ?? null)) el.addClass("is-armed");
+			this.paletteDrag(el, kind, preset?.id ?? null);
+		};
+		item("box", null, "square-dashed", t("schema.sym.box"));
+		for (const pr of presets) item("bar", pr, "", t("schema.sym.bar", { name: pr.name || "+".repeat(pr.level) || "—" }));
+		item("short", null, "minus", t("schema.sym.short"));
+		item("dots", null, "ellipsis", t("schema.sym.dots"));
+		item("bracket", null, "brackets", t("schema.sym.bracket"));
+		item("arrow", null, "arrow-down", t("schema.sym.arrow"));
+		item("conseq", null, "arrow-down-to-line", t("schema.sym.conseq"));
+		item("brace", null, "braces", t("schema.sym.brace"));
+		item("head", null, "heading", t("schema.sym.head"));
+		bar.createDiv({ cls: "opc-schema-sep" });
+		const btn = (icon: string, label: string, run: () => void, active = false) => {
+			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label } });
+			setIcon(el, icon);
+			if (active) el.addClass("is-armed");
+			el.addEventListener("click", (e) => {
+				e.stopPropagation();
+				run();
+			});
+		};
+		btn("list-tree", t("schema.outline"), () => this.openSchemaOutline());
+		if ((this.ctx.settings as { schemaPens?: boolean }).schemaPens) {
+			const pen = (pp: SchemaPen, icon: string, key: string) => btn(icon, t(key as never), () => this.setSchemaPen(this.schema.pen === pp ? null : pp), this.schema.pen === pp);
+			pen("box", "square-pen", "schema.pen.box");
+			pen("sign", "pen-tool", "schema.pen.sign");
+			pen("link", "spline", "schema.pen.link");
+			pen("erase", "eraser", "schema.pen.erase");
+		}
+	}
+
+	/** A palette symbol: drag it onto the paper (shown where it would go), or tap it and then tap the paper. */
+	private paletteDrag(el: HTMLElement, kind: SymbolKind, preset: string | null): void {
+		el.addEventListener("pointerdown", (e) => {
+			if (e.button > 0) return;
+			e.preventDefault();
+			e.stopPropagation();
+			const id = e.pointerId;
+			const sx = e.clientX;
+			const sy = e.clientY;
+			let dragging = false;
+			const win = this.el.win;
+			const move = (ev: PointerEvent) => {
+				if (ev.pointerId !== id) return;
+				if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+				dragging = true;
+				this.showSchemaCursor(ev.clientX, ev.clientY);
+				this.schema.ghostAt(kind, preset, ev.clientX, ev.clientY);
+			};
+			const up = (ev: PointerEvent) => {
+				if (ev.pointerId !== id) return;
+				win.removeEventListener("pointermove", move, true);
+				win.removeEventListener("pointerup", up, true);
+				win.removeEventListener("pointercancel", up, true);
+				this.schemaCursor?.remove();
+				this.schemaCursor = null;
+				if (!dragging) {
+					// A tap: the symbol waits for a tap on the paper (the way without dragging).
+					const same = this.schemaArmed?.kind === kind && this.schemaArmed.preset === preset;
+					this.schemaArmed = same ? null : { kind, preset };
+					if (!same) new Notice(this.ctx.t("schema.symbol.tapHint"));
+					this.renderSchemaBar();
+					return;
+				}
+				const r = this.el.getBoundingClientRect();
+				const onPaper = ev.type === "pointerup" && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom && !(this.schemaBarEl?.contains(this.el.doc.elementFromPoint(ev.clientX, ev.clientY)) ?? false);
+				if (onPaper) {
+					this.schema.ghostAt(kind, preset, ev.clientX, ev.clientY);
+					const made = this.schema.ghostDrop();
+					logTrace("schema: symbol dragged", kind, preset ?? "", made ? "made" : "fits nowhere");
+					if (!made) new Notice(this.ctx.t("schema.symbol.nowhere"));
+				} else {
+					this.schema.ghost = null;
+					this.draw();
+				}
+			};
+			win.addEventListener("pointermove", move, true);
+			win.addEventListener("pointerup", up, true);
+			win.addEventListener("pointercancel", up, true);
+		});
+	}
+
+	/** The selected symbol's menu button, beside it. */
+	private placeSchemaSel(): void {
+		const b = this.schemaOn ? this.schema.selBounds() : null;
+		if (!b) {
+			this.schemaSelEl?.remove();
+			this.schemaSelEl = null;
+			return;
+		}
+		if (!this.schemaSelEl) {
+			const el = (this.schemaSelEl = this.el.createEl("button", { cls: "clickable-icon opc-schema-sel", attr: { "aria-label": this.ctx.t("schema.sel.menu") } }));
+			setIcon(el, "more-horizontal");
+			el.addEventListener("pointerdown", (e) => e.stopPropagation());
+			el.addEventListener("click", (e) => {
+				e.stopPropagation();
+				this.schemaSelMenu(e.clientX, e.clientY);
+			});
+		}
+		const z = this.cam.z;
+		const m = this.mid();
+		const x = (b.x + b.w - this.cam.cx) * z + m.x;
+		const y = (b.y - this.cam.cy) * z + m.y;
+		this.schemaSelEl.setCssStyles({ left: `${x + 10}px`, top: `${y - 44}px` });
+	}
+
+	private schemaSelMenu(x: number, y: number): void {
+		const s = this.schema.selectedShape();
+		if (!s) return;
+		const t = this.ctx.t;
+		const menu = new Menu();
+		if (s.kind === "bar" || (s.kind === "dots" && s.bracket)) {
+			const presets = (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [];
+			for (const pr of presets)
+				menu.addItem((i) =>
+					i
+						.setTitle(t("schema.sym.bar", { name: pr.name || "+".repeat(pr.level) || "—" }))
+						.setIcon("minus")
+						.setChecked(s.look === pr.id)
+						.onClick(() => this.schema.changeSelected({ preset: pr.id })),
+				);
+			menu.addSeparator();
+		}
+		if (s.kind === "conseq") menu.addItem((i) => i.setTitle(t("schema.sel.flip")).setIcon("flip-vertical").onClick(() => this.schema.changeSelected("flip")));
+		if ("pts" in s && s.pts.length > 2 && s.kind !== "box") menu.addItem((i) => i.setTitle(t("schema.sel.straight")).setIcon("minus").onClick(() => this.schema.changeSelected("straight")));
+		menu.addItem((i) => i.setTitle(t("schema.sel.delete")).setIcon("trash-2").onClick(() => this.schema.changeSelected("delete")));
+		menu.showAtPosition({ x, y });
 	}
 
 	/** The outline of the page shown, in a panel: copy it, or make a note of it. */
@@ -5049,6 +5434,23 @@ export class InfinitePaper {
 				mutate(this.ctx, this.canvas, () => root.set({ schema: shapes.length ? shapes : undefined }));
 			},
 			redraw: () => this.draw(),
+			commit: (moves, shapes) => {
+				const root = this.ctx.data.root(this.canvas);
+				const f = this.cam.f ?? "";
+				const byId = new Map(this.cards.map((c) => [c.id, c]));
+				mutate(this.ctx, this.canvas, () => {
+					for (const [id, p] of moves) {
+						const n = this.canvas.nodes.get(id);
+						const c = byId.get(id);
+						if (n && c) this.storeCard(n, f, { x: p.x, y: p.y, w: c.w, h: c.h });
+					}
+					root.set({ schema: shapes.length ? shapes : undefined });
+				});
+				if (moves.size) this.boardChanged();
+			},
+			presets: () => (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [],
+			autoDots: () => (this.ctx.settings as { schemaAutoDots?: boolean }).schemaAutoDots !== false,
+			selected: () => this.placeSchemaSel(),
 			notice: (key) => new Notice(this.ctx.t(key as never)),
 			t: (key) => this.ctx.t(key as never),
 			portal: (fromCard, clientX, clientY) => {
@@ -6273,6 +6675,7 @@ export class InfinitePaper {
 		const press = this.press;
 		// The lasso's line and the drop choice (cancelPress lets go of them).
 		const lassoPts = this.lassoPts;
+		const schemaPick = this.schemaOn ? this.schemaPick : null;
 		let zone = this.dropZone;
 		// "Group with this" groups only when the finger stayed on it a moment (15 Dec: cards only moved
 		// close to another passed over it on the way and formed a sub-group): else the card stays where it was put.
@@ -6299,7 +6702,11 @@ export class InfinitePaper {
 			} else if (press.resize && press.moved) this.dropResize(press);
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
-				if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
+				if (this.schemaOn && press.drag?.length) {
+					// Automatic schema mode: the indicator chosen places the cards; none: they stay where let go.
+					if (schemaPick) this.applySchemaDrop(schemaPick, press.drag.map((c) => c.id));
+					else logTrace("schema: cards moved freely", press.drag.map((c) => c.id).join(","));
+				} else if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
 				else {
 					// Past the sheet's edge: the new-page question, also for cards taken out of a group
 					// (12 Dec: a card dragged out of its group over the top edge was never asked). While

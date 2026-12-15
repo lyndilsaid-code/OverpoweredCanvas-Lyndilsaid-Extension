@@ -696,3 +696,154 @@ body.opc-mod-infinite-paper .opc-paper-inside {
 	margin: 4px 2px;
 	background: var(--background-modifier-border);
 }
+
+/* ---------- Schema mode, automatic (15 Dec 21:00) ---------- */
+/* The schema bar: at the top of the paper (where the pen's bar is), symbols to drag in. */
+body.opc-mod-infinite-paper .opc-schema-bar {
+	position: absolute;
+	top: 10px;
+	left: 0;
+	right: 0;
+	margin-inline: auto;
+	width: max-content;
+	z-index: 6;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 2px;
+	max-width: calc(100% - 140px);
+	padding: 4px 8px;
+	border-radius: 22px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	touch-action: none;
+}
+body.opc-mod-infinite-paper .opc-schema-bar.is-low {
+	top: 76px;
+}
+body.opc-mod-infinite-paper .opc-schema-item {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 3px;
+	min-width: 40px;
+	height: 40px;
+	padding: 0 6px;
+	border-radius: 20px;
+	touch-action: none;
+}
+body.opc-mod-infinite-paper .opc-schema-item.is-armed {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+body.opc-mod-infinite-paper .opc-schema-swatch {
+	display: inline-block;
+	width: 20px;
+	height: var(--opc-schema-width, 3px);
+	border-radius: 3px;
+	background: var(--opc-schema-color, var(--text-normal));
+}
+body.opc-mod-infinite-paper .opc-schema-plus {
+	font-weight: 700;
+	font-size: var(--font-ui-small);
+	color: var(--opc-schema-color, var(--text-normal));
+}
+body.opc-mod-infinite-paper .opc-schema-item .opc-schema-swatch + .opc-schema-plus {
+	color: var(--text-normal);
+}
+body.opc-mod-infinite-paper .opc-schema-sep {
+	width: 1px;
+	height: 24px;
+	margin: 0 4px;
+	background: var(--background-modifier-border);
+}
+/* The indicators while a card is dragged: big enough for a finger, the one under it lit up. */
+body.opc-mod-infinite-paper .opc-schema-target {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px dashed var(--interactive-accent);
+	border-radius: 6px;
+	pointer-events: none;
+}
+body.opc-mod-infinite-paper .opc-schema-target.is-border {
+	border: none;
+	border-radius: 3px;
+	background: var(--interactive-accent);
+	opacity: 0.7;
+}
+body.opc-mod-infinite-paper .opc-schema-zone {
+	position: absolute;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 0 6px;
+	border-radius: 10px;
+	background: var(--background-primary);
+	border: 1.5px solid var(--interactive-accent);
+	box-shadow: var(--shadow-s);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.1;
+	white-space: nowrap;
+	overflow: hidden;
+	pointer-events: none;
+	opacity: 0.92;
+}
+body.opc-mod-infinite-paper .opc-schema-zone.is-half.is-left,
+body.opc-mod-infinite-paper .opc-schema-zone.is-half.is-right {
+	flex-direction: column;
+	white-space: normal;
+	text-align: center;
+}
+body.opc-mod-infinite-paper .opc-schema-zone-icon {
+	display: inline-flex;
+	flex: none;
+}
+body.opc-mod-infinite-paper .opc-schema-zone-icon svg {
+	width: 16px;
+	height: 16px;
+}
+body.opc-mod-infinite-paper .opc-schema-zone.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	opacity: 1;
+	transform: scale(1.06);
+}
+/* Exactly where the drop is read: a small ring and dot under the finger. */
+body.opc-mod-infinite-paper .opc-schema-cursor {
+	position: absolute;
+	z-index: 7;
+	width: 14px;
+	height: 14px;
+	margin: -7px 0 0 -7px;
+	border: 2px solid var(--interactive-accent);
+	border-radius: 50%;
+	pointer-events: none;
+	box-shadow: 0 0 0 1px var(--background-primary);
+}
+body.opc-mod-infinite-paper .opc-schema-cursor::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 4px;
+	width: 2px;
+	height: 2px;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+}
+/* The selected symbol's menu button. */
+body.opc-mod-infinite-paper .opc-schema-sel {
+	position: absolute;
+	z-index: 6;
+	width: 36px;
+	height: 36px;
+	border-radius: 18px;
+	background: var(--background-primary);
+	border: 1px solid var(--interactive-accent);
+	box-shadow: var(--shadow-s);
+}
