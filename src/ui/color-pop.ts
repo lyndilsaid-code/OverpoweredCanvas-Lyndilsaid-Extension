@@ -28,20 +28,33 @@ export function openColorPop(
 		top: `${Math.max(8, Math.min(at.y, win.innerHeight - h - 8))}px`,
 	});
 	let closed = false;
+	let applied = input.value.toLowerCase();
+	let timer = 0;
+	// iPad sends `input` while the color is chosen and `change` only when its picker is put away,
+	// which a tap outside can skip (the panel was gone first): the color is applied on both, and
+	// when the panel closes (15 Dec: "the color does not work").
+	const apply = () => {
+		win.clearTimeout(timer);
+		const hex = input.value.toLowerCase();
+		if (hex === applied || !/^#[0-9a-f]{6}$/.test(hex)) return;
+		applied = hex;
+		done(hex);
+	};
 	const close = () => {
 		if (closed) return;
 		closed = true;
+		apply();
 		pop.remove();
 		doc.removeEventListener("pointerdown", outside, true);
 	};
 	const outside = (e: PointerEvent) => {
 		if (!pop.contains(e.target as Node)) close();
 	};
-	input.addEventListener("change", () => {
-		const hex = input.value.toLowerCase();
-		close();
-		if (/^#[0-9a-f]{6}$/.test(hex)) done(hex);
+	input.addEventListener("input", () => {
+		win.clearTimeout(timer);
+		timer = win.setTimeout(apply, 250);
 	});
+	input.addEventListener("change", () => close());
 	// Not at once: the press that chose the menu item is still going on.
 	win.setTimeout(() => {
 		if (!closed) doc.addEventListener("pointerdown", outside, true);
