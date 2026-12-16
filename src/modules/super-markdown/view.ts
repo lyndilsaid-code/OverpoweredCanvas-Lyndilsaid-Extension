@@ -173,6 +173,21 @@ export class SuperMdView extends FileView {
 			saveInk: (ink) => {
 				if (this.file) void this.writeInk(this.file, ink);
 			},
+			saveAttachment: async (name, data) => {
+				const path = await this.app.fileManager.getAvailablePathForAttachment(name, this.file?.path ?? "");
+				const file = await this.app.vault.createBinary(path, data);
+				return this.app.metadataCache.fileToLinktext(file, this.file?.path ?? "", true);
+			},
+			createDrawing: async () => {
+				const d = new Date();
+				const two = (n: number) => String(n).padStart(2, "0");
+				const name = `${ctx.t("superMd.drawing.name")} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.canvas`;
+				const path = await this.app.fileManager.getAvailablePathForAttachment(name, this.file?.path ?? "");
+				// It opens straight in the Infinite paper.
+				const file = await this.app.vault.create(path, JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }, null, "\t"));
+				return this.app.metadataCache.fileToLinktext(file, this.file?.path ?? "", true);
+			},
+			openDrawing: (link) => void this.app.workspace.openLinkText(link, this.file?.path ?? "", "split"),
 			openLink: (href, newTab) => void this.app.workspace.openLinkText(href, this.file?.path ?? "", newTab),
 			hoverLink: (event, targetEl, linktext) => this.app.workspace.trigger("hover-link", { event, source: "preview", hoverParent: this, targetEl, linktext, sourcePath: this.file?.path ?? "" }),
 			notice: (text) => new Notice(text),

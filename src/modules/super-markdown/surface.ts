@@ -21,9 +21,11 @@ import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
+import { canDrop, changeLevel, moveBlocks, roots, siblingOf, appendToLine, type DropWhere } from "./outline-edit";
+import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 
-export type SmdTool = "text" | "pen" | "highlighter" | "eraser";
+export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser";
 export type PageFormat = keyof typeof PAPER_FORMATS;
 export type IndentMode = "normal" | "symbols" | "off";
 
@@ -39,6 +41,8 @@ export interface SurfaceSettings {
 	maxZoom: number;
 	/** A tap on a block (with the text tool) edits it. */
 	tapEdit: boolean;
+	/** Phase 4: a tap on a block selects it first (its line tools show; a second tap edits), or edits at once. */
+	tapFirst: "select" | "edit";
 	tool: SmdTool;
 	penColor: string;
 	penSize: number;
@@ -81,6 +85,12 @@ export interface SurfaceHost {
 	/** The note's text changed here (from `before`): save it. */
 	write(before: string, after: string): void;
 	saveInk(ink: InkFile): void;
+	/** Phase 4: keeps a picture in the vault (attachments folder) and gives the link to embed it. */
+	saveAttachment(name: string, data: ArrayBuffer): Promise<string>;
+	/** A new drawing (a canvas that opens in the Infinite paper) and the link to embed it. */
+	createDrawing(): Promise<string>;
+	/** Opens an embedded drawing (a canvas) beside the note. */
+	openDrawing(link: string): void;
 	openLink(href: string, newTab: boolean): void;
 	hoverLink?(evt: MouseEvent, el: HTMLElement, href: string): void;
 	/** Something to show briefly (a Notice). */
@@ -111,6 +121,8 @@ type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; bef
 const MIN_ZOOM = 0.05;
 /** A press that moves less than this (px) is a tap. */
 const TAP_SLOP = 8;
+/** Holding a block this long (ms) without moving picks it up to move it. */
+const HOLD_MS = 450;
 /** Item indent per level and the room for its bullet (em). */
 const ITEM_INDENT = 1.6;
 const ITEM_GUTTER = 1.5;
@@ -152,6 +164,13 @@ export class MdSurface {
 	private readonly bar: HTMLElement;
 	private readonly nav: HTMLElement;
 	private readonly pageLabel: HTMLElement;
+	/** Phase 4: the selected blocks (indexes), the line tools over them, and what follows a drag. */
+	selected = new Set<number>();
+	private readonly lineBar: HTMLElement;
+	private readonly dropLine: HTMLElement;
+	private readonly ghost: HTMLElement;
+	/** Blocks to select again once the note is read after a move ({kind, body} and where they were). */
+	private reselect: { kind: string; body: string; near: number }[] | null = null;
 	private sheetEls: HTMLElement[] = [];
 	text = "";
 	blocks: MdBlock[] = [];
@@ -175,7 +194,9 @@ export class MdSurface {
 	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
 	private gesture:
 		| { kind: "none" }
-		| { kind: "tap"; id: number; x: number; y: number; target: EventTarget | null; moved: boolean; cam: SmdCamera }
+		| { kind: "tap"; id: number; x: number; y: number; target: EventTarget | null; moved: boolean; cam: SmdCamera; block: number; hold: number; lasso: boolean }
+		| { kind: "lasso"; id: number; pts: { x: number; y: number }[] }
+		| { kind: "drag"; id: number; moving: number[]; drop: { target: number; where: DropWhere } | null; x: number; y: number }
 		| { kind: "pinch"; d: number; mx: number; my: number; cam: SmdCamera }
 		| { kind: "draw"; id: number; pts: InkPoint[]; sheet: number }
 		| { kind: "erase"; id: number; before: InkStroke[]; hit: boolean } = { kind: "none" };
@@ -206,6 +227,9 @@ export class MdSurface {
 		this.bar = this.el.createDiv({ cls: "opc-smd-bar" });
 		this.nav = this.el.createDiv({ cls: "opc-smd-nav" });
 		this.pageLabel = this.nav.createDiv({ cls: "opc-smd-page" });
+		this.lineBar = this.el.createDiv({ cls: "opc-smd-linebar" });
+		this.dropLine = this.el.createDiv({ cls: "opc-smd-dropline" });
+		this.ghost = this.el.createDiv({ cls: "opc-smd-ghost" });
 		if (start && typeof start.z === "number" && start.z > 0) {
 			this.cam = { x: start.x ?? 0, y: start.y ?? 0, z: start.z };
 			this.fitted = true;
@@ -302,6 +326,7 @@ export class MdSurface {
 		await Promise.all(waits);
 		if (gen !== this.generation || this.destroyed) return;
 		this.decorate();
+		this.restoreSelection();
 		this.layout();
 		this.anchorInk();
 	}
@@ -633,6 +658,7 @@ export class MdSurface {
 			el.toggleClass("is-off", !shown);
 			if (shown) el.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
 		});
+		this.placeLineBar();
 		const mid = this.sheetAt(x + vw / 2 / z, y + vh / 2 / z);
 		this.pageLabel.setText(this.flow.sheets.length ? `${mid + 1} / ${this.flow.sheets.length}` : "");
 		this.draw();
@@ -722,6 +748,22 @@ export class MdSurface {
 			}
 			g.fill();
 			g.globalAlpha = 1;
+		}
+		// The lasso being drawn.
+		if (this.gesture.kind === "lasso" && this.gesture.pts.length > 1) {
+			g.setTransform(dpr, 0, 0, dpr, 0, 0);
+			g.beginPath();
+			this.gesture.pts.forEach((p, i) => {
+				const sx = (p.x - x) * z;
+				const sy = (p.y - y) * z;
+				if (i) g.lineTo(sx, sy);
+				else g.moveTo(sx, sy);
+			});
+			g.setLineDash([6, 5]);
+			g.lineWidth = 1.5;
+			g.strokeStyle = "rgba(123, 108, 217, 0.9)";
+			g.stroke();
+			g.setLineDash([]);
 		}
 	}
 
@@ -972,8 +1014,11 @@ export class MdSurface {
 		const touch = e.pointerType === "touch";
 		const draws = this.drawTool() && (!touch || !this.penSeen) && e.button === 0;
 		if (touch && this.pointers.size >= 2) {
-			// Two fingers: pinch (a stroke a finger began is dropped).
-			if (this.gesture.kind === "draw") this.gesture = { kind: "none" };
+			// Two fingers: pinch (a stroke, a lasso or a hold a finger began is dropped).
+			const was = this.gesture;
+			if (was.kind === "tap") window.clearTimeout(was.hold);
+			if (was.kind === "drag") this.finishDrag(false);
+			if (was.kind === "draw" || was.kind === "lasso") this.gesture = { kind: "none" };
 			const [a, b] = [...this.pointers.values()].filter((p) => p.type === "touch");
 			if (a && b) this.gesture = { kind: "pinch", d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cam: { ...this.cam } };
 			this.draw();
@@ -997,8 +1042,38 @@ export class MdSurface {
 			this.draw();
 			return;
 		}
-		this.gesture = { kind: "tap", id: e.pointerId, x: at.x, y: at.y, target: e.target, moved: false, cam: { ...this.cam } };
+		// A press on a block: held still, it picks the block up (with the selection it is in).
+		const blockEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-block");
+		const block = blockEl && !target.closest("a, .opc-smd-check") ? Number(blockEl.dataset.index) : -1;
+		const id = e.pointerId;
+		const hold = block >= 0 && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
+		// The select tool draws a lasso (fingers too, until a pen is used: then fingers move the view).
+		const lasso = this.settings.tool === "select" && (!touch || !this.penSeen);
+		this.gesture = { kind: "tap", id, x: at.x, y: at.y, target: e.target, moved: false, cam: { ...this.cam }, block, hold, lasso };
+		if (lasso || hold) {
+			try {
+				this.el.setPointerCapture(id);
+			} catch {
+				/* not a live pointer */
+			}
+		}
 	};
+
+	/** A block held still: it is picked up to move. */
+	private holdFired(id: number): void {
+		const g = this.gesture;
+		if (g.kind !== "tap" || g.id !== id || g.moved || g.block < 0) return;
+		this.commitEdit();
+		const moving = this.selected.has(g.block) ? [...this.selected] : [g.block];
+		this.gesture = { kind: "drag", id, moving, drop: null, x: g.x, y: g.y };
+		this.ghost.empty();
+		const first = this.blocks[roots(this.blocks, moving)[0]!];
+		this.ghost.setText((first?.body ?? "").split("\n")[0]!.slice(0, 60) + (moving.length > 1 ? `  +${moving.length - 1}` : ""));
+		this.ghost.addClass("is-shown");
+		this.el.addClass("is-dragging");
+		for (const i of moving) this.views[i]?.el.addClass("is-moving-block");
+		this.updateDrag(g.x, g.y);
+	}
 
 	private readonly onMove = (e: PointerEvent): void => {
 		const p = this.pointers.get(e.pointerId);
@@ -1039,8 +1114,25 @@ export class MdSurface {
 			this.place();
 			return;
 		}
+		if (g.kind === "drag" && g.id === e.pointerId) {
+			this.updateDrag(at.x, at.y);
+			return;
+		}
+		if (g.kind === "lasso" && g.id === e.pointerId) {
+			g.pts.push(this.toWorld(at.x, at.y));
+			this.draw();
+			return;
+		}
 		if (g.kind === "tap" && g.id === e.pointerId) {
-			if (!g.moved && Math.hypot(at.x - g.x, at.y - g.y) > TAP_SLOP) g.moved = true;
+			if (!g.moved && Math.hypot(at.x - g.x, at.y - g.y) > TAP_SLOP) {
+				g.moved = true;
+				window.clearTimeout(g.hold);
+				if (g.lasso) {
+					this.gesture = { kind: "lasso", id: g.id, pts: [this.toWorld(g.x, g.y), this.toWorld(at.x, at.y)] };
+					this.draw();
+					return;
+				}
+			}
 			if (g.moved) this.panBy(dx, dy);
 		}
 	};
@@ -1058,7 +1150,17 @@ export class MdSurface {
 			if (this.pointers.size < 2) this.gesture = { kind: "none" };
 			return;
 		}
+		if (g.kind === "drag" && g.id === e.pointerId) {
+			this.finishDrag(true);
+			return;
+		}
+		if (g.kind === "lasso" && g.id === e.pointerId) {
+			this.gesture = { kind: "none" };
+			this.lassoSelect(g.pts);
+			return;
+		}
 		if (g.kind === "tap" && g.id === e.pointerId) {
+			window.clearTimeout(g.hold);
 			this.gesture = { kind: "none" };
 			if (!g.moved) this.tap(g.target as HTMLElement | null, g.x, g.y, e);
 		}
@@ -1067,7 +1169,12 @@ export class MdSurface {
 	private readonly onCancel = (e: PointerEvent): void => {
 		this.pointers.delete(e.pointerId);
 		const g = this.gesture;
-		if ((g.kind === "draw" || g.kind === "erase" || g.kind === "tap") && g.id === e.pointerId) this.finishGesture(g.kind !== "tap");
+		if (g.kind === "tap") window.clearTimeout(g.hold);
+		if (g.kind === "drag" && g.id === e.pointerId) this.finishDrag(false);
+		else if (g.kind === "lasso" && g.id === e.pointerId) {
+			this.gesture = { kind: "none" };
+			this.draw();
+		} else if ((g.kind === "draw" || g.kind === "erase" || g.kind === "tap") && g.id === e.pointerId) this.finishGesture(g.kind !== "tap");
 		else if (g.kind === "pinch" && this.pointers.size < 2) this.gesture = { kind: "none" };
 	};
 
@@ -1101,6 +1208,12 @@ export class MdSurface {
 				return;
 			}
 		}
+		const embed = target?.closest<HTMLElement>(".internal-embed");
+		const src = embed?.getAttr("src") ?? "";
+		if (embed && /\.canvas$/i.test(src.split("#")[0]!)) {
+			this.host.openDrawing(src);
+			return;
+		}
 		const blockEl = target?.closest<HTMLElement>(".opc-smd-block");
 		const index = blockEl ? Number(blockEl.dataset.index) : NaN;
 		if (target?.closest(".opc-smd-check") && Number.isFinite(index)) {
@@ -1113,11 +1226,31 @@ export class MdSurface {
 		}
 		// Past the page's edge: a tap on a block not wholly in sight brings it into sight first.
 		if (Number.isFinite(index) && this.settings.indentMode === "off" && this.bringIntoSight(index)) return;
-		if (this.settings.tool !== "text" || !this.settings.tapEdit) return;
-		if (Number.isFinite(index) && this.blocks[index]) {
-			this.startEdit(index);
+		const tool = this.settings.tool;
+		if (tool === "select") {
+			// The select tool: a tap adds a block to the selection or takes it out.
+			if (Number.isFinite(index) && this.blocks[index]) {
+				const next = new Set(this.selected);
+				if (next.has(index)) next.delete(index);
+				else next.add(index);
+				this.select([...next]);
+			} else this.select([]);
 			return;
 		}
+		if (tool !== "text") return;
+		if (Number.isFinite(index) && this.blocks[index]) {
+			const only = this.selected.size === 1 && this.selected.has(index);
+			if (this.settings.tapEdit && (only || this.settings.tapFirst === "edit")) {
+				this.select([]);
+				this.startEdit(index);
+			} else this.select([index]);
+			return;
+		}
+		if (this.selected.size) {
+			this.select([]);
+			return;
+		}
+		if (!this.settings.tapEdit) return;
 		// Below the last block (or on an empty note): a new block at the end.
 		const w = this.toWorld(vx, vy);
 		const sheet = this.sheetAt(w.x, w.y);
@@ -1158,6 +1291,243 @@ export class MdSurface {
 			if (t < 1) requestAnimationFrame(step);
 		};
 		requestAnimationFrame(step);
+	}
+
+	// ---------- phase 4: selecting and moving lines ----------
+
+	/** Selects these blocks (the line tools show over them). */
+	select(indexes: number[]): void {
+		for (const i of this.selected) this.views[i]?.el.removeClass("is-selected");
+		this.selected = new Set(indexes.filter((i) => this.views[i]));
+		for (const i of this.selected) this.views[i]?.el.addClass("is-selected");
+		this.renderLineBar();
+		this.placeLineBar();
+	}
+
+	/** After a move the note is read again: the moved blocks are selected again (found by their text). */
+	private restoreSelection(): void {
+		const want = this.reselect;
+		this.reselect = null;
+		for (const v of this.views) v?.el.removeClass("is-selected");
+		if (!want) {
+			// Same note shape: keep what is still there.
+			this.select([...this.selected].filter((i) => i < this.blocks.length));
+			return;
+		}
+		const used = new Set<number>();
+		const found: number[] = [];
+		for (const w of want) {
+			let best = -1;
+			this.blocks.forEach((b, i) => {
+				if (used.has(i) || b.kind !== w.kind || b.body !== w.body) return;
+				if (best < 0 || Math.abs(i - w.near) < Math.abs(best - w.near)) best = i;
+			});
+			if (best >= 0) {
+				used.add(best);
+				found.push(best);
+			}
+		}
+		this.select(found);
+	}
+
+	/** Writes a changed note (one undo step) and keeps the selection on the blocks that moved. */
+	private applyNote(next: string | null, keep: number[]): boolean {
+		if (next === null || next === this.text) return false;
+		this.reselect = keep.map((i) => ({ kind: this.blocks[i]!.kind, body: this.blocks[i]!.body, near: i }));
+		this.pushStep({ kind: "text", before: this.text, after: next });
+		this.host.write(this.text, next);
+		void this.setText(next);
+		return true;
+	}
+
+	/** The selected blocks one level deeper or higher (`delta` levels at once). */
+	shiftLevel(delta: number): void {
+		const sel = [...this.selected];
+		if (!sel.length) return;
+		const r = roots(this.blocks, sel);
+		if (!this.applyNote(changeLevel(this.text, this.blocks, sel, delta), r)) this.host.notice(this.host.t("superMd.line.cannot"));
+	}
+
+	/** The selection before its sibling above (-1) or after the one below (1). */
+	moveStep(dir: -1 | 1): void {
+		const r = roots(this.blocks, [...this.selected]);
+		if (!r.length) return;
+		const edge = dir < 0 ? r[0]! : r[r.length - 1]!;
+		const sib = siblingOf(this.blocks, edge, dir);
+		if (sib < 0 || !this.applyNote(moveBlocks(this.text, this.blocks, r, sib, dir < 0 ? "before" : "after"), r)) this.host.notice(this.host.t("superMd.line.cannot"));
+	}
+
+	/** The block under a view point (the one whose box holds it, else the nearest in that column). */
+	private blockAtView(vx: number, vy: number): number {
+		const w = this.toWorld(vx, vy);
+		const sheet = this.sheetAt(w.x, w.y);
+		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		const lx = w.x - at.x;
+		const ly = w.y - at.y;
+		let best = -1;
+		let bestD = Infinity;
+		this.flow.placed.forEach((p, i) => {
+			if (!p || p.sheet !== sheet) return;
+			const dx = lx < p.x ? p.x - lx : lx > p.x + p.w ? lx - p.x - p.w : 0;
+			const dy = ly < p.y ? p.y - ly : ly > p.y + p.h ? ly - p.y - p.h : 0;
+			const d = dy + dx * 0.5;
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		});
+		return best;
+	}
+
+	/** Where a dragged block would land: the block under the finger, before it (its top third), as its child (right of its start) or after it. */
+	private updateDrag(vx: number, vy: number): void {
+		const g = this.gesture;
+		if (g.kind !== "drag") return;
+		g.x = vx;
+		g.y = vy;
+		this.ghost.style.transform = `translate(${vx + 14}px, ${vy + 10}px)`;
+		for (const v of this.views) v?.el.removeClass("is-drop-target");
+		const t = this.blockAtView(vx, vy);
+		const r = t >= 0 ? this.blockRect(t) : null;
+		g.drop = null;
+		this.dropLine.removeClass("is-shown");
+		if (!r || t < 0) return;
+		const em = this.em() * this.cam.z;
+		let where: DropWhere = (vy - r.y) / Math.max(1, r.h) < 0.3 ? "before" : vx - r.x > 2.5 * em && canDrop(this.blocks, g.moving, t, "child") ? "child" : "after";
+		if (!canDrop(this.blocks, g.moving, t, where)) {
+			where = where === "child" ? "after" : where;
+			if (!canDrop(this.blocks, g.moving, t, where)) return;
+		}
+		g.drop = { target: t, where };
+		this.views[t]?.el.addClass("is-drop-target");
+		const indent = where === "child" ? ITEM_INDENT * em : 0;
+		this.dropLine.style.left = `${r.x + indent}px`;
+		this.dropLine.style.top = `${where === "before" ? r.y : r.y + r.h}px`;
+		this.dropLine.style.width = `${Math.max(40, r.w - indent)}px`;
+		this.dropLine.dataset.label = this.host.t(where === "child" ? "superMd.drop.child" : where === "before" ? "superMd.drop.before" : "superMd.drop.after");
+		this.dropLine.addClass("is-shown");
+	}
+
+	private finishDrag(keep: boolean): void {
+		const g = this.gesture;
+		this.gesture = { kind: "none" };
+		this.ghost.removeClass("is-shown");
+		this.dropLine.removeClass("is-shown");
+		this.el.removeClass("is-dragging");
+		for (const v of this.views) v?.el.removeClass("is-drop-target", "is-moving-block");
+		if (g.kind !== "drag" || !keep || !g.drop) return;
+		const r = roots(this.blocks, g.moving);
+		this.applyNote(moveBlocks(this.text, this.blocks, g.moving, g.drop.target, g.drop.where), r);
+	}
+
+	/** The lasso closed: the blocks whose middle is inside it are selected. */
+	private lassoSelect(pts: { x: number; y: number }[]): void {
+		const found: number[] = [];
+		if (pts.length > 2)
+			this.flow.placed.forEach((p, i) => {
+				if (!p) return;
+				const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+				const mid = { x: at.x + p.x + Math.min(p.w, 120) / 2, y: at.y + p.y + p.h / 2 };
+				if (inPolygon(mid, pts)) found.push(i);
+			});
+		this.select(found);
+		this.draw();
+	}
+
+	/** The line tools: level up / down (one or many levels), move up / down, edit, picture, drawing, done. */
+	private renderLineBar(): void {
+		const bar = this.lineBar;
+		bar.empty();
+		bar.toggleClass("is-shown", this.selected.size > 0);
+		if (!this.selected.size) return;
+		const { t } = this.host;
+		const r = roots(this.blocks, [...this.selected]);
+		const first = this.blocks[r[0]!];
+		this.button(bar, "chevrons-left", t("superMd.line.up"), () => this.shiftLevel(-1)).addClass("opc-smd-line-up");
+		this.button(bar, "chevrons-right", t("superMd.line.down"), () => this.shiftLevel(1)).addClass("opc-smd-line-down");
+		if (first && (first.kind === "item" || first.kind === "heading")) {
+			const now = first.kind === "item" ? (first.depth ?? 0) + 1 : (first.level ?? 1);
+			const lv = bar.createEl("button", { cls: "opc-smd-line-level", text: first.kind === "heading" ? `H${now}` : `L${now}`, attr: { "aria-label": t("superMd.line.level") } });
+			navControl(lv, () => this.openLevelPop(lv, now, first.kind === "heading"));
+		}
+		this.button(bar, "arrow-up", t("superMd.line.moveUp"), () => this.moveStep(-1)).addClass("opc-smd-line-moveup");
+		this.button(bar, "arrow-down", t("superMd.line.moveDown"), () => this.moveStep(1)).addClass("opc-smd-line-movedown");
+		if (this.selected.size === 1) {
+			const only = [...this.selected][0]!;
+			this.button(bar, "pencil", t("superMd.line.edit"), () => {
+				this.select([]);
+				this.startEdit(only);
+			}).addClass("opc-smd-line-edit");
+			this.button(bar, "image-plus", t("superMd.line.picture"), () => this.pickPictures(only)).addClass("opc-smd-line-picture");
+			this.button(bar, "pen-tool", t("superMd.line.drawing"), () => void this.addDrawing(only)).addClass("opc-smd-line-drawing");
+		}
+		this.button(bar, "x", t("superMd.line.done"), () => this.select([])).addClass("opc-smd-line-done");
+	}
+
+	/** Puts the line tools just above the first selected block (below it at the top of the view). */
+	private placeLineBar(): void {
+		if (!this.selected.size) return;
+		const first = Math.min(...this.selected);
+		const r = this.blockRect(first);
+		if (!r) return;
+		const h = this.lineBar.offsetHeight || 40;
+		const top = r.y - h - 8 < 50 ? r.y + r.h + 8 : r.y - h - 8;
+		const left = Math.max(8, Math.min(this.el.clientWidth - (this.lineBar.offsetWidth || 300) - 8, r.x));
+		this.lineBar.style.transform = `translate(${left}px, ${top}px)`;
+	}
+
+	/** Choose the level at once (several levels in one go). */
+	private openLevelPop(anchor: HTMLElement, now: number, heading: boolean): void {
+		this.el.querySelector(".opc-smd-pop")?.remove();
+		const pop = this.el.createDiv({ cls: "opc-smd-pop is-list opc-smd-level-pop" });
+		const r = anchor.getBoundingClientRect();
+		const base = this.el.getBoundingClientRect();
+		pop.style.left = `${r.left - base.left}px`;
+		pop.style.top = `${r.bottom - base.top + 6}px`;
+		const close = () => {
+			pop.remove();
+			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
+		};
+		const away = (e: PointerEvent) => {
+			if (!pop.contains(e.target as Node) && e.target !== anchor) close();
+		};
+		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		const max = heading ? 6 : Math.max(now + 1, 2) + 3;
+		for (let n = 1; n <= max; n++) {
+			const b = pop.createEl("button", { cls: "opc-smd-choice", text: heading ? `H${n}` : this.host.t("superMd.line.levelN", { n: String(n) }) });
+			if (n === now) b.addClass("is-active");
+			navControl(b, () => {
+				close();
+				if (n !== now) this.shiftLevel(n - now);
+			});
+		}
+	}
+
+	/** Pictures from the device go into the vault and beside the block's words (several sit side by side). */
+	private pickPictures(index: number): void {
+		const input = this.el.ownerDocument.createElement("input");
+		input.type = "file";
+		input.accept = "image/*";
+		input.multiple = true;
+		input.addEventListener("change", () => {
+			void (async () => {
+				const files = [...(input.files ?? [])];
+				const links: string[] = [];
+				for (const f of files) links.push(await this.host.saveAttachment(f.name || "Picture.png", await f.arrayBuffer()));
+				const b = this.blocks[index];
+				if (!b || !links.length) return;
+				this.applyNote(appendToLine(this.text, b, links.map((l) => `![[${l}]]`).join(" ")), [index]);
+			})();
+		});
+		input.click();
+	}
+
+	/** A new drawing (an inner infinite paper) beside the block's words. */
+	private async addDrawing(index: number): Promise<void> {
+		const link = await this.host.createDrawing();
+		const b = this.blocks[index];
+		if (!b) return;
+		this.applyNote(appendToLine(this.text, b, `![[${link}]]`), [index]);
 	}
 
 	private readonly onClick = (e: MouseEvent): void => {
@@ -1216,6 +1586,7 @@ export class MdSurface {
 		const s = this.settings;
 		const tools: [SmdTool, string, string][] = [
 			["text", "type", t("superMd.tool.text")],
+			["select", "lasso", t("superMd.tool.select")],
 			["pen", "pen-line", t("superMd.tool.pen")],
 			["highlighter", "highlighter", t("superMd.tool.highlighter")],
 			["eraser", "eraser", t("superMd.tool.eraser")],
@@ -1223,6 +1594,7 @@ export class MdSurface {
 		for (const [tool, icon, label] of tools) {
 			const b = this.button(this.bar, icon, label, () => {
 				this.commitEdit();
+				if (tool !== "text" && tool !== "select") this.select([]);
 				this.host.saveTool({ tool });
 				this.renderBar();
 			});
