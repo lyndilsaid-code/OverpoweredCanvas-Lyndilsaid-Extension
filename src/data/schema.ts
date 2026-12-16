@@ -246,6 +246,22 @@ export interface PaperMark {
 }
 
 export const PAPER_PATTERNS = ["grid", "lines", "dots"] as const;
+
+/** Tables a card can show of other cards: by levels, or one column per branch. */
+export const CARD_REP_KINDS = ["table", "columns"] as const;
+
+/** A table card tied to cards: when they change the table follows; text typed in a cell goes back to its card. */
+export interface CardRep {
+	kind: (typeof CARD_REP_KINDS)[number];
+	/** The cards shown (their children added later are shown too). */
+	ids: string[];
+	/** Which card each cell shows ("" = none), row 0 the header. */
+	cells: string[][];
+	/** The card shown as the table's title, above it. */
+	cap?: string;
+	/** The table as last written (to tell what was typed in it). */
+	last: string;
+}
 export type PaperPattern = (typeof PAPER_PATTERNS)[number];
 
 export const PAPER_FORMAT_IDS = ["A3", "A4", "A5", "Letter", "Legal", "custom"] as const;
@@ -463,6 +479,8 @@ export interface OpcNode {
 	motherCopy?: boolean;
 	/** The card's background: squares, lines or dots, like the paper's sheets (absent = plain). */
 	cardPattern?: PaperPattern;
+	/** Infinite paper: this card shows other cards as a table, tied to them (see infinite-paper/represent.ts). */
+	rep?: CardRep;
 	locked?: boolean;
 	breakpoint?: number;
 	collapsed?: boolean;

@@ -132,6 +132,7 @@ interface OpcNode {
   drawingCard?: boolean;                  // a card made for a drawing ("Embed into a new card"): ink stuck to it stretches with it
   linkSign?: boolean;                     // a page link made as a sign (Infinite paper): only the link, drawn as a small round icon
   cardPattern?: "grid" | "lines" | "dots"; // the card's background (squares, lines, dots), on the board and in every view
+  rep?: { kind: "table" | "columns"; ids: string[]; cells: string[][]; cap?: string; last: string }; // Infinite paper "Show as" table: the cards it shows (and their children), the card of each cell, the title card, the table last written (to read what was typed in it)
   paperCard?: boolean;                    // Infinite paper: a page link card that holds its page as a paper of its own (picture inside)
   ghostOf?: string;                       // Infinite paper: copy of a card of another page where a connector went on to this page (hidden in the map of all pages)
   motherCopy?: boolean;                   // Infinite paper: with ghostOf, a copy of the mother card beside her children (outside the hierarchy; her connectors drawn through it)
