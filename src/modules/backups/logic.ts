@@ -121,3 +121,35 @@ export function formatSize(bytes: number): string {
 export const PLUGIN_ID = "overpoweredcanvas-lyndilsaid-extension";
 /** The key of the plugin's own settings (data.json) in a full backup: not a vault path. */
 export const SETTINGS_ENTRY = "<plugin settings>";
+
+/**
+ * Puts each card back on the page it had in a backup (16 Dec 16:43: cards and drawings of other
+ * pages had ended up on the page shown). Only the page of cards found in both changes: where they
+ * are, their text and everything made since stay as they are. Null when the text can't be read.
+ */
+export function pagesFromBackup(current: string, backup: string): { text: string; count: number } | null {
+	let now: { nodes?: { id?: string; "x-opc"?: Record<string, unknown> }[] };
+	let old: { nodes?: { id?: string; "x-opc"?: Record<string, unknown> }[] };
+	try {
+		now = JSON.parse(current);
+		old = JSON.parse(backup);
+	} catch {
+		return null;
+	}
+	if (!Array.isArray(now.nodes) || !Array.isArray(old.nodes)) return null;
+	const was = new Map<string, string>();
+	for (const n of old.nodes) if (typeof n.id === "string") was.set(n.id, typeof n["x-opc"]?.page === "string" ? (n["x-opc"].page as string) : "");
+	let count = 0;
+	for (const n of now.nodes) {
+		if (typeof n.id !== "string" || !was.has(n.id)) continue;
+		const page = was.get(n.id)!;
+		const cur = typeof n["x-opc"]?.page === "string" ? (n["x-opc"].page as string) : "";
+		if (page === cur) continue;
+		const x = { ...(n["x-opc"] ?? { v: 1 }) };
+		if (page) x.page = page;
+		else delete x.page;
+		n["x-opc"] = x;
+		count++;
+	}
+	return { text: JSON.stringify(now, null, "\t"), count };
+}

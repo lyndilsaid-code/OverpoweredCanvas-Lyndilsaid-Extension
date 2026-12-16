@@ -481,7 +481,7 @@ export const layersModule = defineModule({
 						replaying--;
 					}
 				};
-			ctx.patch("canvas.setData/applyHistory (layers)", proto, { setData: guard, applyHistory: guard });
+			ctx.patch("canvas.setData/applyHistory/undo/redo (layers)", proto, { setData: guard, applyHistory: guard, undo: guard, redo: guard });
 			// Hidden layers are gone for the core too, like a new board: no hover handles, snapping, edge
 			// targets, selection box or group contents from them (and they are not even mounted).
 			const visible = (nodes: CanvasNodeLike[]) => nodes.filter((n) => !hidden(n));
