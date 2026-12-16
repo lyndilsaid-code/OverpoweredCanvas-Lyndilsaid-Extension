@@ -888,6 +888,8 @@ export const zh: Record<I18nKey, string> = {
 	"schema.link.noStart": "请从卡片上或框内开始画连接线。",
 	"schema.auto.box": "图式：外加框",
 	"schema.auto.group": "图式：分组（同一层级，并排）",
+	"schema.sel.subsection": "建立子分区",
+	"schema.sel.groupBox": "组成一个框",
 	"schema.auto.head": "图式：标题（H）",
 	"schema.auto.dots": "图式：同级（点）",
 	"schema.auto.conseqDown": "图式：下方推论",

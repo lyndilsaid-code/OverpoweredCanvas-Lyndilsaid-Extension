@@ -293,7 +293,7 @@ Below (no arrow, no new box). Drag a card to a box's border (the choices sit out
 tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
 **Sibling box**. Inside a box the section under the finger lights up: **Into this section** (after its last card), near
 a line **Above the line** / **Below the line**, or **Title of this section** (at its top left, framed in its corner).
-A box cut by lines stays a rectangle. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
+A box cut by lines stays a rectangle; each sub-section (opened by a line with a level tag) is lightly tinted in its level's color. Selected cards inside a box show a named **Make a sub-section** button (outside a box: **Group in a box**); one selected card inside a box shows **Title of this section** / **Title of this box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
 level (**Automatic**: purple, blue, green, yellow, pink, light blue, orange for levels 1–7); tap the icon for its
 presets (settings: **Symbol presets**, eight to start with, black included, editable; a box's border is drawn thicker than the bars of the same preset). Bars route around the cards

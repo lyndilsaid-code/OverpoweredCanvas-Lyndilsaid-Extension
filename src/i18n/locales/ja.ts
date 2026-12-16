@@ -888,6 +888,8 @@ export const ja: Record<I18nKey, string> = {
 	"schema.link.noStart": "コネクタはカードの上か枠の中から描き始めてください。",
 	"schema.auto.box": "スキーマ：周りに枠",
 	"schema.auto.group": "スキーマ：グループ（同じレベル、横並び）",
+	"schema.sel.subsection": "小区画にする",
+	"schema.sel.groupBox": "枠にまとめる",
 	"schema.auto.head": "スキーマ：見出し（H）",
 	"schema.auto.dots": "スキーマ：同じ階層（点）",
 	"schema.auto.conseqDown": "スキーマ：下に帰結",

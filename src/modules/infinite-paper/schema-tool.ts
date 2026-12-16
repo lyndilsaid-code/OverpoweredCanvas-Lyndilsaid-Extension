@@ -14,7 +14,7 @@ import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } 
 import { interpret } from "../schema/interpret";
 import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaHead, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
-import { adaptBars, applyAuto, applyDrop, fitBoxes, tabMoves, titleFrame, boxAt, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { adaptBars, applyAuto, applyDrop, fitBoxes, tabMoves, titleFrame, boxAt, dropOptions, sectionAt, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -665,6 +665,41 @@ export class SchemaTool {
 
 	// ---------------------------------------------------------------- drawing
 
+	/**
+	 * Under the cards: each sub-section (what a bar with a level tag opens inside a box, down to the next
+	 * line or the box's bottom) lightly tinted in its level's color, so sections can be told apart (16 Dec).
+	 */
+	drawUnder(g: CanvasRenderingContext2D, w: number, h: number, dpr: number): void {
+		const shapes = this.local() as readonly SchemaShape[];
+		if (!shapes.some((s) => s.kind === "bar" && s.tags?.length)) return;
+		const cam = this.host.cam();
+		const S = (p: Pt): [number, number] => [(p.x - cam.cx) * cam.z + w / 2, (p.y - cam.cy) * cam.z + h / 2];
+		const presets = this.presetList();
+		g.save();
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		for (const bar of shapes) {
+			if (bar.kind !== "bar" || !bar.tags?.length) continue;
+			const tag = bar.tags[0]!;
+			const run = bar.pts.findIndex((q, i) => i > 0 && Math.abs(q.y - bar.pts[i - 1]!.y) < 0.01 && Math.abs(q.x - bar.pts[i - 1]!.x) > 0.01);
+			if (run < 0 || tag.level < 2) continue;
+			const a = bar.pts[run - 1]!;
+			const c = bar.pts[run]!;
+			const home = boxAt(shapes, { x: (a.x + c.x) / 2, y: a.y + 1 });
+			if (!home) continue;
+			// Only the bar that opens the section (its tag hangs down into it).
+			if (tag.at.y <= a.y) continue;
+			const at = { x: (a.x + c.x) / 2, y: a.y + 2 };
+			const sec = sectionAt(shapes, home, at).r;
+			const look = lookOf(bar, shapes, presets) ?? bar;
+			if (!look.color) continue;
+			const [x0, y0] = S({ x: sec.x, y: sec.y });
+			g.globalAlpha = 0.08;
+			g.fillStyle = look.color;
+			g.fillRect(x0, y0, sec.w * cam.z, sec.h * cam.z);
+		}
+		g.restore();
+	}
+
 	/** Draws the symbols (and the stroke being drawn) over the paper. */
 	draw(g: CanvasRenderingContext2D, w: number, h: number, dpr: number): void {
 		const carry = this.carrying;
@@ -1056,6 +1091,22 @@ export class SchemaTool {
 	}
 
 	/** Applies a drop choice: cards moved, symbols made. Returns the plan, for the placement check. */
+	/**
+	 * Where these cards sit in the schema (for the selection bar's named buttons): their common box,
+	 * and for one card the title choice of the place it is in (its section's, or the box's tab).
+	 */
+	placeOf(ids: readonly string[]): { box: string | null; title: DropOption | null } {
+		const st = this.autoState();
+		const cs = st.cards.filter((c) => ids.includes(c.id));
+		if (!cs.length) return { box: null, title: null };
+		const homes = cs.map((c) => boxAt(st.shapes, center(c))?.id ?? null);
+		const box = homes.every((h) => h === homes[0]) ? homes[0]! : null;
+		if (!box || cs.length !== 1) return { box, title: null };
+		const at = center(cs[0]!);
+		const opts = dropOptions(st, { box, sections: [sectionAt(st.shapes, st.shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === box)!, at).r] }, new Set(ids));
+		return { box, title: opts.find((o) => o.kind === "title" || o.kind === "secTitle") ?? null };
+	}
+
 	drop(ids: readonly string[], opt: DropOption): DropResult | null {
 		const r = this.planDrop(ids, opt);
 		if (!r) return null;
