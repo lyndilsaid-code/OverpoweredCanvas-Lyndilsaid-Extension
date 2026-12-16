@@ -888,6 +888,8 @@ export const ru: Record<I18nKey, string> = {
 	"schema.link.noStart": "Начните связь на карточке или внутри рамки.",
 	"schema.auto.box": "Схема: рамка вокруг",
 	"schema.auto.group": "Схема: группа (один уровень, рядом)",
+	"schema.sel.subsection": "Создать подраздел",
+	"schema.sel.groupBox": "Сгруппировать в рамку",
 	"schema.auto.head": "Схема: заголовок (H)",
 	"schema.auto.dots": "Схема: один уровень (точки)",
 	"schema.auto.conseqDown": "Схема: следствие ниже",

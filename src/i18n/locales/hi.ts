@@ -888,6 +888,8 @@ export const hi: Record<I18nKey, string> = {
 	"schema.link.noStart": "कनेक्टर किसी कार्ड पर या बॉक्स के अंदर से शुरू करें।",
 	"schema.auto.box": "स्कीमा: चारों ओर बॉक्स",
 	"schema.auto.group": "स्कीमा: समूह (एक ही स्तर, साथ-साथ)",
+	"schema.sel.subsection": "उप-खंड बनाएँ",
+	"schema.sel.groupBox": "एक बॉक्स में समूह बनाएँ",
 	"schema.auto.head": "स्कीमा: शीर्षक (H)",
 	"schema.auto.dots": "स्कीमा: समान स्तर (बिंदु)",
 	"schema.auto.conseqDown": "स्कीमा: नीचे परिणाम",

@@ -498,11 +498,16 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			// The section's title, framed in its top-left corner: its cards go down to make room.
 			const box = plan.box(opt.box);
 			if (!box) return null;
-			const S = sectionAt(plan.shapes, box, opt.at).r;
+			const sec = sectionAt(plan.shapes, box, opt.at);
+			const S = sec.r;
 			const tp = titlePad(g);
-			plan.insertSpace("y", S.y + EPS, M.h + 2 * tp + g * 0.5, [S.x + EPS, S.x + S.w - EPS]);
+			// The line's level tag (just under it) stays; the section's cards go down.
+			plan.insertSpace("y", S.y + g * 0.8, M.h + 2 * tp + g * 0.5, [S.x + EPS, S.x + S.w - EPS]);
 			// In line with the section's cards (their column), just under the line.
 			place = { x: S.x + g, y: S.y + tp };
+			// Its level tag moves right of the title's frame (not over the card).
+			const top = sec.top && plan.shapes.find((x): x is SchemaBar => x.id === sec.top!.id);
+			if (top?.tags?.length) plan.setShape({ ...top, tags: top.tags.map((tg) => (tg.at.y > S.y && tg.at.y < S.y + g * 0.8 ? { ...tg, at: { x: place!.x + M.w + tp + g * 0.7, y: tg.at.y } } : tg)) });
 			plan.shapes = plan.shapes.filter((x) => !(x.kind === "head" && x.card === movingIds[0]));
 			plan.shapes.push({ id: state.newId(), kind: "head", frame: "corner", card: movingIds[0]!, at: { ...place }, look: AUTO_LOOK } as SchemaHead);
 			break;
@@ -1259,7 +1264,7 @@ export function levelAt(shapes: readonly SchemaShape[], p: Pt, not?: string): nu
 			const a = b.pts[i - 1]!;
 			const c = b.pts[i]!;
 			if (Math.abs(a.y - c.y) > EPS || p.x < Math.min(a.x, c.x) || p.x > Math.max(a.x, c.x)) continue;
-			const d = (a.y - p.y) * -dir;
+			const d = (p.y - a.y) * -dir;
 			if (d > 0 && (best === null || d < best)) best = d;
 		}
 		return best;

@@ -944,6 +944,7 @@ export class InfinitePaper {
 			// Frames and groups under the cards, one connector to each frame instead of one to each of its cards.
 			const shown = inside ? { cards: viewCards, edges: [] as PaperEdge[] } : this.structured();
 			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
+			if (!inside && this.schemaOn) this.schema.drawUnder(this.g, w, h, dpr);
 			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
 			const carry = this.press?.carry;
@@ -6182,7 +6183,21 @@ export class InfinitePaper {
 		// Schema mode, without drawing: its symbols placed for these cards (first, while the mode is on).
 		if (this.schemaOn && ids.length && !ink.length) {
 			const auto = (icon: string, key: string, kind: SchemaAuto) => button(icon, t(key as never), () => this.schema.auto(kind, ids));
-			if (ids.length > 1) button("group", t("schema.auto.group"), () => this.schemaGroup(ids));
+			// Named, not only an icon (user, 16 Dec: "I don't see the option to make sub-sections"): in a box,
+			// the selection becomes a sub-section of it; outside, a box of its own. One card: the title of its place.
+			const place = this.schema.placeOf(ids);
+			const named = (icon: string, label: string, run: () => void) => {
+				const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button opc-paper-named", attr: { "aria-label": label } });
+				setIcon(b.createSpan(), icon);
+				b.createSpan({ cls: "opc-paper-named-text", text: label });
+				b.addEventListener("click", (e) => {
+					e.stopPropagation();
+					run();
+				});
+			};
+			if (ids.length > 1) named(place.box ? "rows-3" : "group", place.box ? t("schema.sel.subsection") : t("schema.sel.groupBox"), () => this.schemaGroup(ids));
+			const title = place.title;
+			if (title) named("heading", title.kind === "title" ? t("schema.drop.title") : t("schema.drop.secTitle"), () => this.applySchemaDrop(title, ids));
 			auto("square-dashed", "schema.auto.box", "box");
 			auto("heading", "schema.auto.head", "head");
 			if (ids.length > 1) auto("grip-horizontal", "schema.auto.dots", "dots");

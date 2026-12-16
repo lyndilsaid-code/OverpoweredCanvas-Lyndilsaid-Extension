@@ -319,6 +319,16 @@ body.opc-mod-infinite-paper .opc-paper-handle.is-nw { left: 0; top: 0; cursor: n
 body.opc-mod-infinite-paper .opc-paper-handle.is-ne { left: 100%; top: 0; cursor: nesw-resize; }
 body.opc-mod-infinite-paper .opc-paper-handle.is-sw { left: 0; top: 100%; cursor: nesw-resize; }
 body.opc-mod-infinite-paper .opc-paper-handle.is-se { left: 100%; top: 100%; cursor: nwse-resize; }
+/* Selection buttons that say what they do (Make a sub-section, Title of this section…). */
+body.opc-mod-infinite-paper .opc-paper-button.opc-paper-named {
+	width: auto;
+	gap: 4px;
+	padding: 0 8px;
+}
+body.opc-mod-infinite-paper .opc-paper-named-text {
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
 body.opc-mod-infinite-paper .opc-paper-sel-bar {
 	position: absolute;
 	display: flex;

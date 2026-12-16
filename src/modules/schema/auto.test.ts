@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
+import { levelAt, adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
 import { interpret } from "./interpret";
 import { inside, rectPoly } from "./geometry";
 import type { SchemaBox, SchemaItem, SchemaShape } from "./model";
@@ -326,5 +326,13 @@ describe("schema titles, sections and standard indicators (16 Dec)", () => {
 		expect(h && "sections" in h && h.sections.length).toBe(1);
 		const { cards } = after(s, ["M"], dropOptions(s, h!, new Set(["M"]))[0]!);
 		expect(cards.find((c) => c.id === "M")).toMatchObject({ x: 140, y: 20 });
+	});
+});
+
+describe("levelAt (16 Dec: a section's level is that of the tagged line above it, not below)", () => {
+	it("reads the tag of the line above the point", () => {
+		const shapes = [box("X", 0, 0, 300, 300), { id: "L", kind: "bar", pts: [{ x: 0, y: 100 }, { x: 300, y: 100 }], tags: [{ level: 2, at: { x: 10, y: 110 } }] } as SchemaShape];
+		expect(levelAt(shapes, { x: 50, y: 120 })).toBe(2);
+		expect(levelAt(shapes, { x: 50, y: 50 })).toBe(1);
 	});
 });
