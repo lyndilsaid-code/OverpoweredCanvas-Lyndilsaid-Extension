@@ -41,7 +41,7 @@ export type DropOption =
 	/** Standard indicators (user, 16 Dec): just beside the card, no arrow and no box of their own. */
 	| { kind: "beside"; side: Side; target: string }
 	/** Into the section of a box at `at` (after its last card), or as that section's title (framed in its corner). */
-	| { kind: "into" | "secTitle"; box: string; at: Pt }
+	| { kind: "into" | "secTitle"; box: string; at: Pt; near?: Pt }
 	/** The portal (15 Dec 21:00): the card goes to a new page, linked from the sheet's edge by the target's connector (done by the view). */
 	| { kind: "portal"; target: string };
 
@@ -336,6 +336,45 @@ export function hoverAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, ne
 	return { box: home.id, sections: [sectionAt(state.shapes, home, p).r] };
 }
 
+/**
+ * Where a card let go at `p` goes in the standard mode, as in the grid (user, 16 Dec: "the same
+ * drop as the Grid mode"): beside the card under the point, on its side nearest to the point; or
+ * beside the nearest card within `reach` in the same box (or outside any box), on the side the
+ * point is. Null: no card near, the card stays where it is let go.
+ */
+export function besideAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, reach: number): { target: string; side: Side } | null {
+	let under: AutoCard | null = null;
+	for (const c of state.cards) {
+		if (moving.has(c.id)) continue;
+		if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h && (!under || c.w * c.h < under.w * under.h)) under = c;
+	}
+	if (under) {
+		const fx = (p.x - under.x) / Math.max(1, under.w);
+		const fy = (p.y - under.y) / Math.max(1, under.h);
+		const sides: [Side, number][] = [
+			["left", fx],
+			["right", 1 - fx],
+			["top", fy],
+			["bottom", 1 - fy],
+		];
+		sides.sort((a, b) => a[1] - b[1]);
+		return { target: under.id, side: sides[0]![0] };
+	}
+	const home = boxAt(state.shapes, p)?.id ?? null;
+	let best: { c: AutoCard; d: number; dx: number; dy: number } | null = null;
+	for (const c of state.cards) {
+		if (moving.has(c.id)) continue;
+		if ((boxAt(state.shapes, center(c))?.id ?? null) !== home) continue;
+		const dx = p.x < c.x ? p.x - c.x : p.x > c.x + c.w ? p.x - c.x - c.w : 0;
+		const dy = p.y < c.y ? p.y - c.y : p.y > c.y + c.h ? p.y - c.y - c.h : 0;
+		const d = Math.hypot(dx, dy);
+		if (d <= reach && (!best || d < best.d)) best = { c, d, dx, dy };
+	}
+	if (!best) return null;
+	const side: Side = Math.abs(best.dx) > Math.abs(best.dy) ? (best.dx < 0 ? "left" : "right") : best.dy < 0 ? "top" : "bottom";
+	return { target: best.c.id, side };
+}
+
 /** A box already has a title: a card across its top border, or one in a tab on it. */
 function titled(state: AutoState, box: SchemaBox, moving: ReadonlySet<string>): boolean {
 	const tab = state.shapes.some((s) => s.kind === "head" && s.frame === "tab" && s.box === box.id && !!s.card && !moving.has(s.card) && state.cards.some((c) => c.id === s.card));
@@ -487,6 +526,14 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				const m = center(c);
 				return m.x > S.x && m.x < S.x + S.w && m.y > S.y && m.y < S.y + S.h && plan.boxesAround(m)[0]?.id === box.id;
 			});
+			// Let go next to a card of the section (16 Dec: under a card it went to the right): right
+			// beside that card, on the side it was let go.
+			if (opt.near && inS.length) {
+				const ids = new Set([...plan.cards].filter(([, r]) => inS.includes(r)).map(([id]) => id));
+				const only: AutoState = { ...state, cards: state.cards.filter((c) => fixed.has(c.id) || ids.has(c.id)) };
+				const at = besideAt(only, fixed, opt.near, Infinity);
+				if (at) return applyDrop(state, movingIds, { kind: "beside", ...at });
+			}
 			if (!inS.length) {
 				place = { x: S.x + g, y: S.y + g };
 				plan.insertSpace("y", S.y + g / 2, M.h + g, [S.x, S.x + S.w]);

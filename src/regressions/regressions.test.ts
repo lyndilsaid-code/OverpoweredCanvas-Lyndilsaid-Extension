@@ -57,3 +57,15 @@ describe("R3 · the canvas root survives a load (schema, dividers, pages)", () =
 		expect(readRoot(root)).toMatchObject(root);
 	});
 });
+
+describe("R6 · the drawer never loses entries (16 Dec 15:49: entries he had placed were gone)", () => {
+	const drawer = MODULES.find((m) => m.id === "drawer")!;
+	it("keeps the removed entries in the settings, to put back", () => {
+		const s = drawer.sanitizeSettings!({ trash: { "Drawer/Drawer.md": ["- one", "- two\n  more", 3] } }, drawer.defaultSettings) as { trash: Record<string, string[]> };
+		expect(s.trash["Drawer/Drawer.md"]).toEqual(["- one", "- two\n  more"]);
+	});
+	it("starts with an empty list of removed entries, not none", () => {
+		const s = drawer.sanitizeSettings!({}, drawer.defaultSettings) as { trash: Record<string, string[]> };
+		expect(s.trash).toEqual({});
+	});
+});

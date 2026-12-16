@@ -35,6 +35,8 @@ interface DrawerSettings {
 	horizontal: boolean;
 	/** Width of an entry side by side, in pixels. */
 	entryWidth: number;
+	/** Entries taken out of the drawer, by note, newest last: they can be put back (16 Dec). */
+	trash: Record<string, string[]>;
 }
 
 type Ctx = ModuleContext<DrawerSettings>;
@@ -43,7 +45,7 @@ type Ctx = ModuleContext<DrawerSettings>;
 const CAPTURE_SETTLE_MS = 700;
 /** The same quote again within this time is not added a second time. */
 const CAPTURE_REPEAT_MS = 60_000;
-const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true, horizontal: false, entryWidth: 220 };
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true, horizontal: false, entryWidth: 220, trash: {} };
 const DOCK_MIN = 220;
 const DOCK_MAX = 900;
 const TEXT_MIN = 60;
@@ -58,6 +60,82 @@ const LEGACY_NOTE = "Drawer.md";
 const HOLD_MS = 250;
 /** A mouse press that moves this far (px) is a drag. */
 const SLOP = 6;
+/** How many removed entries each note keeps to put back. */
+const TRASH_MAX = 300;
+
+/** Asks once before a step that removes entries (the used ones), so a stray tap loses nothing. */
+class ConfirmModal extends Modal {
+	constructor(
+		app: App,
+		private readonly title: string,
+		private readonly text: string,
+		private readonly go: string,
+		private readonly cancel: string,
+		private readonly run: () => void,
+	) {
+		super(app);
+	}
+	override onOpen(): void {
+		this.titleEl.setText(this.title);
+		this.contentEl.createEl("p", { text: this.text });
+		const row = new Setting(this.contentEl);
+		row.addButton((b) => b.setButtonText(this.cancel).onClick(() => this.close()));
+		row.addButton((b) =>
+			b
+				.setButtonText(this.go)
+				.setWarning()
+				.onClick(() => {
+					this.close();
+					this.run();
+				}),
+		);
+	}
+	override onClose(): void {
+		this.contentEl.empty();
+	}
+}
+
+/** The entries taken out of a drawer, each with a button that puts it back at the end. */
+class RestoreModal extends Modal {
+	constructor(
+		app: App,
+		private readonly t: Ctx["t"],
+		private readonly texts: () => string[],
+		private readonly restore: (indexes: number[]) => Promise<void>,
+	) {
+		super(app);
+	}
+	override onOpen(): void {
+		this.titleEl.setText(this.t("drawer.trash.title"));
+		this.draw();
+	}
+	private draw(): void {
+		const { contentEl, t } = this;
+		contentEl.empty();
+		const texts = this.texts();
+		if (!texts.length) {
+			contentEl.createEl("p", { text: t("drawer.trash.none") });
+			return;
+		}
+		contentEl.createEl("p", { text: t("drawer.trash.desc") });
+		new Setting(contentEl).addButton((b) =>
+			b
+				.setButtonText(t("drawer.trash.all", { count: texts.length }))
+				.setCta()
+				.onClick(() => void this.restore(texts.map((_, i) => i)).then(() => this.draw())),
+		);
+		const list = contentEl.createDiv({ cls: "opc-drawer-trash" });
+		// Newest first.
+		for (let i = texts.length - 1; i >= 0; i--) {
+			const text = texts[i]!;
+			const row = new Setting(list).setDesc(text.length > 300 ? `${text.slice(0, 300)}…` : text);
+			row.addButton((b) => b.setButtonText(t("drawer.trash.one")).onClick(() => void this.restore([i]).then(() => this.draw())));
+		}
+	}
+	override onClose(): void {
+		this.contentEl.empty();
+	}
+}
 const PLACE_KEY = "opc-drawer-place";
 const MAX_DRAWERS = 6;
 
@@ -708,6 +786,7 @@ class DrawerPanel {
 		const file = this.noteFile();
 		if (!file) return 0;
 		let n = 0;
+		const taken: string[] = [];
 		await this.ctx.app.vault.process(file, (data) => {
 			let lines = data.split("\n");
 			const gone = drawerEntries(lines).filter((e) => (e.kind === "item" || e.kind === "para") && test(entryBlock(lines, e)?.text ?? e.text));
@@ -715,16 +794,58 @@ class DrawerPanel {
 			for (const e of gone.sort((x, y) => y.line - x.line)) {
 				const block = entryBlock(lines, e);
 				if (!block) continue;
+				taken.unshift(lines.slice(block.from, block.to + 1).join("\n"));
 				lines = withoutBlock(lines, block.from, block.to);
 				n++;
 			}
 			return lines.join("\n");
 		});
+		await this.keepRemoved(file.path, taken, "highlight taken back");
 		return n;
 	}
 
-	private removeEntries(gone: DrawerEntry[]): Promise<void> {
+	/**
+	 * Every entry that leaves the drawer is kept, so it can be put back (16 Dec: entries he had
+	 * placed were gone). Placing an entry never removes it: it is only marked as used.
+	 */
+	private async keepRemoved(path: string, blocks: readonly string[], why: string): Promise<void> {
+		if (!blocks.length) return;
+		const trash = { ...this.ctx.settings.trash, [path]: [...(this.ctx.settings.trash[path] ?? []), ...blocks].slice(-TRASH_MAX) };
+		await this.ctx.updateSettings({ trash });
+		logTrace("drawer: entries removed", `${blocks.length}`, why, "kept to put back");
+	}
+
+	/** Puts removed entries back at the end of the drawer's note. */
+	private async restoreRemoved(indexes: readonly number[]): Promise<void> {
+		const file = await this.ensureNote();
+		if (!file) return;
+		const kept = this.ctx.settings.trash[file.path] ?? [];
+		const back = [...new Set(indexes)].sort((a, b) => a - b).map((i) => kept[i]).filter((x): x is string => typeof x === "string");
+		if (!back.length) return;
+		await this.ctx.app.vault.process(file, (data) => {
+			const body = data.replace(/\s+$/, "");
+			// Each block was a whole entry: back at the top level, as it was written.
+			const blocks = back.map((b) => {
+				const lines = b.split("\n");
+				const indent = /^[ \t]*/.exec(lines[0] ?? "")![0].length;
+				return lines.map((l) => l.slice(Math.min(indent, /^[ \t]*/.exec(l)![0].length))).join("\n");
+			});
+			return `${body ? `${body}\n` : ""}${blocks.join("\n")}\n`;
+		});
+		const left = kept.filter((_, i) => !indexes.includes(i));
+		await this.ctx.updateSettings({ trash: { ...this.ctx.settings.trash, [file.path]: left } });
+		logTrace("drawer: entries put back", `${back.length}`);
+		new Notice(this.ctx.t("drawer.trash.done", { count: back.length }));
+	}
+
+	private openRestore(): void {
+		new RestoreModal(this.ctx.app, this.ctx.t, () => this.ctx.settings.trash[this.notePath()] ?? [], (indexes) => this.restoreRemoved(indexes)).open();
+	}
+
+	private removeEntries(gone: DrawerEntry[], why = "removed by hand"): Promise<void> {
 		if (!gone.length) return Promise.resolve();
+		const taken: string[] = [];
+		const path = this.notePath();
 		return this.edit((lines) => {
 			let out = lines;
 			// From the bottom up, so earlier lines keep their numbers.
@@ -734,10 +855,12 @@ class DrawerPanel {
 					continue;
 				}
 				const block = entryBlock(out, e);
-				if (block) out = withoutBlock(out, block.from, block.to);
+				if (!block) continue;
+				taken.unshift(out.slice(block.from, block.to + 1).join("\n"));
+				out = withoutBlock(out, block.from, block.to);
 			}
 			return out;
-		});
+		}).then(() => this.keepRemoved(path, taken, why));
 	}
 
 	/** A space below each entry (two blank lines), to keep groups of quotes apart. */
@@ -768,9 +891,13 @@ class DrawerPanel {
 		});
 	}
 
+	/** Removes the used entries, after asking: placing an entry only marks it, it never removes it. */
 	private removeUsed(): void {
+		const { t } = this.ctx;
 		const used = this.s.usedSet(this.notePath());
-		void this.removeEntries(this.entries.filter((e) => this.isUsed(e, used)));
+		const gone = this.entries.filter((e) => this.isUsed(e, used));
+		if (!gone.length) return void new Notice(t("drawer.removeUsed.none"));
+		new ConfirmModal(this.ctx.app, t("drawer.removeUsed"), t("drawer.removeUsed.ask", { count: gone.length }), t("drawer.removeUsed.go"), t("drawer.empty.cancel"), () => void this.removeEntries(gone, "used entries removed")).open();
 	}
 
 	/** Adds a block at the end of the note (as a bullet: a list keeps its own bullets). */
@@ -857,8 +984,16 @@ class DrawerPanel {
 					// Into the system or Obsidian trash, as set in Obsidian: never gone for good here.
 					await this.s.setNote(this.index, "");
 					if (file) await app.fileManager.trashFile(file);
-				} else if (section) {
-					if (file) await app.vault.modify(file, "");
+				} else if (section && file) {
+					// Every entry stays in "Removed entries", to put back.
+					const lines = (await app.vault.read(file)).split("\n");
+					const blocks = drawerEntries(lines)
+						.filter((e) => e.kind === "item" || e.kind === "para")
+						.map((e) => entryBlock(lines, e))
+						.filter((b): b is NonNullable<typeof b> => !!b)
+						.map((b) => lines.slice(b.from, b.to + 1).join("\n"));
+					await app.vault.modify(file, "");
+					await this.keepRemoved(path, blocks, "drawer emptied");
 				} else await this.s.setNote(this.index, "");
 				this.picked.clear();
 				this.next = null;
@@ -1026,6 +1161,7 @@ class DrawerPanel {
 		});
 		follow.toggleClass("is-active", this.ctx.settings.follow);
 		this.button(tools, "eraser", t("drawer.removeUsed"), () => this.removeUsed());
+		this.button(tools, "archive-restore", t("drawer.trash.title"), () => this.openRestore());
 		this.button(tools, "archive-x", t("drawer.empty.title"), () => this.empty());
 		const capture = this.button(tools, "highlighter", t("drawer.capture"), () => {
 			void this.ctx.updateSettings({ capture: !this.ctx.settings.capture }).then(() => {
@@ -1198,6 +1334,11 @@ export const drawerModule = defineModule<DrawerSettings>({
 			follow: r.follow !== false,
 			horizontal: r.horizontal === true,
 			entryWidth: num(r.entryWidth, ENTRY_W_MIN, ENTRY_W_MAX, DEFAULTS.entryWidth),
+			trash: Object.fromEntries(
+				Object.entries((r.trash && typeof r.trash === "object" ? r.trash : {}) as Record<string, unknown>)
+					.filter((e): e is [string, unknown[]] => Array.isArray(e[1]))
+					.map(([k, v]) => [k, v.filter((x): x is string => typeof x === "string").slice(-TRASH_MAX)]),
+			),
 		};
 	},
 
