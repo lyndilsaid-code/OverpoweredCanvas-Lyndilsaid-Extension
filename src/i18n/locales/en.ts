@@ -826,6 +826,7 @@ export const en = {
 	"schema.drop.section": "New section here",
 	"schema.drop.childBox": "Child box",
 	"schema.drop.siblingBox": "Sibling box",
+	"schema.drop.portal": "Portal: new page",
 	"schema.drop.into": "Into this section",
 	"schema.drop.secTitle": "Title of this section",
 	"schema.drop.above": "Above the line",

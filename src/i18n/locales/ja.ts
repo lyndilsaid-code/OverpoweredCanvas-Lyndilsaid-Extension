@@ -824,6 +824,7 @@ export const ja: Record<I18nKey, string> = {
 	"schema.drop.section": "ここに新しい区画",
 	"schema.drop.childBox": "子の枠",
 	"schema.drop.siblingBox": "同じ階層の枠",
+	"schema.drop.portal": "ポータル:新しいページ",
 	"schema.drop.into": "この区画に入れる",
 	"schema.drop.secTitle": "この区画の見出し",
 	"schema.drop.above": "線の上",

@@ -41,7 +41,9 @@ export type DropOption =
 	/** Standard indicators (user, 16 Dec): just beside the card, no arrow and no box of their own. */
 	| { kind: "beside"; side: Side; target: string }
 	/** Into the section of a box at `at` (after its last card), or as that section's title (framed in its corner). */
-	| { kind: "into" | "secTitle"; box: string; at: Pt };
+	| { kind: "into" | "secTitle"; box: string; at: Pt }
+	/** The portal (15 Dec 21:00): the card goes to a new page, linked from the sheet's edge by the target's connector (done by the view). */
+	| { kind: "portal"; target: string };
 
 /** Which indicators a card dropped on a card shows: mind map (child, sibling, box) or standard (beside it). */
 export type DropStyle = "map" | "standard";
@@ -341,11 +343,12 @@ function titled(state: AutoState, box: SchemaBox, moving: ReadonlySet<string>): 
 }
 
 /** The options an indicator set offers for what is under the point. */
-export function dropOptions(state: AutoState, hover: Hover, moving: ReadonlySet<string> = new Set(), style: DropStyle = "map"): DropOption[] {
+export function dropOptions(state: AutoState, hover: Hover, moving: ReadonlySet<string> = new Set(), style: DropStyle = "map", portal = false): DropOption[] {
 	if ("card" in hover) {
 		const t = hover.card;
-		if (style === "standard") return SIDES.map((side): DropOption => ({ kind: "beside", side, target: t }));
-		return [{ kind: "group", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }])];
+		const gate: DropOption[] = portal ? [{ kind: "portal", target: t }] : [];
+		if (style === "standard") return [...SIDES.map((side): DropOption => ({ kind: "beside", side, target: t })), ...gate];
+		return [{ kind: "group", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }]), ...gate];
 	}
 	if ("sections" in hover) {
 		const b = state.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === hover.box);
@@ -395,6 +398,8 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 	};
 
 	switch (opt.kind) {
+		case "portal":
+			return null;
 		case "sibling":
 		case "beside":
 		case "child": {
@@ -556,11 +561,35 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			const W = M.w + 2 * g;
 			const H = M.h + 2 * g;
 			const far = 4 * g;
-			const nb: Rect =
-				s === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : s === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : s === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
+			const at = (side: Side, shift: number): Rect => {
+				const across = side === "left" || side === "right";
+				const r: Rect = side === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : side === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : side === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
+				return across ? { ...r, y: r.y + shift } : { ...r, x: r.x + shift };
+			};
+			const taken = (r: Rect) => [...plan.cards.values()].some((c) => overlaps(c, r, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== box.id && overlaps(boxRect(x), r, g) && !inside(x.pts, center(r)));
+			// Like a mind map (15 Dec 21:00): the first free spot near the side asked, sliding along it
+			// (then round the other sides), so nothing has to move; boxes moved by hand stay where they are.
+			let nb = at(s, 0);
+			if (taken(nb)) {
+				const order: Side[] = [s, ...SIDES.filter((x) => x !== s && x !== opposite(s)), opposite(s)];
+				let found: Rect | null = null;
+				for (const side of order) {
+					const step = (side === "left" || side === "right" ? H : W) + far;
+					for (let k = 0; k <= 6 && !found; k++)
+						for (const sign of k ? [1, -1] : [1]) {
+							const r = at(side, sign * k * step);
+							if (!taken(r)) {
+								found = r;
+								break;
+							}
+						}
+					if (found) break;
+				}
+				if (found) nb = found;
+			}
 			const id = state.newId();
 			const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb), look: AUTO_LOOK, fit: true };
-			const busy = [...plan.cards.values()].some((c) => overlaps(c, nb, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== box.id && overlaps(boxRect(x), nb, g) && !inside(x.pts, center(nb)));
+			const busy = taken(nb);
 			if (busy) {
 				// Room beside the box: what is past it on that side moves away.
 				const axis = s === "left" || s === "right" ? "x" : "y";
@@ -571,9 +600,22 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			plan.shapes.push(nbox);
 			place = { x: nb.x + g, y: nb.y + g };
 			if (opt.kind === "childBox") {
-				const a = edgeMid(b, s, 0);
-				const z = edgeMid(nb, opposite(s), 0);
-				const pts = s === "left" || s === "right" ? [{ x: a.x, y: z.y }, z] : [{ x: z.x, y: a.y }, z];
+				// From the side of the box the new one went to.
+				const cn = center(nb);
+				const ds = cn.x >= b.x + b.w ? "right" : cn.x <= b.x ? "left" : cn.y >= b.y + b.h ? "bottom" : "top";
+				const a = edgeMid(b, ds, 0);
+				const z = edgeMid(nb, opposite(ds), 0);
+				const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+				let pts: Pt[];
+				if (ds === "left" || ds === "right") {
+					const y = clamp(z.y, b.y + g, b.y + b.h - g);
+					const mx = (a.x + z.x) / 2;
+					pts = Math.abs(y - z.y) < EPS ? [{ x: a.x, y }, z] : [{ x: a.x, y }, { x: mx, y }, { x: mx, y: z.y }, z];
+				} else {
+					const x = clamp(z.x, b.x + g, b.x + b.w - g);
+					const my = (a.y + z.y) / 2;
+					pts = Math.abs(x - z.x) < EPS ? [{ x, y: a.y }, z] : [{ x, y: a.y }, { x, y: my }, { x: z.x, y: my }, z];
+				}
 				plan.shapes.push({ id: state.newId(), kind: "link", from: box.id, to: [id], pts, look: AUTO_LOOK } as SchemaLink);
 			}
 			break;

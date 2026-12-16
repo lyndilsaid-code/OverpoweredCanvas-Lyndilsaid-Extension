@@ -824,6 +824,7 @@ export const ru: Record<I18nKey, string> = {
 	"schema.drop.section": "Новый раздел здесь",
 	"schema.drop.childBox": "Дочерняя рамка",
 	"schema.drop.siblingBox": "Рамка того же уровня",
+	"schema.drop.portal": "Портал: новая страница",
 	"schema.drop.into": "В этот раздел",
 	"schema.drop.secTitle": "Заголовок этого раздела",
 	"schema.drop.above": "Над линией",

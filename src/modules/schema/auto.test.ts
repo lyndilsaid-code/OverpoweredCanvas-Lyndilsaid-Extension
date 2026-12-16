@@ -149,12 +149,18 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		});
 	}
 
-	it("sibling box makes room when something is already there", () => {
+	it("a new box takes the nearest free spot like a mind map (15 Dec 21:00): what is there stays", () => {
 		const s = state([card("A", 20, 20), card("C", 200, 20), M], [box("X", 0, 0, 140, 90), box("Y", 180, 0, 140, 90)]);
 		const { cards, shapes } = after(s, ["M"], { kind: "siblingBox", side: "right", box: "X" });
 		const Y = boxRect(shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === "Y")!);
+		expect(Y).toMatchObject({ x: 180, y: 0 });
+		expect(cards.find((c) => c.id === "C")).toMatchObject({ x: 200, y: 20 });
+		const nb = boxRect(shapes.filter((x): x is SchemaBox => x.kind === "box").find((x) => x.id !== "X" && x.id !== "Y")!);
 		const m = cards.find((c) => c.id === "M")!;
-		expect(Y.x).toBeGreaterThan(m.x + m.w);
+		expect(inside(rectPoly(nb), { x: m.x + m.w / 2, y: m.y + m.h / 2 })).toBe(true);
+		// Beside X's right, slid along it past Y.
+		expect(nb.x).toBeGreaterThan(140);
+		expect(nb.y >= 90 || nb.y + nb.h <= 0).toBe(true);
 	});
 
 	it("random drops never leave a card on another and keep cards in their box", () => {

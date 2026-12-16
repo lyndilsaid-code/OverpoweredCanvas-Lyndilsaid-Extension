@@ -5140,7 +5140,7 @@ export class InfinitePaper {
 		const sx = (x: number) => (x - this.cam.cx) * z + m.x;
 		const sy = (y: number) => (y - this.cam.cy) * z + m.y;
 		this.zoneEl.empty();
-		const opts = dropOptions(this.schema.autoState(), hover, moving, this.schemaStyle());
+		const opts = dropOptions(this.schema.autoState(), hover, moving, this.schemaStyle(), this.canPortal());
 		const pill = (opt: DropOption, x: number, y: number, w: number, h: number, icon: string, label: string, cls = "") => {
 			const el = this.zoneEl.createDiv({ cls: `opc-schema-zone ${cls}`, attr: { "data-opt": JSON.stringify(opt), "aria-label": label } });
 			el.setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
@@ -5191,6 +5191,9 @@ export class InfinitePaper {
 			const w = c.w * z;
 			const h = c.h * z;
 			this.zoneEl.createDiv({ cls: "opc-schema-target" }).setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+			// The portal: at the card's top-right corner, clear of the side strips.
+			const topEnd = x + w / 2 + Math.max(170, w + 20) / 2;
+			for (const o of opts) if (o.kind === "portal") pill(o, Math.max(x + w + 76, topEnd + 6), y - 40, 150, 34, "circle-dot", t("schema.drop.portal"), "is-portal");
 			if (opts.some((o) => o.kind === "beside")) {
 				// Standard indicators: a strip on each side, the card goes right there.
 				const T = 70;
@@ -5304,7 +5307,42 @@ export class InfinitePaper {
 
 	/** Applies the drop choice, then checks the cards are where the plan put them (debug log: "schema: drop"). */
 	private applySchemaDrop(opt: DropOption, ids: string[]): void {
+		if (opt.kind === "portal") return this.schemaPortal(opt.target, ids);
 		this.checkSchemaDrop(this.schema.drop(ids, opt), `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`, ids);
+	}
+
+	/** The portal can be offered: pages exist and the view is on the board (not deep inside a card). */
+	private canPortal(): boolean {
+		return !!pagesHost.api && this.sheets.length > 0 && !this.cam.f && !this.locked;
+	}
+
+	/**
+	 * Portal (user, 15 Dec 21:00): the dropped cards go to a new page. A connector from the target card
+	 * runs to a link sign on the nearest edge of its sheet; on the new page the link back leads to them
+	 * (the same mechanism as cards taken past the sheet's edge).
+	 */
+	private schemaPortal(target: string, ids: string[]): void {
+		const tn = this.canvas.nodes.get(target);
+		if (!tn || !ids.length) return;
+		const mid = { x: tn.x + tn.width / 2, y: tn.y + tn.height / 2 };
+		const idx = this.sheets.findIndex((s) => mid.x >= s.x && mid.y >= s.y && mid.x <= s.x + s.width && mid.y <= s.y + s.height);
+		const sheet = this.sheets[idx];
+		if (!sheet) return;
+		// The nearest edge, the point on it level with the card.
+		const dist: [PaperEdge["fromSide"], number][] = [
+			["left", mid.x - sheet.x],
+			["right", sheet.x + sheet.width - mid.x],
+			["top", mid.y - sheet.y],
+			["bottom", sheet.y + sheet.height - mid.y],
+		];
+		const side = dist.reduce((a, b) => (b[1] < a[1] ? b : a))[0];
+		const cross = onEdge(sheet, side, mid);
+		mutate(this.ctx, this.canvas, () => {
+			const edge = { id: randomId(), fromNode: target, fromSide: side, toNode: ids[0]!, toSide: OPPOSITE[side] };
+			this.canvas.importData({ nodes: [], edges: [edge] as never }, false);
+		});
+		logTrace("schema: portal", `${target} -> ${ids.join(",")}`, `edge ${side}`);
+		this.cardsToNewPage(ids, side, cross, idx);
 	}
 
 	/** Selected cards side by side at the same level, in a box (or a sub-group inside a box). */

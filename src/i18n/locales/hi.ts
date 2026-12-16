@@ -824,6 +824,7 @@ export const hi: Record<I18nKey, string> = {
 	"schema.drop.section": "यहाँ नया खंड",
 	"schema.drop.childBox": "संतान बॉक्स",
 	"schema.drop.siblingBox": "समान स्तर का बॉक्स",
+	"schema.drop.portal": "पोर्टल: नया पेज",
 	"schema.drop.into": "इस खंड में",
 	"schema.drop.secTitle": "इस खंड का शीर्षक",
 	"schema.drop.above": "रेखा के ऊपर",

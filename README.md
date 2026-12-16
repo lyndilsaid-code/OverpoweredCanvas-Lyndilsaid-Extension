@@ -291,7 +291,9 @@ puts them side by side in reading order in a box of their own (same level). The 
 schema bar changes what a card dropped on a card offers: child, sibling and Box with this, or just Left, Right, Above,
 Below (no arrow, no new box). Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
 tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
-**Sibling box**. Inside a box the section under the finger lights up: **Into this section** (after its last card), near
+**Sibling box** (a new box takes the nearest free spot beside it, like a mind map; boxes stay where you move them). On
+a page with sheets, a card dropped on a card can also go through **Portal: new page**: a connector from the card to a
+round link on the sheet's nearest edge, the card on a new page behind it. Inside a box the section under the finger lights up: **Into this section** (after its last card), near
 a line **Above the line** / **Below the line**, or **Title of this section** (at its top left, framed in its corner).
 A box cut by lines stays a rectangle; each sub-section (opened by a line with a level tag) is lightly tinted in its level's color. Selected cards inside a box show a named **Make a sub-section** button (outside a box: **Group in a box**); one selected card inside a box shows **Title of this section** / **Title of this box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its

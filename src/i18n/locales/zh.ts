@@ -824,6 +824,7 @@ export const zh: Record<I18nKey, string> = {
 	"schema.drop.section": "在此新建分区",
 	"schema.drop.childBox": "子框",
 	"schema.drop.siblingBox": "同级框",
+	"schema.drop.portal": "传送门:新页面",
 	"schema.drop.into": "放入此区",
 	"schema.drop.secTitle": "此区的标题",
 	"schema.drop.above": "线的上方",
