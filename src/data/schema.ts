@@ -93,6 +93,9 @@ export type EdgeRoute = (typeof EDGE_ROUTES)[number];
 export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies readonly EdgeSide[];
 
 /** How a mind map is arranged (auto layout); "right"/"left" are logical (mirrored in RTL). */
+/** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
+export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact"] as const;
+
 export const MAP_LAYOUTS = ["right", "left", "down", "up", "balanced", "radial", "condensed", "layered-right", "layered-left", "layered-down", "layered-up", "grid"] as const;
 export type MapLayout = (typeof MAP_LAYOUTS)[number];
 
@@ -191,6 +194,8 @@ export interface OpcRoot {
 	activeLayer?: string;
 	/** Root card id → the auto layout last applied to its map (Markdown round trip re-applies it). */
 	mapLayouts?: Record<string, MapLayout>;
+	/** Infinite mind map: this map's layout (absent = the one in the settings). See infinite-map/layout.ts. */
+	imapShape?: (typeof IMAP_SHAPES)[number];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
 	pages?: PageInfo[];
 	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */

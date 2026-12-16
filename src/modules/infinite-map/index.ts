@@ -14,6 +14,7 @@ import { relayoutMap } from "../auto-layout/arrange";
 import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
+import { MAP_SHAPES, shapeBase, type MapShape } from "./layout";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "../presentation/panes";
 
 
@@ -312,17 +313,23 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			.setDesc(t("infiniteMap.levelStep.desc"))
 			.addSlider((x) => x.setLimits(5, 95, 5).setValue(ctx.settings.levelStep).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ levelStep: v })));
 		new Setting(el)
-			.setName(t("infiniteMap.dir.name"))
-			.setDesc(t("infiniteMap.dir.desc"))
-			.addDropdown((d) =>
-				d
-					.addOption("right", t("infiniteMap.dir.right"))
-					.addOption("left", t("infiniteMap.dir.left"))
-					.addOption("up", t("infiniteMap.dir.up"))
-					.addOption("down", t("infiniteMap.dir.down"))
-					.setValue(ctx.settings.dir)
-					.onChange((v) => void ctx.updateSettings({ dir: v === "left" || v === "up" || v === "down" ? v : "right" })),
-			);
+			.setName(t("infiniteMap.shape.name"))
+			.setDesc(t("infiniteMap.shape.desc"))
+			.addDropdown((d) => {
+				for (const k of MAP_SHAPES) d.addOption(k, t(`infiniteMap.shape.${k}` as never));
+				d.setValue(ctx.settings.shape).onChange((v) => {
+					const shape = MAP_SHAPES.includes(v as MapShape) ? (v as MapShape) : "right";
+					void ctx.updateSettings({ shape, dir: shapeBase(shape) });
+				});
+			});
+		new Setting(el)
+			.setName(t("infiniteMap.splitFrom.name"))
+			.setDesc(t("infiniteMap.splitFrom.desc"))
+			.addSlider((x) => x.setLimits(0, 20, 1).setValue(ctx.settings.splitFrom).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ splitFrom: v })));
+		new Setting(el)
+			.setName(t("infiniteMap.splitPer.name"))
+			.setDesc(t("infiniteMap.splitPer.desc"))
+			.addSlider((x) => x.setLimits(2, 10, 1).setValue(ctx.settings.splitPer).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ splitPer: v })));
 		new Setting(el)
 			.setName(t("infiniteMap.adoptSize.name"))
 			.setDesc(t("infiniteMap.adoptSize.desc"))

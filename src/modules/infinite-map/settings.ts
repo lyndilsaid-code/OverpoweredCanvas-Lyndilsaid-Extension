@@ -1,12 +1,18 @@
-import type { MapDir } from "./layout";
+import { MAP_SHAPES, shapeBase, type MapDir, type MapShape } from "./layout";
 
 export interface InfiniteMapSettings {
 	/** Branch sizes offered in the card menu (% of the level above), besides 100%. */
 	steps: number[];
 	/** "Bigger / smaller level" changes a branch's size by this much (%). */
 	levelStep: number;
-	/** Where new branches grow when nothing says otherwise. */
+	/** Where new branches grow when nothing says otherwise (kept as the layout's first way). */
 	dir: MapDir;
+	/** The maps' layout (a map can have its own, from the map's bar). */
+	shape: MapShape;
+	/** A card with this many children or more spreads them in groups toward more directions (0 = never). */
+	splitFrom: number;
+	/** Children per group when they spread. */
+	splitPer: number;
 	/** Pen width: part of the card (it shrinks with the card) or the same on screen at any zoom. */
 	penSize: "card" | "screen";
 	/** Show the map at the grid's sizes (read only): branches under a named group keep 100%. */
@@ -28,6 +34,9 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	steps: [75, 50, 25],
 	levelStep: 50,
 	dir: "right",
+	shape: "right",
+	splitFrom: 6,
+	splitPer: 3,
 	penSize: "card",
 	gridSizes: false,
 	gridRatio: 50,
@@ -59,7 +68,14 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 	return {
 		steps: steps ?? d.steps,
 		levelStep: num(s.levelStep, 5, 95, d.levelStep),
-		dir: DIRS.includes(s.dir as MapDir) ? (s.dir as MapDir) : d.dir,
+		...(() => {
+			// Before layouts, the direction alone said it.
+			const dir = DIRS.includes(s.dir as MapDir) ? (s.dir as MapDir) : d.dir;
+			const shape = MAP_SHAPES.includes(s.shape as MapShape) ? (s.shape as MapShape) : dir;
+			return { shape, dir: shapeBase(shape) };
+		})(),
+		splitFrom: Math.round(num(s.splitFrom, 0, 50, d.splitFrom)),
+		splitPer: Math.round(num(s.splitPer, 2, 10, d.splitPer)),
 		penSize: s.penSize === "screen" ? "screen" : "card",
 		gridSizes: typeof s.gridSizes === "boolean" ? s.gridSizes : d.gridSizes,
 		gridRatio: num(s.gridRatio, 5, 100, d.gridRatio),

@@ -10,7 +10,9 @@
  *
  * Children grow from their parent in a direction of their own (right, left, up, down): a branch
  * moved "up" grows above its parent while its siblings grow to the right.
- */
+*/
+
+import { IMAP_SHAPES } from "../../data/schema";
 
 export type MapDir = "right" | "left" | "up" | "down";
 
@@ -234,6 +236,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 			sub.maxX = Math.max(sub.maxX, b.maxX);
 			sub.maxY = Math.max(sub.maxY, b.maxY);
 		};
+		const members: Record<MapDir, { p: Placed; box: Box }[]> = { right: [], left: [], up: [], down: [] };
 		for (const dir of ["up", "left", "right", "down"] as MapDir[]) {
 			// The outline goes round clockwise: above left to right, right top to bottom, below right
 			// to left, left bottom to top. Below and left are laid out from the other end.
@@ -298,10 +301,41 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 				if (along) p.y = cursor - slots[i]!.lo;
 				else p.x = cursor - slots[i]!.lo;
 				cursor += slots[i]!.hi - slots[i]!.lo;
-				grow({ minX: p.x + p.sub.minX * p.f, minY: p.y + p.sub.minY * p.f, maxX: p.x + p.sub.maxX * p.f, maxY: p.y + p.sub.maxY * p.f });
-				for (const h of hosts.get(kid) ?? []) grow(hangBox(h, p, ax, ay, p.stem ?? 0, D));
+				members[dir].push({ p, box: { minX: p.x + p.sub.minX * p.f, minY: p.y + p.sub.minY * p.f, maxX: p.x + p.sub.maxX * p.f, maxY: p.y + p.sub.maxY * p.f } });
+				for (const h of hosts.get(kid) ?? []) members[dir].push({ p: h.p, box: hangBox(h, p, ax, ay, p.stem ?? 0, D) });
 			});
 		}
+		// Branches going different ways can meet at the corners (a tall stack on the right and a wide
+		// one above): the one that needs to move less goes further out, along its own way.
+		const boxOf = (list: { box: Box }[]): Box | null =>
+			list.length ? list.reduce<Box>((b, m) => ({ minX: Math.min(b.minX, m.box.minX), minY: Math.min(b.minY, m.box.minY), maxX: Math.max(b.maxX, m.box.maxX), maxY: Math.max(b.maxY, m.box.maxY) }), { ...list[0]!.box }) : null;
+		const shift = (dir: MapDir, dx: number, dy: number) => {
+			for (const m of members[dir]) {
+				m.p.x += dx;
+				m.p.y += dy;
+				if (m.p.from) m.p.from = { ...m.p.from, x: m.p.from.x + dx, y: m.p.from.y + dy };
+				m.box = { minX: m.box.minX + dx, minY: m.box.minY + dy, maxX: m.box.maxX + dx, maxY: m.box.maxY + dy };
+			}
+		};
+		const room = crossGap(1);
+		for (let round = 0; round < 3; round++) {
+			let moved = false;
+			for (const v of ["up", "down"] as MapDir[])
+				for (const hz of ["right", "left"] as MapDir[]) {
+					const a = boxOf(members[v]);
+					const b = boxOf(members[hz]);
+					if (!a || !b) continue;
+					if (!(a.minX < b.maxX + room && b.minX < a.maxX + room && a.minY < b.maxY + room && b.minY < a.maxY + room)) continue;
+					// What each would need to clear the other.
+					const dy = v === "up" ? a.maxY - b.minY + room : b.maxY - a.minY + room;
+					const dx = hz === "right" ? a.maxX - b.minX + room : b.maxX - a.minX + room;
+					if (dy <= dx) shift(v, 0, v === "up" ? -dy : dy);
+					else shift(hz, hz === "right" ? dx : -dx, 0);
+					moved = true;
+				}
+			if (!moved) break;
+		}
+		for (const dir of ["up", "left", "right", "down"] as MapDir[]) for (const m of members[dir]) grow(m.box);
 		const placed: Placed = { parent, x: 0, y: 0, f, sub, w: it.w, h: it.h, dir: it.dir, kids: placedKids };
 		out.set(id, placed);
 		busy.delete(id);
@@ -422,4 +456,306 @@ export function afterForDir(siblings: readonly { id: string; dir: MapDir }[], di
 	let after: string | null = null;
 	for (const s of siblings) if (DIR_RANK[s.dir] <= DIR_RANK[dir]) after = s.id;
 	return after;
+}
+
+/**
+ * The map's layout: where branches grow when they have no direction of their own.
+ * - right, left, up, down: all one way;
+ * - both: the first card's branches on both sides (right and left), as few as possible on each;
+ * - vertical: the same above and below;
+ * - compact (pseudo-radial): branches in every direction, each one wherever the map stays smallest
+ *   (not all at the same distance, they may go toward other branches), at every level.
+ */
+export const MAP_SHAPES = IMAP_SHAPES;
+export type MapShape = (typeof IMAP_SHAPES)[number];
+
+/** The way branches grow first in a layout (new branches, folded ones). */
+export function shapeBase(shape: MapShape): MapDir {
+	return shape === "both" || shape === "compact" ? "right" : shape === "vertical" ? "down" : shape;
+}
+
+export interface ShapeOpts {
+	shape: MapShape;
+	/** A card with this many children (or more, 0 = never) spreads them in more directions, in groups. */
+	splitFrom: number;
+	/** Children per group when they spread. */
+	splitPer: number;
+	/** Compact: branches arranged before, kept between layouts (a change only redoes the branches it is in). */
+	cache?: Map<string, { ext: Ext; rel: [string, MapDir][] }>;
+}
+
+/** A short hash of a text (FNV-1a, two rounds), for the compact layout's cache keys. */
+function hashOf(text: string): string {
+	let a = 0x811c9dc5;
+	let b = 0x01000193;
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		a = Math.imul(a ^ c, 0x01000193);
+		b = Math.imul(b ^ c, 0x5bd1e995);
+	}
+	return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+}
+
+/** Clockwise (the outline's order round a card): above, right, below, left. */
+const CLOCKWISE: readonly MapDir[] = ["up", "right", "down", "left"];
+const cw = (d: MapDir, n: number): MapDir => CLOCKWISE[(CLOCKWISE.indexOf(d) + n + 4) % 4]!;
+
+/** The directions a card's children may take: all four round a first card, else not back toward its parent (clockwise). */
+function around(dir: MapDir | null): MapDir[] {
+	return dir === null ? [...CLOCKWISE] : [cw(dir, -1), dir, cw(dir, 1)];
+}
+
+export interface Ext {
+	/** Room along the growth and across it (parent units). */
+	along: number;
+	across: number;
+}
+
+/** The box round a card with its children laid out this way (the card in its middle). */
+function extentOf(w: number, h: number, stacks: Map<MapDir, Ext[]>): { W: number; H: number } {
+	const stack = (d: MapDir) => {
+		const list = stacks.get(d) ?? [];
+		if (!list.length) return { along: 0, across: 0 };
+		return { along: Math.max(...list.map((e) => e.along)) + mainGap(1), across: list.reduce((s, e) => s + e.across, 0) + crossGap(1) * (list.length - 1) };
+	};
+	const r = stack("right");
+	const l = stack("left");
+	const u = stack("up");
+	const d = stack("down");
+	const xp = Math.max(w / 2, w / 2 + r.along, u.across / 2, d.across / 2);
+	const xm = Math.max(w / 2, w / 2 + l.along, u.across / 2, d.across / 2);
+	const yp = Math.max(h / 2, h / 2 + d.along, r.across / 2, l.across / 2);
+	const ym = Math.max(h / 2, h / 2 + u.along, r.across / 2, l.across / 2);
+	return { W: xp + xm, H: yp + ym };
+}
+
+/** How big it is: the smallest box; between two of the same size, the one closer to a screen's shape. */
+function areaOf(w: number, h: number, stacks: Map<MapDir, Ext[]>): number {
+	const { W, H } = extentOf(w, h, stacks);
+	return W * H * (1 + 0.05 * Math.abs(Math.log(W / Math.max(1e-9, H) / 1.5)));
+}
+
+/**
+ * The children (in outline order) cut into one run per direction, in the order given (some runs
+ * may be empty), so that the card with its branches takes the least room. Children with a direction
+ * of their own stay where they are and count where they are.
+ */
+export function bestRuns(w: number, h: number, free: readonly Ext[], fixed: readonly { dir: MapDir; ext: Ext }[], dirs: readonly MapDir[]): MapDir[] {
+	return topRuns(w, h, free, fixed, dirs, 1)[0] ?? free.map(() => dirs[0]!);
+}
+
+/** The `keep` best cuts by the estimate (the real layout then picks among them). */
+export function topRuns(w: number, h: number, free: readonly Ext[], fixed: readonly { dir: MapDir; ext: Ext }[], dirs: readonly MapDir[], keep: number): MapDir[][] {
+	const n = free.length;
+	const k = dirs.length;
+	const best: { a: number; out: MapDir[] }[] = [];
+	const cuts: number[] = [];
+	const tryCuts = () => {
+		const out: MapDir[] = [];
+		let at = 0;
+		for (let i = 0; i < k; i++) {
+			const end = i === k - 1 ? n : cuts[i]!;
+			for (; at < end; at++) out.push(dirs[i]!);
+		}
+		const stacks = new Map<MapDir, Ext[]>();
+		for (const f of fixed) (stacks.get(f.dir) ?? stacks.set(f.dir, []).get(f.dir)!).push(f.ext);
+		out.forEach((d, i) => (stacks.get(d) ?? stacks.set(d, []).get(d)!).push(free[i]!));
+		const a = areaOf(w, h, stacks);
+		if (best.length < keep || a < best[best.length - 1]!.a - 1e-6) {
+			best.push({ a, out });
+			best.sort((x, y) => x.a - y.a);
+			if (best.length > keep) best.pop();
+		}
+	};
+	const rec = (i: number, from: number) => {
+		if (i === k - 1) return tryCuts();
+		for (let c = from; c <= n; c++) {
+			cuts[i] = c;
+			rec(i + 1, c);
+		}
+	};
+	rec(0, 0);
+	return best.map((b) => b.out);
+}
+
+/** Children cut into groups of about `per` (the first groups take one more when it does not divide), one direction each. */
+export function splitRuns(n: number, base: MapDir, first: boolean, per: number): MapDir[] {
+	const avail = first ? [base, OPPOSITE[base], cw(base, 1), cw(base, -1)] : [base, cw(base, 1), cw(base, -1)];
+	const g = Math.min(avail.length, Math.floor(n / Math.max(1, per)));
+	if (g < 2) return Array.from({ length: n }, () => base);
+	const chosen = avail.slice(0, g);
+	// In the outline's order round the card, starting from the way it grows (or before it).
+	const start = first ? base : cw(base, -1);
+	const order = [0, 1, 2, 3].map((i) => cw(start, i)).filter((d) => chosen.includes(d));
+	const size = Math.floor(n / g);
+	const extra = n - size * g;
+	const out: MapDir[] = [];
+	order.forEach((d, i) => {
+		for (let j = 0; j < size + (i < extra ? 1 : 0); j++) out.push(d);
+	});
+	return out;
+}
+
+/**
+ * Gives every branch without a direction of its own one, as the layout says (see MapShape). Its
+ * branches (and theirs) grow the same way unless they spread. Sizes come from a first layout with
+ * every branch as its parent; a branch turned keeps its shape, turned.
+ */
+export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[], own: (id: string) => MapDir | undefined, o: ShapeOpts): void {
+	const base = shapeBase(o.shape);
+	// First: each branch as its parent (as before layouts), to measure them.
+	const seen = new Set<string>();
+	const inherit = (id: string, dir: MapDir) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		const it = items.get(id);
+		if (!it) return;
+		it.dir = own(id) ?? dir;
+		for (const k of it.kids) inherit(k, it.dir);
+	};
+	for (const r of roots) {
+		const it = items.get(r);
+		if (!it || seen.has(r)) continue;
+		seen.add(r);
+		for (const k of it.kids) inherit(k, base);
+	}
+	let placed: Map<string, Placed> | null = null;
+	const extOf = (id: string): Ext => {
+		placed ??= layoutTree(items, roots);
+		const p = placed.get(id);
+		if (!p) return { along: 0, across: 0 };
+		const W = (p.sub.maxX - p.sub.minX) * p.f;
+		const H = (p.sub.maxY - p.sub.minY) * p.f;
+		return horizontal(p.dir) ? { along: W, across: H } : { along: H, across: W };
+	};
+	// Compact: each branch arranged as if it grew to the right (its children above, beside, below,
+	// wherever it stays smallest), from the leaves up; turned as a whole where it goes. A quick
+	// estimate keeps a few ways to cut the children; laying them out for real picks the smallest.
+	const rel = new Map<string, MapDir>();
+	const canon = new Map<string, Ext>();
+	const sigs = new Map<string, string>();
+	const turn = (d: MapDir, to: MapDir) => cw(d, CLOCKWISE.indexOf(to) - CLOCKWISE.indexOf("right"));
+	/** Sets the directions under `id` (growing `abs`) from the arrangement chosen for each branch. */
+	const applyUnder = (id: string, abs: MapDir, guard: Set<string>) => {
+		if (guard.has(id)) return;
+		guard.add(id);
+		const it = items.get(id);
+		if (!it) return;
+		for (const k of it.kids) {
+			const kid = items.get(k);
+			if (!kid || guard.has(k)) continue;
+			kid.dir = own(k) ?? (kid.hang ? abs : turn(rel.get(k) ?? "right", abs));
+			applyUnder(k, kid.dir, guard);
+		}
+	};
+	/** The real box of `id` with its branches as set now (laid out as a map of its own). */
+	const realSize = (id: string, abs: MapDir): { W: number; H: number } => {
+		applyUnder(id, abs, new Set());
+		const p = layoutTree(items, [id]).get(id);
+		return p ? { W: p.sub.maxX - p.sub.minX, H: p.sub.maxY - p.sub.minY } : { W: 0, H: 0 };
+	};
+	const score = ({ W, H }: { W: number; H: number }) => W * H * (1 + 0.05 * Math.abs(Math.log(W / Math.max(1e-9, H) / 1.5)));
+	const KEEP = 6;
+	const choose = (id: string, kids: string[], free: string[], exts: Map<string, Ext>, dirs: readonly MapDir[], abs: MapDir, extra: MapDir[][], spread = false) => {
+		const it = items.get(id)!;
+		const fixed = kids.filter((k) => !free.includes(k)).map((k) => ({ dir: rel.get(k) ?? "right", ext: exts.get(k)! }));
+		// The plain ones first: between two of the same size, the plainer one stays.
+		const options = [...extra, ...topRuns(it.w, it.h, free.map((k) => exts.get(k)!), fixed, dirs, KEEP)];
+		let best: MapDir[] = options[0] ?? free.map(() => dirs[0]!);
+		let bestScore = Infinity;
+		for (const o of options) {
+			free.forEach((k, i) => rel.set(k, o[i]!));
+			// Round a first card, between maps of about the same size, the one spread round it more.
+			const used = new Set(o).size;
+			const sc = score(realSize(id, abs)) * (spread && free.length >= 3 ? 1 + 0.06 * Math.max(0, 3 - used) : 1);
+			if (sc < bestScore - 1e-6) {
+				bestScore = sc;
+				best = o;
+			}
+		}
+		free.forEach((k, i) => rel.set(k, best[i]!));
+	};
+	const canonOf = (id: string, guard: Set<string>): Ext => {
+		const known = canon.get(id);
+		if (known) return known;
+		const it = items.get(id);
+		if (!it || guard.has(id)) return { along: 0, across: 0 };
+		guard.add(id);
+		const kids = it.kids.filter((k) => items.has(k) && !guard.has(k));
+		const exts = new Map(kids.map((k) => [k, canonOf(k, guard)]));
+		const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
+		for (const k of kids) if (!free.includes(k)) rel.set(k, own(k) ?? "right");
+		// The same branch as last time (same cards, sizes, children): as it was then.
+		const sig = `${id}|${it.w}|${it.h}|${it.f}|${it.hang ? `${it.hang.on}:${it.hang.piece}:${it.hang.t}` : ""}|${kids.map((k) => `${k}:${own(k) ?? ""}:${sigs.get(k) ?? ""}`).join(",")}|${o.splitFrom}|${o.splitPer}`;
+		const key = hashOf(sig);
+		sigs.set(id, key);
+		const hit = o.cache?.get(key);
+		if (hit) {
+			for (const [k, d] of hit.rel) rel.set(k, d);
+			canon.set(id, hit.ext);
+			guard.delete(id);
+			return hit.ext;
+		}
+		if (free.length >= 2 && free.length <= 24) choose(id, kids, free, exts, around("right"), "right", [free.map(() => "right" as MapDir)]);
+		else if (free.length > 24 && o.splitFrom > 0) splitRuns(free.length, "right", false, o.splitPer).forEach((d, i) => rel.set(free[i]!, d));
+		else for (const k of free) rel.set(k, "right");
+		const { W, H } = realSize(id, "right");
+		const f = clampScale(it.f);
+		const ext = { along: W * f, across: H * f };
+		canon.set(id, ext);
+		if (o.cache) {
+			if (o.cache.size > 20000) o.cache.clear();
+			o.cache.set(key, { ext, rel: kids.map((k) => [k, rel.get(k) ?? "right"]) });
+		}
+		guard.delete(id);
+		return ext;
+	};
+	const done = new Set<string>();
+	if (o.shape === "compact") {
+		for (const r of roots) {
+			const it = items.get(r);
+			if (!it || done.has(r)) continue;
+			done.add(r);
+			const kids = it.kids.filter((k) => items.has(k));
+			const exts = new Map(kids.map((k) => [k, canonOf(k, new Set([r]))]));
+			const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
+			// A first card's children are absolute: "right" in rel is right, turned by nothing.
+			for (const k of kids) if (!free.includes(k)) rel.set(k, own(k) ?? base);
+			const rootKey = hashOf(`root|${r}|${it.w}|${it.h}|${kids.map((k) => `${k}:${own(k) ?? ""}:${sigs.get(k) ?? ""}`).join(",")}|${o.splitFrom}|${o.splitPer}`);
+			const known = o.cache?.get(rootKey);
+			if (known) for (const [k, d] of known.rel) rel.set(k, d);
+			else if (free.length <= 60) {
+				const half = Math.ceil(free.length / 2);
+				// Besides the estimate's best, the branches shared evenly among 2, 3 and 4 directions.
+				const even = [2, 3, 4].filter((g) => free.length >= g).map((g) => splitRuns(free.length, "right", true, Math.floor(free.length / g)));
+				choose(r, kids, free, exts, around(null), "right", [free.map((_, i) => (i < half ? "right" : "left") as MapDir), free.map(() => "right" as MapDir), ...even], true);
+			} else splitRuns(free.length, base, true, o.splitPer).forEach((d, i) => rel.set(free[i]!, d));
+			if (!known && o.cache) o.cache.set(rootKey, { ext: { along: 0, across: 0 }, rel: kids.map((k) => [k, rel.get(k) ?? base]) });
+			applyUnder(r, "right", new Set());
+		}
+		return;
+	}
+	const visit = (id: string, dir: MapDir | null) => {
+		if (done.has(id)) return;
+		done.add(id);
+		const it = items.get(id);
+		if (!it) return;
+		const kids = it.kids.filter((k) => items.has(k));
+		const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
+		const fixed = kids.filter((k) => !free.includes(k)).map((k) => ({ dir: own(k) ?? items.get(k)!.dir, ext: extOf(k) }));
+		const D = dir ?? base;
+		let dirs: MapDir[] = free.map(() => D);
+		if (free.length) {
+			if (dir === null && (o.shape === "both" || o.shape === "vertical") && free.length <= 400) dirs = bestRuns(it.w, it.h, free.map(extOf), fixed, o.shape === "both" ? ["right", "left"] : ["up", "down"]);
+			else if (o.splitFrom > 0 && free.length >= o.splitFrom) dirs = splitRuns(free.length, D, dir === null, o.splitPer);
+		}
+		free.forEach((k, i) => (items.get(k)!.dir = dirs[i]!));
+		for (const k of kids) {
+			const kid = items.get(k)!;
+			if (kid.hang && !own(k)) kid.dir = D;
+			visit(k, kid.dir);
+		}
+	};
+	for (const r of roots) visit(r, null);
+	// Cards in a cycle with no root were left as they were.
 }

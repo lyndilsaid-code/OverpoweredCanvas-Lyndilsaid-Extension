@@ -176,6 +176,10 @@ of the card that connector leads to; never a parent in between; or into the gap 
 siblings to place it among them (between siblings far apart, anywhere in the empty space between their cards), also beside its old parent one level up: the branch
 really moves there on the board, arrow and outline order included; siblings go clockwise, as in the outline: above left to right, right top to bottom, below right to left, left bottom to top; a finger holds first, the pen and the
 mouse drag at once). A moved or new card takes the size of the cards already at its level (setting).
+**Map layout** (bar, per map; the default in the settings) lays out the branches not moved by hand: to the right,
+left, down or up, both sides, above and below, or compact in every direction (each branch where the map stays
+smallest, at every level); a card with many children (6 or more by default) spreads them in groups of 3 toward
+different directions. Branch sizes work with every layout.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the
