@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { flowBlocks } from "./flow";
+import { columnWidth, flowSections, readLayout, sheetPositions, type PageFormatSpec, type SectionItem } from "./pages";
+
+const fmt = (columns = 1, book = false, width = 800, height = 1000): PageFormatSpec => ({ width, height, margin: 100, columns, gap: 20, book, bookLevel: 2 });
+const item = (kind: SectionItem["kind"], height: number, section = 0, level?: number): SectionItem => ({ kind, height, indent: 0, section, ...(level ? { level } : {}) });
+
+describe("flowSections", () => {
+	it("with one column lays out as before", () => {
+		const items = [item("para", 300), item("heading", 40, 0, 1), item("para", 300), item("para", 400)];
+		const a = flowSections(items, [fmt()], 10);
+		const b = flowBlocks(items, { width: 800, height: 1000, margin: 100, em: 10 });
+		expect(a.placed).toEqual(b.placed);
+		expect(a.sheets.map((s) => s.height)).toEqual(b.sheets);
+	});
+
+	it("fills a column, then the next, then the next page", () => {
+		const f = fmt(2);
+		const r = flowSections([item("para", 500), item("para", 500), item("para", 500), item("para", 500)], [f], 10);
+		const cw = columnWidth(f);
+		expect(cw).toBe(290);
+		expect(r.placed.map((p) => p && [p.sheet, p.x, p.y])).toEqual([
+			[0, 100, 100],
+			[0, 410, 100],
+			[1, 100, 100],
+			[1, 410, 100],
+		]);
+	});
+
+	it("book mode: headings run across, the text under them in columns of even height", () => {
+		const r = flowSections([item("heading", 40, 0, 1), item("para", 100), item("para", 100), item("para", 100), item("para", 100), item("heading", 40, 0, 2), item("para", 50)], [fmt(2, true)], 10);
+		const p = r.placed.map((x) => x!);
+		expect(p[0]).toMatchObject({ x: 100, w: 600 });
+		// Two in each column.
+		expect(p.slice(1, 5).map((x) => x.x)).toEqual([100, 100, 410, 410]);
+		expect(p[3]!.y).toBe(p[1]!.y);
+		// The next heading starts a new row below both columns.
+		expect(p[5]!.y).toBeGreaterThan(p[2]!.y + p[2]!.h);
+		expect(p[5]!.w).toBe(600);
+	});
+
+	it("a page format from a block on starts a new sheet of that format", () => {
+		const r = flowSections([item("para", 100), item("para", 100, 1), item("para", 100, 1)], [fmt(), fmt(1, false, 1000, 800)], 10);
+		expect(r.sheets.map((s) => [s.section, s.width, s.height])).toEqual([
+			[0, 800, 1000],
+			[1, 1000, 800],
+		]);
+		expect(r.placed[1]).toMatchObject({ sheet: 1, w: 800 });
+	});
+
+	it("places sheets down (centered) or across", () => {
+		const sheets = [{ width: 800, height: 1000 }, { width: 1000, height: 800 }];
+		expect(sheetPositions(sheets, 40, false)).toEqual([{ x: 100, y: 0 }, { x: 0, y: 1040 }]);
+		expect(sheetPositions(sheets, 40, true)).toEqual([{ x: 0, y: 0 }, { x: 840, y: 0 }]);
+	});
+
+	it("reads a saved layout", () => {
+		expect(readLayout({ landscape: true, columns: 5, pages: [{ a: { b: "k", n: 0, line: 4 }, columns: 2 }, { a: 3 }] })).toEqual({ landscape: true, pages: [{ a: { b: "k", n: 0, line: 4 }, columns: 2 }] });
+	});
+});

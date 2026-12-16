@@ -355,6 +355,10 @@ under each heading (list items only or headings too; the text or only its bullet
 indented, as **symbols** (no indent: a symbol whose shape and color change with the level, wider for deeper levels,
 the level number inside, wrapped lines aligned) or **past the page's edge** (deep levels keep their width; a tap on one
 brings the view there, a tap on a higher level brings it back); one **size of everything** multiplier.
+Pages (the **Pages and columns** button; defaults in the settings): portrait or landscape, 1 to 3 columns, pages going
+down or across, and **book mode** (a heading up to a chosen level runs across the page, the text under it in columns of
+even height, the next heading starts a new row); **from page … on** changes the format from one page onward, like a
+section in a word processor. A note's own choices are kept with its ink, never in its text.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

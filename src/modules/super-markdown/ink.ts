@@ -7,6 +7,7 @@
  */
 import type { Stroke } from "../../data/schema";
 import type { MdBlock } from "./blocks";
+import { readLayout, type NoteLayout } from "./pages";
 
 /** What a stroke sticks to: a block (by its text's key, which of the blocks with that key, and its first line then), or a sheet. */
 export type InkAnchor = { b: string; n: number; line: number } | { s: number };
@@ -20,11 +21,15 @@ export interface InkStroke extends Stroke {
 export interface InkFile {
 	v: 1;
 	strokes: InkStroke[];
+	/** The note's own page layout (phase 3). */
+	layout?: NoteLayout;
 }
 
 /** Reads a saved ink file; anything unreadable is left out. */
 export function readInk(raw: unknown): InkFile {
 	const out: InkFile = { v: 1, strokes: [] };
+	const layout = raw && typeof raw === "object" ? readLayout((raw as { layout?: unknown }).layout) : undefined;
+	if (layout) out.layout = layout;
 	const list = raw && typeof raw === "object" ? (raw as { strokes?: unknown }).strokes : null;
 	if (!Array.isArray(list)) return out;
 	for (const s of list) {

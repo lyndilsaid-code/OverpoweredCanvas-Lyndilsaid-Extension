@@ -60,13 +60,13 @@ export async function run(page) {
 		const idx = window.smd.blocks.findIndex((b) => b.body.startsWith("Paragraph 5 "));
 		const o = window.smd.origin(window.smd.inkFile.strokes[0]);
 		const p = window.smd.flow.placed[idx];
-		const top = window.smd.tops[p.sheet];
+		const at = window.smd.pos[p.sheet];
 		// A finger after the pen: moves the view, draws nothing.
 		const cy = window.smd.cam.y;
 		fire("pointerdown", base.left + 300, 11, "touch");
 		for (let i = 1; i <= 6; i++) el.dispatchEvent(new PointerEvent("pointermove", { pointerId: 11, pointerType: "touch", clientX: base.left + 300, clientY: y - i * 15, bubbles: true }));
 		fire("pointerup", base.left + 300, 11, "touch");
-		return { strokes, anchor, before, sticks: Math.abs(o.x - p.x) < 0.01 && Math.abs(o.y - (top + p.y)) < 0.01, after: window.smd.inkFile.strokes.length, moved: window.smd.cam.y !== cy };
+		return { strokes, anchor, before, sticks: Math.abs(o.x - (at.x + p.x)) < 0.01 && Math.abs(o.y - (at.y + p.y)) < 0.01, after: window.smd.inkFile.strokes.length, moved: window.smd.cam.y !== cy };
 	});
 	if (ink.strokes !== 1) return `the pen made ${ink.strokes} strokes`;
 	if (!ink.anchor.includes('"b"')) return `the stroke did not stick to a block: ${ink.anchor}`;
@@ -81,7 +81,7 @@ export async function run(page) {
 		window.smd.cam.y = 0;
 		const idx = window.smd.blocks.findIndex((b) => b.text.includes("[[Other note]]"));
 		const sheet = window.smd.flow.placed[idx].sheet;
-		window.smd.cam = { ...window.smd.cam, y: window.smd.tops[sheet] + window.smd.flow.placed[idx].y - 100 };
+		window.smd.cam = { ...window.smd.cam, y: window.smd.pos[sheet].y + window.smd.flow.placed[idx].y - 100 };
 		window.smd.place();
 		const r = a.getBoundingClientRect();
 		const fire = (type) => a.dispatchEvent(new PointerEvent(type, { pointerId: 12, pointerType: "mouse", clientX: r.left + 3, clientY: r.top + 3, bubbles: true, cancelable: true, isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
