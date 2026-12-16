@@ -69,6 +69,9 @@ export class SchemaTool {
 	/** Where the last stroke ended on screen. */
 	private lastClient: Pt | null = null;
 	private cacheKey = "";
+	private cacheAll: readonly SchemaShape[] | null = null;
+	/** Symbols carried along with cards being scaled (shown at once, saved on the drop). */
+	carrying: { ids: Set<string>; map: (p: Pt) => Pt } | null = null;
 	private cache: Local[] = [];
 
 	constructor(private readonly host: SchemaToolHost) {}
@@ -92,8 +95,10 @@ export class SchemaTool {
 		const cam = this.host.cam();
 		const all = this.host.shapes();
 		const page = this.host.page();
-		const key = `${cam.f ?? ""}|${page}|${all.length}|${JSON.stringify(all).length}`;
-		if (key === this.cacheKey && this.cache.length === all.filter((s) => (s.page ?? "") === page).length) return this.cache;
+		// The saved list is replaced on every change: its identity is the key (no JSON on every frame, 16 Dec).
+		const key = `${cam.f ?? ""}|${page}|${all.length}`;
+		if (key === this.cacheKey && all === this.cacheAll) return this.cache;
+		this.cacheAll = all;
 		const to = cam.f ?? "";
 		const mv = (f: string, p: Pt): Pt => (f === to ? p : convert(f, p.x, p.y, to));
 		this.cache = all
@@ -662,7 +667,8 @@ export class SchemaTool {
 
 	/** Draws the symbols (and the stroke being drawn) over the paper. */
 	draw(g: CanvasRenderingContext2D, w: number, h: number, dpr: number): void {
-		const shapes = this.local();
+		const carry = this.carrying;
+		const shapes = carry ? this.local().map((s) => (carry.ids.has(s.id) ? mapShape(s, carry.map) : s)) : this.local();
 		if (!shapes.length && !this.live && !this.pending.length) return;
 		const cam = this.host.cam();
 		const th = this.host.theme();
@@ -703,7 +709,7 @@ export class SchemaTool {
 			const look = lookOf(s as SchemaShape, shapes as readonly SchemaShape[], presets) ?? (s as { color?: string; width?: number });
 			g.strokeStyle = look.color ?? th.text;
 			g.fillStyle = look.color ?? th.text;
-			g.lineWidth = look.width ?? 2;
+			g.lineWidth = look.width ?? (s.kind === "box" ? 3 : 2);
 			switch (s.kind) {
 				case "box": {
 					if (s.form === "round") {
@@ -956,6 +962,42 @@ export class SchemaTool {
 		if (this.host.commit) this.host.commit(moves, stored);
 		else this.host.save(stored);
 		this.host.redraw();
+	}
+
+	/**
+	 * The symbols that belong to these cards (user, 16 Dec: a lasso round a box and its cards scales or
+	 * moves them all): a box whose cards are all among them, and any other symbol lying within their
+	 * bounds (a box's padding and a bar between them included). `before`: where the cards were.
+	 */
+	belonging(ids: readonly string[], before: readonly Rect[]): Set<string> {
+		const out = new Set<string>();
+		if (!before.length) return out;
+		const sel = new Set(ids);
+		const g = this.gap();
+		const U = boundsOf(before.flatMap((r) => rectPoly(r)));
+		const E = { x: U.x - 2.5 * g, y: U.y - 2.5 * g, w: U.w + 5 * g, h: U.h + 5 * g };
+		const within = (p: Pt) => p.x >= E.x && p.x <= E.x + E.w && p.y >= E.y && p.y <= E.y + E.h;
+		const others = this.host.cards().filter((c) => !sel.has(c.id));
+		for (const s of this.plain()) {
+			const pts = shapePoints(s);
+			if (!pts.every(within)) continue;
+			if (s.kind === "box") {
+				const holds = before.some((r) => inside(s.pts, center(r)));
+				const foreign = others.some((c) => inside(s.pts, center(c)));
+				if (!holds || foreign) continue;
+			}
+			out.add(s.id);
+		}
+		return out;
+	}
+
+	/** Moves or scales the symbols that belong to the cards, then boxes fit and bars follow. */
+	carry(ids: ReadonlySet<string>, map: (p: Pt) => Pt): void {
+		this.carrying = null;
+		const st = this.autoState();
+		const moved = st.shapes.map((s) => (ids.has(s.id) ? mapShape(s, map) : s));
+		const fitted = fitBoxes(st.cards, moved, st.gap) ?? moved;
+		this.commitLocal(new Map(), adaptBars(st.cards, fitted, st.gap) ?? fitted);
 	}
 
 	/** Bars that cards now sit on step round them (after cards were moved freely). */
@@ -1268,27 +1310,82 @@ export function autoDotSpots(cards: readonly { id: string; x: number; y: number;
 		return [...pts, ...lines];
 	});
 	const homes = new Map(cards.map((c) => [c.id, home(c)]));
+	// Cards in buckets of a grid: "is a card in this gap" looks only at the buckets the gap covers.
+	const cell = Math.max(1, typical * 2);
+	const buckets = new Map<string, (typeof cards)[number][]>();
+	for (const c of cards)
+		for (let i = Math.floor(c.x / cell); i <= Math.floor((c.x + c.w) / cell); i++)
+			for (let j = Math.floor(c.y / cell); j <= Math.floor((c.y + c.h) / cell); j++) {
+				const k = `${i},${j}`;
+				const list = buckets.get(k);
+				if (list) list.push(c);
+				else buckets.set(k, [c]);
+			}
+	const cardIn = (g: Rect, a: object, b: object) => {
+		for (let i = Math.floor(g.x / cell); i <= Math.floor((g.x + g.w) / cell); i++)
+			for (let j = Math.floor(g.y / cell); j <= Math.floor((g.y + g.h) / cell); j++)
+				for (const c of buckets.get(`${i},${j}`) ?? []) if (c !== a && c !== b && c.x < g.x + g.w && c.x + c.w > g.x && c.y < g.y + g.h && c.y + c.h > g.y) return true;
+		return false;
+	};
+	// Symbol points sorted by x: a gap only looks at those within its width.
+	marks.sort((p, q) => p.x - q.x);
+	const marked = (g: Rect) => {
+		let lo = 0;
+		let hi = marks.length;
+		while (lo < hi) {
+			const m = (lo + hi) >> 1;
+			if (marks[m]!.x <= g.x) lo = m + 1;
+			else hi = m;
+		}
+		for (let i = lo; i < marks.length && marks[i]!.x < g.x + g.w; i++) if (marks[i]!.y > g.y && marks[i]!.y < g.y + g.h) return true;
+		return false;
+	};
 	// A box's title (a card across its outline) is not one of a row.
 	const titles = new Set(cards.filter((c) => boxes.some((b) => { const r = boxRect(b); const inX = c.x < r.x + r.w && c.x + c.w > r.x; const inY = c.y < r.y + r.h && c.y + c.h > r.y; return inX && inY && !(c.x >= r.x && c.y >= r.y && c.x + c.w <= r.x + r.w && c.y + c.h <= r.y + r.h); })).map((c) => c.id));
-	for (const a of cards)
-		for (const b of cards) {
+	// Only neighbours near enough are paired (sorted sweeps: a page holds hundreds of cards, and
+	// this runs on every frame; pairing all of them froze the iPad while dragging, 16 Dec).
+	const byX = [...cards].sort((p, q) => p.x - q.x);
+	const byY = [...cards].sort((p, q) => p.y - q.y);
+	const from = (list: typeof cards, key: "x" | "y", v: number) => {
+		let lo = 0;
+		let hi = list.length;
+		while (lo < hi) {
+			const m = (lo + hi) >> 1;
+			if (list[m]![key] < v) lo = m + 1;
+			else hi = m;
+		}
+		return lo;
+	};
+	const pairs: [(typeof cards)[number], (typeof cards)[number], boolean][] = [];
+	for (const a of cards) {
+		for (let i = from(byX, "x", a.x + a.w); i < byX.length && byX[i]!.x - (a.x + a.w) < typical * 3; i++) {
+			const b = byX[i]!;
+			if (b.y < a.y + a.h && b.y + b.h > a.y) pairs.push([a, b, true]);
+		}
+		for (let i = from(byY, "y", a.y + a.h); i < byY.length && byY[i]!.y - (a.y + a.h) < typical * 2; i++) {
+			const b = byY[i]!;
+			if (b.x < a.x + a.w && b.x + b.w > a.x) pairs.push([a, b, false]);
+		}
+	}
+	for (const [a, b, side] of pairs) {
+		{
 			if (a === b || homes.get(a.id) !== homes.get(b.id) || titles.has(a.id) || titles.has(b.id)) continue;
 			const rowOverlap = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
 			const colOverlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
 			let gapRect: Rect | null = null;
-			if (b.x >= a.x + a.w && rowOverlap > Math.min(a.h, b.h) * 0.5 && b.x - (a.x + a.w) < typical * 3) gapRect = { x: a.x + a.w, y: Math.max(a.y, b.y), w: b.x - a.x - a.w, h: rowOverlap };
-			else if (b.y >= a.y + a.h && colOverlap > Math.min(a.w, b.w) * 0.5 && b.y - (a.y + a.h) < typical * 2) gapRect = { x: Math.max(a.x, b.x), y: a.y + a.h, w: colOverlap, h: b.y - a.y - a.h };
+			if (side && b.x >= a.x + a.w && rowOverlap > Math.min(a.h, b.h) * 0.5 && b.x - (a.x + a.w) < typical * 3) gapRect = { x: a.x + a.w, y: Math.max(a.y, b.y), w: b.x - a.x - a.w, h: rowOverlap };
+			else if (!side && b.y >= a.y + a.h && colOverlap > Math.min(a.w, b.w) * 0.5 && b.y - (a.y + a.h) < typical * 2) gapRect = { x: Math.max(a.x, b.x), y: a.y + a.h, w: colOverlap, h: b.y - a.y - a.h };
 			if (!gapRect || gapRect.w <= 0 || gapRect.h <= 0) continue;
 			const g = gapRect;
-			const between = (q: Pt) => q.x > g.x && q.x < g.x + g.w && q.y > g.y && q.y < g.y + g.h;
-			if (cards.some((c) => c !== a && c !== b && c.x < g.x + g.w && c.x + c.w > g.x && c.y < g.y + g.h && c.y + c.h > g.y)) continue;
-			if (marks.some(between)) continue;
+			if (cardIn(g, a, b)) continue;
+			if (marked(g)) continue;
 			const across = b.x >= a.x + a.w;
 			const m = center(g);
 			// Across the gap, like a dotted divider (user, 16 Dec): ⋮ between cards side by side, ⋯ between cards one under the other.
 			const step = Math.min(across ? g.h : g.w, typical) * 0.22;
 			for (const k of [-1, 0, 1]) out.push(across ? { x: m.x, y: m.y + k * step } : { x: m.x + k * step, y: m.y });
 		}
+	}
 	return out;
 }
 

@@ -292,10 +292,10 @@ choices sit outside it) for **Title of this section**, **New section here** (the
 **Child box** or **Sibling box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
 level (**Automatic**: purple, blue, green, yellow, pink, light blue, orange for levels 1–7); tap the icon for its
-presets (settings: **Symbol presets**, eight to start with, black included, editable). Bars route around the cards
+presets (settings: **Symbol presets**, eight to start with, black included, editable; a box's border is drawn thicker than the bars of the same preset). Bars route around the cards
 with right angles, and step round a card later moved onto them. Tap a placed symbol (a box: its border) to select it
 and open its menu (Automatic or a preset, flip, straighten, delete; also on its ⋯ button); drag it to move (a box
-takes its cards), drag its round handles for the corners and the square ones to bend a side at right angles. Each
+takes its cards; a lasso round a box and its cards moves or resizes them all, box, bars and signs included), drag its round handles for the corners and the square ones to bend a side at right angles. Each
 drop writes "schema: drop … placement OK" (or the problem found) in the Debug log. Drawing the symbols with pens is
 shelved: the setting **Schema pens** brings them back. The pens: the **Box pen** (a closed shape
 becomes a straight rectangle, a rounded one, an ellipse, an L-shaped or stepped box with many right angles; an open

@@ -1085,7 +1085,7 @@ export function applyPreset(s: SchemaShape, preset: SchemaPreset, g: number): Sc
 		return next;
 	}
 	// Every other symbol takes the preset's color and width (user, 16 Dec: presets for every symbol).
-	const next = { ...s, look: preset.id, width: preset.width } as SchemaShape & { color?: string; width?: number };
+	const next = { ...s, look: preset.id, width: s.kind === "box" ? boxWidth(preset.width) : preset.width } as SchemaShape & { color?: string; width?: number };
 	if (preset.color) next.color = preset.color;
 	else delete next.color;
 	return next;
@@ -1177,6 +1177,11 @@ export function levelOf(s: SchemaShape, shapes: readonly SchemaShape[]): number 
 	return levelAt(shapes, center(boundsOf(shapePoints(s))), s.id);
 }
 
+/** A box's border: thicker than the bars of its preset, so the box reads clearly (user, 16 Dec). */
+export function boxWidth(w: number): number {
+	return Math.max(3, w * 1.25);
+}
+
 /** The preset for a level (the last level preset past the deepest). */
 export function presetFor(level: number, presets: readonly SchemaPreset[]): SchemaPreset | undefined {
 	const lv = presets.filter((p) => p.level > 0).sort((a, b) => a.level - b.level);
@@ -1188,7 +1193,7 @@ export function lookOf(s: SchemaShape, shapes: readonly SchemaShape[], presets: 
 	if ((s as { look?: string }).look !== AUTO_LOOK) return null;
 	const pr = presetFor(levelOf(s, shapes), presets);
 	if (!pr) return null;
-	return { ...(pr.color ? { color: pr.color } : {}), width: s.kind === "box" ? Math.max(1.5, pr.width * 0.75) : pr.width };
+	return { ...(pr.color ? { color: pr.color } : {}), width: s.kind === "box" ? boxWidth(pr.width) : pr.width };
 }
 
 // ------------------------------------------------------------------------------- boxes that fit

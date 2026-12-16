@@ -399,6 +399,8 @@ export class InfinitePaper {
 	private barSig: string | null = null;
 	/** A finger press that may turn into a tap or a long press. */
 	private press: {
+		/** Schema symbols carried along with the moved cards: watched card and where it started (local). */
+		carry?: { sym: Set<string>; id: string; x: number; y: number };
 		id: number;
 		x: number;
 		y: number;
@@ -944,6 +946,13 @@ export class InfinitePaper {
 			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
 			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
+			const carry = this.press?.carry;
+			if (carry) {
+				const c = this.cards.find((v) => v.id === carry.id);
+				const dx = c ? c.x - carry.x : 0;
+				const dy = c ? c.y - carry.y : 0;
+				this.schema.carrying = { ids: carry.sym, map: (p) => ({ x: p.x + dx, y: p.y + dy }) };
+			} else if (!this.press?.scale) this.schema.carrying = null;
 			if (!inside) this.schema.draw(this.gi, w, h, dpr);
 			if (!inside && this.schemaOn) this.schema.drawAuto(this.gi, w, h, dpr);
 			this.lastStats = { ...under, carriers: ink.carriers, strokes: ink.strokes, dots: ink.dots, precise: ink.precise, real: real.size };
@@ -5514,7 +5523,8 @@ export class InfinitePaper {
 				if (moves.size) this.boardChanged();
 			},
 			presets: () => (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [],
-			autoDots: () => (this.ctx.settings as { schemaAutoDots?: boolean }).schemaAutoDots !== false,
+			// Not while cards are dragged: worked out on every frame, they froze the iPad (16 Dec); back on the drop.
+			autoDots: () => (this.ctx.settings as { schemaAutoDots?: boolean }).schemaAutoDots !== false && !this.canvas.wrapperEl.hasClass("opc-paper-dragging"),
 			selected: () => this.placeSchemaSel(),
 			menu: (x, y) => this.schemaSelMenu(x, y),
 			notice: (key) => new Notice(this.ctx.t(key as never)),
@@ -5684,6 +5694,9 @@ export class InfinitePaper {
 		};
 		(press.scale as { bx?: number; by?: number }).bx = board.x;
 		(press.scale as { bx?: number; by?: number }).by = board.y;
+		// The schema's boxes, bars and signs round these cards scale with them (user, 16 Dec).
+		const sym = this.schema.belonging(press.scale.cards.map((it) => it.c.id), press.scale.cards.map((it) => ({ x: it.x, y: it.y, w: it.w, h: it.h })));
+		(press.scale as { sym?: Set<string> }).sym = sym;
 	}
 
 	/** Scales the selection from its top-left corner by the corner under the finger (shown at once, saved when it lifts). */
@@ -5720,12 +5733,15 @@ export class InfinitePaper {
 			it.c.frame = { x: it.ax + (it.frame.x - it.ax) * f, y: it.ay + (it.frame.y - it.ay) * f, s: (it.frame.s ?? 1) * f };
 			it.c.box = { x: it.ax + (it.box.x - it.ax) * f, y: it.ay + (it.box.y - it.ay) * f, width: it.box.width * f, height: it.box.height * f };
 		}
+		const sym = (sc as { sym?: Set<string> }).sym;
+		if (sym?.size) this.schema.carrying = { ids: sym, map: (p) => ({ x: sc.ax + (p.x - sc.ax) * f, y: sc.ay + (p.y - sc.ay) * f }) };
 		this.localFor = null;
 		this.request();
 	}
 
 	private dropScale(press: NonNullable<InfinitePaper["press"]>): void {
-		const sc = press.scale as (NonNullable<NonNullable<InfinitePaper["press"]>["scale"]> & { bx: number; by: number }) | undefined;
+		const sc = press.scale as (NonNullable<NonNullable<InfinitePaper["press"]>["scale"]> & { bx: number; by: number; sym?: Set<string> }) | undefined;
+		this.schema.carrying = null;
 		if (!sc || sc.f === 1) return;
 		// Scaled whole, their text fits as before: auto-resize must not refit them meanwhile (it broke
 		// their proportions and made them overlap, 10 Dec).
@@ -5753,6 +5769,11 @@ export class InfinitePaper {
 			this.reEdge(sc.cards.map((it) => this.canvas.nodes.get(it.c.id)).filter((n): n is CanvasNodeLike => !!n));
 		});
 		this.boardChanged();
+		if (sc.sym?.size) {
+			const f = sc.f;
+			this.localFor = null;
+			this.schema.carry(sc.sym, (p) => ({ x: sc.ax + (p.x - sc.ax) * f, y: sc.ay + (p.y - sc.ay) * f }));
+		}
 		// Page links on a sheet's edge stay on it (connectors going out keep their point on the edge).
 		this.snapEdgeSigns();
 	}
@@ -6685,6 +6706,15 @@ export class InfinitePaper {
 			if (press.drag?.length && !press.box && this.rigid()) this.holdGroups(press.drag.map((c) => c.id));
 			// The selection's bars step aside while cards are dragged: the drop choices showed under them (10 Dec).
 			if (press.drag?.length || press.ink?.length) this.canvas.wrapperEl.addClass("opc-paper-dragging");
+			// A box picked with its cards (lasso, or several selected) moves with them, its bars and signs too (16 Dec).
+			if (press.drag && (press.drag.length > 1 || press.box)) {
+				this.localize();
+				const ids = new Set(press.drag.map((c) => c.id));
+				const rects = this.cards.filter((c) => ids.has(c.id)).map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h }));
+				const sym = this.schema.belonging([...ids], rects);
+				const first = this.cards.find((c) => ids.has(c.id));
+				if (sym.size && first) press.carry = { sym, id: first.id, x: first.x, y: first.y };
+			}
 		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (press?.lasso && press.id === e.pointerId && this.pointers.size === 1) {
@@ -6769,6 +6799,19 @@ export class InfinitePaper {
 			} else if (press.resize && press.moved) this.dropResize(press);
 			else if ((press.drag || press.ink) && press.moved) {
 				this.dropCards(press);
+				const carry = press.carry;
+				this.schema.carrying = null;
+				if (carry && !schemaPick && !zone?.pick) {
+					this.localFor = null;
+					this.localize();
+					const c = this.cards.find((v) => v.id === carry.id);
+					if (c && (c.x !== carry.x || c.y !== carry.y)) {
+						const dx = c.x - carry.x;
+						const dy = c.y - carry.y;
+						this.schema.carry(carry.sym, (p) => ({ x: p.x + dx, y: p.y + dy }));
+						logTrace("schema: symbols moved with the cards", String(carry.sym.size));
+					}
+				}
 				if (this.schemaOn && press.drag?.length) {
 					// Automatic schema mode: the indicator chosen places the cards; none: they stay where let go.
 					if (schemaPick) this.applySchemaDrop(schemaPick, press.drag.map((c) => c.id));
