@@ -292,7 +292,8 @@ appear by themselves across the gap (⋮ side by side, ⋯ one under the other).
 puts them side by side in reading order in a box of their own (same level). The **Mind map / Standard** switch in the
 schema bar changes how cards are dropped: Mind map offers child, sibling and Box with this; **Standard** drops as the
 grid does: near a card a thick line shows the side nearest the finger and the card goes right there, at the usual
-distance, the cards beyond making room (no choices to aim at, no arrow, no new box); away from every card it stays
+distance, the cards beyond making room (no new box); just past the line, **Child** puts it there as close but read as
+that card's child, with a small thin arrow; away from every card it stays
 where it is let go. Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
 tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
 **Sibling box** (a new box takes the nearest free spot beside it, like a mind map; boxes stay where you move them). On

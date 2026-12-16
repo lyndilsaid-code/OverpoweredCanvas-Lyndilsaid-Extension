@@ -34,7 +34,8 @@ export interface AutoState {
 
 /** A choice an indicator offers while cards are dragged. */
 export type DropOption =
-	| { kind: "sibling" | "child"; side: Side; target: string }
+	/** `tight` (standard mode, user 16 Dec 16:00): the child goes right beside the card, as close as a sibling, still read as its child. */
+	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean }
 	| { kind: "group"; target: string }
 	| { kind: "title"; box: string }
 	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string }
@@ -444,7 +445,8 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 		case "child": {
 			const t0 = plan.cards.get(opt.target);
 			if (!t0) return null;
-			const far = opt.kind === "child" ? 3 * g : g;
+			// A tight child (user, 16 Dec 16:01): as close as a sibling, with a small arrow between them.
+			const far = opt.kind === "child" && !opt.tight ? 3 * g : g;
 			const s = opt.side;
 			const axis = s === "left" || s === "right" ? "x" : "y";
 			const size = axis === "x" ? M.w : M.h;
@@ -458,23 +460,25 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			const t = plan.cards.get(opt.target)!;
 			const cx = t.x + t.w / 2 - M.w / 2;
 			const cy = t.y + t.h / 2 - M.h / 2;
-			const alignX = opt.kind === "child" ? cx : t.x;
-			const alignY = opt.kind === "child" ? cy : t.y;
+			const alignX = opt.kind === "child" && !opt.tight ? cx : t.x;
+			const alignY = opt.kind === "child" && !opt.tight ? cy : t.y;
 			place =
 				s === "right" ? { x: t.x + t.w + far, y: alignY } : s === "left" ? { x: t.x - far - M.w, y: alignY } : s === "bottom" ? { x: alignX, y: t.y + t.h + far } : { x: alignX, y: t.y - far - M.h };
 			if (opt.kind === "child") {
 				const to: Rect = { x: place.x, y: place.y, w: M.w, h: M.h };
-				const a = edgeMid(t, s, g * 0.35);
-				const z = edgeMid(to, opposite(s), g * 0.35);
+				const inset = opt.tight ? g * 0.15 : g * 0.35;
+				const a = edgeMid(t, s, inset);
+				const z = edgeMid(to, opposite(s), inset);
 				// Straight across when the two lie side by side.
 				const tail = s === "left" || s === "right" ? { x: a.x, y: (a.y + z.y) / 2 } : { x: (a.x + z.x) / 2, y: a.y };
 				const tip = s === "left" || s === "right" ? { x: z.x, y: tail.y } : { x: tail.x, y: z.y };
 				const dir = unit(tail, tip);
-				const arrow: SchemaConseq = { id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * g * 0.3, y: tip.y + dir.y * g * 0.3 }, look: AUTO_LOOK };
+				const head = opt.tight ? g * 0.15 : g * 0.3;
+				const arrow: SchemaConseq = { id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * head, y: tip.y + dir.y * head }, look: AUTO_LOOK, ...(opt.tight ? { thin: true } : {}) };
 				plan.shapes.push(arrow);
 			}
 			// Two cards put together outside any box: the box is born with them (user, 16 Dec).
-			if (opt.kind !== "beside" && !plan.boxesAround(center(t)).length) {
+			if (opt.kind !== "beside" && !(opt.kind === "child" && opt.tight) && !plan.boxesAround(center(t)).length) {
 				const R = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), g);
 				const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R), look: AUTO_LOOK, fit: true };
 				plan.clear(R, new Set([opt.target, ...movingIds]), g, box.id);
