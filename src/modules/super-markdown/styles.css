@@ -441,3 +441,182 @@ body.opc-mod-super-markdown .opc-smd-body .internal-embed[src$=".canvas"] {
 	background: var(--background-primary-alt);
 	cursor: pointer;
 }
+
+/* Phase 5: converted parts (mind maps, diagrams, tables, grids drawn from the note's lines). */
+body.opc-mod-super-markdown .opc-smd-block.is-in-conv {
+	display: none;
+}
+body.opc-mod-super-markdown .opc-smd-block.is-conv-start {
+	box-shadow: -6px 0 0 var(--interactive-accent);
+}
+body.opc-mod-super-markdown .opc-smd-conv {
+	position: absolute;
+	box-sizing: border-box;
+	padding-top: 1.6em;
+}
+body.opc-mod-super-markdown .opc-smd-conv-inner {
+	position: relative;
+	transform-origin: 0 0;
+	line-height: 1.35;
+}
+body.opc-mod-super-markdown .opc-smd-conv-icon {
+	position: absolute;
+	top: 0.1em;
+	right: 0;
+	width: 1.4em;
+	height: 1.4em;
+	padding: 0.15em;
+	border-radius: 0.3em;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+	cursor: pointer;
+}
+body.opc-mod-super-markdown .opc-smd-conv-icon svg {
+	width: 100%;
+	height: 100%;
+}
+body.opc-mod-super-markdown .opc-smd-conv-lines {
+	position: absolute;
+	left: 0;
+	top: 0;
+	overflow: visible;
+	pointer-events: none;
+}
+body.opc-mod-super-markdown .opc-smd-conv-line {
+	fill: none;
+	stroke: var(--text-muted);
+	stroke-width: 1.5;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node {
+	box-sizing: border-box;
+	overflow-wrap: break-word;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node > :first-child,
+body.opc-mod-super-markdown .opc-smd-conv-node > :first-child > :first-child {
+	margin-top: 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node > :last-child,
+body.opc-mod-super-markdown .opc-smd-conv-node > :last-child > :last-child {
+	margin-bottom: 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node p {
+	margin-block: 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node.is-selected {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+/* Boxes and lines. */
+body.opc-mod-super-markdown :is(.is-map, .is-radial, .is-fishbone, .is-tree, .is-diagram) > .opc-smd-conv-inner > .opc-smd-conv-node {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: max-content;
+	padding: 0.3em 0.65em;
+	background: var(--background-primary);
+	border: 1.5px solid var(--opc-smd-color, var(--background-modifier-border-hover));
+	border-radius: 0.5em;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-shape-rect .opc-smd-conv-node {
+	border-radius: 2px;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-shape-pill .opc-smd-conv-node {
+	border-radius: 999px;
+	padding-inline: 0.9em;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-shape-plain .opc-smd-conv-node {
+	border-color: transparent;
+	background: transparent;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-colored .opc-smd-conv-node:not(.is-cell, .is-line, .is-title, .is-caption) {
+	background: color-mix(in srgb, var(--opc-smd-color, transparent) 10%, var(--background-primary));
+}
+body.opc-mod-super-markdown .opc-smd-conv-node[data-depth="0"]:not(.is-cell, .is-line) {
+	font-weight: 600;
+}
+body.opc-mod-super-markdown .opc-smd-conv .opc-smd-conv-node.is-root-dot {
+	width: 1em;
+	height: 1em;
+	padding: 0;
+	border-radius: 50%;
+	background: var(--text-muted);
+	border: none;
+}
+/* Tables. */
+body.opc-mod-super-markdown .opc-smd-conv-table {
+	border-collapse: collapse;
+	margin: 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv-table :is(td, th) {
+	border: 1px solid var(--background-modifier-border-hover, #c8c8c8);
+	padding: 0.3em 0.55em;
+	vertical-align: top;
+	text-align: left;
+	min-width: 5em;
+	max-width: 22em;
+}
+body.opc-mod-super-markdown .opc-smd-conv-table caption {
+	caption-side: top;
+	text-align: left;
+	font-weight: 600;
+	padding-bottom: 0.3em;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-colored .opc-smd-conv-node.is-cell {
+	border-left: 3px solid var(--opc-smd-color);
+	padding-left: 0.4em;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node.is-line {
+	padding: 0.12em 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-colored .opc-smd-conv-node.is-line {
+	border-left: 2px solid var(--opc-smd-color);
+	padding-left: 0.35em;
+	margin-bottom: 0.15em;
+}
+/* Grid of boxes. */
+body.opc-mod-super-markdown .opc-smd-conv-grid {
+	display: grid;
+	align-items: start;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node.is-caption {
+	font-weight: 600;
+	margin-bottom: 0.4em;
+}
+body.opc-mod-super-markdown .opc-smd-conv-cell {
+	border: 1.5px solid var(--opc-smd-color, var(--background-modifier-border-hover, #c8c8c8));
+	border-radius: 0.5em;
+	padding: 0.35em 0.5em;
+	background: var(--background-primary);
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-colored .opc-smd-conv-cell {
+	background: color-mix(in srgb, var(--opc-smd-color, transparent) 7%, var(--background-primary));
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-shape-rect .opc-smd-conv-cell {
+	border-radius: 2px;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-shape-plain .opc-smd-conv-cell {
+	border-color: transparent;
+}
+body.opc-mod-super-markdown .opc-smd-conv-node.is-title {
+	font-weight: 600;
+}
+body.opc-mod-super-markdown .opc-smd-conv-inside {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3em;
+	margin-top: 0.3em;
+}
+body.opc-mod-super-markdown .opc-smd-conv-inside .opc-smd-conv-node.is-title {
+	font-weight: 400;
+}
+body.opc-mod-super-markdown .opc-smd-part-options .opc-smd-pop-row {
+	align-items: center;
+	gap: 0.3em;
+}
+body.opc-mod-super-markdown .opc-smd-opt-label {
+	flex: 1;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-super-markdown :is(.opc-smd-part-menu, .opc-smd-part-options, .opc-smd-convert-pop) {
+	overflow-y: auto;
+}

@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { parseBlocks } from "./blocks";
+import { blockAnchor } from "./ink";
+import { allNodes, canvasToLines, convCanvas, convRanges, convTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyles, tableRows, boxMarkdown, CONV_KINDS, type ConvBox } from "./convert";
+
+const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles", "", "## Valves", "", "- Mitral", "", "# Next", "", "Other."].join("\n");
+const blocks = parseBlocks(note);
+const at = (body: string) => blocks.findIndex((b) => b.body === body);
+
+describe("convert: ranges and tree", () => {
+	it("a heading takes its whole section", () => {
+		expect(rangeFor(blocks, [at("Heart")])).toEqual([at("Heart"), at("Next")]);
+		expect(rangeFor(blocks, [at("Atria")])).toEqual([at("Atria"), at("Left") + 1]);
+	});
+	it("builds the hierarchy from headings, items and paragraphs", () => {
+		const t = convTree(blocks, at("Heart"), at("Next"));
+		expect(t.i).toBe(at("Heart"));
+		expect(t.children.map((c) => blocks[c.i]!.body)).toEqual(["Intro text.", "Chambers", "Valves"]);
+		const ch = t.children[1]!;
+		expect(ch.children.map((c) => blocks[c.i]!.body)).toEqual(["Atria", "Ventricles"]);
+		expect(ch.children[0]!.children.map((c) => c.depth)).toEqual([3, 3]);
+	});
+	it("several tops hang from a root of their own", () => {
+		const t = convTree(blocks, at("Atria"), at("Ventricles") + 1);
+		expect(t.i).toBe(-1);
+		expect(t.children.length).toBe(2);
+	});
+	it("parts are found again by their anchors and never overlap", () => {
+		const a = { id: "1", a: blockAnchor(blocks, at("Chambers")), z: blockAnchor(blocks, at("Ventricles")), kind: "map" as const };
+		const b = { id: "2", a: blockAnchor(blocks, at("Atria")), z: blockAnchor(blocks, at("Left")), kind: "tree" as const };
+		const r = convRanges(blocks, readConvs([a, b, { junk: 1 }]));
+		expect(r.length).toBe(1);
+		expect([r[0]!.from, r[0]!.to]).toEqual([at("Chambers"), at("Ventricles") + 1]);
+	});
+	it("styles fill in from the defaults", () => {
+		const s = readStyles({ map: { boxWidth: 99, shape: "bad" } });
+		expect(s.map.boxWidth).toBe(60);
+		expect(s.map.shape).toBe("rounded");
+	});
+});
+
+describe("convert: layouts", () => {
+	const t = convTree(blocks, at("Heart"), at("Next"));
+	const size = (i: number) => ({ w: 40 + (blocks[i]?.body.length ?? 3) * 6, h: 24 });
+	const overlap = (a: ConvBox, b: ConvBox) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
+	for (const kind of ["map", "radial", "fishbone", "tree", "diagram"] as const) {
+		it(`${kind}: every block one box, none overlapping, a line to each child`, () => {
+			const d = layoutConv(kind, t, size, { gapX: 30, gapY: 10, line: "curve" });
+			const shown = d.boxes.filter((b) => !b.hidden);
+			expect(shown.map((b) => b.i).sort((a, b) => a - b)).toEqual(allNodes(t).map((n) => n.i).sort((a, b) => a - b));
+			for (const a of shown) for (const b of shown) if (a !== b) expect(overlap(a, b), `${blocks[a.i]?.body} / ${blocks[b.i]?.body}`).toBe(false);
+			expect(Math.min(...shown.map((b) => b.x))).toBe(0);
+			expect(d.width).toBeGreaterThan(0);
+			expect(d.links.length).toBeGreaterThanOrEqual(allNodes(t).length - 1);
+		});
+	}
+	it("a forest as a tree and a diagram", () => {
+		const f = convTree(blocks, at("Atria"), at("Ventricles") + 1);
+		for (const kind of ["tree", "diagram"] as const) {
+			const d = layoutConv(kind, f, size, { gapX: 30, gapY: 10, line: "elbow" });
+			expect(d.boxes.filter((b) => !b.hidden).length).toBe(4);
+			expect(d.links.length).toBe(2);
+		}
+	});
+	it("table rows: one per leaf, each cell spanning its leaves", () => {
+		const rows = tableRows(t);
+		expect(rows.length).toBe(5);
+		expect(rows[0]![0]!.span).toBe(5);
+		expect(rows[0]!.map((c) => c.col)).toEqual([0, 1]);
+	});
+	it("Mermaid: one line per box and per link, links shown as text", () => {
+		const m = mermaidOf(t, (i) => boxMarkdown(blocks[i]!), "diagram");
+		expect(m.split("\n")[0]).toBe("flowchart TD");
+		expect(m).toContain('["Heart"]');
+		expect((m.match(/-->/g) ?? []).length).toBe(allNodes(t).length - 1);
+		expect(CONV_KINDS.length).toBe(8);
+	});
+});
+
+describe("convert: back from the Infinite paper", () => {
+	it("a canvas comes back as the same Markdown", () => {
+		const from = at("Chambers");
+		const to = at("Ventricles") + 1;
+		const t = convTree(blocks, from, to);
+		const size = () => ({ w: 80, h: 24 });
+		const d = layoutConv("tree", t, size, { gapX: 30, gapY: 10, line: "elbow" });
+		const { canvas, cards } = convCanvas(blocks, d, t, 8);
+		expect(canvas.nodes!.length).toBe(5);
+		expect(canvasToLines(canvas, cards, "\t")).toBe(["## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles"].join("\n"));
+		// A card moved under another and a new card: the move and the new item show in the lines.
+		canvas.edges = canvas.edges!.map((e) => (e.toNode === `smd${at("Ventricles")}` ? { ...e, fromNode: `smd${at("Atria")}` } : e));
+		canvas.nodes!.push({ id: "new1", type: "text", text: "Septum", x: 400, y: 500, width: 80, height: 30 });
+		canvas.edges!.push({ id: "en", fromNode: `smd${at("Chambers")}`, toNode: "new1" });
+		const back = canvasToLines(canvas, cards, "\t");
+		expect(back).toContain("\t- [ ] Ventricles");
+		expect(back).toContain("- Septum");
+	});
+});
