@@ -44,7 +44,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
-import { hoverAt, dropOptions, placementProblems, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { hoverAt, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 import { SchemaOutlineModal } from "./schema-outline";
 import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
@@ -5093,7 +5093,8 @@ export class InfinitePaper {
 			let near = false;
 			// Kept while the finger is on the card or on one of its indicators (a few px round each):
 			// off them, what is under the finger is read again (a box border next to the card).
-			for (const el of [...els, ...this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-target")]) {
+			// (A lit section is no anchor: moving inside a box reads the section, or the line, again.)
+			for (const el of [...els, ...this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-target:not(.is-section)")]) {
 				const b = el.getBoundingClientRect();
 				const slack = el.dataset.opt ? 3 : 8;
 				if (clientX >= b.left - 8 && clientX <= b.right + 8 && clientY >= b.top - 8 && clientY <= b.bottom + 8) near = true;
@@ -5138,7 +5139,7 @@ export class InfinitePaper {
 		const sx = (x: number) => (x - this.cam.cx) * z + m.x;
 		const sy = (y: number) => (y - this.cam.cy) * z + m.y;
 		this.zoneEl.empty();
-		const opts = dropOptions(this.schema.autoState(), hover, moving);
+		const opts = dropOptions(this.schema.autoState(), hover, moving, this.schemaStyle());
 		const pill = (opt: DropOption, x: number, y: number, w: number, h: number, icon: string, label: string, cls = "") => {
 			const el = this.zoneEl.createDiv({ cls: `opc-schema-zone ${cls}`, attr: { "data-opt": JSON.stringify(opt), "aria-label": label } });
 			el.setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
@@ -5146,6 +5147,41 @@ export class InfinitePaper {
 			el.createSpan({ cls: "opc-schema-zone-label", text: label });
 			return el;
 		};
+		if ("sections" in hover) {
+			// Inside a box: the section under the finger (or the two on each side of a line) lit up,
+			// its choices beside the finger: into it, or as its title.
+			const two = hover.sections.length === 2;
+			const horiz = two && Math.abs(hover.sections[0]!.x - hover.sections[1]!.x) < 1e-6 && hover.sections[0]!.y < hover.sections[1]!.y;
+			const PW = 150;
+			const PH = 34;
+			const fx = sx(p.x);
+			const fy = sy(p.y);
+			hover.sections.forEach((S, i) => {
+				this.zoneEl.createDiv({ cls: "opc-schema-target is-section" }).setCssStyles({ left: `${sx(S.x)}px`, top: `${sy(S.y)}px`, width: `${S.w * z}px`, height: `${S.h * z}px` });
+				const mine = opts.filter((o) => (o.kind === "into" || o.kind === "secTitle") && Math.abs(o.at.x - (S.x + S.w / 2)) < 1e-6 && Math.abs(o.at.y - (S.y + S.h / 2)) < 1e-6);
+				const title = i === 0 ? opts.find((o) => o.kind === "title") : undefined;
+				const list = [...mine, ...(title ? [title] : [])];
+				list.forEach((o, k) => {
+					const label =
+						o.kind === "title" ? t("schema.drop.title") : o.kind === "secTitle" ? t("schema.drop.secTitle") : !two ? t("schema.drop.into") : horiz ? (i === 0 ? t("schema.drop.above") : t("schema.drop.below")) : i === 0 ? t("schema.drop.leftOf") : t("schema.drop.rightOf");
+					const icon = o.kind === "title" || o.kind === "secTitle" ? "heading" : !two ? "log-in" : horiz ? (i === 0 ? "arrow-up" : "arrow-down") : i === 0 ? "arrow-left" : "arrow-right";
+					let x: number;
+					let y: number;
+					if (!two) {
+						x = fx - PW / 2;
+						y = fy - (list.length * (PH + 4)) / 2 + k * (PH + 4);
+					} else if (horiz) {
+						x = fx - PW - 2 + (k % 2) * (PW + 4);
+						y = i === 0 ? fy - 10 - PH * (1 + Math.floor(k / 2)) : fy + 10 + PH * Math.floor(k / 2);
+					} else {
+						x = i === 0 ? fx - 10 - PW : fx + 10;
+						y = fy - PH - 2 + k * (PH + 4);
+					}
+					pill(o, x, y, PW, PH, icon, label, o.kind === "into" ? "is-inner" : "is-title");
+				});
+			});
+			return;
+		}
 		if ("card" in hover) {
 			const c = this.cards.find((x) => x.id === hover.card);
 			if (!c) return;
@@ -5154,6 +5190,24 @@ export class InfinitePaper {
 			const w = c.w * z;
 			const h = c.h * z;
 			this.zoneEl.createDiv({ cls: "opc-schema-target" }).setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+			if (opts.some((o) => o.kind === "beside")) {
+				// Standard indicators: a strip on each side, the card goes right there.
+				const T = 70;
+				const gap = 6;
+				const icons: Record<string, string> = { left: "arrow-left", right: "arrow-right", top: "arrow-up", bottom: "arrow-down" };
+				for (const o of opts) {
+					if (o.kind !== "beside") continue;
+					const label = t(`schema.drop.beside.${o.side}` as never);
+					if (o.side === "left" || o.side === "right") {
+						const L = Math.max(80, h + 20);
+						pill(o, o.side === "left" ? x - gap - T : x + w + gap, y + h / 2 - L / 2, T, L, icons[o.side]!, label, `is-${o.side}`);
+					} else {
+						const L = Math.max(170, w + 20);
+						pill(o, x + w / 2 - L / 2, o.side === "top" ? y - gap - 34 : y + h + gap, L, 34, icons[o.side]!, label, `is-${o.side}`);
+					}
+				}
+				return;
+			}
 			const gw = Math.min(Math.max(w * 0.7, 96), 150);
 			const gh = 34;
 			for (const o of opts) if (o.kind === "group") pill(o, x + w / 2 - gw / 2, y + h / 2 - gh / 2, gw, gh, "square-dashed", t("schema.drop.group"), "is-group");
@@ -5320,6 +5374,15 @@ export class InfinitePaper {
 		item("brace", "braces", t("schema.sym.brace"));
 		item("head", "heading", t("schema.sym.head"));
 		bar.createDiv({ cls: "opc-schema-sep" });
+		// Which indicators a card dropped on a card shows (user, 16 Dec): a visible switch, with its name.
+		const style = this.schemaStyle();
+		const sw = bar.createEl("button", { cls: "clickable-icon opc-schema-item opc-schema-style", attr: { "aria-label": t("schema.style.toggle"), "data-style": style } });
+		setIcon(sw.createSpan(), style === "map" ? "network" : "layout-grid");
+		sw.createSpan({ cls: "opc-schema-style-name", text: style === "map" ? t("schema.style.map") : t("schema.style.standard") });
+		sw.addEventListener("click", (e) => {
+			e.stopPropagation();
+			void Promise.resolve(this.ctx.updateSettings({ schemaDropStyle: style === "map" ? "standard" : "map" } as never)).then(() => this.renderSchemaBar());
+		});
 		const btn = (icon: string, label: string, run: () => void, active = false) => {
 			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label } });
 			setIcon(el, icon);
@@ -5337,6 +5400,11 @@ export class InfinitePaper {
 			pen("link", "spline", "schema.pen.link");
 			pen("erase", "eraser", "schema.pen.erase");
 		}
+	}
+
+	/** Which indicators a card dropped on a card shows (schema bar toggle, setting schemaDropStyle). */
+	private schemaStyle(): DropStyle {
+		return (this.ctx.settings as { schemaDropStyle?: DropStyle }).schemaDropStyle === "standard" ? "standard" : "map";
 	}
 
 	private schemaPresets(): SchemaPreset[] {
@@ -6818,7 +6886,7 @@ export class InfinitePaper {
 					else {
 						logTrace("schema: cards moved freely", press.drag.map((c) => c.id).join(","));
 						// Bars the cards were put on step round them (15 Dec 21:00).
-						if (this.schema.adaptBars()) logTrace("schema: bars follow the cards");
+						if (this.schema.adaptBars(press.drag.map((c) => c.id))) logTrace("schema: bars follow the cards");
 					}
 				} else if (zone?.pick && press.drag?.length) this.restructure(zone.pick, zone.target, press.drag.map((c) => c.id), zone.edge, zone.hang, zone.box);
 				else {

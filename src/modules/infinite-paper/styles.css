@@ -774,6 +774,22 @@ body.opc-mod-infinite-paper .opc-schema-target.is-border {
 	background: var(--interactive-accent);
 	opacity: 0.7;
 }
+/* The section under the finger inside a box (16 Dec). */
+body.opc-mod-infinite-paper .opc-schema-target.is-section {
+	border-width: 2px;
+	background: color-mix(in srgb, var(--interactive-accent) 8%, transparent);
+}
+/* The indicators switch: mind map or standard, with its name always shown. */
+body.opc-mod-infinite-paper .opc-schema-item.opc-schema-style {
+	padding: 0 8px;
+	gap: 5px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 14px;
+}
+body.opc-mod-infinite-paper .opc-schema-style-name {
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
 body.opc-mod-infinite-paper .opc-schema-zone {
 	position: absolute;
 	box-sizing: border-box;

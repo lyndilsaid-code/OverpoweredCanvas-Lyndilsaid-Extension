@@ -256,7 +256,7 @@ const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
 	bar: objectOf<SchemaBar>({ id: nonEmptyStr, kind: oneOf(["bar"] as const), pts: schemaPts(2), arrows: arrayOf(schemaPt), tags: arrayOf(objectOf<{ level: number; at: Pt }>({ level: inRange(1, 99), at: schemaPt }, { required: ["level", "at"] })), ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts"] }),
 	conseq: objectOf<SchemaConseq>({ id: nonEmptyStr, kind: oneOf(["conseq"] as const), pts: schemaPts(2), toward: schemaPt, form: oneOf(["bar", "brace", "arrow"] as const), preset: conseqPreset, ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts", "toward", "form"] }),
 	dots: objectOf<SchemaDots>({ id: nonEmptyStr, kind: oneOf(["dots"] as const), pts: schemaPts(1), bracket: bool, level: inRange(1, 99), ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "pts"] }),
-	head: objectOf<SchemaHead>({ id: nonEmptyStr, kind: oneOf(["head"] as const), at: schemaPt, card: nonEmptyStr, ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "at"] }),
+	head: objectOf<SchemaHead>({ id: nonEmptyStr, kind: oneOf(["head"] as const), at: schemaPt, card: nonEmptyStr, frame: oneOf(["tab", "corner"] as const), box: nonEmptyStr, ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "at"] }),
 	link: objectOf<SchemaLink>({ id: nonEmptyStr, kind: oneOf(["link"] as const), from: nonEmptyStr, to: arrayOf(nonEmptyStr), pts: schemaPts(2), same: bool, ...schemaLook, ...schemaPlace }, { required: ["id", "kind", "from", "to", "pts"] }),
 };
 const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && typeof raw.kind === "string" && raw.kind in SCHEMA_SHAPES ? SCHEMA_SHAPES[raw.kind as SchemaShape["kind"]](raw) : undefined);
