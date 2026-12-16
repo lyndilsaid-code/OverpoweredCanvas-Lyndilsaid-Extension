@@ -11,6 +11,8 @@ export interface FlowItem {
 	height: number;
 	/** Left indent inside the text area (list nesting). */
 	indent: number;
+	/** Its width, when set by the caller (blocks going past the page's edge); else the text width less the indent. */
+	width?: number;
 	/** Hidden blocks (front matter, comments) take no room. */
 	hidden?: boolean;
 }
@@ -75,8 +77,8 @@ export function flowBlocks(items: FlowItem[], page: FlowPage): FlowResult {
 			sheets.push(page.height);
 			top = 0;
 		}
-		const indent = Math.min(it.indent, width * 0.6);
-		placed.push({ sheet, x: page.margin + indent, y: page.margin + top, w: width - indent, h: it.height });
+		const indent = it.width === undefined ? Math.min(it.indent, width * 0.6) : it.indent;
+		placed.push({ sheet, x: page.margin + indent, y: page.margin + top, w: it.width ?? width - indent, h: it.height });
 		y = top + it.height;
 		// Taller than the page: its sheet grows.
 		if (y > area) sheets[sheet] = Math.max(sheets[sheet]!, y + page.margin * 2);
