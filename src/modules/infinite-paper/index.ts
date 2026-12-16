@@ -3,7 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
-import { DEFAULT_PRESETS, type SchemaPreset } from "../schema/auto";
+import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
 import { lassoHost } from "../lasso/api";
 import { autoResizeHost } from "../auto-resize/api";
 import { autoLayoutHost } from "../auto-layout/api";
@@ -67,7 +67,7 @@ function readPresets(raw: unknown): SchemaPreset[] {
 		});
 		if (out.length >= 20) break;
 	}
-	return out;
+	return upgradePresets(out);
 }
 
 const ENTRY_CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right", "edge"] as const;

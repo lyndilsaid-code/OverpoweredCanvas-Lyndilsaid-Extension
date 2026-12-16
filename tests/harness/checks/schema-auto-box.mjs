@@ -74,8 +74,15 @@ export async function run(page, h) {
 	if (!shapes.some((s) => s.kind === "bar")) return "section: no bar";
 	if (!(n.S.x > n.M.x + n.M.w)) return "section: S is not right of the old content";
 	// 4. A bar with the + preset dragged from the top bar between A and the row below... onto empty paper: fits nowhere is fine; between two cards it is made.
-	const item = await center(page, '.opc-schema-item[data-preset="p1"]');
-	if (!item) return "no + bar on the schema bar";
+	// One icon per symbol (16 Dec): a tap opens its presets; the + one is dragged from there.
+	const icon = await center(page, '.opc-schema-item[data-kind="bar"]');
+	if (!icon) return "no bar icon on the schema bar";
+	await page.mouse.click(icon.x, icon.y);
+	await h.wait(80);
+	const rows = await page.evaluate(() => [...document.querySelectorAll(".opc-schema-preset")].map((e) => e.dataset.preset));
+	if (rows[0] !== "auto" || rows.length < 9) return `the bar's presets list is not Automatic + 8 presets: ${JSON.stringify(rows)}`;
+	const item = await center(page, '.opc-schema-preset[data-preset="p1"]');
+	if (!item) return "no + preset in the bar's list";
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/4-bar-before.png` });
 	const before = (await h.shapes()).filter((s) => s.kind === "bar").length;
 	await page.mouse.move(item.x, item.y);
@@ -100,6 +107,8 @@ export async function run(page, h) {
 	await h.wait(80);
 	const sel = await page.evaluate(() => window.paper.schema.sel);
 	if (sel !== nb.id) return `click on the bar did not select it (${sel})`;
+	const menu = await page.evaluate(() => (window.lastMenu?.items ?? []).map((i) => i.title));
+	if (!menu.some((x) => /Automatic/.test(x))) return `a tap on the bar did not open its menu with the presets: ${JSON.stringify(menu)}`;
 	if (!(await page.$(".opc-schema-sel"))) return "no menu button beside the selected symbol";
 	const horiz = Math.abs(z.x - a.x) > Math.abs(z.y - a.y);
 	await page.mouse.move(m.x + 600, m.y + 400);

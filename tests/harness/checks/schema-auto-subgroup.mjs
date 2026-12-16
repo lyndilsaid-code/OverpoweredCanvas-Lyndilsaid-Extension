@@ -66,13 +66,30 @@ export async function run(page, h) {
 	const X2 = shapes.find((s) => s.id === X.id);
 	if (!inBox(X2, n.M)) return "sub-group: M is not in the box of B";
 	if (shapes.filter((s) => s.kind === "box").length !== 2) return "sub-group: a box was added instead of bars";
-	const bars = shapes.filter((s) => s.kind === "bar" && s.color === "#3b82f6");
-	if (bars.length !== 2) return `sub-group: expected 2 blue bars, got ${bars.length}`;
-	const xs = X2.pts.map((p) => p.x);
+	// Level-2 bars with the automatic look (drawn in the level-2 preset: blue by default).
+	const bars = shapes.filter((s) => s.kind === "bar" && s.look === "auto" && s.tags?.[0]?.level === 2);
+	// B was the last row: one bar opens the sub-group (a lower one only when cards follow).
+	if (bars.length !== 1) return `sub-group: expected 1 level-2 bar, got ${bars.length}`;
+	// Each bar reaches the box's outline on both sides where it runs (the box follows its rows).
+	const span = (y) => {
+		let lo = Infinity;
+		let hi = -Infinity;
+		X2.pts.forEach((a, i) => {
+			const b = X2.pts[(i + 1) % X2.pts.length];
+			if (Math.min(a.y, b.y) - 0.01 > y || Math.max(a.y, b.y) + 0.01 < y) return;
+			for (const x of Math.abs(a.y - b.y) < 0.01 ? [a.x, b.x] : [a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y)]) {
+				lo = Math.min(lo, x);
+				hi = Math.max(hi, x);
+			}
+		});
+		return [lo, hi];
+	};
 	for (const b of bars) {
 		const bx = b.pts.map((p) => p.x);
-		if (Math.abs(Math.min(...bx) - Math.min(...xs)) > 1 || Math.abs(Math.max(...bx) - Math.max(...xs)) > 1) return "sub-group: a bar does not reach both borders of the box";
+		const [lo, hi] = span(b.pts[0].y);
+		if (Math.abs(Math.min(...bx) - lo) > 1 || Math.abs(Math.max(...bx) - hi) > 1) return `sub-group: a bar does not reach both borders of the box (${JSON.stringify(b.pts)}, box ${JSON.stringify(X2.pts)})`;
 	}
+	await h.wait(300);
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s4-after.png` });
 	h.expect(await h.outline(), "A\n#2 B\n  M\nC", "outline with the sub-group");
 	return null;

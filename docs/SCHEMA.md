@@ -95,7 +95,7 @@ interface OpcRoot {                       // file root "x-opc"
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
   paperDividers?: Record<string, { x1: number; y1: number; x2: number; y2: number }[]>; // infinite paper: lines dividing a frame or group (box id), ends as fractions of its box
-  schema?: SchemaShape[]; // schema mode (src/data/schema-shapes.ts): boxes, bars (arrows, + tags), consequence signs (bar / brace / arrow, preset), dots (bracket: a ⊢—⊣ bar keeping a row together), H marks, connectors card→box or box→box (same: same level, else one level down); each with f (nested frame) and page
+  schema?: SchemaShape[]; // schema mode (src/data/schema-shapes.ts): boxes, bars (arrows, + tags), consequence signs (bar / brace / arrow, preset), dots (bracket: a ⊢—⊣ bar keeping a row together), H marks, connectors card→box or box→box (same: same level, else one level down); each with f (nested frame) and page; look (a preset id, or "auto" = the preset of its level, worked out when drawn), color, width; boxes: fit (automatic mode: the outline follows the cards it holds)
   paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)

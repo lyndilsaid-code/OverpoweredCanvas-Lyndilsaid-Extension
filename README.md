@@ -282,17 +282,21 @@ canvas always open straight in the paper, or the setting **Open every canvas in 
 
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
-and lift it on an indicator: **Box with this** (the first box), or a strip along a side, whose two halves mean
-**child** (with an arrow) and **sibling** (same level, dots between them appear by themselves); the cards around make
-room; inside a box, **Box with this** makes a sub-group between blue level-2 bars from border to border. With
-several cards selected, **Group** puts them side by side in reading order in a box of their own (same level). Drag
-a card to a box's border (the choices sit outside it) for **Title of this section**, **New section here** (the box grows on that side,
-with a bar), **Child box** or **Sibling box**. The schema bar's symbols — box, a bar per ready-made look (settings:
-**Bar looks**, by default purple + and blue ++), short bar, dots, bracket, arrow, consequence, brace, heading — are
-dragged onto the paper (or tapped, then tap the spot); bars route around the cards with right angles, and step round a card later moved onto them. Tap a placed
-symbol to select it: drag it to move (a box takes its cards), drag its round handles for the corners and the square
-ones to bend a side at right angles, and its ⋯ button changes the look, flips, straightens or deletes it. Each drop
-writes "schema: drop … placement OK" (or the problem found) in the Debug log. Drawing the symbols with pens is
+and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**
+(same level), or **Box with this** in the middle. Two cards put together outside any box make the box by themselves;
+boxes follow their cards (stepped round their rows, growing and shrinking as cards come and go); the cards around make
+room; inside a box, **Box with this** makes a sub-group under a level-2 bar from border to border. Dots between cards
+appear by themselves across the gap (⋮ side by side, ⋯ one under the other). With several cards selected, **Group**
+puts them side by side in reading order in a box of their own (same level). Drag a card to a box's border (the
+choices sit outside it) for **Title of this section**, **New section here** (the box grows on that side, with a bar),
+**Child box** or **Sibling box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
+consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
+level (**Automatic**: purple, blue, green, yellow, pink, light blue, orange for levels 1–7); tap the icon for its
+presets (settings: **Symbol presets**, eight to start with, black included, editable). Bars route around the cards
+with right angles, and step round a card later moved onto them. Tap a placed symbol (a box: its border) to select it
+and open its menu (Automatic or a preset, flip, straighten, delete; also on its ⋯ button); drag it to move (a box
+takes its cards), drag its round handles for the corners and the square ones to bend a side at right angles. Each
+drop writes "schema: drop … placement OK" (or the problem found) in the Debug log. Drawing the symbols with pens is
 shelved: the setting **Schema pens** brings them back. The pens: the **Box pen** (a closed shape
 becomes a straight rectangle, a rounded one, an ellipse, an L-shaped or stepped box with many right angles; an open
 line becomes a straight bar whose ends snap to the box or page edge they reach; a line from one box to another joins

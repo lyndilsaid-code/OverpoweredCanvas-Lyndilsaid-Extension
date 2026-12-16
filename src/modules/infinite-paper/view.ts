@@ -5288,28 +5288,28 @@ export class InfinitePaper {
 		const bar = this.schemaBarEl;
 		bar.empty();
 		bar.toggleClass("is-low", this.inking);
-		const presets = (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [];
-		const item = (kind: SymbolKind, preset: SchemaPreset | null, icon: string, label: string) => {
-			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label, "data-kind": kind, ...(preset ? { "data-preset": preset.id } : {}) } });
-			if (preset) {
-				const sw = el.createSpan({ cls: "opc-schema-swatch" });
-				if (preset.color) sw.setCssProps({ "--opc-schema-color": preset.color });
-				sw.setCssProps({ "--opc-schema-width": `${Math.min(6, preset.width)}px` });
-				el.createSpan({ cls: "opc-schema-plus", text: preset.level ? "+".repeat(Math.min(4, preset.level)) : preset.name || "—" });
-			} else setIcon(el, icon);
+		// One icon per symbol (user, 16 Dec): drag it and it takes the look of the level where it goes;
+		// tap it for its presets (drag one of them, or tap it and then the paper).
+		const item = (kind: SymbolKind, icon: string, label: string) => {
+			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label, "data-kind": kind } });
+			setIcon(el, icon);
 			const armed = this.schemaArmed;
-			if (armed && armed.kind === kind && armed.preset === (preset?.id ?? null)) el.addClass("is-armed");
-			this.paletteDrag(el, kind, preset?.id ?? null);
+			if (armed && armed.kind === kind) {
+				el.addClass("is-armed");
+				const pr = armed.preset && armed.preset !== "auto" ? this.schemaPresets().find((p) => p.id === armed.preset) : null;
+				if (pr?.color) el.setCssProps({ "--opc-schema-color": pr.color });
+			}
+			this.paletteDrag(el, kind, "auto", () => this.schemaPresetList(el, kind, label));
 		};
-		item("box", null, "square-dashed", t("schema.sym.box"));
-		for (const pr of presets) item("bar", pr, "", t("schema.sym.bar", { name: pr.name || "+".repeat(pr.level) || "—" }));
-		item("short", null, "minus", t("schema.sym.short"));
-		item("dots", null, "ellipsis", t("schema.sym.dots"));
-		item("bracket", null, "brackets", t("schema.sym.bracket"));
-		item("arrow", null, "arrow-down", t("schema.sym.arrow"));
-		item("conseq", null, "arrow-down-to-line", t("schema.sym.conseq"));
-		item("brace", null, "braces", t("schema.sym.brace"));
-		item("head", null, "heading", t("schema.sym.head"));
+		item("box", "square-dashed", t("schema.sym.box"));
+		item("bar", "separator-horizontal", t("schema.sym.barAny"));
+		item("short", "minus", t("schema.sym.short"));
+		item("dots", "ellipsis", t("schema.sym.dots"));
+		item("bracket", "brackets", t("schema.sym.bracket"));
+		item("arrow", "arrow-down", t("schema.sym.arrow"));
+		item("conseq", "arrow-down-to-line", t("schema.sym.conseq"));
+		item("brace", "braces", t("schema.sym.brace"));
+		item("head", "heading", t("schema.sym.head"));
 		bar.createDiv({ cls: "opc-schema-sep" });
 		const btn = (icon: string, label: string, run: () => void, active = false) => {
 			const el = bar.createEl("button", { cls: "clickable-icon opc-schema-item", attr: { "aria-label": label } });
@@ -5330,8 +5330,53 @@ export class InfinitePaper {
 		}
 	}
 
-	/** A palette symbol: drag it onto the paper (shown where it would go), or tap it and then tap the paper. */
-	private paletteDrag(el: HTMLElement, kind: SymbolKind, preset: string | null): void {
+	private schemaPresets(): SchemaPreset[] {
+		return (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [];
+	}
+
+	private presetLabel(pr: SchemaPreset): string {
+		return this.ctx.t("schema.preset.item", { name: pr.name || "—", level: pr.level ? String(pr.level) : "–" });
+	}
+
+	/** A symbol's presets, under its icon: Automatic first. Each can be dragged, or tapped and then the paper tapped. */
+	private schemaPresetList(anchor: HTMLElement, kind: SymbolKind, label: string): void {
+		const open = this.el.querySelector<HTMLElement>(".opc-schema-presets");
+		const was = open?.dataset.kind;
+		open?.remove();
+		if (was === kind) return;
+		const t = this.ctx.t;
+		const list = this.el.createDiv({ cls: "opc-schema-presets", attr: { "data-kind": kind, "aria-label": label } });
+		list.addEventListener("pointerdown", (e) => e.stopPropagation());
+		const r = anchor.getBoundingClientRect();
+		const host = this.el.getBoundingClientRect();
+		list.setCssStyles({ left: `${r.left - host.left}px`, top: `${r.bottom - host.top + 6}px` });
+		const row = (preset: string, text: string, color: string | null, width: number) => {
+			const el = list.createEl("button", { cls: "opc-schema-preset", attr: { "data-preset": preset, "aria-label": text } });
+			const sw = el.createSpan({ cls: "opc-schema-swatch" });
+			if (color) sw.setCssProps({ "--opc-schema-color": color });
+			sw.setCssProps({ "--opc-schema-width": `${Math.min(6, width)}px` });
+			if (preset === "auto") sw.addClass("is-auto");
+			el.createSpan({ text });
+			if (this.schemaArmed?.kind === kind && this.schemaArmed.preset === preset) el.addClass("is-armed");
+			this.paletteDrag(el, kind, preset, null, () => list.remove());
+		};
+		row("auto", t("schema.preset.auto"), null, 3);
+		for (const pr of this.schemaPresets()) row(pr.id, this.presetLabel(pr), pr.color || null, pr.width);
+		// Closes on a press elsewhere.
+		const win = this.el.win;
+		const away = (e: PointerEvent) => {
+			if (list.contains(e.target as Node) || anchor.contains(e.target as Node)) return;
+			list.remove();
+			win.removeEventListener("pointerdown", away, true);
+		};
+		win.addEventListener("pointerdown", away, true);
+	}
+
+	/**
+	 * A palette symbol: drag it onto the paper (shown where it would go). A tap runs `onTap` when
+	 * given (the icon: its preset list), else the symbol waits for a tap on the paper.
+	 */
+	private paletteDrag(el: HTMLElement, kind: SymbolKind, preset: string | null, onTap: (() => void) | null = null, onStart: (() => void) | null = null): void {
 		el.addEventListener("pointerdown", (e) => {
 			if (e.button > 0) return;
 			e.preventDefault();
@@ -5344,6 +5389,10 @@ export class InfinitePaper {
 			const move = (ev: PointerEvent) => {
 				if (ev.pointerId !== id) return;
 				if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+				if (!dragging) {
+					onStart?.();
+					this.el.querySelector(".opc-schema-presets")?.remove();
+				}
 				dragging = true;
 				this.showSchemaCursor(ev.clientX, ev.clientY);
 				this.schema.ghostAt(kind, preset, ev.clientX, ev.clientY);
@@ -5355,8 +5404,10 @@ export class InfinitePaper {
 				win.removeEventListener("pointercancel", up, true);
 				this.schemaCursor?.remove();
 				this.schemaCursor = null;
+				if (!dragging && onTap) return onTap();
 				if (!dragging) {
 					// A tap: the symbol waits for a tap on the paper (the way without dragging).
+					this.el.querySelector(".opc-schema-presets")?.remove();
 					const same = this.schemaArmed?.kind === kind && this.schemaArmed.preset === preset;
 					this.schemaArmed = same ? null : { kind, preset };
 					if (!same) new Notice(this.ctx.t("schema.symbol.tapHint"));
@@ -5410,18 +5461,18 @@ export class InfinitePaper {
 		if (!s) return;
 		const t = this.ctx.t;
 		const menu = new Menu();
-		if (s.kind === "bar" || (s.kind === "dots" && s.bracket)) {
-			const presets = (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [];
-			for (const pr of presets)
-				menu.addItem((i) =>
-					i
-						.setTitle(t("schema.sym.bar", { name: pr.name || "+".repeat(pr.level) || "—" }))
-						.setIcon("minus")
-						.setChecked(s.look === pr.id)
-						.onClick(() => this.schema.changeSelected({ preset: pr.id })),
-				);
-			menu.addSeparator();
-		}
+		// Every symbol: the automatic look (its level's preset) or one preset (user, 16 Dec).
+		const look = (s as { look?: string }).look;
+		menu.addItem((i) => i.setTitle(t("schema.preset.auto")).setIcon("wand-2").setChecked(look === "auto").onClick(() => this.schema.changeSelected({ preset: "auto" })));
+		for (const pr of this.schemaPresets())
+			menu.addItem((i) =>
+				i
+					.setTitle(this.presetLabel(pr))
+					.setIcon("circle")
+					.setChecked(look === pr.id)
+					.onClick(() => this.schema.changeSelected({ preset: pr.id })),
+			);
+		menu.addSeparator();
 		if (s.kind === "conseq") menu.addItem((i) => i.setTitle(t("schema.sel.flip")).setIcon("flip-vertical").onClick(() => this.schema.changeSelected("flip")));
 		if ("pts" in s && s.pts.length > 2 && s.kind !== "box") menu.addItem((i) => i.setTitle(t("schema.sel.straight")).setIcon("minus").onClick(() => this.schema.changeSelected("straight")));
 		menu.addItem((i) => i.setTitle(t("schema.sel.delete")).setIcon("trash-2").onClick(() => this.schema.changeSelected("delete")));
@@ -5465,6 +5516,7 @@ export class InfinitePaper {
 			presets: () => (this.ctx.settings as { schemaPresets?: SchemaPreset[] }).schemaPresets ?? [],
 			autoDots: () => (this.ctx.settings as { schemaAutoDots?: boolean }).schemaAutoDots !== false,
 			selected: () => this.placeSchemaSel(),
+			menu: (x, y) => this.schemaSelMenu(x, y),
 			notice: (key) => new Notice(this.ctx.t(key as never)),
 			t: (key) => this.ctx.t(key as never),
 			portal: (fromCard, clientX, clientY) => {

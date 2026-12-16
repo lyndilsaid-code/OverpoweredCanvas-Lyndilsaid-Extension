@@ -31,17 +31,20 @@ export interface SchemaPlace {
 
 /** How a bar, bracket or sign looks (automatic mode presets): the preset's id, its color ("" or none = text color) and line width. */
 export interface SchemaLook {
+	/** A preset's id, or "auto": the preset of the level where the symbol sits (worked out when drawn). */
 	look?: string;
 	color?: string;
 	width?: number;
 }
 
-export interface SchemaBox extends SchemaPlace {
+export interface SchemaBox extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "box";
 	/** The outline, closed (last point joins the first). */
 	pts: Pt[];
 	form: "rect" | "round" | "ellipse" | "poly";
+	/** Automatic mode: the outline follows the cards it holds (re-fitted after each change). */
+	fit?: boolean;
 }
 
 export interface SchemaBar extends SchemaPlace, SchemaLook {
@@ -77,7 +80,7 @@ export interface SchemaDots extends SchemaPlace, SchemaLook {
 	level?: number;
 }
 
-export interface SchemaHead extends SchemaPlace {
+export interface SchemaHead extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "head";
 	at: Pt;
@@ -85,7 +88,7 @@ export interface SchemaHead extends SchemaPlace {
 	card?: string;
 }
 
-export interface SchemaLink extends SchemaPlace {
+export interface SchemaLink extends SchemaPlace, SchemaLook {
 	id: string;
 	kind: "link";
 	/** A card id or a box id. */
