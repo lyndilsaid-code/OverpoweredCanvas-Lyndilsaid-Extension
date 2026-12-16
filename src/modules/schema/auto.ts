@@ -35,12 +35,18 @@ export interface AutoState {
 /** A choice an indicator offers while cards are dragged. */
 export type DropOption =
 	/** `tight` (standard mode, user 16 Dec 16:00): the child goes right beside the card, as close as a sibling, still read as its child. */
-	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean; connector?: boolean }
+	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean; connector?: boolean; at?: Pt }
 	| { kind: "group"; target: string }
 	| { kind: "title"; box: string }
 	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string }
-	/** Standard indicators (user, 16 Dec): just beside the card, no arrow and no box of their own. */
-	| { kind: "beside"; side: Side; target: string }
+	/**
+	 * Standard indicators (user, 16 Dec): just beside the card, no arrow and no box of their own.
+	 * `at`: where it was let go; along the side the card stays there (free, as in the grid: several
+	 * small cards can sit beside a tall one), snapped to the target's edges when near them.
+	 */
+	| { kind: "beside"; side: Side; target: string; at?: Pt }
+	/** A child box of a card (user, 16 Dec 16:43): a new box near the card, linked from it. */
+	| { kind: "cardBox"; side: Side; target: string }
 	/** Into the section of a box at `at` (after its last card), or as that section's title (framed in its corner). */
 	| { kind: "into" | "secTitle"; box: string; at: Pt; near?: Pt }
 	/** The portal (15 Dec 21:00): the card goes to a new page, linked from the sheet's edge by the target's connector (done by the view). */
@@ -221,6 +227,52 @@ class Plan {
 		});
 	}
 
+	/**
+	 * Makes room for `r` the way the grid does (user, 16 Dec 16:43: "as if there were cell limits"):
+	 * only the cards that `r` actually touches move, along `axis` in `dir`, just far enough; the cards
+	 * they then touch follow, and nothing else (no whole rows or bands).
+	 */
+	pushChain(r: Rect, axis: "x" | "y", dir: 1 | -1, keep: ReadonlySet<string>): void {
+		const g = this.gap;
+		const queue: Rect[] = [r];
+		for (let round = 0; queue.length && round < 200; round++) {
+			const a = queue.shift()!;
+			for (const [id, c] of this.cards) {
+				if (keep.has(id) || c === a || !overlaps(a, c, g - EPS)) continue;
+				const to = dir > 0 ? (axis === "x" ? a.x + a.w : a.y + a.h) + g : (axis === "x" ? a.x : a.y) - g - (axis === "x" ? c.w : c.h);
+				const now = axis === "x" ? c.x : c.y;
+				if (dir > 0 ? to <= now + EPS : to >= now - EPS) continue;
+				if (axis === "x") c.x = to;
+				else c.y = to;
+				this.moved.add(id);
+				queue.push(c);
+			}
+		}
+	}
+
+	/** Free spot for `r` sliding along `axis` (the other one fixed), nearest to where it is, within [lo, hi] of its start. */
+	slide(r: Rect, axis: "x" | "y", lo: number, hi: number, keep: ReadonlySet<string>): Rect | null {
+		const g = this.gap;
+		const others = [...this.cards].filter(([id]) => !keep.has(id)).map(([, c]) => c);
+		const free = (q: Rect) => !others.some((c) => overlaps(q, c, g - EPS));
+		const start = axis === "x" ? r.x : r.y;
+		const len = axis === "x" ? r.w : r.h;
+		// Candidates: where it is, and just past each card's edges.
+		const cands = [start];
+		for (const c of others) {
+			const cl = axis === "x" ? c.x : c.y;
+			const cw = axis === "x" ? c.w : c.h;
+			cands.push(cl + cw + g, cl - g - len);
+		}
+		cands.sort((a, b) => Math.abs(a - start) - Math.abs(b - start));
+		for (const v of cands) {
+			if (v < lo - EPS || v > hi + EPS) continue;
+			const q = axis === "x" ? { ...r, x: v } : { ...r, y: v };
+			if (free(q)) return q;
+		}
+		return null;
+	}
+
 	box(id: string): SchemaBox | undefined {
 		return this.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === id);
 	}
@@ -376,6 +428,22 @@ export function besideAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, r
 	return { target: best.c.id, side };
 }
 
+/**
+ * Standard mode (16 Dec 16:43): the point is on the middle of a card (not near its sides), where a
+ * box with it or a child box of it is offered. The card's id, or null.
+ */
+export function middleOfCard(state: AutoState, moving: ReadonlySet<string>, p: Pt): string | null {
+	let under: AutoCard | null = null;
+	for (const c of state.cards) {
+		if (moving.has(c.id)) continue;
+		if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h && (!under || c.w * c.h < under.w * under.h)) under = c;
+	}
+	if (!under) return null;
+	const fx = (p.x - under.x) / Math.max(1, under.w);
+	const fy = (p.y - under.y) / Math.max(1, under.h);
+	return fx > 0.28 && fx < 0.72 && fy > 0.28 && fy < 0.72 ? under.id : null;
+}
+
 /** A box already has a title: a card across its top border, or one in a tab on it. */
 function titled(state: AutoState, box: SchemaBox, moving: ReadonlySet<string>): boolean {
 	const tab = state.shapes.some((s) => s.kind === "head" && s.frame === "tab" && s.box === box.id && !!s.card && !moving.has(s.card) && state.cards.some((c) => c.id === s.card));
@@ -388,7 +456,7 @@ export function dropOptions(state: AutoState, hover: Hover, moving: ReadonlySet<
 		const t = hover.card;
 		const gate: DropOption[] = portal ? [{ kind: "portal", target: t }] : [];
 		if (style === "standard") return [...SIDES.map((side): DropOption => ({ kind: "beside", side, target: t })), ...gate];
-		return [{ kind: "group", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }]), ...gate];
+		return [{ kind: "group", target: t }, { kind: "cardBox", side: "right", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }]), ...gate];
 	}
 	if ("sections" in hover) {
 		const b = state.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === hover.box);
@@ -440,9 +508,28 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 	switch (opt.kind) {
 		case "portal":
 			return null;
-		case "sibling":
 		case "beside":
-		case "child": {
+		case "child":
+		case "sibling": {
+			if (opt.kind === "beside" || (opt.kind === "child" && opt.tight)) {
+				// Standard mode, as in the grid (16 Dec 16:43): the card goes right beside the target,
+				// where it was let go along that side; only what it would touch moves, just enough.
+				const t = plan.cards.get(opt.target);
+				if (!t) return null;
+				place = besidePlace(plan, t, M, opt.side, opt.at, fixed, g);
+				if (opt.kind === "child") {
+					const to: Rect = { x: place.x, y: place.y, w: M.w, h: M.h };
+					const s = opt.side;
+					const a = edgeMid(t, s, g * 0.15);
+					const z = edgeMid(to, opposite(s), g * 0.15);
+					// Across the part both share (straight), else between their middles.
+					const tail = s === "left" || s === "right" ? { x: a.x, y: sharedMid(t.y, t.h, to.y, to.h) } : { x: sharedMid(t.x, t.w, to.x, to.w), y: a.y };
+					const tip = s === "left" || s === "right" ? { x: z.x, y: tail.y } : { x: tail.x, y: z.y };
+					const dir = unit(tail, tip);
+					plan.shapes.push({ id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * g * 0.15, y: tip.y + dir.y * g * 0.15 }, look: AUTO_LOOK, thin: true } as SchemaConseq);
+				}
+				break;
+			}
 			const t0 = plan.cards.get(opt.target);
 			if (!t0) return null;
 			// A tight child (user, 16 Dec 16:01): as close as a sibling, with a small arrow between them.
@@ -479,7 +566,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				plan.shapes.push(arrow);
 			}
 			// Two cards put together outside any box: the box is born with them (user, 16 Dec).
-			if (opt.kind !== "beside" && !(opt.kind === "child" && opt.tight) && !plan.boxesAround(center(t)).length) {
+			if (!plan.boxesAround(center(t)).length) {
 				const R = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), g);
 				const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R), look: AUTO_LOOK, fit: true };
 				plan.clear(R, new Set([opt.target, ...movingIds]), g, box.id);
@@ -498,10 +585,9 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				if (!place) return null;
 				break;
 			}
-			// Room for the dropped cards beside the target, and for the new box's padding.
-			plan.insertSpace("x", t0.x + t0.w + EPS, M.w + g + 2 * pd, bandOf(t0, "x"));
-			const t = plan.cards.get(opt.target)!;
-			place = { x: t.x + t.w + g, y: t.y };
+			// Beside the target, as in the grid: only what is in the way moves (16 Dec 16:43).
+			const t = t0;
+			place = besidePlace(plan, t, M, "right", undefined, fixed, g);
 			const keep = new Set([opt.target, ...movingIds]);
 			const R2 = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
 			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2), look: AUTO_LOOK, fit: true };
@@ -608,68 +694,14 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 		case "siblingBox": {
 			const box = plan.box(opt.box);
 			if (!box) return null;
-			const b = boxRect(box);
-			const s = opt.side;
-			const W = M.w + 2 * g;
-			const H = M.h + 2 * g;
-			const far = 4 * g;
-			const at = (side: Side, shift: number): Rect => {
-				const across = side === "left" || side === "right";
-				const r: Rect = side === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : side === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : side === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
-				return across ? { ...r, y: r.y + shift } : { ...r, x: r.x + shift };
-			};
-			const taken = (r: Rect) => [...plan.cards.values()].some((c) => overlaps(c, r, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== box.id && overlaps(boxRect(x), r, g) && !inside(x.pts, center(r)));
-			// Like a mind map (15 Dec 21:00): the first free spot near the side asked, sliding along it
-			// (then round the other sides), so nothing has to move; boxes moved by hand stay where they are.
-			let nb = at(s, 0);
-			if (taken(nb)) {
-				const order: Side[] = [s, ...SIDES.filter((x) => x !== s && x !== opposite(s)), opposite(s)];
-				let found: Rect | null = null;
-				for (const side of order) {
-					const step = (side === "left" || side === "right" ? H : W) + far;
-					for (let k = 0; k <= 6 && !found; k++)
-						for (const sign of k ? [1, -1] : [1]) {
-							const r = at(side, sign * k * step);
-							if (!taken(r)) {
-								found = r;
-								break;
-							}
-						}
-					if (found) break;
-				}
-				if (found) nb = found;
-			}
-			const id = state.newId();
-			const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb), look: AUTO_LOOK, fit: true };
-			const busy = taken(nb);
-			if (busy) {
-				// Room beside the box: what is past it on that side moves away.
-				const axis = s === "left" || s === "right" ? "x" : "y";
-				const band: [number, number] = axis === "x" ? [nb.y, nb.y + nb.h] : [nb.x, nb.x + nb.w];
-				const edge = s === "right" ? b.x + b.w : s === "left" ? b.x : s === "bottom" ? b.y + b.h : b.y;
-				plan.insertSpace(axis, edge + (s === "right" || s === "bottom" ? EPS : -EPS), (axis === "x" ? W : H) + far, band, s === "right" || s === "bottom" ? 1 : -1);
-			}
-			plan.shapes.push(nbox);
-			place = { x: nb.x + g, y: nb.y + g };
-			if (opt.kind === "childBox") {
-				// From the side of the box the new one went to.
-				const cn = center(nb);
-				const ds = cn.x >= b.x + b.w ? "right" : cn.x <= b.x ? "left" : cn.y >= b.y + b.h ? "bottom" : "top";
-				const a = edgeMid(b, ds, 0);
-				const z = edgeMid(nb, opposite(ds), 0);
-				const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-				let pts: Pt[];
-				if (ds === "left" || ds === "right") {
-					const y = clamp(z.y, b.y + g, b.y + b.h - g);
-					const mx = (a.x + z.x) / 2;
-					pts = Math.abs(y - z.y) < EPS ? [{ x: a.x, y }, z] : [{ x: a.x, y }, { x: mx, y }, { x: mx, y: z.y }, z];
-				} else {
-					const x = clamp(z.x, b.x + g, b.x + b.w - g);
-					const my = (a.y + z.y) / 2;
-					pts = Math.abs(x - z.x) < EPS ? [{ x, y: a.y }, z] : [{ x, y: a.y }, { x, y: my }, { x: z.x, y: my }, z];
-				}
-				plan.shapes.push({ id: state.newId(), kind: "link", from: box.id, to: [id], pts, look: AUTO_LOOK } as SchemaLink);
-			}
+			place = boxBeside(plan, state, boxRect(box), opt.side, M, box.id, opt.kind === "childBox" ? box.id : null);
+			break;
+		}
+		case "cardBox": {
+			// A child box of a card (16 Dec 16:43): a new box beside it, linked from the card.
+			const t = plan.cards.get(opt.target);
+			if (!t) return null;
+			place = boxBeside(plan, state, t, opt.side, M, null, opt.target);
 			break;
 		}
 	}
@@ -690,6 +722,126 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 		if (fixed.has(id)) place = { x: at.x - (moving.find((c) => c.id === id)!.x - M.x), y: at.y - (moving.find((c) => c.id === id)!.y - M.y) };
 	}
 	return { moves, shapes: plan.shapes, placed: { x: place.x, y: place.y, w: M.w, h: M.h } };
+}
+
+/** The middle of the part two spans share (or between them when they share none). */
+function sharedMid(a: number, al: number, b: number, bl: number): number {
+	const lo = Math.max(a, b);
+	const hi = Math.min(a + al, b + bl);
+	return hi > lo ? (lo + hi) / 2 : (a + al / 2 + b + bl / 2) / 2;
+}
+
+/**
+ * Standard mode, as in the grid (user, 16 Dec 16:43): the dropped cards (bounds `M`) right beside
+ * `t` on side `side`, at the usual distance. Along that side they stay where they were let go
+ * (`at`), snapped to the target's edges or under/over the cards already there when near them, so
+ * several small cards stack beside a tall one. A free spot near there is taken; only when there is
+ * none do the cards in the way move, just enough (`pushChain`), never whole rows.
+ */
+function besidePlace(plan: Plan, t: Rect, M: Rect, side: Side, at: Pt | undefined, keep: ReadonlySet<string>, g: number): Pt {
+	const across = side === "left" || side === "right";
+	const main = side === "right" ? t.x + t.w + g : side === "left" ? t.x - g - M.w : side === "bottom" ? t.y + t.h + g : t.y - g - M.h;
+	const tl = across ? t.y : t.x;
+	const tlen = across ? t.h : t.w;
+	const len = across ? M.h : M.w;
+	let v = at ? (across ? at.y : at.x) - len / 2 : tl;
+	// Beside the target: sharing at least a bit of its side.
+	v = Math.min(tl + tlen - g, Math.max(tl - len + g, v));
+	const mk = (u: number): Rect => (across ? { x: main, y: u, w: M.w, h: M.h } : { x: u, y: main, w: M.w, h: M.h });
+	// Snaps: the target's start and end, and just past the cards already on that side.
+	const snaps = [tl, tl + tlen - len];
+	const lane = mk(v);
+	for (const c of plan.cards.values()) {
+		if (c === t) continue;
+		const inLane = across ? c.x < lane.x + lane.w && c.x + c.w > lane.x : c.y < lane.y + lane.h && c.y + c.h > lane.y;
+		if (!inLane) continue;
+		const cl = across ? c.y : c.x;
+		const cw = across ? c.h : c.w;
+		snaps.push(cl + cw + g, cl - g - len, cl);
+	}
+	let best = Infinity;
+	let snapped = v;
+	for (const sv of snaps)
+		if (Math.abs(sv - v) < Math.min(best, g * 1.5)) {
+			best = Math.abs(sv - v);
+			snapped = sv;
+		}
+	const want = mk(snapped);
+	const ids = new Set([...keep, ...[...plan.cards].filter(([, c]) => c === t).map(([id]) => id)]);
+	const free = plan.slide(want, across ? "y" : "x", tl - len + g, tl + tlen - g, ids);
+	if (free) return { x: free.x, y: free.y };
+	plan.pushChain(want, across ? "x" : "y", side === "right" || side === "bottom" ? 1 : -1, ids);
+	return { x: want.x, y: want.y };
+}
+
+/**
+ * A new box for the dropped cards beside `b` (a box or a card) on side `s`, at the first free spot
+ * near it, like a mind map (15 Dec 21:00); linked from `from` when it is a child box. Returns where
+ * the cards go.
+ */
+function boxBeside(plan: Plan, state: AutoState, b: Rect, s: Side, M: Rect, ownId: string | null, from: string | null): Pt {
+	const g = state.gap;
+	const W = M.w + 2 * g;
+	const H = M.h + 2 * g;
+	const far = 4 * g;
+	const at = (side: Side, shift: number): Rect => {
+		const across = side === "left" || side === "right";
+		const r: Rect = side === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : side === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : side === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
+		return across ? { ...r, y: r.y + shift } : { ...r, x: r.x + shift };
+	};
+	const taken = (r: Rect) => [...plan.cards.values()].some((c) => overlaps(c, r, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== ownId && overlaps(boxRect(x), r, g) && !inside(x.pts, center(r)));
+	// Like a mind map (15 Dec 21:00): the first free spot near the side asked, sliding along it
+	// (then round the other sides), so nothing has to move; boxes moved by hand stay where they are.
+	let nb = at(s, 0);
+	if (taken(nb)) {
+		const order: Side[] = [s, ...SIDES.filter((x) => x !== s && x !== opposite(s)), opposite(s)];
+		let found: Rect | null = null;
+		for (const side of order) {
+			const step = (side === "left" || side === "right" ? H : W) + far;
+			for (let k = 0; k <= 6 && !found; k++)
+				for (const sign of k ? [1, -1] : [1]) {
+					const r = at(side, sign * k * step);
+					if (!taken(r)) {
+						found = r;
+						break;
+					}
+				}
+			if (found) break;
+		}
+		if (found) nb = found;
+	}
+	const id = state.newId();
+	const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb), look: AUTO_LOOK, fit: true };
+	const busy = taken(nb);
+	if (busy) {
+		// Room beside the box: what is past it on that side moves away.
+		const axis = s === "left" || s === "right" ? "x" : "y";
+		const band: [number, number] = axis === "x" ? [nb.y, nb.y + nb.h] : [nb.x, nb.x + nb.w];
+		const edge = s === "right" ? b.x + b.w : s === "left" ? b.x : s === "bottom" ? b.y + b.h : b.y;
+		plan.insertSpace(axis, edge + (s === "right" || s === "bottom" ? EPS : -EPS), (axis === "x" ? W : H) + far, band, s === "right" || s === "bottom" ? 1 : -1);
+	}
+	plan.shapes.push(nbox);
+	const place = { x: nb.x + g, y: nb.y + g };
+	if (!!from) {
+		// From the side of the box the new one went to.
+		const cn = center(nb);
+		const ds = cn.x >= b.x + b.w ? "right" : cn.x <= b.x ? "left" : cn.y >= b.y + b.h ? "bottom" : "top";
+		const a = edgeMid(b, ds, 0);
+		const z = edgeMid(nb, opposite(ds), 0);
+		const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+		let pts: Pt[];
+		if (ds === "left" || ds === "right") {
+			const y = clamp(z.y, b.y + g, b.y + b.h - g);
+			const mx = (a.x + z.x) / 2;
+			pts = Math.abs(y - z.y) < EPS ? [{ x: a.x, y }, z] : [{ x: a.x, y }, { x: mx, y }, { x: mx, y: z.y }, z];
+		} else {
+			const x = clamp(z.x, b.x + g, b.x + b.w - g);
+			const my = (a.y + z.y) / 2;
+			pts = Math.abs(x - z.x) < EPS ? [{ x, y: a.y }, z] : [{ x, y: a.y }, { x, y: my }, { x: z.x, y: my }, z];
+		}
+		plan.shapes.push({ id: state.newId(), kind: "link", from: from!, to: [id], pts, look: AUTO_LOOK } as SchemaLink);
+	}
+	return place;
 }
 
 /**

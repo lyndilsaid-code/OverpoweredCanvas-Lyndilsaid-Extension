@@ -44,7 +44,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
-import { hoverAt, besideAt, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { hoverAt, besideAt, middleOfCard, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 import { SchemaOutlineModal } from "./schema-outline";
 import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
@@ -5147,28 +5147,41 @@ export class InfinitePaper {
 				}
 				return;
 			}
-			const b = this.schemaHover.split(" ");
-			if (this.schemaPick?.kind !== "beside") {
-				// Off the choice again: back to plain beside.
-				const opt: DropOption = { kind: "beside", target: b[1]!, side: b[2] as "left" };
-				this.schemaPick = opt;
+			// Off the choices again: read again what is under the finger (plain beside, or the middle).
+			if (this.schemaPick && this.zoneEl.querySelector(".opc-schema-zone.is-active")) {
 				this.zoneEl.querySelectorAll(".opc-schema-zone.is-active").forEach((el) => el.removeClass("is-active"));
-				this.schema.dropPreview = this.schema.planDrop([...moving], opt)?.placed ?? null;
-				this.draw();
+				this.schemaHover = `${this.schemaHover} off`;
 			}
 		}
 		if (this.schemaStyle() === "standard" && !this.onSchemaPill(clientX, clientY)) {
 			const p = this.toLocal(clientX, clientY);
-			const at = besideAt(this.schema.autoState(), moving, p, 70 / this.cam.z);
-			if (at) {
-				const key = `beside ${at.target} ${at.side}`;
+			const st = this.schema.autoState();
+			// On the middle of a card (16 Dec 16:43): a box with it, or a child box of it.
+			const mid = middleOfCard(st, moving, p);
+			if (mid) {
+				const key = `beside ${mid} middle`;
 				if (key === this.schemaHover) return;
 				this.schemaHover = key;
 				this.schemaHoverAt = p;
-				const opt: DropOption = { kind: "beside", ...at };
+				const opt: DropOption = { kind: "group", target: mid };
 				this.schemaPick = opt;
 				this.schema.dropPreview = this.schema.planDrop([...moving], opt)?.placed ?? null;
-				this.renderBesideGuide(at.target, at.side);
+				this.renderMiddleChoices(mid);
+				this.draw();
+				return;
+			}
+			const at = besideAt(st, moving, p, 70 / this.cam.z);
+			if (at) {
+				// Along the side, the card stays where it is let go (as in the grid): the plan follows the finger.
+				const opt: DropOption = { kind: "beside", ...at, at: p };
+				const placed = this.schema.planDrop([...moving], opt)?.placed ?? null;
+				const key = `beside ${at.target} ${at.side} ${placed ? `${Math.round(placed.x)},${Math.round(placed.y)}` : ""}`;
+				if (key === this.schemaHover) return;
+				this.schemaHover = key;
+				this.schemaHoverAt = p;
+				this.schemaPick = opt;
+				this.schema.dropPreview = placed;
+				this.renderBesideGuide(at.target, at.side, p);
 				this.draw();
 				return;
 			}
@@ -5304,7 +5317,9 @@ export class InfinitePaper {
 			}
 			const gw = Math.min(Math.max(w * 0.7, 96), 150);
 			const gh = 34;
-			for (const o of opts) if (o.kind === "group") pill(o, x + w / 2 - gw / 2, y + h / 2 - gh / 2, gw, gh, "square-dashed", t("schema.drop.group"), "is-group");
+			for (const o of opts) if (o.kind === "group") pill(o, x + w / 2 - gw / 2, y + h / 2 - gh - 2, gw, gh, "square-dashed", t("schema.drop.group"), "is-group");
+			// A child box of this card (16 Dec 16:43), just under "Box with this".
+			for (const o of opts) if (o.kind === "cardBox") pill(o, x + w / 2 - gw / 2, y + h / 2 + 2, gw, gh, "square-arrow-out-down-right", t("schema.drop.childBox"), "is-group");
 			const T = 70;
 			const gap = 6;
 			const icons: Record<string, string> = { left: "arrow-left", right: "arrow-right", top: "arrow-up", bottom: "arrow-down" };
@@ -5387,7 +5402,34 @@ export class InfinitePaper {
 	}
 
 	/** Standard mode: the target card outlined and a thick line on the side the card will take. */
-	private renderBesideGuide(target: string, side: "left" | "right" | "top" | "bottom"): void {
+	/** Standard mode, a card dropped on the middle of a card (16 Dec 16:43): a box with it, or a child box of it. */
+	private renderMiddleChoices(target: string): void {
+		this.zoneEl.empty();
+		const c = this.cards.find((x) => x.id === target);
+		if (!c) return;
+		const t = this.ctx.t;
+		const z = this.cam.z;
+		const m = this.mid();
+		const x = (c.x - this.cam.cx) * z + m.x;
+		const y = (c.y - this.cam.cy) * z + m.y;
+		const w = c.w * z;
+		const h = c.h * z;
+		this.zoneEl.createDiv({ cls: "opc-schema-target" }).setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+		const gw = 150;
+		const gh = 34;
+		const pills: [DropOption, string, string][] = [
+			[{ kind: "group", target }, "square-dashed", t("schema.drop.group")],
+			[{ kind: "cardBox", side: "right", target }, "square-arrow-out-down-right", t("schema.drop.childBox")],
+		];
+		pills.forEach(([opt, icon, label], i) => {
+			const el = this.zoneEl.createDiv({ cls: "opc-schema-zone is-group", attr: { "data-opt": JSON.stringify(opt), "aria-label": label } });
+			el.setCssStyles({ left: `${x + w / 2 - gw / 2}px`, top: `${y + h / 2 - gh - 2 + i * (gh + 4)}px`, width: `${gw}px`, height: `${gh}px` });
+			setIcon(el.createSpan({ cls: "opc-schema-zone-icon" }), icon);
+			el.createSpan({ cls: "opc-schema-zone-label", text: label });
+		});
+	}
+
+	private renderBesideGuide(target: string, side: "left" | "right" | "top" | "bottom", at?: { x: number; y: number }): void {
 		this.zoneEl.empty();
 		const c = this.cards.find((x) => x.id === target);
 		if (!c) return;
@@ -5406,7 +5448,7 @@ export class InfinitePaper {
 		// "As child" (user, 16 Dec 16:00): just past the line, the card goes right there too, read as a
 		// child of this card, with a small arrow between them.
 		{
-			const opt: DropOption = { kind: "child", side, target, tight: true };
+			const opt: DropOption = { kind: "child", side, target, tight: true, ...(at ? { at } : {}) };
 			const PW = 118;
 			const PH = 30;
 			const out = 14;

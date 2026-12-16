@@ -38,7 +38,8 @@ automatically before Canvas ⇄ Markdown rewrites a canvas or a note (if the cop
 nothing is changed), before a restore, and once a day of every canvas, the plugin's data files and its settings
 (a full backup); or by hand. Restore any copy of the open file (also from full backups), or
 everything a full backup holds, from the commands or the file's ⋮ menu; the current version is
-backed up first. Copies are compressed JSON files (`.json.gz`, several times smaller; can be
+backed up first. **Put cards back on their pages from a backup…** (command and ⋮ menu) puts each card and drawing
+of a map back on the page it had in the copy picked, keeping where they are and everything made since. Copies are compressed JSON files (`.json.gz`, several times smaller; can be
 switched off) in the `Backups` folder inside the plugin's files folder (not indexed as notes or
 canvases); older plain copies restore as before. The settings show how much space the backups take; choose how
 many copies per file and how many full backups to keep (each new one replaces the oldest). The extension's features have their own settings section and
@@ -293,8 +294,11 @@ appear by themselves across the gap (⋮ side by side, ⋯ one under the other).
 puts them side by side in reading order in a box of their own (same level). The **Mind map / Standard** switch in the
 schema bar changes how cards are dropped: Mind map offers child, sibling and Box with this; **Standard** drops as the
 grid does: near a card a thick line shows the side nearest the finger and the card goes right there, at the usual
-distance, the cards beyond making room (no new box); just past the line, **Child** puts it there as close but read as
-that card's child, with a small thin arrow; away from every card it stays
+distance (no new box); just past the line, **Child** puts it there as close but read as
+that card's child, with a small thin arrow; along the side the card stays where it is let go (snapping to the card's
+edges or under the cards already there), so small cards stack beside a tall one, and only the cards it would touch
+move, just enough; on the middle of a card, **Box with this** or **Child box** (a new box beside it, linked from the
+card; in Mind map mode under **Box with this**); away from every card it stays
 where it is let go. Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
 tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
 **Sibling box** (a new box takes the nearest free spot beside it, like a mind map; boxes stay where you move them). On
@@ -695,7 +699,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Arrows, + / −, Home, Esc              | Walking through a map: child, parent, siblings; zoom      |
 
 Backups have no keys: on a tablet or phone use the file's ⋮ menu (**Back up this file now**,
-**Restore this file from a backup…**) or the command palette.
+**Restore this file from a backup…**, **Put cards back on their pages from a backup…**) or the command palette.
 Highlighting in a note has no key: the highlighter button in the note's header (Esc or the button
 again turns it off). A4 sheets without keys: the arrows under the sheet, or swipe it sideways; zoom with − / + or a two-finger pinch.
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens

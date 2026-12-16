@@ -430,3 +430,49 @@ describe("a sub-section round selected cards, nothing moves (16 Dec 15:49)", () 
 		expect(outline([...s.cards], r.shapes)).toEqual(["A", ["B", ["C", "D"]], "E"]);
 	});
 });
+
+describe("standard drops are free like the grid (16 Dec 16:43)", () => {
+	const noOverlap = (cards: AutoCard[]) => {
+		for (const a of cards) for (const b of cards) if (a !== b) expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h, `${a.id} on ${b.id}`).toBe(false);
+	};
+	it("three small cards stack beside a tall one, where each is let go, and nothing else moves", () => {
+		let s = state([card("T", 0, 0, 100, 240), card("Z", 0, 300), card("a", 600, 600, 100, 60), card("b", 700, 700, 100, 60), card("c", 800, 800, 100, 60)]);
+		for (const [id, y] of [["a", 30], ["b", 115], ["c", 188]] as const) {
+			const { cards } = after(s, [id], { kind: "beside", side: "right", target: "T", at: { x: 150, y } });
+			s = { ...s, cards };
+		}
+		const at = (id: string) => s.cards.find((c) => c.id === id)!;
+		expect(at("T")).toMatchObject({ x: 0, y: 0 });
+		expect(at("Z")).toMatchObject({ x: 0, y: 300 });
+		for (const id of ["a", "b", "c"]) expect(at(id).x).toBe(120);
+		expect(at("a").y).toBe(0);
+		expect(at("b").y).toBe(80);
+		expect(at("c").y).toBe(160);
+		noOverlap([...s.cards]);
+	});
+	it("left of a card, higher or lower: it stays at the height it was let go", () => {
+		const s = state([card("T", 200, 0, 100, 240), card("M", 600, 600)]);
+		const { cards } = after(s, ["M"], { kind: "beside", side: "left", target: "T", at: { x: 150, y: 150 } });
+		expect(cards.find((c) => c.id === "M")).toMatchObject({ x: 80, y: 125 });
+		expect(cards.find((c) => c.id === "T")).toMatchObject({ x: 200, y: 0 });
+	});
+	it("only what is in the way moves, just enough: no whole rows of the box, no overlaps", () => {
+		const s = state([card("L", 0, 0), card("T", 140, 0), card("Far", 0, 200), card("Far2", 400, 200), card("M", 600, 600)], [box("X", -20, -20, 600, 300)]);
+		const { cards } = after(s, ["M"], { kind: "beside", side: "left", target: "T", at: { x: 100, y: 25 } });
+		const at = (id: string) => cards.find((c) => c.id === id)!;
+		expect(at("M")).toMatchObject({ x: 20, y: 0 });
+		expect(at("L").x).toBe(-100);
+		expect(at("T")).toMatchObject({ x: 140, y: 0 });
+		expect(at("Far")).toMatchObject({ x: 0, y: 200 });
+		expect(at("Far2")).toMatchObject({ x: 400, y: 200 });
+		noOverlap(cards);
+	});
+	it("a child box of a free card: a new box beside it, linked from the card, read under it", () => {
+		const s = state([card("A", 0, 0), card("M", 600, 600)]);
+		const { cards, shapes } = after(s, ["M"], { kind: "cardBox", side: "right", target: "A" });
+		expect(shapes.some((x) => x.kind === "box")).toBe(true);
+		expect(shapes.some((x) => x.kind === "link" && x.from === "A")).toBe(true);
+		expect(cards.find((c) => c.id === "A")).toMatchObject({ x: 0, y: 0 });
+		expect(outline(cards, shapes)).toEqual([["A", ["M"]]]);
+	});
+});

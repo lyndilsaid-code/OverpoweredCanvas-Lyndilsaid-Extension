@@ -9,7 +9,7 @@ import { centerOn, mutate, nodeType, randomId, renderedZ, selectedNodes } from "
 import { pageSources, pagesHost, type PagesSource } from "./api";
 import { renderPagesBar } from "./bar";
 import { boundsOf, branchOf, cardLink, freeRegion, indexMarkdown, pageChildren, pointLinksAt, titleOf, withLink, withoutLink, withoutPage, type PlanNode } from "./logic";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import { debugMode, debugNotice } from "../../core/debug";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
 import { escapeMarkdown, plainTitle, renderTitle, titleMarkdown } from "../../ui/card-title";
@@ -754,7 +754,8 @@ export const pagesModule = defineModule<PagesSettings>({
 						replaying--;
 					}
 				};
-			ctx.patch("canvas.setData/applyHistory (pages)", proto, { setData: guard, applyHistory: guard });
+			// Undo and redo too: they may load the whole canvas again without applyHistory (16 Dec 16:43).
+			ctx.patch("canvas.setData/applyHistory/undo/redo (pages)", proto, { setData: guard, applyHistory: guard, undo: guard, redo: guard });
 			const visible = (nodes: CanvasNodeLike[]) => nodes.filter((n) => !isHidden(n));
 			ctx.patch("canvas hit testing (pages)", proto as HitTestingCanvas, {
 				getIntersectingNodes: (next) =>
@@ -841,10 +842,37 @@ export const pagesModule = defineModule<PagesSettings>({
 			else prune(canvas);
 		});
 
+		/**
+		 * Cards this view has had: one that comes back with the same id (an undo, a reload, a tool that
+		 * makes it again) keeps its own page. Only really new cards go to the page shown (16 Dec 16:43:
+		 * cards and drawings of other pages ended up on the page shown).
+		 */
+		const known = new WeakMap<CanvasLike, Set<string>>();
+		const knownOf = (canvas: CanvasLike, arriving?: string) => {
+			let k = known.get(canvas);
+			if (!k) {
+				k = new Set([...canvas.nodes.keys()].filter((id) => id !== arriving));
+				known.set(canvas, k);
+			}
+			return k;
+		};
+		ctx.on("data-load", (canvas) => {
+			const k = knownOf(canvas);
+			for (const id of canvas.nodes.keys()) k.add(id);
+		});
+		ctx.onCanvas((canvas) => void knownOf(canvas));
+
 		// New cards go to the page shown (pasted ones too, whatever page they were copied from).
 		ctx.on("node-added", (node) => {
-			if (replaying > 0 || ours.has(node.id)) return;
 			const canvas = node.canvas;
+			const k = knownOf(canvas, node.id);
+			const seen = k.has(node.id);
+			k.add(node.id);
+			if (replaying > 0 || ours.has(node.id)) return;
+			if (seen && (pageOf(node) === "" || pagesOf(canvas).some((p) => p.id === pageOf(node)))) {
+				logTrace("pages: card back with its own page", node.id, pageOf(node) || "main");
+				return;
+			}
 			arriving.add(node);
 			node.nodeEl.removeClass(HIDDEN);
 			queueMicrotask(() => {

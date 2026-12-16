@@ -28,6 +28,7 @@ import {
 	inFullBackup,
 	isRecent,
 	namesToPrune,
+	pagesFromBackup,
 	isCompressed,
 	parseBackupFileName,
 	readFileBackup,
@@ -293,6 +294,36 @@ export const backupsModule = defineModule<BackupsSettings>({
 			}).open();
 		};
 
+		/** Only the pages of the cards come back from the copy picked (where they are and the rest stay). */
+		const restorePages = async (file: TFile) => {
+			const entries = await entriesFor(file.path);
+			if (!entries.length) {
+				new Notice(t("backups.none", { name: file.name }));
+				return;
+			}
+			new EntryPicker(app, t, entries, (entry) => {
+				new ConfirmModal(app, t, t("backups.pages.title"), t("backups.pages.confirm", { name: file.name, date: when(entry.time) }), async () => {
+					const old = await contentOf(entry, file.path);
+					let now: string | null = null;
+					for (const leaf of app.workspace.getLeavesOfType("canvas")) {
+						const view = leaf.view;
+						if (isCanvasView(view) && view.file === file) now = view.getViewData();
+					}
+					now ??= await app.vault.read(file);
+					const r = old === null ? null : pagesFromBackup(now, old);
+					if (!r) {
+						new Notice(t("backups.damaged"));
+						return;
+					}
+					if (!r.count) {
+						new Notice(t("backups.pages.none"));
+						return;
+					}
+					if (await writeBack(file.path, r.text)) new Notice(t("backups.pages.done", { count: r.count, date: when(entry.time) }));
+				}).open();
+			}).open();
+		};
+
 		const restoreAll = async () => {
 			const entries: Entry[] = [];
 			for (const f of await listFiles(fullRoot())) {
@@ -365,6 +396,17 @@ export const backupsModule = defineModule<BackupsSettings>({
 			},
 		});
 		ctx.addCommand({
+			id: "restore-pages",
+			name: t("backups.cmd.pages"),
+			icon: "files",
+			checkCallback: (checking) => {
+				const file = app.workspace.getActiveFile();
+				if (!isBackupable(file) || file.extension !== "canvas") return false;
+				if (!checking) void restorePages(file);
+				return true;
+			},
+		});
+		ctx.addCommand({
 			id: "backup-all",
 			name: t("backups.cmd.all"),
 			icon: "archive",
@@ -379,6 +421,7 @@ export const backupsModule = defineModule<BackupsSettings>({
 				if (!isBackupable(file)) return;
 				menu.addItem((item) => item.setTitle(t("backups.cmd.file")).setIcon("archive").onClick(() => void backUpNow(file)));
 				menu.addItem((item) => item.setTitle(t("backups.cmd.restore")).setIcon("archive-restore").onClick(() => void restoreFile(file)));
+				if (file.extension === "canvas") menu.addItem((item) => item.setTitle(t("backups.cmd.pages")).setIcon("files").onClick(() => void restorePages(file)));
 			}),
 		);
 

@@ -66,3 +66,19 @@ describe("space used", () => {
 		expect(formatSize(250 * 1024 * 1024)).toBe("250 MB");
 	});
 });
+
+describe("pagesFromBackup (16 Dec 16:43)", () => {
+	it("puts each card back on its page, keeps where it is and what is new", async () => {
+		const { pagesFromBackup } = await import("./logic");
+		const old = JSON.stringify({ nodes: [{ id: "a", x: 0, "x-opc": { v: 1, page: "p1" } }, { id: "b", x: 0 }, { id: "c", x: 0, "x-opc": { v: 1, page: "p2" } }], edges: [] });
+		const now = JSON.stringify({ nodes: [{ id: "a", x: 50, "x-opc": { v: 1, page: "p2" } }, { id: "b", x: 0, "x-opc": { v: 1, page: "p2" } }, { id: "c", x: 0, "x-opc": { v: 1, page: "p2", kind: "ink" } }, { id: "new", x: 9, "x-opc": { v: 1, page: "p2" } }], edges: [] });
+		const r = pagesFromBackup(now, old)!;
+		expect(r.count).toBe(2);
+		const nodes = JSON.parse(r.text).nodes;
+		expect(nodes[0]).toMatchObject({ id: "a", x: 50, "x-opc": { page: "p1" } });
+		expect(nodes[1]["x-opc"].page).toBeUndefined();
+		expect(nodes[2]["x-opc"]).toEqual({ v: 1, page: "p2", kind: "ink" });
+		expect(nodes[3]["x-opc"].page).toBe("p2");
+		expect(pagesFromBackup("x", old)).toBeNull();
+	});
+});

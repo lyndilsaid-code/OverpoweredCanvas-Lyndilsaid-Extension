@@ -50,6 +50,8 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-portal | Card on card: Portal: new page puts a link on the sheet's nearest edge, the card on the new page, connectors through the link (15 Dec 21:00, asked again 16 Dec) |
 | paper-finger-navigates | Once the pen is used, a finger tap selects nothing and a finger drag moves the view, never a card (16 Dec 15:49) |
 | schema-standard-grid | Standard mode drops like the grid: a line on the nearest side, the card right under / beside, free drop elsewhere, no box or arrow (16 Dec 15:49) |
+| schema-standard-free | Standard mode is free like the grid: small cards stack beside a tall one where let go, nothing else moves; middle of a card offers Box with this / Child box (16 Dec 16:43) |
+| pages-card-back-keeps-page | A card that comes back with its id (undo, reload) keeps its page; only new cards go to the page shown (16 Dec 16:43: other pages' cards and drawings piled on one page) |
 | R6 (src/regressions/regressions.test.ts) | Drawer: removed entries are kept in the settings to put back; placing never removes (16 Dec 15:49: entries lost) |
 | schema-drawer-drop | An entry from the drawer held under a card in Standard mode shows the guide line and lands right under the card (16 Dec 15:49) |
 | R5 (src/regressions/perf.test.ts) | Automatic dots of 2,000 cards found in under 80 ms: the iPad froze 9 s while dragging in Schema mode (16 Dec) |
