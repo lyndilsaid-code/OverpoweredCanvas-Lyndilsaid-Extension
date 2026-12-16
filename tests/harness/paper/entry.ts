@@ -22,7 +22,8 @@ function addNode(s: any) {
 	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
 		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
 		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
-		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor(c: string) { n.color = c; } };
+		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor(c: string) { n.color = c; },
+		setData(d: any) { if (typeof d.text === "string") n.text = d.text; emit("node-set-data", n); } };
 	nodes.set(n.id, n);
 	if (s["x-opc"]) extra.set(n.id, s["x-opc"]);
 	emit("node-added", n);
@@ -34,7 +35,7 @@ function addNode(s: any) {
 	nodes.clear(); extra.clear();
 	const canvasEl = wrapper.createDiv({ cls: "canvas" });
 	canvas = { wrapperEl: wrapper, canvasEl, nodes, edges: new Map(), selection: new Set(), readonly: false, x: 0, y: 0, zoom: 0, scale: 1, data: {},
-		getData: () => ({ nodes: [...nodes.values()].map((n) => n.getData()), edges: [] }),
+		getData: () => ({ nodes: [...nodes.values()].map((n) => n.getData()), edges: [...canvas.edges.values()].map((e: any) => e.getData()) }),
 		getIntersectingNodes(b: any) { return [...nodes.values()].filter((n) => n.x <= b.maxX && n.x + n.width >= b.minX && n.y <= b.maxY && n.y + n.height >= b.minY); },
 		importData(d: any) { const out = new Set(); for (const nd of d.nodes) out.add(addNode(nd)); for (const ed of d.edges ?? []) { const e: any = { id: ed.id, canvas, from: { node: nodes.get(ed.fromNode), side: ed.fromSide, end: "none" }, to: { node: nodes.get(ed.toNode), side: ed.toSide, end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed }; }, setData() {} }; canvas.edges.set(e.id, e); emit("node-moved", e.from.node); } return out; },
 		removeEdge(e: any) { canvas.edges.delete(e.id); emit("edge-removed", e); }, removeNode(n: any) { nodes.delete(n.id); emit("node-removed", n); }, requestSave() {}, undo() {}, redo() {}, posFromEvt: (e: any) => ({ x: canvas.x + (e.clientX - 600) / canvas.scale, y: canvas.y + (e.clientY - 400) / canvas.scale }), setViewport(x: number, y: number, z: number) { canvas.tx = canvas.x = x; canvas.ty = canvas.y = y; canvas.tZoom = canvas.zoom = z; canvas.scale = 2 ** z; }, markViewportChanged() { const c = canvas; if ((window as any).coreClamp !== undefined && c.tZoom > (window as any).coreClamp) c.tZoom = c.zoom = (window as any).coreClamp; c.scale = 2 ** c.zoom; c.marks = (c.marks ?? 0) + 1; }, deselectAll() { canvas.selection.clear(); }, selectAll(s: any) { canvas.selection = new Set(s); }, cardMenuEl: document.createElement("div"), tx: 0, ty: 0, tZoom: 0, canvasRect: { left: 0, top: 0, width: 1200, height: 800, cx: 600, cy: 400 }, view: { file: { path: "p.canvas" } } };

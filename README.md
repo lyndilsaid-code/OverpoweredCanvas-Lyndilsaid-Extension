@@ -379,6 +379,10 @@ Pen on the text: with the pen, a loop round words becomes a box or a circle roun
 underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
 between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
 follow the word nearest them (each kind, the line width and the following can be turned off in the settings).
+The same forms on the Infinite paper: select a card (with its children) or cards with the lasso and press **Show as**:
+mind maps, the tree and the diagram arrange the cards themselves and join mothers to children, the grid puts each
+branch in a framed column, the two tables make a card holding the table, tied to the cards both ways (room between
+cards, connectors and frames in the Infinite paper settings).
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

@@ -48,6 +48,12 @@ interface Settings {
 	schemaDropStyle: "map" | "standard";
 	/** Schema mode: the drawing pens (box, sign, connector) on the schema bar (set aside for now, 15 Dec). */
 	schemaPens: boolean;
+	/** Show as (mind map, diagram, grid): room between the arranged cards (% of the ready-made). */
+	repRoom: number;
+	/** Show as: mother → child connectors added where missing (maps and diagram). */
+	repLinks: boolean;
+	/** Show as, pseudo-grid: a frame (group) round each column. */
+	repFrames: boolean;
 }
 
 /** Presets as saved: kept when they make sense, else the ready-made ones. */
@@ -79,6 +85,7 @@ type EntryCorner = (typeof ENTRY_CORNERS)[number];
 
 const ZOOM_STEPS = [1.6, 2, 4, 10];
 const LINK_SIZES = [20, 28, 36, 48, 64];
+const REP_ROOMS = [50, 75, 100, 150, 200, 300];
 
 /** Its icon: a board with the infinity sign on it (a place to work without edges, not only to draw). */
 export const PAPER_ICON = "opc-infinite-board";
@@ -91,12 +98,12 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout", schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })), schemaAutoDots: true, schemaDropStyle: "map", schemaPens: false },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout", schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })), schemaAutoDots: true, schemaDropStyle: "map", schemaPens: false, repRoom: 100, repLinks: true, repFrames: true },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", schemaPresets: readPresets(r.schemaPresets), schemaAutoDots: r.schemaAutoDots !== false, schemaDropStyle: r.schemaDropStyle === "standard" ? "standard" : "map", schemaPens: r.schemaPens === true, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", schemaPresets: readPresets(r.schemaPresets), schemaAutoDots: r.schemaAutoDots !== false, schemaDropStyle: r.schemaDropStyle === "standard" ? "standard" : "map", schemaPens: r.schemaPens === true, repRoom: REP_ROOMS.includes(Number(r.repRoom)) ? Number(r.repRoom) : 100, repLinks: r.repLinks !== false, repFrames: r.repFrames !== false, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
@@ -409,6 +416,21 @@ export const infinitePaperModule = defineModule<Settings>({
 			.setName(ctx.t("infinitePaper.motherCopy.name"))
 			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.motherCopy).onChange((v) => void ctx.updateSettings({ motherCopy: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.rep.room.name"))
+			.setDesc(ctx.t("infinitePaper.rep.room.desc"))
+			.addDropdown((d) => {
+				for (const k of REP_ROOMS) d.addOption(String(k), `${k} %`);
+				d.setValue(String(ctx.settings.repRoom)).onChange((v) => void ctx.updateSettings({ repRoom: Number(v) }));
+			});
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.rep.links.name"))
+			.setDesc(ctx.t("infinitePaper.rep.links.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.repLinks).onChange((v) => void ctx.updateSettings({ repLinks: v })));
+		new Setting(el)
+			.setName(ctx.t("infinitePaper.rep.frames.name"))
+			.setDesc(ctx.t("infinitePaper.rep.frames.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.repFrames).onChange((v) => void ctx.updateSettings({ repFrames: v })));
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.openAll.name"))
 			.setDesc(ctx.t("infinitePaper.openAll.desc"))

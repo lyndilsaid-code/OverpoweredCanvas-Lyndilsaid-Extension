@@ -42,6 +42,8 @@ import { routeEdge, routingState } from "../edge-routing";
 import { anchor as sideAnchor, orthogonalRoute, type Box } from "../../geometry/routing";
 import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
+import type { CanvasFileData } from "../../data/json-canvas";
+import { arrange, REP_KINDS, repTree, sidesBetween, tableEdits, tableOf, TABLE_KINDS, withChildren, type RepKind } from "./represent";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
 import { hoverAt, besideAt, middleOfCard, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
@@ -456,6 +458,8 @@ export class InfinitePaper {
 	private resizer: ResizeObserver;
 	private size = { w: 0, h: 0, dpr: 1 };
 	private destroyed = false;
+	/** Table cards are being written (their own changes do not start another round). */
+	private repSyncing = false;
 	/** Identifies the drawing session started from here (one replaced by another surface ends quietly). */
 	private inkToken: object | null = null;
 	/** What the last frame drew (tests). */
@@ -675,6 +679,11 @@ export class InfinitePaper {
 				this.sel.delete(c.id);
 			}
 		}
+		// Table cards follow their cards (and take what was typed in them), once this build is over.
+		if (!this.repSyncing)
+			this.el.win.setTimeout(() => {
+				if (!this.destroyed) this.syncReps();
+			}, 0);
 		if (copyTexts.length)
 			this.el.win.setTimeout(() => {
 				if (this.destroyed) return;
@@ -6491,6 +6500,16 @@ export class InfinitePaper {
 			if (ids.length === 1) auto("spline", "schema.auto.link", "link");
 			bar.createSpan({ cls: "opc-paper-sel-sep" });
 		}
+		// Enhanced Markdown, phase 8: a card and its children shown as a mind map, a diagram, a grid or a table.
+		if (!ink.length && this.repScope(ids).size > 1) {
+			const b = bar.createEl("button", { cls: "clickable-icon opc-paper-button opc-paper-named opc-paper-rep", attr: { "aria-label": t("infinitePaper.rep.button") } });
+			setIcon(b.createSpan(), "network");
+			b.createSpan({ cls: "opc-paper-named-text", text: t("superMd.conv.showAs") });
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				this.repMenu(ids, b);
+			});
+		}
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
@@ -6881,6 +6900,154 @@ export class InfinitePaper {
 		if (!pages || !this.innerPageOf(id)) return;
 		pages.follow(this.canvas, id);
 		this.pageShown();
+	}
+
+	/** The cards a "Show as" takes: the chosen ones (not groups, drawings or table cards) and what hangs from them. */
+	private repScope(ids: readonly string[]): Set<string> {
+		const cards = ids.filter((id) => {
+			const n = this.canvas.nodes.get(id);
+			if (!n || nodeType(n) === "group") return false;
+			const x = this.ctx.data.node(n).get();
+			return x.kind !== "ink" && !x.rep && !x.ghostOf;
+		});
+		if (!cards.length) return new Set();
+		return withChildren(this.canvas.getData() as unknown as CanvasFileData, cards);
+	}
+
+	/** Show as: the kinds (mind maps, diagram, grid, the two tables). */
+	private repMenu(ids: string[], at: HTMLElement): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		menu.addItem((i) => i.setTitle(t("superMd.conv.showAs")).setIsLabel?.(true));
+		for (const kind of REP_KINDS) menu.addItem((i) => i.setTitle(t(`superMd.conv.kind.${kind}` as never)).onClick(() => this.representAs(kind, ids)));
+		const r = at.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom });
+	}
+
+	/**
+	 * Shows a card and its children in another form (one undo step). Maps, diagram, grid: the cards
+	 * themselves are arranged (the first keeps its place) and joined mother → child. Tables: a new
+	 * card beside them holds the table, tied to them (see syncReps).
+	 */
+	representAs(kind: RepKind, ids: string[]): void {
+		if (this.locked) return;
+		if (this.modelDirty) this.build();
+		const scope = this.repScope(ids);
+		if (scope.size < 2) return;
+		const data = this.canvas.getData() as unknown as CanvasFileData;
+		const rt = repTree(data, scope, canvasDirection(this.canvas) === "rtl");
+		const firstId = rt.ids[rt.tree.i >= 0 ? rt.tree.i : (rt.tree.children[0]?.i ?? 0)];
+		const first = firstId ? this.canvas.nodes.get(firstId) : undefined;
+		if (!first) return;
+		const settings = this.ctx.settings as { repRoom?: number; repLinks?: boolean; repFrames?: boolean };
+		// Laid out in the frame the first card is in (deep in the paper too), its cards' own units.
+		const ff = InfinitePaper.cardPlace(first, this.ctx.data.node(first).get()).f ?? "";
+		const boxes = new Map<string, { x: number; y: number; w: number; h: number }>();
+		for (const id of rt.ids) {
+			const n = this.canvas.nodes.get(id);
+			if (n) boxes.set(id, this.placeIn(n, ff));
+		}
+		const per = ff ? scaleBetween("", ff) : 1;
+		const k = (this.ctx.data.node(first).get().cardScale ?? 1) * per;
+		const unit = 16 * k * ((settings.repRoom ?? 100) / 100);
+		const home = boxes.get(first.id)!;
+		if (TABLE_KINDS.includes(kind)) {
+			const text = (id: string) => this.canvas.nodes.get(id)?.text ?? "";
+			const tb = tableOf(kind, rt, text, (n) => this.ctx.t("infinitePaper.rep.level", { n: String(n) }));
+			let right = -Infinity;
+			let top = Infinity;
+			for (const b of boxes.values()) {
+				right = Math.max(right, b.x + b.w);
+				top = Math.min(top, b.y);
+			}
+			const cols = Math.max(1, ...tb.cells.map((r) => r.length));
+			const w = Math.min(1600, 170 * cols) * k;
+			const h = (tb.cells.length * 34 + (tb.cap ? 60 : 20)) * k;
+			const id = randomId();
+			const own = (this.ctx.data.node(first).get().cardScale ?? 1);
+			mutate(this.ctx, this.canvas, () => {
+				this.canvas.importData({ nodes: [{ id, type: "text", text: tb.md, x: 0, y: 0, width: 10, height: 10, "x-opc": { v: 1, ...(own !== 1 ? { cardScale: own } : {}), rep: { kind, ids: [...scope], cells: tb.cells, ...(tb.cap ? { cap: tb.cap } : {}), last: tb.md } } } as never], edges: [] }, false);
+				const n = this.canvas.nodes.get(id);
+				if (!n) return;
+				const at = { x: right + 120 * k, y: top, w, h };
+				if (ff) this.storeCard(n, ff, at);
+				else n.moveAndResize({ x: Math.round(at.x), y: Math.round(at.y), width: Math.round(w), height: Math.round(h) });
+			});
+			this.boardChanged();
+			this.select([id]);
+			return;
+		}
+		const out = arrange(kind, rt, (id) => boxes.get(id) ?? { w: 100 * k, h: 40 * k }, { x: home.x, y: home.y }, unit);
+		const placed = new Map<string, { x: number; y: number; w: number; h: number }>();
+		for (const [id, at] of out.at) {
+			const b = boxes.get(id);
+			if (b) placed.set(id, { x: at.x, y: at.y, w: b.w, h: b.h });
+		}
+		const linked = new Set<string>();
+		for (const e of this.canvas.edges.values()) {
+			linked.add(`${e.from.node.id}>${e.to.node.id}`);
+			linked.add(`${e.to.node.id}>${e.from.node.id}`);
+		}
+		mutate(this.ctx, this.canvas, () => {
+			for (const [id, at] of placed) {
+				const n = this.canvas.nodes.get(id);
+				if (!n) continue;
+				if (ff) this.storeCard(n, ff, at);
+				else if (Math.abs(n.x - at.x) > 0.01 || Math.abs(n.y - at.y) > 0.01) n.moveAndResize({ x: at.x, y: at.y, width: n.width, height: n.height });
+			}
+			if (settings.repLinks !== false) {
+				const edges = out.links
+					.filter(([a, b]) => !linked.has(`${a}>${b}`) && placed.has(a) && placed.has(b))
+					.map(([a, b]) => {
+						const side = sidesBetween(placed.get(a)!, placed.get(b)!);
+						return { id: randomId(), fromNode: a, fromSide: side.from, toNode: b, toSide: side.to };
+					});
+				if (edges.length) this.canvas.importData({ nodes: [], edges: edges as never }, false);
+			}
+			// Pseudo-grid: a frame round each column (on the board's own frame only: groups are not kept deep in the paper).
+			if (kind === "grid" && !ff && settings.repFrames !== false && out.frames.length) {
+				this.canvas.importData({ nodes: out.frames.map((f) => ({ id: randomId(), type: "group", label: "", x: Math.round(f.box.x), y: Math.round(f.box.y), width: Math.round(f.box.w), height: Math.round(f.box.h) })) as never, edges: [] }, false);
+			}
+			this.fitNames();
+		});
+		this.boardChanged();
+		this.select(rt.ids);
+	}
+
+	/**
+	 * Table cards tied to cards: text typed in a cell goes to its card, then the table is written
+	 * again from the cards (new children of them come in, removed ones go). Runs after each build.
+	 */
+	private syncReps(): void {
+		if (this.locked || this.repSyncing) return;
+		const reps = [...this.canvas.nodes.values()].filter((n) => nodeType(n) === "text" && this.ctx.data.node(n).get().rep);
+		if (!reps.length) return;
+		this.repSyncing = true;
+		try {
+			for (const node of reps) {
+				const rep = this.ctx.data.node(node).get().rep!;
+				const now = node.text ?? "";
+				const edits = now !== rep.last ? tableEdits(now, rep) : new Map<string, string>();
+				for (const [id, text] of edits) {
+					const n = this.canvas.nodes.get(id);
+					if (n && nodeType(n) === "text" && (n.text ?? "") !== text) n.setData({ ...n.getData(), text } as never);
+				}
+				const data = this.canvas.getData() as unknown as CanvasFileData;
+				const scope = withChildren(data, rep.ids);
+				if (!scope.size) continue;
+				const rt = repTree(data, scope, canvasDirection(this.canvas) === "rtl");
+				const tb = tableOf(rep.kind, rt, (id) => this.canvas.nodes.get(id)?.text ?? "", (n) => this.ctx.t("infinitePaper.rep.level", { n: String(n) }));
+				const same = tb.md === now && tb.md === rep.last && JSON.stringify(tb.cells) === JSON.stringify(rep.cells) && tb.cap === rep.cap;
+				if (same) continue;
+				if (tb.md !== now) node.setData({ ...node.getData(), text: tb.md } as never);
+				this.ctx.data.node(node).set({ rep: { kind: rep.kind, ids: rep.ids.filter((id) => this.canvas.nodes.has(id)), cells: tb.cells, ...(tb.cap ? { cap: tb.cap } : {}), last: tb.md } });
+			}
+			this.canvas.requestSave();
+		} catch (e) {
+			logError("infinite-paper: table cards", e);
+		} finally {
+			this.repSyncing = false;
+		}
 	}
 
 	/** The cards' background: plain, squares, lines or dots (one undo step). */
