@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { levelAt, besideAt, adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
+import { levelAt, besideAt, adaptBars, applyDrop, groupCards, subSection, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
 import { interpret } from "./interpret";
 import { inside, rectPoly } from "./geometry";
 import type { SchemaBox, SchemaItem, SchemaShape } from "./model";
@@ -391,4 +391,42 @@ describe("a child right beside its card (16 Dec 16:00-16:01)", () => {
 			expect(shapes.some((x) => x.kind === "box")).toBe(false);
 			expect(outline(cards, shapes)).toEqual([["A", ["M"]]]);
 		});
+});
+
+describe("a sub-section round selected cards, nothing moves (16 Dec 15:49)", () => {
+	const cards = () => [card("A", 20, 20), card("B", 140, 20), card("C", 260, 20), card("D", 20, 100), card("E", 140, 100)];
+	const X = () => box("X", 0, 0, 380, 170);
+	it("whole rows: straight lines, the cards stay, the selection one level down", () => {
+		const s = state(cards(), [X()]);
+		const r = subSection(s, ["D", "E"])!;
+		expect(r.moves.size).toBe(0);
+		const bars = r.shapes.filter((x) => x.kind === "bar");
+		expect(bars).toHaveLength(1);
+		expect(levelAt(r.shapes, { x: 70, y: 125 })).toBe(2);
+		expect(levelAt(r.shapes, { x: 70, y: 45 })).toBe(1);
+		expect(outline([...s.cards], r.shapes)).toEqual(["A", "B", "C", ["D", ["E"]]]);
+	});
+	it("part of a row: the lines step round the cards at right angles", () => {
+		const s = state(cards(), [X()]);
+		const r = subSection(s, ["B", "C", "D"])!;
+		expect(r.moves.size).toBe(0);
+		const bars = r.shapes.filter((x): x is SchemaShape & { pts: { x: number; y: number }[] } => x.kind === "bar");
+		expect(bars).toHaveLength(2);
+		for (const b of bars) for (let i = 1; i < b.pts.length; i++) expect(b.pts[i]!.x === b.pts[i - 1]!.x || b.pts[i]!.y === b.pts[i - 1]!.y).toBe(true);
+		const lv = (id: string) => {
+			const c = s.cards.find((x) => x.id === id)!;
+			return levelAt(r.shapes, { x: c.x + c.w / 2, y: c.y + c.h / 2 });
+		};
+		expect([lv("A"), lv("B"), lv("C"), lv("D"), lv("E")]).toEqual([1, 2, 2, 2, 1]);
+		// No line crosses a card.
+		for (const b of bars)
+			for (const c of s.cards)
+				for (let i = 1; i < b.pts.length; i++) {
+					const a = b.pts[i - 1]!;
+					const z = b.pts[i]!;
+					const crosses = Math.min(a.x, z.x) < c.x + c.w && Math.max(a.x, z.x) > c.x && Math.min(a.y, z.y) < c.y + c.h && Math.max(a.y, z.y) > c.y;
+					expect(crosses, `${b.id} crosses ${c.id}`).toBe(false);
+				}
+		expect(outline([...s.cards], r.shapes)).toEqual(["A", ["B", ["C", "D"]], "E"]);
+	});
 });
