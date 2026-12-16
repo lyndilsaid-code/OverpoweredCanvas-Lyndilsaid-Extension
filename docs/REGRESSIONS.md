@@ -38,7 +38,7 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-consequence-1900 | Bar + arrow = consequence of all; plain arrow = children of one card |
 | schema-bracket-sections | + beside a bracket bar makes Section headings |
 | schema-box-link | Box-to-box line: same level, arrow head one level down, tap menu |
-| schema-auto-drop | Card dropped on a side half lands as sibling / child where shown, no overlaps (15 Dec 21:02) |
+| schema-auto-drop | Card dropped on a side half lands as sibling / child where shown, no overlaps (15 Dec 21:02); a child hangs by a real connector (16 Dec 15:49) |
 | schema-auto-box | Box with this, title and new section on a border, palette bar with preset look, bend keeps right angles |
 | schema-auto-subgroup | A card from one box dropped on a card of another: sub-group between blue level-2 bars, no new box |
 | schema-bars-follow | A card moved freely onto a bar: the bar steps round it at right angles |
@@ -51,5 +51,6 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | paper-finger-navigates | Once the pen is used, a finger tap selects nothing and a finger drag moves the view, never a card (16 Dec 15:49) |
 | schema-standard-grid | Standard mode drops like the grid: a line on the nearest side, the card right under / beside, free drop elsewhere, no box or arrow (16 Dec 15:49) |
 | R6 (src/regressions/regressions.test.ts) | Drawer: removed entries are kept in the settings to put back; placing never removes (16 Dec 15:49: entries lost) |
+| schema-drawer-drop | An entry from the drawer held under a card in Standard mode shows the guide line and lands right under the card (16 Dec 15:49) |
 | R5 (src/regressions/perf.test.ts) | Automatic dots of 2,000 cards found in under 80 ms: the iPad froze 9 s while dragging in Schema mode (16 Dec) |
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |

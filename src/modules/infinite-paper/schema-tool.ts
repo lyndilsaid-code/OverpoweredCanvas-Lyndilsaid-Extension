@@ -50,6 +50,8 @@ export interface SchemaToolHost {
 	selected?(id: string | null): void;
 	/** Opens the selected symbol's menu (a tap on it). */
 	menu?(clientX: number, clientY: number): void;
+	/** Connectors between cards (a connector reads as an arrow: the card it points to is a child). */
+	links?(): { from: string; to: string }[];
 }
 
 type Local = SchemaShape & { src: SchemaShape };
@@ -151,6 +153,24 @@ export class SchemaTool {
 		const shapes = this.local().map(({ src: _src, ...s }) => s as SchemaShape);
 		const cards: SchemaCard[] = this.host.cards().map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text }));
 		const pages = this.host.sheets();
+		// Connectors between cards (mind map mode's children) read as arrows from one card to the other.
+		for (const l of this.host.links?.() ?? []) {
+			const a = cards.find((c) => c.id === l.from);
+			const b = cards.find((c) => c.id === l.to);
+			if (!a || !b || a === b) continue;
+			const ca = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+			const cb = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+			const clip = (r: SchemaCard, from: Pt, to: Pt): Pt => {
+				const dx = to.x - from.x;
+				const dy = to.y - from.y;
+				const k = Math.min(Math.abs(dx) > 1e-9 ? r.w / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-9 ? r.h / 2 / Math.abs(dy) : Infinity, 1);
+				return { x: from.x + dx * k, y: from.y + dy * k };
+			};
+			const tail = clip(a, ca, cb);
+			const tip = clip(b, cb, ca);
+			if (Math.hypot(tip.x - tail.x, tip.y - tail.y) < 1) continue;
+			shapes.push({ id: `link-${l.from}-${l.to}`, kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + (cb.x - ca.x) * 0.01, y: tip.y + (cb.y - ca.y) * 0.01 } } as SchemaShape);
+		}
 		return interpret({ cards, shapes, ...(pages.length ? { pages } : {}), defaultPreset: this.host.preset(), section: this.host.t("schema.sectionText") });
 	}
 

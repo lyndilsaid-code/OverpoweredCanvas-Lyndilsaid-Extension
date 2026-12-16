@@ -11,6 +11,7 @@ import { pagesHost } from "../../../src/modules/pages/api";
 import { pagesModule } from "../../../src/modules/pages/index";
 import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
 import { en } from "../../../src/i18n/locales/en";
+import { noteBlocksHost } from "../../../src/modules/note-blocks/api";
 
 const listeners = new Map<string, ((...a: any[]) => void)[]>();
 const extra = new Map<string, any>();
@@ -70,4 +71,7 @@ const withDeep = (o: any): any => new Proxy(o, { get: (t: any, k: any) => (k in 
 	const pctx: any = new Proxy({ ...ctx, settings: { ...(pagesModule as any).defaultSettings }, moduleId: "pages", onCanvas: (f: any) => f(canvas), decorateNodes: () => {}, app: withDeep({ ...ctx.app, vault: withDeep({ getName: () => "v" }), metadataCache: { fileToLinktext: () => "p" }, workspace: new Proxy({ on: noop, getLeavesOfType: () => [], trigger() {}, onLayoutReady: (f: any) => f() }, { get: (o: any, k: string) => (k in o ? o[k] : noop) }) }) }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	(pagesModule as any).enable(pctx);
 };
+// Blocks from the drawer or a note: a card of 120x60 at the point (the real module sizes it to its text).
+let blockN = 0;
+(noteBlocksHost as any).place = (_c: any, item: any, _at: any, pos: any) => [addNode({ id: `blk${++blockN}`, text: item.text, x: pos.x - 60, y: pos.y - 30, width: 120, height: 60 })];
 (window as any).ready = true;

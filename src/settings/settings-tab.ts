@@ -31,13 +31,19 @@ const TAB_KEY = "overpowered-canvas:settings-tab";
 const TAB_HIDDEN = "opc-tab-hidden";
 
 /** The tabs at the top of the settings: a few parts, each a set of sections or single modules. */
-const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups?: readonly string[]; modules?: readonly string[] }[] = [
+/**
+ * `shared`: the tab shows only a part of the module (`part`, a CSS class inside its options); the
+ * module still shows in its own tab too.
+ */
+const SETTINGS_TABS: readonly { id: string; icon: string; label: I18nKey; groups?: readonly string[]; modules?: readonly string[]; shared?: boolean; part?: string }[] = [
 	{ id: "home", icon: "home", label: "settings.tabs.home" },
 	{ id: "extension", icon: "sparkles", label: "settings.tabs.extension", groups: ["extension"] },
 	{ id: "presentation", icon: "presentation", label: "settings.tabs.presentation", modules: ["presentation"] },
 	{ id: "reader", icon: "book-open", label: "settings.tabs.reader", modules: ["reader"] },
 	{ id: "dragdrop", icon: "hand", label: "settings.tabs.dragdrop", modules: ["note-blocks", "drawer"] },
 	{ id: "mindmap", icon: "git-fork", label: "settings.tabs.mindmap", groups: ["mindmap"] },
+	// Schema mode's own section (16 Dec 15:49: "a specific section for this mode").
+	{ id: "schema", icon: "network", label: "settings.tabs.schema", modules: ["infinite-paper"], shared: true, part: "opc-schema-settings" },
 	{ id: "cards", icon: "square-pen", label: "settings.tabs.cards", groups: ["nodes", "edges", "drawing"] },
 	{ id: "more", icon: "layout-grid", label: "settings.tabs.more", groups: ["core", "vault", "notes", "interaction", "navigation", "data", "developer"] },
 	{ id: "all", icon: "list", label: "settings.tabs.all" },
@@ -375,9 +381,13 @@ export class OpcSettingTab extends PluginSettingTab {
 			const module = row.getAttribute("data-opc-module") ?? "";
 			const group = row.getAttribute("data-opc-group") ?? "";
 			if (tab.modules?.includes(module)) return true;
-			if (SETTINGS_TABS.some((x) => x.modules?.includes(module))) return false;
+			if (SETTINGS_TABS.some((x) => !x.shared && x.modules?.includes(module))) return false;
 			return !!tab.groups?.includes(group);
 		};
+		// A tab showing a part of a module: the rest of that module's options are hidden.
+		this.containerEl.toggleAttribute("data-opc-part", !!tab.part);
+		for (const el of Array.from(this.containerEl.querySelectorAll<HTMLElement>(".opc-part-shown"))) el.removeClass("opc-part-shown");
+		if (tab.part) for (const el of Array.from(this.containerEl.querySelectorAll<HTMLElement>(`.${tab.part}`))) el.addClass("opc-part-shown");
 		const isRow = ".setting-item[data-opc-tab], .setting-item[data-opc-module]";
 		for (const row of Array.from(this.containerEl.querySelectorAll<HTMLElement>(isRow))) row.toggleClass(TAB_HIDDEN, !shows(row));
 		for (const groupEl of Array.from(this.containerEl.querySelectorAll<HTMLElement>(".setting-group"))) {

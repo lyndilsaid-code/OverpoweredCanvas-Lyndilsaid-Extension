@@ -293,3 +293,7 @@ button.opc-settings-tab-part { height: auto; min-height: 26px; padding: 2px var(
 .opc-module-options .setting-item-control { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; row-gap: var(--size-4-1); }
 .setting-item[data-opc-module] > .setting-item-info { min-width: 10em; }
 .setting-item.opc-settings-flash { outline: 2px solid var(--interactive-accent); outline-offset: 2px; border-radius: var(--radius-s); transition: outline-color 0.3s; }
+/* A settings tab showing one part of a module (Schema): the module's other options are hidden. */
+[data-opc-part] .opc-module-options:has(> .opc-part-shown) > :not(.opc-part-shown) {
+	display: none;
+}

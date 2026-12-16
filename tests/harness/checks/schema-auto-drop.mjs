@@ -50,7 +50,10 @@ export async function run(page, h) {
 	if (err) return `child below: ${err}`;
 	n = await nodes(page);
 	if (!(n.N.y > n.A.y + n.A.h)) return `child below: N not under A ${JSON.stringify(n)}`;
-	if (!(await h.shapes()).some((s) => s.kind === "conseq" && s.form === "arrow")) return "child below: no arrow";
+	// Mind map mode (16 Dec 15:49): a real connector from A to N, as in the mind map (no arrow sign).
+	const edges = await page.evaluate(() => [...window.canvasRef.edges.values()].map((e) => [e.from.node.id, e.to.node.id, e.from.side]));
+	if (!edges.some(([f, t, side]) => f === "A" && t === "N" && side === "bottom")) return `child below: no connector from A to N ${JSON.stringify(edges)}`;
+	if ((await h.shapes()).some((s) => s.kind === "conseq")) return "child below: an arrow sign was drawn as well as the connector";
 	h.expect(await h.outline(), "A\n  N\nM\nB", "outline after child below");
 	for (const a of ["A", "B", "M", "N"]) for (const b of ["A", "B", "M", "N"]) if (a < b && overlap(n[a], n[b])) return `${a} overlaps ${b}`;
 	return null;
