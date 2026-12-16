@@ -287,9 +287,13 @@ and lift it on an indicator: a strip along a side, whose two halves mean **child
 boxes follow their cards (stepped round their rows, growing and shrinking as cards come and go); the cards around make
 room; inside a box, **Box with this** makes a sub-group under a level-2 bar from border to border. Dots between cards
 appear by themselves across the gap (⋮ side by side, ⋯ one under the other). With several cards selected, **Group**
-puts them side by side in reading order in a box of their own (same level). Drag a card to a box's border (the
-choices sit outside it) for **Title of this section**, **New section here** (the box grows on that side, with a bar),
-**Child box** or **Sibling box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
+puts them side by side in reading order in a box of their own (same level). The **Mind map / Standard** switch in the
+schema bar changes what a card dropped on a card offers: child, sibling and Box with this, or just Left, Right, Above,
+Below (no arrow, no new box). Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
+tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
+**Sibling box**. Inside a box the section under the finger lights up: **Into this section** (after its last card), near
+a line **Above the line** / **Below the line**, or **Title of this section** (at its top left, framed in its corner).
+A box cut by lines stays a rectangle. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
 level (**Automatic**: purple, blue, green, yellow, pink, light blue, orange for levels 1–7); tap the icon for its
 presets (settings: **Symbol presets**, eight to start with, black included, editable; a box's border is drawn thicker than the bars of the same preset). Bars route around the cards

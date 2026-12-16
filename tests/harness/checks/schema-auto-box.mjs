@@ -58,7 +58,9 @@ export async function run(page, h) {
 	err = await dragTo(page, h, { x: 260, y: 230 }, { x: mid, y: top }, '.opc-schema-zone[data-opt*="\\"title\\""]', "2-title", { x: 100, y: top - 90 });
 	if (err) return `title: ${err}`;
 	n = await nodes(page);
-	if (!(n.T.y < top && n.T.y + n.T.h > top)) return `title: T not on the top border (${JSON.stringify(n.T)}, top ${top})`;
+	// In a tab on the top border, at its left (16 Dec): just above it, framed.
+	if (!(n.T.y + n.T.h <= top + 1 && n.T.y + n.T.h > top - 30)) return `title: T not in a tab on the top border (${JSON.stringify(n.T)}, top ${top})`;
+	if (!(await h.shapes()).some((s) => s.kind === "head" && s.frame === "tab" && s.card === "T")) return "title: no tab frame for T";
 	h.expect(await h.outline(), "#1 T\n  A\n  M\nS", "outline with the title");
 	// 3. S onto the box's right border, inside: a new section.
 	shapes = await h.shapes();

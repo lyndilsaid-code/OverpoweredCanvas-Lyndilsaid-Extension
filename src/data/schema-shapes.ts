@@ -86,6 +86,13 @@ export interface SchemaHead extends SchemaPlace, SchemaLook {
 	at: Pt;
 	/** The card it marks (found again from `at` when missing). */
 	card?: string;
+	/**
+	 * Automatic mode titles (user, 16 Dec): instead of an H, a frame round the card. "tab": the card is
+	 * the title of box `box`, in a tab on its top border; "corner": the title of the section it sits
+	 * in, framed in its top-left corner.
+	 */
+	frame?: "tab" | "corner";
+	box?: string;
 }
 
 export interface SchemaLink extends SchemaPlace, SchemaLook {

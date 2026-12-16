@@ -12,9 +12,9 @@ import { convert } from "../../geometry/frames";
 import type { SchemaShape } from "../../data/schema-shapes";
 import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } from "../schema/geometry";
 import { interpret } from "../schema/interpret";
-import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaItem, SchemaLink } from "../schema/model";
+import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaHead, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
-import { adaptBars, applyAuto, applyDrop, fitBoxes, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { adaptBars, applyAuto, applyDrop, fitBoxes, tabMoves, titleFrame, boxAt, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -793,9 +793,23 @@ export class SchemaTool {
 						g.fill();
 					}
 					break;
-				case "head":
-					this.tag(g, S(s.at), "H", th, true);
+				case "head": {
+					// A title's frame round its card (a tab on the box, or an L in its section's corner).
+					const c = s.frame && s.card ? cards.get(s.card) : undefined;
+					const fr = c ? titleFrame(s as SchemaHead, c, shapes as readonly SchemaShape[], this.gap()) : null;
+					if (fr) {
+						if (s.frame === "tab") {
+							const box = shapes.find((x) => x.kind === "box" && x.id === (s as SchemaHead).box);
+							const bl = box ? lookOf(box as SchemaShape, shapes as readonly SchemaShape[], presets) ?? (box as { color?: string; width?: number }) : null;
+							if (bl) {
+								g.strokeStyle = bl.color ?? th.text;
+								g.lineWidth = bl.width ?? 3;
+							}
+						}
+						path(fr);
+					} else if (!s.frame) this.tag(g, S(s.at), "H", th, true);
 					break;
+				}
 				case "link": {
 					// The part inside the box it starts from is not shown.
 					const from = cards.get(s.from);
@@ -997,17 +1011,35 @@ export class SchemaTool {
 		const st = this.autoState();
 		const moved = st.shapes.map((s) => (ids.has(s.id) ? mapShape(s, map) : s));
 		const fitted = fitBoxes(st.cards, moved, st.gap) ?? moved;
-		this.commitLocal(new Map(), adaptBars(st.cards, fitted, st.gap) ?? fitted);
+		const next = adaptBars(st.cards, fitted, st.gap) ?? fitted;
+		this.commitLocal(tabMoves(st.cards, next, st.gap), next);
 	}
 
 	/** Bars that cards now sit on step round them (after cards were moved freely). */
-	adaptBars(): boolean {
+	adaptBars(moved: readonly string[] = []): boolean {
 		const st = this.autoState();
+		// A title dragged away from its box is a title no more (its frame goes); one let go near it goes back in.
+		const g = st.gap;
+		const byId = new Map(st.cards.map((c) => [c.id, c]));
+		let shapes: readonly SchemaShape[] = st.shapes;
+		const dropped = shapes.filter((s) => {
+			if (s.kind !== "head" || !s.frame || !s.card) return false;
+			const c = byId.get(s.card);
+			if (!c) return true;
+			if (!moved.includes(s.card)) return false;
+			if (s.frame === "corner") return !boxAt(shapes, center(c));
+			const box = shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === s.box);
+			if (!box) return true;
+			const B = boxRect(box);
+			return Math.abs(c.x - B.x) > 3 * g || Math.abs(c.y + c.h - B.y) > 3 * g;
+		});
+		if (dropped.length) shapes = shapes.filter((s) => !dropped.includes(s));
 		// Boxes fit the cards they now hold first, then bars step round cards put on them.
-		const fitted = fitBoxes(st.cards, st.shapes, st.gap);
-		const next = adaptBars(st.cards, fitted ?? st.shapes, st.gap) ?? fitted;
-		if (!next) return false;
-		this.commitLocal(new Map(), next);
+		const fitted = fitBoxes(st.cards, shapes, g);
+		const next = adaptBars(st.cards, fitted ?? shapes, g) ?? fitted ?? (dropped.length ? shapes : null);
+		const tabs = tabMoves(st.cards, next ?? shapes, g);
+		if (!next && !tabs.size) return false;
+		this.commitLocal(tabs, next ?? shapes);
 		return true;
 	}
 
@@ -1341,7 +1373,8 @@ export function autoDotSpots(cards: readonly { id: string; x: number; y: number;
 		return false;
 	};
 	// A box's title (a card across its outline) is not one of a row.
-	const titles = new Set(cards.filter((c) => boxes.some((b) => { const r = boxRect(b); const inX = c.x < r.x + r.w && c.x + c.w > r.x; const inY = c.y < r.y + r.h && c.y + c.h > r.y; return inX && inY && !(c.x >= r.x && c.y >= r.y && c.x + c.w <= r.x + r.w && c.y + c.h <= r.y + r.h); })).map((c) => c.id));
+	const framed = shapes.filter((x): x is SchemaHead => x.kind === "head" && !!x.frame && !!x.card).map((x) => x.card!);
+	const titles = new Set([...framed, ...cards.filter((c) => boxes.some((b) => { const r = boxRect(b); const inX = c.x < r.x + r.w && c.x + c.w > r.x; const inY = c.y < r.y + r.h && c.y + c.h > r.y; return inX && inY && !(c.x >= r.x && c.y >= r.y && c.x + c.w <= r.x + r.w && c.y + c.h <= r.y + r.h); })).map((c) => c.id)]);
 	// Only neighbours near enough are paired (sorted sweeps: a page holds hundreds of cards, and
 	// this runs on every frame; pairing all of them froze the iPad while dragging, 16 Dec).
 	const byX = [...cards].sort((p, q) => p.x - q.x);

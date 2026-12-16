@@ -102,6 +102,15 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	const titleOfBox = new Map<Region, SchemaCard>();
 	const used = new Set<string>();
 	const touches = (r: Rect, line: Pt[], closed: boolean) => touchDistance(r, line, closed) <= tol;
+	// A card in a tab on a box's top border (automatic mode) is that box's title.
+	for (const h of heads) {
+		if (h.frame !== "tab" || !h.box || !h.card) continue;
+		const r = regionById.get(h.box);
+		const card = cards.find((c) => c.id === h.card);
+		if (!r || !card || titleOfBox.has(r)) continue;
+		titleOfBox.set(r, card);
+		used.add(card.id);
+	}
 	// Cards straddling a box's outline are its title (the topmost one).
 	for (const r of regions) {
 		if (!r.box) continue;
@@ -171,6 +180,17 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	const zoneLevel = new Map<Zone, number>();
 	for (const [r, zones] of zonesOf) {
 		for (const z of zones) {
+			// A card framed in the section's corner (automatic mode) is its title.
+			const framed = heads.find((h) => {
+				if (h.frame !== "corner" || !h.card || used.has(h.card)) return false;
+				const c = cards.find((x) => x.id === h.card);
+				return !!c && regionAt(center(rectOf(c))) === r && zoneAt(r, center(rectOf(c))) === z;
+			});
+			if (framed) {
+				zoneTitle.set(z, cards.find((x) => x.id === framed.card)!);
+				used.add(framed.card!);
+				continue;
+			}
 			// Tags on the region's own bars count for the section they hang into.
 			const candidates: { card: SchemaCard; y: number }[] = [];
 			for (const c of cardsIn(r)) {
@@ -233,6 +253,7 @@ export function interpret(input: SchemaInput): SchemaItem[] {
 	// ---- heading marks ----
 	const marked = new Set<string>();
 	for (const h of heads) {
+		if (h.frame) continue;
 		const card = h.card ? cards.find((c) => c.id === h.card) : nearestCard(cards, h.at, typical);
 		if (card) marked.add(card.id);
 	}

@@ -114,12 +114,12 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		console.log(JSON.stringify(outline(cards, shapes)));
 	});
 
-	it("title of a box: on its top border, heading of what it holds", () => {
+	it("title of a box: in a tab on its top border (16 Dec), heading of what it holds", () => {
 		const s = state([card("A", 20, 20), card("B", 140, 20), M], [box("X", 0, 0, 260, 90)]);
 		const { cards, shapes } = after(s, ["M"], { kind: "title", box: "X" });
 		const m = cards.find((c) => c.id === "M")!;
-		expect(m.y).toBeLessThan(0);
-		expect(m.y + m.h).toBeGreaterThan(0);
+		expect(m.y + m.h).toBeLessThanOrEqual(0);
+		expect(m.y + m.h).toBeGreaterThan(-G);
 		expect(outline(cards, shapes)).toEqual([["M", ["A", "B"]]]);
 	});
 
@@ -271,5 +271,60 @@ describe("schema symbols placed from the palette", () => {
 		expect(get("C").x).toBeGreaterThan(get("B").x + 100);
 		expect(r.shapes.filter((x) => x.kind === "box").length).toBe(1);
 		expect(outline(cards, r.shapes)).toEqual(["A", "B", "C", "Z"]);
+	});
+});
+
+describe("schema titles, sections and standard indicators (16 Dec)", () => {
+	const M = card("M", 900, 900);
+	const bar = (id: string, y: number, x0: number, x1: number, level?: number): SchemaShape => ({ id, kind: "bar", pts: [{ x: x0, y }, { x: x1, y }], ...(level ? { tags: [{ level, at: { x: x0 + 20, y: y + 10 } }] } : {}) }) as SchemaShape;
+
+	it("standard indicators: beside the card on four sides, no box and no arrow", () => {
+		const s = state([card("A", 0, 0), M]);
+		const opts = dropOptions(s, { card: "A" }, new Set(["M"]), "standard");
+		expect(opts.map((o) => o.kind)).toEqual(["beside", "beside", "beside", "beside"]);
+		const { cards, shapes } = after(s, ["M"], { kind: "beside", side: "right", target: "A" });
+		expect(cards.find((c) => c.id === "M")).toMatchObject({ x: 120, y: 0 });
+		expect(shapes.length).toBe(0);
+	});
+
+	it("title of a box: the card sits in a tab on the top border, at its left, and heads the box", () => {
+		const s = state([card("A", 20, 20), card("B", 140, 20), M], [box("X", 0, 0, 260, 90)]);
+		expect(dropOptions(s, { box: "X", sections: [{ x: 0, y: 0, w: 260, h: 90 }] }, new Set(["M"])).map((o) => o.kind)).toEqual(["into", "title"]);
+		const { cards, shapes } = after(s, ["M"], { kind: "title", box: "X" });
+		const m = cards.find((c) => c.id === "M")!;
+		const b = boxRect(shapes.find((x): x is SchemaBox => x.kind === "box")!);
+		expect(m.y + m.h).toBeLessThanOrEqual(b.y);
+		expect(m.x).toBeGreaterThanOrEqual(b.x);
+		expect(m.x).toBeLessThan(b.x + G);
+		expect(shapes.some((x) => x.kind === "head" && x.frame === "tab" && x.card === "M")).toBe(true);
+		expect(outline(cards, shapes)).toEqual([["M", ["A", "B"]]]);
+	});
+
+	it("near a line inside a box: into the section above or below it, or as its title", () => {
+		const shapes = [box("X", 0, 0, 260, 200), bar("L", 100, 0, 260)];
+		const s = state([card("A", 20, 20), card("B", 20, 120), M], shapes);
+		const h = hoverAt(s, new Set(["M"]), { x: 200, y: 102 }, 10);
+		expect(h && "sections" in h && h.sections.length).toBe(2);
+		const opts = dropOptions(s, h!, new Set(["M"]));
+		expect(opts.map((o) => o.kind)).toEqual(["into", "title", "into", "secTitle"]);
+		// Below the line: after B, in its row.
+		const below = after(s, ["M"], opts[2]!);
+		expect(below.cards.find((c) => c.id === "M")).toMatchObject({ x: 140, y: 120 });
+		expect(outline(below.cards, below.shapes)).toEqual(["A", "B", "M"]);
+		// Title of the section below the line: framed in its corner, B under it.
+		const t = after(s, ["M"], opts[3]!);
+		const m = t.cards.find((c) => c.id === "M")!;
+		expect(m.y).toBeGreaterThan(100);
+		expect(t.cards.find((c) => c.id === "B")!.y).toBeGreaterThan(m.y + m.h);
+		expect(t.shapes.some((x) => x.kind === "head" && x.frame === "corner" && x.card === "M")).toBe(true);
+		expect(outline(t.cards, t.shapes)).toEqual(["A", ["M", ["B"]]]);
+	});
+
+	it("inside a box away from lines: into its section, after the last card", () => {
+		const s = state([card("A", 20, 20), M], [box("X", 0, 0, 300, 90)]);
+		const h = hoverAt(s, new Set(["M"]), { x: 250, y: 45 }, 10);
+		expect(h && "sections" in h && h.sections.length).toBe(1);
+		const { cards } = after(s, ["M"], dropOptions(s, h!, new Set(["M"]))[0]!);
+		expect(cards.find((c) => c.id === "M")).toMatchObject({ x: 140, y: 20 });
 	});
 });

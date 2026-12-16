@@ -37,7 +37,20 @@ export type DropOption =
 	| { kind: "sibling" | "child"; side: Side; target: string }
 	| { kind: "group"; target: string }
 	| { kind: "title"; box: string }
-	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string };
+	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string }
+	/** Standard indicators (user, 16 Dec): just beside the card, no arrow and no box of their own. */
+	| { kind: "beside"; side: Side; target: string }
+	/** Into the section of a box at `at` (after its last card), or as that section's title (framed in its corner). */
+	| { kind: "into" | "secTitle"; box: string; at: Pt };
+
+/** Which indicators a card dropped on a card shows: mind map (child, sibling, box) or standard (beside it). */
+export type DropStyle = "map" | "standard";
+
+/** What the finger is over while dragging: a card, a box's border, or the inside of a box (one section, or the two beside a bar). */
+export type Hover = { card: string } | { box: string; side: Side } | { box: string; sections: Rect[]; bar?: string };
+
+/** A title's frame: room between the card and its frame. */
+export const titlePad = (g: number) => g * 0.35;
 
 export interface DropResult {
 	/** New top-left corners of the cards that move (the dropped ones included). */
@@ -252,8 +265,38 @@ class Plan {
 
 // ------------------------------------------------------------------------------------- drops
 
-/** What a point while dragging is over: a card (not a dragged one) or the border of a box. */
-export function hoverAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, near: number): { card: string } | { box: string; side: Side } | null {
+/** The bars drawn inside a box (not those of boxes inside it). */
+function barsOf(shapes: readonly SchemaShape[], box: SchemaBox): SchemaBar[] {
+	return shapes.filter((s): s is SchemaBar => s.kind === "bar" && s.pts.every((q) => inside(box.pts, q) || toEdge(box.pts, q) < 1.5) && boxAt(shapes, center(boundsOf(s.pts)))?.id === box.id);
+}
+
+/** The section of a box a point is in: the box cut by its bars (the nearest runs round the point), and the bar above it. */
+export function sectionAt(shapes: readonly SchemaShape[], box: SchemaBox, p: Pt): { r: Rect; top: SchemaBar | null } {
+	const B = boxRect(box);
+	let t = B.y;
+	let b = B.y + B.h;
+	let l = B.x;
+	let r = B.x + B.w;
+	let top: SchemaBar | null = null;
+	for (const bar of barsOf(shapes, box))
+		for (let i = 1; i < bar.pts.length; i++) {
+			const a = bar.pts[i - 1]!;
+			const c = bar.pts[i]!;
+			if (Math.abs(a.y - c.y) < EPS && p.x >= Math.min(a.x, c.x) - EPS && p.x <= Math.max(a.x, c.x) + EPS) {
+				if (a.y <= p.y && a.y > t) {
+					t = a.y;
+					top = bar;
+				} else if (a.y > p.y && a.y < b) b = a.y;
+			} else if (Math.abs(a.x - c.x) < EPS && p.y >= Math.min(a.y, c.y) - EPS && p.y <= Math.max(a.y, c.y) + EPS) {
+				if (a.x <= p.x && a.x > l) l = a.x;
+				else if (a.x > p.x && a.x < r) r = a.x;
+			}
+		}
+	return { r: { x: l, y: t, w: r - l, h: b - t }, top };
+}
+
+/** What a point while dragging is over: a card (not a dragged one), the border of a box, or the inside of a box. */
+export function hoverAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, near: number): Hover | null {
 	let card: AutoCard | null = null;
 	for (const c of state.cards) {
 		if (moving.has(c.id)) continue;
@@ -273,18 +316,56 @@ export function hoverAt(state: AutoState, moving: ReadonlySet<string>, p: Pt, ne
 		];
 		for (const [side, d] of ds) if (d <= near && (!best || d < best.d)) best = { box: s.id, side, d };
 	}
-	return best ? { box: best.box, side: best.side } : null;
+	if (best) return { box: best.box, side: best.side };
+	// Inside a box: its section (user, 16 Dec: cards go into a section, above or below a line, or head it).
+	const home = boxAt(state.shapes, p);
+	if (!home) return null;
+	for (const bar of barsOf(state.shapes, home))
+		for (let i = 1; i < bar.pts.length; i++) {
+			const a = bar.pts[i - 1]!;
+			const c = bar.pts[i]!;
+			if (segDistPt(p, a, c) > near) continue;
+			const horiz = Math.abs(a.y - c.y) < EPS;
+			const off = near * 1.5;
+			const before = sectionAt(state.shapes, home, horiz ? { x: p.x, y: a.y - off } : { x: a.x - off, y: p.y }).r;
+			const after = sectionAt(state.shapes, home, horiz ? { x: p.x, y: a.y + off } : { x: a.x + off, y: p.y }).r;
+			return { box: home.id, sections: [before, after], bar: bar.id };
+		}
+	return { box: home.id, sections: [sectionAt(state.shapes, home, p).r] };
+}
+
+/** A box already has a title: a card across its top border, or one in a tab on it. */
+function titled(state: AutoState, box: SchemaBox, moving: ReadonlySet<string>): boolean {
+	const tab = state.shapes.some((s) => s.kind === "head" && s.frame === "tab" && s.box === box.id && !!s.card && !moving.has(s.card) && state.cards.some((c) => c.id === s.card));
+	return tab || state.cards.some((c) => !moving.has(c.id) && crossesRect(rectOf(c), boxRect(box)));
 }
 
 /** The options an indicator set offers for what is under the point. */
-export function dropOptions(state: AutoState, hover: NonNullable<ReturnType<typeof hoverAt>>, moving: ReadonlySet<string> = new Set()): DropOption[] {
+export function dropOptions(state: AutoState, hover: Hover, moving: ReadonlySet<string> = new Set(), style: DropStyle = "map"): DropOption[] {
 	if ("card" in hover) {
 		const t = hover.card;
+		if (style === "standard") return SIDES.map((side): DropOption => ({ kind: "beside", side, target: t }));
 		return [{ kind: "group", target: t }, ...SIDES.flatMap((side): DropOption[] => [{ kind: "child", side, target: t }, { kind: "sibling", side, target: t }])];
+	}
+	if ("sections" in hover) {
+		const b = state.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === hover.box);
+		if (!b) return [];
+		const B = boxRect(b);
+		const out: DropOption[] = [];
+		for (const S of hover.sections) {
+			const at = center(S);
+			out.push({ kind: "into", box: hover.box, at });
+			if (moving.size !== 1) continue;
+			// The whole top of the box: its title, in a tab; any other section: framed in its corner.
+			const whole = Math.abs(S.y - B.y) < EPS && Math.abs(S.x - B.x) < EPS && Math.abs(S.w - B.w) < EPS;
+			if (whole && !titled(state, b, moving)) out.push({ kind: "title", box: hover.box });
+			else if (!whole) out.push({ kind: "secTitle", box: hover.box, at });
+		}
+		return out;
 	}
 	const { box, side } = hover;
 	const b = state.shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === box);
-	const hasTitle = !!b && state.cards.some((c) => !moving.has(c.id) && crossesRect(rectOf(c), boxRect(b)));
+	const hasTitle = !!b && titled(state, b, moving);
 	return [...(side === "top" && !hasTitle ? [{ kind: "title", box } as DropOption] : []), { kind: "section", side, box }, { kind: "childBox", side, box }, { kind: "siblingBox", side, box }];
 }
 
@@ -315,6 +396,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 
 	switch (opt.kind) {
 		case "sibling":
+		case "beside":
 		case "child": {
 			const t0 = plan.cards.get(opt.target);
 			if (!t0) return null;
@@ -348,7 +430,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				plan.shapes.push(arrow);
 			}
 			// Two cards put together outside any box: the box is born with them (user, 16 Dec).
-			if (!plan.boxesAround(center(t)).length) {
+			if (opt.kind !== "beside" && !plan.boxesAround(center(t)).length) {
 				const R = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), g);
 				const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R), look: AUTO_LOOK, fit: true };
 				plan.clear(R, new Set([opt.target, ...movingIds]), g, box.id);
@@ -379,17 +461,50 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			break;
 		}
 		case "title": {
+			// In a tab on the box's top border, at its left (user, 15 Dec drawing): the box stays as it is.
 			const box = plan.box(opt.box);
 			if (!box) return null;
 			const b = boxRect(box);
-			place = { x: b.x + g, y: b.y - M.h / 2 };
-			// What is inside under the title's lower half goes down.
-			const top = Math.min(...[...plan.cards.values()].filter((c) => inside(box.pts, center(c))).map((c) => c.y), Infinity);
-			const need = b.y + M.h / 2 + g - top;
-			if (Number.isFinite(top) && need > 0) {
-				const keepTop = b.y + EPS;
-				plan.insertSpace("y", keepTop, need, [b.x, b.x + b.w]);
+			const tp = titlePad(g);
+			place = { x: b.x + tp, y: b.y - M.h - tp };
+			const tab: Rect = { x: b.x, y: place.y - tp, w: M.w + 2 * tp, h: M.h + 2 * tp };
+			plan.clear(tab, fixed, g, box.id);
+			plan.shapes = plan.shapes.filter((x) => !(x.kind === "head" && x.frame === "tab" && x.box === box.id));
+			plan.shapes.push({ id: state.newId(), kind: "head", frame: "tab", box: box.id, card: movingIds[0]!, at: { ...place }, look: AUTO_LOOK } as SchemaHead);
+			break;
+		}
+		case "into": {
+			// Into a section (above or below a line): after its last card, in its last row.
+			const box = plan.box(opt.box);
+			if (!box) return null;
+			const S = sectionAt(plan.shapes, box, opt.at).r;
+			const inS = [...plan.cards.values()].filter((c) => {
+				const m = center(c);
+				return m.x > S.x && m.x < S.x + S.w && m.y > S.y && m.y < S.y + S.h && plan.boxesAround(m)[0]?.id === box.id;
+			});
+			if (!inS.length) {
+				place = { x: S.x + g, y: S.y + g };
+				plan.insertSpace("y", S.y + g / 2, M.h + g, [S.x, S.x + S.w]);
+				break;
 			}
+			const lastTop = Math.max(...inS.map((c) => c.y));
+			const row = inS.filter((c) => c.y + c.h > lastTop + EPS);
+			const last = row.sort((a, b) => a.x + a.w - (b.x + b.w))[row.length - 1]!;
+			plan.insertSpace("x", last.x + last.w + EPS, M.w + g, [last.y, last.y + last.h]);
+			place = { x: last.x + last.w + g, y: last.y };
+			break;
+		}
+		case "secTitle": {
+			// The section's title, framed in its top-left corner: its cards go down to make room.
+			const box = plan.box(opt.box);
+			if (!box) return null;
+			const S = sectionAt(plan.shapes, box, opt.at).r;
+			const tp = titlePad(g);
+			plan.insertSpace("y", S.y + EPS, M.h + 2 * tp + g * 0.5, [S.x + EPS, S.x + S.w - EPS]);
+			// In line with the section's cards (their column), just under the line.
+			place = { x: S.x + g, y: S.y + tp };
+			plan.shapes = plan.shapes.filter((x) => !(x.kind === "head" && x.card === movingIds[0]));
+			plan.shapes.push({ id: state.newId(), kind: "head", frame: "corner", card: movingIds[0]!, at: { ...place }, look: AUTO_LOOK } as SchemaHead);
 			break;
 		}
 		case "section": {
@@ -470,6 +585,11 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 	const final = state.cards.map((c) => ({ ...rectOf(c), ...(moves.get(c.id) ?? {}) }));
 	plan.shapes = fitBoxes(final, plan.shapes, g) ?? plan.shapes;
 	plan.shapes = adaptBars(final, plan.shapes, g) ?? plan.shapes;
+	// Box titles stay in their tab, at the top left of their box.
+	for (const [id, at] of tabMoves(final.map((c, i) => ({ ...c, id: state.cards[i]!.id })), plan.shapes, g)) {
+		moves.set(id, at);
+		if (fixed.has(id)) place = { x: at.x - (moving.find((c) => c.id === id)!.x - M.x), y: at.y - (moving.find((c) => c.id === id)!.y - M.y) };
+	}
 	return { moves, shapes: plan.shapes, placed: { x: place.x, y: place.y, w: M.w, h: M.h } };
 }
 
@@ -1177,6 +1297,42 @@ export function levelOf(s: SchemaShape, shapes: readonly SchemaShape[]): number 
 	return levelAt(shapes, center(boundsOf(shapePoints(s))), s.id);
 }
 
+/** Where box titles in a tab must be (the top left of their box, above it) when they are not there. */
+export function tabMoves(cards: readonly AutoCard[], shapes: readonly SchemaShape[], g: number): Map<string, Pt> {
+	const out = new Map<string, Pt>();
+	const tp = titlePad(g);
+	for (const s of shapes) {
+		if (s.kind !== "head" || s.frame !== "tab" || !s.box || !s.card) continue;
+		const box = shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === s.box);
+		const c = cards.find((x) => x.id === s.card);
+		if (!box || !c) continue;
+		const B = boxRect(box);
+		const at = { x: B.x + tp, y: B.y - c.h - tp };
+		if (Math.abs(at.x - c.x) > 0.5 || Math.abs(at.y - c.y) > 0.5) out.set(c.id, at);
+	}
+	return out;
+}
+
+/** The frame of a title (head with a frame) round its card: a tab on the box's top border, or an L in its section's corner. */
+export function titleFrame(s: SchemaHead, card: Rect, shapes: readonly SchemaShape[], g: number): Pt[] | null {
+	const tp = titlePad(g);
+	const L = card.x - tp;
+	const R = card.x + card.w + tp;
+	const T = card.y - tp;
+	const Bt = card.y + card.h + tp;
+	if (s.frame === "tab") {
+		const box = shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === s.box);
+		if (!box) return null;
+		const top = boxRect(box).y;
+		// Left with its card far from the box: no tab.
+		if (Math.abs(Bt - top) > g * 2) return null;
+		return [{ x: L, y: top }, { x: L, y: T }, { x: R, y: T }, { x: R, y: top }];
+	}
+	// An L from the section's left border (a box keeps g inside its outline) to its line above.
+	if (s.frame === "corner") return [{ x: card.x - g, y: Bt }, { x: R, y: Bt }, { x: R, y: T }];
+	return null;
+}
+
 /** A box's border: thicker than the bars of its preset, so the box reads clearly (user, 16 Dec). */
 export function boxWidth(w: number): number {
 	return Math.max(3, w * 1.25);
@@ -1221,7 +1377,8 @@ export function fitBoxes(cards: readonly Rect[] | readonly AutoCard[], shapes: r
 			...inner.filter((o) => !inner.some((q) => q !== o && inside(q.pts, center(boundsOf(o.pts))) && area(q.pts) > area(o.pts))).map((o) => boundsOf(o.pts)),
 		];
 		if (!items.length) continue;
-		const pts = stepOutline(items, g, titles[0]);
+		// A box cut into sections by lines stays a rectangle (its sections read as rectangles, 16 Dec drawing).
+		const pts = barsOf(out, box).length ? rectPoly(stepBounds(items, g, titles[0])) : stepOutline(items, g, titles[0]);
 		if (pts.length === box.pts.length && pts.every((q, i) => Math.abs(q.x - box.pts[i]!.x) < EPS && Math.abs(q.y - box.pts[i]!.y) < EPS)) continue;
 		changed = true;
 		const next: SchemaBox = { ...box, pts, form: pts.length === 4 ? "rect" : "poly" };
@@ -1252,6 +1409,11 @@ export function fitBoxes(cards: readonly Rect[] | readonly AutoCard[], shapes: r
 		});
 	}
 	return changed ? out : null;
+}
+
+/** The bounds of the stepped outline (a plain rectangle round the same rows). */
+function stepBounds(items: readonly Rect[], g: number, title?: Rect): Rect {
+	return boundsOf(stepOutline(items, g, title));
 }
 
 /** The stepped outline round rows of rectangles (pad g); a title card keeps the top border across its middle. */
