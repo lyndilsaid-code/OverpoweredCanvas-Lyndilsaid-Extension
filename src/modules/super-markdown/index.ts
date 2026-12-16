@@ -19,7 +19,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -45,6 +45,12 @@ const DEFAULTS: SuperMdSettings = {
 	offIndent: 3,
 	offWidth: 80,
 	scale: 1,
+	landscape: false,
+	columns: 1,
+	book: false,
+	bookLevel: 2,
+	pageFlow: "down",
+	colGap: 8,
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -82,6 +88,12 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			offIndent: num(s.offIndent, 1, 10, d.offIndent),
 			offWidth: num(s.offWidth, 30, 100, d.offWidth),
 			scale: num(s.scale, 0.4, 3, d.scale),
+			landscape: typeof s.landscape === "boolean" ? s.landscape : d.landscape,
+			columns: Math.round(num(s.columns, 1, 3, d.columns)),
+			book: typeof s.book === "boolean" ? s.book : d.book,
+			bookLevel: Math.round(num(s.bookLevel, 1, 6, d.bookLevel)),
+			pageFlow: s.pageFlow === "across" ? "across" : "down",
+			colGap: num(s.colGap, 2, 30, d.colGap),
 		};
 	},
 
@@ -273,6 +285,37 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setName(t("superMd.scale.name"))
 			.setDesc(t("superMd.scale.desc"))
 			.addSlider((s) => s.setLimits(0.4, 3, 0.05).setValue(ctx.settings.scale).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ scale: v })));
+		// Phase 3: pages, columns, book mode (for notes without their own: the bar's page button sets a note's own).
+		new Setting(el).setName(t("superMd.pages.heading")).setDesc(t("superMd.pages.desc")).setHeading();
+		new Setting(el)
+			.setName(t("superMd.page.landscape"))
+			.addToggle((tg) => tg.setValue(ctx.settings.landscape).onChange((v) => void ctx.updateSettings({ landscape: v })));
+		new Setting(el)
+			.setName(t("superMd.page.columns"))
+			.addDropdown((d) => {
+				for (const n of [1, 2, 3]) d.addOption(String(n), String(n));
+				d.setValue(String(ctx.settings.columns)).onChange((v) => void ctx.updateSettings({ columns: Number(v) }));
+			});
+		new Setting(el)
+			.setName(t("superMd.colGap.name"))
+			.addSlider((s) => s.setLimits(2, 30, 1).setValue(ctx.settings.colGap).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ colGap: v })));
+		new Setting(el)
+			.setName(t("superMd.page.flow"))
+			.addDropdown((d) =>
+				d
+					.addOption("down", t("superMd.page.down"))
+					.addOption("across", t("superMd.page.across"))
+					.setValue(ctx.settings.pageFlow)
+					.onChange((v) => void ctx.updateSettings({ pageFlow: v === "across" ? "across" : "down" })),
+			);
+		new Setting(el)
+			.setName(t("superMd.page.book"))
+			.setDesc(t("superMd.book.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.book).onChange((v) => void ctx.updateSettings({ book: v })))
+			.addDropdown((d) => {
+				for (const n of [1, 2, 3, 4, 5, 6]) d.addOption(String(n), t("superMd.book.level", { n: String(n) }));
+				d.setValue(String(ctx.settings.bookLevel)).onChange((v) => void ctx.updateSettings({ bookLevel: Number(v) }));
+			});
 		new Setting(el)
 			.setName(t("superMd.inkFolder.name"))
 			.setDesc(t("superMd.inkFolder.desc", { folder: inkFolderOf(ctx) }))

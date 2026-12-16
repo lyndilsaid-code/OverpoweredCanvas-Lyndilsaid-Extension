@@ -19,7 +19,7 @@ import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-pape
 import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, stillThere, toggleTask, type MdBlock } from "./blocks";
-import { flowBlocks, sheetTops, type FlowResult } from "./flow";
+import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
 import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 
@@ -58,6 +58,15 @@ export interface SurfaceSettings {
 	offWidth: number;
 	/** One size for everything (text, headings, symbols): times the text size. */
 	scale: number;
+	/** Phase 3, for notes without their own: landscape sheets, columns, book mode, pages going down or across. */
+	landscape: boolean;
+	columns: number;
+	book: boolean;
+	/** Book mode: headings up to this level run across the page. */
+	bookLevel: number;
+	pageFlow: "down" | "across";
+	/** Room between columns (mm). */
+	colGap: number;
 }
 
 export interface SurfaceHost {
@@ -149,8 +158,11 @@ export class MdSurface {
 	/** Each block's section index, depth and color slot. */
 	levels: LevelInfo[] = [];
 	private views: (BlockView | null)[] = [];
-	private flow: FlowResult = { placed: [], sheets: [] };
-	private tops: number[] = [];
+	private flow: SectionFlow = { placed: [], sheets: [] };
+	/** Where each sheet is (sheet px, from the first sheet's corner). */
+	private pos: { x: number; y: number }[] = [];
+	/** The page formats of the last layout (the note's own first). */
+	private formatList: PageFormatSpec[] = [];
 	cam: SmdCamera = { x: 0, y: 0, z: 1 };
 	private fitted = false;
 	private generation = 0;
@@ -397,51 +409,94 @@ export class MdSurface {
 		return this.views.some((v) => v && v.el.offsetHeight !== v.height);
 	}
 
+	/** The page formats: the note's own (0), then each page change in order, and which block starts each. */
+	private formats(): { formats: PageFormatSpec[]; starts: number[] } {
+		const s = this.settings;
+		const lay = this.inkFile.layout ?? {};
+		const make = (landscape: boolean, columns: number): PageFormatSpec => {
+			const [a, b] = PAPER_FORMATS[s.format] ?? PAPER_FORMATS.A4;
+			const w = Math.round((landscape ? Math.max(a, b) : Math.min(a, b)) * PX_PER_MM);
+			const h = Math.round((landscape ? Math.min(a, b) : Math.max(a, b)) * PX_PER_MM);
+			return { width: w, height: h, margin: Math.round(s.margin * PX_PER_MM), columns, gap: Math.round(s.colGap * PX_PER_MM), book: lay.book ?? s.book, bookLevel: s.bookLevel };
+		};
+		const docLandscape = lay.landscape ?? s.landscape;
+		const docColumns = lay.columns ?? s.columns;
+		const formats = [make(docLandscape, docColumns)];
+		const starts = [0];
+		const changes = (lay.pages ?? [])
+			.map((o) => ({ o, i: resolveAnchor(this.blocks, o.a, (k) => !!this.views[k]) }))
+			.filter((c) => c.i > 0)
+			.sort((a, b) => a.i - b.i);
+		for (const c of changes) {
+			if (starts.includes(c.i)) continue;
+			formats.push(make(c.o.landscape ?? docLandscape, c.o.columns ?? docColumns));
+			starts.push(c.i);
+		}
+		return { formats, starts };
+	}
+
 	/** Pours the blocks onto the sheets (again). */
 	layout(): void {
-		const pg = this.page();
 		const s = this.settings;
 		const em = this.em();
-		const text = pg.width - pg.margin * 2;
+		const { formats, starts } = this.formats();
+		this.formatList = formats;
+		const sectionOf = (i: number) => {
+			let k = 0;
+			starts.forEach((st, n) => {
+				if (i >= st) k = n;
+			});
+			return k;
+		};
+		const pg = formats[0]!;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
-		this.measure.style.width = `${text}px`;
-		const items = this.blocks.map((b, i) => {
+		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
+		const items: SectionItem[] = this.blocks.map((b, i) => {
 			const v = this.views[i];
+			const section = sectionOf(i);
+			const f = formats[section]!;
+			const across = spans(f, b.kind, b.level);
+			const text = across ? f.width - f.margin * 2 : columnWidth(f);
 			const d = b.kind === "item" ? (b.depth ?? 0) : 0;
 			let indent = 0;
 			let width = text;
-			if (b.kind === "item" && s.indentMode === "normal") {
+			// Past the edge needs the whole page: with columns, levels are indented.
+			const mode = s.indentMode === "off" && f.columns > 1 ? "normal" : s.indentMode;
+			if (b.kind === "item" && mode === "normal") {
 				indent = Math.min(d * ITEM_INDENT * em, text * 0.6);
 				width = text - indent;
-			} else if (b.kind === "item" && s.indentMode === "off") {
+			} else if (b.kind === "item" && mode === "off") {
 				// Deep levels go on past the page's edge, keeping their width.
 				indent = d * s.offIndent * em;
 				width = Math.max(text - indent, (text * s.offWidth) / 100);
 			}
 			if (v) v.el.style.width = `${width}px`;
-			return { kind: b.kind, indent, width, height: 0, hidden: !v };
+			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section };
 		});
-		// Heights at the sheet's text width (wherever the blocks are, their layout size is the same).
+		// Heights at their width (wherever the blocks are, their layout size is the same).
 		this.views.forEach((v, i) => {
 			if (!v) return;
 			v.height = v.el.offsetHeight;
 			items[i]!.height = v.height;
 		});
-		this.flow = flowBlocks(items, { ...pg, em });
-		this.tops = sheetTops(this.flow.sheets, this.settings.gap);
+		const flow = flowSections(items, formats, em);
+		this.flow = flow;
+		this.pos = sheetPositions(flow.sheets, s.gap, this.across());
 		// Sheets: as many as needed.
-		while (this.sheetEls.length < this.flow.sheets.length) {
-			const s = this.desk.createDiv({ cls: "opc-smd-sheet markdown-rendered" });
-			this.sheetEls.push(s);
+		while (this.sheetEls.length < flow.sheets.length) {
+			const el = this.desk.createDiv({ cls: "opc-smd-sheet markdown-rendered" });
+			this.sheetEls.push(el);
 		}
-		while (this.sheetEls.length > this.flow.sheets.length) this.sheetEls.pop()!.remove();
-		this.sheetEls.forEach((s, i) => {
-			s.style.width = `${pg.width}px`;
-			s.style.height = `${this.flow.sheets[i]}px`;
-			s.dataset.sheet = String(i);
+		while (this.sheetEls.length > flow.sheets.length) this.sheetEls.pop()!.remove();
+		this.sheetEls.forEach((el, i) => {
+			const sh = flow.sheets[i]!;
+			el.style.width = `${sh.width}px`;
+			el.style.height = `${sh.height}px`;
+			el.dataset.sheet = String(i);
+			el.toggleClass("is-landscape", sh.width > sh.height);
 		});
-		this.flow.placed.forEach((p, i) => {
+		flow.placed.forEach((p, i) => {
 			const v = this.views[i];
 			if (!v || !p) return;
 			const sheet = this.sheetEls[p.sheet]!;
@@ -458,6 +513,11 @@ export class MdSurface {
 		this.onLaid?.();
 	}
 
+	/** Pages go side by side (else one under the other). */
+	private across(): boolean {
+		return this.inkFile.layout?.across ?? this.settings.pageFlow === "across";
+	}
+
 	// ---------- the camera ----------
 
 	private sized(): void {
@@ -468,15 +528,24 @@ export class MdSurface {
 		this.place();
 	}
 
-	/** The sheet fills the view's width (the first tap of the fit button), from the top of the sheet shown. */
+	/** A sheet fills the view's width (the sheet in the middle of the view, or the first). */
 	fitWidth(keepPlace = true): void {
 		const w = this.el.clientWidth || 800;
-		const pg = this.page();
 		const pad = Math.min(24, w * 0.04);
-		const z = Math.max(MIN_ZOOM, (w - pad * 2) / pg.width);
-		const sheet = keepPlace ? this.sheetAt(this.cam.y + this.el.clientHeight / 2 / this.cam.z) : 0;
-		this.cam = { x: -pad / z, y: (this.tops[sheet] ?? 0) - pad / z, z };
+		const sheet = keepPlace ? this.sheetAt(this.cam.x + this.el.clientWidth / 2 / this.cam.z, this.cam.y + this.el.clientHeight / 2 / this.cam.z) : 0;
+		const sh = this.flow.sheets[sheet];
+		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		const z = Math.max(MIN_ZOOM, (w - pad * 2) / (sh?.width ?? this.page().width));
+		this.cam = { x: at.x - pad / z, y: at.y - pad / z, z };
 		this.place();
+	}
+
+	/** Shows a sheet (its top, at the zoom of now). */
+	showSheet(index: number): void {
+		const at = this.pos[Math.max(0, Math.min(index, this.pos.length - 1))];
+		if (!at) return;
+		const pad = 16 / this.cam.z;
+		this.animateTo({ ...this.cam, x: this.across() ? at.x - pad : this.cam.x, y: at.y - pad });
 	}
 
 	/** Zooms by `factor` around a view point. */
@@ -498,10 +567,16 @@ export class MdSurface {
 	private clamp(): void {
 		const vw = this.el.clientWidth / this.cam.z;
 		const vh = this.el.clientHeight / this.cam.z;
-		const total = (this.tops[this.tops.length - 1] ?? 0) + (this.flow.sheets[this.flow.sheets.length - 1] ?? 0);
-		const width = this.contentRight();
-		this.cam.x = Math.min(width - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
-		this.cam.y = Math.min(total - vh * 0.2, Math.max(-vh * 0.8, this.cam.y));
+		let right = 0;
+		let bottom = 0;
+		this.flow.sheets.forEach((sh, i) => {
+			const at = this.pos[i] ?? { x: 0, y: 0 };
+			right = Math.max(right, at.x + sh.width);
+			bottom = Math.max(bottom, at.y + sh.height);
+		});
+		right = Math.max(right, this.contentRight());
+		this.cam.x = Math.min(right - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
+		this.cam.y = Math.min(bottom - vh * 0.2, Math.max(-vh * 0.8, this.cam.y));
 	}
 
 	/** The text size (px at 100 %): the setting times the size multiplier. */
@@ -511,9 +586,8 @@ export class MdSurface {
 
 	/** How far right something is shown (blocks past the page's edge included). */
 	private contentRight(): number {
-		const pg = this.page();
-		let right = pg.width;
-		for (const p of this.flow.placed) if (p) right = Math.max(right, p.x + p.w + pg.margin);
+		let right = 0;
+		for (const p of this.flow.placed) if (p) right = Math.max(right, (this.pos[p.sheet]?.x ?? 0) + p.x + p.w + (this.formatList[0]?.margin ?? 0));
 		return right;
 	}
 
@@ -524,13 +598,21 @@ export class MdSurface {
 		this.settleTimer = window.setTimeout(() => this.el.removeClass("is-moving"), 180);
 	}
 
-	/** The sheet at a height (sheet px). */
-	sheetAt(y: number): number {
-		let found = 0;
-		this.tops.forEach((t, i) => {
-			if (y >= t - this.settings.gap / 2) found = i;
+	/** The sheet at a point (sheet px), or the nearest one. */
+	sheetAt(x: number, y: number): number {
+		let best = 0;
+		let bestD = Infinity;
+		this.flow.sheets.forEach((sh, i) => {
+			const at = this.pos[i] ?? { x: 0, y: 0 };
+			const dx = x < at.x ? at.x - x : x > at.x + sh.width ? x - at.x - sh.width : 0;
+			const dy = y < at.y ? at.y - y : y > at.y + sh.height ? y - at.y - sh.height : 0;
+			const d = dx + dy;
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
 		});
-		return found;
+		return best;
 	}
 
 	/** Moves the sheets for the camera and draws the ink. */
@@ -540,16 +622,18 @@ export class MdSurface {
 		const { x, y, z } = this.cam;
 		const vw = this.el.clientWidth;
 		const vh = this.el.clientHeight;
-		const width = this.page().width;
-		this.sheetEls.forEach((s, i) => {
-			const sx = (0 - x) * z;
-			const sy = ((this.tops[i] ?? 0) - y) * z;
-			const sh = (this.flow.sheets[i] ?? 0) * z;
-			const shown = sx < vw && sx + width * z > 0 && sy < vh && sy + sh > 0;
-			s.toggleClass("is-off", !shown);
-			if (shown) s.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
+		this.sheetEls.forEach((el, i) => {
+			const sh = this.flow.sheets[i];
+			const at = this.pos[i] ?? { x: 0, y: 0 };
+			const sx = (at.x - x) * z;
+			const sy = (at.y - y) * z;
+			// A block past the page's edge is seen beside the sheet too.
+			const right = Math.max(sh?.width ?? 0, this.contentRight() - at.x) * z;
+			const shown = !!sh && sx < vw && sx + right > 0 && sy < vh && sy + sh.height * z > 0;
+			el.toggleClass("is-off", !shown);
+			if (shown) el.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
 		});
-		const mid = this.sheetAt(y + vh / 2 / z);
+		const mid = this.sheetAt(x + vw / 2 / z, y + vh / 2 / z);
 		this.pageLabel.setText(this.flow.sheets.length ? `${mid + 1} / ${this.flow.sheets.length}` : "");
 		this.draw();
 	}
@@ -563,11 +647,12 @@ export class MdSurface {
 		if (i >= 0) {
 			const p = this.flow.placed[i];
 			if (!p) return null;
-			return { x: p.x, y: (this.tops[p.sheet] ?? 0) + p.y };
+			const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+			return { x: at.x + p.x, y: at.y + p.y };
 		}
 		if ("s" in s.a) {
-			const top = this.tops[Math.min(s.a.s, this.tops.length - 1)];
-			return top === undefined ? null : { x: 0, y: top };
+			const at = this.pos[Math.min(s.a.s, this.pos.length - 1)];
+			return at ? { ...at } : null;
 		}
 		return null;
 	}
@@ -670,12 +755,13 @@ export class MdSurface {
 			minY = Math.min(minY, p.y);
 			maxY = Math.max(maxY, p.y);
 		}
-		const top = this.tops[sheet] ?? 0;
+		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		const top = at.y;
 		const index = blockAt(this.flow.placed, sheet, (minY + maxY) / 2 - top);
 		const blocks = this.blocks;
 		const anchor = index >= 0 ? blockAnchor(blocks, index) : { s: sheet };
 		const place = index >= 0 ? this.flow.placed[index]! : null;
-		const ox = place ? place.x : 0;
+		const ox = at.x + (place ? place.x : 0);
 		const oy = top + (place ? place.y : 0);
 		const local = pts.map((p) => ({ ...p, x: (p.x - ox) / k, y: (p.y - oy) / k }));
 		const size = (tool === "highlighter" ? this.settings.hlSize : this.settings.penSize) / z / k;
@@ -792,7 +878,7 @@ export class MdSurface {
 	private placeEditor(): void {
 		const ed = this.editor;
 		if (!ed) return;
-		const pg = this.page();
+		const pg = this.formatList[0] ?? { ...this.page(), columns: 1, gap: 0 };
 		let sheet = this.sheetEls.length - 1;
 		let x = pg.margin;
 		let y = pg.margin;
@@ -806,7 +892,10 @@ export class MdSurface {
 			if (last) {
 				sheet = last.sheet;
 				y = last.y + last.h + this.em() * 0.75;
-				if (y > (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 40) y = Math.max(pg.margin, (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 80);
+				x = last.x;
+				w = last.w;
+				const h = this.flow.sheets[sheet]?.height ?? pg.height;
+				if (y > h - pg.margin - 40) y = Math.max(pg.margin, h - pg.margin - 80);
 			}
 		}
 		const s = this.sheetEls[Math.max(0, sheet)];
@@ -904,7 +993,7 @@ export class MdSurface {
 				return;
 			}
 			const w = this.toWorld(at.x, at.y);
-			this.gesture = { kind: "draw", id: e.pointerId, pts: [{ x: w.x, y: w.y, p: e.pressure || 0.5 }], sheet: this.sheetAt(w.y) };
+			this.gesture = { kind: "draw", id: e.pointerId, pts: [{ x: w.x, y: w.y, p: e.pressure || 0.5 }], sheet: this.sheetAt(w.x, w.y) };
 			this.draw();
 			return;
 		}
@@ -1031,11 +1120,13 @@ export class MdSurface {
 		}
 		// Below the last block (or on an empty note): a new block at the end.
 		const w = this.toWorld(vx, vy);
-		const sheet = this.sheetAt(w.y);
+		const sheet = this.sheetAt(w.x, w.y);
 		const lastIndex = this.flow.placed.reduce((acc, p, i) => (p ? i : acc), -1);
 		const last = lastIndex >= 0 ? this.flow.placed[lastIndex]! : null;
-		const top = this.tops[sheet] ?? 0;
-		const onSheet = w.x >= 0 && w.x <= this.page().width && w.y >= top && w.y <= top + (this.flow.sheets[sheet] ?? 0);
+		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		const top = at.y;
+		const sh = this.flow.sheets[sheet];
+		const onSheet = !!sh && w.x >= at.x && w.x <= at.x + sh.width && w.y >= top && w.y <= top + sh.height;
 		if (!onSheet) return;
 		if (!last || (sheet === last.sheet && w.y - top > last.y + last.h) || sheet > last.sheet) this.startEdit("end");
 	}
@@ -1160,6 +1251,9 @@ export class MdSurface {
 		mode.addClass("opc-smd-indent-button");
 		const scale = this.button(this.bar, "a-large-small", `${t("superMd.scale.name")}: ×${s.scale}`, () => this.openPop("scale", scale));
 		scale.addClass("opc-smd-scale-button");
+		// Phase 3: pages.
+		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
+		pageB.addClass("opc-smd-page-button");
 	}
 
 	/** A look setting changed from the bar: kept, and the sheets laid out again. */
@@ -1171,7 +1265,47 @@ export class MdSurface {
 		this.layout();
 	}
 
-	private openPop(kind: "color" | "size" | "indent" | "scale", anchor: HTMLElement): void {
+	/** The note's own layout changed (kept with its ink): laid out again. */
+	setLayout(patch: Partial<NoteLayout>): void {
+		this.commitEdit();
+		this.inkFile.layout = { ...(this.inkFile.layout ?? {}), ...patch };
+		this.saveInkSoon();
+		this.layout();
+	}
+
+	/** From the sheet in the middle of the view on: another format (null: as the note's). On the first sheet it is the note's own. */
+	setPageFormat(patch: { landscape?: boolean; columns?: number } | null, sheet = this.middleSheet()): void {
+		this.commitEdit();
+		const first = this.flow.placed.findIndex((p) => p && p.sheet === sheet);
+		if (first <= 0) {
+			if (patch) this.setLayout(patch);
+			return;
+		}
+		const lay = this.inkFile.layout ?? {};
+		const a = blockAnchor(this.blocks, first) as { b: string; n: number; line: number };
+		const pages = (lay.pages ?? []).filter((o) => resolveAnchor(this.blocks, o.a, (k) => !!this.views[k]) !== first);
+		const old = (lay.pages ?? []).find((o) => resolveAnchor(this.blocks, o.a, (k) => !!this.views[k]) === first);
+		if (patch) pages.push({ ...(old ?? {}), ...patch, a });
+		this.inkFile.layout = { ...lay, pages };
+		this.saveInkSoon();
+		this.layout();
+	}
+
+	/** The sheet in the middle of the view. */
+	middleSheet(): number {
+		const { x, y, z } = this.cam;
+		return this.sheetAt(x + this.el.clientWidth / 2 / z, y + this.el.clientHeight / 2 / z);
+	}
+
+	/** The format the sheet in the middle of the view has, and whether it is the note's own. */
+	private pageFormatHere(): { landscape: boolean; columns: number; own: boolean } {
+		const sheet = this.middleSheet();
+		const info = this.flow.sheets[sheet];
+		const f = info ? this.formatList[info.section] : undefined;
+		return { landscape: !!f && f.width > f.height, columns: f?.columns ?? 1, own: !!info && info.section > 0 };
+	}
+
+	private openPop(kind: "color" | "size" | "indent" | "scale" | "page", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
 		const r = anchor.getBoundingClientRect();
@@ -1188,6 +1322,46 @@ export class MdSurface {
 			if (!pop.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) close();
 		};
 		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		if (kind === "page") {
+			const { t } = this.host;
+			pop.addClass("is-list");
+			const lay = this.inkFile.layout ?? {};
+			const docLand = lay.landscape ?? s.landscape;
+			const docCols = lay.columns ?? s.columns;
+			const book = lay.book ?? s.book;
+			const across = this.across();
+			const here = this.pageFormatHere();
+			const row = (title: string) => {
+				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+				return pop.createDiv({ cls: "opc-smd-pop-row" });
+			};
+			const choice = (parent: HTMLElement, label: string, on: boolean, run: () => void, cls = "") => {
+				const b = parent.createEl("button", { cls: `opc-smd-choice ${cls}`.trim(), text: label });
+				if (on) b.addClass("is-active");
+				navControl(b, () => {
+					close();
+					run();
+				});
+			};
+			const note = row(t("superMd.page.note"));
+			choice(note, t("superMd.page.portrait"), !docLand, () => this.setLayout({ landscape: false }), "opc-smd-doc-portrait");
+			choice(note, t("superMd.page.landscape"), docLand, () => this.setLayout({ landscape: true }), "opc-smd-doc-landscape");
+			const cols = row(t("superMd.page.columns"));
+			for (const n of [1, 2, 3]) choice(cols, String(n), docCols === n, () => this.setLayout({ columns: n }), `opc-smd-doc-cols-${n}`);
+			const flow = row(t("superMd.page.flow"));
+			choice(flow, t("superMd.page.down"), !across, () => this.setLayout({ across: false }), "opc-smd-flow-down");
+			choice(flow, t("superMd.page.across"), across, () => this.setLayout({ across: true }), "opc-smd-flow-across");
+			const bk = row(t("superMd.page.book"));
+			choice(bk, t("superMd.page.bookOff"), !book, () => this.setLayout({ book: false }), "opc-smd-book-off");
+			choice(bk, t("superMd.page.bookOn"), book, () => this.setLayout({ book: true, ...(docCols < 2 ? { columns: 2 } : {}) }), "opc-smd-book-on");
+			const pg = row(t("superMd.page.fromHere", { n: String(this.middleSheet() + 1) }));
+			choice(pg, t("superMd.page.portrait"), here.own && !here.landscape, () => this.setPageFormat({ landscape: false }), "opc-smd-here-portrait");
+			choice(pg, t("superMd.page.landscape"), here.own && here.landscape, () => this.setPageFormat({ landscape: true }), "opc-smd-here-landscape");
+			const pc = pop.createDiv({ cls: "opc-smd-pop-row" });
+			for (const n of [1, 2, 3]) choice(pc, t("superMd.page.cols", { n: String(n) }), here.own && here.columns === n, () => this.setPageFormat({ columns: n }), `opc-smd-here-cols-${n}`);
+			if (here.own) choice(pop, t("superMd.page.asNote"), false, () => this.setPageFormat(null), "opc-smd-here-reset");
+			return;
+		}
 		if (kind === "indent" || kind === "scale") {
 			const { t } = this.host;
 			const choices: [string, () => void, boolean][] =
@@ -1263,6 +1437,7 @@ export class MdSurface {
 		const p = this.flow.placed[index];
 		if (!p) return null;
 		const { x, y, z } = this.cam;
-		return { x: (p.x - x) * z, y: ((this.tops[p.sheet] ?? 0) + p.y - y) * z, w: p.w * z, h: p.h * z };
+		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+		return { x: (at.x + p.x - x) * z, y: (at.y + p.y - y) * z, w: p.w * z, h: p.h * z };
 	}
 }

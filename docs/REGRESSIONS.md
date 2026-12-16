@@ -59,3 +59,4 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |
 | smd-view-basics | Enhanced Markdown: sheets, Ctrl+wheel zoom, a tap edits only that block's lines, a stroke sticks to its block when text above changes, a finger after the pen only moves, a link tap opens it (phase 1, 16 Dec) |
 | smd-hierarchy | Enhanced Markdown: section index numbers, level colors start again under each heading, symbols mode has no indent and wider symbols for deeper levels, past-the-edge items are reached by a tap and a top item brings the view back, size multiplier (phase 2, 16 Dec) |
+| smd-pages | Enhanced Markdown: two columns, book mode (headings across, even columns, next heading below both), landscape from page 2 on only, pages across, layout saved with the note (phase 3, 16 Dec) |

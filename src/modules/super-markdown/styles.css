@@ -312,3 +312,19 @@ body.opc-mod-super-markdown .opc-smd-choice.is-active {
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
 }
+/* Phase 3: the pages and columns menu. */
+body.opc-mod-super-markdown .opc-smd-pop-title {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	margin: 6px 2px 0;
+}
+body.opc-mod-super-markdown .opc-smd-pop-row {
+	display: flex;
+	gap: 4px;
+}
+body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-choice {
+	flex: 1;
+	justify-content: center;
+	text-align: center;
+	border: 1px solid var(--background-modifier-border);
+}
