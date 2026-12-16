@@ -204,7 +204,7 @@ export class SuperMdView extends FileView {
 	private async writeInk(file: TFile, ink: InkFile): Promise<void> {
 		const path = inkPath(inkFolderOf(this.ctx), file.path);
 		const existing = this.app.vault.getAbstractFileByPath(path);
-		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !existing) return;
+		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !ink.marks?.length && !existing) return;
 		const json = JSON.stringify(ink);
 		try {
 			if (existing instanceof TFile) await this.app.vault.modify(existing, json);

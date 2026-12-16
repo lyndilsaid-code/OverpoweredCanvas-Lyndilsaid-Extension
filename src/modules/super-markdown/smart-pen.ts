@@ -1,0 +1,158 @@
+/**
+ * Enhanced Markdown, phase 7: the pen on the text (pure, unit-tested). A stroke drawn over the
+ * words of a block is read as a mark tied to those words, drawn neatly and kept with them when the
+ * text changes or wraps:
+ * - a closed loop round words: a box (square-ish loop) or an ellipse (round loop);
+ * - a line just under words: an underline, as in a word processor, from the first to the last;
+ * - a line through the middle of words, or a scribble over them: a highlight;
+ * - a vertical stroke (a zig-zag or a straight one) across a line of text: a divider between two words.
+ * Anything else stays a free stroke.
+ */
+import { inPolygon } from "../../geometry/ink";
+
+export type MarkKind = "box" | "ellipse" | "underline" | "highlight" | "divider";
+
+/** A word of a block, where it is (sheet px) and its characters in the block's text [start, end). */
+export interface WordBox {
+	start: number;
+	end: number;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+export interface Recognized {
+	kind: MarkKind;
+	/** Characters of the block's text the mark covers (a divider: from = to = the place between two words). */
+	from: number;
+	to: number;
+}
+
+export interface SmartKinds {
+	box: boolean;
+	underline: boolean;
+	highlight: boolean;
+	divider: boolean;
+}
+
+type Pt = { x: number; y: number };
+
+function bbox(pts: readonly Pt[]) {
+	let minX = Infinity;
+	let minY = Infinity;
+	let maxX = -Infinity;
+	let maxY = -Infinity;
+	for (const p of pts) {
+		minX = Math.min(minX, p.x);
+		minY = Math.min(minY, p.y);
+		maxX = Math.max(maxX, p.x);
+		maxY = Math.max(maxY, p.y);
+	}
+	return { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY };
+}
+
+function pathLength(pts: readonly Pt[]): number {
+	let n = 0;
+	for (let i = 1; i < pts.length; i++) n += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+	return n;
+}
+
+/** How many times the stroke turns back along an axis (small wobbles under `min` ignored). */
+export function reversals(pts: readonly Pt[], axis: "x" | "y", min: number): number {
+	let n = 0;
+	let dir = 0;
+	let anchor = pts[0]?.[axis] ?? 0;
+	for (const p of pts) {
+		const d = p[axis] - anchor;
+		if (Math.abs(d) < min) continue;
+		const s = Math.sign(d);
+		if (dir && s !== dir) n++;
+		dir = s;
+		anchor = p[axis];
+	}
+	return n;
+}
+
+function area(pts: readonly Pt[]): number {
+	let a = 0;
+	for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j]!.x + pts[i]!.x) * (pts[j]!.y - pts[i]!.y);
+	return Math.abs(a / 2);
+}
+
+/** Words by line (top to bottom), each line left to right. */
+function lines(words: readonly WordBox[]): WordBox[][] {
+	const sorted = [...words].sort((a, b) => a.y - b.y || a.x - b.x);
+	const out: WordBox[][] = [];
+	for (const w of sorted) {
+		const line = out.find((l) => Math.abs(l[0]!.y + l[0]!.h / 2 - (w.y + w.h / 2)) < Math.min(l[0]!.h, w.h) * 0.5);
+		if (line) line.push(w);
+		else out.push([w]);
+	}
+	for (const l of out) l.sort((a, b) => a.x - b.x);
+	return out;
+}
+
+const span = (ws: readonly WordBox[]) => ({ from: Math.min(...ws.map((w) => w.start)), to: Math.max(...ws.map((w) => w.end)) });
+
+/** A stroke read against a block's words (`em`: the text size, px). */
+export function recognize(pts: readonly Pt[], words: readonly WordBox[], em: number, kinds: SmartKinds): Recognized | null {
+	if (pts.length < 2 || !words.length) return null;
+	const b = bbox(pts);
+	const first = pts[0]!;
+	const last = pts[pts.length - 1]!;
+	const diag = Math.hypot(b.w, b.h);
+	const closed = Math.hypot(last.x - first.x, last.y - first.y) < Math.max(diag * 0.3, em * 0.6);
+	// A loop round words: a box or an ellipse.
+	if (kinds.box && closed && b.w > em * 0.8 && b.h > em * 0.6 && pathLength(pts) > diag * 1.6) {
+		const inside = words.filter((w) => inPolygon({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, pts as Pt[]));
+		if (inside.length) {
+			const fill = area(pts) / Math.max(1, b.w * b.h);
+			return { kind: fill > 0.84 ? "box" : "ellipse", ...span(inside) };
+		}
+	}
+	const rx = reversals(pts, "x", em * 0.3);
+	const ry = reversals(pts, "y", em * 0.3);
+	// Mostly sideways: under the words (underline) or through them (highlight); a scribble highlights.
+	if (b.w > em * 0.8 && b.h < em * 1.6 && b.w > b.h) {
+		const my = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+		const scribble = rx >= 2 || ry >= 3;
+		for (const line of lines(words)) {
+			const top = Math.min(...line.map((w) => w.y));
+			const h = Math.max(...line.map((w) => w.h));
+			const covered = line.filter((w) => Math.min(w.x + w.w, b.maxX) - Math.max(w.x, b.minX) > Math.min(w.w, em) * 0.4);
+			if (!covered.length) continue;
+			if (kinds.highlight && (scribble ? my > top && my < top + h : my > top + h * 0.28 && my < top + h * 0.78)) return { kind: "highlight", ...span(covered) };
+			if (kinds.underline && !scribble && my >= top + h * 0.78 && my < top + h + em * 0.6) return { kind: "underline", ...span(covered) };
+		}
+	}
+	// Mostly up and down across a line of text: a divider between two words.
+	if (kinds.divider && b.h > em * 0.7 && b.w < b.h * 0.9) {
+		const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+		const mid = (b.minY + b.maxY) / 2;
+		const line = lines(words).find((l) => l.some((w) => mid >= w.y - em * 0.3 && mid <= w.y + w.h + em * 0.3));
+		if (line && mx > line[0]!.x - em && mx < line[line.length - 1]!.x + line[line.length - 1]!.w + em) {
+			const before = line.filter((w) => w.x + w.w / 2 < mx);
+			const at = before.length ? before[before.length - 1]!.end : line[0]!.start;
+			return { kind: "divider", from: at, to: at };
+		}
+	}
+	return null;
+}
+
+/** Which of the same quotes in a text a place is (0 = the first). */
+export function occurrenceAt(text: string, quote: string, at: number): number {
+	let n = 0;
+	for (let i = text.indexOf(quote); i >= 0 && i < at; i = text.indexOf(quote, i + 1)) n++;
+	return n;
+}
+
+/** Where the n-th quote is now (the nearest one left when there are fewer, then without case; -1: gone). */
+export function findQuote(text: string, quote: string, n: number): number {
+	if (!quote) return -1;
+	const at: number[] = [];
+	for (let i = text.indexOf(quote); i >= 0; i = text.indexOf(quote, i + 1)) at.push(i);
+	if (at.length) return at[Math.min(n, at.length - 1)]!;
+	const low = text.toLocaleLowerCase().indexOf(quote.toLocaleLowerCase());
+	return low;
+}

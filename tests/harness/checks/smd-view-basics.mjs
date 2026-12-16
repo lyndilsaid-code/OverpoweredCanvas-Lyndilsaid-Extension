@@ -48,6 +48,7 @@ export async function run(page) {
 	// The pen draws on Paragraph 5; text added above moves the stroke with its block.
 	const ink = await page.evaluate(async () => {
 		window.smdSettings.tool = "pen";
+		window.smdSettings.smartPen = false; // free ink here; marks are checked in smd-pen-text
 		const el = document.querySelector(".opc-smd");
 		const base = el.getBoundingClientRect();
 		const box = window.smd.blockRect(5);

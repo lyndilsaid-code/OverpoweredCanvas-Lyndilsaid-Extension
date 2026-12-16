@@ -20,7 +20,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -62,6 +62,14 @@ const DEFAULTS: SuperMdSettings = {
 	portals: true,
 	portalSide: "right",
 	portalAuto: false,
+	smartPen: true,
+	smartBox: true,
+	smartUnderline: true,
+	smartHighlight: true,
+	smartDivider: true,
+	markWidth: 1.5,
+	underlineStyle: "single",
+	reanchor: true,
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -115,6 +123,14 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			portals: typeof s.portals === "boolean" ? s.portals : d.portals,
 			portalSide: s.portalSide === "left" ? "left" : "right",
 			portalAuto: typeof s.portalAuto === "boolean" ? s.portalAuto : d.portalAuto,
+			smartPen: typeof s.smartPen === "boolean" ? s.smartPen : d.smartPen,
+			smartBox: typeof s.smartBox === "boolean" ? s.smartBox : d.smartBox,
+			smartUnderline: typeof s.smartUnderline === "boolean" ? s.smartUnderline : d.smartUnderline,
+			smartHighlight: typeof s.smartHighlight === "boolean" ? s.smartHighlight : d.smartHighlight,
+			smartDivider: typeof s.smartDivider === "boolean" ? s.smartDivider : d.smartDivider,
+			markWidth: num(s.markWidth, 0.5, 8, d.markWidth),
+			underlineStyle: s.underlineStyle === "double" || s.underlineStyle === "wavy" ? s.underlineStyle : "single",
+			reanchor: typeof s.reanchor === "boolean" ? s.reanchor : d.reanchor,
 		};
 	},
 
@@ -445,6 +461,35 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setName(t("superMd.portalAuto.name"))
 			.setDesc(t("superMd.portalAuto.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.portalAuto).onChange((v) => void ctx.updateSettings({ portalAuto: v })));
+		// Phase 7: the pen on the text.
+		new Setting(el).setName(t("superMd.smart.heading")).setDesc(t("superMd.smart.desc")).setHeading();
+		new Setting(el)
+			.setName(t("superMd.smartPen.name"))
+			.setDesc(t("superMd.smartPen.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.smartPen).onChange((v) => void ctx.updateSettings({ smartPen: v })));
+		for (const [key, name] of [
+			["smartBox", "superMd.smartBox.name"],
+			["smartUnderline", "superMd.smartUnderline.name"],
+			["smartHighlight", "superMd.smartHighlight.name"],
+			["smartDivider", "superMd.smartDivider.name"],
+		] as const)
+			new Setting(el).setName(t(name)).addToggle((tg) => tg.setValue(ctx.settings[key]).onChange((v) => void ctx.updateSettings({ [key]: v })));
+		new Setting(el)
+			.setName(t("superMd.markWidth.name"))
+			.setDesc(t("superMd.markWidth.desc"))
+			.addSlider((x) => x.setLimits(0.5, 8, 0.25).setValue(ctx.settings.markWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ markWidth: v })));
+		new Setting(el).setName(t("superMd.underlineStyle.name")).addDropdown((d) =>
+			d
+				.addOption("single", t("superMd.underlineStyle.single"))
+				.addOption("double", t("superMd.underlineStyle.double"))
+				.addOption("wavy", t("superMd.underlineStyle.wavy"))
+				.setValue(ctx.settings.underlineStyle)
+				.onChange((v) => void ctx.updateSettings({ underlineStyle: v === "double" || v === "wavy" ? v : "single" })),
+		);
+		new Setting(el)
+			.setName(t("superMd.reanchor.name"))
+			.setDesc(t("superMd.reanchor.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.reanchor).onChange((v) => void ctx.updateSettings({ reanchor: v })));
 		new Setting(el)
 			.setName(t("superMd.inkFolder.name"))
 			.setDesc(t("superMd.inkFolder.desc", { folder: inkFolderOf(ctx) }))
