@@ -289,16 +289,23 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 					newFontFamily: text ? str(extra.fontFamily) : "",
 					newWeight: text ? (extra.fontWeight ?? 0) : 0,
 					newAlign: text ? str(extra.align) : "",
+					// Its size too (16 Dec 17:08: "those dimensions and those features"), as on the board (a card made deep in the paper counts at its own scale).
+					...(text ? { textNodeWidth: clampSize(node.width / (extra.cardScale ?? 1), ctx.settings.minNodeSize), textNodeHeight: clampSize(node.height / (extra.cardScale ?? 1), ctx.settings.minNodeSize) } : {}),
 				})
-				.then(() => new Notice(ctx.t("betterDefaults.useLook.done")));
+				.then(() => {
+					for (const c of ctx.canvases()) apply(c);
+					new Notice(ctx.t("betterDefaults.useLook.done"));
+				});
 		};
 		const resetLook = () =>
 			void ctx
 				.updateSettings({ newColor: "", newBackground: "", newBorder: "", newBorderWidth: 0, newBorderColor: "", newFontSize: 0, newFont: "", newFontFamily: "", newWeight: 0, newAlign: "" })
 				.then(() => new Notice(ctx.t("betterDefaults.useLook.resetDone")));
 		const lookable = (node: CanvasNodeLike) => (nodeType(node) === "text" || nodeType(node) === "file") && !ctx.data.node(node).get().kind;
+		// Also with several things selected (16 Dec 17:08: a lasso round one card took its ink too, and the
+		// menu offered only "give these cards the look"): the card whose menu it is.
 		ctx.onNodeMenu((menu, node) => {
-			if (node.canvas.selection.size > 1 || !lookable(node)) return;
+			if (!lookable(node)) return;
 			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.useLook")).setIcon("paintbrush").onClick(() => takeLook(node)));
 		});
 		ctx.addCommand({
@@ -349,6 +356,8 @@ export const betterDefaultsModule = defineModule<BetterDefaultsSettings>({
 		};
 		ctx.onSelectionMenu((menu, canvas) => {
 			const nodes = selectedNodes(canvas).filter(lookable);
+			// One card among what is selected (strokes, groups…): it can be the model for new cards.
+			if (nodes.length === 1) menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.useLook")).setIcon("paintbrush").onClick(() => takeLook(nodes[0]!)));
 			if (nodes.length < 2) return;
 			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("betterDefaults.giveLook")).setIcon("paintbrush-vertical").onClick(() => giveLook(canvas, nodes)));
 		});

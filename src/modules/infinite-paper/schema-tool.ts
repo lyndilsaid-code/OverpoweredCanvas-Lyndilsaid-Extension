@@ -14,7 +14,7 @@ import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } 
 import { interpret } from "../schema/interpret";
 import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaHead, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
-import { adaptBars, applyAuto, applyDrop, fitBoxes, tabMoves, titleFrame, boxAt, dropOptions, sectionAt, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { pruneEmpty, withInside, adaptBars, applyAuto, applyDrop, fitBoxes, tabMoves, titleFrame, boxAt, dropOptions, sectionAt, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -1107,6 +1107,16 @@ export class SchemaTool {
 		return true;
 	}
 
+	/** Cards were deleted (at `rects`): the automatic boxes they leave empty go, with their lines and signs. */
+	pruneAfterDelete(rects: readonly { x: number; y: number; w: number; h: number }[]): boolean {
+		if (!rects.length || !this.plain().length) return false;
+		const st = this.autoState();
+		const next = pruneEmpty(st.cards, st.shapes, rects);
+		if (!next) return false;
+		this.commitLocal(new Map(), next);
+		return true;
+	}
+
 	/** Selected cards grouped side by side at one level (selection bar's Group). */
 	group(ids: readonly string[]): DropResult | null {
 		const r = groupCards(this.autoState(), ids);
@@ -1322,7 +1332,9 @@ export class SchemaTool {
 			const pr = this.presetList().find((x) => x.id === what.preset);
 			if (pr) next = applyPreset(cur, pr, this.gap());
 		}
-		const shapes = this.plain().flatMap((x) => (x.id === cur.id ? (next ? [next] : []) : [x]));
+		// A box taken away takes what is inside it (its lines and signs), not the cards.
+		const away = next ? new Set<string>() : withInside(this.plain(), cur.id);
+		const shapes = this.plain().flatMap((x) => (x.id === cur.id ? (next ? [next] : []) : away.has(x.id) ? [] : [x]));
 		if (!next) this.select(null);
 		this.commitLocal(new Map(), shapes);
 	}
