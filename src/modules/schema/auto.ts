@@ -1867,3 +1867,53 @@ function rayToPoly(from: Pt, to: Pt, poly: readonly Pt[]): Pt | null {
 	}
 	return best?.p ?? null;
 }
+
+/**
+ * Symbols left behind by cards that are gone (16 Dec 17:08: cards deleted, their box and lines
+ * stayed and could not be taken away): a box that follows its cards (`fit`) and holds no card and
+ * no box any more goes, with every symbol lying inside it; a title frame whose card is gone goes;
+ * a link to or from a box that went goes. Boxes drawn by hand (no `fit`) stay. Null: nothing to do.
+ */
+export function pruneEmpty(cards: readonly Rect[] | readonly AutoCard[], shapes: readonly SchemaShape[], only?: readonly Rect[]): SchemaShape[] | null {
+	const ids = new Set((cards as AutoCard[]).map((c) => c.id).filter(Boolean));
+	let out = [...shapes];
+	const gone = new Set<string>();
+	for (let round = 0; round < 8; round++) {
+		const empty = out.filter(
+			(s): s is SchemaBox =>
+				s.kind === "box" &&
+				!!s.fit &&
+				!gone.has(s.id) &&
+				(!only || only.some((r) => inside(s.pts, center(r)))) &&
+				!cards.some((c) => inside(s.pts, center(c))) &&
+				!out.some((o) => o.kind === "box" && o.id !== s.id && !gone.has(o.id) && area(o.pts) < area(s.pts) && inside(s.pts, center(boundsOf(o.pts)))),
+		);
+		if (!empty.length) break;
+		for (const b of empty) {
+			gone.add(b.id);
+			for (const s of out) if (s.id !== b.id && s.kind !== "box" && shapePoints(s).length && shapePoints(s).every((p) => inside(b.pts, p) || toEdge(b.pts, p) < 2)) gone.add(s.id);
+		}
+	}
+	for (const s of out) {
+		if (s.kind === "head" && s.frame && s.card && ids.size && !ids.has(s.card)) gone.add(s.id);
+		if (s.kind === "head" && s.frame === "tab" && s.box && gone.has(s.box)) gone.add(s.id);
+		if (s.kind === "link" && (gone.has(s.from) || s.to.every((t) => gone.has(t)))) gone.add(s.id);
+	}
+	if (!gone.size) return null;
+	out = out.filter((s) => !gone.has(s.id));
+	return out;
+}
+
+/** A symbol and every symbol lying inside it (a box taken away takes its lines and signs with it). */
+export function withInside(shapes: readonly SchemaShape[], id: string): Set<string> {
+	const out = new Set([id]);
+	const b = shapes.find((s): s is SchemaBox => s.kind === "box" && s.id === id);
+	if (!b) return out;
+	for (const s of shapes) {
+		if (s.id === id) continue;
+		if (s.kind === "box" ? inside(b.pts, center(boundsOf(s.pts))) && area(s.pts) < area(b.pts) : shapePoints(s).length > 0 && shapePoints(s).every((p) => inside(b.pts, p) || toEdge(b.pts, p) < 2)) out.add(s.id);
+		if (s.kind === "head" && s.frame === "tab" && s.box === id) out.add(s.id);
+		if (s.kind === "link" && (s.from === id || s.to.includes(id))) out.add(s.id);
+	}
+	return out;
+}

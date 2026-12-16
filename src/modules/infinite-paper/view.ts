@@ -78,6 +78,8 @@ export interface PaperState {
 	/** The pen keeps its size on the paper (as at zoom `fixedZ`, in frame `fixedF`) instead of on the screen. */
 	fixedZ?: number;
 	fixedF?: string;
+	/** Schema mode was on (16 Dec 17:08: after reopening, cards dropped on cards no longer made boxes). */
+	schema?: boolean;
 }
 
 const okCam = (c: Partial<PaperCamera> | null | undefined): c is PaperCamera => !!c && [c.cx, c.cy, c.z].every((v) => typeof v === "number" && Number.isFinite(v)) && (c.z ?? 0) > 0 && (c.f === undefined || isFrameId(c.f));
@@ -97,6 +99,7 @@ export function readState(raw: unknown): PaperState | null {
 		...(Object.keys(pages).length ? { pages } : {}),
 		...(typeof r.fixedZ === "number" && Number.isFinite(r.fixedZ) && r.fixedZ > 0 ? { fixedZ: r.fixedZ } : {}),
 		...(typeof r.fixedF === "string" && r.fixedF && isFrameId(r.fixedF) ? { fixedF: r.fixedF } : {}),
+		...(r.schema === true ? { schema: true } : {}),
 	};
 }
 
@@ -492,6 +495,8 @@ export class InfinitePaper {
 		for (const [k, v] of Object.entries(start?.pages ?? {})) this.pageCams.set(k, v);
 		this.fixedZ = start?.fixedZ ?? null;
 		this.fixedF = start?.fixedF ?? "";
+		// Schema mode stays on when the paper is opened again (16 Dec 17:08).
+		this.schemaOn = !!start?.schema;
 		this.cam = { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
 		this.build();
 		for (const c of this.native.carriers) for (const st of c.strokes) this.seen.add(st);
@@ -1063,7 +1068,7 @@ export class InfinitePaper {
 	state(): PaperState {
 		const pages: Record<string, PaperCamera> = {};
 		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
-		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}) };
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
 	}
 
 	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
@@ -1284,6 +1289,7 @@ export class InfinitePaper {
 					this.schemaArmed = null;
 				}
 				else new Notice(t("schema.mode.hint"));
+				this.host.moved(this.state());
 				this.renderBar();
 				this.selSig = "\u0000";
 				this.draw();
@@ -2957,8 +2963,8 @@ export class InfinitePaper {
 		// A child takes its card's scale (a branch made small with the lasso grows small) and its look.
 		const source = this.canvas.nodes.get(from.from);
 		const k = source ? (this.ctx.data.node(source).get().cardScale ?? 1) : inkBucket(InfinitePaper.zoomIn(this.cam, ""));
-		const width = 260 * k;
-		const height = 60 * k;
+		const width = this.newSize().w * k;
+		const height = this.newSize().h * k;
 		const x = toSide === "left" ? at.x : toSide === "right" ? at.x - width : at.x - width / 2;
 		const y = toSide === "top" ? at.y : toSide === "bottom" ? at.y - height : at.y - height / 2;
 		const card = randomId();
@@ -3692,8 +3698,8 @@ export class InfinitePaper {
 			return;
 		}
 		const k = this.ctx.data.node(node).get().cardScale ?? 1;
-		const width = (kind === "sibling" ? node.width : 260 * k);
-		const height = 60 * k;
+		const width = kind === "sibling" ? node.width : this.newSize().w * k;
+		const height = this.newSize().h * k;
 		// Where the map grows (as on the board: toward its children, else away from its parent, right-to-left maps too).
 		const dir = growthOf(this.canvas, kind === "child" ? node : parent);
 		const kidsNow = (f: string | null) =>
@@ -4737,6 +4743,38 @@ export class InfinitePaper {
 		this.ctx.data.node(n).set({ mapHang: hang.piece !== undefined ? { on: hang.on, piece: hang.piece, t: hang.t } : undefined });
 	}
 
+	/** The size new cards start with (settings: default card size; "Use this look for new cards" sets it, 16 Dec 17:08). */
+	private newSize(): { w: number; h: number } {
+		const d = this.canvas.config?.defaultTextNodeDimensions;
+		return { w: d?.width || 260, h: d?.height || 60 };
+	}
+
+	/** Free cards dropped on "Group with this" of a free card: under it, then a group round them all. One undo step. */
+	private boxFreeCards(target: CanvasNodeLike, ids: string[]): void {
+		const k = this.ctx.data.node(target).get().cardScale ?? 1;
+		const gap = 24 * k;
+		const pad = 30 * k;
+		const nodes = ids.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n && nodeType(n) !== "group" && this.ctx.data.node(n).get().kind !== "ink");
+		if (!nodes.length) return;
+		mutate(this.ctx, this.canvas, () => {
+			let y = target.y + target.height + gap;
+			for (const n of nodes) {
+				n.moveAndResize({ x: target.x, y, width: n.width, height: n.height });
+				this.clearOfOthers(n, gap);
+				y = n.y + n.height + gap;
+			}
+			const all = [target, ...nodes];
+			const x0 = Math.min(...all.map((n) => n.x)) - pad;
+			const y0 = Math.min(...all.map((n) => n.y)) - pad;
+			const x1 = Math.max(...all.map((n) => n.x + n.width)) + pad;
+			const y1 = Math.max(...all.map((n) => n.y + n.height)) + pad;
+			const id = randomId();
+			this.canvas.importData({ nodes: [{ id, type: "group", label: "", x: x0, y: y0, width: x1 - x0, height: y1 - y0 } as never], edges: [] }, false);
+		});
+		logTrace("paper: free cards boxed together", target.id, ids.join(","));
+		this.boardChanged();
+	}
+
 	/**
 	 * Cards dropped on a choice: a child of `target`, its sibling (in its frame and group), or
 	 * grouped with it (out of any frame the two first make a frame). The cards stay where they
@@ -4766,8 +4804,9 @@ export class InfinitePaper {
 		const cards = ids.filter((id) => id !== target && id !== parent && this.canvas.nodes.has(id) && !(parent && below(id).has(parent)));
 		if (!cards.length) return void new Notice(t("infinitePaper.drop.cannot"));
 		if (pick !== "child" && !parentNode && pick === "group") {
-			// Top cards (no card above): grouped in a frame needs a card the frame belongs to.
-			return void new Notice(t("infinitePaper.drop.noParent"));
+			// Two free cards (no card above): they go together in a box of their own, a group round
+			// them (16 Dec 17:08: a message said only cards with a card above could be grouped).
+			return this.boxFreeCards(targetNode, cards);
 		}
 		const sized: CanvasNodeLike[] = [];
 		mutate(this.ctx, this.canvas, () => {
@@ -5094,6 +5133,7 @@ export class InfinitePaper {
 	setSchemaOn(on: boolean): void {
 		if (this.schemaOn === on) return;
 		this.schemaOn = on;
+		this.host.moved(this.state());
 		if (!on) this.schema.setPen(null);
 		this.renderBar();
 		this.selSig = "\u0000";
@@ -6141,10 +6181,14 @@ export class InfinitePaper {
 		if (!nodes.length) return;
 		const gone = new Set(nodes.map((n) => n.id));
 		const mothers = nodes.map((n) => this.parentOfCard(n.id)).filter((id): id is string => !!id && !gone.has(id));
+		// Where they were on the paper: the schema's boxes they leave empty go with them (16 Dec 17:08).
+		const rects = this.cards.filter((c) => gone.has(c.id)).map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h }));
 		mutate(this.ctx, this.canvas, () => {
 			for (const n of nodes) this.canvas.removeNode(n);
 		});
 		this.boardChanged();
+		if (this.modelDirty) this.build();
+		if (this.schema.pruneAfterDelete(rects)) logTrace("schema: symbols of deleted cards removed", `${rects.length} cards`);
 		this.arrangeAgain(mothers);
 	}
 
@@ -6742,8 +6786,8 @@ export class InfinitePaper {
 	private newCardInline(clientX: number, clientY: number): void {
 		const at = this.toBoard(clientX, clientY);
 		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
-		const width = 260 * k;
-		const height = 60 * k;
+		const width = this.newSize().w * k;
+		const height = this.newSize().h * k;
 		const id = randomId();
 		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 		const local = this.toLocal(clientX, clientY);
@@ -6781,8 +6825,8 @@ export class InfinitePaper {
 		const k = inkBucket(InfinitePaper.zoomIn(this.cam, ""));
 		new CardTextModal(this.app, t("infinitePaper.card.new"), "", t("infinitePaper.card.save"), (text) => {
 			if (!text?.trim()) return;
-			const width = 260 * k;
-			const height = Math.max(60, 26 + 24 * Math.min(12, text.split("\n").length + Math.floor(text.length / 28))) * k;
+			const width = this.newSize().w * k;
+			const height = Math.max(this.newSize().h, 26 + 24 * Math.min(12, text.split("\n").length + Math.floor(text.length / 28))) * k;
 			const id = randomId();
 			const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 			mutate(this.ctx, this.canvas, () => {

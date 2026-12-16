@@ -476,3 +476,17 @@ describe("standard drops are free like the grid (16 Dec 16:43)", () => {
 		expect(outline(cards, shapes)).toEqual([["A", ["M"]]]);
 	});
 });
+
+describe("symbols of deleted cards go with them (16 Dec 17:08)", () => {
+	it("an automatic box with no cards left goes, with its lines; boxes drawn by hand and full ones stay", async () => {
+		const { pruneEmpty } = await import("./auto");
+		const auto = { ...box("E", 0, 0, 300, 200), fit: true } as SchemaShape;
+		const bar = { id: "L", kind: "bar", pts: [{ x: 0, y: 100 }, { x: 300, y: 100 }] } as SchemaShape;
+		const full = { ...box("F", 400, 0, 300, 200), fit: true } as SchemaShape;
+		const hand = box("H", 800, 0, 100, 100);
+		const tab = { id: "T", kind: "head", frame: "tab", box: "E", card: "gone", at: { x: 0, y: -40 } } as SchemaShape;
+		const out = pruneEmpty([card("A", 420, 20)], [auto, bar, full, hand, tab])!;
+		expect(out.map((s) => s.id).sort()).toEqual(["F", "H"]);
+		expect(pruneEmpty([card("A", 420, 20)], [full, hand])).toBeNull();
+	});
+});
