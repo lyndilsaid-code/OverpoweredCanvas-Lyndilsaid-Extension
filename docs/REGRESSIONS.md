@@ -43,10 +43,10 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-auto-subgroup | A card from one box dropped on a card of another: sub-group between blue level-2 bars, no new box |
 | schema-bars-follow | A card moved freely onto a bar: the bar steps round it at right angles |
 | schema-group-selection | Group on a selection: side by side in reading order, one box, same level |
-| schema-auto-1216 | Box born with two cards (automatic look, purple), steps round its rows, shrinks when a card leaves; border tap opens the presets menu; bar icon drag takes its level's look (16 Dec) |
+| schema-auto-1216 | Box born with two cards (automatic look, purple), a rectangle round its cards, shrinks when a card leaves; border tap opens the presets menu; bar icon drag takes its level's look (16 Dec) |
 | schema-lasso-carry | A box selected with its cards (lasso) shrinks with them and moves with them, bars and signs too (16 Dec) |
 | schema-sections-1416 | Inside a box: below the line, section title in its corner frame, box title in a tab; Mind map / Standard switch gives beside indicators with no box (16 Dec) |
-| schema-subsection-sel | Named selection buttons: Make a sub-section (level-2 line), Title of this section (corner frame in the section's color); levelAt read the line below instead of above (16 Dec) |
+| schema-subsection-sel | Named selection buttons: Make a sub-section (level-2 line round the cards, no card moves, lines inside the box, 16 Dec 15:49), Title of this section (corner frame in the section's color); levelAt read the line below instead of above (16 Dec) |
 | schema-portal | Card on card: Portal: new page puts a link on the sheet's nearest edge, the card on the new page, connectors through the link (15 Dec 21:00, asked again 16 Dec) |
 | paper-finger-navigates | Once the pen is used, a finger tap selects nothing and a finger drag moves the view, never a card (16 Dec 15:49) |
 | schema-standard-grid | Standard mode drops like the grid: a line on the nearest side, the card right under / beside, free drop elsewhere, no box or arrow (16 Dec 15:49) |

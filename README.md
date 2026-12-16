@@ -286,7 +286,8 @@ canvas always open straight in the paper, or the setting **Open every canvas in 
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**
 (same level), or **Box with this** in the middle. Two cards put together outside any box make the box by themselves;
-boxes follow their cards (stepped round their rows, growing and shrinking as cards come and go); the cards around make
+boxes follow their cards (always a plain rectangle round them, growing and shrinking as cards come and go; lines inside
+never run past the border); the cards around make
 room; inside a box, **Box with this** makes a sub-group under a level-2 bar from border to border. Dots between cards
 appear by themselves across the gap (⋮ side by side, ⋯ one under the other). With several cards selected, **Group**
 puts them side by side in reading order in a box of their own (same level). The **Mind map / Standard** switch in the
@@ -300,7 +301,7 @@ tab on the top border, at its left), **New section here** (the box grows on that
 a page with sheets, a card dropped on a card can also go through **Portal: new page**: a connector from the card to a
 round link on the sheet's nearest edge, the card on a new page behind it. Inside a box the section under the finger lights up: **Into this section** (right beside the card nearest to where it is let go, or after its last card), near
 a line **Above the line** / **Below the line**, or **Title of this section** (at its top left, framed in its corner).
-A box cut by lines stays a rectangle; each sub-section (opened by a line with a level tag) is lightly tinted in its level's color. Selected cards inside a box show a named **Make a sub-section** button (outside a box: **Group in a box**); one selected card inside a box shows **Title of this section** / **Title of this box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
+Each sub-section (opened by a line with a level tag) is lightly tinted in its level's color; a line inside a box takes the color of the level below the box (blue in a purple box), its **+** tags sit in the line, and a section's title frame takes its line's color. Selected cards inside a box show a named **Make a sub-section** button (nothing moves: a line of the next level goes round the cards where they are, stepping at right angles round a row they share with other cards) (outside a box: **Group in a box**); one selected card inside a box shows **Title of this section** / **Title of this box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
 level (**Automatic**: purple, blue, green, yellow, pink, light blue, orange for levels 1–7); tap the icon for its
 presets (settings: **Symbol presets**, eight to start with, black included, editable; a box's border is drawn thicker than the bars of the same preset). Bars route around the cards

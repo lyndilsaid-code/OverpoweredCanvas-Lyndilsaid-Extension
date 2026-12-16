@@ -757,6 +757,75 @@ function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: strin
 }
 
 /**
+ * A sub-section round selected cards inside a box (16 Dec 15:49): no card moves. A line of the next
+ * level goes just above the first of them and, when cards follow, one just after the last; each
+ * steps round the cards of a row it shares with cards outside the sub-section, at right angles,
+ * through the middle of the gaps. Null when the cards are not all in one box.
+ */
+export function subSection(state: AutoState, ids: readonly string[]): DropResult | null {
+	const g = state.gap;
+	const sel = state.cards.filter((c) => ids.includes(c.id));
+	if (!sel.length) return null;
+	const home = boxAt(state.shapes, center(sel[0]!));
+	if (!home || sel.some((c) => boxAt(state.shapes, center(c))?.id !== home.id)) return null;
+	const B = boxRect(home);
+	const all = state.cards.filter((c) => boxAt(state.shapes, center(c))?.id === home.id && !crossesRect(rectOf(c), B));
+	// Rows, top to bottom; each row left to right.
+	const rows: AutoCard[][] = [];
+	for (const c of [...all].sort((a, b) => a.y - b.y)) {
+		const row = rows.find((r) => r.some((x) => c.y < x.y + x.h - EPS && c.y + c.h > x.y + EPS));
+		if (row) row.push(c);
+		else rows.push([c]);
+	}
+	for (const r of rows) r.sort((a, b) => a.x - b.x);
+	rows.sort((a, b) => Math.min(...a.map((c) => c.y)) - Math.min(...b.map((c) => c.y)));
+	const order = rows.flat();
+	const chosen = new Set(ids);
+	const first = order.findIndex((c) => chosen.has(c.id));
+	let last = -1;
+	order.forEach((c, i) => chosen.has(c.id) && (last = i));
+	if (first < 0) return null;
+	const rowOf = (c: AutoCard) => rows.findIndex((r) => r.includes(c));
+	const top = (r: AutoCard[]) => Math.min(...r.map((c) => c.y));
+	const bottom = (r: AutoCard[]) => Math.max(...r.map((c) => c.y + c.h));
+	// The middle of the gap above / below a row (or half a gap inside the border).
+	// `f`: where in the gap (0 = just under the upper row). The upper line's step runs a little higher
+	// in a gap than the lower line's, so the sub-section between them stays one piece.
+	const above = (i: number, f = 0.5) => (i > 0 ? bottom(rows[i - 1]!) + f * (top(rows[i]!) - bottom(rows[i - 1]!)) : (B.y + top(rows[i]!)) / 2);
+	const below = (i: number, f = 0.5) => (i < rows.length - 1 ? bottom(rows[i]!) + f * (top(rows[i + 1]!) - bottom(rows[i]!)) : (bottom(rows[i]!) + B.y + B.h) / 2);
+	const level = levelAt(state.shapes, center(order[first]!)) + 1;
+	const shapes = [...state.shapes];
+	const line = (pts: Pt[], tagAt: Pt): SchemaBar => ({ id: state.newId(), kind: "bar", pts, look: AUTO_LOOK, tags: [{ level, at: tagAt }] } as SchemaBar);
+	// Above the first: straight, or stepping down under the cards before it in its row.
+	{
+		const F = order[first]!;
+		const i = rowOf(F);
+		const yT = above(i);
+		const before = rows[i]!.filter((c) => c.x + c.w <= F.x + EPS);
+		if (!before.length) shapes.push(line([{ x: B.x, y: yT }, { x: B.x + B.w, y: yT }], { x: B.x + g * 0.7, y: yT + g * 0.45 }));
+		else {
+			const xs = (Math.max(...before.map((c) => c.x + c.w)) + F.x) / 2;
+			const yB = below(i, 0.35);
+			shapes.push(line([{ x: B.x, y: yB }, { x: xs, y: yB }, { x: xs, y: yT }, { x: B.x + B.w, y: yT }], { x: xs + g * 0.7, y: yT + g * 0.45 }));
+		}
+	}
+	// After the last, when cards follow: its tag hangs up (what is under it is not in it).
+	if (last < order.length - 1) {
+		const L = order[last]!;
+		const i = rowOf(L);
+		const yB = below(i);
+		const after = rows[i]!.filter((c) => c.x >= L.x + L.w - EPS && !chosen.has(c.id));
+		if (!after.length) shapes.push(line([{ x: B.x, y: yB }, { x: B.x + B.w, y: yB }], { x: B.x + g * 0.7, y: yB - g * 0.45 }));
+		else {
+			const xs = (L.x + L.w + Math.min(...after.map((c) => c.x))) / 2;
+			const yT = above(i, 0.65);
+			shapes.push(line([{ x: B.x, y: yB }, { x: xs, y: yB }, { x: xs, y: yT }, { x: B.x + B.w, y: yT }], { x: B.x + g * 0.7, y: yB - g * 0.45 }));
+		}
+	}
+	return { moves: new Map(), shapes, placed: union(sel.map(rectOf)) };
+}
+
+/**
  * Selected cards grouped (user, 15 Dec 21:00: multi-select "Group" = same level): side by side in
  * reading order, beside the first of them, in a box of their own (inside a box: a sub-group between
  * level-2 bars). Same rules as dropping them on the first card's "Box with this".
@@ -764,6 +833,9 @@ function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: strin
 export function groupCards(state: AutoState, ids: readonly string[]): DropResult | null {
 	const sel = state.cards.filter((c) => ids.includes(c.id));
 	if (sel.length < 2) return null;
+	// Inside a box: a sub-section round them where they are (16 Dec 15:49: no card moves).
+	const sub = subSection(state, ids);
+	if (sub) return sub;
 	const rowOf = (a: AutoCard, b: AutoCard) => Math.abs(a.y + a.h / 2 - (b.y + b.h / 2)) < Math.min(a.h, b.h) / 2;
 	const sorted = [...sel].sort((a, b) => (rowOf(a, b) ? a.x - b.x : a.y - b.y));
 	const [first, ...rest] = sorted;
@@ -1367,8 +1439,17 @@ export function levelAt(shapes: readonly SchemaShape[], p: Pt, not?: string): nu
 	const up = nearest(-1);
 	const tag = up?.tags?.[0];
 	if (up && tag) {
-		const runY = up.pts.find((q, i) => i > 0 && Math.abs(q.y - up.pts[i - 1]!.y) < EPS && p.x >= Math.min(q.x, up.pts[i - 1]!.x) && p.x <= Math.max(q.x, up.pts[i - 1]!.x))?.y;
-		if (runY !== undefined && tag.at.y > runY) level = Math.max(level, tag.level);
+		// Which way the tag hangs, from the run of the line nearest to it (a stepped line has runs
+		// at several heights: 16 Dec, sub-sections round the cards where they are).
+		let tagRun: { y: number; d: number } | null = null;
+		for (let i = 1; i < up.pts.length; i++) {
+			const a = up.pts[i - 1]!;
+			const c = up.pts[i]!;
+			if (Math.abs(a.y - c.y) > EPS) continue;
+			const d = segDistPt(tag.at, a, c);
+			if (!tagRun || d < tagRun.d) tagRun = { y: a.y, d };
+		}
+		if (tagRun && tag.at.y > tagRun.y) level = Math.max(level, tag.level);
 	}
 	return level;
 }
@@ -1390,6 +1471,17 @@ function segDistPt(p: Pt, a: Pt, b: Pt): number {
 /** The level a symbol itself shows: a bar's tag, a bracket's level, a box's depth, else where it sits. */
 export function levelOf(s: SchemaShape, shapes: readonly SchemaShape[]): number {
 	if (s.kind === "bar" && s.tags?.length) return s.tags[0]!.level;
+	// A section's title frame takes the color of the line that opens its section (his drawing, 15 Dec 20:57).
+	if (s.kind === "head" && s.frame === "corner") {
+		const home = boxAt(shapes, s.at);
+		const top = home ? sectionAt(shapes, home, { x: s.at.x + 1, y: s.at.y + 1 }).top : null;
+		if (top) return levelOf(top, shapes);
+	}
+	// A line dividing a box is one level below the box (16 Dec 15:49: not the box's own purple).
+	if (s.kind === "bar") {
+		const m = center(boundsOf(s.pts));
+		return levelAt(shapes, m, s.id) + (boxAt(shapes, m) ? 1 : 0);
+	}
 	if (s.kind === "dots" && s.bracket && s.level) return s.level;
 	if (s.kind === "box") return 1 + shapes.filter((b) => b.kind === "box" && b.id !== s.id && inside(b.pts, center(boundsOf(s.pts))) && area(b.pts) > area(s.pts)).length;
 	return levelAt(shapes, center(boundsOf(shapePoints(s))), s.id);
@@ -1475,8 +1567,9 @@ export function fitBoxes(cards: readonly Rect[] | readonly AutoCard[], shapes: r
 			...inner.filter((o) => !inner.some((q) => q !== o && inside(q.pts, center(boundsOf(o.pts))) && area(q.pts) > area(o.pts))).map((o) => boundsOf(o.pts)),
 		];
 		if (!items.length) continue;
-		// A box cut into sections by lines stays a rectangle (its sections read as rectangles, 16 Dec drawing).
-		const pts = barsOf(out, box).length ? rectPoly(stepBounds(items, g, titles[0])) : stepOutline(items, g, titles[0]);
+		// Always a rectangle round what it holds (16 Dec 15:49: the stepped outline left holes and odd
+		// shapes; a box cut into sections by lines reads as rectangles too).
+		const pts = rectPoly(stepBounds(items, g, titles[0]));
 		if (pts.length === box.pts.length && pts.every((q, i) => Math.abs(q.x - box.pts[i]!.x) < EPS && Math.abs(q.y - box.pts[i]!.y) < EPS)) continue;
 		changed = true;
 		const next: SchemaBox = { ...box, pts, form: pts.length === 4 ? "rect" : "poly" };
@@ -1504,6 +1597,17 @@ export function fitBoxes(cards: readonly Rect[] | readonly AutoCard[], shapes: r
 				if (hit) np[i] = hit;
 			}
 			return { ...s, pts: np, ...(s.tags?.length && s.tags[0] ? { tags: s.tags } : {}) };
+		});
+	}
+	// A line inside a box never runs past its border (16 Dec 15:49: a blue line went on past the box).
+	for (const box of out.filter((s): s is SchemaBox => s.kind === "box")) {
+		const R = boundsOf(box.pts);
+		out = out.map((s) => {
+			if (s.kind !== "bar" || boxAt(out, center(boundsOf(s.pts)))?.id !== box.id) return s;
+			const clip = (q: Pt): Pt => ({ x: Math.max(R.x, Math.min(R.x + R.w, q.x)), y: Math.max(R.y, Math.min(R.y + R.h, q.y)) });
+			if (s.pts.every((q) => q.x >= R.x - EPS && q.x <= R.x + R.w + EPS && q.y >= R.y - EPS && q.y <= R.y + R.h + EPS)) return s;
+			changed = true;
+			return { ...s, pts: s.pts.map(clip) };
 		});
 	}
 	return changed ? out : null;

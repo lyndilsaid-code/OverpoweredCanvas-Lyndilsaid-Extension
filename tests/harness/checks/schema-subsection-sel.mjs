@@ -33,7 +33,16 @@ export async function run(page, h) {
 	await h.wait(150);
 	let names = await named(page);
 	if (!names.includes("Make a sub-section")) return `no "Make a sub-section" button: ${JSON.stringify(names)}`;
+	const before = await nodes(page);
 	await click(page, h, "Make a sub-section");
+	// 16 Dec 15:49: no card moves; the line goes round them where they are, inside the box.
+	const after = await nodes(page);
+	for (const id of ["A", "B", "C", "D"]) if (after[id].x !== before[id].x || after[id].y !== before[id].y) return `${id} moved when the sub-section was made`;
+	const box = (await h.shapes()).find((s) => s.kind === "box");
+	const bx = box.pts.map((p) => p.x);
+	const by = box.pts.map((p) => p.y);
+	for (const b of (await h.shapes()).filter((s) => s.kind === "bar"))
+		for (const p of b.pts) if (p.x < Math.min(...bx) - 0.5 || p.x > Math.max(...bx) + 0.5 || p.y < Math.min(...by) - 0.5 || p.y > Math.max(...by) + 0.5) return `a line runs past the box: ${JSON.stringify(b.pts)}`;
 	const bars = (await h.shapes()).filter((s) => s.kind === "bar");
 	if (!bars.length || bars[0].tags?.[0]?.level !== 2) return `no level-2 bar for the sub-section: ${JSON.stringify(bars)}`;
 	h.expect(await h.outline(), "A\nB\n#2 C\n  D", "outline after sub-section");

@@ -86,7 +86,8 @@ export async function run(page, h) {
 	n = await nodes(page);
 	if (boxes.length !== 1) return `a second box was made for the child (${boxes.length})`;
 	if (!inBox(boxes[0], n.N)) return "the box did not take in the child";
-	if (boxes[0].pts.length < 6) return `the box did not step round the rows: ${JSON.stringify(boxes[0].pts)}`;
+	// 16 Dec 15:49: always a plain rectangle round its cards (the steps left holes).
+	if (boxes[0].pts.length !== 4) return `the box is not a plain rectangle: ${JSON.stringify(boxes[0].pts)}`;
 	for (let i = 0; i < boxes[0].pts.length; i++) {
 		const a = boxes[0].pts[i];
 		const b = boxes[0].pts[(i + 1) % boxes[0].pts.length];

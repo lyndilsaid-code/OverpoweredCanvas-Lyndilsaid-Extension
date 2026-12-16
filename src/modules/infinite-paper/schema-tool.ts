@@ -769,7 +769,13 @@ export class SchemaTool {
 						path([back, tip]);
 						head(back, tip);
 					}
-					for (const t of s.tags ?? []) this.tag(g, S(t.at), "+".repeat(Math.min(6, t.level)), th);
+					// The level sits IN the line (16 Dec 15:49: the + hung outside it), in the line's
+					// color: one tag per line, where it was put along it.
+					const t0 = s.tags?.[0];
+					if (t0) {
+						const on = nearestOnLine(s.pts, t0.at);
+						this.tag(g, S(on), "+".repeat(Math.min(6, t0.level)), { ...th, text: th.page, page: (g.strokeStyle as string) || th.text });
+					}
 					break;
 				}
 				case "conseq": {
@@ -1503,4 +1509,25 @@ function exitPoint(line: readonly Pt[], poly: readonly Pt[]): Pt | null {
 		}
 	}
 	return null;
+}
+
+/** The point of a polyline nearest to `p`. */
+function nearestOnLine(pts: readonly Pt[], p: Pt): Pt {
+	let best = pts[0]!;
+	let d = Infinity;
+	for (let i = 1; i < pts.length; i++) {
+		const a = pts[i - 1]!;
+		const b = pts[i]!;
+		const dx = b.x - a.x;
+		const dy = b.y - a.y;
+		const l = dx * dx + dy * dy;
+		const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+		const q = { x: a.x + t * dx, y: a.y + t * dy };
+		const e = Math.hypot(q.x - p.x, q.y - p.y);
+		if (e < d) {
+			d = e;
+			best = q;
+		}
+	}
+	return best;
 }
