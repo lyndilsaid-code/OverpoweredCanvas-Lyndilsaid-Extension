@@ -18,12 +18,15 @@ import { strokeOutline, unpack, hitsStroke, type InkPoint, pack } from "../../ge
 import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-paper/render";
 import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
-import { appendBlock, parseBlocks, replaceLines, stillThere, toggleTask, type MdBlock } from "./blocks";
+import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
-import { canDrop, changeLevel, moveBlocks, roots, siblingOf, appendToLine, type DropWhere } from "./outline-edit";
+import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
+import { CONV_KINDS, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
+import { ConvView } from "./convert-view";
+import type { CanvasFileData } from "../../data/json-canvas";
 
 export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser";
 export type PageFormat = keyof typeof PAPER_FORMATS;
@@ -71,6 +74,9 @@ export interface SurfaceSettings {
 	pageFlow: "down" | "across";
 	/** Room between columns (mm). */
 	colGap: number;
+	/** Phase 5: the look of each kind of converted part, and what a tap on a part (not on a box) does. */
+	convStyles: Record<ConvKind, ConvStyle>;
+	convTap: "open" | "none";
 }
 
 export interface SurfaceHost {
@@ -92,6 +98,9 @@ export interface SurfaceHost {
 	/** Opens an embedded drawing (a canvas) beside the note. */
 	openDrawing(link: string): void;
 	openLink(href: string, newTab: boolean): void;
+	/** Phase 5: writes a part's canvas (a new file when `path` is null or gone) and opens it on the Infinite paper beside the note; gives its path. */
+	openPartCanvas(path: string | null, canvas: CanvasFileData, name: string, fresh: boolean): Promise<string>;
+	copyText(text: string): void;
 	hoverLink?(evt: MouseEvent, el: HTMLElement, href: string): void;
 	/** Something to show briefly (a Notice). */
 	notice(text: string): void;
@@ -116,7 +125,7 @@ interface BlockView {
 	body: HTMLElement;
 }
 
-type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[] };
+type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[] } | { kind: "convs"; before: Conv[]; after: Conv[] };
 
 const MIN_ZOOM = 0.05;
 /** A press that moves less than this (px) is a tap. */
@@ -172,6 +181,11 @@ export class MdSurface {
 	/** Blocks to select again once the note is read after a move ({kind, body} and where they were). */
 	private reselect: { kind: string; body: string; near: number }[] | null = null;
 	private sheetEls: HTMLElement[] = [];
+	/** Phase 5: the converted parts (by id), where they are now, and a start marked for the next one. */
+	private convViews = new Map<string, ConvView>();
+	ranges: { conv: Conv; from: number; to: number }[] = [];
+	private convOf = new Map<number, { conv: Conv; from: number; to: number }>();
+	private convStart: number | null = null;
 	text = "";
 	blocks: MdBlock[] = [];
 	/** Each block's section index, depth and color slot. */
@@ -274,6 +288,7 @@ export class MdSurface {
 			this.host.saveInk(this.inkFile);
 		}
 		for (const v of this.views) v?.owner?.unload();
+		for (const cv of this.convViews.values()) cv.destroy();
 		this.el.remove();
 	}
 
@@ -294,6 +309,7 @@ export class MdSurface {
 		if (text === this.text && this.views.length) return;
 		this.text = text;
 		this.blocks = parseBlocks(text);
+		this.convStart = null;
 		const gen = ++this.generation;
 		const old = new Map<string, BlockView[]>();
 		for (const v of this.views) if (v) old.set(v.look, [...(old.get(v.look) ?? []), v]);
@@ -326,6 +342,8 @@ export class MdSurface {
 		await Promise.all(waits);
 		if (gen !== this.generation || this.destroyed) return;
 		this.decorate();
+		await this.buildConvs();
+		if (gen !== this.generation || this.destroyed) return;
 		this.restoreSelection();
 		this.layout();
 		this.anchorInk();
@@ -366,7 +384,7 @@ export class MdSurface {
 		this.strokeBlock.clear();
 		let changed = false;
 		for (const s of this.inkFile.strokes) {
-			const i = resolveAnchor(this.blocks, s.a, (k) => !!this.flow.placed[k]);
+			const i = resolveAnchor(this.blocks, s.a, (k) => !!this.views[k]);
 			this.strokeBlock.set(s, i);
 			if (i >= 0) {
 				const a = blockAnchor(this.blocks, i);
@@ -497,11 +515,24 @@ export class MdSurface {
 				width = Math.max(text - indent, (text * s.offWidth) / 100);
 			}
 			if (v) v.el.style.width = `${width}px`;
+			const part = this.convOf.get(i);
+			v?.el.toggleClass("is-in-conv", !!part);
+			if (part && v) {
+				if (part.from !== i) return { kind: b.kind, level: b.level, indent: 0, width, height: 0, hidden: true, section };
+				// The part takes its first block's place: shrunk to the column, or going past the edge.
+				const cv = this.convViews.get(part.conv.id);
+				const st = styleOf(part.conv, s.convStyles);
+				const room = columnWidth(f);
+				const natural = cv?.width ?? 0;
+				const scale = st.fit === "fit" && natural > room ? room / natural : 1;
+				if (cv) cv.scale = scale;
+				return { kind: "para" as const, indent: 0, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section };
+			}
 			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section };
 		});
 		// Heights at their width (wherever the blocks are, their layout size is the same).
 		this.views.forEach((v, i) => {
-			if (!v) return;
+			if (!v || this.convOf.has(i)) return;
 			v.height = v.el.offsetHeight;
 			items[i]!.height = v.height;
 		});
@@ -528,6 +559,16 @@ export class MdSurface {
 			if (v.el.parentElement !== sheet) sheet.appendChild(v.el);
 			v.el.style.left = `${p.x}px`;
 			v.el.style.top = `${p.y}px`;
+			const part = this.convOf.get(i);
+			const cv = part ? this.convViews.get(part.conv.id) : undefined;
+			if (cv) {
+				if (cv.el.parentElement !== sheet) sheet.appendChild(cv.el);
+				cv.el.style.left = `${p.x}px`;
+				cv.el.style.top = `${p.y}px`;
+				cv.el.style.width = `${p.w}px`;
+				cv.el.style.height = `${p.h}px`;
+				cv.inner.style.transform = cv.scale === 1 ? "" : `scale(${cv.scale})`;
+			}
 		});
 		if (!this.fitted && this.el.clientWidth > 0) {
 			this.fitted = true;
@@ -863,6 +904,12 @@ export class MdSurface {
 	}
 
 	private applyStep(step: Step, back: boolean): void {
+		if (step.kind === "convs") {
+			this.inkFile.convs = [...(back ? step.before : step.after)];
+			this.saveInkSoon();
+			this.refreshConvs();
+			return;
+		}
 		if (step.kind === "ink") {
 			this.inkFile.strokes = [...(back ? step.before : step.after)];
 			this.anchorInk();
@@ -925,7 +972,17 @@ export class MdSurface {
 		let x = pg.margin;
 		let y = pg.margin;
 		let w = pg.width - pg.margin * 2;
-		if (ed.index !== "end") {
+		const node = ed.index !== "end" ? this.nodeOf(ed.index) : undefined;
+		const part = ed.index !== "end" ? this.convOf.get(ed.index) : undefined;
+		const pp = part ? this.flow.placed[part.from] : null;
+		if (node && part && pp) {
+			// A box of a converted part: the editor over the box (at least a third of the column wide).
+			const cv = this.convViews.get(part.conv.id)!;
+			sheet = pp.sheet;
+			x = pp.x + node.offsetLeft * cv.scale;
+			y = pp.y + node.offsetTop * cv.scale;
+			w = Math.max(node.offsetWidth * cv.scale, columnWidth(pg as PageFormatSpec) / 3);
+		} else if (ed.index !== "end") {
 			const p = this.flow.placed[ed.index];
 			if (p) ({ sheet, x, y, w } = p);
 		} else {
@@ -1044,7 +1101,7 @@ export class MdSurface {
 		}
 		// A press on a block: held still, it picks the block up (with the selection it is in).
 		const blockEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-block");
-		const block = blockEl && !target.closest("a, .opc-smd-check") ? Number(blockEl.dataset.index) : -1;
+		const block = blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv") ? Number(blockEl.dataset.index) : -1;
 		const id = e.pointerId;
 		const hold = block >= 0 && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
 		// The select tool draws a lasso (fingers too, until a pen is used: then fingers move the view).
@@ -1214,8 +1271,15 @@ export class MdSurface {
 			this.host.openDrawing(src);
 			return;
 		}
-		const blockEl = target?.closest<HTMLElement>(".opc-smd-block");
+		const blockEl = target?.closest<HTMLElement>(".opc-smd-block, .opc-smd-conv-node");
 		const index = blockEl ? Number(blockEl.dataset.index) : NaN;
+		// A press on a converted part, not on one of its boxes: it opens on the Infinite paper (setting).
+		const partEl = !blockEl || blockEl.hasClass("is-root-dot") ? target?.closest<HTMLElement>(".opc-smd-conv") : null;
+		if (partEl && !this.editor) {
+			if (this.selected.size) this.select([]);
+			else if (this.settings.convTap === "open" && partEl.dataset.conv) void this.openOnPaper(partEl.dataset.conv);
+			return;
+		}
 		if (target?.closest(".opc-smd-check") && Number.isFinite(index)) {
 			this.toggleCheck(index);
 			return;
@@ -1297,9 +1361,15 @@ export class MdSurface {
 
 	/** Selects these blocks (the line tools show over them). */
 	select(indexes: number[]): void {
-		for (const i of this.selected) this.views[i]?.el.removeClass("is-selected");
+		for (const i of this.selected) {
+			this.views[i]?.el.removeClass("is-selected");
+			this.nodeOf(i)?.removeClass("is-selected");
+		}
 		this.selected = new Set(indexes.filter((i) => this.views[i]));
-		for (const i of this.selected) this.views[i]?.el.addClass("is-selected");
+		for (const i of this.selected) {
+			this.views[i]?.el.addClass("is-selected");
+			this.nodeOf(i)?.addClass("is-selected");
+		}
 		this.renderLineBar();
 		this.placeLineBar();
 	}
@@ -1461,6 +1531,13 @@ export class MdSurface {
 			this.button(bar, "image-plus", t("superMd.line.picture"), () => this.pickPictures(only)).addClass("opc-smd-line-picture");
 			this.button(bar, "pen-tool", t("superMd.line.drawing"), () => void this.addDrawing(only)).addClass("opc-smd-line-drawing");
 		}
+		const part = this.convOf.get(r[0]!);
+		const conv = this.button(bar, "network", t(part ? "superMd.conv.menu" : "superMd.conv.button"), () => {
+			if (part) this.openPartMenu(part, conv);
+			else this.openConvertPop(conv);
+		});
+		conv.addClass("opc-smd-line-convert");
+		conv.toggleClass("is-active", this.convStart !== null);
 		this.button(bar, "x", t("superMd.line.done"), () => this.select([])).addClass("opc-smd-line-done");
 	}
 
@@ -1572,6 +1649,335 @@ export class MdSurface {
 
 	// ---------- bars ----------
 
+	// ---------- phase 5: converted parts ----------
+
+	/** Draws the converted parts (again where their blocks or their look changed). */
+	private async buildConvs(): Promise<void> {
+		const s = this.settings;
+		this.ranges = convRanges(this.blocks, this.inkFile.convs ?? [], (k) => !!this.views[k]);
+		this.convOf.clear();
+		for (const r of this.ranges) for (let i = r.from; i < r.to; i++) this.convOf.set(i, r);
+		const keep = new Set(this.ranges.map((r) => r.conv.id));
+		for (const [id, cv] of this.convViews)
+			if (!keep.has(id)) {
+				cv.destroy();
+				this.convViews.delete(id);
+			}
+		const em = this.em();
+		const colors = s.colors.length ? s.colors : [...LEVEL_COLORS];
+		const avail = columnWidth(this.formats().formats[0]!);
+		const waits: Promise<void>[] = [];
+		for (const r of this.ranges) {
+			const st = styleOf(r.conv, s.convStyles);
+			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
+			let cv = this.convViews.get(r.conv.id);
+			if (cv) cv.conv = r.conv;
+			if (cv && cv.key === key) continue;
+			if (!cv) {
+				cv = new ConvView(r.conv, this.measure);
+				setIcon(cv.icon, "network");
+				cv.icon.setAttr("aria-label", this.host.t("superMd.conv.menu"));
+				const id = r.conv.id;
+				const icon = cv.icon;
+				navControl(icon, () => {
+					const now = this.ranges.find((x) => x.conv.id === id);
+					if (now) this.openPartMenu(now, icon);
+				});
+				this.convViews.set(r.conv.id, cv);
+			}
+			// Measured where nothing hides it (a sheet out of sight is not laid out).
+			if (cv.el.parentElement !== this.measure) this.measure.appendChild(cv.el);
+			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail));
+		}
+		await Promise.all(waits);
+		for (const i of this.selected) this.nodeOf(i)?.addClass("is-selected");
+	}
+
+	/** The parts drawn again, then the sheets laid out. */
+	private refreshConvs(): void {
+		void this.buildConvs().then(() => {
+			if (this.destroyed) return;
+			this.layout();
+			this.anchorInk();
+		});
+	}
+
+	/** A block's box in a converted part. */
+	private nodeOf(i: number): HTMLElement | undefined {
+		const r = this.convOf.get(i);
+		return r ? this.convViews.get(r.conv.id)?.nodes.get(i) : undefined;
+	}
+
+	/** The parts changed (one undo step): kept with the note and drawn again. */
+	private saveConvs(next: Conv[], undoable = true): void {
+		const before = [...(this.inkFile.convs ?? [])];
+		this.inkFile.convs = next;
+		if (undoable) this.pushStep({ kind: "convs", before, after: [...next] });
+		this.saveInkSoon();
+		this.refreshConvs();
+	}
+
+	/** Shows blocks [from, to) in another form (a part already there is replaced). */
+	convert(from: number, to: number, kind: ConvKind): void {
+		this.commitEdit();
+		if (from < 0 || to <= from || !this.blocks[to - 1]) return;
+		const conv: Conv = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, a: blockAnchor(this.blocks, from), z: blockAnchor(this.blocks, to - 1), kind };
+		const rest = (this.inkFile.convs ?? []).filter((c) => !this.ranges.some((r) => r.conv.id === c.id && r.from < to && from < r.to));
+		this.convStart = null;
+		this.select([]);
+		this.saveConvs([...rest, conv]);
+	}
+
+	/** The selection (and a start marked before it) converted. */
+	convertSelection(kind: ConvKind): void {
+		const chosen = [...this.selected];
+		if (this.convStart !== null && this.blocks[this.convStart]) chosen.push(this.convStart);
+		const r = rangeFor(this.blocks, chosen);
+		if (r) this.convert(r[0], r[1], kind);
+	}
+
+	private patchConv(id: string, patch: Partial<Conv> | null): void {
+		const list = this.inkFile.convs ?? [];
+		this.saveConvs(patch ? list.map((c) => (c.id === id ? { ...c, ...patch } : c)) : list.filter((c) => c.id !== id));
+	}
+
+	/** A part's own look (over the settings); null: as the settings say. */
+	setPartStyle(id: string, patch: Partial<ConvStyle> | null): void {
+		const c = (this.inkFile.convs ?? []).find((x) => x.id === id);
+		if (!c) return;
+		const opts = patch ? { ...(c.opts ?? {}), ...patch } : undefined;
+		this.patchConv(id, { opts });
+	}
+
+	/** The part back to plain text. */
+	unconvert(id: string): void {
+		this.patchConv(id, null);
+	}
+
+	/** A start mark for the next conversion (the end is the line selected when converting). */
+	markStart(index: number | null): void {
+		if (this.convStart !== null) this.views[this.convStart]?.el.removeClass("is-conv-start");
+		this.convStart = index;
+		if (index !== null) this.views[index]?.el.addClass("is-conv-start");
+		this.renderLineBar();
+	}
+
+	/** The part as a Mermaid flowchart, copied. */
+	copyMermaid(id: string): string {
+		const cv = this.convViews.get(id);
+		if (!cv?.tree) return "";
+		const text = mermaidOf(cv.tree, (i) => boxMarkdown(this.blocks[i]!), cv.conv.kind);
+		this.host.copyText(text);
+		this.host.notice(this.host.t("superMd.conv.copied"));
+		return text;
+	}
+
+	/** The note's lines a part covers, as they are now. */
+	private partText(r: { from: number; to: number }): string {
+		const { lines } = splitLines(this.text);
+		return lines.slice(this.blocks[r.from]!.from, this.blocks[r.to - 1]!.to).join("\n");
+	}
+
+	/** Opens a part on the Infinite paper (a canvas of its own beside the note); its changes come back into the note. */
+	async openOnPaper(id: string): Promise<void> {
+		const r = this.ranges.find((x) => x.conv.id === id);
+		const cv = this.convViews.get(id);
+		if (!r || !cv?.tree) return;
+		const tree = cv.tree;
+		const em2 = (this.em() * styleOf(r.conv, this.settings.convStyles).size) / 100;
+		const k = 16 / Math.max(1, em2);
+		let drawing = cv.drawing;
+		if (!drawing) {
+			const sizes = new Map<number, { w: number; h: number }>();
+			for (const n of allNodes(tree)) {
+				const el = cv.nodes.get(n.i);
+				sizes.set(n.i, { w: Math.max(40, el?.offsetWidth ?? 120), h: Math.max(20, el?.offsetHeight ?? 30) });
+			}
+			drawing = layoutConv("tree", tree, (i) => sizes.get(i) ?? { w: 120, h: 30 }, { gapX: em2 * 3, gapY: em2, line: "elbow" });
+		}
+		const scaled = { ...drawing, boxes: drawing.boxes.map((b) => ({ ...b, x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k })) };
+		const { canvas, cards } = convCanvas(this.blocks, scaled, tree, 12);
+		const now = this.partText(r);
+		const fresh = !r.conv.canvas || r.conv.snap !== now;
+		const name = (this.blocks[r.from]!.body || this.blocks[r.from]!.text).replace(/[\\/:*?"<>|#^[\]]/g, " ").trim().slice(0, 40) || "Part";
+		const path = await this.host.openPartCanvas(r.conv.canvas ?? null, canvas, name, fresh);
+		const unit = indentUnit(splitLines(this.text).lines, this.blocks);
+		// Kept on the part itself (the one the view and its ranges share).
+		Object.assign(r.conv, { canvas: path, ...(fresh ? { cards, snap: now, base: canvasToLines(canvas, cards, unit) } : {}) });
+		this.saveInkSoon();
+	}
+
+	/** A part's canvas changed: its cards written back into the note's lines (true when the note changed). */
+	syncFromCanvas(path: string, canvas: CanvasFileData): boolean {
+		const r = this.ranges.find((x) => x.conv.canvas === path);
+		if (!r || !r.conv.cards) return false;
+		const { lines } = splitLines(this.text);
+		const unit = indentUnit(lines, this.blocks);
+		const next = canvasToLines(canvas, r.conv.cards, unit);
+		const now = this.partText(r);
+		if (next === now || next === r.conv.base) return false;
+		if (r.conv.snap !== undefined && now !== r.conv.snap) {
+			this.host.notice(this.host.t("superMd.conv.changedBoth"));
+			return false;
+		}
+		const start = this.blocks[r.from]!.from;
+		const text = replaceLines(this.text, start, this.blocks[r.to - 1]!.to, next);
+		// The part keeps covering the same lines: its anchors from the new blocks.
+		const blocks = parseBlocks(text);
+		const end = start + next.split("\n").length;
+		const first = blocks.findIndex((b) => b.from >= start);
+		let last = first;
+		blocks.forEach((b, i) => {
+			if (b.from >= start && b.from < end) last = i;
+		});
+		if (first < 0) return false;
+		this.inkFile.convs = (this.inkFile.convs ?? []).map((c) => (c.id === r.conv.id ? { ...c, a: blockAnchor(blocks, first), z: blockAnchor(blocks, last), snap: next, base: next } : c));
+		this.saveInkSoon();
+		this.pushStep({ kind: "text", before: this.text, after: text });
+		this.host.write(this.text, text);
+		void this.setText(text);
+		return true;
+	}
+
+	/** A small list under a button (closed by a press elsewhere). */
+	private popAt(anchor: HTMLElement, cls: string): { pop: HTMLElement; close: () => void } {
+		this.el.querySelector(".opc-smd-pop")?.remove();
+		const pop = this.el.createDiv({ cls: `opc-smd-pop is-list ${cls}` });
+		const r = anchor.getBoundingClientRect();
+		const base = this.el.getBoundingClientRect();
+		pop.style.left = `${Math.max(8, Math.min(r.left - base.left, this.el.clientWidth - 240))}px`;
+		pop.style.top = `${r.bottom - base.top + 6}px`;
+		pop.style.maxHeight = `${Math.max(160, this.el.clientHeight - (r.bottom - base.top) - 20)}px`;
+		const close = () => {
+			pop.remove();
+			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
+		};
+		const away = (e: PointerEvent) => {
+			if (!pop.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) close();
+		};
+		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		return { pop, close };
+	}
+
+	private choice(pop: HTMLElement, text: string, cls: string, active: boolean, run: () => void): HTMLElement {
+		const b = pop.createEl("button", { cls: `opc-smd-choice ${cls}`, text });
+		b.toggleClass("is-active", active);
+		navControl(b, run);
+		return b;
+	}
+
+	/** Convert the selected lines: the kinds, and the start / end marks. */
+	private openConvertPop(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-convert-pop");
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t(this.convStart !== null ? "superMd.conv.fromMark" : "superMd.conv.to") });
+		for (const k of CONV_KINDS)
+			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, false, () => {
+				close();
+				this.convertSelection(k);
+			});
+		const only = this.selected.size === 1 ? [...this.selected][0]! : -1;
+		if (only >= 0 && this.convStart !== only)
+			this.choice(pop, t("superMd.conv.markStart"), "opc-smd-conv-start", false, () => {
+				close();
+				this.markStart(only);
+			});
+		if (this.convStart !== null)
+			this.choice(pop, t("superMd.conv.forgetStart"), "opc-smd-conv-forget", false, () => {
+				close();
+				this.markStart(null);
+			});
+	}
+
+	/** The menu of a converted part (its icon): another form, back to text, fit, the Infinite paper, Mermaid, options. */
+	private openPartMenu(r: { conv: Conv; from: number; to: number }, anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-part-menu");
+		const id = r.conv.id;
+		const st = styleOf(r.conv, this.settings.convStyles);
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.showAs") });
+		for (const k of CONV_KINDS)
+			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, k === r.conv.kind, () => {
+				close();
+				if (k !== r.conv.kind) this.patchConv(id, { kind: k });
+			});
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.width") });
+		this.choice(pop, t("superMd.conv.fit"), "opc-smd-conv-fit", st.fit === "fit", () => {
+			close();
+			this.setPartStyle(id, { fit: "fit" });
+		});
+		this.choice(pop, t("superMd.conv.overflow"), "opc-smd-conv-overflow", st.fit === "overflow", () => {
+			close();
+			this.setPartStyle(id, { fit: "overflow" });
+		});
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.more") });
+		this.choice(pop, t("superMd.conv.options"), "opc-smd-conv-options", false, () => {
+			close();
+			this.openPartOptions(id, anchor);
+		});
+		this.choice(pop, t("superMd.conv.open"), "opc-smd-conv-open", false, () => {
+			close();
+			void this.openOnPaper(id);
+		});
+		this.choice(pop, t("superMd.conv.mermaid"), "opc-smd-conv-mermaid", false, () => {
+			close();
+			this.copyMermaid(id);
+		});
+		this.choice(pop, t("superMd.conv.back"), "opc-smd-conv-back", false, () => {
+			close();
+			this.unconvert(id);
+		});
+	}
+
+	/** This part's own look: box width, room, text size, shape, lines, colors (or as the settings). */
+	private openPartOptions(id: string, anchor: HTMLElement): void {
+		const { t } = this.host;
+		const c = (this.inkFile.convs ?? []).find((x) => x.id === id);
+		if (!c) return;
+		const st = styleOf(c, this.settings.convStyles);
+		const { pop, close } = this.popAt(anchor, "opc-smd-part-options");
+		const again = () => window.setTimeout(() => this.openPartOptions(id, anchor), 0);
+		const stepper = (label: string, key: "boxWidth" | "gapX" | "gapY" | "size", step: number, unit: string) => {
+			const row = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-opt-${key}` });
+			row.createSpan({ cls: "opc-smd-opt-label", text: `${label}: ${Math.round(st[key] * 10) / 10}${unit}` });
+			for (const [icon, d] of [["minus", -step], ["plus", step]] as const) {
+				const b = this.button(row, icon, `${label} ${d > 0 ? "+" : "−"}`, () => {
+					close();
+					this.setPartStyle(id, { [key]: Math.max(key === "size" ? 40 : key === "boxWidth" ? 4 : 0, st[key] + d) });
+					again();
+				});
+				b.addClass(d > 0 ? "is-plus" : "is-minus");
+			}
+		};
+		stepper(t("superMd.conv.opt.boxWidth"), "boxWidth", 2, " em");
+		stepper(t("superMd.conv.opt.gapX"), "gapX", 0.5, " em");
+		stepper(t("superMd.conv.opt.gapY"), "gapY", 0.25, " em");
+		stepper(t("superMd.conv.opt.size"), "size", 10, " %");
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.shape") });
+		for (const shape of ["rounded", "rect", "pill", "plain"] as BoxShape[])
+			this.choice(pop, t(`superMd.conv.shape.${shape}` as never), `opc-smd-shape-${shape}`, st.shape === shape, () => {
+				close();
+				this.setPartStyle(id, { shape });
+				again();
+			});
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.line") });
+		for (const line of ["curve", "elbow", "straight"] as LineStyle[])
+			this.choice(pop, t(`superMd.conv.line.${line}` as never), `opc-smd-line-${line}`, st.line === line, () => {
+				close();
+				this.setPartStyle(id, { line });
+				again();
+			});
+		this.choice(pop, t("superMd.conv.opt.colors"), "opc-smd-opt-colors", st.colors, () => {
+			close();
+			this.setPartStyle(id, { colors: !st.colors });
+			again();
+		});
+		this.choice(pop, t("superMd.conv.opt.reset"), "opc-smd-opt-reset", !c.opts, () => {
+			close();
+			this.setPartStyle(id, null);
+		});
+	}
+
 	private button(parent: HTMLElement, icon: string, label: string, run: () => void): HTMLElement {
 		const b = parent.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
 		setIcon(b, icon);
@@ -1635,6 +2041,7 @@ export class MdSurface {
 		this.renderBar();
 		this.decorate();
 		this.layout();
+		if ("scale" in patch || "colors" in patch) this.refreshConvs();
 	}
 
 	/** The note's own layout changed (kept with its ink): laid out again. */
@@ -1797,6 +2204,7 @@ export class MdSurface {
 	refresh(): void {
 		this.renderBar();
 		this.layout();
+		this.refreshConvs();
 	}
 
 	/** For tests: the blocks as laid out. */
@@ -1806,6 +2214,12 @@ export class MdSurface {
 
 	/** Where a block is on screen (view px), for tests and the tutorial. */
 	blockRect(index: number): { x: number; y: number; w: number; h: number } | null {
+		const node = this.nodeOf(index);
+		if (node && node.isConnected) {
+			const r = node.getBoundingClientRect();
+			const base = this.el.getBoundingClientRect();
+			return { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+		}
 		const p = this.flow.placed[index];
 		if (!p) return null;
 		const { x, y, z } = this.cam;

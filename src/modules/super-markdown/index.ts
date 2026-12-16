@@ -12,6 +12,7 @@ import { inkPath } from "./ink";
 import { ensureFolder, inkFolderOf, SMD_VIEW, SuperMdView, type SmdCtx, type SuperMdSettings } from "./view";
 import type { IndentMode, PageFormat, SmdTool } from "./surface";
 import { LEVEL_COLORS, readColors } from "./hierarchy";
+import { CONV_KINDS, DEFAULT_STYLES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle } from "./convert";
 
 const BUTTON_CLASS = "opc-smd-switch";
 const TOOLS: SmdTool[] = ["text", "select", "pen", "highlighter", "eraser"];
@@ -19,7 +20,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -52,6 +53,8 @@ const DEFAULTS: SuperMdSettings = {
 	bookLevel: 2,
 	pageFlow: "down",
 	colGap: 8,
+	convStyles: readStyles(null),
+	convTap: "open",
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -96,6 +99,8 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			bookLevel: Math.round(num(s.bookLevel, 1, 6, d.bookLevel)),
 			pageFlow: s.pageFlow === "across" ? "across" : "down",
 			colGap: num(s.colGap, 2, 30, d.colGap),
+			convStyles: readStyles(s.convStyles),
+			convTap: s.convTap === "none" ? "none" : "open",
 		};
 	},
 
@@ -328,6 +333,72 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 				for (const n of [1, 2, 3, 4, 5, 6]) d.addOption(String(n), t("superMd.book.level", { n: String(n) }));
 				d.setValue(String(ctx.settings.bookLevel)).onChange((v) => void ctx.updateSettings({ bookLevel: Number(v) }));
 			});
+		// Phase 5: converted parts (the look of each kind; a part's own look is in its menu).
+		new Setting(el).setName(t("superMd.conv.heading")).setDesc(t("superMd.conv.desc")).setHeading();
+		new Setting(el)
+			.setName(t("superMd.convTap.name"))
+			.setDesc(t("superMd.convTap.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("open", t("superMd.convTap.open"))
+					.addOption("none", t("superMd.convTap.none"))
+					.setValue(ctx.settings.convTap)
+					.onChange((v) => void ctx.updateSettings({ convTap: v === "none" ? "none" : "open" })),
+			);
+		const styleBox = el.createDiv({ cls: "opc-smd-style-settings" });
+		let kind: ConvKind = "map";
+		const drawStyle = () => {
+			styleBox.empty();
+			const st = ctx.settings.convStyles[kind];
+			const put = (patch: Partial<ConvStyle>) => void ctx.updateSettings({ convStyles: { ...ctx.settings.convStyles, [kind]: { ...st, ...patch } } });
+			new Setting(styleBox)
+				.setName(t("superMd.convStyle.kind"))
+				.setDesc(t("superMd.convStyle.kindDesc"))
+				.addDropdown((d) => {
+					for (const k of CONV_KINDS) d.addOption(k, t(`superMd.conv.kind.${k}` as never));
+					d.setValue(kind).onChange((v) => {
+						kind = v as ConvKind;
+						drawStyle();
+					});
+				})
+				.addExtraButton((b) =>
+					b
+						.setIcon("rotate-ccw")
+						.setTooltip(t("superMd.conv.opt.reset"))
+						.onClick(() => {
+							void ctx.updateSettings({ convStyles: { ...ctx.settings.convStyles, [kind]: { ...DEFAULT_STYLES[kind] } } }).then(drawStyle);
+						}),
+				);
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.boxWidth"))
+				.addSlider((x) => x.setLimits(4, 60, 1).setValue(st.boxWidth).setDynamicTooltip().onChange((v) => put({ boxWidth: v })));
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.gapX"))
+				.addSlider((x) => x.setLimits(0, 20, 0.25).setValue(st.gapX).setDynamicTooltip().onChange((v) => put({ gapX: v })));
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.gapY"))
+				.addSlider((x) => x.setLimits(0, 20, 0.25).setValue(st.gapY).setDynamicTooltip().onChange((v) => put({ gapY: v })));
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.size"))
+				.addSlider((x) => x.setLimits(40, 200, 5).setValue(st.size).setDynamicTooltip().onChange((v) => put({ size: v })));
+			new Setting(styleBox).setName(t("superMd.conv.opt.shape")).addDropdown((d) => {
+				for (const sh of ["rounded", "rect", "pill", "plain"] as BoxShape[]) d.addOption(sh, t(`superMd.conv.shape.${sh}` as never));
+				d.setValue(st.shape).onChange((v) => put({ shape: v as BoxShape }));
+			});
+			new Setting(styleBox).setName(t("superMd.conv.opt.line")).addDropdown((d) => {
+				for (const ln of ["curve", "elbow", "straight"] as LineStyle[]) d.addOption(ln, t(`superMd.conv.line.${ln}` as never));
+				d.setValue(st.line).onChange((v) => put({ line: v as LineStyle }));
+			});
+			new Setting(styleBox).setName(t("superMd.conv.opt.colors")).addToggle((tg) => tg.setValue(st.colors).onChange((v) => put({ colors: v })));
+			new Setting(styleBox).setName(t("superMd.conv.width")).addDropdown((d) =>
+				d
+					.addOption("fit", t("superMd.conv.fit"))
+					.addOption("overflow", t("superMd.conv.overflow"))
+					.setValue(st.fit)
+					.onChange((v) => put({ fit: v === "overflow" ? "overflow" : "fit" })),
+			);
+		};
+		drawStyle();
 		new Setting(el)
 			.setName(t("superMd.inkFolder.name"))
 			.setDesc(t("superMd.inkFolder.desc", { folder: inkFolderOf(ctx) }))

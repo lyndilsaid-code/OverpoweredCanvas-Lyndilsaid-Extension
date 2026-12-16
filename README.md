@@ -364,6 +364,13 @@ Lines: a first tap **selects** a block (setting: or edit at once) and shows its 
 the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)
 and **add a drawing** (a new infinite paper shown in the line, a tap opens it). Hold a line and drag it: an indicator
 shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
+Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
+shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),
+**table by levels**, **table with a column per branch** or **grid of boxes**; the note's text does not change (kept
+with the ink). Boxes wrap at a chosen width, show links and are their lines: a tap selects one to edit, move or change
+its level. The part's icon menu: another form, back to text, fit the page width or keep its size, options for this part
+(box width, room, text size, shape, lines, level colors), open on the infinite paper (changes there come back into the
+note's lines), copy as Mermaid. Each form's look and what a tap on a part does are in the settings.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

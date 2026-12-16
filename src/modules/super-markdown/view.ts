@@ -62,6 +62,7 @@ export class SuperMdView extends FileView {
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
 				if (file === this.file) void this.reload();
+				else if (file instanceof TFile && file.extension === "canvas" && this.surface?.ranges.some((r) => r.conv.canvas === file.path)) this.partChanged(file);
 			}),
 		);
 	}
@@ -117,6 +118,26 @@ export class SuperMdView extends FileView {
 		await surface.setText(text);
 	}
 
+	private partTimers = new Map<string, number>();
+
+	/** A converted part's canvas changed (on the Infinite paper): its cards go back into the note. */
+	private partChanged(file: TFile): void {
+		window.clearTimeout(this.partTimers.get(file.path));
+		this.partTimers.set(
+			file.path,
+			window.setTimeout(() => {
+				this.partTimers.delete(file.path);
+				void this.app.vault
+					.read(file)
+					.then((raw) => {
+						if (this.surface?.isEditing()) return;
+						this.surface?.syncFromCanvas(file.path, JSON.parse(raw));
+					})
+					.catch((error) => logError("[overpowered-canvas] enhanced Markdown: could not read a part's canvas", error));
+			}, 500),
+		);
+	}
+
 	/** Settings changed: lay the sheets out again. */
 	refresh(): void {
 		this.surface?.refresh();
@@ -136,7 +157,7 @@ export class SuperMdView extends FileView {
 	private async writeInk(file: TFile, ink: InkFile): Promise<void> {
 		const path = inkPath(inkFolderOf(this.ctx), file.path);
 		const existing = this.app.vault.getAbstractFileByPath(path);
-		if (!ink.strokes.length && !existing) return;
+		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !existing) return;
 		const json = JSON.stringify(ink);
 		try {
 			if (existing instanceof TFile) await this.app.vault.modify(existing, json);
@@ -187,6 +208,21 @@ export class SuperMdView extends FileView {
 				const file = await this.app.vault.create(path, JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }, null, "\t"));
 				return this.app.metadataCache.fileToLinktext(file, this.file?.path ?? "", true);
 			},
+			openPartCanvas: async (path, canvas, name, fresh) => {
+				const json = JSON.stringify(canvas, null, "\t");
+				let file = path ? this.app.vault.getAbstractFileByPath(path) : null;
+				if (!(file instanceof TFile)) {
+					const folder = `${inkFolderOf(ctx)}/${ctx.t("superMd.conv.folder")}`;
+					await ensureFolder(this.app.vault, folder);
+					const base = `${folder}/${(this.file?.basename ?? "Note").replace(/[\\/:*?"<>|#^[\]]/g, " ")} - ${name}`;
+					let target = `${base}.canvas`;
+					for (let n = 2; this.app.vault.getAbstractFileByPath(target); n++) target = `${base} ${n}.canvas`;
+					file = await this.app.vault.create(target, json);
+				} else if (fresh) await this.app.vault.modify(file, json);
+				await this.app.workspace.getLeaf("split").openFile(file as TFile);
+				return file.path;
+			},
+			copyText: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
 			openDrawing: (link) => void this.app.workspace.openLinkText(link, this.file?.path ?? "", "split"),
 			openLink: (href, newTab) => void this.app.workspace.openLinkText(href, this.file?.path ?? "", newTab),
 			hoverLink: (event, targetEl, linktext) => this.app.workspace.trigger("hover-link", { event, source: "preview", hoverParent: this, targetEl, linktext, sourcePath: this.file?.path ?? "" }),
