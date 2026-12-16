@@ -10,12 +10,16 @@ import { defineModule } from "../../core/module";
 import { PAPER_FORMATS } from "../paper/layout";
 import { inkPath } from "./ink";
 import { ensureFolder, inkFolderOf, SMD_VIEW, SuperMdView, type SmdCtx, type SuperMdSettings } from "./view";
-import type { PageFormat, SmdTool } from "./surface";
+import type { IndentMode, PageFormat, SmdTool } from "./surface";
+import { LEVEL_COLORS, readColors } from "./hierarchy";
 
 const BUTTON_CLASS = "opc-smd-switch";
 const TOOLS: SmdTool[] = ["text", "pen", "highlighter", "eraser"];
 const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
+const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
+/** Settings that change how the sheets are laid out: every open view lays out again. */
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -32,6 +36,15 @@ const DEFAULTS: SuperMdSettings = {
 	openAll: false,
 	notes: [],
 	inkFolder: "",
+	showIndex: true,
+	levelColors: false,
+	colorScope: "items",
+	colorTarget: "text",
+	colors: [...LEVEL_COLORS],
+	indentMode: "normal",
+	offIndent: 3,
+	offWidth: 80,
+	scale: 1,
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -60,6 +73,15 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			openAll: typeof s.openAll === "boolean" ? s.openAll : d.openAll,
 			notes: Array.isArray(s.notes) ? [...new Set(s.notes.filter((p): p is string => typeof p === "string"))].slice(0, 2000) : [],
 			inkFolder: typeof s.inkFolder === "string" ? s.inkFolder.trim().replace(/^\/+|\/+$/g, "") : "",
+			showIndex: typeof s.showIndex === "boolean" ? s.showIndex : d.showIndex,
+			levelColors: typeof s.levelColors === "boolean" ? s.levelColors : d.levelColors,
+			colorScope: s.colorScope === "all" ? "all" : "items",
+			colorTarget: s.colorTarget === "marker" ? "marker" : "text",
+			colors: readColors(s.colors, LEVEL_COLORS),
+			indentMode: INDENT_MODES.includes(s.indentMode as IndentMode) ? (s.indentMode as IndentMode) : d.indentMode,
+			offIndent: num(s.offIndent, 1, 10, d.offIndent),
+			offWidth: num(s.offWidth, 30, 100, d.offWidth),
+			scale: num(s.scale, 0.4, 3, d.scale),
 		};
 	},
 
@@ -147,7 +169,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 		);
 
 		ctx.onSettingsChange((next, prev) => {
-			if (next.format !== prev.format || next.margin !== prev.margin || next.gap !== prev.gap || next.textSize !== prev.textSize || next.maxZoom !== prev.maxZoom) for (const v of views()) v.refresh();
+			if (LAYOUT_KEYS.some((k) => JSON.stringify(next[k]) !== JSON.stringify(prev[k]))) for (const v of views()) v.refresh();
 		});
 	},
 
@@ -187,6 +209,70 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setName(t("superMd.tapEdit.name"))
 			.setDesc(t("superMd.tapEdit.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.tapEdit).onChange((v) => void ctx.updateSettings({ tapEdit: v })));
+		// Phase 2: how the hierarchy shows.
+		new Setting(el).setName(t("superMd.levels.heading")).setHeading();
+		new Setting(el)
+			.setName(t("superMd.showIndex.name"))
+			.setDesc(t("superMd.showIndex.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.showIndex).onChange((v) => void ctx.updateSettings({ showIndex: v })));
+		new Setting(el)
+			.setName(t("superMd.levelColors.name"))
+			.setDesc(t("superMd.levelColors.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.levelColors).onChange((v) => void ctx.updateSettings({ levelColors: v })));
+		new Setting(el)
+			.setName(t("superMd.colorScope.name"))
+			.setDesc(t("superMd.colorScope.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("items", t("superMd.colorScope.items"))
+					.addOption("all", t("superMd.colorScope.all"))
+					.setValue(ctx.settings.colorScope)
+					.onChange((v) => void ctx.updateSettings({ colorScope: v === "all" ? "all" : "items" })),
+			)
+			.addDropdown((d) =>
+				d
+					.addOption("text", t("superMd.colorTarget.text"))
+					.addOption("marker", t("superMd.colorTarget.marker"))
+					.setValue(ctx.settings.colorTarget)
+					.onChange((v) => void ctx.updateSettings({ colorTarget: v === "marker" ? "marker" : "text" })),
+			);
+		const colorsRow = new Setting(el).setName(t("superMd.colors.name")).setDesc(t("superMd.colors.desc"));
+		ctx.settings.colors.forEach((c, i) =>
+			colorsRow.addColorPicker((p) =>
+				p.setValue(c).onChange((v) => {
+					const next = [...ctx.settings.colors];
+					next[i] = v;
+					void ctx.updateSettings({ colors: next });
+				}),
+			),
+		);
+		colorsRow.addExtraButton((b) =>
+			b
+				.setIcon("rotate-ccw")
+				.setTooltip(t("superMd.colors.reset"))
+				.onClick(() => {
+					void ctx.updateSettings({ colors: [...LEVEL_COLORS] }).then(() => {
+						el.empty();
+						superMarkdownModule.renderSettings?.(el, ctx);
+					});
+				}),
+		);
+		new Setting(el)
+			.setName(t("superMd.indentMode.name"))
+			.setDesc(t("superMd.indentMode.desc"))
+			.addDropdown((d) => {
+				for (const m of INDENT_MODES) d.addOption(m, t(`superMd.indent.${m}` as never));
+				d.setValue(ctx.settings.indentMode).onChange((v) => void ctx.updateSettings({ indentMode: v as IndentMode }));
+			});
+		new Setting(el)
+			.setName(t("superMd.offIndent.name"))
+			.setDesc(t("superMd.offIndent.desc"))
+			.addSlider((s) => s.setLimits(1, 10, 0.5).setValue(ctx.settings.offIndent).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ offIndent: v })))
+			.addSlider((s) => s.setLimits(30, 100, 5).setValue(ctx.settings.offWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ offWidth: v })));
+		new Setting(el)
+			.setName(t("superMd.scale.name"))
+			.setDesc(t("superMd.scale.desc"))
+			.addSlider((s) => s.setLimits(0.4, 3, 0.05).setValue(ctx.settings.scale).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ scale: v })));
 		new Setting(el)
 			.setName(t("superMd.inkFolder.name"))
 			.setDesc(t("superMd.inkFolder.desc", { folder: inkFolderOf(ctx) }))

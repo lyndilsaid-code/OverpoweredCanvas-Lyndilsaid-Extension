@@ -65,7 +65,7 @@ body.opc-mod-super-markdown .opc-smd-body p {
 	margin-block: 0;
 }
 body.opc-mod-super-markdown .opc-smd-block.is-item {
-	padding-left: 1.5em;
+	padding-left: var(--opc-smd-gutter, 1.5em);
 }
 body.opc-mod-super-markdown .opc-smd-gutter {
 	position: absolute;
@@ -220,4 +220,95 @@ body.opc-mod-super-markdown .opc-smd-check.is-checked::after {
 }
 body.opc-mod-super-markdown .opc-smd:focus {
 	outline: none;
+}
+
+/* Phase 2: section index, level colors, symbols. */
+body.opc-mod-super-markdown .opc-smd-lead {
+	display: inline;
+}
+body.opc-mod-super-markdown .opc-smd-index {
+	font-size: 0.62em;
+	font-weight: 500;
+	color: var(--text-faint, var(--text-muted));
+	margin-right: 0.45em;
+	vertical-align: 0.25em;
+	font-variant-numeric: tabular-nums;
+	letter-spacing: 0;
+}
+body.opc-mod-super-markdown .opc-smd-lead .opc-smd-check {
+	vertical-align: -0.05em;
+	margin: 0 0.4em 0 0;
+}
+body.opc-mod-super-markdown .opc-smd-block.is-colored-text .opc-smd-body,
+body.opc-mod-super-markdown .opc-smd-block.is-colored-text :is(h1, h2, h3, h4, h5, h6) {
+	color: var(--opc-smd-color);
+}
+body.opc-mod-super-markdown .opc-smd-block.is-colored .opc-smd-gutter,
+body.opc-mod-super-markdown .opc-smd-block.is-colored .opc-smd-index {
+	color: var(--opc-smd-color);
+}
+body.opc-mod-super-markdown .opc-smd-gutter.is-symbol {
+	width: auto;
+	text-align: left;
+}
+body.opc-mod-super-markdown .opc-smd-symbol {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	height: 1.15em;
+	margin-top: 0.18em;
+	font-size: 1em;
+	line-height: 1;
+	background: var(--opc-smd-symbol);
+	color: #fff;
+}
+body.opc-mod-super-markdown .opc-smd-symbol::before {
+	content: "";
+}
+body.opc-mod-super-markdown .opc-smd-symbol {
+	font-size: 0.78em;
+	height: 1.45em;
+	margin-top: 0.22em;
+	font-weight: 700;
+}
+body.opc-mod-super-markdown .opc-smd-symbol.is-round {
+	border-radius: 999px;
+}
+body.opc-mod-super-markdown .opc-smd-symbol.is-square {
+	border-radius: 0.2em;
+}
+body.opc-mod-super-markdown .opc-smd-symbol.is-arrow {
+	clip-path: polygon(0 0, 78% 0, 100% 50%, 78% 100%, 0 100%);
+	padding-right: 0.3em;
+}
+body.opc-mod-super-markdown .opc-smd-symbol.is-tag {
+	clip-path: polygon(22% 0, 100% 0, 100% 100%, 22% 100%, 0 50%);
+	padding-left: 0.3em;
+}
+body.opc-mod-super-markdown .opc-smd-symbol.is-diamond {
+	clip-path: polygon(14% 0, 86% 0, 100% 50%, 86% 100%, 14% 100%, 0 50%);
+}
+body.opc-mod-super-markdown .opc-smd-sep {
+	width: 1px;
+	align-self: stretch;
+	margin: 4px 3px;
+	background: var(--background-modifier-border);
+}
+body.opc-mod-super-markdown .opc-smd-pop.is-list {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	gap: 2px;
+	min-width: 170px;
+}
+body.opc-mod-super-markdown .opc-smd-choice {
+	justify-content: flex-start;
+	text-align: left;
+	min-height: 34px;
+	background: transparent;
+	box-shadow: none;
+}
+body.opc-mod-super-markdown .opc-smd-choice.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
 }

@@ -21,9 +21,11 @@ import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { flowBlocks, sheetTops, type FlowResult } from "./flow";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
+import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 
 export type SmdTool = "text" | "pen" | "highlighter" | "eraser";
 export type PageFormat = keyof typeof PAPER_FORMATS;
+export type IndentMode = "normal" | "symbols" | "off";
 
 export interface SurfaceSettings {
 	format: PageFormat;
@@ -42,6 +44,20 @@ export interface SurfaceSettings {
 	penSize: number;
 	hlColor: string;
 	hlSize: number;
+	/** Phase 2: a small section index ("2.3.1") before headings and list items. */
+	showIndex: boolean;
+	/** Level colors on; which blocks take them (items only, from the first color under each heading, or headings too) and what is colored. */
+	levelColors: boolean;
+	colorScope: ColorScope;
+	colorTarget: "text" | "marker";
+	colors: string[];
+	/** How list levels are shown: indented, with symbols (no indent), or going past the page's edge. */
+	indentMode: IndentMode;
+	/** Past the edge: indent per level (em) and the narrowest a block gets (share of the text width, %). */
+	offIndent: number;
+	offWidth: number;
+	/** One size for everything (text, headings, symbols): times the text size. */
+	scale: number;
 }
 
 export interface SurfaceHost {
@@ -77,6 +93,8 @@ interface BlockView {
 	el: HTMLElement;
 	owner: Component | null;
 	height: number;
+	gutter: HTMLElement | null;
+	body: HTMLElement;
 }
 
 type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[] };
@@ -128,6 +146,8 @@ export class MdSurface {
 	private sheetEls: HTMLElement[] = [];
 	text = "";
 	blocks: MdBlock[] = [];
+	/** Each block's section index, depth and color slot. */
+	levels: LevelInfo[] = [];
 	private views: (BlockView | null)[] = [];
 	private flow: FlowResult = { placed: [], sheets: [] };
 	private tops: number[] = [];
@@ -269,6 +289,7 @@ export class MdSurface {
 		});
 		await Promise.all(waits);
 		if (gen !== this.generation || this.destroyed) return;
+		this.decorate();
 		this.layout();
 		this.anchorInk();
 	}
@@ -278,20 +299,16 @@ export class MdSurface {
 		const owner = this.host.component();
 		owner.load();
 		let markdown = b.kind === "heading" ? `${"#".repeat(b.level ?? 1)} ${b.body}` : b.kind === "item" ? b.body : b.text;
+		let gutter: HTMLElement | null = null;
 		if (b.kind === "item") {
 			el.addClass("is-item");
 			el.style.setProperty("--opc-smd-depth", String(b.depth ?? 0));
-			const gutter = el.createDiv({ cls: "opc-smd-gutter" });
-			if (b.task !== undefined) {
-				const box = gutter.createDiv({ cls: "opc-smd-check" });
-				if (b.task !== " ") box.addClass("is-checked");
-				if (b.task !== " ") el.addClass("is-done");
-			} else if (/\d/.test(b.marker ?? "")) gutter.setText(b.marker!);
-			else gutter.setText(BULLETS[(b.depth ?? 0) % BULLETS.length]!);
-			if (!markdown.trim()) markdown = "​";
+			gutter = el.createDiv({ cls: "opc-smd-gutter" });
+			if (b.task !== undefined && b.task !== " ") el.addClass("is-done");
+			if (!markdown.trim()) markdown = "\u200b";
 		}
 		const body = el.createDiv({ cls: "opc-smd-body" });
-		const view: BlockView = { look, el, owner, height: 0 };
+		const view: BlockView = { look, el, owner, height: 0, gutter, body };
 		waits.push(
 			this.host.render(markdown, body, owner).catch(() => {
 				body.setText(b.text);
@@ -326,6 +343,56 @@ export class MdSurface {
 		this.draw();
 	}
 
+	/** Section index, level colors and the bullet or symbol of every block (phase 2). */
+	decorate(): void {
+		const s = this.settings;
+		this.levels = levels(this.blocks, s.colorScope);
+		const colors = s.colors.length ? s.colors : [...LEVEL_COLORS];
+		this.blocks.forEach((b, i) => {
+			const v = this.views[i];
+			if (!v) return;
+			const info = this.levels[i]!;
+			const color = s.levelColors && info.color >= 0 ? colors[info.color % colors.length]! : "";
+			v.el.toggleClass("is-colored", !!color);
+			v.el.toggleClass("is-colored-text", !!color && s.colorTarget === "text");
+			if (color) v.el.style.setProperty("--opc-smd-color", color);
+			else v.el.style.removeProperty("--opc-smd-color");
+			// The lead: checkbox (with symbols) and the section index, at the start of the first line.
+			let lead = v.body.querySelector<HTMLElement>(".opc-smd-lead");
+			const first = (v.body.firstElementChild as HTMLElement | null) ?? v.body;
+			const symbols = s.indentMode === "symbols" && b.kind === "item";
+			const wantCheck = symbols && b.task !== undefined;
+			const wantIndex = s.showIndex && !!info.index;
+			if (!wantCheck && !wantIndex) lead?.remove();
+			else {
+				if (!lead) lead = v.el.ownerDocument.createElement("span");
+				lead.className = "opc-smd-lead";
+				if (first.firstChild !== lead) first.prepend(lead);
+				lead.empty();
+				if (wantCheck) lead.createSpan({ cls: `opc-smd-check${b.task !== " " ? " is-checked" : ""}` });
+				if (wantIndex) lead.createSpan({ cls: "opc-smd-index", text: info.index });
+			}
+			const g = v.gutter;
+			if (!g) return;
+			g.empty();
+			g.className = "opc-smd-gutter";
+			const d = b.depth ?? 0;
+			if (symbols) {
+				const w = symbolWidth(d);
+				g.addClass("is-symbol");
+				v.el.style.setProperty("--opc-smd-gutter", `${w + 0.4}em`);
+				const sym = g.createDiv({ cls: `opc-smd-symbol is-${symbolShape(d)}`, text: String(d + 1) });
+				sym.style.width = `${w}em`;
+				sym.style.setProperty("--opc-smd-symbol", colors[d % colors.length]!);
+				return;
+			}
+			v.el.style.removeProperty("--opc-smd-gutter");
+			if (b.task !== undefined) g.createDiv({ cls: `opc-smd-check${b.task !== " " ? " is-checked" : ""}` });
+			else if (/\d/.test(b.marker ?? "")) g.setText(b.marker!);
+			else g.setText(BULLETS[d % BULLETS.length]!);
+		});
+	}
+
 	private heightsChanged(): boolean {
 		return this.views.some((v) => v && v.el.offsetHeight !== v.height);
 	}
@@ -333,15 +400,27 @@ export class MdSurface {
 	/** Pours the blocks onto the sheets (again). */
 	layout(): void {
 		const pg = this.page();
-		const em = this.settings.textSize;
+		const s = this.settings;
+		const em = this.em();
+		const text = pg.width - pg.margin * 2;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
-		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
+		this.measure.style.width = `${text}px`;
 		const items = this.blocks.map((b, i) => {
 			const v = this.views[i];
-			const indent = b.kind === "item" ? (b.depth ?? 0) * ITEM_INDENT * em : 0;
-			if (v) v.el.style.width = `${pg.width - pg.margin * 2 - indent}px`;
-			return { kind: b.kind, indent, height: 0, hidden: !v };
+			const d = b.kind === "item" ? (b.depth ?? 0) : 0;
+			let indent = 0;
+			let width = text;
+			if (b.kind === "item" && s.indentMode === "normal") {
+				indent = Math.min(d * ITEM_INDENT * em, text * 0.6);
+				width = text - indent;
+			} else if (b.kind === "item" && s.indentMode === "off") {
+				// Deep levels go on past the page's edge, keeping their width.
+				indent = d * s.offIndent * em;
+				width = Math.max(text - indent, (text * s.offWidth) / 100);
+			}
+			if (v) v.el.style.width = `${width}px`;
+			return { kind: b.kind, indent, width, height: 0, hidden: !v };
 		});
 		// Heights at the sheet's text width (wherever the blocks are, their layout size is the same).
 		this.views.forEach((v, i) => {
@@ -420,9 +499,22 @@ export class MdSurface {
 		const vw = this.el.clientWidth / this.cam.z;
 		const vh = this.el.clientHeight / this.cam.z;
 		const total = (this.tops[this.tops.length - 1] ?? 0) + (this.flow.sheets[this.flow.sheets.length - 1] ?? 0);
-		const width = this.page().width;
+		const width = this.contentRight();
 		this.cam.x = Math.min(width - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
 		this.cam.y = Math.min(total - vh * 0.2, Math.max(-vh * 0.8, this.cam.y));
+	}
+
+	/** The text size (px at 100 %): the setting times the size multiplier. */
+	em(): number {
+		return this.settings.textSize * this.settings.scale;
+	}
+
+	/** How far right something is shown (blocks past the page's edge included). */
+	private contentRight(): number {
+		const pg = this.page();
+		let right = pg.width;
+		for (const p of this.flow.placed) if (p) right = Math.max(right, p.x + p.w + pg.margin);
+		return right;
 	}
 
 	/** While the view moves, sheets are moved as pictures; once still, the text is drawn sharp again. */
@@ -713,7 +805,7 @@ export class MdSurface {
 			const last = [...this.flow.placed].reverse().find((p) => p);
 			if (last) {
 				sheet = last.sheet;
-				y = last.y + last.h + this.settings.textSize * 0.75;
+				y = last.y + last.h + this.em() * 0.75;
 				if (y > (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 40) y = Math.max(pg.margin, (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 80);
 			}
 		}
@@ -930,6 +1022,8 @@ export class MdSurface {
 			this.commitEdit();
 			return;
 		}
+		// Past the page's edge: a tap on a block not wholly in sight brings it into sight first.
+		if (Number.isFinite(index) && this.settings.indentMode === "off" && this.bringIntoSight(index)) return;
 		if (this.settings.tool !== "text" || !this.settings.tapEdit) return;
 		if (Number.isFinite(index) && this.blocks[index]) {
 			this.startEdit(index);
@@ -944,6 +1038,35 @@ export class MdSurface {
 		const onSheet = w.x >= 0 && w.x <= this.page().width && w.y >= top && w.y <= top + (this.flow.sheets[sheet] ?? 0);
 		if (!onSheet) return;
 		if (!last || (sheet === last.sheet && w.y - top > last.y + last.h) || sheet > last.sheet) this.startEdit("end");
+	}
+
+	/** Moves the view sideways so a block is in sight, its start first (true if it moved). */
+	bringIntoSight(index: number): boolean {
+		const r = this.blockRect(index);
+		if (!r) return false;
+		const vw = this.el.clientWidth;
+		const pad = 24;
+		const room = vw - pad * 2;
+		if (r.x >= 0 && r.x + Math.min(r.w, room) <= vw) return false;
+		// Its start at the left edge, or (if it fits) its end at the right edge, whichever moves less.
+		const dx = r.x < pad || r.w > room ? r.x - pad : r.x + r.w - (vw - pad);
+		this.animateTo({ ...this.cam, x: this.cam.x + dx / this.cam.z });
+		return true;
+	}
+
+	/** Glides the view to a camera (a quarter of a second). */
+	animateTo(to: SmdCamera): void {
+		const from = { ...this.cam };
+		const start = performance.now();
+		const step = (now: number) => {
+			if (this.destroyed) return;
+			const t = Math.min(1, (now - start) / 250);
+			const e = t * (2 - t);
+			this.cam = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, z: from.z + (to.z - from.z) * e };
+			this.place();
+			if (t < 1) requestAnimationFrame(step);
+		};
+		requestAnimationFrame(step);
 	}
 
 	private readonly onClick = (e: MouseEvent): void => {
@@ -1024,9 +1147,31 @@ export class MdSurface {
 		sizeB.addClass("opc-smd-size");
 		this.button(this.bar, "undo-2", t("superMd.undo"), () => this.undo());
 		this.button(this.bar, "redo-2", t("superMd.redo"), () => this.redo());
+		// Phase 2: how the hierarchy shows.
+		this.bar.createDiv({ cls: "opc-smd-sep" });
+		const index = this.button(this.bar, "list-ordered", t("superMd.showIndex.name"), () => this.setLook({ showIndex: !this.settings.showIndex }));
+		index.addClass("opc-smd-index-button");
+		index.toggleClass("is-active", s.showIndex);
+		const colors = this.button(this.bar, "rainbow", t("superMd.levelColors.name"), () => this.setLook({ levelColors: !this.settings.levelColors }));
+		colors.addClass("opc-smd-colors-button");
+		colors.toggleClass("is-active", s.levelColors);
+		const modeIcon = s.indentMode === "symbols" ? "shapes" : s.indentMode === "off" ? "move-right" : "indent-increase";
+		const mode = this.button(this.bar, modeIcon, `${t("superMd.indentMode.name")}: ${t(`superMd.indent.${s.indentMode}` as never)}`, () => this.openPop("indent", mode));
+		mode.addClass("opc-smd-indent-button");
+		const scale = this.button(this.bar, "a-large-small", `${t("superMd.scale.name")}: ×${s.scale}`, () => this.openPop("scale", scale));
+		scale.addClass("opc-smd-scale-button");
 	}
 
-	private openPop(kind: "color" | "size", anchor: HTMLElement): void {
+	/** A look setting changed from the bar: kept, and the sheets laid out again. */
+	setLook(patch: Partial<SurfaceSettings>): void {
+		this.commitEdit();
+		this.host.saveTool(patch);
+		this.renderBar();
+		this.decorate();
+		this.layout();
+	}
+
+	private openPop(kind: "color" | "size" | "indent" | "scale", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
 		const r = anchor.getBoundingClientRect();
@@ -1043,6 +1188,23 @@ export class MdSurface {
 			if (!pop.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) close();
 		};
 		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		if (kind === "indent" || kind === "scale") {
+			const { t } = this.host;
+			const choices: [string, () => void, boolean][] =
+				kind === "indent"
+					? (["normal", "symbols", "off"] as const).map((m) => [t(`superMd.indent.${m}` as never), () => this.setLook({ indentMode: m }), s.indentMode === m])
+					: [0.6, 0.8, 1, 1.2, 1.5, 2, 2.5].map((n) => [`×${n}`, () => this.setLook({ scale: n }), Math.abs(s.scale - n) < 0.001]);
+			pop.addClass("is-list");
+			for (const [label, run, on] of choices) {
+				const b = pop.createEl("button", { cls: "opc-smd-choice", text: label });
+				if (on) b.addClass("is-active");
+				navControl(b, () => {
+					close();
+					run();
+				});
+			}
+			return;
+		}
 		if (kind === "color") {
 			const colors = hl ? ["#ffd43b", "#69db7c", "#74c0fc", "#f783ac", "#ffa94d", "#b197fc"] : ["#1e1e1e", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"];
 			for (const c of colors) {

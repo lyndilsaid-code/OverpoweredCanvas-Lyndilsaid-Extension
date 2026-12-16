@@ -348,7 +348,13 @@ those lines are written back; a tap below the last block adds one at the end; li
 made in the normal view shows at once. Each stroke sticks to the block it was drawn on and moves with it when text
 above changes; the ink is kept in a file of its own (setting: ink folder). The icon in a note's header (and the
 command **Switch between normal and enhanced view**) switches views, remembered per note; settings: open every note
-in it, page size, margin, room between pages, text size, deepest zoom, tap to edit.
+in it, page size, margin, room between pages, text size, deepest zoom, tap to edit. The hierarchy shows on its own
+(buttons on the bar, options in the settings): a small **section index** before every heading and list item (2.3.1;
+on by default, never written into the note); **level colors** from a list of colors, starting again from the first
+under each heading (list items only or headings too; the text or only its bullet, symbol and index); **list levels**
+indented, as **symbols** (no indent: a symbol whose shape and color change with the level, wider for deeper levels,
+the level number inside, wrapped lines aligned) or **past the page's edge** (deep levels keep their width; a tap on one
+brings the view there, a tap on a higher level brings it back); one **size of everything** multiplier.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
