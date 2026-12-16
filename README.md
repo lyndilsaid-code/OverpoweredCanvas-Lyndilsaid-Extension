@@ -375,6 +375,10 @@ Links: a word that is a note's name or alias shows as a link to it (also inside 
 changed; settings: on/off, shortest name, case, only the first mention). **Portals**: a round sign on the sheet's edge
 beside each line that links elsewhere, the page number for a heading of this note (a sign at the target brings you
 back) or ↗ for another note; a link to a heading of the note goes there in the view.
+Pen on the text: with the pen, a loop round words becomes a box or a circle round them, a line under words an
+underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
+between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
+follow the word nearest them (each kind, the line width and the following can be turned off in the settings).
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

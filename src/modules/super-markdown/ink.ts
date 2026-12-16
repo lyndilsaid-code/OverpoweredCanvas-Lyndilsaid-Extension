@@ -17,6 +17,27 @@ export type InkAnchor = { b: string; n: number; line: number } | { s: number };
 export interface InkStroke extends Stroke {
 	k: number;
 	a: InkAnchor;
+	/** Phase 7: the word it was drawn by (its text, which of the same, and where that word was from the block's corner, sheet px): when the block's text changes, the stroke follows the word. */
+	w?: { q: string; n: number; dx: number; dy: number };
+}
+
+export const MARK_KINDS = ["box", "ellipse", "underline", "highlight", "divider"] as const;
+
+/** Phase 7: a mark tied to words of a block (drawn from where the words are now). */
+export interface WordMark {
+	id: string;
+	kind: (typeof MARK_KINDS)[number];
+	a: InkAnchor;
+	/** The words (as shown) and which of the same in the block. */
+	q: string;
+	n: number;
+	/** A divider: at the end of the words (or at their start). */
+	edge?: "start" | "end";
+	color: string;
+	/** Line width at a 16 px text (it grows with the text). */
+	size: number;
+	/** Underline: single, double or wavy. */
+	style?: string;
 }
 
 export interface InkFile {
@@ -26,6 +47,8 @@ export interface InkFile {
 	layout?: NoteLayout;
 	/** Parts shown in another form (phase 5). */
 	convs?: Conv[];
+	/** Marks tied to words (phase 7). */
+	marks?: WordMark[];
 }
 
 /** Reads a saved ink file; anything unreadable is left out. */
@@ -35,6 +58,24 @@ export function readInk(raw: unknown): InkFile {
 	if (layout) out.layout = layout;
 	const convs = raw && typeof raw === "object" ? readConvs((raw as { convs?: unknown }).convs) : [];
 	if (convs.length) out.convs = convs;
+	const marks = raw && typeof raw === "object" ? (raw as { marks?: unknown }).marks : null;
+	if (Array.isArray(marks))
+		for (const m of marks) {
+			const r = m as Partial<WordMark> | null;
+			const a = r?.a as Partial<{ b: string; n: number; line: number }> | undefined;
+			if (!r || typeof r.id !== "string" || !MARK_KINDS.includes(r.kind as WordMark["kind"]) || typeof r.q !== "string" || !a || typeof a.b !== "string") continue;
+			(out.marks ??= []).push({
+				id: r.id,
+				kind: r.kind as WordMark["kind"],
+				a: { b: a.b, n: typeof a.n === "number" ? a.n : 0, line: typeof a.line === "number" ? a.line : 0 },
+				q: r.q,
+				n: typeof r.n === "number" ? r.n : 0,
+				...(r.edge === "start" || r.edge === "end" ? { edge: r.edge } : {}),
+				color: typeof r.color === "string" ? r.color : "#e03131",
+				size: typeof r.size === "number" && r.size > 0 ? r.size : 1.5,
+				...(typeof r.style === "string" ? { style: r.style } : {}),
+			});
+		}
 	const list = raw && typeof raw === "object" ? (raw as { strokes?: unknown }).strokes : null;
 	if (!Array.isArray(list)) return out;
 	for (const s of list) {

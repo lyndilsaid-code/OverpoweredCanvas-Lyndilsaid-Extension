@@ -20,13 +20,15 @@ import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
-import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
+import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 import { CONV_KINDS, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
 import { ConvView } from "./convert-view";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
+import { findQuote, occurrenceAt, recognize } from "./smart-pen";
+import { rangeRects, textIndex, wordBoxes, type TextIndex } from "./text-geo";
 import type { CanvasFileData } from "../../data/json-canvas";
 
 export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser";
@@ -86,6 +88,15 @@ export interface SurfaceSettings {
 	portals: boolean;
 	portalSide: "right" | "left";
 	portalAuto: boolean;
+	/** Phase 7: the pen reads strokes over words as marks tied to them (which kinds), their line width, the underline's look, free strokes following their word. */
+	smartPen: boolean;
+	smartBox: boolean;
+	smartUnderline: boolean;
+	smartHighlight: boolean;
+	smartDivider: boolean;
+	markWidth: number;
+	underlineStyle: "single" | "double" | "wavy";
+	reanchor: boolean;
 }
 
 export interface SurfaceHost {
@@ -138,7 +149,7 @@ interface BlockView {
 	body: HTMLElement;
 }
 
-type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[] } | { kind: "convs"; before: Conv[]; after: Conv[] };
+type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] };
 
 const MIN_ZOOM = 0.05;
 /** A press that moves less than this (px) is a tap. */
@@ -178,6 +189,17 @@ function strokePath(s: InkStroke): Path2D {
 	return p;
 }
 
+
+/** A rounded rectangle on the path. */
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+	const k = Math.min(r, w / 2, h / 2);
+	g.moveTo(x + k, y);
+	g.arcTo(x + w, y, x + w, y + h, k);
+	g.arcTo(x + w, y + h, x, y + h, k);
+	g.arcTo(x, y + h, x, y, k);
+	g.arcTo(x, y, x + w, y, k);
+	g.closePath();
+}
 
 /** Takes away automatic links (their words stay). */
 function unlink(el: HTMLElement): void {
@@ -242,6 +264,9 @@ export class MdSurface {
 	ranges: { conv: Conv; from: number; to: number }[] = [];
 	private convOf = new Map<number, { conv: Conv; from: number; to: number }>();
 	private convStart: number | null = null;
+	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
+	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
+	private strokeShift = new Map<InkStroke, { x: number; y: number }>();
 	/** Phase 6: the names automatic links look for (made again when notes change), and the signs at the sheets' edges. */
 	private linkIndex: LinkIndex | null = null;
 	private linkVersion = 0;
@@ -276,7 +301,7 @@ export class MdSurface {
 		| { kind: "drag"; id: number; moving: number[]; drop: { target: number; where: DropWhere } | null; x: number; y: number }
 		| { kind: "pinch"; d: number; mx: number; my: number; cam: SmdCamera }
 		| { kind: "draw"; id: number; pts: InkPoint[]; sheet: number }
-		| { kind: "erase"; id: number; before: InkStroke[]; hit: boolean } = { kind: "none" };
+		| { kind: "erase"; id: number; before: InkStroke[]; mb: WordMark[]; hit: boolean } = { kind: "none" };
 	/** An Apple Pencil (or other pen) was used: fingers then only move and zoom. */
 	penSeen = false;
 	private raf = 0;
@@ -640,6 +665,7 @@ export class MdSurface {
 		}
 		this.placePortals();
 		this.placeEditor();
+		this.measureMarks();
 		this.place();
 		this.onLaid?.();
 	}
@@ -780,7 +806,8 @@ export class MdSurface {
 			const p = this.flow.placed[i];
 			if (!p) return null;
 			const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
-			return { x: at.x + p.x, y: at.y + p.y };
+			const shift = this.strokeShift.get(s);
+			return { x: at.x + p.x + (shift?.x ?? 0), y: at.y + p.y + (shift?.y ?? 0) };
 		}
 		if ("s" in s.a) {
 			const at = this.pos[Math.min(s.a.s, this.pos.length - 1)];
@@ -830,6 +857,7 @@ export class MdSurface {
 			g.fill(strokePath(s));
 		}
 		g.globalAlpha = 1;
+		this.drawMarks(g, dpr, w, h, dark);
 		// The stroke being drawn.
 		const live = this.gesture.kind === "draw" ? this.gesture : null;
 		if (live && live.pts.length) {
@@ -911,6 +939,8 @@ export class MdSurface {
 		const place = index >= 0 ? this.flow.placed[index]! : null;
 		const ox = at.x + (place ? place.x : 0);
 		const oy = top + (place ? place.y : 0);
+		// The pen over words: a mark tied to them (a box, an underline, a highlight, a divider).
+		if (tool === "pen" && index >= 0 && this.settings.smartPen && this.markFrom(pts, index)) return;
 		const local = pts.map((p) => ({ ...p, x: (p.x - ox) / k, y: (p.y - oy) / k }));
 		const size = (tool === "highlighter" ? this.settings.hlSize : this.settings.penSize) / z / k;
 		const stroke: InkStroke = {
@@ -922,6 +952,9 @@ export class MdSurface {
 			k,
 			a: anchor,
 		};
+		// The word nearest the stroke: after an edit, the stroke follows it.
+		const near = index >= 0 ? this.nearestWord(index, pts) : null;
+		if (near) stroke.w = { q: near.q, n: near.n, dx: Math.round((near.x - ox) * 100) / 100, dy: Math.round((near.y - oy) * 100) / 100 };
 		const before = [...this.inkFile.strokes];
 		this.inkFile.strokes.push(stroke);
 		this.strokeBlock.set(stroke, index);
@@ -939,8 +972,18 @@ export class MdSurface {
 			const local = { x: (p.x - o.x) / s.k, y: (p.y - o.y) / s.k };
 			return !hitsStroke(local, r / s.k, unpack(s.pts), s.size);
 		});
-		if (keep.length === this.inkFile.strokes.length) return false;
+		const marks = this.inkFile.marks ?? [];
+		const em = this.em();
+		const keepMarks = marks.filter((m) => {
+			const pad = r + (m.size * em) / 16 + em * 0.2;
+			return !(this.markGeo.get(m) ?? []).some((q) => p.x >= q.x - pad && p.x <= q.x + q.w + pad && p.y >= q.y - pad && p.y <= q.y + q.h + pad);
+		});
+		if (keep.length === this.inkFile.strokes.length && keepMarks.length === marks.length) return false;
 		this.inkFile.strokes = keep;
+		if (keepMarks.length !== marks.length) {
+			this.inkFile.marks = keepMarks;
+			this.measureMarks();
+		}
 		this.draw();
 		return true;
 	}
@@ -977,6 +1020,11 @@ export class MdSurface {
 		}
 		if (step.kind === "ink") {
 			this.inkFile.strokes = [...(back ? step.before : step.after)];
+			const marks = back ? step.mb : step.ma;
+			if (marks) {
+				this.inkFile.marks = [...marks];
+				this.measureMarks();
+			}
 			this.anchorInk();
 			this.saveInkSoon();
 			return;
@@ -1156,7 +1204,7 @@ export class MdSurface {
 			this.commitEdit();
 			if (this.settings.tool === "eraser") {
 				const before = [...this.inkFile.strokes];
-				this.gesture = { kind: "erase", id: e.pointerId, before, hit: this.eraseAt(at.x, at.y) };
+				this.gesture = { kind: "erase", id: e.pointerId, before, mb: [...(this.inkFile.marks ?? [])], hit: this.eraseAt(at.x, at.y) };
 				return;
 			}
 			const w = this.toWorld(at.x, at.y);
@@ -1311,7 +1359,7 @@ export class MdSurface {
 		this.gesture = { kind: "none" };
 		if (g.kind === "draw" && keep) this.commitStroke(g.pts, g.sheet);
 		if (g.kind === "erase" && g.hit) {
-			this.pushStep({ kind: "ink", before: g.before, after: [...this.inkFile.strokes] });
+			this.pushStep({ kind: "ink", before: g.before, after: [...this.inkFile.strokes], mb: g.mb, ma: [...(this.inkFile.marks ?? [])] });
 			this.saveInkSoon();
 		}
 		this.draw();
@@ -1716,6 +1764,216 @@ export class MdSurface {
 	};
 
 	// ---------- bars ----------
+
+	// ---------- phase 7: the pen on the text ----------
+
+	/** The element a block's text is shown in (a converted block: its box). */
+	private textElOf(i: number): HTMLElement | null {
+		return (this.convOf.has(i) ? this.nodeOf(i) : this.views[i]?.body) ?? null;
+	}
+
+	/** Screen px → sheet px for what is inside a block, by the element that block sits in (its sheet may be out of sight, a part may be shrunk). */
+	private frameMap(i: number): ((cx: number, cy: number) => { x: number; y: number }) & { scale: number } | null {
+		const part = this.convOf.get(i);
+		const el = part ? this.convViews.get(part.conv.id)?.el : this.views[i]?.el;
+		const p = this.flow.placed[part ? part.from : i];
+		if (!el || !p || !el.isConnected) return null;
+		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+		const r = el.getBoundingClientRect();
+		const scale = el.offsetWidth > 0 && r.width > 0 ? r.width / el.offsetWidth : this.cam.z;
+		const f = (cx: number, cy: number) => ({ x: at.x + p.x + (cx - r.left) / scale, y: at.y + p.y + (cy - r.top) / scale });
+		return Object.assign(f, { scale });
+	}
+
+	/** Where every word mark is now, and how far each free stroke's word moved. */
+	measureMarks(): void {
+		this.markGeo.clear();
+		this.strokeShift.clear();
+		const marks = this.inkFile.marks ?? [];
+		const follow = this.settings.reanchor ? this.inkFile.strokes.filter((s) => s.w) : [];
+		if (!marks.length && !follow.length) return;
+		const texts = new Map<number, TextIndex | null>();
+		const indexOf = (i: number) => {
+			if (!texts.has(i)) {
+				const el = this.textElOf(i);
+				texts.set(i, el && el.isConnected ? textIndex(el) : null);
+			}
+			return texts.get(i) ?? null;
+		};
+		for (const m of marks) {
+			const i = resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]);
+			const ti = i >= 0 ? indexOf(i) : null;
+			const map = ti ? this.frameMap(i) : null;
+			if (!ti || !map) continue;
+			const at = findQuote(ti.text, m.q, m.n);
+			if (at < 0) continue;
+			if (m.kind === "divider") {
+				// In the middle of the space between the two words (at the line's edge when there is none).
+				const pos = m.edge === "start" ? at : at + m.q.length;
+				const left = pos > 0 ? rangeRects(ti, pos - 1, pos)[0] : undefined;
+				const right = rangeRects(ti, pos, pos + 1)[0];
+				const space = m.edge === "start" ? (at > 0 ? rangeRects(ti, at - 1, at)[0] : undefined) : right;
+				const r = left ?? right;
+				if (!r) continue;
+				const sameLine = space && Math.abs(space.top - r.top) < r.height / 2 && /\s/.test(ti.text[m.edge === "start" ? at - 1 : pos] ?? "");
+				const cx = sameLine ? (space.left + space.right) / 2 : m.edge === "start" ? (right ?? r).left : r.right;
+				const q = map(cx, r.top);
+				this.markGeo.set(m, [{ x: q.x, y: q.y, w: 0, h: r.height / map.scale }]);
+				continue;
+			}
+			const rects = rangeRects(ti, at, at + m.q.length).map((r) => ({ ...map(r.left, r.top), w: r.width / map.scale, h: r.height / map.scale }));
+			if (rects.length) this.markGeo.set(m, rects);
+		}
+		for (const s of follow) {
+			const i = this.strokeBlock.get(s) ?? -1;
+			const p = i >= 0 ? this.flow.placed[i] : null;
+			const ti = p ? indexOf(i) : null;
+			const map = ti ? this.frameMap(i) : null;
+			if (!ti || !map || !p || !s.w) continue;
+			const at = findQuote(ti.text, s.w.q, s.w.n);
+			const r = at >= 0 ? rangeRects(ti, at, at + s.w.q.length)[0] : undefined;
+			if (!r) continue;
+			const o = this.pos[p.sheet] ?? { x: 0, y: 0 };
+			const q = map(r.left, r.top);
+			const dx = q.x - (o.x + p.x) - s.w.dx;
+			const dy = q.y - (o.y + p.y) - s.w.dy;
+			if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) this.strokeShift.set(s, { x: dx, y: dy });
+		}
+	}
+
+	/** The words of a block (sheet px). */
+	private wordsOf(i: number): { ti: TextIndex; words: ReturnType<typeof wordBoxes> } | null {
+		const el = this.textElOf(i);
+		const map = el ? this.frameMap(i) : null;
+		if (!el || !map) return null;
+		const ti = textIndex(el);
+		return { ti, words: wordBoxes(ti, map, map.scale) };
+	}
+
+	/** A pen stroke over words made into a mark tied to them (false: it stays a free stroke). */
+	private markFrom(pts: InkPoint[], index: number): boolean {
+		const s = this.settings;
+		const found = this.wordsOf(index);
+		if (!found) return false;
+		const em = this.em();
+		const r = recognize(pts, found.words, em, { box: s.smartBox, underline: s.smartUnderline, highlight: s.smartHighlight, divider: s.smartDivider });
+		if (!r) return false;
+		const text = found.ti.text;
+		let q = text.slice(r.from, r.to);
+		let edge: "start" | "end" | undefined;
+		let start = r.from;
+		if (r.kind === "divider") {
+			// Tied to the word before the place (or the one after, at the start of a line).
+			const before = found.words.filter((w) => w.end <= r.from).pop();
+			const after = found.words.find((w) => w.start >= r.from);
+			const w = before && before.end === r.from ? before : after;
+			if (!w) return false;
+			q = text.slice(w.start, w.end);
+			start = w.start;
+			edge = w === before ? "end" : "start";
+		}
+		if (!q.trim()) return false;
+		const mark: WordMark = {
+			id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+			kind: r.kind,
+			a: blockAnchor(this.blocks, index),
+			q,
+			n: occurrenceAt(text, q, start),
+			...(edge ? { edge } : {}),
+			color: r.kind === "highlight" ? s.hlColor : s.penColor,
+			size: s.markWidth,
+			...(r.kind === "underline" ? { style: s.underlineStyle } : {}),
+		};
+		const before = [...(this.inkFile.marks ?? [])];
+		this.inkFile.marks = [...before, mark];
+		this.pushStep({ kind: "ink", before: [...this.inkFile.strokes], after: [...this.inkFile.strokes], mb: before, ma: [...this.inkFile.marks] });
+		this.measureMarks();
+		this.saveInkSoon();
+		this.draw();
+		return true;
+	}
+
+	/** The word nearest a stroke's middle (its text, which of the same, and its corner, sheet px). */
+	private nearestWord(index: number, pts: InkPoint[]): { q: string; n: number; x: number; y: number } | null {
+		if (!this.settings.reanchor) return null;
+		const found = this.wordsOf(index);
+		if (!found?.words.length) return null;
+		const mx = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+		const my = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+		let best = found.words[0]!;
+		let bestD = Infinity;
+		for (const w of found.words) {
+			const d = Math.hypot(w.x + w.w / 2 - mx, w.y + w.h / 2 - my);
+			if (d < bestD) {
+				bestD = d;
+				best = w;
+			}
+		}
+		const q = found.ti.text.slice(best.start, best.end);
+		return { q, n: occurrenceAt(found.ti.text, q, best.start), x: best.x, y: best.y };
+	}
+
+	/** The word marks, drawn from where their words are now. */
+	private drawMarks(g: CanvasRenderingContext2D, dpr: number, vw: number, vh: number, dark: boolean): void {
+		if (!this.markGeo.size) return;
+		const { x, y, z } = this.cam;
+		const em = this.em();
+		g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
+		const pad = em * 0.14;
+		for (const [m, rects] of this.markGeo) {
+			const lw = (m.size * em) / 16;
+			const shown = rects.some((r) => (r.x + r.w - x) * z > -20 && (r.x - x) * z < vw + 20 && (r.y + r.h - y) * z > -20 && (r.y - y) * z < vh + 20);
+			if (!shown) continue;
+			const color = inkColor(m.color, dark);
+			g.strokeStyle = color;
+			g.fillStyle = color;
+			g.lineWidth = lw;
+			g.lineCap = "round";
+			g.lineJoin = "round";
+			g.globalAlpha = 1;
+			if (m.kind === "highlight") {
+				g.globalAlpha = 0.35;
+				for (const r of rects) g.fillRect(r.x - pad * 0.3, r.y + r.h * 0.08, r.w + pad * 0.6, r.h * 0.86);
+				g.globalAlpha = 1;
+				continue;
+			}
+			g.beginPath();
+			if (m.kind === "box") for (const r of rects) roundRect(g, r.x - pad, r.y - pad * 0.4, r.w + pad * 2, r.h + pad * 0.8, em * 0.18);
+			else if (m.kind === "ellipse") {
+				const minX = Math.min(...rects.map((r) => r.x));
+				const minY = Math.min(...rects.map((r) => r.y));
+				const maxX = Math.max(...rects.map((r) => r.x + r.w));
+				const maxY = Math.max(...rects.map((r) => r.y + r.h));
+				g.ellipse((minX + maxX) / 2, (minY + maxY) / 2, (maxX - minX) / 2 + pad * 2.2, (maxY - minY) / 2 + pad * 1.4, 0, 0, Math.PI * 2);
+			} else if (m.kind === "underline") {
+				for (const r of rects) {
+					const by = r.y + r.h - r.h * 0.04;
+					if (m.style === "wavy") {
+						const step = em * 0.25;
+						g.moveTo(r.x, by);
+						for (let xx = r.x, k = 0; xx < r.x + r.w; xx += step, k++) g.quadraticCurveTo(xx + step / 2, by + (k % 2 ? -1 : 1) * em * 0.12, Math.min(xx + step, r.x + r.w), by);
+					} else {
+						g.moveTo(r.x, by);
+						g.lineTo(r.x + r.w, by);
+						if (m.style === "double") {
+							g.moveTo(r.x, by + lw * 2.2);
+							g.lineTo(r.x + r.w, by + lw * 2.2);
+						}
+					}
+				}
+			} else if (m.kind === "divider") {
+				const r = rects[0]!;
+				const amp = em * 0.13;
+				const top = r.y - em * 0.1;
+				const bottom = r.y + r.h + em * 0.1;
+				const steps = 6;
+				const cx = r.x;
+				g.moveTo(cx, top);
+				for (let k = 1; k <= steps; k++) g.lineTo(cx + (k === steps ? 0 : k % 2 ? amp : -amp), top + ((bottom - top) * k) / steps);
+			}
+			g.stroke();
+		}
+	}
 
 	// ---------- phase 6: automatic links and portals ----------
 
@@ -2400,6 +2658,21 @@ export class MdSurface {
 	/** For tests: the blocks as laid out. */
 	debugLayout(): { sheets: number; placed: ({ sheet: number; x: number; y: number; w: number; h: number } | null)[]; strokes: number } {
 		return { sheets: this.flow.sheets.length, placed: this.flow.placed.map((p) => (p ? { ...p } : null)), strokes: this.inkFile.strokes.length };
+	}
+
+	/** For tests: the word marks and where they are drawn (view px). */
+	debugMarks(): { kind: string; q: string; rects: { x: number; y: number; w: number; h: number }[] }[] {
+		const { x, y, z } = this.cam;
+		return [...this.markGeo].map(([m, rects]) => ({ kind: m.kind, q: m.q, rects: rects.map((r) => ({ x: (r.x - x) * z, y: (r.y - y) * z, w: r.w * z, h: r.h * z })) }));
+	}
+
+	/** For tests: where a stroke starts now (view px). */
+	debugStrokeAt(id: string): { x: number; y: number } | null {
+		const s = this.inkFile.strokes.find((k) => k.id === id);
+		const o = s ? this.origin(s) : null;
+		if (!s || !o) return null;
+		const pts = unpack(s.pts);
+		return { x: (o.x + (pts[0]?.x ?? 0) * s.k - this.cam.x) * this.cam.z, y: (o.y + (pts[0]?.y ?? 0) * s.k - this.cam.y) * this.cam.z };
 	}
 
 	/** Where a block is on screen (view px), for tests and the tutorial. */
