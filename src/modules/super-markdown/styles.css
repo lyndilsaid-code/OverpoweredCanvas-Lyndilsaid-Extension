@@ -620,3 +620,34 @@ body.opc-mod-super-markdown .opc-smd-opt-label {
 body.opc-mod-super-markdown :is(.opc-smd-part-menu, .opc-smd-part-options, .opc-smd-convert-pop) {
 	overflow-y: auto;
 }
+
+/* Phase 6: automatic links and portals. */
+body.opc-mod-super-markdown a.opc-smd-autolink {
+	text-decoration-style: dotted;
+	text-underline-offset: 0.18em;
+}
+body.opc-mod-super-markdown .opc-smd-portal {
+	position: absolute;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	border: 2px solid var(--interactive-accent, #7c5cff);
+	background: var(--background-primary, #fff);
+	color: var(--interactive-accent, #7c5cff);
+	font-size: 0.75em;
+	font-weight: 700;
+	line-height: 1;
+	cursor: pointer;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+	z-index: 2;
+}
+body.opc-mod-super-markdown .opc-smd-portal.is-note {
+	font-size: 0.9em;
+}
+body.opc-mod-super-markdown .opc-smd-portal.is-back {
+	background: var(--interactive-accent, #7c5cff);
+	color: var(--text-on-accent, #fff);
+	font-size: 0.65em;
+}

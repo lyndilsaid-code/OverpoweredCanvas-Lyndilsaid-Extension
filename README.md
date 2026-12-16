@@ -371,6 +371,10 @@ with the ink). Boxes wrap at a chosen width, show links and are their lines: a t
 its level. The part's icon menu: another form, back to text, fit the page width or keep its size, options for this part
 (box width, room, text size, shape, lines, level colors), open on the infinite paper (changes there come back into the
 note's lines), copy as Mermaid. Each form's look and what a tap on a part does are in the settings.
+Links: a word that is a note's name or alias shows as a link to it (also inside converted parts; the text is not
+changed; settings: on/off, shortest name, case, only the first mention). **Portals**: a round sign on the sheet's edge
+beside each line that links elsewhere, the page number for a heading of this note (a sign at the target brings you
+back) or ↗ for another note; a link to a heading of the note goes there in the view.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

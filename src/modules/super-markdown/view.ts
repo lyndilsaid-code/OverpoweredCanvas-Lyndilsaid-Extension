@@ -8,6 +8,7 @@ import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { inkPath, readInk, type InkFile } from "./ink";
 import { MdSurface, type SmdCamera, type SurfaceSettings } from "./surface";
+import type { LinkName } from "./autolinks";
 
 export const SMD_VIEW = "opc-super-md";
 
@@ -65,6 +66,28 @@ export class SuperMdView extends FileView {
 				else if (file instanceof TFile && file.extension === "canvas" && this.surface?.ranges.some((r) => r.conv.canvas === file.path)) this.partChanged(file);
 			}),
 		);
+		// Notes made, renamed or deleted (or their aliases changed): automatic links are found again.
+		const names = () => {
+			this.names = null;
+			window.clearTimeout(this.namesTimer);
+			this.namesTimer = window.setTimeout(() => this.surface?.refreshLinks(), 600);
+		};
+		for (const type of ["create", "delete", "rename"] as const)
+			this.registerEvent(
+				this.app.vault.on(type as "create", (file) => {
+					if (file instanceof TFile && file.extension === "md") names();
+				}),
+			);
+		this.registerEvent(
+			this.app.metadataCache.on("changed", (file, _data, cache) => {
+				const aliases = JSON.stringify(cache.frontmatter?.aliases ?? cache.frontmatter?.alias ?? null);
+				if (this.aliasSeen.get(file.path) !== aliases) {
+					const had = this.aliasSeen.has(file.path);
+					this.aliasSeen.set(file.path, aliases);
+					if (had) names();
+				}
+			}),
+		);
 	}
 
 	protected override async onClose(): Promise<void> {
@@ -85,6 +108,7 @@ export class SuperMdView extends FileView {
 
 	override async onLoadFile(file: TFile): Promise<void> {
 		this.surface?.destroy();
+		this.names = null;
 		const surface = new MdSurface(this.contentEl, this.surfaceHost(), this.startCam);
 		this.startCam = null;
 		this.surface = surface;
@@ -119,6 +143,29 @@ export class SuperMdView extends FileView {
 	}
 
 	private partTimers = new Map<string, number>();
+	private names: LinkName[] | null = null;
+	private namesTimer = 0;
+	private aliasSeen = new Map<string, string>();
+
+	/** Every note's name and aliases (this note left out), as automatic links look for them. */
+	private noteNames(): LinkName[] {
+		if (this.names) return this.names;
+		const self = this.file;
+		const out: LinkName[] = [];
+		for (const f of this.app.vault.getMarkdownFiles()) {
+			if (f === self) continue;
+			const target = this.app.metadataCache.fileToLinktext(f, self?.path ?? "", true);
+			out.push({ name: f.basename, target });
+			const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
+			const raw: unknown = fm?.aliases ?? fm?.alias;
+			const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+			for (const a of list) if (typeof a === "string" && a.trim()) out.push({ name: a.trim(), target });
+		}
+		// Longer names first: a name inside another never takes its place.
+		out.sort((a, b) => b.name.length - a.name.length);
+		this.names = out;
+		return out;
+	}
 
 	/** A converted part's canvas changed (on the Infinite paper): its cards go back into the note. */
 	private partChanged(file: TFile): void {
@@ -222,6 +269,8 @@ export class SuperMdView extends FileView {
 				await this.app.workspace.getLeaf("split").openFile(file as TFile);
 				return file.path;
 			},
+			noteNames: () => this.noteNames(),
+			isSelf: (path) => !path || this.app.metadataCache.getFirstLinkpathDest(path, this.file?.path ?? "") === this.file,
 			copyText: (text) => void navigator.clipboard?.writeText(text).catch(() => {}),
 			openDrawing: (link) => void this.app.workspace.openLinkText(link, this.file?.path ?? "", "split"),
 			openLink: (href, newTab) => void this.app.workspace.openLinkText(href, this.file?.path ?? "", newTab),
