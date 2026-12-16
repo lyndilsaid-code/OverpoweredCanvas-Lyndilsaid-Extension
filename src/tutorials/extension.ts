@@ -13,6 +13,7 @@ import { namedGroupsHost } from "../modules/presentation/named-groups";
 import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
+import type { Translate } from "../i18n";
 import { SCHEMA_KEY } from "../data/schema";
 
 /** The practice canvas's path (its backups are deleted when the tutorial ends). */
@@ -540,6 +541,35 @@ const headingStyles: TutorialDefinition = {
 	],
 };
 
+/** The practice note of the enhanced Markdown tutorial. */
+const smdNote = (t: Translate) => `${t("tut.smd.note.name")}.md`;
+
+const superMarkdown: TutorialDefinition = {
+	id: "super-markdown",
+	icon: "notebook-pen",
+	title: "tut.smd.title",
+	summary: "tut.smd.summary",
+	modules: ["super-markdown"],
+	restoreSettings: [{ module: "super-markdown", key: "tool" }],
+	files: (t) => [{ path: smdNote(t), content: t("tut.smd.note.body") }],
+	board: (t) => ({ nodes: [card("smd-card", t("tut.smd.board.card"), 0, 0, 380, 160, { color: "5" })], edges: [] }),
+	steps: [
+		{ title: "tut.smd.s1.title", body: "tut.smd.s1.body" },
+		{
+			title: "tut.smd.open.title",
+			body: "tut.smd.open.body",
+			task: "tut.smd.open.task",
+			touch: "tut.smd.open.touch",
+			check: (rt) => rt.viewOpen("opc-super-md"),
+			demo: (rt) => void rt.app.workspace.getLeaf("split").setViewState({ type: "opc-super-md", state: { file: `${rt.folder}/${smdNote(rt.t)}` }, active: true }),
+		},
+		{ title: "tut.smd.zoom.title", body: "tut.smd.zoom.body", touch: "tut.smd.zoom.touch" },
+		{ title: "tut.smd.edit.title", body: "tut.smd.edit.body", touch: "tut.smd.edit.touch" },
+		{ title: "tut.smd.pen.title", body: "tut.smd.pen.body", touch: "tut.smd.pen.touch" },
+		{ title: "tut.smd.back.title", body: "tut.smd.back.body" },
+	],
+};
+
 const home: TutorialDefinition = {
 	id: "home",
 	icon: "home",
@@ -835,4 +865,4 @@ const schemaMode: TutorialDefinition = {
 };
 
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, home];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, home];

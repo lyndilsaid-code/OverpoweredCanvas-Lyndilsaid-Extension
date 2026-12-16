@@ -54,6 +54,7 @@
 @import "./modules/lock-items/styles.css";
 @import "./modules/note-font-size/styles.css";
 @import "./modules/heading-styles/styles.css";
+@import "./modules/super-markdown/styles.css";
 @import "./modules/paragraph-indent/styles.css";
 @import "./modules/minimap/styles.css";
 @import "./modules/nav-speed/styles.css";

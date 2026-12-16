@@ -57,3 +57,4 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-drawer-drop | An entry from the drawer held under a card in Standard mode shows the guide line and lands right under the card (16 Dec 15:49) |
 | R5 (src/regressions/perf.test.ts) | Automatic dots of 2,000 cards found in under 80 ms: the iPad froze 9 s while dragging in Schema mode (16 Dec) |
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |
+| smd-view-basics | Enhanced Markdown: sheets, Ctrl+wheel zoom, a tap edits only that block's lines, a stroke sticks to its block when text above changes, a finger after the pen only moves, a link tap opens it (phase 1, 16 Dec) |
