@@ -27,6 +27,10 @@ export async function run(page) {
 		const y = base.top + box.y + box.h / 2;
 		const target = document.elementFromPoint(x, y);
 		const fire = (type) => target.dispatchEvent(new PointerEvent(type, { pointerId: 5, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+		// First tap selects the block (its line tools show), the second edits it.
+		fire("pointerdown");
+		fire("pointerup");
+		if (!document.querySelector(".opc-smd-linebar.is-shown")) return { err: "a first tap did not select the block" };
 		fire("pointerdown");
 		fire("pointerup");
 		const ta = document.querySelector(".opc-smd-editor");

@@ -14,7 +14,7 @@ import type { IndentMode, PageFormat, SmdTool } from "./surface";
 import { LEVEL_COLORS, readColors } from "./hierarchy";
 
 const BUTTON_CLASS = "opc-smd-switch";
-const TOOLS: SmdTool[] = ["text", "pen", "highlighter", "eraser"];
+const TOOLS: SmdTool[] = ["text", "select", "pen", "highlighter", "eraser"];
 const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
@@ -28,6 +28,7 @@ const DEFAULTS: SuperMdSettings = {
 	textSize: 16,
 	maxZoom: 100,
 	tapEdit: true,
+	tapFirst: "select",
 	tool: "text",
 	penColor: "#1e1e1e",
 	penSize: 2,
@@ -71,6 +72,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			textSize: num(s.textSize, 10, 40, d.textSize),
 			maxZoom: num(s.maxZoom, 4, 400, d.maxZoom),
 			tapEdit: typeof s.tapEdit === "boolean" ? s.tapEdit : d.tapEdit,
+			tapFirst: s.tapFirst === "edit" ? "edit" : "select",
 			tool: TOOLS.includes(s.tool as SmdTool) ? (s.tool as SmdTool) : d.tool,
 			penColor: typeof s.penColor === "string" && COLOR.test(s.penColor) ? s.penColor : d.penColor,
 			penSize: num(s.penSize, 0.5, 40, d.penSize),
@@ -221,6 +223,16 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setName(t("superMd.tapEdit.name"))
 			.setDesc(t("superMd.tapEdit.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.tapEdit).onChange((v) => void ctx.updateSettings({ tapEdit: v })));
+		new Setting(el)
+			.setName(t("superMd.tapFirst.name"))
+			.setDesc(t("superMd.tapFirst.desc"))
+			.addDropdown((d) =>
+				d
+					.addOption("select", t("superMd.tapFirst.select"))
+					.addOption("edit", t("superMd.tapFirst.edit"))
+					.setValue(ctx.settings.tapFirst)
+					.onChange((v) => void ctx.updateSettings({ tapFirst: v === "edit" ? "edit" : "select" })),
+			);
 		// Phase 2: how the hierarchy shows.
 		new Setting(el).setName(t("superMd.levels.heading")).setHeading();
 		new Setting(el)

@@ -348,7 +348,7 @@ those lines are written back; a tap below the last block adds one at the end; li
 made in the normal view shows at once. Each stroke sticks to the block it was drawn on and moves with it when text
 above changes; the ink is kept in a file of its own (setting: ink folder). The icon in a note's header (and the
 command **Switch between normal and enhanced view**) switches views, remembered per note; settings: open every note
-in it, page size, margin, room between pages, text size, deepest zoom, tap to edit. The hierarchy shows on its own
+in it, page size, margin, room between pages, text size, deepest zoom, what a tap on a block does. The hierarchy shows on its own
 (buttons on the bar, options in the settings): a small **section index** before every heading and list item (2.3.1;
 on by default, never written into the note); **level colors** from a list of colors, starting again from the first
 under each heading (list items only or headings too; the text or only its bullet, symbol and index); **list levels**
@@ -359,6 +359,11 @@ Pages (the **Pages and columns** button; defaults in the settings): portrait or 
 down or across, and **book mode** (a heading up to a chosen level runs across the page, the text under it in columns of
 even height, the next heading starts a new row); **from page … on** changes the format from one page onward, like a
 section in a word processor. A note's own choices are kept with its ink, never in its text.
+Lines: a first tap **selects** a block (setting: or edit at once) and shows its **line tools**: one level up or down
+(indent for list items, # for headings, children come along), a level chip to jump several levels, move up or down past
+the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)
+and **add a drawing** (a new infinite paper shown in the line, a tap opens it). Hold a line and drag it: an indicator
+shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
 
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,

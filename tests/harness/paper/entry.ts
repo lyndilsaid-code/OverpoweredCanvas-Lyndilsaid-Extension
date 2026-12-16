@@ -83,7 +83,7 @@ import { MdSurface } from "../../../src/modules/super-markdown/surface";
 	wrapper.innerHTML = "";
 	(document.body as any).addClass?.("opc-mod-super-markdown");
 	document.body.classList.add("opc-mod-super-markdown");
-	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, ...settings };
+	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", ...settings };
 	const md: any = { file: text, writes: [] as string[][], inkSaves: 0, opened: [] as string[] };
 	const comp = () => ({ load() {}, unload() {}, addChild() {} });
 	const surface = new MdSurface(wrapper, {
@@ -101,6 +101,7 @@ import { MdSurface } from "../../../src/modules/super-markdown/surface";
 		component: comp as any,
 		write: (before: string, after: string) => { md.writes.push([before, after]); if (md.file === before) md.file = after; },
 		saveInk: () => { md.inkSaves++; },
+		saveAttachment: async (name: string) => name, createDrawing: async () => "Drawing 1.canvas", openDrawing: (l: string) => md.opened.push(l),
 		openLink: (href: string) => md.opened.push(href),
 		notice: (m: string) => console.log("NOTICE", m),
 		isDark: () => false,
