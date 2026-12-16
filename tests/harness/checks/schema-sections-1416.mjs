@@ -84,8 +84,17 @@ export async function run(page, h) {
 	const boxes = (await h.shapes()).filter((s) => s.kind === "box").length;
 	const mo = { x: 500, y: 300 };
 	await page.evaluate(() => window.paper.draw());
-	err = await dragTo(page, h, { x: 160, y: 180 }, { x: n.A.x + 30, y: n.A.y + 30 }, '.opc-schema-zone[data-opt*="beside"][data-opt*="right"]', "s4");
-	if (err) return `standard: ${err}`;
+	// As in the grid: a line on the side of A nearest the finger, no choices to aim at.
+	await page.mouse.move(160 + 600, 180 + 400);
+	await page.mouse.down();
+	await page.mouse.move(n.A.x + n.A.w - 8 + 600, n.A.y + n.A.h / 2 + 400, { steps: 14 });
+	await h.wait(120);
+	const guide = await page.evaluate(() => document.querySelector(".opc-schema-guide")?.dataset.side ?? null);
+	const pills = await page.evaluate(() => document.querySelectorAll(".opc-schema-zone:not(.is-portal)").length);
+	await page.mouse.up();
+	await h.wait(250);
+	if (guide !== "right") return `standard: no guide line on A's right side (${guide})`;
+	if (pills) return `standard: ${pills} choices shown instead of the guide line`;
 	n = await nodes(page);
 	if (Math.abs(n.P.y - n.A.y) > 1 || n.P.x < n.A.x + n.A.w) return `P is not right of A: ${JSON.stringify({ P: n.P, A: n.A })}`;
 	if ((await h.shapes()).filter((s) => s.kind === "box").length !== boxes) return "a box was made by the standard indicator";

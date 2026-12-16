@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { levelAt, adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
+import { levelAt, besideAt, adaptBars, applyDrop, groupCards, boxRect, dropOptions, hoverAt, placeSymbol, placementProblems, routeBar, moveSegment, moveVertex, type AutoCard, type AutoState, type DropOption } from "./auto";
 import { interpret } from "./interpret";
 import { inside, rectPoly } from "./geometry";
 import type { SchemaBox, SchemaItem, SchemaShape } from "./model";
@@ -340,5 +340,38 @@ describe("levelAt (16 Dec: a section's level is that of the tagged line above it
 		const shapes = [box("X", 0, 0, 300, 300), { id: "L", kind: "bar", pts: [{ x: 0, y: 100 }, { x: 300, y: 100 }], tags: [{ level: 2, at: { x: 10, y: 110 } }] } as SchemaShape];
 		expect(levelAt(shapes, { x: 50, y: 120 })).toBe(2);
 		expect(levelAt(shapes, { x: 50, y: 50 })).toBe(1);
+	});
+});
+
+describe("standard drops like the grid (16 Dec 15:49)", () => {
+	it("reads the side of the card nearest to the point, on it or just next to it", () => {
+		const s = state([card("A", 0, 0), card("M", 600, 600)]);
+		const mv = new Set(["M"]);
+		expect(besideAt(s, mv, { x: 50, y: 45 }, 40)).toEqual({ target: "A", side: "bottom" });
+		expect(besideAt(s, mv, { x: 95, y: 25 }, 40)).toEqual({ target: "A", side: "right" });
+		expect(besideAt(s, mv, { x: 50, y: 80 }, 40)).toEqual({ target: "A", side: "bottom" });
+		expect(besideAt(s, mv, { x: -20, y: 25 }, 40)).toEqual({ target: "A", side: "left" });
+		expect(besideAt(s, mv, { x: 50, y: 200 }, 40)).toBeNull();
+	});
+	it("a card let go under another goes right under it, at the usual distance, no hole", () => {
+		const s = state([card("A", 0, 0), card("B", 0, 70), card("M", 600, 600)]);
+		const { cards } = after(s, ["M"], { kind: "beside", side: "bottom", target: "A" });
+		const m = cards.find((c) => c.id === "M")!;
+		const b = cards.find((c) => c.id === "B")!;
+		expect(m.x).toBe(0);
+		expect(m.y).toBe(50 + G);
+		expect(b.y).toBe(m.y + m.h + G);
+	});
+	it("only cards of the same box count as near", () => {
+		const s = state([card("A", 20, 20), card("M", 600, 600)], [box("X", 0, 0, 200, 150)]);
+		expect(besideAt(s, new Set(["M"]), { x: 70, y: 175 }, 40)).toBeNull();
+		expect(besideAt(s, new Set(["M"]), { x: 70, y: 100 }, 40)).toEqual({ target: "A", side: "bottom" });
+	});
+	it("into a section next to a card: right under it, not after the last card of the row", () => {
+		const s = state([card("A", 20, 20), card("B", 140, 20), card("M", 600, 600)], [box("X", 0, 0, 300, 200)]);
+		const { cards } = after(s, ["M"], { kind: "into", box: "X", at: { x: 150, y: 100 }, near: { x: 60, y: 90 } });
+		const m = cards.find((c) => c.id === "M")!;
+		expect(m.x).toBe(20);
+		expect(m.y).toBe(70 + G);
 	});
 });

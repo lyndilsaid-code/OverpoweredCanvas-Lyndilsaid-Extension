@@ -48,5 +48,8 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-sections-1416 | Inside a box: below the line, section title in its corner frame, box title in a tab; Mind map / Standard switch gives beside indicators with no box (16 Dec) |
 | schema-subsection-sel | Named selection buttons: Make a sub-section (level-2 line), Title of this section (corner frame in the section's color); levelAt read the line below instead of above (16 Dec) |
 | schema-portal | Card on card: Portal: new page puts a link on the sheet's nearest edge, the card on the new page, connectors through the link (15 Dec 21:00, asked again 16 Dec) |
+| paper-finger-navigates | Once the pen is used, a finger tap selects nothing and a finger drag moves the view, never a card (16 Dec 15:49) |
+| schema-standard-grid | Standard mode drops like the grid: a line on the nearest side, the card right under / beside, free drop elsewhere, no box or arrow (16 Dec 15:49) |
+| R6 (src/regressions/regressions.test.ts) | Drawer: removed entries are kept in the settings to put back; placing never removes (16 Dec 15:49: entries lost) |
 | R5 (src/regressions/perf.test.ts) | Automatic dots of 2,000 cards found in under 80 ms: the iPad froze 9 s while dragging in Schema mode (16 Dec) |
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |

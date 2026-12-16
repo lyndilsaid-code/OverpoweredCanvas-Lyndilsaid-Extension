@@ -44,7 +44,7 @@ import { autoResizeHost } from "../auto-resize/api";
 import { selectionButtons } from "../../core/canvas-ui";
 import { CardLayer } from "./cards";
 import { SchemaTool, type SchemaAuto, type SchemaPen } from "./schema-tool";
-import { hoverAt, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { hoverAt, besideAt, dropOptions, placementProblems, type DropOption, type DropStyle, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 import { SchemaOutlineModal } from "./schema-outline";
 import type { DeepHeadings } from "../schema/markdown";
 import { createNameBox, nameBox, nameOf, namedGroupsHost, setName } from "../presentation/named-groups";
@@ -115,6 +115,11 @@ type DropPick = "child" | "sibling" | "group" | `place-${Side}` | `box-${Side}`;
 const PLACE_SIDES: readonly Side[] = ["left", "right", "top", "bottom"];
 /** How long the finger must stay on "Group with this" before letting go groups the cards. */
 const GROUP_HOLD_MS = 400;
+/**
+ * Once the pen has been used, a finger only moves and zooms the paper: it never selects, moves,
+ * resizes or edits cards, boxes or symbols (16 Dec: fingers took boxes and cards by accident).
+ */
+let penUsed = false;
 const placeSide = (pick: DropPick): Side | null => (pick.startsWith("place-") ? (pick.slice(6) as Side) : null);
 /** A bar just outside a group or sub-group: the card goes there, outside it (as the grid's drop line). */
 const boxSide = (pick: DropPick): Side | null => (pick.startsWith("box-") ? (pick.slice(4) as Side) : null);
@@ -371,6 +376,8 @@ export class InfinitePaper {
 	/** Automatic schema mode: the drop choice under the finger, what it is over, the palette's symbol waiting for a tap. */
 	private schemaPick: DropOption | null = null;
 	private schemaHover: string | null = null;
+	/** Where (local) the indicators shown were read: a card let go "into" a section goes next to the card nearest to it. */
+	private schemaHoverAt: { x: number; y: number } | null = null;
 	private schemaArmed: { kind: SymbolKind; preset: string | null } | null = null;
 	private schemaBarEl: HTMLElement | null = null;
 	private schemaSelEl: HTMLElement | null = null;
@@ -399,6 +406,8 @@ export class InfinitePaper {
 	private barSig: string | null = null;
 	/** A finger press that may turn into a tap or a long press. */
 	private press: {
+		/** A finger after the pen was used: it only moves the view (a tap follows a link, nothing else). */
+		finger?: boolean;
 		/** Schema symbols carried along with the moved cards: watched card and where it started (local). */
 		carry?: { sym: Set<string>; id: string; x: number; y: number };
 		id: number;
@@ -2643,6 +2652,8 @@ export class InfinitePaper {
 	// ---------- input ----------
 
 	private onPick = (e: PointerEvent) => {
+		if (e.pointerType === "pen") penUsed = true;
+		const finger = e.pointerType === "touch" && penUsed;
 		if (this.linking && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar")) {
 			e.preventDefault();
 			e.stopImmediatePropagation();
@@ -2654,7 +2665,7 @@ export class InfinitePaper {
 		if (this.dividing && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar")) return this.divideFrom(e);
 		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar") && this.schema.press(e)) return;
 		// Automatic schema mode: a palette symbol waiting for a tap goes there; a press on a symbol (or a handle of the selected one) edits it.
-		if (this.schemaOn && !this.schema.pen && !this.locked && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar, .opc-schema-sel")) {
+		if (this.schemaOn && !finger && !this.schema.pen && !this.locked && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar, .opc-schema-sel")) {
 			if (this.schemaArmed) {
 				e.preventDefault();
 				e.stopImmediatePropagation();
@@ -2699,6 +2710,7 @@ export class InfinitePaper {
 		// Typing in a card: a press elsewhere ends it (the text is kept).
 		if (this.editor) this.finishEdit();
 		if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
+		if (e.pointerType === "pen") penUsed = true;
 		e.preventDefault();
 		this.stopFly();
 		// A release can be lost (a menu opened under the finger, a swipe at the screen's edge): a
@@ -2730,8 +2742,10 @@ export class InfinitePaper {
 			const y = e.clientY;
 			// On a page link the finger can drag it (a tap still follows it).
 			const link = this.locked ? null : this.linkAt(x, y);
-			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, lx0: x, ly0: y, dx: 0, dy: 0, target: e.target };
-			if (!link && !this.locked) {
+			const finger = e.pointerType === "touch" && penUsed;
+			const press: NonNullable<InfinitePaper["press"]> = { id: e.pointerId, x, y, t: performance.now(), moved: false, long: false, timer: 0, link, lx: x, ly: y, lx0: x, ly0: y, dx: 0, dy: 0, target: e.target, ...(finger ? { finger } : {}) };
+			if (finger) logTrace("paper: finger moves the view only (pen in use)");
+			if (!link && !this.locked && !finger) {
 				// A corner of the selected card resizes it; a card moves when selected or small on screen (a card filling the view is panned over).
 				const dot = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-dot");
 				const handle = (e.target as HTMLElement).closest<HTMLElement>(".opc-paper-handle");
@@ -2784,7 +2798,7 @@ export class InfinitePaper {
 					}
 				}
 			}
-			if (e.pointerType !== "pen" || !this.inking)
+			if ((e.pointerType !== "pen" || !this.inking) && !finger)
 				press.timer = this.el.win.setTimeout(() => {
 					if (this.press !== press || press.moved || this.pointers.size !== 1) return;
 					press.long = true;
@@ -5087,8 +5101,27 @@ export class InfinitePaper {
 		if (this.modelDirty) this.build();
 		this.localize();
 		this.showSchemaCursor(clientX, clientY);
+		// Standard mode, as the grid (16 Dec): next to a card, a line on its side nearest the finger;
+		// let go, the card goes right there, at the usual distance. No choices to aim at.
+		if (this.schemaStyle() === "standard" && !this.onSchemaPill(clientX, clientY)) {
+			const p = this.toLocal(clientX, clientY);
+			const at = besideAt(this.schema.autoState(), moving, p, 70 / this.cam.z);
+			if (at) {
+				const key = `beside ${at.target} ${at.side}`;
+				if (key === this.schemaHover) return;
+				this.schemaHover = key;
+				this.schemaHoverAt = p;
+				const opt: DropOption = { kind: "beside", ...at };
+				this.schemaPick = opt;
+				this.schema.dropPreview = this.schema.planDrop([...moving], opt)?.placed ?? null;
+				this.renderBesideGuide(at.target, at.side);
+				this.draw();
+				return;
+			}
+			if (this.schemaHover?.startsWith("beside ")) this.clearSchemaZone(true);
+		}
 		// Still on the indicators shown: the one under the finger (they stay put).
-		if (this.schemaHover) {
+		if (this.schemaHover && !this.schemaHover.startsWith("beside ")) {
 			const els = [...this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-zone")];
 			let pick: HTMLElement | null = null;
 			let near = false;
@@ -5108,7 +5141,9 @@ export class InfinitePaper {
 			}
 			if (near) {
 				for (const el of els) el.toggleClass("is-active", el === pick);
-				const opt = pick?.dataset.opt ? (JSON.parse(pick.dataset.opt) as DropOption) : null;
+				let opt = pick?.dataset.opt ? (JSON.parse(pick.dataset.opt) as DropOption) : null;
+				// Into a section: next to the card nearest to where the finger was (not after the last one).
+				if (opt?.kind === "into" && this.schemaHoverAt) opt = { ...opt, near: this.schemaHoverAt };
 				if (JSON.stringify(opt) !== JSON.stringify(this.schemaPick)) {
 					this.schemaPick = opt;
 					this.schema.dropPreview = opt ? (this.schema.planDrop([...moving], opt)?.placed ?? null) : null;
@@ -5126,6 +5161,7 @@ export class InfinitePaper {
 		const key = JSON.stringify(hover);
 		if (key === this.schemaHover) return;
 		this.schemaHover = key;
+		this.schemaHoverAt = p;
 		this.schemaPick = null;
 		this.schema.dropPreview = null;
 		this.renderSchemaZone(hover, p, moving);
@@ -5283,6 +5319,42 @@ export class InfinitePaper {
 		}
 	}
 
+	/** The finger is on one of the indicators shown (a few px round it). */
+	private onSchemaPill(clientX: number, clientY: number): boolean {
+		for (const el of Array.from(this.zoneEl?.querySelectorAll<HTMLElement>(".opc-schema-zone") ?? [])) {
+			const b = el.getBoundingClientRect();
+			if (clientX >= b.left - 3 && clientX <= b.right + 3 && clientY >= b.top - 3 && clientY <= b.bottom + 3) return true;
+		}
+		return false;
+	}
+
+	/** Standard mode: the target card outlined and a thick line on the side the card will take. */
+	private renderBesideGuide(target: string, side: "left" | "right" | "top" | "bottom"): void {
+		this.zoneEl.empty();
+		const c = this.cards.find((x) => x.id === target);
+		if (!c) return;
+		const z = this.cam.z;
+		const m = this.mid();
+		const x = (c.x - this.cam.cx) * z + m.x;
+		const y = (c.y - this.cam.cy) * z + m.y;
+		const w = c.w * z;
+		const h = c.h * z;
+		this.zoneEl.createDiv({ cls: "opc-schema-target" }).setCssStyles({ left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+		const T = 6;
+		const g = 4;
+		const line = this.zoneEl.createDiv({ cls: `opc-schema-guide is-${side}`, attr: { "data-target": target, "data-side": side } });
+		if (side === "left" || side === "right") line.setCssStyles({ left: `${side === "left" ? x - g - T : x + w + g}px`, top: `${y}px`, width: `${T}px`, height: `${h}px` });
+		else line.setCssStyles({ left: `${x}px`, top: `${side === "top" ? y - g - T : y + h + g}px`, width: `${w}px`, height: `${T}px` });
+		// The portal stays offered, at the card's top-right corner.
+		if (this.canPortal()) {
+			const opt: DropOption = { kind: "portal", target };
+			const el = this.zoneEl.createDiv({ cls: "opc-schema-zone is-portal", attr: { "data-opt": JSON.stringify(opt), "aria-label": this.ctx.t("schema.drop.portal") } });
+			el.setCssStyles({ left: `${x + w + 76}px`, top: `${y - 40}px`, width: "150px", height: "34px" });
+			setIcon(el.createSpan({ cls: "opc-schema-zone-icon" }), "circle-dot");
+			el.createSpan({ cls: "opc-schema-zone-label", text: this.ctx.t("schema.drop.portal") });
+		}
+	}
+
 	private clearSchemaZone(keepCursor = false): void {
 		if (!this.schemaHover && !this.schemaPick && !this.schema?.dropPreview && !this.schemaCursor) return;
 		this.schemaHover = null;
@@ -5291,7 +5363,8 @@ export class InfinitePaper {
 			this.schema.dropPreview = null;
 			this.request();
 		}
-		this.zoneEl?.querySelectorAll(".opc-schema-zone, .opc-schema-target").forEach((el) => el.remove());
+		this.schemaHoverAt = null;
+		this.zoneEl?.querySelectorAll(".opc-schema-zone, .opc-schema-target, .opc-schema-guide").forEach((el) => el.remove());
 		if (!keepCursor) {
 			this.schemaCursor?.remove();
 			this.schemaCursor = null;
@@ -6960,7 +7033,7 @@ export class InfinitePaper {
 			else if (!press.moved && !press.long && performance.now() - press.t < 450) {
 				const link = this.linkAt(e.clientX, e.clientY);
 				if (link) this.follow(link);
-				else if (!this.openLinkIn(press.target)) this.tap(e.clientX, e.clientY, press.card ?? null);
+				else if (!this.openLinkIn(press.target) && !press.finger) this.tap(e.clientX, e.clientY, press.card ?? null);
 			}
 		}
 		this.pointers.delete(e.pointerId);

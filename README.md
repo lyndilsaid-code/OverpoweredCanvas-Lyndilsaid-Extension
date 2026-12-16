@@ -157,7 +157,8 @@ while dragging, a small label rides just above the finger (setting **Size of wha
 **child** or its **sibling**. Blocks dragged from a note onto the drawer are added to it; with the drawer
 open, inbox mode sends there. Search and the colors of PDF++ quotes filter the entries. **Empty
 the drawer** empties or deletes a section, or lets a note go and can delete it (to the trash);
-used or picked entries can be removed.
+used or picked entries can be removed. Placing an entry never removes it (it is only struck through); removing the
+used entries asks first, and every removed entry can be put back with **Removed entries** (the box with an arrow).
 
 **Infinite mind map** (Lyndilsaid Extension) — a view of the canvas's mind map (the ∞ button of
 the side bar, or **Infinite mind map: open or close**) with a zoom that has no limit in or out.
@@ -233,7 +234,8 @@ menu: auto layout, fit, templates…), and **Scale everything** (25 %–200 %) s
 connectors show their thickness; a connector without its own color takes the color of the border the card it goes to shows (its border color, else its color), and its thickness follows that card's scale. A text card too large on screen to be a real card is drawn with the very same line breaks as the real card, so zooming in never rewraps its text. Page links set on a sheet's edge go back onto it after **Auto layout**. Connectors leaving a frame (from one of its cards to that card's own children) start at the frame's border, named after their card when they go to a frame; with that card selected they leave from the card itself; the connector to a frame takes the route of the map's connectors (right angles, straight). Holding a finger on a card (or the selection) opens the board's full menu, every item of every module (Fit text, auto layout, templates…). A page link's sign selected alone gets the scale corner to shrink or grow it; a card resized by hand stops fitting its text (as on the board), so pictures shrink back. Blocks dragged
 from a note or the drawer get the same three choices. Connectors keep their route (right angles,
 straight, hand-placed bends). It opens with the pen off (cards can be touched and moved at once); with the bar's pen on, the pen and the mouse draw with the
-drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time,
+drawing tools (pens, highlighter, eraser, lasso), one finger moves the view and two fingers zoom at any time (once the
+pen has been used, a finger only moves and zooms: it never selects or moves cards, boxes or symbols),
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
 same size again, the pipette then a tap on a stroke keeps the zoom and sets the pen to that stroke's size (zooming only
@@ -288,12 +290,14 @@ boxes follow their cards (stepped round their rows, growing and shrinking as car
 room; inside a box, **Box with this** makes a sub-group under a level-2 bar from border to border. Dots between cards
 appear by themselves across the gap (⋮ side by side, ⋯ one under the other). With several cards selected, **Group**
 puts them side by side in reading order in a box of their own (same level). The **Mind map / Standard** switch in the
-schema bar changes what a card dropped on a card offers: child, sibling and Box with this, or just Left, Right, Above,
-Below (no arrow, no new box). Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
+schema bar changes how cards are dropped: Mind map offers child, sibling and Box with this; **Standard** drops as the
+grid does: near a card a thick line shows the side nearest the finger and the card goes right there, at the usual
+distance, the cards beyond making room (no choices to aim at, no arrow, no new box); away from every card it stays
+where it is let go. Drag a card to a box's border (the choices sit outside it) for **Title of this box** (in a
 tab on the top border, at its left), **New section here** (the box grows on that side, with a bar), **Child box** or
 **Sibling box** (a new box takes the nearest free spot beside it, like a mind map; boxes stay where you move them). On
 a page with sheets, a card dropped on a card can also go through **Portal: new page**: a connector from the card to a
-round link on the sheet's nearest edge, the card on a new page behind it. Inside a box the section under the finger lights up: **Into this section** (after its last card), near
+round link on the sheet's nearest edge, the card on a new page behind it. Inside a box the section under the finger lights up: **Into this section** (right beside the card nearest to where it is let go, or after its last card), near
 a line **Above the line** / **Below the line**, or **Title of this section** (at its top left, framed in its corner).
 A box cut by lines stays a rectangle; each sub-section (opened by a line with a level tag) is lightly tinted in its level's color. Selected cards inside a box show a named **Make a sub-section** button (outside a box: **Group in a box**); one selected card inside a box shows **Title of this section** / **Title of this box**. The schema bar has one icon per symbol — box, bar, short bar, dots, bracket, arrow,
 consequence, brace, heading: drag it onto the paper (or tap a preset, then the spot) and it takes the look of its
