@@ -1,0 +1,1106 @@
+/**
+ * Enhanced Markdown: the surface (Lyndilsaid Extension, 16 Dec). A note shown on sheets of paper
+ * with the zoom of the Infinite paper: pinch, the wheel with Ctrl, or the buttons; the pen writes
+ * on it at any zoom with the same ink as the paper; a tap on a block edits that block's Markdown.
+ *
+ * How it is drawn:
+ * - The note is read as blocks (blocks.ts); each is drawn by Obsidian's own Markdown renderer,
+ *   so it looks as in reading view, then the blocks are poured onto sheets (flow.ts).
+ * - Only the sheets are moved by the camera, each with one transform worked out here in full
+ *   precision (the numbers the browser gets stay small at any depth); sheets out of sight are not
+ *   painted. The text is real text, so it is sharp at every zoom.
+ * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
+ */
+import type { Component } from "obsidian";
+import { setIcon } from "obsidian";
+import type { Translate } from "../../i18n";
+import { strokeOutline, unpack, hitsStroke, type InkPoint, pack } from "../../geometry/ink";
+import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-paper/render";
+import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
+import { navControl } from "../../ui/nav-controls";
+import { appendBlock, parseBlocks, replaceLines, stillThere, toggleTask, type MdBlock } from "./blocks";
+import { flowBlocks, sheetTops, type FlowResult } from "./flow";
+import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke } from "./ink";
+
+export type SmdTool = "text" | "pen" | "highlighter" | "eraser";
+export type PageFormat = keyof typeof PAPER_FORMATS;
+
+export interface SurfaceSettings {
+	format: PageFormat;
+	/** Margin around the text (mm). */
+	margin: number;
+	/** Room between sheets (px). */
+	gap: number;
+	/** Text size on the sheet (px at 100 %). */
+	textSize: number;
+	/** Deepest zoom (times the sheet's own size). */
+	maxZoom: number;
+	/** A tap on a block (with the text tool) edits it. */
+	tapEdit: boolean;
+	tool: SmdTool;
+	penColor: string;
+	penSize: number;
+	hlColor: string;
+	hlSize: number;
+}
+
+export interface SurfaceHost {
+	t: Translate;
+	settings(): SurfaceSettings;
+	/** Pen bar choices are kept (tool, colors, sizes). */
+	saveTool(patch: Partial<SurfaceSettings>): void;
+	/** Draws Markdown into `el` (Obsidian's renderer), its embeds owned by `owner`. */
+	render(markdown: string, el: HTMLElement, owner: Component): Promise<void>;
+	/** A new Component for one block's embeds. */
+	component(): Component;
+	/** The note's text changed here (from `before`): save it. */
+	write(before: string, after: string): void;
+	saveInk(ink: InkFile): void;
+	openLink(href: string, newTab: boolean): void;
+	hoverLink?(evt: MouseEvent, el: HTMLElement, href: string): void;
+	/** Something to show briefly (a Notice). */
+	notice(text: string): void;
+	isDark(): boolean;
+}
+
+export interface SmdCamera {
+	/** Sheet px at the view's top-left corner. */
+	x: number;
+	y: number;
+	/** Screen px per sheet px. */
+	z: number;
+}
+
+interface BlockView {
+	/** What it shows (kind, nesting and text): a block with the same look is reused. */
+	look: string;
+	el: HTMLElement;
+	owner: Component | null;
+	height: number;
+}
+
+type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[] };
+
+const MIN_ZOOM = 0.05;
+/** A press that moves less than this (px) is a tap. */
+const TAP_SLOP = 8;
+/** Item indent per level and the room for its bullet (em). */
+const ITEM_INDENT = 1.6;
+const ITEM_GUTTER = 1.5;
+const BULLETS = ["•", "◦", "▪"];
+const SIZES = [1, 2, 4, 8, 16];
+
+const paths = new WeakMap<object, Path2D>();
+
+/** A stroke's outline as a 2D path (its stored units), made once. */
+function strokePath(s: InkStroke): Path2D {
+	let p = paths.get(s);
+	if (p) return p;
+	const g = strokeGeom(s);
+	p = new Path2D();
+	const o = g.outline;
+	const n = o.length / 2;
+	if (n >= 2) {
+		p.moveTo(o[0]!, o[1]!);
+		for (let i = 1; i < n; i++) {
+			const x0 = o[(i - 1) * 2]!;
+			const y0 = o[(i - 1) * 2 + 1]!;
+			const x1 = o[i * 2]!;
+			const y1 = o[i * 2 + 1]!;
+			p.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2);
+		}
+		p.closePath();
+	} else {
+		p.arc(s.pts[0] ?? 0, s.pts[1] ?? 0, s.size / 2, 0, Math.PI * 2);
+	}
+	paths.set(s, p);
+	return p;
+}
+
+export class MdSurface {
+	readonly el: HTMLElement;
+	private readonly desk: HTMLElement;
+	private readonly ink: HTMLCanvasElement;
+	private readonly measure: HTMLElement;
+	private readonly bar: HTMLElement;
+	private readonly nav: HTMLElement;
+	private readonly pageLabel: HTMLElement;
+	private sheetEls: HTMLElement[] = [];
+	text = "";
+	blocks: MdBlock[] = [];
+	private views: (BlockView | null)[] = [];
+	private flow: FlowResult = { placed: [], sheets: [] };
+	private tops: number[] = [];
+	cam: SmdCamera = { x: 0, y: 0, z: 1 };
+	private fitted = false;
+	private generation = 0;
+	inkFile: InkFile = { v: 1, strokes: [] };
+	/** Each stroke's block now (index into blocks), -1 for a sheet anchor. */
+	private strokeBlock = new Map<InkStroke, number>();
+	private readonly undoList: Step[] = [];
+	private readonly redoList: Step[] = [];
+	private editor: { ta: HTMLTextAreaElement; index: number | "end"; block: MdBlock | null } | null = null;
+	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
+	private gesture:
+		| { kind: "none" }
+		| { kind: "tap"; id: number; x: number; y: number; target: EventTarget | null; moved: boolean; cam: SmdCamera }
+		| { kind: "pinch"; d: number; mx: number; my: number; cam: SmdCamera }
+		| { kind: "draw"; id: number; pts: InkPoint[]; sheet: number }
+		| { kind: "erase"; id: number; before: InkStroke[]; hit: boolean } = { kind: "none" };
+	/** An Apple Pencil (or other pen) was used: fingers then only move and zoom. */
+	penSeen = false;
+	private raf = 0;
+	private settleTimer = 0;
+	private relayoutTimer = 0;
+	private inkTimer = 0;
+	private readonly resize: ResizeObserver;
+	private readonly blockResize: ResizeObserver;
+	private destroyed = false;
+	/** Called after every layout (tests and the view wait on it). */
+	onLaid: (() => void) | null = null;
+
+	constructor(
+		parent: HTMLElement,
+		private readonly host: SurfaceHost,
+		start?: Partial<SmdCamera> | null,
+	) {
+		const doc = parent.ownerDocument;
+		this.el = parent.createDiv({ cls: "opc-smd" });
+		// Focusable, for Ctrl/Cmd+Z and Page Up / Page Down.
+		this.el.tabIndex = -1;
+		this.desk = this.el.createDiv({ cls: "opc-smd-desk" });
+		this.ink = this.el.createEl("canvas", { cls: "opc-smd-ink" });
+		this.measure = this.el.createDiv({ cls: "opc-smd-sheet opc-smd-measure markdown-rendered" });
+		this.bar = this.el.createDiv({ cls: "opc-smd-bar" });
+		this.nav = this.el.createDiv({ cls: "opc-smd-nav" });
+		this.pageLabel = this.nav.createDiv({ cls: "opc-smd-page" });
+		if (start && typeof start.z === "number" && start.z > 0) {
+			this.cam = { x: start.x ?? 0, y: start.y ?? 0, z: start.z };
+			this.fitted = true;
+		}
+		this.renderBar();
+		this.renderNav();
+		this.el.addEventListener("pointerdown", this.onDown);
+		this.el.addEventListener("pointermove", this.onMove);
+		this.el.addEventListener("pointerup", this.onUp);
+		this.el.addEventListener("pointercancel", this.onCancel);
+		this.el.addEventListener("wheel", this.onWheel, { passive: false });
+		// Links are followed by our own tap (a click would also make the browser go to their address).
+		this.el.addEventListener("click", this.onClick, true);
+		this.el.addEventListener("mouseover", this.onHover);
+		doc.defaultView?.addEventListener("pointerup", this.onWinUp, true);
+		doc.defaultView?.addEventListener("pointercancel", this.onWinUp, true);
+		this.el.addEventListener("keydown", this.onKey);
+		this.resize = new ResizeObserver(() => this.sized());
+		this.resize.observe(this.el);
+		this.blockResize = new ResizeObserver(() => {
+			if (this.destroyed || this.relayoutTimer) return;
+			this.relayoutTimer = window.setTimeout(() => {
+				this.relayoutTimer = 0;
+				if (this.heightsChanged()) this.layout();
+			}, 120);
+		});
+	}
+
+	destroy(): void {
+		this.destroyed = true;
+		this.commitEdit();
+		this.resize.disconnect();
+		this.blockResize.disconnect();
+		const win = this.el.ownerDocument.defaultView;
+		win?.removeEventListener("pointerup", this.onWinUp, true);
+		win?.removeEventListener("pointercancel", this.onWinUp, true);
+		cancelAnimationFrame(this.raf);
+		window.clearTimeout(this.settleTimer);
+		window.clearTimeout(this.relayoutTimer);
+		if (this.inkTimer) {
+			window.clearTimeout(this.inkTimer);
+			this.host.saveInk(this.inkFile);
+		}
+		for (const v of this.views) v?.owner?.unload();
+		this.el.remove();
+	}
+
+	// ---------- the note ----------
+
+	private get settings(): SurfaceSettings {
+		return this.host.settings();
+	}
+
+	/** Sheet size and margin (sheet px). */
+	page(): { width: number; height: number; margin: number } {
+		const [w, h] = PAPER_FORMATS[this.settings.format] ?? PAPER_FORMATS.A4;
+		return { width: Math.round(w * PX_PER_MM), height: Math.round(h * PX_PER_MM), margin: Math.round(this.settings.margin * PX_PER_MM) };
+	}
+
+	/** Shows a note's text (again): blocks that did not change keep what they drew. */
+	async setText(text: string): Promise<void> {
+		if (text === this.text && this.views.length) return;
+		this.text = text;
+		this.blocks = parseBlocks(text);
+		const gen = ++this.generation;
+		const old = new Map<string, BlockView[]>();
+		for (const v of this.views) if (v) old.set(v.look, [...(old.get(v.look) ?? []), v]);
+		const next: (BlockView | null)[] = [];
+		const waits: Promise<void>[] = [];
+		for (const b of this.blocks) {
+			if (b.kind === "front" || b.kind === "comment") {
+				next.push(null);
+				continue;
+			}
+			const look = `${b.kind}|${b.depth ?? ""}|${b.marker ?? ""}|${b.task ?? ""}|${b.kind === "heading" ? b.text : b.body}`;
+			const reuse = old.get(look)?.shift();
+			if (reuse) {
+				next.push(reuse);
+				continue;
+			}
+			const view = this.makeBlock(b, look, waits);
+			next.push(view);
+		}
+		for (const list of old.values())
+			for (const v of list) {
+				v.owner?.unload();
+				this.blockResize.unobserve(v.el);
+				v.el.remove();
+			}
+		this.views = next;
+		this.views.forEach((v, i) => {
+			if (v) v.el.dataset.index = String(i);
+		});
+		await Promise.all(waits);
+		if (gen !== this.generation || this.destroyed) return;
+		this.layout();
+		this.anchorInk();
+	}
+
+	private makeBlock(b: MdBlock, look: string, waits: Promise<void>[]): BlockView {
+		const el = this.measure.createDiv({ cls: `opc-smd-block is-${b.kind}` });
+		const owner = this.host.component();
+		owner.load();
+		let markdown = b.kind === "heading" ? `${"#".repeat(b.level ?? 1)} ${b.body}` : b.kind === "item" ? b.body : b.text;
+		if (b.kind === "item") {
+			el.addClass("is-item");
+			el.style.setProperty("--opc-smd-depth", String(b.depth ?? 0));
+			const gutter = el.createDiv({ cls: "opc-smd-gutter" });
+			if (b.task !== undefined) {
+				const box = gutter.createDiv({ cls: "opc-smd-check" });
+				if (b.task !== " ") box.addClass("is-checked");
+				if (b.task !== " ") el.addClass("is-done");
+			} else if (/\d/.test(b.marker ?? "")) gutter.setText(b.marker!);
+			else gutter.setText(BULLETS[(b.depth ?? 0) % BULLETS.length]!);
+			if (!markdown.trim()) markdown = "​";
+		}
+		const body = el.createDiv({ cls: "opc-smd-body" });
+		const view: BlockView = { look, el, owner, height: 0 };
+		waits.push(
+			this.host.render(markdown, body, owner).catch(() => {
+				body.setText(b.text);
+			}),
+		);
+		this.blockResize.observe(el);
+		return view;
+	}
+
+	/** Ink saved for this note (read once when the note opens). */
+	setInk(ink: InkFile): void {
+		this.inkFile = ink;
+		this.anchorInk();
+	}
+
+	/** Finds each stroke's block again; anchors that moved to another key are saved. */
+	private anchorInk(): void {
+		this.strokeBlock.clear();
+		let changed = false;
+		for (const s of this.inkFile.strokes) {
+			const i = resolveAnchor(this.blocks, s.a, (k) => !!this.flow.placed[k]);
+			this.strokeBlock.set(s, i);
+			if (i >= 0) {
+				const a = blockAnchor(this.blocks, i);
+				if (!sameAnchor(a, s.a)) {
+					s.a = a;
+					changed = true;
+				}
+			}
+		}
+		if (changed) this.saveInkSoon();
+		this.draw();
+	}
+
+	private heightsChanged(): boolean {
+		return this.views.some((v) => v && v.el.offsetHeight !== v.height);
+	}
+
+	/** Pours the blocks onto the sheets (again). */
+	layout(): void {
+		const pg = this.page();
+		const em = this.settings.textSize;
+		this.el.style.setProperty("--opc-smd-text", `${em}px`);
+		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
+		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
+		const items = this.blocks.map((b, i) => {
+			const v = this.views[i];
+			const indent = b.kind === "item" ? (b.depth ?? 0) * ITEM_INDENT * em : 0;
+			if (v) v.el.style.width = `${pg.width - pg.margin * 2 - indent}px`;
+			return { kind: b.kind, indent, height: 0, hidden: !v };
+		});
+		// Heights at the sheet's text width (wherever the blocks are, their layout size is the same).
+		this.views.forEach((v, i) => {
+			if (!v) return;
+			v.height = v.el.offsetHeight;
+			items[i]!.height = v.height;
+		});
+		this.flow = flowBlocks(items, { ...pg, em });
+		this.tops = sheetTops(this.flow.sheets, this.settings.gap);
+		// Sheets: as many as needed.
+		while (this.sheetEls.length < this.flow.sheets.length) {
+			const s = this.desk.createDiv({ cls: "opc-smd-sheet markdown-rendered" });
+			this.sheetEls.push(s);
+		}
+		while (this.sheetEls.length > this.flow.sheets.length) this.sheetEls.pop()!.remove();
+		this.sheetEls.forEach((s, i) => {
+			s.style.width = `${pg.width}px`;
+			s.style.height = `${this.flow.sheets[i]}px`;
+			s.dataset.sheet = String(i);
+		});
+		this.flow.placed.forEach((p, i) => {
+			const v = this.views[i];
+			if (!v || !p) return;
+			const sheet = this.sheetEls[p.sheet]!;
+			if (v.el.parentElement !== sheet) sheet.appendChild(v.el);
+			v.el.style.left = `${p.x}px`;
+			v.el.style.top = `${p.y}px`;
+		});
+		if (!this.fitted && this.el.clientWidth > 0) {
+			this.fitted = true;
+			this.fitWidth(false);
+		}
+		this.placeEditor();
+		this.place();
+		this.onLaid?.();
+	}
+
+	// ---------- the camera ----------
+
+	private sized(): void {
+		if (!this.fitted && this.el.clientWidth > 0 && this.flow.sheets.length) {
+			this.fitted = true;
+			this.fitWidth(false);
+		}
+		this.place();
+	}
+
+	/** The sheet fills the view's width (the first tap of the fit button), from the top of the sheet shown. */
+	fitWidth(keepPlace = true): void {
+		const w = this.el.clientWidth || 800;
+		const pg = this.page();
+		const pad = Math.min(24, w * 0.04);
+		const z = Math.max(MIN_ZOOM, (w - pad * 2) / pg.width);
+		const sheet = keepPlace ? this.sheetAt(this.cam.y + this.el.clientHeight / 2 / this.cam.z) : 0;
+		this.cam = { x: -pad / z, y: (this.tops[sheet] ?? 0) - pad / z, z };
+		this.place();
+	}
+
+	/** Zooms by `factor` around a view point. */
+	zoomAt(factor: number, vx: number, vy: number): void {
+		const z = Math.min(this.settings.maxZoom, Math.max(MIN_ZOOM, this.cam.z * factor));
+		const wx = this.cam.x + vx / this.cam.z;
+		const wy = this.cam.y + vy / this.cam.z;
+		this.cam = { x: wx - vx / z, y: wy - vy / z, z };
+		this.moving();
+		this.place();
+	}
+
+	panBy(dx: number, dy: number): void {
+		this.cam = { ...this.cam, x: this.cam.x - dx / this.cam.z, y: this.cam.y - dy / this.cam.z };
+		this.place();
+	}
+
+	/** Keeps some sheet in sight. */
+	private clamp(): void {
+		const vw = this.el.clientWidth / this.cam.z;
+		const vh = this.el.clientHeight / this.cam.z;
+		const total = (this.tops[this.tops.length - 1] ?? 0) + (this.flow.sheets[this.flow.sheets.length - 1] ?? 0);
+		const width = this.page().width;
+		this.cam.x = Math.min(width - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
+		this.cam.y = Math.min(total - vh * 0.2, Math.max(-vh * 0.8, this.cam.y));
+	}
+
+	/** While the view moves, sheets are moved as pictures; once still, the text is drawn sharp again. */
+	private moving(): void {
+		this.el.addClass("is-moving");
+		window.clearTimeout(this.settleTimer);
+		this.settleTimer = window.setTimeout(() => this.el.removeClass("is-moving"), 180);
+	}
+
+	/** The sheet at a height (sheet px). */
+	sheetAt(y: number): number {
+		let found = 0;
+		this.tops.forEach((t, i) => {
+			if (y >= t - this.settings.gap / 2) found = i;
+		});
+		return found;
+	}
+
+	/** Moves the sheets for the camera and draws the ink. */
+	place(): void {
+		if (this.destroyed) return;
+		this.clamp();
+		const { x, y, z } = this.cam;
+		const vw = this.el.clientWidth;
+		const vh = this.el.clientHeight;
+		const width = this.page().width;
+		this.sheetEls.forEach((s, i) => {
+			const sx = (0 - x) * z;
+			const sy = ((this.tops[i] ?? 0) - y) * z;
+			const sh = (this.flow.sheets[i] ?? 0) * z;
+			const shown = sx < vw && sx + width * z > 0 && sy < vh && sy + sh > 0;
+			s.toggleClass("is-off", !shown);
+			if (shown) s.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
+		});
+		const mid = this.sheetAt(y + vh / 2 / z);
+		this.pageLabel.setText(this.flow.sheets.length ? `${mid + 1} / ${this.flow.sheets.length}` : "");
+		this.draw();
+	}
+
+	// ---------- ink ----------
+
+	/** A stroke's corner in sheet px from the top of the first sheet (its block's corner, or its sheet's). */
+	private origin(s: InkStroke): { x: number; y: number } | null {
+		let i = this.strokeBlock.get(s);
+		if (i === undefined) i = resolveAnchor(this.blocks, s.a, (k) => !!this.flow.placed[k]);
+		if (i >= 0) {
+			const p = this.flow.placed[i];
+			if (!p) return null;
+			return { x: p.x, y: (this.tops[p.sheet] ?? 0) + p.y };
+		}
+		if ("s" in s.a) {
+			const top = this.tops[Math.min(s.a.s, this.tops.length - 1)];
+			return top === undefined ? null : { x: 0, y: top };
+		}
+		return null;
+	}
+
+	/** Draws the ink (now, or at the next frame). */
+	draw(): void {
+		if (this.raf) return;
+		this.raf = requestAnimationFrame(() => {
+			this.raf = 0;
+			this.drawNow();
+		});
+	}
+
+	drawNow(): void {
+		if (this.destroyed) return;
+		const c = this.ink;
+		const dpr = window.devicePixelRatio || 1;
+		const w = this.el.clientWidth;
+		const h = this.el.clientHeight;
+		if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+			c.width = Math.round(w * dpr);
+			c.height = Math.round(h * dpr);
+		}
+		const g = c.getContext("2d");
+		if (!g) return;
+		g.setTransform(1, 0, 0, 1, 0, 0);
+		g.clearRect(0, 0, c.width, c.height);
+		const { x, y, z } = this.cam;
+		const dark = this.host.isDark();
+		for (const s of this.inkFile.strokes) {
+			const o = this.origin(s);
+			if (!o) continue;
+			const geom = strokeGeom(s);
+			const k = s.k;
+			const x0 = (o.x + geom.minX * k - x) * z;
+			const x1 = (o.x + geom.maxX * k - x) * z;
+			const y0 = (o.y + geom.minY * k - y) * z;
+			const y1 = (o.y + geom.maxY * k - y) * z;
+			if (x1 < -4 || y1 < -4 || x0 > w + 4 || y0 > h + 4) continue;
+			g.setTransform(dpr * z * k, 0, 0, dpr * z * k, dpr * (o.x - x) * z, dpr * (o.y - y) * z);
+			g.globalAlpha = strokeOpacity(s);
+			g.fillStyle = inkColor(s.color, dark);
+			g.fill(strokePath(s));
+		}
+		g.globalAlpha = 1;
+		// The stroke being drawn.
+		const live = this.gesture.kind === "draw" ? this.gesture : null;
+		if (live && live.pts.length) {
+			const tool = this.settings.tool === "highlighter" ? "highlighter" : "pen";
+			const size = (tool === "highlighter" ? this.settings.hlSize : this.settings.penSize) / z;
+			const outline = strokeOutline(live.pts, tool, size);
+			g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
+			g.globalAlpha = tool === "highlighter" ? 0.35 : 1;
+			g.fillStyle = inkColor(tool === "highlighter" ? this.settings.hlColor : this.settings.penColor, dark);
+			g.beginPath();
+			if (outline.length >= 2) {
+				g.moveTo(outline[0]![0]!, outline[0]![1]!);
+				for (let i = 1; i < outline.length; i++) {
+					const [ax = 0, ay = 0] = outline[i - 1]!;
+					const [bx = 0, by = 0] = outline[i]!;
+					g.quadraticCurveTo(ax, ay, (ax + bx) / 2, (ay + by) / 2);
+				}
+				g.closePath();
+			} else {
+				const p = live.pts[0]!;
+				g.arc(p.x, p.y, size / 2, 0, Math.PI * 2);
+			}
+			g.fill();
+			g.globalAlpha = 1;
+		}
+	}
+
+	private saveInkSoon(): void {
+		window.clearTimeout(this.inkTimer);
+		this.inkTimer = window.setTimeout(() => {
+			this.inkTimer = 0;
+			this.host.saveInk(this.inkFile);
+		}, 400);
+	}
+
+	/** A view point in sheet px (from the top of the first sheet). */
+	toWorld(vx: number, vy: number): { x: number; y: number } {
+		return { x: this.cam.x + vx / this.cam.z, y: this.cam.y + vy / this.cam.z };
+	}
+
+	private viewPoint(e: { clientX: number; clientY: number }): { x: number; y: number } {
+		const r = this.el.getBoundingClientRect();
+		return { x: e.clientX - r.left, y: e.clientY - r.top };
+	}
+
+	/** Keeps a finished stroke: it sticks to the block under its middle (or to its sheet). */
+	private commitStroke(pts: InkPoint[], sheet: number): void {
+		if (!pts.length) return;
+		const tool = this.settings.tool === "highlighter" ? "highlighter" : "pen";
+		const z = this.cam.z;
+		const k = inkBucket(z);
+		let minY = Infinity;
+		let maxY = -Infinity;
+		for (const p of pts) {
+			minY = Math.min(minY, p.y);
+			maxY = Math.max(maxY, p.y);
+		}
+		const top = this.tops[sheet] ?? 0;
+		const index = blockAt(this.flow.placed, sheet, (minY + maxY) / 2 - top);
+		const blocks = this.blocks;
+		const anchor = index >= 0 ? blockAnchor(blocks, index) : { s: sheet };
+		const place = index >= 0 ? this.flow.placed[index]! : null;
+		const ox = place ? place.x : 0;
+		const oy = top + (place ? place.y : 0);
+		const local = pts.map((p) => ({ ...p, x: (p.x - ox) / k, y: (p.y - oy) / k }));
+		const size = (tool === "highlighter" ? this.settings.hlSize : this.settings.penSize) / z / k;
+		const stroke: InkStroke = {
+			id: `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+			tool,
+			color: tool === "highlighter" ? this.settings.hlColor : this.settings.penColor,
+			size: Math.round(size * 1000) / 1000,
+			...pack(local),
+			k,
+			a: anchor,
+		};
+		const before = [...this.inkFile.strokes];
+		this.inkFile.strokes.push(stroke);
+		this.strokeBlock.set(stroke, index);
+		this.pushStep({ kind: "ink", before, after: [...this.inkFile.strokes] });
+		this.saveInkSoon();
+	}
+
+	/** Strokes under a view point go (the eraser). */
+	private eraseAt(vx: number, vy: number): boolean {
+		const p = this.toWorld(vx, vy);
+		const r = 10 / this.cam.z;
+		const keep = this.inkFile.strokes.filter((s) => {
+			const o = this.origin(s);
+			if (!o) return true;
+			const local = { x: (p.x - o.x) / s.k, y: (p.y - o.y) / s.k };
+			return !hitsStroke(local, r / s.k, unpack(s.pts), s.size);
+		});
+		if (keep.length === this.inkFile.strokes.length) return false;
+		this.inkFile.strokes = keep;
+		this.draw();
+		return true;
+	}
+
+	// ---------- history ----------
+
+	private pushStep(step: Step): void {
+		this.undoList.push(step);
+		if (this.undoList.length > 100) this.undoList.shift();
+		this.redoList.length = 0;
+	}
+
+	undo(): void {
+		this.commitEdit();
+		const step = this.undoList.pop();
+		if (!step) return;
+		this.redoList.push(step);
+		this.applyStep(step, true);
+	}
+
+	redo(): void {
+		const step = this.redoList.pop();
+		if (!step) return;
+		this.undoList.push(step);
+		this.applyStep(step, false);
+	}
+
+	private applyStep(step: Step, back: boolean): void {
+		if (step.kind === "ink") {
+			this.inkFile.strokes = [...(back ? step.before : step.after)];
+			this.anchorInk();
+			this.saveInkSoon();
+			return;
+		}
+		const from = back ? step.after : step.before;
+		const to = back ? step.before : step.after;
+		if (this.text !== from) {
+			this.host.notice(this.host.t("superMd.undo.changed"));
+			return;
+		}
+		this.host.write(from, to);
+		void this.setText(to);
+	}
+
+	// ---------- editing ----------
+
+	/** Edits a block's Markdown in place ("end": a new block at the end of the note). */
+	startEdit(index: number | "end"): void {
+		this.commitEdit();
+		const block = index === "end" ? null : (this.blocks[index] ?? null);
+		if (index !== "end" && !block) return;
+		const ta = this.el.ownerDocument.createElement("textarea");
+		ta.addClass("opc-smd-editor");
+		ta.value = block ? block.text : "";
+		ta.spellcheck = true;
+		ta.setAttr("aria-label", this.host.t("superMd.editor"));
+		this.editor = { ta, index, block };
+		const view = index === "end" ? null : this.views[index];
+		view?.el.addClass("is-editing");
+		ta.addEventListener("input", () => this.growEditor());
+		ta.addEventListener("blur", () => window.setTimeout(() => this.editor?.ta === ta && this.commitEdit(), 0));
+		ta.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+				e.preventDefault();
+				this.commitEdit();
+			}
+			e.stopPropagation();
+		});
+		for (const type of ["pointerdown", "pointermove", "pointerup", "wheel"] as const) ta.addEventListener(type, (e) => e.stopPropagation());
+		this.placeEditor();
+		ta.focus({ preventScroll: true });
+		this.growEditor();
+	}
+
+	private growEditor(): void {
+		const ta = this.editor?.ta;
+		if (!ta) return;
+		ta.style.height = "auto";
+		ta.style.height = `${ta.scrollHeight + 2}px`;
+	}
+
+	/** Puts the editor where its block is. */
+	private placeEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		const pg = this.page();
+		let sheet = this.sheetEls.length - 1;
+		let x = pg.margin;
+		let y = pg.margin;
+		let w = pg.width - pg.margin * 2;
+		if (ed.index !== "end") {
+			const p = this.flow.placed[ed.index];
+			if (p) ({ sheet, x, y, w } = p);
+		} else {
+			// Below the last block.
+			const last = [...this.flow.placed].reverse().find((p) => p);
+			if (last) {
+				sheet = last.sheet;
+				y = last.y + last.h + this.settings.textSize * 0.75;
+				if (y > (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 40) y = Math.max(pg.margin, (this.flow.sheets[sheet] ?? pg.height) - pg.margin - 80);
+			}
+		}
+		const s = this.sheetEls[Math.max(0, sheet)];
+		if (!s) return;
+		if (ed.ta.parentElement !== s) s.appendChild(ed.ta);
+		ed.ta.style.left = `${x - 6}px`;
+		ed.ta.style.top = `${y - 6}px`;
+		ed.ta.style.width = `${w + 12}px`;
+	}
+
+	/** Writes the edited block back into the note (only its own lines change). */
+	commitEdit(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		this.editor = null;
+		const value = ed.ta.value.replace(/\s+$/, "");
+		ed.ta.remove();
+		if (ed.index !== "end") this.views[ed.index]?.el.removeClass("is-editing");
+		let next = this.text;
+		if (ed.block) {
+			if (value === ed.block.text.replace(/\s+$/, "")) return;
+			if (!stillThere(this.text, ed.block)) {
+				this.host.notice(this.host.t("superMd.edit.changed"));
+				return;
+			}
+			next = replaceLines(this.text, ed.block.from, ed.block.to, value);
+		} else {
+			if (!value.trim()) return;
+			next = appendBlock(this.text, value);
+		}
+		if (next === this.text) return;
+		this.pushStep({ kind: "text", before: this.text, after: next });
+		this.host.write(this.text, next);
+		void this.setText(next);
+	}
+
+	isEditing(): boolean {
+		return !!this.editor;
+	}
+
+	private toggleCheck(index: number): void {
+		const b = this.blocks[index];
+		if (!b) return;
+		const next = toggleTask(this.text, b);
+		if (next === this.text) return;
+		this.pushStep({ kind: "text", before: this.text, after: next });
+		this.host.write(this.text, next);
+		void this.setText(next);
+	}
+
+	// ---------- pointers ----------
+
+	private drawTool(): boolean {
+		const t = this.settings.tool;
+		return t === "pen" || t === "highlighter" || t === "eraser";
+	}
+
+	private readonly onDown = (e: PointerEvent): void => {
+		const target = e.target as HTMLElement;
+		if (target.closest(".opc-smd-bar, .opc-smd-nav, .opc-smd-editor, .opc-smd-pop")) return;
+		const at = this.viewPoint(e);
+		if (!this.editor) this.el.focus({ preventScroll: true });
+		if (e.pointerType === "pen") {
+			this.penSeen = true;
+			// A palm resting on the screen: forget it.
+			this.pointers.clear();
+			if (this.gesture.kind === "pinch" || this.gesture.kind === "tap") this.gesture = { kind: "none" };
+		}
+		// A press whose release never came: it is over now.
+		if (this.gesture.kind === "draw" || this.gesture.kind === "erase") {
+			if (!this.pointers.has(this.gesture.id)) this.finishGesture(false);
+		}
+		this.pointers.set(e.pointerId, { ...at, type: e.pointerType });
+		const touch = e.pointerType === "touch";
+		const draws = this.drawTool() && (!touch || !this.penSeen) && e.button === 0;
+		if (touch && this.pointers.size >= 2) {
+			// Two fingers: pinch (a stroke a finger began is dropped).
+			if (this.gesture.kind === "draw") this.gesture = { kind: "none" };
+			const [a, b] = [...this.pointers.values()].filter((p) => p.type === "touch");
+			if (a && b) this.gesture = { kind: "pinch", d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cam: { ...this.cam } };
+			this.draw();
+			return;
+		}
+		if (draws) {
+			e.preventDefault();
+			try {
+				this.el.setPointerCapture(e.pointerId);
+			} catch {
+				/* a pointer the browser no longer knows */
+			}
+			this.commitEdit();
+			if (this.settings.tool === "eraser") {
+				const before = [...this.inkFile.strokes];
+				this.gesture = { kind: "erase", id: e.pointerId, before, hit: this.eraseAt(at.x, at.y) };
+				return;
+			}
+			const w = this.toWorld(at.x, at.y);
+			this.gesture = { kind: "draw", id: e.pointerId, pts: [{ x: w.x, y: w.y, p: e.pressure || 0.5 }], sheet: this.sheetAt(w.y) };
+			this.draw();
+			return;
+		}
+		this.gesture = { kind: "tap", id: e.pointerId, x: at.x, y: at.y, target: e.target, moved: false, cam: { ...this.cam } };
+	};
+
+	private readonly onMove = (e: PointerEvent): void => {
+		const p = this.pointers.get(e.pointerId);
+		if (!p) return;
+		const at = this.viewPoint(e);
+		const dx = at.x - p.x;
+		const dy = at.y - p.y;
+		p.x = at.x;
+		p.y = at.y;
+		const g = this.gesture;
+		if (g.kind === "draw" && g.id === e.pointerId) {
+			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+			for (const c of events.length ? events : [e]) {
+				const q = this.viewPoint(c);
+				const w = this.toWorld(q.x, q.y);
+				g.pts.push({ x: w.x, y: w.y, p: c.pressure || 0.5 });
+			}
+			this.draw();
+			return;
+		}
+		if (g.kind === "erase" && g.id === e.pointerId) {
+			if (this.eraseAt(at.x, at.y)) g.hit = true;
+			return;
+		}
+		if (g.kind === "pinch") {
+			const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
+			const [a, b] = touches;
+			if (!a || !b) return;
+			const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+			const mx = (a.x + b.x) / 2;
+			const my = (a.y + b.y) / 2;
+			// The point under the fingers' middle at the start stays under it.
+			const z = Math.min(this.settings.maxZoom, Math.max(MIN_ZOOM, g.cam.z * (d / g.d)));
+			const wx = g.cam.x + g.mx / g.cam.z;
+			const wy = g.cam.y + g.my / g.cam.z;
+			this.cam = { x: wx - mx / z, y: wy - my / z, z };
+			this.moving();
+			this.place();
+			return;
+		}
+		if (g.kind === "tap" && g.id === e.pointerId) {
+			if (!g.moved && Math.hypot(at.x - g.x, at.y - g.y) > TAP_SLOP) g.moved = true;
+			if (g.moved) this.panBy(dx, dy);
+		}
+	};
+
+	private readonly onUp = (e: PointerEvent): void => {
+		const g = this.gesture;
+		const known = this.pointers.has(e.pointerId);
+		this.pointers.delete(e.pointerId);
+		if (!known) return;
+		if ((g.kind === "draw" || g.kind === "erase") && g.id === e.pointerId) {
+			this.finishGesture(true);
+			return;
+		}
+		if (g.kind === "pinch") {
+			if (this.pointers.size < 2) this.gesture = { kind: "none" };
+			return;
+		}
+		if (g.kind === "tap" && g.id === e.pointerId) {
+			this.gesture = { kind: "none" };
+			if (!g.moved) this.tap(g.target as HTMLElement | null, g.x, g.y, e);
+		}
+	};
+
+	private readonly onCancel = (e: PointerEvent): void => {
+		this.pointers.delete(e.pointerId);
+		const g = this.gesture;
+		if ((g.kind === "draw" || g.kind === "erase" || g.kind === "tap") && g.id === e.pointerId) this.finishGesture(g.kind !== "tap");
+		else if (g.kind === "pinch" && this.pointers.size < 2) this.gesture = { kind: "none" };
+	};
+
+	/** A release outside the view still ends what the press began. */
+	private readonly onWinUp = (e: PointerEvent): void => {
+		if (!this.pointers.has(e.pointerId) || this.el.contains(e.target as Node)) return;
+		this.onUp(e);
+	};
+
+	private finishGesture(keep: boolean): void {
+		const g = this.gesture;
+		this.gesture = { kind: "none" };
+		if (g.kind === "draw" && keep) this.commitStroke(g.pts, g.sheet);
+		if (g.kind === "erase" && g.hit) {
+			this.pushStep({ kind: "ink", before: g.before, after: [...this.inkFile.strokes] });
+			this.saveInkSoon();
+		}
+		this.draw();
+	}
+
+	private tap(target: HTMLElement | null, vx: number, vy: number, e: PointerEvent): void {
+		const link = target?.closest<HTMLAnchorElement>("a");
+		if (link) {
+			const href = link.dataset.href ?? link.getAttr("href") ?? "";
+			if (link.hasClass("internal-link")) {
+				this.host.openLink(href, e.ctrlKey || e.metaKey);
+				return;
+			}
+			if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+				window.open(href, "_blank");
+				return;
+			}
+		}
+		const blockEl = target?.closest<HTMLElement>(".opc-smd-block");
+		const index = blockEl ? Number(blockEl.dataset.index) : NaN;
+		if (target?.closest(".opc-smd-check") && Number.isFinite(index)) {
+			this.toggleCheck(index);
+			return;
+		}
+		if (this.editor) {
+			this.commitEdit();
+			return;
+		}
+		if (this.settings.tool !== "text" || !this.settings.tapEdit) return;
+		if (Number.isFinite(index) && this.blocks[index]) {
+			this.startEdit(index);
+			return;
+		}
+		// Below the last block (or on an empty note): a new block at the end.
+		const w = this.toWorld(vx, vy);
+		const sheet = this.sheetAt(w.y);
+		const lastIndex = this.flow.placed.reduce((acc, p, i) => (p ? i : acc), -1);
+		const last = lastIndex >= 0 ? this.flow.placed[lastIndex]! : null;
+		const top = this.tops[sheet] ?? 0;
+		const onSheet = w.x >= 0 && w.x <= this.page().width && w.y >= top && w.y <= top + (this.flow.sheets[sheet] ?? 0);
+		if (!onSheet) return;
+		if (!last || (sheet === last.sheet && w.y - top > last.y + last.h) || sheet > last.sheet) this.startEdit("end");
+	}
+
+	private readonly onClick = (e: MouseEvent): void => {
+		if ((e.target as HTMLElement).closest(".opc-smd-bar, .opc-smd-nav, .opc-smd-pop, .opc-smd-editor")) return;
+		if ((e.target as HTMLElement).closest("a, input")) e.preventDefault();
+	};
+
+	private readonly onHover = (e: MouseEvent): void => {
+		const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.internal-link");
+		if (link && this.host.hoverLink) this.host.hoverLink(e, link, link.dataset.href ?? link.getAttr("href") ?? "");
+	};
+
+	private readonly onWheel = (e: WheelEvent): void => {
+		if ((e.target as HTMLElement).closest(".opc-smd-editor, .opc-smd-pop")) return;
+		e.preventDefault();
+		const at = this.viewPoint(e);
+		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.el.clientHeight : 1;
+		if (e.ctrlKey || e.metaKey) {
+			this.zoomAt(Math.exp((-e.deltaY * unit) / 300), at.x, at.y);
+			return;
+		}
+		const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+		const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+		this.panBy(-dx * unit, -dy * unit);
+	};
+
+	private readonly onKey = (e: KeyboardEvent): void => {
+		if (this.editor) return;
+		const mod = e.ctrlKey || e.metaKey;
+		if (mod && e.key.toLowerCase() === "z") {
+			e.preventDefault();
+			if (e.shiftKey) this.redo();
+			else this.undo();
+		} else if (mod && e.key.toLowerCase() === "y") {
+			e.preventDefault();
+			this.redo();
+		} else if (e.key === "PageDown" || e.key === "PageUp") {
+			e.preventDefault();
+			this.panBy(0, (e.key === "PageDown" ? -1 : 1) * this.el.clientHeight * 0.9);
+		}
+	};
+
+	// ---------- bars ----------
+
+	private button(parent: HTMLElement, icon: string, label: string, run: () => void): HTMLElement {
+		const b = parent.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
+		setIcon(b, icon);
+		navControl(b, run);
+		return b;
+	}
+
+	/** The tools at the top: text, pen, highlighter, eraser, color, size, undo, redo. */
+	renderBar(): void {
+		const { t } = this.host;
+		this.bar.empty();
+		const s = this.settings;
+		const tools: [SmdTool, string, string][] = [
+			["text", "type", t("superMd.tool.text")],
+			["pen", "pen-line", t("superMd.tool.pen")],
+			["highlighter", "highlighter", t("superMd.tool.highlighter")],
+			["eraser", "eraser", t("superMd.tool.eraser")],
+		];
+		for (const [tool, icon, label] of tools) {
+			const b = this.button(this.bar, icon, label, () => {
+				this.commitEdit();
+				this.host.saveTool({ tool });
+				this.renderBar();
+			});
+			b.addClass(`opc-smd-tool-${tool}`);
+			b.toggleClass("is-active", s.tool === tool);
+		}
+		const hl = s.tool === "highlighter";
+		const color = hl ? s.hlColor : s.penColor;
+		const swatch = this.button(this.bar, "palette", t("superMd.color"), () => this.openPop("color", swatch));
+		swatch.addClass("opc-smd-swatch");
+		swatch.style.setProperty("--opc-smd-swatch", color);
+		const sizeB = this.button(this.bar, "circle-dot", t("superMd.size", { n: String(hl ? s.hlSize : s.penSize) }), () => this.openPop("size", sizeB));
+		sizeB.addClass("opc-smd-size");
+		this.button(this.bar, "undo-2", t("superMd.undo"), () => this.undo());
+		this.button(this.bar, "redo-2", t("superMd.redo"), () => this.redo());
+	}
+
+	private openPop(kind: "color" | "size", anchor: HTMLElement): void {
+		this.el.querySelector(".opc-smd-pop")?.remove();
+		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
+		const r = anchor.getBoundingClientRect();
+		const base = this.el.getBoundingClientRect();
+		pop.style.left = `${r.left - base.left}px`;
+		pop.style.top = `${r.bottom - base.top + 6}px`;
+		const s = this.settings;
+		const hl = s.tool === "highlighter";
+		const close = () => {
+			pop.remove();
+			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
+		};
+		const away = (e: PointerEvent) => {
+			if (!pop.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) close();
+		};
+		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		if (kind === "color") {
+			const colors = hl ? ["#ffd43b", "#69db7c", "#74c0fc", "#f783ac", "#ffa94d", "#b197fc"] : ["#1e1e1e", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"];
+			for (const c of colors) {
+				const dot = pop.createEl("button", { cls: "opc-smd-dot", attr: { "aria-label": c } });
+				dot.style.setProperty("--opc-smd-swatch", c);
+				if (c === (hl ? s.hlColor : s.penColor)) dot.addClass("is-active");
+				navControl(dot, () => {
+					this.host.saveTool(hl ? { hlColor: c } : { penColor: c, ...(s.tool === "text" || s.tool === "eraser" ? { tool: "pen" as const } : {}) });
+					close();
+					this.renderBar();
+				});
+			}
+			const any = pop.createEl("input", { attr: { type: "color", "aria-label": this.host.t("superMd.color.any") } });
+			any.value = hl ? s.hlColor : s.penColor;
+			any.addEventListener("change", () => {
+				this.host.saveTool(hl ? { hlColor: any.value } : { penColor: any.value });
+				close();
+				this.renderBar();
+			});
+		} else {
+			for (const n of hl ? [8, 12, 16, 24, 32] : SIZES) {
+				const dot = pop.createEl("button", { cls: "opc-smd-sizedot", attr: { "aria-label": String(n) } });
+				dot.createDiv().style.setProperty("--opc-smd-dot", `${Math.min(22, Math.max(3, n * (hl ? 0.7 : 1.4)))}px`);
+				if (n === (hl ? s.hlSize : s.penSize)) dot.addClass("is-active");
+				navControl(dot, () => {
+					this.host.saveTool(hl ? { hlSize: n } : { penSize: n });
+					close();
+					this.renderBar();
+				});
+			}
+		}
+	}
+
+	/** Zoom buttons and the sheet number, bottom right. */
+	private renderNav(): void {
+		const { t } = this.host;
+		this.button(this.nav, "zoom-out", t("superMd.zoomOut"), () => this.zoomAt(1 / 1.6, this.el.clientWidth / 2, this.el.clientHeight / 2));
+		this.button(this.nav, "scan", t("superMd.fitWidth"), () => this.fitWidth());
+		this.button(this.nav, "zoom-in", t("superMd.zoomIn"), () => this.zoomAt(1.6, this.el.clientWidth / 2, this.el.clientHeight / 2));
+		this.nav.appendChild(this.pageLabel);
+	}
+
+	/** Settings changed: draw again. */
+	refresh(): void {
+		this.renderBar();
+		this.layout();
+	}
+
+	/** For tests: the blocks as laid out. */
+	debugLayout(): { sheets: number; placed: ({ sheet: number; x: number; y: number; w: number; h: number } | null)[]; strokes: number } {
+		return { sheets: this.flow.sheets.length, placed: this.flow.placed.map((p) => (p ? { ...p } : null)), strokes: this.inkFile.strokes.length };
+	}
+
+	/** Where a block is on screen (view px), for tests and the tutorial. */
+	blockRect(index: number): { x: number; y: number; w: number; h: number } | null {
+		const p = this.flow.placed[index];
+		if (!p) return null;
+		const { x, y, z } = this.cam;
+		return { x: (p.x - x) * z, y: ((this.tops[p.sheet] ?? 0) + p.y - y) * z, w: p.w * z, h: p.h * z };
+	}
+}

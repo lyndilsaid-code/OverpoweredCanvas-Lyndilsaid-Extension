@@ -67,6 +67,7 @@ import { smartGroupsModule } from "./smart-groups";
 import { paragraphIndentModule } from "./paragraph-indent";
 import { noteFontSizeModule } from "./note-font-size";
 import { headingStylesModule } from "./heading-styles";
+import { superMarkdownModule } from "./super-markdown";
 import { emojiPickerModule } from "./emoji-picker";
 import { menuStyleModule } from "./menu-style";
 import { flowchartReviewModule } from "./flowchart-review";
@@ -153,6 +154,7 @@ export const MODULES: readonly AnyModule[] = [
 	paragraphIndentModule,
 	noteFontSizeModule,
 	headingStylesModule,
+	superMarkdownModule,
 	noteBlocksModule,
 	kanbanModule,
 	queryGroupsModule,

@@ -28,3 +28,5 @@ P.find = function (s: string) { return this.querySelector(s); };
 P.findAll = function (s: string) { return [...this.querySelectorAll(s)]; };
 (window as any).createSvg = (tag: string, o: any = {}) => { const d = document.createElement("div"); const el = svg.call(d, tag, o); d.removeChild(el); return el; };
 (Element.prototype as any).setCssProps = function (props: Record<string, string>) { for (const [k, v] of Object.entries(props)) (this as any).style.setProperty(k, v); };
+P.getAttr = function (k: string) { return this.getAttribute(k); };
+P.appendText = function (t: string) { this.appendChild(document.createTextNode(t)); };

@@ -75,3 +75,38 @@ const withDeep = (o: any): any => new Proxy(o, { get: (t: any, k: any) => (k in 
 let blockN = 0;
 (noteBlocksHost as any).place = (_c: any, item: any, _at: any, pos: any) => [addNode({ id: `blk${++blockN}`, text: item.text, x: pos.x - 60, y: pos.y - 30, width: 120, height: 60 })];
 (window as any).ready = true;
+
+// Enhanced Markdown: the surface alone, with a stub host (the file is a string here).
+import { MdSurface } from "../../../src/modules/super-markdown/surface";
+(window as any).openMd = async (text: string, settings: any = {}) => {
+	const wrapper = document.getElementById("wrap")!;
+	wrapper.innerHTML = "";
+	(document.body as any).addClass?.("opc-mod-super-markdown");
+	document.body.classList.add("opc-mod-super-markdown");
+	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, ...settings };
+	const md: any = { file: text, writes: [] as string[][], inkSaves: 0, opened: [] as string[] };
+	const comp = () => ({ load() {}, unload() {}, addChild() {} });
+	const surface = new MdSurface(wrapper, {
+		t, settings: () => s, saveTool: (p: any) => Object.assign(s, p),
+		render: async (m: string, el: HTMLElement) => {
+			const h = /^(#{1,6}) (.*)$/.exec(m);
+			if (h) { el.createEl(("h" + h[1]!.length) as any, { text: h[2]! }); return; }
+			for (const line of m.split("\n")) {
+				const p = el.createEl("p");
+				const link = /\[\[(.+?)\]\]/.exec(line);
+				if (link) { p.appendText(line.slice(0, link.index)); p.createEl("a", { cls: "internal-link", text: link[1]!, attr: { "data-href": link[1]!, href: link[1]! } }); p.appendText(line.slice(link.index! + link[0].length)); }
+				else p.setText(line);
+			}
+		},
+		component: comp as any,
+		write: (before: string, after: string) => { md.writes.push([before, after]); if (md.file === before) md.file = after; },
+		saveInk: () => { md.inkSaves++; },
+		openLink: (href: string) => md.opened.push(href),
+		notice: (m: string) => console.log("NOTICE", m),
+		isDark: () => false,
+	});
+	await surface.setText(text);
+	Object.assign(window as any, { smd: surface, md, smdSettings: s });
+	await new Promise((r) => setTimeout(r, 50));
+	return true;
+};

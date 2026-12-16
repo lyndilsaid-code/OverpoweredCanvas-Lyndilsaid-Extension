@@ -339,6 +339,17 @@ real connector (read as its child); entries dragged from the drawer or a note ge
 cards, reading view and editing, plus levels 7 to 9 for the deep headings of Schema mode. Ready-made styles (the
 theme's, rainbow, blues, grays) set every level at once; each level can then be changed or reset on its own.
 
+**Enhanced Markdown** (Lyndilsaid Extension, notes) — a second way to show a note: on A4 sheets (or A3, A5, Letter,
+Legal) with the infinite paper's zoom (pinch, Ctrl/Cmd + scroll, or the −, fit width and + buttons beside the page
+number; the text stays sharp at every zoom) and pen (pen, highlighter, eraser, color, size, undo and redo on the bar at
+the top; once an Apple Pencil is used, fingers only move and zoom). The file stays plain Markdown, exactly what
+Obsidian shows: with the Text tool a tap on a heading, list item or paragraph opens its Markdown in place and only
+those lines are written back; a tap below the last block adds one at the end; links open, checkboxes tick; a change
+made in the normal view shows at once. Each stroke sticks to the block it was drawn on and moves with it when text
+above changes; the ink is kept in a file of its own (setting: ink folder). The icon in a note's header (and the
+command **Switch between normal and enhanced view**) switches views, remembered per note; settings: open every note
+in it, page size, margin, room between pages, text size, deepest zoom, tap to edit.
+
 **Home screen** (Lyndilsaid Extension, off until turned on in the settings) — a start page in place of
 Obsidian's empty tab (Obsidian's menus and side bars stay): a row of quick buttons (new note, search for a note,
 open a PDF, new canvas, new base, the settings gear), two big tiles, **Notes** and **Library**, the favorites, and two
@@ -682,6 +693,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
+| Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | M                                     | Minimap on/off                                            |
 | ×1 chip on the side bar               | Navigation speed (also the commands Navigate faster / slower) |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
