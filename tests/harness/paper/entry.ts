@@ -84,7 +84,7 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 	wrapper.innerHTML = "";
 	(document.body as any).addClass?.("opc-mod-super-markdown");
 	document.body.classList.add("opc-mod-super-markdown");
-	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", convStyles: readStyles(null), convTap: "open", ...settings };
+	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", convStyles: readStyles(null), convTap: "open", autoLinks: true, autoLinkMin: 3, autoLinkCase: false, autoLinkFirst: false, portals: true, portalSide: "right", portalAuto: false, ...settings };
 	const md: any = { file: text, writes: [] as string[][], inkSaves: 0, opened: [] as string[], canvases: [] as any[], copied: "" };
 	const comp = () => ({ load() {}, unload() {}, addChild() {} });
 	const surface = new MdSurface(wrapper, {
@@ -106,6 +106,8 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 		openLink: (href: string) => md.opened.push(href),
 		openPartCanvas: async (path: string | null, canvas: any, name: string, fresh: boolean) => { md.canvases.push({ path, canvas, name, fresh }); return path ?? `Parts/${name}.canvas`; },
 		copyText: (x: string) => { md.copied = x; },
+		noteNames: () => (settings.names ?? []).map((n: string) => ({ name: n, target: n })),
+		isSelf: (path: string) => !path || path === "Self",
 		notice: (m: string) => console.log("NOTICE", m),
 		isDark: () => false,
 	});

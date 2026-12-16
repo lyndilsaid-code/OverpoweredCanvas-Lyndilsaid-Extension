@@ -26,6 +26,7 @@ import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 import { CONV_KINDS, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
 import { ConvView } from "./convert-view";
+import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import type { CanvasFileData } from "../../data/json-canvas";
 
 export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser";
@@ -77,6 +78,14 @@ export interface SurfaceSettings {
 	/** Phase 5: the look of each kind of converted part, and what a tap on a part (not on a box) does. */
 	convStyles: Record<ConvKind, ConvStyle>;
 	convTap: "open" | "none";
+	/** Phase 6: words that are a note's name shown as links (shortest name, case, only the first mention); portals at the sheet's edge. */
+	autoLinks: boolean;
+	autoLinkMin: number;
+	autoLinkCase: boolean;
+	autoLinkFirst: boolean;
+	portals: boolean;
+	portalSide: "right" | "left";
+	portalAuto: boolean;
 }
 
 export interface SurfaceHost {
@@ -101,6 +110,10 @@ export interface SurfaceHost {
 	/** Phase 5: writes a part's canvas (a new file when `path` is null or gone) and opens it on the Infinite paper beside the note; gives its path. */
 	openPartCanvas(path: string | null, canvas: CanvasFileData, name: string, fresh: boolean): Promise<string>;
 	copyText(text: string): void;
+	/** Phase 6: the names (and aliases) of the vault's notes, this note's own left out. */
+	noteNames(): LinkName[];
+	/** A link's path is this note (an empty path is). */
+	isSelf(path: string): boolean;
 	hoverLink?(evt: MouseEvent, el: HTMLElement, href: string): void;
 	/** Something to show briefly (a Notice). */
 	notice(text: string): void;
@@ -165,6 +178,49 @@ function strokePath(s: InkStroke): Path2D {
 	return p;
 }
 
+
+/** Takes away automatic links (their words stay). */
+function unlink(el: HTMLElement): void {
+	const links = el.querySelectorAll(".opc-smd-autolink");
+	if (!links.length) return;
+	links.forEach((a) => a.replaceWith(a.ownerDocument.createTextNode(a.textContent ?? "")));
+	el.normalize();
+}
+
+/** Puts automatic links on the names found in an element's text (not inside links, code, math or our own marks). With `seen`, each note only once. */
+function linkText(el: HTMLElement, index: LinkIndex, seen: Set<string> | null): void {
+	const doc = el.ownerDocument;
+	const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+		acceptNode: (n) => ((n.parentElement?.closest("a, code, pre, .math, .opc-smd-lead, .opc-smd-gutter, .internal-embed, .opc-smd-check") ?? null) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+	});
+	const nodes: Text[] = [];
+	for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+	for (const node of nodes) {
+		const text = node.data;
+		const found = findMentions(text, index).filter((m) => {
+			if (!seen) return true;
+			if (seen.has(m.target)) return false;
+			seen.add(m.target);
+			return true;
+		});
+		if (!found.length) continue;
+		const frag = doc.createDocumentFragment();
+		let at = 0;
+		for (const m of found) {
+			if (m.start > at) frag.appendChild(doc.createTextNode(text.slice(at, m.start)));
+			const a = doc.createElement("a");
+			a.className = "internal-link opc-smd-autolink";
+			a.dataset.href = m.target;
+			a.setAttribute("href", m.target);
+			a.textContent = text.slice(m.start, m.end);
+			frag.appendChild(a);
+			at = m.end;
+		}
+		if (at < text.length) frag.appendChild(doc.createTextNode(text.slice(at)));
+		node.replaceWith(frag);
+	}
+}
+
 export class MdSurface {
 	readonly el: HTMLElement;
 	private readonly desk: HTMLElement;
@@ -186,6 +242,13 @@ export class MdSurface {
 	ranges: { conv: Conv; from: number; to: number }[] = [];
 	private convOf = new Map<number, { conv: Conv; from: number; to: number }>();
 	private convStart: number | null = null;
+	/** Phase 6: the names automatic links look for (made again when notes change), and the signs at the sheets' edges. */
+	private linkIndex: LinkIndex | null = null;
+	private linkVersion = 0;
+	private linkedKey = "";
+	private portalEls: HTMLElement[] = [];
+	/** Where a portal inside the note was taken from (its sign back sits at the target). */
+	private back: { cam: SmdCamera; target: number; page: number } | null = null;
 	text = "";
 	blocks: MdBlock[] = [];
 	/** Each block's section index, depth and color slot. */
@@ -480,6 +543,7 @@ export class MdSurface {
 
 	/** Pours the blocks onto the sheets (again). */
 	layout(): void {
+		this.linkify();
 		const s = this.settings;
 		const em = this.em();
 		const { formats, starts } = this.formats();
@@ -574,6 +638,7 @@ export class MdSurface {
 			this.fitted = true;
 			this.fitWidth(false);
 		}
+		this.placePortals();
 		this.placeEditor();
 		this.place();
 		this.onLaid?.();
@@ -1257,7 +1322,10 @@ export class MdSurface {
 		if (link) {
 			const href = link.dataset.href ?? link.getAttr("href") ?? "";
 			if (link.hasClass("internal-link")) {
-				this.host.openLink(href, e.ctrlKey || e.metaKey);
+				const [path = "", ...rest] = href.split("#");
+				const t = this.host.isSelf(path) ? targetBlock(this.blocks, rest.join("#")) : -1;
+				if (t >= 0) this.jumpTo(t);
+				else this.host.openLink(href, e.ctrlKey || e.metaKey);
 				return;
 			}
 			if (/^[a-z][a-z0-9+.-]*:/i.test(href)) {
@@ -1648,6 +1716,126 @@ export class MdSurface {
 	};
 
 	// ---------- bars ----------
+
+	// ---------- phase 6: automatic links and portals ----------
+
+	/** The vault's notes changed (or the settings): automatic links are found again. */
+	refreshLinks(): void {
+		this.linkIndex = null;
+		this.linkVersion++;
+		this.layout();
+	}
+
+	/** The elements a block shows its text in, in the note's order (a converted block: its box). */
+	private textEls(): HTMLElement[] {
+		const out: HTMLElement[] = [];
+		this.blocks.forEach((_, i) => {
+			const el = this.convOf.has(i) ? this.nodeOf(i) : this.views[i]?.body;
+			if (el) out.push(el);
+		});
+		return out;
+	}
+
+	/** Words that are a note's name become links (shown only: the note's text stays as it is). */
+	private linkify(): void {
+		const s = this.settings;
+		const key = `${this.generation}|${this.linkVersion}|${s.autoLinks}|${s.autoLinkMin}|${s.autoLinkCase}|${s.autoLinkFirst}|${[...this.convViews.values()].map((c) => c.key.length).join(",")}|${this.blocks.length}`;
+		if (key === this.linkedKey) return;
+		this.linkedKey = key;
+		const els = this.textEls();
+		if (!s.autoLinks) {
+			for (const el of els) if (el.dataset.lk) unlink(el);
+			return;
+		}
+		if (!this.linkIndex) this.linkIndex = buildIndex(this.host.noteNames(), { caseSensitive: s.autoLinkCase, minLength: s.autoLinkMin });
+		const index = this.linkIndex;
+		const seen = s.autoLinkFirst ? new Set<string>() : null;
+		const version = `${this.linkVersion}|${s.autoLinkMin}|${s.autoLinkCase}|${s.autoLinkFirst}`;
+		for (const el of els) {
+			if (!seen && el.dataset.lk === version) continue;
+			unlink(el);
+			linkText(el, index, seen);
+			el.dataset.lk = version;
+		}
+	}
+
+	/** Glides to a block of this note (a portal or a link to a heading); a sign back waits at the target. */
+	jumpTo(index: number): void {
+		const part = this.convOf.get(index);
+		const p = this.flow.placed[part ? part.from : index];
+		if (!p) return;
+		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+		const z = this.cam.z;
+		this.back = { cam: { ...this.cam }, target: index, page: this.middleSheet() };
+		const x = this.across() || p.x * z > this.el.clientWidth ? at.x + p.x - 24 / z : this.cam.x;
+		this.animateTo({ x, y: at.y + p.y - 60 / z, z });
+		this.placePortals();
+	}
+
+	/** The way back from the last portal taken. */
+	goBack(): void {
+		const b = this.back;
+		if (!b) return;
+		this.back = null;
+		this.animateTo(b.cam);
+		this.placePortals();
+	}
+
+	/** Round signs on the sheet's edge beside each block that links elsewhere: to a page of this note (its number) or to another note. */
+	private placePortals(): void {
+		for (const el of this.portalEls) el.remove();
+		this.portalEls = [];
+		const s = this.settings;
+		const { t } = this.host;
+		const em = this.em();
+		const size = em * 1.7;
+		const sign = (sheet: number, y: number, k: number, cls: string, text: string, label: string, run: () => void, side = s.portalSide) => {
+			const host = this.sheetEls[sheet];
+			const sh = this.flow.sheets[sheet];
+			if (!host || !sh) return;
+			const el = host.createDiv({ cls: `opc-smd-portal ${cls}`, text, attr: { "aria-label": label } });
+			el.style.width = `${size}px`;
+			el.style.height = `${size}px`;
+			el.style.left = `${side === "right" ? sh.width - size / 2 : -size / 2}px`;
+			el.style.top = `${y + k * (size + em * 0.3)}px`;
+			navControl(el, run);
+			this.portalEls.push(el);
+		};
+		if (s.portals) {
+			const done = new Set<number>();
+			this.blocks.forEach((b, i) => {
+				const part = this.convOf.get(i);
+				const p = this.flow.placed[part ? part.from : i];
+				if (!p || b.kind === "code" || b.kind === "math") return;
+				const targets = new Map<string, { path: string; sub: string }>();
+				for (const l of writtenLinks(b.text)) targets.set(`${l.path}#${l.sub}`, l);
+				if (s.portalAuto) {
+					const el = part ? this.nodeOf(i) : this.views[i]?.body;
+					el?.querySelectorAll<HTMLElement>(".opc-smd-autolink").forEach((a) => targets.set(`${a.dataset.href}#`, { path: a.dataset.href ?? "", sub: "" }));
+				}
+				let k = part ? [...done].filter((d) => this.convOf.get(d) === part).length : 0;
+				for (const l of targets.values()) {
+					if (k >= 4) break;
+					if (this.host.isSelf(l.path)) {
+						const to = targetBlock(this.blocks, l.sub);
+						const tp = to >= 0 ? this.flow.placed[this.convOf.get(to)?.from ?? to] : null;
+						if (!tp || tp.sheet === p.sheet) continue;
+						sign(p.sheet, p.y, k++, "is-page", String(tp.sheet + 1), t("superMd.portal.page", { n: String(tp.sheet + 1) }), () => this.jumpTo(to));
+					} else if (l.path) {
+						const name = l.path.split("/").pop() ?? l.path;
+						sign(p.sheet, p.y, k++, "is-note", "↗", t("superMd.portal.note", { name: l.sub ? `${name} › ${l.sub}` : name }), () => this.host.openLink(l.sub ? `${l.path}#${l.sub}` : l.path, false));
+					}
+				}
+				done.add(i);
+			});
+		}
+		// The way back, beside the block the last portal led to.
+		const b = this.back;
+		if (b) {
+			const p = this.flow.placed[this.convOf.get(b.target)?.from ?? b.target];
+			if (p) sign(p.sheet, p.y, 0, "is-back", `↩${b.page + 1}`, t("superMd.portal.back", { n: String(b.page + 1) }), () => this.goBack(), s.portalSide === "right" ? "left" : "right");
+		}
+	}
 
 	// ---------- phase 5: converted parts ----------
 
@@ -2202,6 +2390,8 @@ export class MdSurface {
 
 	/** Settings changed: draw again. */
 	refresh(): void {
+		this.linkIndex = null;
+		this.linkVersion++;
 		this.renderBar();
 		this.layout();
 		this.refreshConvs();

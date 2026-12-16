@@ -20,7 +20,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -55,6 +55,13 @@ const DEFAULTS: SuperMdSettings = {
 	colGap: 8,
 	convStyles: readStyles(null),
 	convTap: "open",
+	autoLinks: true,
+	autoLinkMin: 3,
+	autoLinkCase: false,
+	autoLinkFirst: false,
+	portals: true,
+	portalSide: "right",
+	portalAuto: false,
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -101,6 +108,13 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			colGap: num(s.colGap, 2, 30, d.colGap),
 			convStyles: readStyles(s.convStyles),
 			convTap: s.convTap === "none" ? "none" : "open",
+			autoLinks: typeof s.autoLinks === "boolean" ? s.autoLinks : d.autoLinks,
+			autoLinkMin: Math.round(num(s.autoLinkMin, 1, 20, d.autoLinkMin)),
+			autoLinkCase: typeof s.autoLinkCase === "boolean" ? s.autoLinkCase : d.autoLinkCase,
+			autoLinkFirst: typeof s.autoLinkFirst === "boolean" ? s.autoLinkFirst : d.autoLinkFirst,
+			portals: typeof s.portals === "boolean" ? s.portals : d.portals,
+			portalSide: s.portalSide === "left" ? "left" : "right",
+			portalAuto: typeof s.portalAuto === "boolean" ? s.portalAuto : d.portalAuto,
 		};
 	},
 
@@ -399,6 +413,38 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			);
 		};
 		drawStyle();
+		// Phase 6: automatic links and portals.
+		new Setting(el).setName(t("superMd.links.heading")).setDesc(t("superMd.links.desc")).setHeading();
+		new Setting(el)
+			.setName(t("superMd.autoLinks.name"))
+			.setDesc(t("superMd.autoLinks.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.autoLinks).onChange((v) => void ctx.updateSettings({ autoLinks: v })));
+		new Setting(el)
+			.setName(t("superMd.autoLinkMin.name"))
+			.setDesc(t("superMd.autoLinkMin.desc"))
+			.addSlider((x) => x.setLimits(1, 20, 1).setValue(ctx.settings.autoLinkMin).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ autoLinkMin: v })));
+		new Setting(el)
+			.setName(t("superMd.autoLinkCase.name"))
+			.addToggle((tg) => tg.setValue(ctx.settings.autoLinkCase).onChange((v) => void ctx.updateSettings({ autoLinkCase: v })));
+		new Setting(el)
+			.setName(t("superMd.autoLinkFirst.name"))
+			.setDesc(t("superMd.autoLinkFirst.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.autoLinkFirst).onChange((v) => void ctx.updateSettings({ autoLinkFirst: v })));
+		new Setting(el)
+			.setName(t("superMd.portals.name"))
+			.setDesc(t("superMd.portals.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.portals).onChange((v) => void ctx.updateSettings({ portals: v })))
+			.addDropdown((d) =>
+				d
+					.addOption("right", t("superMd.portalSide.right"))
+					.addOption("left", t("superMd.portalSide.left"))
+					.setValue(ctx.settings.portalSide)
+					.onChange((v) => void ctx.updateSettings({ portalSide: v === "left" ? "left" : "right" })),
+			);
+		new Setting(el)
+			.setName(t("superMd.portalAuto.name"))
+			.setDesc(t("superMd.portalAuto.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.portalAuto).onChange((v) => void ctx.updateSettings({ portalAuto: v })));
 		new Setting(el)
 			.setName(t("superMd.inkFolder.name"))
 			.setDesc(t("superMd.inkFolder.desc", { folder: inkFolderOf(ctx) }))
