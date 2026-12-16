@@ -345,7 +345,48 @@ export const infinitePaperModule = defineModule<Settings>({
 		});
 	},
 
-	renderSettings(el, ctx) {
+	renderSettings(root, ctx) {
+		// Schema mode has its own section (16 Dec 15:49), also its own tab in the settings.
+		const sch = root.createDiv({ cls: "opc-schema-settings" });
+		new Setting(sch).setName(ctx.t("schema.settings.heading")).setHeading();
+		new Setting(sch)
+			.setName(ctx.t("schema.settings.dropStyle.name"))
+			.setDesc(ctx.t("schema.settings.dropStyle.desc"))
+			.addDropdown((d) => {
+				d.addOption("map", ctx.t("schema.style.map"));
+				d.addOption("standard", ctx.t("schema.style.standard"));
+				d.setValue(ctx.settings.schemaDropStyle).onChange((v) => void ctx.updateSettings({ schemaDropStyle: v === "standard" ? "standard" : "map" }).then(() => infinitePaperHost.refreshAll?.()));
+			});
+		new Setting(sch)
+			.setName(ctx.t("schema.conseq.name"))
+			.setDesc(ctx.t("schema.conseq.desc"))
+			.addDropdown((d) => {
+				for (const k of SCHEMA_CONSEQ) d.addOption(k, ctx.t(`schema.conseq.${k}`));
+				d.setValue(ctx.settings.schemaConseq).onChange((v) => void ctx.updateSettings({ schemaConseq: v as SchemaConseqKind }));
+			});
+		new Setting(sch)
+			.setName(ctx.t("schema.conseqText.name"))
+			.setDesc(ctx.t("schema.conseqText.desc"))
+			.addText((tx) => tx.setPlaceholder(ctx.t("schema.conseq.default")).setValue(ctx.settings.schemaConseqText).onChange((v) => void ctx.updateSettings({ schemaConseqText: v })));
+		new Setting(sch)
+			.setName(ctx.t("schema.deep.name"))
+			.setDesc(ctx.t("schema.deep.desc"))
+			.addDropdown((d) => {
+				for (const k of ["callout", "bold", "h6"] as const) d.addOption(k, ctx.t(`schema.deep.${k}`));
+				d.setValue(ctx.settings.schemaDeep).onChange((v) => void ctx.updateSettings({ schemaDeep: v as "callout" | "bold" | "h6" }));
+			});
+		new Setting(sch)
+			.setName(ctx.t("schema.autoDots.name"))
+			.setDesc(ctx.t("schema.autoDots.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.schemaAutoDots).onChange((v) => void ctx.updateSettings({ schemaAutoDots: v })));
+		new Setting(sch)
+			.setName(ctx.t("schema.pens.name"))
+			.setDesc(ctx.t("schema.pens.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.schemaPens).onChange((v) => void ctx.updateSettings({ schemaPens: v })));
+		presetSettings(sch, ctx);
+		// The paper's own options.
+		const el = root.createDiv({ cls: "opc-paper-settings" });
+		new Setting(el).setName(ctx.t("infinitePaper.settings.heading")).setHeading();
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.zoomStep.name"))
 			.setDesc(ctx.t("infinitePaper.zoomStep.desc"))
@@ -364,33 +405,6 @@ export const infinitePaperModule = defineModule<Settings>({
 				for (const k of ENTRY_CORNERS) d.addOption(k, ctx.t(`infinitePaper.entryCorner.${k}`));
 				d.setValue(ctx.settings.entryCorner).onChange((v) => void ctx.updateSettings({ entryCorner: v as EntryCorner }));
 			});
-		new Setting(el)
-			.setName(ctx.t("schema.conseq.name"))
-			.setDesc(ctx.t("schema.conseq.desc"))
-			.addDropdown((d) => {
-				for (const k of SCHEMA_CONSEQ) d.addOption(k, ctx.t(`schema.conseq.${k}`));
-				d.setValue(ctx.settings.schemaConseq).onChange((v) => void ctx.updateSettings({ schemaConseq: v as SchemaConseqKind }));
-			});
-		new Setting(el)
-			.setName(ctx.t("schema.conseqText.name"))
-			.setDesc(ctx.t("schema.conseqText.desc"))
-			.addText((tx) => tx.setPlaceholder(ctx.t("schema.conseq.default")).setValue(ctx.settings.schemaConseqText).onChange((v) => void ctx.updateSettings({ schemaConseqText: v })));
-		new Setting(el)
-			.setName(ctx.t("schema.deep.name"))
-			.setDesc(ctx.t("schema.deep.desc"))
-			.addDropdown((d) => {
-				for (const k of ["callout", "bold", "h6"] as const) d.addOption(k, ctx.t(`schema.deep.${k}`));
-				d.setValue(ctx.settings.schemaDeep).onChange((v) => void ctx.updateSettings({ schemaDeep: v as "callout" | "bold" | "h6" }));
-			});
-		new Setting(el)
-			.setName(ctx.t("schema.autoDots.name"))
-			.setDesc(ctx.t("schema.autoDots.desc"))
-			.addToggle((tg) => tg.setValue(ctx.settings.schemaAutoDots).onChange((v) => void ctx.updateSettings({ schemaAutoDots: v })));
-		new Setting(el)
-			.setName(ctx.t("schema.pens.name"))
-			.setDesc(ctx.t("schema.pens.desc"))
-			.addToggle((tg) => tg.setValue(ctx.settings.schemaPens).onChange((v) => void ctx.updateSettings({ schemaPens: v })));
-		presetSettings(el, ctx);
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.motherCopy.name"))
 			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))

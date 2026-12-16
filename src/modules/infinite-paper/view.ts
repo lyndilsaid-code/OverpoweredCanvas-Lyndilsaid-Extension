@@ -3989,6 +3989,37 @@ export class InfinitePaper {
 			});
 		};
 		if (this.locked || !place) return { show: () => {}, hide, drop: () => false };
+		// Schema mode (16 Dec 15:49): blocks from the drawer or a note get the same indicators as a
+		// card dragged on the paper, and land the same way.
+		if (this.schemaOn) {
+			this.schemaZone(new Set(), clientX, clientY);
+			const pick = this.schemaPick;
+			const at = this.toBoard(clientX, clientY);
+			const local = this.toLocal(clientX, clientY);
+			const hideSchema = () => {
+				if (this.zoneHide) return;
+				this.zoneHide = this.el.win.requestAnimationFrame(() => {
+					this.zoneHide = 0;
+					this.clearSchemaZone();
+				});
+			};
+			return {
+				show: () => {},
+				hide: hideSchema,
+				drop: (items) => {
+					this.clearSchemaZone();
+					if (!this.dropBlocks(items, null, at, local)) return false;
+					const ids = [...this.sel];
+					if (pick && ids.length) {
+						this.localFor = null;
+						if (this.modelDirty) this.build();
+						this.localize();
+						this.applySchemaDrop(pick, ids);
+					} else logTrace("schema: blocks dropped freely", ids.join(","));
+					return true;
+				},
+			};
+		}
 		this.trackZone(clientX, clientY, new Set());
 		const zone = this.dropZone ? { ...this.dropZone } : null;
 		const at = this.toBoard(clientX, clientY);
@@ -5422,7 +5453,19 @@ export class InfinitePaper {
 	/** Applies the drop choice, then checks the cards are where the plan put them (debug log: "schema: drop"). */
 	private applySchemaDrop(opt: DropOption, ids: string[]): void {
 		if (opt.kind === "portal") return this.schemaPortal(opt.target, ids);
-		this.checkSchemaDrop(this.schema.drop(ids, opt), `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`, ids);
+		// Mind map mode (16 Dec 15:49): a child hangs from its card by a real connector, as in the mind map.
+		const connect = opt.kind === "child" && !opt.tight && this.schemaStyle() === "map";
+		const r = this.schema.drop(ids, connect ? { ...opt, connector: true } : opt);
+		if (connect && r && ids[0]) {
+			const side = opt.side;
+			const target = opt.target;
+			mutate(this.ctx, this.canvas, () => {
+				const edges = ids.map((id) => ({ id: randomId(), fromNode: target, fromSide: side, toNode: id, toSide: OPPOSITE[side] }));
+				this.canvas.importData({ nodes: [], edges: edges as never }, false);
+			});
+			logTrace("schema: child connector", `${target} -> ${ids.join(",")}`, side);
+		}
+		this.checkSchemaDrop(r, `${opt.kind}${"side" in opt ? ` ${opt.side}` : ""}`, ids);
 	}
 
 	/** The portal can be offered: pages exist and the view is on the board (not deep inside a card). */
@@ -5721,6 +5764,7 @@ export class InfinitePaper {
 			cam: () => this.cam,
 			toLocal: (x, y) => this.toLocal(x, y),
 			cards: () => this.cards.filter((c) => !c.group && !c.bare && !c.link && !c.box).map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h, text: c.text ?? c.label ?? "" })),
+			links: () => [...this.canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })),
 			sheets: () => (this.single ? this.sheets.slice(this.sheetIdx, this.sheetIdx + 1) : this.sheets).map((sh) => ({ x: sh.x, y: sh.y, w: sh.width, h: sh.height })),
 			page: () => this.page,
 			shapes: () => this.ctx.data.root(this.canvas).get().schema ?? [],

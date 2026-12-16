@@ -327,7 +327,9 @@ from positions only (boxes, sections between bars read in order, titles on borde
 and copies it as Markdown, makes a note of it (card text, links and embeds untouched) or a mind map. What a
 consequence writes is a setting: a phrase (yours or the default), a dot, a square or nothing. Headings deeper than
 level 6 are written as collapsible callouts (`> [!h7]+`), or, as set, as bold lines or level 6. Saved in the canvas
-(`x-opc.schema`), per page and zoom depth.
+(`x-opc.schema`), per page and zoom depth. Its options have their own **Schema** tab in the settings (how cards are
+dropped, consequences, deep headings, automatic dots, pens, presets). In Mind map mode a child hangs from its card by a
+real connector (read as its child); entries dragged from the drawer or a note get the same indicators as a card.
 
 **Heading styles** (Lyndilsaid Extension, notes) — a color and a size for each Markdown heading level, in notes and
 cards, reading view and editing, plus levels 7 to 9 for the deep headings of Schema mode. Ready-made styles (the

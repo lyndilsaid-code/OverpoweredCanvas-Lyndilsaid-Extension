@@ -35,7 +35,7 @@ export interface AutoState {
 /** A choice an indicator offers while cards are dragged. */
 export type DropOption =
 	/** `tight` (standard mode, user 16 Dec 16:00): the child goes right beside the card, as close as a sibling, still read as its child. */
-	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean }
+	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean; connector?: boolean }
 	| { kind: "group"; target: string }
 	| { kind: "title"; box: string }
 	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string }
@@ -464,7 +464,8 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			const alignY = opt.kind === "child" && !opt.tight ? cy : t.y;
 			place =
 				s === "right" ? { x: t.x + t.w + far, y: alignY } : s === "left" ? { x: t.x - far - M.w, y: alignY } : s === "bottom" ? { x: alignX, y: t.y + t.h + far } : { x: alignX, y: t.y - far - M.h };
-			if (opt.kind === "child") {
+			// Mind map mode (16 Dec 15:49): the view draws a real connector instead of an arrow sign.
+			if (opt.kind === "child" && !opt.connector) {
 				const to: Rect = { x: place.x, y: place.y, w: M.w, h: M.h };
 				const inset = opt.tight ? g * 0.15 : g * 0.35;
 				const a = edgeMid(t, s, inset);
