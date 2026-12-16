@@ -38,7 +38,7 @@ import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
-import { afterForDir, clampScale, crossGap, layoutTree, OPPOSITE, pathOf, relative, WORLD, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { afterForDir, clampScale, crossGap, layoutTree, MAP_SHAPES, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 
@@ -162,6 +162,8 @@ export class InfiniteMap {
 	private items = new Map<string, MapItem>();
 	/** Collapsed branches: how many cards each hides, and the side its children grow to. */
 	private folded = new Map<string, { count: number; dir: MapDir }>();
+	/** Compact layout: branches already arranged (a change only redoes the branches it is in). */
+	private shapeCache = new Map<string, { ext: Ext; rel: [string, MapDir][] }>();
 	/** Cards with children (shown or folded away): they get a collapse button. */
 	private parents = new Set<string>();
 	private placed = new Map<string, Placed>();
@@ -268,6 +270,29 @@ export class InfiniteMap {
 		this.request();
 	}
 
+	/** This map's layout (its own, else the settings'). */
+	shape(): MapShape {
+		return this.ctx.data.root(this.canvas).get().imapShape ?? this.host.settings().shape;
+	}
+
+	/** The layouts, to pick this map's (one undo step). */
+	private shapeMenu(x: number, y: number): void {
+		const t = this.ctx.t;
+		const now = this.shape();
+		const menu = new Menu();
+		for (const s of MAP_SHAPES)
+			menu.addItem((i) =>
+				i
+					.setTitle(t(`infiniteMap.shape.${s}` as never))
+					.setChecked(s === now)
+					.onClick(() => {
+						mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ imapShape: s === this.host.settings().shape ? undefined : s }));
+						this.refreshAll();
+					}),
+			);
+		menu.showAtPosition({ x, y });
+	}
+
 	private gridMode(): boolean {
 		return this.host.settings().gridSizes;
 	}
@@ -328,33 +353,32 @@ export class InfiniteMap {
 		// A branch without a direction of its own grows as its parent's.
 		const roots = [...items.keys()].filter((id) => !parentOf.has(id));
 		roots.sort((a, b) => (nodes.get(a)!.y - nodes.get(b)!.y) || (nodes.get(a)!.x - nodes.get(b)!.x));
-		const inherit = (id: string, dir: MapDir, seen: Set<string>) => {
-			if (seen.has(id)) return;
-			seen.add(id);
-			const it = items.get(id);
-			if (!it) return;
+		// Each branch's direction: its own (moved by hand), else as the map's layout says (one way,
+		// both sides, above and below, compact), spreading cards with many children in groups.
+		const shape = this.shape();
+		const ownDir = (id: string) => {
 			const node = this.canvas.nodes.get(id);
-			const own = node ? this.ctx.data.node(node).get().mapDir : undefined;
-			it.dir = own ?? dir;
-			for (const k of it.kids) inherit(k, it.dir, seen);
+			return node ? this.ctx.data.node(node).get().mapDir : undefined;
 		};
-		const seen = new Set<string>();
-		for (const r of roots) {
-			const it = items.get(r);
-			if (!it) continue;
-			seen.add(r);
-			for (const k of it.kids) inherit(k, settings.dir, seen);
-		}
+		const placedRoots = new Set<string>();
+		const reach = (id: string) => {
+			if (placedRoots.has(id)) return;
+			placedRoots.add(id);
+			for (const k of items.get(id)?.kids ?? []) reach(k);
+		};
+		for (const r of roots) reach(r);
 		// Cards in a cycle with no root: one of them starts a tree.
-		for (const id of items.keys()) if (!seen.has(id)) {
-			roots.push(id);
-			inherit(id, settings.dir, seen);
-		}
+		for (const id of items.keys())
+			if (!placedRoots.has(id)) {
+				roots.push(id);
+				reach(id);
+			}
+		shapeDirs(items, roots, ownDir, { shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache });
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
 			const first = kidsOf.get(id)?.[0];
 			const own = first ? this.canvas.nodes.get(first) : undefined;
-			f.dir = (own ? this.ctx.data.node(own).get().mapDir : undefined) ?? (parentOf.has(id) ? (items.get(id)?.dir ?? settings.dir) : settings.dir);
+			f.dir = (own ? this.ctx.data.node(own).get().mapDir : undefined) ?? (first ? items.get(first)?.dir : undefined) ?? (parentOf.has(id) ? (items.get(id)?.dir ?? shapeBase(shape)) : shapeBase(shape));
 		}
 		this.items = items;
 		this.roots = roots;
@@ -906,6 +930,10 @@ export class InfiniteMap {
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
 			if (root) this.flyToCamera(this.fitCamera(root));
 		});
+		button("network", t("infiniteMap.shape.button"), () => {
+			const r = this.bar.getBoundingClientRect();
+			this.shapeMenu(r.left, r.bottom);
+		});
 		const grid = this.gridMode();
 		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
 		if (!grid && !this.canvas.readonly) {
@@ -1409,7 +1437,7 @@ export class InfiniteMap {
 		const moving = new Set(cards);
 		const siblings = (this.placed.get(target)?.kids ?? []).filter((k) => !moving.has(k)).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
 		const first = after !== undefined ? after : afterForDir(siblings, dir);
-		const inherited = this.items.get(target)?.dir ?? this.host.settings().dir;
+		const inherited = this.items.get(target)?.dir ?? shapeBase(this.shape());
 		const mapDir = dir === inherited && this.placed.get(target)?.parent !== WORLD ? undefined : dir;
 		const size = this.adoptScale(target, moving, first);
 		// A branch that turns (hung across a connector, or moved to another side) turns whole: the
@@ -1515,12 +1543,12 @@ export class InfiniteMap {
 		if (!s || !p || !node || nodeType(node) === "group") return [];
 		const kid = p.kids[0] ? this.placed.get(p.kids[0]) : undefined;
 		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
-		let childDir: MapDir = kid?.dir ?? (p.parent === WORLD ? this.host.settings().dir : p.dir);
+		let childDir: MapDir = kid?.dir ?? (p.parent === WORLD ? shapeBase(this.shape()) : p.dir);
 		// Children moved to the siblings' side (a child hung below a card of a branch growing right):
 		// the new child goes on with the branch's own way, so the two "+" never share a side (5 Dec).
 		let turned: MapDir | undefined;
 		if (sibDir && childDir === sibDir) {
-			turned = p.dir !== sibDir ? p.dir : this.host.settings().dir !== sibDir ? this.host.settings().dir : childDir;
+			turned = p.dir !== sibDir ? p.dir : shapeBase(this.shape()) !== sibDir ? shapeBase(this.shape()) : childDir;
 			if (turned === childDir) turned = undefined;
 			else childDir = turned;
 		}
@@ -1903,7 +1931,7 @@ export class InfiniteMap {
 				const p = this.placed.get(id);
 				const parent = p && p.parent !== WORLD ? this.canvas.nodes.get(p.parent) : undefined;
 				if (!n || !parent) continue;
-				const inherited = this.items.get(p!.parent)?.dir ?? this.host.settings().dir;
+				const inherited = this.items.get(p!.parent)?.dir ?? shapeBase(this.shape());
 				this.ctx.data.node(n).set({ mapDir: dir === inherited && this.placed.get(p!.parent)?.parent !== WORLD ? undefined : dir });
 				const siblings = (this.placed.get(p!.parent)?.kids ?? []).filter((k) => k !== id).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
 				recordChild(this.ctx, this.canvas, parent, n, afterForDir(siblings, dir));

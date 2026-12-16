@@ -50,6 +50,7 @@ interface OpcRoot {                       // file root "x-opc"
   frameOrder?: string[];                  // group ids, Frames panel order
   layers?: { id: string; name: string; hidden?: boolean; locked?: boolean }[];  // bottom to top
   activeLayer?: string;                   // layer id that new items go to
+  imapShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // Infinite mind map: this map's layout (absent = the settings')
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,
                                           // or built from a note); a card dropped into the map re-arranges it
   pages?: { id: string; anchor: string; root: string; parent?: string }[];
