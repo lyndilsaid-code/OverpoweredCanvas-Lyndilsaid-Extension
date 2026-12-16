@@ -375,3 +375,20 @@ describe("standard drops like the grid (16 Dec 15:49)", () => {
 		expect(m.y).toBe(70 + G);
 	});
 });
+
+describe("a child right beside its card (16 Dec 16:00-16:01)", () => {
+	for (const side of ["right", "left", "bottom", "top"] as const)
+		it(`${side}: as close as a sibling, a small thin arrow, read as its child, no box`, () => {
+			const s = state([card("A", 0, 0), card("M", 600, 600)]);
+			const { cards, shapes } = after(s, ["M"], { kind: "child", side, target: "A", tight: true });
+			const a = cards.find((c) => c.id === "A")!;
+			const m = cards.find((c) => c.id === "M")!;
+			const gap = side === "right" ? m.x - a.x - a.w : side === "left" ? a.x - m.x - m.w : side === "bottom" ? m.y - a.y - a.h : a.y - m.y - m.h;
+			expect(gap).toBe(G);
+			const arrows = shapes.filter((x) => x.kind === "conseq");
+			expect(arrows).toHaveLength(1);
+			expect((arrows[0] as { thin?: boolean }).thin).toBe(true);
+			expect(shapes.some((x) => x.kind === "box")).toBe(false);
+			expect(outline(cards, shapes)).toEqual([["A", ["M"]]]);
+		});
+});

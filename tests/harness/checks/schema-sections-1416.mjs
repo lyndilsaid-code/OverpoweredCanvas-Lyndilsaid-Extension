@@ -90,7 +90,7 @@ export async function run(page, h) {
 	await page.mouse.move(n.A.x + n.A.w - 8 + 600, n.A.y + n.A.h / 2 + 400, { steps: 14 });
 	await h.wait(120);
 	const guide = await page.evaluate(() => document.querySelector(".opc-schema-guide")?.dataset.side ?? null);
-	const pills = await page.evaluate(() => document.querySelectorAll(".opc-schema-zone:not(.is-portal)").length);
+	const pills = await page.evaluate(() => document.querySelectorAll(".opc-schema-zone:not(.is-portal):not(.is-child)").length);
 	await page.mouse.up();
 	await h.wait(250);
 	if (guide !== "right") return `standard: no guide line on A's right side (${guide})`;

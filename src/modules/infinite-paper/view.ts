@@ -5103,6 +5103,29 @@ export class InfinitePaper {
 		this.showSchemaCursor(clientX, clientY);
 		// Standard mode, as the grid (16 Dec): next to a card, a line on its side nearest the finger;
 		// let go, the card goes right there, at the usual distance. No choices to aim at.
+		// On the "As child" choice next to the guide line (or the portal): that one is taken.
+		if (this.schemaStyle() === "standard" && this.schemaHover?.startsWith("beside ")) {
+			const pill = this.schemaPillAt(clientX, clientY);
+			if (pill) {
+				const opt = JSON.parse(pill.dataset.opt!) as DropOption;
+				for (const el of Array.from(this.zoneEl.querySelectorAll<HTMLElement>(".opc-schema-zone"))) el.toggleClass("is-active", el === pill);
+				if (JSON.stringify(opt) !== JSON.stringify(this.schemaPick)) {
+					this.schemaPick = opt;
+					this.schema.dropPreview = this.schema.planDrop([...moving], opt)?.placed ?? null;
+					this.draw();
+				}
+				return;
+			}
+			const b = this.schemaHover.split(" ");
+			if (this.schemaPick?.kind !== "beside") {
+				// Off the choice again: back to plain beside.
+				const opt: DropOption = { kind: "beside", target: b[1]!, side: b[2] as "left" };
+				this.schemaPick = opt;
+				this.zoneEl.querySelectorAll(".opc-schema-zone.is-active").forEach((el) => el.removeClass("is-active"));
+				this.schema.dropPreview = this.schema.planDrop([...moving], opt)?.placed ?? null;
+				this.draw();
+			}
+		}
 		if (this.schemaStyle() === "standard" && !this.onSchemaPill(clientX, clientY)) {
 			const p = this.toLocal(clientX, clientY);
 			const at = besideAt(this.schema.autoState(), moving, p, 70 / this.cam.z);
@@ -5319,13 +5342,17 @@ export class InfinitePaper {
 		}
 	}
 
-	/** The finger is on one of the indicators shown (a few px round it). */
-	private onSchemaPill(clientX: number, clientY: number): boolean {
+	/** The indicator under the finger (a few px round it), if any. */
+	private schemaPillAt(clientX: number, clientY: number): HTMLElement | null {
 		for (const el of Array.from(this.zoneEl?.querySelectorAll<HTMLElement>(".opc-schema-zone") ?? [])) {
 			const b = el.getBoundingClientRect();
-			if (clientX >= b.left - 3 && clientX <= b.right + 3 && clientY >= b.top - 3 && clientY <= b.bottom + 3) return true;
+			if (el.dataset.opt && clientX >= b.left - 3 && clientX <= b.right + 3 && clientY >= b.top - 3 && clientY <= b.bottom + 3) return el;
 		}
-		return false;
+		return null;
+	}
+
+	private onSchemaPill(clientX: number, clientY: number): boolean {
+		return !!this.schemaPillAt(clientX, clientY);
 	}
 
 	/** Standard mode: the target card outlined and a thick line on the side the card will take. */
@@ -5345,6 +5372,20 @@ export class InfinitePaper {
 		const line = this.zoneEl.createDiv({ cls: `opc-schema-guide is-${side}`, attr: { "data-target": target, "data-side": side } });
 		if (side === "left" || side === "right") line.setCssStyles({ left: `${side === "left" ? x - g - T : x + w + g}px`, top: `${y}px`, width: `${T}px`, height: `${h}px` });
 		else line.setCssStyles({ left: `${x}px`, top: `${side === "top" ? y - g - T : y + h + g}px`, width: `${w}px`, height: `${T}px` });
+		// "As child" (user, 16 Dec 16:00): just past the line, the card goes right there too, read as a
+		// child of this card, with a small arrow between them.
+		{
+			const opt: DropOption = { kind: "child", side, target, tight: true };
+			const PW = 118;
+			const PH = 30;
+			const out = 14;
+			const px = side === "left" ? x - g - T - out - PW : side === "right" ? x + w + g + T + out : x + w / 2 - PW / 2;
+			const py = side === "top" ? y - g - T - out - PH : side === "bottom" ? y + h + g + T + out : y + h / 2 - PH / 2;
+			const el = this.zoneEl.createDiv({ cls: `opc-schema-zone is-child is-${side}`, attr: { "data-opt": JSON.stringify(opt), "aria-label": this.ctx.t("schema.drop.child") } });
+			el.setCssStyles({ left: `${px}px`, top: `${py}px`, width: `${PW}px`, height: `${PH}px` });
+			setIcon(el.createSpan({ cls: "opc-schema-zone-icon" }), side === "left" ? "arrow-left" : side === "right" ? "arrow-right" : side === "top" ? "arrow-up" : "arrow-down");
+			el.createSpan({ cls: "opc-schema-zone-label", text: this.ctx.t("schema.drop.child") });
+		}
 		// The portal stays offered, at the card's top-right corner.
 		if (this.canPortal()) {
 			const opt: DropOption = { kind: "portal", target };

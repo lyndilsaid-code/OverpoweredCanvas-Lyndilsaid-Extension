@@ -68,6 +68,8 @@ export interface SchemaConseq extends SchemaPlace, SchemaLook {
 	/** bar: a short bar, its arrow across it; brace: a curly brace; arrow: an arrow pointing at what follows (pts = tail, tip). */
 	form: "bar" | "brace" | "arrow";
 	preset?: ConseqPreset;
+	/** A small, light arrow between two cards side by side (a child right beside its card, 16 Dec 16:01). */
+	thin?: boolean;
 }
 
 export interface SchemaDots extends SchemaPlace, SchemaLook {

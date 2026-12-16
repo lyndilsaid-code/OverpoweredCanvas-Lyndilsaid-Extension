@@ -775,8 +775,11 @@ export class SchemaTool {
 				case "conseq": {
 					if (s.form === "brace") this.brace(g, s.pts.map(S), S(s.toward));
 					else if (s.form === "arrow") {
+						if (s.thin) g.lineWidth = Math.min(g.lineWidth, 1.5);
 						path(s.pts);
-						head(s.pts[0]!, s.pts[s.pts.length - 1]!);
+						const a = s.pts[0]!;
+						const z = s.pts[s.pts.length - 1]!;
+						head(a, z, s.thin ? Math.max(4, Math.min(6, Math.hypot(z.x - a.x, z.y - a.y) * cam.z * 0.45)) : 9);
 					} else {
 						// A short bar, its arrow across its middle pointing to what follows.
 						path(s.pts);
