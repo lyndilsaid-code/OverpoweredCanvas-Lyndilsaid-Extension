@@ -96,6 +96,9 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 /** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
 export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact"] as const;
 
+/** Infinite mind map: how a card can also show its children inside itself. */
+export const IMAP_KIDS_SHOW = ["table", "grid"] as const;
+
 export const MAP_LAYOUTS = ["right", "left", "down", "up", "balanced", "radial", "condensed", "layered-right", "layered-left", "layered-down", "layered-up", "grid"] as const;
 export type MapLayout = (typeof MAP_LAYOUTS)[number];
 
@@ -562,6 +565,10 @@ export interface OpcNode {
 	 * 2 = into the sibling), at `t` (0…1) along it, growing toward `mapDir` (across the piece).
 	 */
 	mapHang?: { on: string; piece: 0 | 1 | 2; t: number };
+	/** Infinite map: how this card's children are laid out (absent: as the map's layout says). */
+	mapKidsShape?: (typeof IMAP_SHAPES)[number];
+	/** Infinite map: the card also shows its children inside itself, as a table or a grid (one column per branch); the children still branch out. */
+	mapKidsShow?: (typeof IMAP_KIDS_SHOW)[number];
 }
 
 export interface OpcEdge {

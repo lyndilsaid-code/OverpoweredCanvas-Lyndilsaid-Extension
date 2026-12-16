@@ -237,3 +237,68 @@ body.opc-mod-infinite-map .opc-imap-fold text {
 	font-size: 11px;
 	font-weight: 600;
 }
+/* The indicator beside a tapped card with children: how its children are shown. */
+body.opc-mod-infinite-map .opc-imap-kids-dot circle {
+	fill: var(--background-primary);
+	stroke: var(--interactive-accent);
+	stroke-width: 2;
+}
+body.opc-mod-infinite-map .opc-imap-kids-dot path {
+	stroke: var(--interactive-accent);
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	fill: none;
+}
+/* A card's children shown inside it: one column per branch, as a table or as boxes. */
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	box-sizing: border-box;
+	display: flex;
+	gap: 0;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: 13px;
+	line-height: 1.2;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-col {
+	flex: 1 1 var(--opc-imap-kids-col);
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-table .opc-imap-kids-col + .opc-imap-kids-col {
+	border-left: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-head {
+	height: var(--opc-imap-kids-head);
+	text-align: center;
+	color: var(--text-muted);
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-cell {
+	height: var(--opc-imap-kids-row);
+	box-sizing: border-box;
+	padding: 0 6px;
+	display: flex;
+	align-items: center;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	cursor: pointer;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-table .opc-imap-kids-cell {
+	border-top: 1px solid var(--background-modifier-border);
+	border-left: 3px solid var(--opc-imap-kids-color, transparent);
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-grid .opc-imap-kids-col {
+	padding: 0 3px;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-grid .opc-imap-kids-cell {
+	height: calc(var(--opc-imap-kids-row) - 6px);
+	margin-bottom: 6px;
+	border: 1px solid var(--opc-imap-kids-color, var(--background-modifier-border));
+	border-radius: var(--radius-s);
+	background: var(--background-primary);
+	white-space: normal;
+}

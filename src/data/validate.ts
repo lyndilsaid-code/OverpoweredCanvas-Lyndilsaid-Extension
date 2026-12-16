@@ -47,6 +47,7 @@ import {
 	PAPER_FORMAT_IDS,
 	PAPER_PATTERNS,
 	IMAP_SHAPES,
+	IMAP_KIDS_SHOW,
 	CARD_REP_KINDS,
 	type CardRep,
 	TOC_LINES,
@@ -375,6 +376,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	smartGroup: nonEmptyStr,
 	mapScale: inRange(0.001, 4),
 	mapDir: oneOf(["right", "left", "up", "down"] as const),
+	mapKidsShape: oneOf(IMAP_SHAPES),
+	mapKidsShow: oneOf(IMAP_KIDS_SHOW),
 	mapHang: objectOf<{ on: string; piece: 0 | 1 | 2; t: number }>(
 		{ on: nonEmptyStr, piece: (raw) => (raw === 0 || raw === 1 || raw === 2 ? raw : undefined), t: inRange(0, 1) },
 		{ required: ["on", "piece", "t"] },

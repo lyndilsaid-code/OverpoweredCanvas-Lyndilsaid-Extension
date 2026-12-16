@@ -480,6 +480,8 @@ export interface ShapeOpts {
 	splitFrom: number;
 	/** Children per group when they spread. */
 	splitPer: number;
+	/** A card's own layout for its children (card menu), over the map's. */
+	kidsShape?: (id: string) => MapShape | undefined;
 	/** Compact: branches arranged before, kept between layouts (a change only redoes the branches it is in). */
 	cache?: Map<string, { ext: Ext; rel: [string, MapDir][] }>;
 }
@@ -710,6 +712,56 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 		guard.delete(id);
 		return ext;
 	};
+	/**
+	 * Cards with a layout of their own for their children (card menu): their children are laid out
+	 * that way, each turning its whole branch with it. Top down, so a card's own layout comes after
+	 * its mother's.
+	 */
+	const ownLayouts = () => {
+		if (!o.kidsShape) return;
+		const seen = new Set<string>();
+		const spin = (id: string, turnBy: number, guard: Set<string>) => {
+			for (const k of items.get(id)?.kids ?? []) {
+				const kid = items.get(k);
+				if (!kid || guard.has(k)) continue;
+				guard.add(k);
+				if (!own(k)) kid.dir = cw(kid.dir, turnBy);
+				spin(k, turnBy, guard);
+			}
+		};
+		const walk = (id: string, isRoot: boolean) => {
+			if (seen.has(id)) return;
+			seen.add(id);
+			const it = items.get(id);
+			if (!it) return;
+			const ks = o.kidsShape!(id);
+			const kids = it.kids.filter((k) => items.has(k));
+			if (ks) {
+				const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
+				if (free.length) {
+					placed = null;
+					const fixed = kids.filter((k) => !free.includes(k)).map((k) => ({ dir: items.get(k)!.dir, ext: extOf(k) }));
+					const from = isRoot ? null : it.dir;
+					const dirs =
+						ks === "compact"
+							? free.length <= 24
+								? bestRuns(it.w, it.h, free.map(extOf), fixed, around(from))
+								: splitRuns(free.length, from ?? "right", isRoot, o.splitPer)
+							: ks === "both" || ks === "vertical"
+								? bestRuns(it.w, it.h, free.map(extOf), fixed, ks === "both" ? ["right", "left"] : ["up", "down"])
+								: free.map(() => ks as MapDir);
+					free.forEach((k, i) => {
+						const kid = items.get(k)!;
+						const turnBy = CLOCKWISE.indexOf(dirs[i]!) - CLOCKWISE.indexOf(kid.dir);
+						kid.dir = dirs[i]!;
+						if (turnBy) spin(k, turnBy, new Set([id, k]));
+					});
+				}
+			}
+			for (const k of kids) walk(k, false);
+		};
+		for (const r of roots) walk(r, true);
+	};
 	const done = new Set<string>();
 	if (o.shape === "compact") {
 		for (const r of roots) {
@@ -733,6 +785,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 			if (!known && o.cache) o.cache.set(rootKey, { ext: { along: 0, across: 0 }, rel: kids.map((k) => [k, rel.get(k) ?? base]) });
 			applyUnder(r, "right", new Set());
 		}
+		ownLayouts();
 		return;
 	}
 	const visit = (id: string, dir: MapDir | null) => {
@@ -757,5 +810,6 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 		}
 	};
 	for (const r of roots) visit(r, null);
+	ownLayouts();
 	// Cards in a cycle with no root were left as they were.
 }

@@ -115,6 +115,8 @@ interface OpcNode {
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
+  mapKidsShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // infinite map: this card's children laid out so (over the map's layout)
+  mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch
   mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
   fontWeight?: number;                    // 100 (thin) to 900 (black), steps of 100; absent = regular
