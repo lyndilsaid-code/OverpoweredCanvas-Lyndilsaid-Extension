@@ -847,3 +847,42 @@ body.opc-mod-infinite-paper .opc-schema-sel {
 	border: 1px solid var(--interactive-accent);
 	box-shadow: var(--shadow-s);
 }
+
+/* A symbol's presets under its icon (16 Dec): Automatic first, each row draggable. */
+body.opc-mod-infinite-paper .opc-schema-presets {
+	position: absolute;
+	z-index: 1001;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px;
+	max-height: 60vh;
+	overflow-y: auto;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	box-shadow: var(--shadow-s);
+	touch-action: none;
+}
+body.opc-mod-infinite-paper .opc-schema-preset {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 0 12px;
+	justify-content: flex-start;
+	background: transparent;
+	box-shadow: none;
+	white-space: nowrap;
+	touch-action: none;
+}
+body.opc-mod-infinite-paper .opc-schema-preset.is-armed {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+body.opc-mod-infinite-paper .opc-schema-swatch.is-auto {
+	background: linear-gradient(90deg, #8b5cf6, #3b82f6, #10b981, #eab308, #ec4899, #f97316);
+}
+body.opc-mod-infinite-paper .opc-schema-item.is-armed {
+	box-shadow: inset 0 -3px 0 var(--opc-schema-color, transparent);
+}

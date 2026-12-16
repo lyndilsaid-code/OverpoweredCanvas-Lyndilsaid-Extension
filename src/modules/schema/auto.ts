@@ -65,8 +65,27 @@ export const DEFAULT_PRESETS: readonly SchemaPreset[] = [
 	{ id: "p1", name: "+", color: "#8b5cf6", width: 4, level: 1 },
 	{ id: "p2", name: "++", color: "#3b82f6", width: 3, level: 2 },
 	{ id: "p3", name: "+++", color: "#10b981", width: 2.5, level: 3 },
+	{ id: "p4", name: "+4", color: "#eab308", width: 2.5, level: 4 },
+	{ id: "p5", name: "+5", color: "#ec4899", width: 2, level: 5 },
+	{ id: "p6", name: "+6", color: "#38bdf8", width: 2, level: 6 },
+	{ id: "p7", name: "+7", color: "#f97316", width: 2, level: 7 },
+	{ id: "black", name: "■", color: "#000000", width: 2, level: 0 },
 	{ id: "plain", name: "—", color: "", width: 2, level: 0 },
 ];
+
+/** A symbol's look that follows the level where it sits (user, 16 Dec). */
+export const AUTO_LOOK = "auto";
+
+/**
+ * Settings made before 16 Dec hold the four first presets only: the new ones are added (the user's
+ * changes to the old ones kept).
+ */
+export function upgradePresets(list: readonly SchemaPreset[]): SchemaPreset[] {
+	const ids = list.map((p) => p.id).join(",");
+	if (ids !== "p1,p2,p3,plain") return [...list];
+	const add = DEFAULT_PRESETS.filter((p) => !list.some((q) => q.id === p.id));
+	return [...list.filter((p) => p.id !== "plain"), ...add.filter((p) => p.id !== "plain"), ...list.filter((p) => p.id === "plain")];
+}
 
 const EPS = 0.01;
 
@@ -325,8 +344,15 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				const tail = s === "left" || s === "right" ? { x: a.x, y: (a.y + z.y) / 2 } : { x: (a.x + z.x) / 2, y: a.y };
 				const tip = s === "left" || s === "right" ? { x: z.x, y: tail.y } : { x: tail.x, y: z.y };
 				const dir = unit(tail, tip);
-				const arrow: SchemaConseq = { id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * g * 0.3, y: tip.y + dir.y * g * 0.3 } };
+				const arrow: SchemaConseq = { id: state.newId(), kind: "conseq", form: "arrow", pts: [tail, tip], toward: { x: tip.x + dir.x * g * 0.3, y: tip.y + dir.y * g * 0.3 }, look: AUTO_LOOK };
 				plan.shapes.push(arrow);
+			}
+			// Two cards put together outside any box: the box is born with them (user, 16 Dec).
+			if (!plan.boxesAround(center(t)).length) {
+				const R = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), g);
+				const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R), look: AUTO_LOOK, fit: true };
+				plan.clear(R, new Set([opt.target, ...movingIds]), g, box.id);
+				plan.shapes.push(box);
 			}
 			break;
 		}
@@ -347,7 +373,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			place = { x: t.x + t.w + g, y: t.y };
 			const keep = new Set([opt.target, ...movingIds]);
 			const R2 = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
-			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2) };
+			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2), look: AUTO_LOOK, fit: true };
 			plan.clear(R2, keep, g, box.id);
 			plan.shapes.push(box);
 			break;
@@ -413,7 +439,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			const nb: Rect =
 				s === "right" ? { x: b.x + b.w + far, y: b.y, w: W, h: H } : s === "left" ? { x: b.x - far - W, y: b.y, w: W, h: H } : s === "bottom" ? { x: b.x, y: b.y + b.h + far, w: W, h: H } : { x: b.x, y: b.y - far - H, w: W, h: H };
 			const id = state.newId();
-			const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb) };
+			const nbox: SchemaBox = { id, kind: "box", form: "rect", pts: rectPoly(nb), look: AUTO_LOOK, fit: true };
 			const busy = [...plan.cards.values()].some((c) => overlaps(c, nb, g)) || plan.shapes.some((x) => x.kind === "box" && x.id !== box.id && overlaps(boxRect(x), nb, g) && !inside(x.pts, center(nb)));
 			if (busy) {
 				// Room beside the box: what is past it on that side moves away.
@@ -428,7 +454,7 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 				const a = edgeMid(b, s, 0);
 				const z = edgeMid(nb, opposite(s), 0);
 				const pts = s === "left" || s === "right" ? [{ x: a.x, y: z.y }, z] : [{ x: z.x, y: a.y }, z];
-				plan.shapes.push({ id: state.newId(), kind: "link", from: box.id, to: [id], pts } as SchemaLink);
+				plan.shapes.push({ id: state.newId(), kind: "link", from: box.id, to: [id], pts, look: AUTO_LOOK } as SchemaLink);
 			}
 			break;
 		}
@@ -440,8 +466,9 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 		if (r) moves.set(id, { x: r.x, y: r.y });
 	}
 	for (const c of moving) moves.set(c.id, { x: place.x + (c.x - M.x), y: place.y + (c.y - M.y) });
-	// Bars the cards now sit on step round them.
+	// Boxes fit what they now hold; bars the cards now sit on step round them.
 	const final = state.cards.map((c) => ({ ...rectOf(c), ...(moves.get(c.id) ?? {}) }));
+	plan.shapes = fitBoxes(final, plan.shapes, g) ?? plan.shapes;
 	plan.shapes = adaptBars(final, plan.shapes, g) ?? plan.shapes;
 	return { moves, shapes: plan.shapes, placed: { x: place.x, y: place.y, w: M.w, h: M.h } };
 }
@@ -489,15 +516,25 @@ function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: strin
 	if (need > 0) plan.insertSpace("x", b0.x + b0.w - EPS, need, [b0.y, b0.y + b0.h + newBottom - rowBottom + g]);
 	const b = boxRect(plan.box(around.id) ?? around);
 	const look = state.sub ?? DEFAULT_PRESETS[1]!;
-	const bar = (y: number): SchemaBar => applyPreset({ id: state.newId(), kind: "bar", pts: [{ x: b.x, y }, { x: b.x + b.w, y }] }, look, g) as SchemaBar;
+	const level = levelAt(plan.shapes, center(t)) + 1;
+	const bar = (y: number): SchemaBar => {
+		const made = applyPreset({ id: state.newId(), kind: "bar", pts: [{ x: b.x, y }, { x: b.x + b.w, y }] }, look, g) as SchemaBar;
+		// Its look follows its level (blue for a sub-group of a first box).
+		const { color: _c, width: _w, ...rest } = made;
+		return { ...rest, look: AUTO_LOOK, tags: [{ level, at: made.tags?.[0]?.at ?? { x: b.x, y } }] };
+	};
 	const top = before.length ? beforeBottom + g : sy - g / 2;
 	const bottom = sy + H + (after.length ? g : g / 2);
 	const upper = bar(top);
 	// The level tag hangs into the sub-group, under its upper bar.
 	if (upper.tags) upper.tags = upper.tags.map((x) => ({ ...x, at: { x: b.x + g * 0.7, y: top + g * 0.45 } }));
-	const lower = bar(bottom);
-	if (lower.tags) delete lower.tags;
-	plan.shapes.push(upper, lower);
+	plan.shapes.push(upper);
+	// A lower bar only when cards follow (its tag hangs up into the sub-group: what is under it is not in it).
+	if (after.length) {
+		const lower = bar(bottom);
+		if (lower.tags) lower.tags = lower.tags.map((x) => ({ ...x, at: { x: b.x + g * 0.7, y: bottom - g * 0.45 } }));
+		plan.shapes.push(lower);
+	}
 	return place;
 }
 
@@ -579,13 +616,13 @@ export function placeSymbol(state: AutoState, kind: SymbolKind, p: Pt, sheets: r
 		case "box": {
 			const w = Math.max(g * 12, ...cards.map((c) => c.w * 2));
 			const h = Math.max(g * 8, ...cards.map((c) => c.h * 3));
-			return { id, kind: "box", form: "rect", pts: rectPoly({ x: p.x - w / 2, y: p.y - h / 2, w, h }) };
+			return { id, kind: "box", form: "rect", pts: rectPoly({ x: p.x - w / 2, y: p.y - h / 2, w, h }), ...look };
 		}
 		case "head": {
 			const c = cards.find((r) => p.x >= r.x - g && p.x <= r.x + r.w + g && p.y >= r.y && p.y <= r.y + r.h);
 			const cid = c && state.cards.find((x) => x.x === c.x && x.y === c.y)?.id;
 			if (!c) return null;
-			return { id, kind: "head", at: { x: c.x - g * 0.6, y: c.y + c.h / 2 }, ...(cid ? { card: cid } : {}) } as SchemaHead;
+			return { id, kind: "head", at: { x: c.x - g * 0.6, y: c.y + c.h / 2 }, ...(cid ? { card: cid } : {}), ...look } as SchemaHead;
 		}
 		case "bar":
 		case "short": {
@@ -613,10 +650,10 @@ export function placeSymbol(state: AutoState, kind: SymbolKind, p: Pt, sheets: r
 		}
 		case "dots": {
 			const [a, b] = nearestPair(zone, p);
-			if (!a || !b) return { id, kind: "dots", pts: [-g, 0, g].map((d) => ({ x: p.x + d, y: p.y })) } as SchemaDots;
+			if (!a || !b) return { id, kind: "dots", pts: [-g, 0, g].map((d) => ({ x: p.x + d, y: p.y })), ...look } as SchemaDots;
 			const from = edgeToward(a, center(b));
 			const to = edgeToward(b, center(a));
-			return { id, kind: "dots", pts: [0.25, 0.5, 0.75].map((t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })) } as SchemaDots;
+			return { id, kind: "dots", pts: [0.25, 0.5, 0.75].map((t) => ({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t })), ...look } as SchemaDots;
 		}
 		case "arrow":
 		case "conseq":
@@ -788,6 +825,7 @@ export function adaptBars(cards: readonly Rect[], shapes: readonly SchemaShape[]
 			}
 			return undefined;
 		};
+		const levelAt0 = levelAt;
 		const before: Rect[] = [];
 		const after: Rect[] = [];
 		for (const c of cards) {
@@ -813,7 +851,15 @@ export function adaptBars(cards: readonly Rect[], shapes: readonly SchemaShape[]
 		if (pts.length === s.pts.length && pts.every((q, i) => Math.abs(q.x - s.pts[i]!.x) < EPS && Math.abs(q.y - s.pts[i]!.y) < EPS)) return s;
 		changed = true;
 		const next: SchemaBar = { ...s, pts };
-		if (s.tags?.length) next.tags = s.tags.map((t, i) => ({ level: t.level, at: i === 0 ? tagSpot(pts, horiz, g) : t.at }));
+		if (s.tags?.length)
+			next.tags = s.tags.map((t, i) => {
+				if (i > 0) return t;
+				// Kept on the side of the bar it hung into (a sub-group's lower bar has its tag above).
+				const was = levelAt0(t.at[A]);
+				const before = was !== undefined && t.at[B] < was;
+				const spot = tagSpot(pts, horiz, g);
+				return { level: t.level, at: before ? { ...spot, [B]: spot[B] - 1.4 * g } : spot };
+			});
 		return next;
 	});
 	return changed ? out : null;
@@ -1038,7 +1084,17 @@ export function applyPreset(s: SchemaShape, preset: SchemaPreset, g: number): Sc
 		else delete next.level;
 		return next;
 	}
-	return s;
+	// Every other symbol takes the preset's color and width (user, 16 Dec: presets for every symbol).
+	const next = { ...s, look: preset.id, width: preset.width } as SchemaShape & { color?: string; width?: number };
+	if (preset.color) next.color = preset.color;
+	else delete next.color;
+	return next;
+}
+
+/** Back to the automatic look: the preset of the level where it sits (a bar keeps its level tag). */
+export function applyAuto(s: SchemaShape): SchemaShape {
+	const { color: _c, width: _w, ...rest } = s as SchemaShape & { color?: string; width?: number };
+	return { ...rest, look: AUTO_LOOK } as SchemaShape;
 }
 
 // ------------------------------------------------------------------------------------- checks
@@ -1062,4 +1118,230 @@ export function placementProblems(planned: ReadonlyMap<string, Pt>, actual: read
 			if ((planned.has(a.id) || planned.has(b.id)) && overlaps(a, b, -tol)) out.push(`${a.id} overlaps ${b.id}`);
 		}
 	return out;
+}
+
+// ------------------------------------------------------------------------------- automatic looks
+
+/**
+ * The level where a point sits (user, 16 Dec: symbols take the preset of their place in the
+ * hierarchy). The boxes round it count one each (the outermost is level 1); inside its box, a point
+ * under a bar whose level tag hangs down (a section, a sub-group) is at that level.
+ */
+export function levelAt(shapes: readonly SchemaShape[], p: Pt, not?: string): number {
+	const boxes = shapes.filter((s): s is SchemaBox => s.kind === "box" && s.id !== not && inside(s.pts, p)).sort((a, b) => area(a.pts) - area(b.pts));
+	let level = Math.max(1, boxes.length);
+	const home = boxes[0];
+	const bars = shapes.filter((s): s is SchemaBar => s.kind === "bar" && s.id !== not && !!s.tags?.length && (!home || s.pts.every((q) => inside(home.pts, q) || toEdge(home.pts, q) < 1)));
+	// Nearest tagged bar run above and below the point (horizontal runs that pass over it).
+	const runAt = (b: SchemaBar, dir: 1 | -1): number | null => {
+		let best: number | null = null;
+		for (let i = 1; i < b.pts.length; i++) {
+			const a = b.pts[i - 1]!;
+			const c = b.pts[i]!;
+			if (Math.abs(a.y - c.y) > EPS || p.x < Math.min(a.x, c.x) || p.x > Math.max(a.x, c.x)) continue;
+			const d = (a.y - p.y) * -dir;
+			if (d > 0 && (best === null || d < best)) best = d;
+		}
+		return best;
+	};
+	const nearest = (dir: 1 | -1) => bars.map((b) => ({ b, d: runAt(b, dir) })).filter((x) => x.d !== null).sort((a, b) => a.d! - b.d!)[0]?.b;
+	// The section a tagged bar opens below it has its level; a bar whose tag hangs up closes one.
+	const up = nearest(-1);
+	const tag = up?.tags?.[0];
+	if (up && tag) {
+		const runY = up.pts.find((q, i) => i > 0 && Math.abs(q.y - up.pts[i - 1]!.y) < EPS && p.x >= Math.min(q.x, up.pts[i - 1]!.x) && p.x <= Math.max(q.x, up.pts[i - 1]!.x))?.y;
+		if (runY !== undefined && tag.at.y > runY) level = Math.max(level, tag.level);
+	}
+	return level;
+}
+
+function toEdge(poly: readonly Pt[], p: Pt): number {
+	let d = Infinity;
+	for (let i = 0; i < poly.length; i++) d = Math.min(d, segDistPt(p, poly[i]!, poly[(i + 1) % poly.length]!));
+	return d;
+}
+
+function segDistPt(p: Pt, a: Pt, b: Pt): number {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const l = dx * dx + dy * dy;
+	const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+	return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+/** The level a symbol itself shows: a bar's tag, a bracket's level, a box's depth, else where it sits. */
+export function levelOf(s: SchemaShape, shapes: readonly SchemaShape[]): number {
+	if (s.kind === "bar" && s.tags?.length) return s.tags[0]!.level;
+	if (s.kind === "dots" && s.bracket && s.level) return s.level;
+	if (s.kind === "box") return 1 + shapes.filter((b) => b.kind === "box" && b.id !== s.id && inside(b.pts, center(boundsOf(s.pts))) && area(b.pts) > area(s.pts)).length;
+	return levelAt(shapes, center(boundsOf(shapePoints(s))), s.id);
+}
+
+/** The preset for a level (the last level preset past the deepest). */
+export function presetFor(level: number, presets: readonly SchemaPreset[]): SchemaPreset | undefined {
+	const lv = presets.filter((p) => p.level > 0).sort((a, b) => a.level - b.level);
+	return lv.find((p) => p.level === level) ?? lv[lv.length - 1];
+}
+
+/** Color and width of an "auto" symbol (null: not auto). */
+export function lookOf(s: SchemaShape, shapes: readonly SchemaShape[], presets: readonly SchemaPreset[]): { color?: string; width: number } | null {
+	if ((s as { look?: string }).look !== AUTO_LOOK) return null;
+	const pr = presetFor(levelOf(s, shapes), presets);
+	if (!pr) return null;
+	return { ...(pr.color ? { color: pr.color } : {}), width: s.kind === "box" ? Math.max(1.5, pr.width * 0.75) : pr.width };
+}
+
+// ------------------------------------------------------------------------------- boxes that fit
+
+/**
+ * Boxes follow their cards (user, 16 Dec, drawing of a stepped box): each `fit` box is drawn again
+ * round what it holds, row by row, so it steps in and out with the rows (an L, a staircase). The
+ * boxes inside it count as one block each, a title stays across the top border, and bars that
+ * reached the old border reach the new one. Inner boxes first. Returns null when nothing changed.
+ */
+export function fitBoxes(cards: readonly Rect[] | readonly AutoCard[], shapes: readonly SchemaShape[], g: number): SchemaShape[] | null {
+	let out = shapes.map((s) => s);
+	let changed = false;
+	const fits = out.filter((s): s is SchemaBox => s.kind === "box" && !!s.fit).sort((a, b) => area(a.pts) - area(b.pts));
+	for (const f of fits) {
+		const box = out.find((s): s is SchemaBox => s.id === f.id)!;
+		const others = out.filter((s): s is SchemaBox => s.kind === "box" && s.id !== box.id);
+		// Directly inside: not inside a smaller box that is itself inside this one.
+		const inner = others.filter((o) => inside(box.pts, center(boundsOf(o.pts))) && area(o.pts) < area(box.pts));
+		const direct = (p: Pt) => inside(box.pts, p) && !inner.some((o) => inside(o.pts, p));
+		const old = boundsOf(box.pts);
+		const titles = cards.filter((c) => crossesRect(c, old) && c.y < old.y && c.y + c.h > old.y);
+		const items: Rect[] = [
+			...cards.filter((c) => !titles.includes(c) && direct(center(c))).map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h })),
+			...inner.filter((o) => !inner.some((q) => q !== o && inside(q.pts, center(boundsOf(o.pts))) && area(q.pts) > area(o.pts))).map((o) => boundsOf(o.pts)),
+		];
+		if (!items.length) continue;
+		const pts = stepOutline(items, g, titles[0]);
+		if (pts.length === box.pts.length && pts.every((q, i) => Math.abs(q.x - box.pts[i]!.x) < EPS && Math.abs(q.y - box.pts[i]!.y) < EPS)) continue;
+		changed = true;
+		const next: SchemaBox = { ...box, pts, form: pts.length === 4 ? "rect" : "poly" };
+		// Bars that ended on the old outline end on the new one.
+		out = out.map((s) => {
+			if (s.id === box.id) return next;
+			if (s.kind !== "bar") return s;
+			const ends = [0, s.pts.length - 1].filter((i) => toEdge(box.pts, s.pts[i]!) < 1.5);
+			if (!ends.length) return s;
+			const np = s.pts.map((q) => ({ ...q }));
+			for (const i of ends) {
+				const from = np[i === 0 ? 1 : np.length - 2]!;
+				const end = np[i]!;
+				// A straight end run: from border to border of the outline where it runs (on a step
+				// between two rows, as wide as the wider of them).
+				const horiz = Math.abs(end.y - from.y) < EPS;
+				const vert = Math.abs(end.x - from.x) < EPS;
+				const span = horiz ? spanAt(pts, "y", end.y) : vert ? spanAt(pts, "x", end.x) : null;
+				if (span) {
+					const k = horiz ? "x" : "y";
+					np[i] = { ...end, [k]: end[k] < from[k] ? span[0] : span[1] };
+					continue;
+				}
+				const hit = rayToPoly(from, end, pts);
+				if (hit) np[i] = hit;
+			}
+			return { ...s, pts: np, ...(s.tags?.length && s.tags[0] ? { tags: s.tags } : {}) };
+		});
+	}
+	return changed ? out : null;
+}
+
+/** The stepped outline round rows of rectangles (pad g); a title card keeps the top border across its middle. */
+function stepOutline(items: readonly Rect[], g: number, title?: Rect): Pt[] {
+	const sorted = [...items].sort((a, b) => a.y - b.y);
+	const rows: { x0: number; x1: number; y0: number; y1: number }[] = [];
+	for (const r of sorted) {
+		const row = rows.find((w) => r.y < w.y1 - EPS && r.y + r.h > w.y0 + EPS);
+		if (row) {
+			row.x0 = Math.min(row.x0, r.x);
+			row.x1 = Math.max(row.x1, r.x + r.w);
+			row.y0 = Math.min(row.y0, r.y);
+			row.y1 = Math.max(row.y1, r.y + r.h);
+		} else rows.push({ x0: r.x, x1: r.x + r.w, y0: r.y, y1: r.y + r.h });
+	}
+	rows.sort((a, b) => a.y0 - b.y0);
+	if (title) {
+		rows[0]!.x0 = Math.min(rows[0]!.x0, title.x);
+		rows[0]!.x1 = Math.max(rows[0]!.x1, title.x + title.w);
+	}
+	const bands = rows.map((r, i) => ({
+		l: r.x0 - g,
+		r: r.x1 + g,
+		t: i === 0 ? (title ? title.y + title.h / 2 : r.y0 - g) : (rows[i - 1]!.y1 + r.y0) / 2,
+		b: i === rows.length - 1 ? r.y1 + g : (r.y1 + rows[i + 1]!.y0) / 2,
+	}));
+	// Rows that do not overlap side to side would cut the outline in two: one rectangle then.
+	const joined = bands.every((b, i) => i === 0 || (b.l < bands[i - 1]!.r && b.r > bands[i - 1]!.l));
+	if (!joined || bands.length === 1) {
+		const x0 = Math.min(...bands.map((b) => b.l));
+		const x1 = Math.max(...bands.map((b) => b.r));
+		return rectPoly({ x: x0, y: bands[0]!.t, w: x1 - x0, h: bands[bands.length - 1]!.b - bands[0]!.t });
+	}
+	const pts: Pt[] = [];
+	for (const b of bands) pts.push({ x: b.r, y: b.t }, { x: b.r, y: b.b });
+	for (const b of [...bands].reverse()) pts.push({ x: b.l, y: b.b }, { x: b.l, y: b.t });
+	// Drop points on a straight run and repeats.
+	const clean: Pt[] = [];
+	for (const q of pts) {
+		const last = clean[clean.length - 1];
+		if (last && Math.abs(last.x - q.x) < EPS && Math.abs(last.y - q.y) < EPS) continue;
+		clean.push(q);
+	}
+	let changed = true;
+	while (changed && clean.length > 4) {
+		changed = false;
+		for (let i = 0; i < clean.length; i++) {
+			const a = clean[(i + clean.length - 1) % clean.length]!;
+			const q = clean[i]!;
+			const c = clean[(i + 1) % clean.length]!;
+			if ((Math.abs(a.x - q.x) < EPS && Math.abs(c.x - q.x) < EPS) || (Math.abs(a.y - q.y) < EPS && Math.abs(c.y - q.y) < EPS) || (Math.abs(a.x - q.x) < EPS && Math.abs(a.y - q.y) < EPS)) {
+				clean.splice(i, 1);
+				changed = true;
+				break;
+			}
+		}
+	}
+	return clean;
+}
+
+/** How far an outline reaches along the line `axis = v` (its edges across it or ending on it). */
+function spanAt(poly: readonly Pt[], axis: "x" | "y", v: number): [number, number] | null {
+	const o = axis === "y" ? "x" : "y";
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (let i = 0; i < poly.length; i++) {
+		const a = poly[i]!;
+		const b = poly[(i + 1) % poly.length]!;
+		if (Math.min(a[axis], b[axis]) - EPS > v || Math.max(a[axis], b[axis]) + EPS < v) continue;
+		const t = Math.abs(b[axis] - a[axis]) < EPS ? null : (v - a[axis]) / (b[axis] - a[axis]);
+		const vals = t === null ? [a[o], b[o]] : [a[o] + (b[o] - a[o]) * t];
+		for (const x of vals) {
+			lo = Math.min(lo, x);
+			hi = Math.max(hi, x);
+		}
+	}
+	return lo < hi ? [lo, hi] : null;
+}
+
+/** Where the ray from `from` through `to` (axis-aligned or not) meets a polygon, nearest past `from`. */
+function rayToPoly(from: Pt, to: Pt, poly: readonly Pt[]): Pt | null {
+	const dx = to.x - from.x;
+	const dy = to.y - from.y;
+	let best: { t: number; p: Pt } | null = null;
+	for (let i = 0; i < poly.length; i++) {
+		const a = poly[i]!;
+		const b = poly[(i + 1) % poly.length]!;
+		const ex = b.x - a.x;
+		const ey = b.y - a.y;
+		const den = dx * ey - dy * ex;
+		if (Math.abs(den) < 1e-9) continue;
+		const t = ((a.x - from.x) * ey - (a.y - from.y) * ex) / den;
+		const u = ((a.x - from.x) * dy - (a.y - from.y) * dx) / den;
+		if (t <= EPS || u < -EPS || u > 1 + EPS) continue;
+		if (!best || t < best.t) best = { t, p: { x: from.x + dx * t, y: from.y + dy * t } };
+	}
+	return best?.p ?? null;
 }

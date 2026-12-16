@@ -88,7 +88,8 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		const bars = shapes.filter((x) => x.kind === "bar");
 		expect(bars.length).toBe(2);
 		for (const b of bars) {
-			expect(b.kind === "bar" && b.color).toBe("#3b82f6");
+			expect(b.kind === "bar" && b.look).toBe("auto");
+			expect(b.kind === "bar" && b.tags?.[0]?.level).toBe(2);
 			const xs = b.pts.map((p) => p.x);
 			expect(Math.min(...xs)).toBeCloseTo(X.x);
 			expect(Math.max(...xs)).toBeCloseTo(X.x + X.w);
@@ -109,7 +110,7 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 		const X = shapes.find((x): x is SchemaBox => x.kind === "box" && x.id === "X")!;
 		const m = cards.find((c) => c.id === "M")!;
 		expect(inside(X.pts, { x: m.x + m.w / 2, y: m.y + m.h / 2 })).toBe(true);
-		expect(shapes.filter((x) => x.kind === "bar").length).toBe(2);
+		expect(shapes.filter((x) => x.kind === "bar").length).toBe(1);
 		console.log(JSON.stringify(outline(cards, shapes)));
 	});
 

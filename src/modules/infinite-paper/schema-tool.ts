@@ -14,7 +14,7 @@ import { boundsOf, center, inside, rectPoly, toOutline, toPolyline, type Rect } 
 import { interpret } from "../schema/interpret";
 import type { ConseqPreset, Pt, SchemaBar, SchemaBox, SchemaCard, SchemaConseq, SchemaDots, SchemaItem, SchemaLink } from "../schema/model";
 import { ellipsePts, headOf, recognizeBoxStroke, recognizeSign, simplify, snapBarEnds } from "../schema/recognize";
-import { adaptBars, applyDrop, groupCards, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
+import { adaptBars, applyAuto, applyDrop, fitBoxes, groupCards, levelAt, lookOf, presetFor, AUTO_LOOK, applyPreset, boxRect, handlesOf, mapShape, moveSegment, moveVertex, outlinesOf, placeSymbol, shapeAt, shapePoints, translateShape, type AutoState, type DropOption, type DropResult, type SchemaPreset, type SymbolKind } from "../schema/auto";
 
 export type SchemaPen = "box" | "sign" | "link" | "erase";
 export type SchemaAuto = "box" | "head" | "dots" | "conseqDown" | "conseqRight" | "barDown" | "barRight" | "level" | "link";
@@ -48,6 +48,8 @@ export interface SchemaToolHost {
 	autoDots?(): boolean;
 	/** The selected symbol changed (the view shows its menu button). */
 	selected?(id: string | null): void;
+	/** Opens the selected symbol's menu (a tap on it). */
+	menu?(clientX: number, clientY: number): void;
 }
 
 type Local = SchemaShape & { src: SchemaShape };
@@ -693,11 +695,12 @@ export class SchemaTool {
 			g.stroke();
 		};
 		const cards = new Map(this.host.cards().map((c) => [c.id, c]));
+		const presets = this.presetList();
 		const boxes = new Map(shapes.filter((s): s is LocalBox => s.kind === "box").map((s) => [s.id, s]));
 		for (const s of shapes) {
 			if (s.kind !== "dots" && s.kind !== "head" && tiny(s.pts)) continue;
-			// A preset's color and width (automatic mode); else the text's.
-			const look = s as { color?: string; width?: number };
+			// A preset's color and width (automatic mode: "auto" = the preset of its level); else the text's.
+			const look = lookOf(s as SchemaShape, shapes as readonly SchemaShape[], presets) ?? (s as { color?: string; width?: number });
 			g.strokeStyle = look.color ?? th.text;
 			g.fillStyle = look.color ?? th.text;
 			g.lineWidth = look.width ?? 2;
@@ -958,7 +961,9 @@ export class SchemaTool {
 	/** Bars that cards now sit on step round them (after cards were moved freely). */
 	adaptBars(): boolean {
 		const st = this.autoState();
-		const next = adaptBars(st.cards, st.shapes, st.gap);
+		// Boxes fit the cards they now hold first, then bars step round cards put on them.
+		const fitted = fitBoxes(st.cards, st.shapes, st.gap);
+		const next = adaptBars(st.cards, fitted ?? st.shapes, st.gap) ?? fitted;
 		if (!next) return false;
 		this.commitLocal(new Map(), next);
 		return true;
@@ -991,8 +996,22 @@ export class SchemaTool {
 	/** A palette symbol dragged to (clientX, clientY): shown where it would go. */
 	ghostAt(kind: SymbolKind, preset: string | null, clientX: number, clientY: number): void {
 		const p = this.host.toLocal(clientX, clientY);
-		const pr = preset ? this.presetList().find((x) => x.id === preset) : undefined;
-		this.ghost = placeSymbol(this.autoState(), kind, p, this.host.sheets(), pr);
+		const st = this.autoState();
+		if (preset === AUTO_LOOK || preset === null) {
+			// The look of the level where it goes (user, 16 Dec): a bar there gets that level's tag too.
+			const pr = presetFor(levelAt(st.shapes, p), this.presetList());
+			const made = placeSymbol(st, kind, p, this.host.sheets(), pr);
+			if (made) {
+				const { color: _c, width: _w, ...rest } = made as SchemaShape & { color?: string; width?: number };
+				const auto = { ...rest, look: AUTO_LOOK } as SchemaShape & { level?: number };
+				if (auto.kind === "dots" && auto.bracket) delete auto.level;
+				if (auto.kind === "box") (auto as SchemaBox).fit = true;
+				this.ghost = auto;
+			} else this.ghost = null;
+		} else {
+			const pr = this.presetList().find((x) => x.id === preset);
+			this.ghost = placeSymbol(st, kind, p, this.host.sheets(), pr);
+		}
 		this.host.redraw();
 	}
 
@@ -1080,7 +1099,13 @@ export class SchemaTool {
 			win.removeEventListener("pointercancel", end, true);
 			const ed = this.edit;
 			this.edit = null;
-			if (ev.type !== "pointerup" || !ed.moved) return this.host.redraw();
+			if (ev.type !== "pointerup") return this.host.redraw();
+			// A tap on a symbol opens its menu (user, 16 Dec: tap a box's border for its presets).
+			if (!ed.moved) {
+				this.host.redraw();
+				this.host.menu?.(ev.clientX, ev.clientY);
+				return;
+			}
 			this.finishEdit(ed);
 		};
 		win.addEventListener("pointermove", move, true);
@@ -1092,6 +1117,8 @@ export class SchemaTool {
 
 	private finishEdit(ed: NonNullable<SchemaTool["edit"]>): void {
 		let next = ed.cur;
+		// A box shaped by hand keeps that shape (no longer fitted to its cards).
+		if (next.kind === "box" && next.fit && ed.mode !== "move") next = { ...next, fit: false };
 		const z = this.host.cam().z;
 		// A bar moved or stretched near a border reaches it (the end within reach snaps on).
 		if (next.kind === "bar" && (ed.mode === "move" || (ed.mode === "vertex" && (ed.i === 0 || ed.i === next.pts.length - 1)))) {
@@ -1136,7 +1163,8 @@ export class SchemaTool {
 			const mid = horiz ? cur.pts.reduce((s2, q) => s2 + q.y, 0) / cur.pts.length : cur.pts.reduce((s2, q) => s2 + q.x, 0) / cur.pts.length;
 			const pts = horiz ? [{ x: a.x, y: mid }, { x: b.x, y: mid }] : [{ x: mid, y: a.y }, { x: mid, y: b.y }];
 			next = { ...cur, pts } as SchemaShape;
-		} else if (typeof what === "object") {
+		} else if (typeof what === "object" && what.preset === AUTO_LOOK) next = applyAuto(cur);
+		else if (typeof what === "object") {
 			const pr = this.presetList().find((x) => x.id === what.preset);
 			if (pr) next = applyPreset(cur, pr, this.gap());
 		}
@@ -1257,8 +1285,9 @@ export function autoDotSpots(cards: readonly { id: string; x: number; y: number;
 			if (marks.some(between)) continue;
 			const across = b.x >= a.x + a.w;
 			const m = center(g);
-			const step = Math.min(across ? g.w : g.h, typical) * 0.22;
-			for (const k of [-1, 0, 1]) out.push(across ? { x: m.x + k * step, y: m.y } : { x: m.x, y: m.y + k * step });
+			// Across the gap, like a dotted divider (user, 16 Dec): ⋮ between cards side by side, ⋯ between cards one under the other.
+			const step = Math.min(across ? g.h : g.w, typical) * 0.22;
+			for (const k of [-1, 0, 1]) out.push(across ? { x: m.x, y: m.y + k * step } : { x: m.x + k * step, y: m.y });
 		}
 	return out;
 }
