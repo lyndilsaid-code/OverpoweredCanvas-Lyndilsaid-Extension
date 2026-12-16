@@ -91,4 +91,17 @@ describe("map layouts (shapes)", () => {
 		shapeDirs(off, ["r"], () => undefined, { shape: "right", splitFrom: 0, splitPer: 3 });
 		expect(new Set(dirsOf(off, kids))).toEqual(new Set(["right"]));
 	});
+
+	it("a card's own layout for its children wins over the map's, and turns their branches with them", () => {
+		const m = tree(4, 2);
+		shapeDirs(m, ["r"], () => undefined, { shape: "right", splitFrom: 0, splitPer: 3, kidsShape: (id) => (id === "r" ? "vertical" : id === "c1" ? "up" : undefined) });
+		expect(dirsOf(m, ["c0", "c1", "c2", "c3"]).sort()).toEqual(["down", "down", "up", "up"]);
+		// Its grandchildren went the same way as their branch (turned with it), except where a card has its own.
+		const c0 = m.get("c0")!.dir;
+		expect(m.get("c0-0")!.dir).toBe(c0);
+		expect(dirsOf(m, ["c1-0", "c1-1"])).toEqual(["up", "up"]);
+		const n = tree(4, 2);
+		shapeDirs(n, ["r"], () => undefined, { shape: "compact", splitFrom: 0, splitPer: 3, kidsShape: (id) => (id === "r" ? "down" : undefined) });
+		expect(new Set(dirsOf(n, ["c0", "c1", "c2", "c3"]))).toEqual(new Set(["down"]));
+	});
 });

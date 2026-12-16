@@ -180,6 +180,10 @@ mouse drag at once). A moved or new card takes the size of the cards already at 
 left, down or up, both sides, above and below, or compact in every direction (each branch where the map stays
 smallest, at every level); a card with many children (6 or more by default) spreads them in groups of 3 toward
 different directions. Branch sizes work with every layout.
+A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
+card's children only, and its children also shown inside the card as a table or a grid (one column per branch; the real
+children still branch out; tap a name to go there). Dragging a child onto another branch of spread children moves only
+that one.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the

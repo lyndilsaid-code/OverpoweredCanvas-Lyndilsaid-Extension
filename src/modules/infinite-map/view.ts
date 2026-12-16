@@ -60,6 +60,26 @@ const MAX_CLOSE = 8;
 const MIN_MAP_PX = 60;
 const DIRS: MapDir[] = ["right", "left", "up", "down"];
 const OPPOSITE_DIR: Record<MapDir, MapDir> = { right: "left", left: "right", up: "down", down: "up" };
+/** Clockwise from above, as the outline goes round a card. */
+const CLOCKWISE_DIRS: MapDir[] = ["up", "right", "down", "left"];
+const DIR_ARROWS: Record<MapDir, string> = { right: "→", left: "←", up: "↑", down: "↓" };
+/** A card's children shown inside it: sizes (card units). */
+const KIDS_COL = 150;
+const KIDS_ROW = 26;
+const KIDS_BOX = 40;
+const KIDS_HEAD = 22;
+const KIDS_PAD = 8;
+
+interface KidsView {
+	show: "table" | "grid";
+	/** One column per branch (direction), clockwise from above. */
+	cols: { dir: MapDir; ids: string[] }[];
+	/** Where it starts below the card's own text. */
+	top: number;
+	w: number;
+	h: number;
+}
+
 const DIR_ICONS: Record<MapDir, string> = { right: "arrow-right", left: "arrow-left", up: "arrow-up", down: "arrow-down" };
 
 interface DomCard {
@@ -162,6 +182,9 @@ export class InfiniteMap {
 	private items = new Map<string, MapItem>();
 	/** Collapsed branches: how many cards each hides, and the side its children grow to. */
 	private folded = new Map<string, { count: number; dir: MapDir }>();
+	/** Cards showing their children inside (table or grid), as last laid out. */
+	private kidsViews = new Map<string, KidsView>();
+	private kidsSigs = new Map<string, string>();
 	/** Compact layout: branches already arranged (a change only redoes the branches it is in). */
 	private shapeCache = new Map<string, { ext: Ext; rel: [string, MapDir][] }>();
 	/** Cards with children (shown or folded away): they get a collapse button. */
@@ -373,7 +396,11 @@ export class InfiniteMap {
 				roots.push(id);
 				reach(id);
 			}
-		shapeDirs(items, roots, ownDir, { shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache });
+		const kidsShape = (id: string) => {
+			const node = this.canvas.nodes.get(id);
+			return node ? this.ctx.data.node(node).get().mapKidsShape : undefined;
+		};
+		shapeDirs(items, roots, ownDir, { shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape });
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
 			const first = kidsOf.get(id)?.[0];
@@ -385,6 +412,33 @@ export class InfiniteMap {
 		this.folded = folded;
 		this.parents = parents;
 		const before = this.placed;
+		// Cards that also show their children inside (a table or a grid, one column per branch):
+		// as big as the card and that, the children still branching out of it.
+		const kidsViews = new Map<string, KidsView>();
+		for (const [id, it] of items) {
+			const node = this.canvas.nodes.get(id);
+			const show = node ? this.ctx.data.node(node).get().mapKidsShow : undefined;
+			if (!show || !it.kids.length) continue;
+			const cols = CLOCKWISE_DIRS.map((dir) => ({ dir, ids: it.kids.filter((k) => items.get(k)?.dir === dir) })).filter((c) => c.ids.length);
+			if (!cols.length) continue;
+			const rows = Math.max(...cols.map((c) => c.ids.length));
+			const top = it.h;
+			const w = Math.max(it.w, cols.length * KIDS_COL + 2 * KIDS_PAD);
+			const h = top + KIDS_HEAD + rows * (show === "grid" ? KIDS_BOX : KIDS_ROW) + 2 * KIDS_PAD;
+			kidsViews.set(id, { show, cols, top, w, h });
+			it.w = w;
+			it.h = h;
+		}
+		// A card whose inner table or grid changed is drawn again.
+		const sigOf = (kv: KidsView | undefined, id: string) => (kv ? `${kv.show}|${kv.w}|${kv.h}|${kv.cols.map((c) => `${c.dir}:${c.ids.map((k) => `${k}=${this.canvas.nodes.get(k)?.text ?? ""}`).join(",")}`).join(";")}` : `-${id}`);
+		for (const id of new Set([...kidsViews.keys(), ...this.kidsViews.keys()])) {
+			const sig = sigOf(kidsViews.get(id), id);
+			if (this.kidsSigs.get(id) === sig) continue;
+			this.kidsSigs.set(id, sig);
+			const c = this.cards.get(id);
+			if (c) c.dirty = true;
+		}
+		this.kidsViews = kidsViews;
 		this.placed = layoutTree(items, roots);
 		// The card the view is held on left the map (an empty new card dropped, an undo, a card
 		// moved away in another pane): the view stays where it is, held on a card still there.
@@ -797,13 +851,35 @@ export class InfiniteMap {
 		const group = nodeType(node) === "group";
 		c.el.toggleClass("is-group", group);
 		c.el.setCssStyles({ width: `${it.w}px`, height: `${it.h}px` });
+		const kv = this.kidsViews.get(id);
 		try {
 			const pending = this.faces.fill(c.el, node, { actual: !group, font: this.canvasFont, canvasFont: this.canvasFont }, c.comp);
+			if (kv) this.drawKids(c.el, kv);
 			this.faces.tintBackground(c.el);
 			if (group) c.el.setCssStyles({ fontSize: `${Math.round(this.canvasFont * 1.4)}px` });
 			void pending?.then(() => this.faces.tintBackground(c.el));
 		} catch (e) {
 			logError("[overpowered-canvas] infinite map: card", e);
+		}
+	}
+
+	/** The card's children inside it: a table (one column per branch) or a grid of boxes. A tap on one goes to it. */
+	private drawKids(el: HTMLElement, kv: KidsView): void {
+		const t = this.ctx.t;
+		const wrap = el.createDiv({ cls: `opc-imap-kids is-${kv.show}` });
+		wrap.setCssStyles({ top: `${kv.top}px`, padding: `${KIDS_PAD}px` });
+		wrap.style.removeProperty("bottom");
+		wrap.setCssProps({ "--opc-imap-kids-col": `${KIDS_COL}px`, "--opc-imap-kids-row": `${kv.show === "grid" ? KIDS_BOX : KIDS_ROW}px`, "--opc-imap-kids-head": `${KIDS_HEAD}px` });
+		for (const col of kv.cols) {
+			const c = wrap.createDiv({ cls: "opc-imap-kids-col" });
+			c.createDiv({ cls: "opc-imap-kids-head", text: DIR_ARROWS[col.dir], attr: { "aria-label": t(`infiniteMap.dir.${col.dir}`) } });
+			for (const kid of col.ids) {
+				const node = this.canvas.nodes.get(kid);
+				const text = node ? (nodeType(node) === "group" ? (node.label ?? "") : firstLineOf(node.text ?? node.file?.basename ?? "")) : "";
+				const cell = c.createDiv({ cls: "opc-imap-kids-cell", text, attr: { "data-kid": kid } });
+				const color = this.cardColor(kid);
+				if (color) cell.setCssProps({ "--opc-imap-kids-color": color });
+			}
 		}
 	}
 
@@ -1050,6 +1126,13 @@ export class InfiniteMap {
 			this.toggleFold([fold.id]);
 			return;
 		}
+		const kids = this.kidsDot();
+		if (kids && this.focus && Math.hypot(kids.x - x, kids.y - y) <= reach) {
+			this.swallowClick = performance.now() + 300;
+			const box = this.el.getBoundingClientRect();
+			this.kidsMenu([this.focus], box.left + kids.x, box.top + kids.y + 14);
+			return;
+		}
 		const plus = this.plusDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
 		if (plus && this.focus) {
 			this.press = { kind: "plus", id: e.pointerId, card: this.focus, add: plus.add, dir: plus.dir };
@@ -1204,6 +1287,15 @@ export class InfiniteMap {
 		if (this.lastTap.id === p.card && now - this.lastTap.at < DOUBLE_TAP_MS) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(p.card);
+			return;
+		}
+		// A tap on a child shown inside the card (table or grid): to that child.
+		const cell = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(".opc-imap-kids-cell");
+		const kid = cell?.dataset.kid;
+		if (kid && this.placed.has(kid)) {
+			this.lastTap = { id: "", at: 0 };
+			this.focus = kid;
+			this.flyTo(kid);
 			return;
 		}
 		this.lastTap = { id: p.card, at: now };
@@ -1438,7 +1530,17 @@ export class InfiniteMap {
 		const siblings = (this.placed.get(target)?.kids ?? []).filter((k) => !moving.has(k)).map((k) => ({ id: k, dir: this.items.get(k)?.dir ?? "right" }));
 		const first = after !== undefined ? after : afterForDir(siblings, dir);
 		const inherited = this.items.get(target)?.dir ?? shapeBase(this.shape());
-		const mapDir = dir === inherited && this.placed.get(target)?.parent !== WORLD ? undefined : dir;
+		// Children spread toward several ways (a layout, many children): moving one from a branch to
+		// another keeps every other where it is (a branch of 3 up becomes 4, the one beside it 2).
+		const spread = new Set([...siblings.map((x) => x.dir), dir]).size > 1;
+		const mapDir = !spread && dir === inherited && this.placed.get(target)?.parent !== WORLD ? undefined : dir;
+		const keepSiblings = () => {
+			if (!spread) return;
+			for (const sib of siblings) {
+				const n = this.canvas.nodes.get(sib.id);
+				if (n && !this.ctx.data.node(n).get().mapDir) this.ctx.data.node(n).set({ mapDir: sib.dir });
+			}
+		};
 		const size = this.adoptScale(target, moving, first);
 		// A branch that turns (hung across a connector, or moved to another side) turns whole: the
 		// cards in it that grow their own way turn by as much.
@@ -1453,6 +1555,7 @@ export class InfiniteMap {
 			}
 		};
 		const place = (moved: CanvasNodeLike[], resize: boolean) => {
+			keepSiblings();
 			let prev = first;
 			for (const [i, n] of moved.entries()) {
 				turnBranch(n.id);
@@ -1568,6 +1671,34 @@ export class InfiniteMap {
 			out.push({ add: "sibling", x: sx, y: sy });
 		}
 		return out;
+	}
+
+	/** The indicator beside a tapped card with children: how its children are shown (above its top-right corner). */
+	private kidsDot(): { x: number; y: number } | null {
+		const id = this.focus;
+		if (!id || !this.parents.has(id) || this.folded.has(id) || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return null;
+		const s = this.shown.find((v) => v.id === id && v.dom);
+		if (!s) return null;
+		return { x: s.x + s.w + 4, y: s.y - 18 };
+	}
+
+	/** How these cards' children are shown: the map's layout or one of their own; a table or grid inside. */
+	private kidsMenu(ids: string[], x: number, y: number): void {
+		const menu = new Menu();
+		this.kidsItems(menu, ids);
+		menu.showAtPosition({ x, y }, this.el.doc);
+	}
+
+	private kidsItems(m: Menu, mothers: string[]): void {
+		const t = this.ctx.t;
+		const one = mothers.length === 1 ? this.canvas.nodes.get(mothers[0]!) : undefined;
+		const x = one ? this.ctx.data.node(one).get() : undefined;
+		m.addItem((i) => i.setTitle(t("infiniteMap.kids.asMap")).setChecked(!!one && !x?.mapKidsShape).onClick(() => this.setKids(mothers, { mapKidsShape: undefined })));
+		for (const s of MAP_SHAPES) m.addItem((i) => i.setTitle(t(`infiniteMap.shape.${s}` as never)).setChecked(x?.mapKidsShape === s).onClick(() => this.setKids(mothers, { mapKidsShape: s })));
+		m.addSeparator();
+		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.none")).setChecked(!!one && !x?.mapKidsShow).onClick(() => this.setKids(mothers, { mapKidsShow: undefined })));
+		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.table")).setIcon("table").setChecked(x?.mapKidsShow === "table").onClick(() => this.setKids(mothers, { mapKidsShow: "table" })));
+		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.grid")).setIcon("layout-grid").setChecked(x?.mapKidsShow === "grid").onClick(() => this.setKids(mothers, { mapKidsShow: "grid" })));
 	}
 
 	/** Free resizing: the picked branches (not roots) on screen, their frame and its corner handle. */
@@ -1706,6 +1837,17 @@ export class InfiniteMap {
 				const minus = g.createSvg("path");
 				minus.setAttribute("d", `M${b.x - 5} ${b.y}H${b.x + 5}`);
 			}
+		}
+		const kd = this.kidsDot();
+		if (kd) {
+			const g = svg.createSvg("g", { cls: "opc-imap-kids-dot" });
+			const c = g.createSvg("circle");
+			c.setAttribute("cx", String(kd.x));
+			c.setAttribute("cy", String(kd.y));
+			c.setAttribute("r", "11");
+			// A small tree: one line in, three out (how the children are laid out).
+			const path = g.createSvg("path");
+			path.setAttribute("d", `M${kd.x - 6} ${kd.y}H${kd.x - 1}M${kd.x - 1} ${kd.y - 5}V${kd.y + 5}M${kd.x - 1} ${kd.y - 5}H${kd.x + 6}M${kd.x - 1} ${kd.y}H${kd.x + 6}M${kd.x - 1} ${kd.y + 5}H${kd.x + 6}`);
 		}
 		for (const d of this.plusDots()) {
 			const g = svg.createSvg("g", { cls: d.add === "sibling" ? ["opc-imap-plus", "is-sibling"] : "opc-imap-plus" });
@@ -1852,7 +1994,27 @@ export class InfiniteMap {
 				},
 				doc,
 			);
+		// How this card's children are laid out, and whether the card also shows them inside itself.
+		const mothers = ids.filter((i) => this.parents.has(i));
+		if (mothers.length) addSubmenu(menu, t("infiniteMap.kids.menu"), "network", (m) => this.kidsItems(m, mothers), doc);
 		menu.addItem((i) => i.setTitle(t("infiniteMap.showOnBoard")).setIcon("locate").onClick(() => this.showOnBoard(id)));
+	}
+
+	/** A layout of their own for these cards' children, or a table or grid of them inside (one undo step). */
+	setKids(ids: string[], patch: { mapKidsShape?: MapShape; mapKidsShow?: "table" | "grid" }): void {
+		mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				if (!n) continue;
+				// A new layout lays the children out again: those placed by its old one are free again.
+				if ("mapKidsShape" in patch) for (const k of this.placed.get(id)?.kids ?? []) {
+					const kid = this.canvas.nodes.get(k);
+					if (kid && this.ctx.data.node(kid).get().mapDir && !this.ctx.data.node(kid).get().mapHang) this.ctx.data.node(kid).set({ mapDir: undefined });
+				}
+				this.ctx.data.node(n).set(patch);
+			}
+		});
+		this.boardChanged();
 	}
 
 	setScale(ids: string[], f: number): void {
@@ -2305,4 +2467,16 @@ function turnOf(from: MapDir, to: MapDir): number {
 /** A direction turned by quarter turns (clockwise). */
 function turned(dir: MapDir, turn: number): MapDir {
 	return DIR_TURN[(DIR_TURN.indexOf(dir) + turn) % 4]!;
+}
+
+/** A card's first line, without Markdown marks, for a cell. */
+function firstLineOf(text: string): string {
+	const line = text.split("\n").find((l) => l.trim()) ?? "";
+	return line
+		.replace(/^\s*(#+|[-*+]|\d+[.)])\s+/, "")
+		.replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+		.replace(/!?\[\[([^\]]+)\]\]/g, "$1")
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\*\*|__|==|~~|\*|_|`)/g, "")
+		.trim();
 }
