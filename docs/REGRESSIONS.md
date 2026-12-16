@@ -44,4 +44,6 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | schema-bars-follow | A card moved freely onto a bar: the bar steps round it at right angles |
 | schema-group-selection | Group on a selection: side by side in reading order, one box, same level |
 | schema-auto-1216 | Box born with two cards (automatic look, purple), steps round its rows, shrinks when a card leaves; border tap opens the presets menu; bar icon drag takes its level's look (16 Dec) |
+| schema-lasso-carry | A box selected with its cards (lasso) shrinks with them and moves with them, bars and signs too (16 Dec) |
+| R5 (src/regressions/perf.test.ts) | Automatic dots of 2,000 cards found in under 80 ms: the iPad froze 9 s while dragging in Schema mode (16 Dec) |
 | `src/modules/schema/auto.test.ts` | Every drop option on every side, 60 random drops: no overlap, cards stay in their box |
