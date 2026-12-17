@@ -235,6 +235,8 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 				if (keepNormal.get(leaf) === file.path) return;
 				keepNormal.delete(leaf);
 				if (!ctx.settings.openAll && !ctx.settings.notes.includes(file.path)) return;
+				// A note another plugin shows its own way (a MarkMind map, opened as text on purpose) stays as it is.
+				if (app.metadataCache.getFileCache(file)?.frontmatter?.["mindmap-plugin"] !== undefined) return;
 				void leaf.setViewState({ type: SMD_VIEW, state: { file: file.path }, active: true });
 			}),
 		);

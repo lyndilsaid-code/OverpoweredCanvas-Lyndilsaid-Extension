@@ -134,7 +134,7 @@ describe("special layouts", () => {
 			}
 		return out;
 	};
-	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial"] as MapShape[])
+	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake"] as MapShape[])
 		it(`${s}: no card covers another, every child has a connector, sizes shrink`, () => {
 			for (const [n, k, f] of [[7, 2, 0.6], [1, 0, 1], [12, 3, 1]] as const) {
 				const items = shape(tree(n, k, f), s);
@@ -177,5 +177,32 @@ describe("special layouts", () => {
 		expect(items.get("r")!.style).toBeUndefined();
 		expect(dirsOf(items, ["c1-0", "c1-1"])).toEqual(["right", "left"]);
 		expect(overlaps(items)).toEqual([]);
+	});
+	it("org chart: the first children in a row below, everything under them as tree lists", () => {
+		const items = shape(tree(3, 2), "org");
+		expect(dirsOf(items, ["c0", "c1", "c2"])).toEqual(["down", "down", "down"]);
+		expect(items.get("r")!.style).toBeUndefined();
+		expect(items.get("c0")!.style).toBe("outline");
+		expect(overlaps(items)).toEqual([]);
+		const p = layoutTree(items, ["r"]);
+		expect(p.get("c0-0")!.y).toBeGreaterThan(60);
+	});
+	it("chains and snake: each child joined to the one before", () => {
+		for (const s of ["chain-down", "chain-right", "chain-left", "snake"] as MapShape[]) {
+			const p = layoutTree(shape(tree(7), s), ["r"]);
+			for (let i = 1; i < 7; i++) {
+				const prev = p.get(`c${i - 1}`)!;
+				const start = p.get(`c${i}`)!.path![0]!;
+				// The connector starts on the card before (its box, in the mother's units).
+				const inX = start[0] >= prev.x - 1 && start[0] <= prev.x + prev.w * prev.f + 1;
+				const inY = start[1] >= prev.y - 1 && start[1] <= prev.y + prev.h * prev.f + 1;
+				expect(inX && inY, `${s} c${i}`).toBe(true);
+			}
+		}
+		// The snake goes back and forth: a second row comes back the other way.
+		const sn = layoutTree(shape(tree(7), "snake"), ["r"]);
+		const xs = [0, 1, 2, 3, 4, 5, 6].map((i) => sn.get(`c${i}`)!.x);
+		expect(Math.max(...xs.slice(0, 2))).toBeGreaterThan(0);
+		expect(sn.get("c6")!.y).toBeGreaterThan(sn.get("c0")!.y);
 	});
 });

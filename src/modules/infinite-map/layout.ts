@@ -367,7 +367,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 }
 
 /** Layouts that place a card's children in a figure of their own instead of by direction. */
-export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial"] as const;
+export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake"] as const;
 export type MapStyle = (typeof SPECIAL_SHAPES)[number];
 export const isSpecial = (s: string | undefined): s is MapStyle => !!s && (SPECIAL_SHAPES as readonly string[]).includes(s);
 
@@ -491,6 +491,93 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box): v
 			y = p.y + p.sub.maxY * p.f + crossGap(p.f);
 			grow(boxIn(p));
 		}
+		return;
+	}
+	if (style === "chain-down") {
+		// One after the other downward, each joined to the one before; their branches grow to the right.
+		let y = it.h;
+		let from: [number, number] = [it.w / 2, it.h];
+		for (const p of kids) {
+			y += mainGap(p.f) * 0.7;
+			p.x = it.w / 2 - (p.f * p.w) / 2;
+			p.y = y - p.sub.minY * p.f;
+			const top: [number, number] = [p.x + (p.f * p.w) / 2, p.y];
+			p.path = [from, top];
+			from = [top[0], p.y + p.f * p.h];
+			y = p.y + p.sub.maxY * p.f;
+			grow(boxIn(p));
+		}
+		return;
+	}
+	if (style === "chain-right" || style === "chain-left") {
+		// One after the other in a line, each joined to the one before; their branches grow downward.
+		const s = style === "chain-left" ? -1 : 1;
+		let x = s > 0 ? it.w : 0;
+		let from: [number, number] = [x, it.h / 2];
+		for (const p of kids) {
+			x += s * mainGap(p.f) * 0.7;
+			p.x = s > 0 ? x - p.sub.minX * p.f : x - p.sub.maxX * p.f;
+			p.y = it.h / 2 - (p.f * p.h) / 2;
+			const near: [number, number] = [s > 0 ? p.x : p.x + p.f * p.w, p.y + (p.f * p.h) / 2];
+			p.path = [from, near];
+			from = [s > 0 ? p.x + p.f * p.w : p.x, near[1]];
+			x = s > 0 ? p.x + p.sub.maxX * p.f : p.x + p.sub.minX * p.f;
+			grow(boxIn(p));
+		}
+		return;
+	}
+	if (style === "snake") {
+		// The card and its children in rows that go back and forth (a snake), each joined to the one before.
+		const n = kids.length;
+		if (!n) return;
+		const per = Math.max(2, Math.min(6, Math.round(Math.sqrt(n + 1) * 1.3)));
+		const cellW = Math.max(it.w, ...kids.map((p) => (p.sub.maxX - p.sub.minX) * p.f));
+		const rows = Math.ceil((n + 1) / per);
+		const rowH = Array.from({ length: rows }, (_, r) => (r === 0 ? it.h : 0));
+		kids.forEach((p, i) => {
+			const r = Math.floor((i + 1) / per);
+			rowH[r] = Math.max(rowH[r]!, (p.sub.maxY - p.sub.minY) * p.f);
+		});
+		const gx = mainGap(1) * 0.7;
+		const gy = mainGap(1) * 0.9;
+		const ox = it.w / 2 - cellW / 2;
+		const tops: number[] = [];
+		rowH.reduce((y, h, r) => ((tops[r] = y), y + h + gy), 0);
+		const cellOf = (j: number) => {
+			const r = Math.floor(j / per);
+			const c = r % 2 ? per - 1 - (j % per) : j % per;
+			return { r, cx: ox + c * (cellW + gx) + cellW / 2, top: tops[r]! };
+		};
+		// Ends of a card (parent units): where the snake comes in and goes out along its row.
+		let prev = { left: [0, it.h / 2] as [number, number], right: [it.w, it.h / 2] as [number, number], r: 0 };
+		kids.forEach((p, i) => {
+			const cell = cellOf(i + 1);
+			p.x = cell.cx - (p.f * p.w) / 2;
+			p.y = cell.top - p.sub.minY * p.f;
+			const mid = p.y + (p.f * p.h) / 2;
+			const left: [number, number] = [p.x, mid];
+			const right: [number, number] = [p.x + p.f * p.w, mid];
+			const forward = cell.r % 2 === 0;
+			if (cell.r === prev.r) p.path = forward ? [prev.right, left] : [prev.left, right];
+			else {
+				// Round the end of the row, down to the next one (a half circle out past the cards).
+				const goingRight = prev.r % 2 === 0;
+				const a = goingRight ? prev.right : prev.left;
+				const b = goingRight ? right : left;
+				const edge = goingRight ? Math.max(a[0], b[0]) : Math.min(a[0], b[0]);
+				const R = Math.max(10, (b[1] - a[1]) / 2);
+				const cy = (a[1] + b[1]) / 2;
+				const out = goingRight ? 1 : -1;
+				const arc: [number, number][] = [];
+				for (let k = 0; k <= 10; k++) {
+					const t = -Math.PI / 2 + (Math.PI * k) / 10;
+					arc.push([edge + out * (gx / 2 + Math.cos(t) * Math.min(R, gx)), cy + Math.sin(t) * ((b[1] - a[1]) / 2)]);
+				}
+				p.path = [a, ...arc, b];
+			}
+			prev = { left, right, r: cell.r };
+			grow(boxIn(p));
+		});
 		return;
 	}
 	// radial
@@ -660,8 +747,8 @@ export type MapShape = (typeof IMAP_SHAPES)[number];
 
 /** The way branches grow first in a layout (new branches, folded ones). */
 export function shapeBase(shape: MapShape): MapDir {
-	if (shape === "fishbone-left") return "left";
-	if (shape === "timeline") return "down";
+	if (shape === "fishbone-left" || shape === "chain-left") return "left";
+	if (shape === "timeline" || shape === "org" || shape === "chain-down") return "down";
 	if (isSpecial(shape)) return "right";
 	return shape === "both" || shape === "compact" ? "right" : shape === "vertical" ? "down" : shape;
 }
@@ -925,15 +1012,33 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 	 */
 	const applySpecials = () => {
 		const seen = new Set<string>();
-		const walk = (id: string, isRoot: boolean) => {
+		// `deep`: the layout every card under this one takes (a tree list, or the lists under an org chart's row).
+		const walk = (id: string, isRoot: boolean, deep: MapStyle | undefined) => {
 			if (seen.has(id)) return;
 			seen.add(id);
 			const it = items.get(id);
 			if (!it) return;
 			const ks = o.kidsShape?.(id);
-			const style = ks ? (isSpecial(ks) ? ks : undefined) : isSpecial(o.shape) && (isRoot || o.shape === "outline") ? o.shape : undefined;
+			const pick = ks ?? (deep ? undefined : isRoot ? o.shape : undefined);
+			let style: MapStyle | undefined = pick ? (isSpecial(pick) ? pick : undefined) : deep;
+			let next = deep;
+			let row = false;
+			if (pick === "org") {
+				// An org chart: the children in a row below, everything under them as tree lists.
+				style = undefined;
+				row = true;
+				next = "outline";
+			} else if (pick && isSpecial(pick)) next = pick === "outline" ? "outline" : ks ? deep : undefined;
 			it.style = style;
 			const kids = it.kids.filter((k) => items.has(k));
+			if (row)
+				for (const k of kids) {
+					const kid = items.get(k)!;
+					if (own(k)) continue;
+					const turnBy = CLOCKWISE.indexOf("down") - CLOCKWISE.indexOf(kid.dir);
+					kid.dir = "down";
+					if (turnBy) spin(k, turnBy, new Set([id, k]));
+				}
 			if (style)
 				kids.forEach((k, i) => {
 					const kid = items.get(k)!;
@@ -945,8 +1050,10 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 								: i % 2
 									? "left"
 									: "right"
-							: style === "outline"
+							: style === "outline" || style === "chain-down"
 								? "right"
+								: style === "chain-right" || style === "chain-left" || style === "snake"
+									? "down"
 								: style === "radial"
 									? radialDir(i, kids.length)
 									: mine === "up" || mine === "down"
@@ -958,9 +1065,9 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 					kid.dir = d;
 					if (turnBy) spin(k, turnBy, new Set([id, k]));
 				});
-			for (const k of kids) walk(k, false);
+			for (const k of kids) walk(k, false, next);
 		};
-		for (const r of roots) walk(r, true);
+		for (const r of roots) walk(r, true, undefined);
 	};
 	const ownLayouts = () => {
 		if (!o.kidsShape) return;
@@ -972,7 +1079,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 			if (!it) return;
 			const ks = o.kidsShape!(id);
 			const kids = it.kids.filter((k) => items.has(k));
-			if (ks && !isSpecial(ks)) {
+			if (ks && !isSpecial(ks) && ks !== "org") {
 				const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
 				if (free.length) {
 					placed = null;

@@ -1,5 +1,5 @@
 export const id = "imap-special-layouts";
-export const bug = "Infinite mind map special layouts (fishbone right/left, timelines, tree list, radial): no card covers another, every child has its connector from its mother to its own side, branch sizes still shrink, a card's own special layout works";
+export const bug = "Infinite mind map special layouts (fishbone right/left, timelines, tree list, radial, org chart, sequences, snake): no card covers another, every child has its connector from its mother to its own side, branch sizes still shrink, a card's own special layout works";
 
 export async function run(page, h) {
 	const cards = [{ id: "A", text: "Effect", x: 0, y: 0, width: 160, height: 60 }];
@@ -19,7 +19,7 @@ export async function run(page, h) {
 	await page.evaluate(() => window.openMap({ gridSizes: true }));
 	await h.wait(200);
 	const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
-	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial"]) {
+	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake"]) {
 		const st = await page.evaluate(async (shape) => {
 			window.imapSettings.shape = shape;
 			window.imap.refreshAll();
@@ -53,6 +53,11 @@ export async function run(page, h) {
 		if (shape === "fishbone-right" && !(by.D.x > by.B.x && by.B.y + by.B.h < A.y + A.h / 2 && by.C.y > A.y + A.h / 2)) return "fishbone-right: B above, C below, D further right expected";
 		if (shape === "fishbone-left" && !(by.D.x < by.B.x && by.B.x + by.B.w < A.x)) return "fishbone-left: the spine does not go left";
 		if (shape === "timeline" && !(by.B.x > A.x + A.w / 2 && by.C.x + by.C.w < A.x + A.w / 2 && by.C.y > by.B.y && by.B.y > A.y + A.h)) return "timeline: B right, C left and lower expected";
+		if (shape === "org" && !(by.B.y > A.y + A.h && by.C.y === by.B.y && by.B1.y > by.B.y + by.B.h && by.B1.x > by.B.x)) return "org: not a row below with lists under it";
+		if (shape === "chain-down" && !(by.C.y > by.B.y + by.B.h && by.D.y > by.C.y)) return "chain-down: not one after the other downward";
+		if (shape === "chain-right" && !(by.C.x > by.B.x + by.B.w && by.D.x > by.C.x)) return "chain-right: not one after the other to the right";
+		if (shape === "chain-left" && !(by.C.x + by.C.w < by.B.x && by.D.x < by.C.x)) return "chain-left: not one after the other to the left";
+		if (shape === "snake" && !(Math.max(...list.map((x) => x.y)) > A.y + A.h)) return "snake: no second row";
 		if (shape === "outline" && !(by.B.y > A.y + A.h && by.B.x > A.x && by.B1.y > by.B.y + by.B.h && by.B1.x > by.B.x && by.C.y > by.B2.y)) return "outline: not an indented list";
 	}
 	// A card's own special layout, the map's as before.
