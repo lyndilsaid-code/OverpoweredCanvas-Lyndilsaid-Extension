@@ -327,16 +327,41 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 				m.p.x += dx;
 				m.p.y += dy;
 				if (m.p.from) m.p.from = { ...m.p.from, x: m.p.from.x + dx, y: m.p.from.y + dy };
+				// The connectors' run across goes out with the branches, past the group they cleared,
+				// so it never crosses that group's cards or connectors.
+				else if (m.p.stem !== undefined) m.p.stem += Math.abs(horizontal(dir) ? dx : dy);
 				m.box = { minX: m.box.minX + dx, minY: m.box.minY + dy, maxX: m.box.maxX + dx, maxY: m.box.maxY + dy };
 			}
+		};
+		/**
+		 * A group's cards with the run of its connectors across the growth (the stem), which moves
+		 * out with them: a group clear of this never has a connector of the other one under it.
+		 */
+		const zoneOf = (dir: MapDir): Box | null => {
+			const b = boxOf(members[dir]);
+			if (!b) return null;
+			const ax = dir === "right" ? it.w : dir === "left" ? 0 : it.w / 2;
+			const ay = dir === "down" ? it.h : dir === "up" ? 0 : it.h / 2;
+			const D = DIR_VEC[dir];
+			for (const { p } of members[dir]) {
+				if (p.from || p.stem === undefined) continue;
+				const [ex, ey] = childEnd(p);
+				const sx = D.x ? ax + D.x * p.stem : ax;
+				const sy = D.y ? ay + D.y * p.stem : ay;
+				b.minX = Math.min(b.minX, sx, D.x ? sx : ex);
+				b.maxX = Math.max(b.maxX, sx, D.x ? sx : ex);
+				b.minY = Math.min(b.minY, sy, D.y ? sy : ey);
+				b.maxY = Math.max(b.maxY, sy, D.y ? sy : ey);
+			}
+			return b;
 		};
 		const room = crossGap(1);
 		for (let round = 0; round < 3; round++) {
 			let moved = false;
 			for (const v of ["up", "down"] as MapDir[])
 				for (const hz of ["right", "left"] as MapDir[]) {
-					const a = boxOf(members[v]);
-					const b = boxOf(members[hz]);
+					const a = zoneOf(v);
+					const b = zoneOf(hz);
 					if (!a || !b) continue;
 					if (!(a.minX < b.maxX + room && b.minX < a.maxX + room && a.minY < b.maxY + room && b.minY < a.maxY + room)) continue;
 					// What each would need to clear the other.
@@ -601,7 +626,8 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ow
 				const goingRight = prev.r % 2 === 0;
 				const a = goingRight ? prev.right : prev.left;
 				const b = goingRight ? right : left;
-				const edge = goingRight ? Math.max(a[0], b[0]) : Math.min(a[0], b[0]);
+				// Out past the whole row of cells (branches hang under the cards, wider than them).
+				const edge = goingRight ? Math.max(a[0], b[0], ox + (per - 1) * (cellW + gx) + cellW) : Math.min(a[0], b[0], ox);
 				const R = Math.max(10, (b[1] - a[1]) / 2);
 				const cy = (a[1] + b[1]) / 2;
 				const out = goingRight ? 1 : -1;
@@ -640,7 +666,12 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ow
 	let boxes = put();
 	for (let round = 0; round < 30; round++) {
 		const m = crossGap(1);
-		const bad = boxes.some((b, i) => hit(b, own, m) || boxes.some((c, j) => j > i && hit(b, c, m)));
+		// Also when a spoke (center to card) runs through another branch.
+		const spokeHits = (i: number) => {
+			const [ex, ey] = childEnd(kids[i]!);
+			return boxes.some((b, j) => j !== i && segInBox(cx, cy, ex, ey, b));
+		};
+		const bad = boxes.some((b, i) => hit(b, own, m) || boxes.some((c, j) => j > i && hit(b, c, m)) || spokeHits(i));
 		if (!bad) break;
 		R *= 1.12;
 		boxes = put();
@@ -656,6 +687,30 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ow
 		];
 		grow(boxes[i]!);
 	});
+}
+
+/** Does the piece (x0,y0)–(x1,y1) run through the box (not only touch it)? */
+function segInBox(x0: number, y0: number, x1: number, y1: number, b: Box): boolean {
+	let t0 = 0;
+	let t1 = 1;
+	const dx = x1 - x0;
+	const dy = y1 - y0;
+	for (const [p, q] of [
+		[-dx, x0 - b.minX],
+		[dx, b.maxX - x0],
+		[-dy, y0 - b.minY],
+		[dy, b.maxY - y0],
+	] as [number, number][]) {
+		if (Math.abs(p) < 1e-12) {
+			if (q <= 0) return false;
+			continue;
+		}
+		const t = q / p;
+		if (p < 0) t0 = Math.max(t0, t);
+		else t1 = Math.min(t1, t);
+		if (t0 >= t1) return false;
+	}
+	return true;
 }
 
 /** The way a child of a radial layout grows (and faces its parent): by where it sits on the circle. */
@@ -983,9 +1038,9 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 		let bestScore = Infinity;
 		for (const o of options) {
 			free.forEach((k, i) => rel.set(k, o[i]!));
-			// Round a first card, between maps of about the same size, the one spread round it more.
+			// Round a first card, between maps of nearly the same size, the one spread round it more.
 			const used = new Set(o).size;
-			const sc = score(realSize(id, abs)) * (spread && free.length >= 3 ? 1 + 0.06 * Math.max(0, 3 - used) : 1);
+			const sc = score(realSize(id, abs)) * (spread && free.length >= 3 ? 1 + 0.02 * Math.max(0, 3 - used) : 1);
 			if (sc < bestScore - 1e-6) {
 				bestScore = sc;
 				best = o;
@@ -1101,6 +1156,16 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 					const turnBy = CLOCKWISE.indexOf(d) - CLOCKWISE.indexOf(kid.dir);
 					kid.dir = d;
 					if (turnBy) spin(k, turnBy, new Set([id, k]));
+					// In a chain or a snake the links run through each card: its children all grow
+					// its own way (none spread beside it, onto the links).
+					if (style.startsWith("chain") || style === "snake")
+						for (const g of kid.kids) {
+							const gk = items.get(g);
+							if (!gk || own(g) || gk.dir === d) continue;
+							const by = CLOCKWISE.indexOf(d) - CLOCKWISE.indexOf(gk.dir);
+							gk.dir = d;
+							spin(g, by, new Set([id, k, g]));
+						}
 				});
 			for (const k of kids) walk(k, false, next);
 		};
@@ -1160,7 +1225,10 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 				const half = Math.ceil(free.length / 2);
 				// Besides the estimate's best, the branches shared evenly among 2, 3 and 4 directions.
 				const even = [2, 3, 4].filter((g) => free.length >= g).map((g) => splitRuns(free.length, "right", true, Math.floor(free.length / g)));
-				choose(r, kids, free, exts, around(null), "right", [free.map((_, i) => (i < half ? "right" : "left") as MapDir), free.map(() => "right" as MapDir), ...even], true);
+				// And the two-sided and above-and-below ways, so compact is never bigger than those.
+				const fixedR = kids.filter((k) => !free.includes(k)).map((k) => ({ dir: rel.get(k) ?? base, ext: exts.get(k)! }));
+				const sides = (["right", "up"] as MapDir[]).map((d) => bestRuns(it.w, it.h, free.map((k) => exts.get(k)!), fixedR, [d, OPPOSITE[d]]));
+				choose(r, kids, free, exts, around(null), "right", [free.map((_, i) => (i < half ? "right" : "left") as MapDir), free.map(() => "right" as MapDir), ...even, ...sides], true);
 			} else splitRuns(free.length, base, true, o.splitPer).forEach((d, i) => rel.set(free[i]!, d));
 			if (!known && o.cache) o.cache.set(rootKey, { ext: { along: 0, across: 0 }, rel: kids.map((k) => [k, rel.get(k) ?? base]) });
 			applyUnder(r, "right", new Set());

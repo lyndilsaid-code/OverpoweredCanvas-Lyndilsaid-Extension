@@ -213,7 +213,8 @@ recorded layout arranges itself again on the board; the
 and then shows how many cards are hidden (tap it to expand; the board folds the same branch, `collapsed`); the
 lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
-straight (setting); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
+straight (setting), and the layout keeps right-angled connectors from crossing each other or running under a card
+(groups of branches that would meet move further out, with their connectors); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
 zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight text** and **Color text** in the bar mark words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
 in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows the same map in several
 panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into

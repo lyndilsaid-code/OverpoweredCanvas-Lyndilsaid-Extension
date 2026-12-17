@@ -43,6 +43,7 @@ import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
 import { ViewsModal } from "./views-modal";
+import { wireMap, wireProblems, type Problem } from "./wires";
 import { branchMarkdown, textEdits } from "./as-text";
 import { superMdHost, type TextSheets } from "../super-markdown/api";
 import type { ImapView, ImapViewLook } from "../../data/schema";
@@ -2999,6 +3000,12 @@ export class InfiniteMap {
 			if (w) wires[s.id] = this.wirePieces(w);
 		}
 		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map((s) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h })), wires };
+	}
+
+	/** For tests: connectors of the whole map that cross another one or run under a card. */
+	debugWires(): Problem[] {
+		if (this.modelDirty || !this.placed.size) this.build();
+		return wireProblems(wireMap(this.placed));
 	}
 
 	/** The anchor-unit point under a screen point (tests). */
