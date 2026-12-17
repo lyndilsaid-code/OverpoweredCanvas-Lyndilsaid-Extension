@@ -29,6 +29,8 @@ export interface MapItem {
 	kids: string[];
 	/** Hangs on the connector to a sibling (see OpcNode.mapHang) instead of leaving the parent. */
 	hang?: Hang;
+	/** Its children are placed in a special layout (fishbone, timeline…) instead of by direction. */
+	style?: MapStyle;
 }
 
 /** A branch on a piece of the connector to sibling `on`: 0 out of the parent, 1 the stem, 2 into `on`. */
@@ -66,6 +68,8 @@ export interface Placed {
 	from?: { x: number; y: number; hang: Hang };
 	/** A usual child: how far along its growth from the parent's side its connector bends (parent units). */
 	stem?: number;
+	/** A child of a special layout: its connector as points from the parent to it (parent units). */
+	path?: [number, number][];
 }
 
 /** The map's own frame: roots are placed in it. */
@@ -210,13 +214,22 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 		const placedKids: string[] = [];
 		const groups: Record<MapDir, { id: string; p: Placed }[]> = { right: [], left: [], up: [], down: [] };
 		const hung: { id: string; p: Placed; hang: Hang }[] = [];
+		const all: Placed[] = [];
 		for (const kid of it.kids) {
 			const p = place(kid, id);
 			if (!p) continue;
 			placedKids.push(kid);
+			all.push(p);
 			const hang = items.get(kid)?.hang;
 			if (hang && hang.on !== kid && it.kids.includes(hang.on) && !items.get(hang.on)?.hang) hung.push({ id: kid, p, hang });
 			else groups[p.dir].push({ id: kid, p });
+		}
+		if (it.style) {
+			placeSpecial(it.style, it, all, sub);
+			const placed: Placed = { parent, x: 0, y: 0, f, sub, w: it.w, h: it.h, dir: it.dir, kids: placedKids };
+			out.set(id, placed);
+			busy.delete(id);
+			return placed;
 		}
 		// A branch hangs only across its piece (0 and 2 run along the growth, 1 across it) and only
 		// on a sibling laid out the usual way; any other is laid out as a usual child.
@@ -353,6 +366,182 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 	return out;
 }
 
+/** Layouts that place a card's children in a figure of their own instead of by direction. */
+export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial"] as const;
+export type MapStyle = (typeof SPECIAL_SHAPES)[number];
+export const isSpecial = (s: string | undefined): s is MapStyle => !!s && (SPECIAL_SHAPES as readonly string[]).includes(s);
+
+/** The box of a placed branch in its parent's units. */
+function boxIn(p: Placed): Box {
+	return { minX: p.x + p.sub.minX * p.f, minY: p.y + p.sub.minY * p.f, maxX: p.x + p.sub.maxX * p.f, maxY: p.y + p.sub.maxY * p.f };
+}
+
+/**
+ * Places the children of `it` (already laid out, each with its branch) in a special layout, in
+ * `it`'s units, sets each one's connector (`path`) and grows `sub` round them.
+ * - fishbone-right / -left: a spine out of the card's side; the children on bones slanting off it,
+ *   above and below in turn (their side is their direction, up or down);
+ * - timeline-h: the same with straight bones; timeline: a spine down, children right and left;
+ * - outline: children stacked under the card, indented, on a rail (a file list);
+ * - radial: children round the card on a circle, straight connectors.
+ */
+function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box): void {
+	const grow = (b: Box) => {
+		sub.minX = Math.min(sub.minX, b.minX);
+		sub.minY = Math.min(sub.minY, b.minY);
+		sub.maxX = Math.max(sub.maxX, b.maxX);
+		sub.maxY = Math.max(sub.maxY, b.maxY);
+	};
+	for (const p of kids) {
+		p.stem = undefined;
+		p.from = undefined;
+	}
+	if (style === "fishbone-right" || style === "fishbone-left" || style === "timeline-h") {
+		const s = style === "fishbone-left" ? -1 : 1;
+		const cy = it.h / 2;
+		const x0 = s > 0 ? it.w : 0;
+		const gap0 = mainGap(1) * 0.6;
+		const t: Record<"up" | "down", number> = { up: gap0, down: gap0 };
+		let last = -Infinity;
+		for (const p of kids) {
+			const side = p.dir === "down" ? "down" : "up";
+			const rib = mainGap(p.f) * 1.1;
+			const slant = style === "timeline-h" ? 0 : rib * 0.7;
+			// Above: the card's lower side on the bone's end; below: its upper side. Its branch keeps clear of the spine.
+			if (side === "up") {
+				p.y = cy - rib - p.f * p.h;
+				const over = p.y + p.sub.maxY * p.f - (cy - rib / 2);
+				if (over > 0) p.y -= over;
+			} else {
+				p.y = cy + rib;
+				const over = cy + rib / 2 - (p.y + p.sub.minY * p.f);
+				if (over > 0) p.y += over;
+			}
+			const at = (dist: number) => {
+				// The branch's near side `dist` away from the card, along the spine.
+				p.x = s > 0 ? x0 + dist - p.sub.minX * p.f : x0 - dist - p.sub.maxX * p.f;
+				const ex = p.x + (p.f * p.w) / 2;
+				return { ex, sx: ex - s * slant };
+			};
+			let { ex, sx } = at(t[side]);
+			const along = s * (sx - x0);
+			const need = Math.max(0, gap0 / 2 - along, last + crossGap(1) * 2 - along);
+			if (need > 0) ({ ex, sx } = at(t[side] + need));
+			last = s * (sx - x0);
+			t[side] = (s > 0 ? p.x + p.sub.maxX * p.f - x0 : x0 - (p.x + p.sub.minX * p.f)) + crossGap(p.f) * 2;
+			const ey = side === "up" ? p.y + p.f * p.h : p.y;
+			p.path = [
+				[x0, cy],
+				[sx, cy],
+				[ex, ey],
+			];
+			grow(boxIn(p));
+		}
+		return;
+	}
+	if (style === "timeline") {
+		const cx = it.w / 2;
+		const y0 = it.h;
+		const gap0 = mainGap(1) * 0.6;
+		const t: Record<"left" | "right", number> = { left: gap0, right: gap0 };
+		let last = -Infinity;
+		for (const p of kids) {
+			const side = p.dir === "left" ? "left" : "right";
+			const rib = mainGap(p.f) * 0.9;
+			if (side === "right") {
+				p.x = cx + rib;
+				const over = cx + rib / 2 - (p.x + p.sub.minX * p.f);
+				if (over > 0) p.x += over;
+			} else {
+				p.x = cx - rib - p.f * p.w;
+				const over = p.x + p.sub.maxX * p.f - (cx - rib / 2);
+				if (over > 0) p.x -= over;
+			}
+			const at = (dist: number) => {
+				p.y = y0 + dist - p.sub.minY * p.f;
+				return p.y + (p.f * p.h) / 2;
+			};
+			let ey = at(t[side]);
+			const need = Math.max(0, last + crossGap(1) * 2 - (ey - y0));
+			if (need > 0) ey = at(t[side] + need);
+			last = ey - y0;
+			t[side] = p.y + p.sub.maxY * p.f - y0 + crossGap(p.f) * 2;
+			const ex = side === "right" ? p.x : p.x + p.f * p.w;
+			p.path = [
+				[cx, y0],
+				[cx, ey],
+				[ex, ey],
+			];
+			grow(boxIn(p));
+		}
+		return;
+	}
+	if (style === "outline") {
+		const rx = Math.min(it.w / 2, 24);
+		let y = it.h + crossGap(1);
+		for (const p of kids) {
+			p.x = Math.max(rx + 22, rx + 10 - p.sub.minX * p.f);
+			p.y = y - p.sub.minY * p.f;
+			const ey = p.y + (p.f * p.h) / 2;
+			p.path = [
+				[rx, it.h],
+				[rx, ey],
+				[p.x, ey],
+			];
+			y = p.y + p.sub.maxY * p.f + crossGap(p.f);
+			grow(boxIn(p));
+		}
+		return;
+	}
+	// radial
+	const n = kids.length;
+	if (!n) return;
+	const cx = it.w / 2;
+	const cy = it.h / 2;
+	const size = (p: Placed) => Math.hypot((p.sub.maxX - p.sub.minX) * p.f, (p.sub.maxY - p.sub.minY) * p.f);
+	const biggest = Math.max(...kids.map(size));
+	const ring = kids.reduce((a, p) => a + size(p) + crossGap(p.f), 0);
+	let R = Math.max(Math.hypot(it.w, it.h) / 2 + mainGap(1) + biggest / 2, ring / (2 * Math.PI));
+	const put = () =>
+		kids.map((p, i) => {
+			const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
+			const mx = cx + R * Math.cos(a);
+			const my = cy + R * Math.sin(a);
+			p.x = mx - ((p.sub.minX + p.sub.maxX) / 2) * p.f;
+			p.y = my - ((p.sub.minY + p.sub.maxY) / 2) * p.f;
+			return boxIn(p);
+		});
+	const hit = (a: Box, b: Box, m: number) => a.minX < b.maxX + m && b.minX < a.maxX + m && a.minY < b.maxY + m && b.minY < a.maxY + m;
+	const own: Box = { minX: 0, minY: 0, maxX: it.w, maxY: it.h };
+	let boxes = put();
+	for (let round = 0; round < 30; round++) {
+		const m = crossGap(1);
+		const bad = boxes.some((b, i) => hit(b, own, m) || boxes.some((c, j) => j > i && hit(b, c, m)));
+		if (!bad) break;
+		R *= 1.12;
+		boxes = put();
+	}
+	kids.forEach((p, i) => {
+		const [ex, ey] = childEnd(p);
+		const dx = ex - cx;
+		const dy = ey - cy;
+		const k = Math.min(dx ? it.w / 2 / Math.abs(dx) : Infinity, dy ? it.h / 2 / Math.abs(dy) : Infinity, 1);
+		p.path = [
+			[cx + dx * k, cy + dy * k],
+			[ex, ey],
+		];
+		grow(boxes[i]!);
+	});
+}
+
+/** The way a child of a radial layout grows (and faces its parent): by where it sits on the circle. */
+export function radialDir(i: number, n: number): MapDir {
+	const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, n);
+	const c = Math.cos(a);
+	const sn = Math.sin(a);
+	return Math.abs(c) >= Math.abs(sn) - 1e-9 ? (c > 0 ? "right" : "left") : sn > 0 ? "down" : "up";
+}
+
 /** Branch sizes are kept between 1/1000 and 4 of the level above. */
 export function clampScale(f: number): number {
 	return Number.isFinite(f) && f > 0 ? Math.min(4, Math.max(0.001, f)) : 1;
@@ -471,6 +660,9 @@ export type MapShape = (typeof IMAP_SHAPES)[number];
 
 /** The way branches grow first in a layout (new branches, folded ones). */
 export function shapeBase(shape: MapShape): MapDir {
+	if (shape === "fishbone-left") return "left";
+	if (shape === "timeline") return "down";
+	if (isSpecial(shape)) return "right";
 	return shape === "both" || shape === "compact" ? "right" : shape === "vertical" ? "down" : shape;
 }
 
@@ -717,18 +909,62 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 	 * that way, each turning its whole branch with it. Top down, so a card's own layout comes after
 	 * its mother's.
 	 */
+	const spin = (id: string, turnBy: number, guard: Set<string>) => {
+		for (const k of items.get(id)?.kids ?? []) {
+			const kid = items.get(k);
+			if (!kid || guard.has(k)) continue;
+			guard.add(k);
+			if (!own(k)) kid.dir = cw(kid.dir, turnBy);
+			spin(k, turnBy, guard);
+		}
+	};
+	/**
+	 * Special layouts (fishbone, timeline, outline, radial): the map's for its first cards (for
+	 * every card in an outline), a card's own over it. Each child gets the side it sits on, its
+	 * whole branch turned with it. Last and top down, so nothing turns them again.
+	 */
+	const applySpecials = () => {
+		const seen = new Set<string>();
+		const walk = (id: string, isRoot: boolean) => {
+			if (seen.has(id)) return;
+			seen.add(id);
+			const it = items.get(id);
+			if (!it) return;
+			const ks = o.kidsShape?.(id);
+			const style = ks ? (isSpecial(ks) ? ks : undefined) : isSpecial(o.shape) && (isRoot || o.shape === "outline") ? o.shape : undefined;
+			it.style = style;
+			const kids = it.kids.filter((k) => items.has(k));
+			if (style)
+				kids.forEach((k, i) => {
+					const kid = items.get(k)!;
+					const mine = own(k);
+					const d: MapDir =
+						style === "timeline"
+							? mine === "left" || mine === "right"
+								? mine
+								: i % 2
+									? "left"
+									: "right"
+							: style === "outline"
+								? "right"
+								: style === "radial"
+									? radialDir(i, kids.length)
+									: mine === "up" || mine === "down"
+										? mine
+										: i % 2
+											? "down"
+											: "up";
+					const turnBy = CLOCKWISE.indexOf(d) - CLOCKWISE.indexOf(kid.dir);
+					kid.dir = d;
+					if (turnBy) spin(k, turnBy, new Set([id, k]));
+				});
+			for (const k of kids) walk(k, false);
+		};
+		for (const r of roots) walk(r, true);
+	};
 	const ownLayouts = () => {
 		if (!o.kidsShape) return;
 		const seen = new Set<string>();
-		const spin = (id: string, turnBy: number, guard: Set<string>) => {
-			for (const k of items.get(id)?.kids ?? []) {
-				const kid = items.get(k);
-				if (!kid || guard.has(k)) continue;
-				guard.add(k);
-				if (!own(k)) kid.dir = cw(kid.dir, turnBy);
-				spin(k, turnBy, guard);
-			}
-		};
 		const walk = (id: string, isRoot: boolean) => {
 			if (seen.has(id)) return;
 			seen.add(id);
@@ -736,7 +972,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 			if (!it) return;
 			const ks = o.kidsShape!(id);
 			const kids = it.kids.filter((k) => items.has(k));
-			if (ks) {
+			if (ks && !isSpecial(ks)) {
 				const free = kids.filter((k) => !own(k) && !items.get(k)!.hang);
 				if (free.length) {
 					placed = null;
@@ -786,6 +1022,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 			applyUnder(r, "right", new Set());
 		}
 		ownLayouts();
+		applySpecials();
 		return;
 	}
 	const visit = (id: string, dir: MapDir | null) => {
@@ -811,5 +1048,6 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 	};
 	for (const r of roots) visit(r, null);
 	ownLayouts();
+	applySpecials();
 	// Cards in a cycle with no root were left as they were.
 }

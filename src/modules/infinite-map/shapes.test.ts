@@ -105,3 +105,77 @@ describe("map layouts (shapes)", () => {
 		expect(new Set(dirsOf(n, ["c0", "c1", "c2", "c3"]))).toEqual(new Set(["down"]));
 	});
 });
+
+describe("special layouts", () => {
+	/** Every card's box on the board (absolute), from the layout. */
+	const cards = (items: Map<string, MapItem>) => {
+		const placed = layoutTree(items, ["r"]);
+		const abs = new Map<string, { x: number; y: number; k: number }>();
+		const at = (id: string): { x: number; y: number; k: number } => {
+			const known = abs.get(id);
+			if (known) return known;
+			const p = placed.get(id)!;
+			const par = p.parent ? at(p.parent) : { x: 0, y: 0, k: 1 };
+			const k = p.parent ? par.k * p.f : 1;
+			const v = { x: par.x + par.k * p.x, y: par.y + par.k * p.y, k };
+			abs.set(id, v);
+			return v;
+		};
+		return { placed, boxes: [...placed.keys()].map((id) => { const a = at(id); const p = placed.get(id)!; return { id, x: a.x, y: a.y, w: p.w * a.k, h: p.h * a.k }; }) };
+	};
+	const overlaps = (items: Map<string, MapItem>) => {
+		const { boxes } = cards(items);
+		const out: string[] = [];
+		for (let i = 0; i < boxes.length; i++)
+			for (let j = i + 1; j < boxes.length; j++) {
+				const a = boxes[i]!;
+				const b = boxes[j]!;
+				if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) out.push(`${a.id}/${b.id}`);
+			}
+		return out;
+	};
+	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial"] as MapShape[])
+		it(`${s}: no card covers another, every child has a connector, sizes shrink`, () => {
+			for (const [n, k, f] of [[7, 2, 0.6], [1, 0, 1], [12, 3, 1]] as const) {
+				const items = shape(tree(n, k, f), s);
+				expect(overlaps(items)).toEqual([]);
+				const { placed } = cards(items);
+				for (let i = 0; i < n; i++) expect(placed.get(`c${i}`)!.path!.length).toBeGreaterThanOrEqual(2);
+				if (n > 1) expect(placed.get("c1")!.f).toBeCloseTo(f);
+			}
+		});
+	it("fishbone: children above and below in turn, the spine going right (or left)", () => {
+		const items = shape(tree(4), "fishbone-right");
+		expect(dirsOf(items, ["c0", "c1", "c2", "c3"])).toEqual(["up", "down", "up", "down"]);
+		const p = layoutTree(items, ["r"]);
+		expect(p.get("c0")!.y).toBeLessThan(0);
+		expect(p.get("c1")!.y).toBeGreaterThan(60);
+		expect(p.get("c2")!.x).toBeGreaterThan(p.get("c0")!.x);
+		const l = layoutTree(shape(tree(4), "fishbone-left"), ["r"]);
+		expect(l.get("c2")!.x).toBeLessThan(l.get("c0")!.x);
+		expect(l.get("c0")!.x).toBeLessThan(0);
+	});
+	it("timeline: down a spine, right and left in turn, each lower than the last", () => {
+		const items = shape(tree(4), "timeline");
+		expect(dirsOf(items, ["c0", "c1", "c2", "c3"])).toEqual(["right", "left", "right", "left"]);
+		const p = layoutTree(items, ["r"]);
+		const ys = ["c0", "c1", "c2", "c3"].map((id) => p.get(id)!.y);
+		expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+	});
+	it("outline: every level stacked under its card, indented", () => {
+		const items = shape(tree(3, 2), "outline");
+		const p = layoutTree(items, ["r"]);
+		expect(p.get("c0")!.x).toBeGreaterThan(0);
+		expect(p.get("c0")!.y).toBeGreaterThan(60);
+		expect(items.get("c0")!.style).toBe("outline");
+		expect(p.get("c0-0")!.y).toBeGreaterThan(0);
+	});
+	it("a card's own special layout over the map's", () => {
+		const items = tree(3, 3);
+		shapeDirs(items, ["r"], () => undefined, { shape: "right", splitFrom: 0, splitPer: 3, kidsShape: (id) => (id === "c1" ? "timeline" : undefined) });
+		expect(items.get("c1")!.style).toBe("timeline");
+		expect(items.get("r")!.style).toBeUndefined();
+		expect(dirsOf(items, ["c1-0", "c1-1"])).toEqual(["right", "left"]);
+		expect(overlaps(items)).toEqual([]);
+	});
+});

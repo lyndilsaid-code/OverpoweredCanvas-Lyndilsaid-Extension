@@ -143,6 +143,8 @@ interface Wire {
 	my: number;
 	across: boolean;
 	k: number;
+	/** A special layout's connector: its points on screen. */
+	pts?: [number, number][];
 }
 
 /** A place between two siblings (or before the first, after the last), on screen. */
@@ -1018,12 +1020,13 @@ export class InfiniteMap {
 			const w = this.wireOf(id, scr);
 			if (!w) continue;
 			const { ax, ay, bx, by, mx, my, across } = w;
-			if (!byId.has(id) && !byId.has(p.parent) && !segmentNear(ax, ay, bx, by, scr.W, scr.H)) continue;
+			if (!byId.has(id) && !byId.has(p.parent) && !this.wirePieces(w).some(([x1, y1, x2, y2]) => segmentNear(x1, y1, x2, y2, scr.W, scr.H))) continue;
 			g.strokeStyle = this.cardColor(id) ?? line;
 			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * w.k));
 			g.beginPath();
 			g.moveTo(ax, ay);
-			if (edges === "straight") g.lineTo(bx, by);
+			if (w.pts) for (const [x, y] of w.pts.slice(1)) g.lineTo(x, y);
+			else if (edges === "straight") g.lineTo(bx, by);
 			else if (edges === "elbow") {
 				// Right angles, the corners rounded a little (as the board's own connectors).
 				const r = Math.max(0, Math.min(10 * w.k, Math.abs(across ? by - ay : bx - ax) / 2, Math.abs(across ? mx - ax : my - ay)));
@@ -1061,8 +1064,15 @@ export class InfiniteMap {
 		const c = onScreen(this.cam, scr, rel);
 		const q = onScreen(this.cam, scr, prel);
 		if (c.k * Math.max(p.w, p.h) < 0.8) return null;
-		let [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
 		const across = p.dir === "right" || p.dir === "left";
+		if (p.path && p.path.length >= 2) {
+			const pts = p.path.map(([x, y]) => [q.ox + q.k * x, q.oy + q.k * y] as [number, number]);
+			const [ax0, ay0] = pts[0]!;
+			const [bx0, by0] = pts[pts.length - 1]!;
+			const mid = pts[Math.floor((pts.length - 1) / 2)]!;
+			return { id, ax: ax0, ay: ay0, bx: bx0, by: by0, mx: mid[0], my: mid[1], across, k: c.k, pts };
+		}
+		let [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
 		if (p.from) {
 			// Hanging on a sibling's connector: a straight connector from its point there.
 			ax = q.ox + q.k * p.from.x;
@@ -1082,6 +1092,7 @@ export class InfiniteMap {
 	/** The pieces of a connector as drawn (straight lines; a curve as short pieces along it). */
 	private wirePieces(w: Wire): [number, number, number, number][] {
 		const { ax, ay, bx, by, mx, my, across } = w;
+		if (w.pts) return w.pts.slice(1).map(([x, y], i) => [w.pts![i]![0], w.pts![i]![1], x, y]);
 		const style = this.edgeStyle();
 		if (style === "straight") return [[ax, ay, bx, by]];
 		if (style === "elbow")
@@ -1120,7 +1131,7 @@ export class InfiniteMap {
 		let best = null as { d: number; target: DropTarget } | null;
 		for (const s of this.shown) {
 			const p = this.placed.get(s.id);
-			if (!p || p.parent === WORLD || p.from || skip.has(s.id) || skip.has(p.parent)) continue;
+			if (!p || p.parent === WORLD || p.from || p.path || skip.has(s.id) || skip.has(p.parent)) continue;
 			const w = this.wireOf(s.id, scr);
 			if (!w) continue;
 			this.wirePieces(w).forEach(([x1, y1, x2, y2], i, all) => {
@@ -2918,8 +2929,14 @@ export class InfiniteMap {
 	}
 
 	/** For tests and the tutorial: the camera, and the cards on screen with their screen size. */
-	debugState(): { anchor: string; z: number; shown: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[] } {
-		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map((s) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h })) };
+	debugState(): { anchor: string; z: number; shown: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[]; wires: Record<string, [number, number, number, number][]> } {
+		const scr = this.screen();
+		const wires: Record<string, [number, number, number, number][]> = {};
+		for (const s of this.shown) {
+			const w = this.wireOf(s.id, scr);
+			if (w) wires[s.id] = this.wirePieces(w);
+		}
+		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map((s) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h })), wires };
 	}
 
 	/** The anchor-unit point under a screen point (tests). */
