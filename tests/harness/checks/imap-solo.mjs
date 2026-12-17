@@ -1,5 +1,5 @@
 export const id = "imap-solo";
-export const bug = "Infinite mind map zoom: with the zoom button on, a pen tap on a card shows only its branch (as if alone: the card becomes the start of the map; hide only: same directions as in the whole map); a tap beside the cards shows the whole map; a layout for the branch alone does not change the map";
+export const bug = "Infinite mind map zoom: with the zoom button on, a pen or finger tap on a card shows only its branch (as if alone: the card becomes the start of the map; hide only: same directions as in the whole map); a tap beside the cards shows the whole map; a layout for the branch alone does not change the map";
 
 const shown = (page) => page.evaluate(() => Object.fromEntries(window.imap.debugState().shown.map((s) => [s.id, s])));
 const ids = (s) => Object.keys(s).sort().join(",");
@@ -43,21 +43,26 @@ export async function run(page, h) {
 	const z = await shown(page);
 	if (ids(z) !== "B,D,E,F") return `zoom on B shows ${ids(z)}`;
 	if (await page.evaluate(() => window.imap.solo !== "B")) return "the zoomed card is not B";
-	// A finger only moves the view.
+	// A finger tap zooms the same way (reported 17 Dec: with fingers the tool did nothing but fly to the card).
 	await tap("D", "touch");
-	if (ids(await shown(page)) !== "B,D,E,F") return "a finger tap changed the zoom";
+	if (ids(await shown(page)) !== "D,F") return `a finger tap on D with the zoom on shows ${ids(await shown(page))}`;
+	if (await page.evaluate(() => window.imap.solo !== "D")) return "the finger tap did not zoom on D";
+	// A finger tap beside the cards: the whole map again.
+	await tap(null, "touch");
+	if (ids(await shown(page)) !== "A,B,C,D,E,F") return `a finger tap beside the cards shows ${ids(await shown(page))}`;
+	await tap("B");
+	if (ids(await shown(page)) !== "B,D,E,F") return "back to B did not work";
 	// A layout for the branch alone (left), this time only: the map's own layout is unchanged.
-	await page.evaluate(() => {
-		window.imap.soloShape = "left";
-		window.imap.refreshAll();
-	});
-	await h.wait(150);
+	await page.evaluate(() => window.imap.setSoloShape("left"));
+	await h.wait(700);
 	const l = await shown(page);
+	if (!l.D || !l.B) return `after the left layout the zoom shows ${ids(l)} ${JSON.stringify(await page.evaluate(() => ({ cam: window.imap.cam, solo: window.imap.solo, shape: window.imap.soloShape, items: [...window.imap.placed.keys()], st: window.imap.debugState().shown })))}`;
 	if (!(l.D.x < l.B.x)) return `the branch's own layout (left) did not apply: B ${l.B.x}, D ${l.D.x}`;
 	if (await page.evaluate(() => !!window.rootData?.imapShape || Object.values(Object.fromEntries(window.extra)).some((x) => x.mapKidsShape))) return "the layout for the branch alone was written into the map";
 	// A tap beside the cards: the whole map again, the tool still on.
 	await tap(null);
 	const back = await shown(page);
+	if (!back.D || !back.B) return `whole map after the tap beside shows ${ids(back)}`;
 	if (ids(back) !== "A,B,C,D,E,F") return `after a tap beside the cards the map shows ${ids(back)}`;
 	if (!(back.D.x > back.B.x)) return "the whole map kept the branch's layout of the zoom";
 	if (!(await page.evaluate(() => window.imap.soloTool))) return "the tool turned off after the tap beside the cards";
@@ -87,4 +92,16 @@ export async function run(page, h) {
 	// The card menu path (no pen): show only this branch / the whole map.
 	await page.evaluate(() => window.imap.setSoloTool(false));
 	if (ids(await shown(page)) !== "A,B,C,D,E,F") return "turning the tool off left the zoom on";
+	// Branch sizes from the bar: the whole map at 50% each level.
+	await page.evaluate(async () => {
+		window.rootData = { ...(window.rootData ?? {}), imapRatio: 0.5 };
+		window.imap.refreshAll();
+		await new Promise((r) => setTimeout(r, 150));
+	});
+	const half = await shown(page);
+	if (!(Math.abs(half.B.w / half.A.w - 0.5) < 0.02 && Math.abs(half.D.w / half.B.w - 0.5) < 0.02)) return `the map's branch size (50%) did not apply: A ${half.A.w}, B ${half.B.w}, D ${half.D.w}`;
+	await page.evaluate(() => {
+		delete window.rootData.imapRatio;
+		window.imap.refreshAll();
+	});
 }

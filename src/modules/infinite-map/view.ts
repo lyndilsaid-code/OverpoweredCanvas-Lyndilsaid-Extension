@@ -321,6 +321,50 @@ export class InfiniteMap {
 		return this.ctx.data.root(this.canvas).get().imapShape ?? this.host.settings().shape;
 	}
 
+	/**
+	 * How much smaller each level of branches is than the one above: for the whole map (cards
+	 * without a size of their own; "every card" also drops the sizes given by hand), or for the
+	 * children of the card in hand. One undo step each.
+	 */
+	private ratioMenu(x: number, y: number): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		const now = this.ctx.data.root(this.canvas).get().imapRatio ?? 1;
+		const PCTS = [100, 90, 80, 75, 66, 50, 33, 25];
+		menu.addItem((i) => i.setTitle(t("infiniteMap.ratio.map")).setIsLabel?.(true));
+		const setMap = (pct: number, all: boolean) => {
+			mutate(this.ctx, this.canvas, () => {
+				this.ctx.data.root(this.canvas).set({ imapRatio: pct >= 100 ? undefined : pct / 100 });
+				if (all)
+					for (const id of this.placed.keys()) {
+						const n = this.canvas.nodes.get(id);
+						if (n && this.ctx.data.node(n).get().mapScale !== undefined) this.ctx.data.node(n).set({ mapScale: undefined });
+					}
+			});
+			this.boardChanged();
+		};
+		for (const pct of PCTS) menu.addItem((i) => i.setTitle(`${pct}%`).setChecked(Math.abs(now * 100 - pct) < 0.5).onClick(() => setMap(pct, false)));
+		addSubmenu(menu, t("infiniteMap.ratio.all"), "eraser", (m) => {
+			for (const pct of PCTS) m.addItem((i) => i.setTitle(`${pct}%`).onClick(() => setMap(pct, true)));
+		});
+		const card = [this.focus, this.solo].find((c): c is string => !!c && this.parents.has(c));
+		if (card) {
+			menu.addSeparator();
+			menu.addItem((i) => i.setTitle(t("infiniteMap.ratio.kids")).setIsLabel?.(true));
+			const kids = this.placed.get(card)?.kids ?? [];
+			for (const pct of PCTS) menu.addItem((i) => i.setTitle(`${pct}%`).onClick(() => this.setScale(kids, pct / 100)));
+		}
+		menu.showAtPosition({ x, y });
+	}
+
+	/** A layout for the branch shown alone (this time only): laid out again, and the view fits it. */
+	setSoloShape(s: MapShape | null): void {
+		this.soloShape = s;
+		this.refreshAll();
+		this.build();
+		if (this.solo && this.placed.has(this.solo)) this.flyToCamera(this.fitCamera(this.solo));
+	}
+
 	/** The layouts, to pick this map's (one undo step). */
 	private shapeMenu(x: number, y: number): void {
 		const t = this.ctx.t;
@@ -335,10 +379,7 @@ export class InfiniteMap {
 					i
 						.setTitle(t(`infiniteMap.shape.${s}` as never))
 						.setChecked(s === own)
-						.onClick(() => {
-							this.soloShape = s;
-							this.refreshAll();
-						}),
+						.onClick(() => this.setSoloShape(s)),
 				);
 			menu.showAtPosition({ x, y });
 			return;
@@ -443,6 +484,9 @@ export class InfiniteMap {
 		this.soloShape = l.shape ?? null;
 		this.soloModeOver = l.mode ?? null;
 		this.refreshAll();
+		// Laid out in this way now, so the view fits the branch as it will be drawn (not as it was).
+		this.build();
+		this.stopFly();
 		const p = this.placed.get(v.card);
 		if (p) this.cam = this.fitCamera(v.card);
 		this.request();
@@ -711,6 +755,7 @@ export class InfiniteMap {
 		for (const e of edges) if (e.from !== e.to && !parentOf.has(e.to) && nodes.has(e.from)) parentOf.set(e.to, e.from);
 		const settings = this.host.settings();
 		const grid = settings.gridSizes;
+		const mapRatio = this.ctx.data.root(this.canvas).get().imapRatio ?? 1;
 		// The grid's named groups: their cards and contents are one level (the same size).
 		const named = new Set<string>();
 		if (grid) for (const arr of Object.values(this.ctx.data.root(this.canvas).get().tocLayouts ?? {})) for (const card of namedGroups(arr).keys()) named.add(card);
@@ -744,7 +789,7 @@ export class InfiniteMap {
 			const extra = node ? this.ctx.data.node(node).get() : {};
 			const group = node ? nodeType(node) === "group" : false;
 			const parent = parentOf.get(id);
-			let f = clampScale(extra.mapScale ?? 1);
+			let f = clampScale(extra.mapScale ?? mapRatio);
 			if (grid) f = parent === undefined ? 1 : named.has(parent) ? 1 : settings.gridRatio / 100;
 			items.set(id, {
 				id,
@@ -1434,6 +1479,11 @@ export class InfiniteMap {
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
 			if (root) this.flyToCamera(this.fitCamera(root));
 		});
+		if (!this.gridMode() && !this.canvas.readonly)
+			button("scaling", t("infiniteMap.ratio.button"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.ratioMenu(r.left, r.bottom);
+			});
 		button("network", t("infiniteMap.shape.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.shapeMenu(r.left, r.bottom);
@@ -1736,6 +1786,11 @@ export class InfiniteMap {
 			return;
 		}
 		if (p.kind !== "card" || !p.card) {
+			// Zoom tool, a finger tap beside the cards: the whole map again.
+			if (this.soloTool && p.type === "touch" && this.solo) {
+				this.setSolo(null);
+				return;
+			}
 			// A tap on the background: the "+" buttons go.
 			if (this.focus) {
 				this.focus = null;
@@ -1745,6 +1800,13 @@ export class InfiniteMap {
 		}
 		// A hold without moving: the card's menu.
 		if (p.held) return this.cardMenu(p.card, e.clientX, e.clientY);
+		// Zoom tool, a finger tap: as the pen's (only its branch), never the camera flying to the card or editing it.
+		if (this.soloTool) {
+			this.swallowClick = performance.now() + 400;
+			this.lastTap = { id: "", at: 0 };
+			this.setSolo(p.card);
+			return;
+		}
 		const now = performance.now();
 		if (this.lastTap.id === p.card && now - this.lastTap.at < DOUBLE_TAP_MS) {
 			this.lastTap = { id: "", at: 0 };

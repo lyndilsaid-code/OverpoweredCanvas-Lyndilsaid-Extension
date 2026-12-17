@@ -215,6 +215,8 @@ export interface OpcRoot {
 	mapLayouts?: Record<string, MapLayout>;
 	/** Infinite mind map: this map's layout (absent = the one in the settings). See infinite-map/layout.ts. */
 	imapShape?: (typeof IMAP_SHAPES)[number];
+	/** Infinite mind map: each level's size against the level above, for cards without a size of their own (absent = 1). */
+	imapRatio?: number;
 	/** Infinite mind map: saved views (a branch shown alone), in the order saved. See infinite-map/views.ts. */
 	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
