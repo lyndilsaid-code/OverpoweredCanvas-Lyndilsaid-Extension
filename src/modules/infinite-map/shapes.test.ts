@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutTree, shapeDirs, splitRuns, type MapDir, type MapItem, type MapShape } from "./layout";
+import { layoutTree, shapeDirs, runsOf, splitRuns, type MapDir, type MapItem, type MapShape } from "./layout";
 
 const item = (id: string, kids: string[] = [], f = 1, w = 200, h = 60): MapItem => ({ id, w, h, f, dir: "right", kids });
 
@@ -218,5 +218,21 @@ describe("special layouts", () => {
 		// Next cell starts where this one ends.
 		expect(p.get("c1")!.path![0]![1]).toBeCloseTo(cell[2]![1]);
 		expect(p.get("c0-0")!.x).toBeGreaterThan(200);
+	});
+});
+
+describe("children shown as a table inside their card: every 3 one branch", () => {
+	it("runs of 3 in order, toward the spread's ways, again from the first past them", () => {
+		expect(runsOf(2, "right", false)).toEqual(["right", "right"]);
+		expect(runsOf(5, "right", false)).toEqual(["right", "right", "right", "down", "down", "down"].slice(0, 5));
+		expect(runsOf(9, "right", false)).toEqual(["up", "up", "up", "right", "right", "right", "down", "down", "down"]);
+		expect(runsOf(10, "right", false).slice(9)).toEqual(["up"]);
+		expect(new Set(runsOf(12, "right", true))).toEqual(new Set(["right", "down", "left", "up"]));
+	});
+
+	it("a card showing a table gets its children's branches from their order", () => {
+		const m = tree(7, 1);
+		shapeDirs(m, ["r"], () => undefined, { shape: "right", splitFrom: 6, splitPer: 3, kidsRuns: (id) => id === "r" });
+		expect(dirsOf(m, ["c0", "c1", "c2", "c3", "c4", "c5", "c6"])).toEqual(["right", "right", "right", "down", "down", "down", "left"]);
 	});
 });

@@ -15,7 +15,7 @@
  */
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
-import { Component, Menu, Notice, setIcon, type App } from "obsidian";
+import { Component, MarkdownRenderer, Menu, Notice, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { inPolygon } from "../../geometry/ink";
@@ -38,7 +38,7 @@ import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
-import { afterForDir, clampScale, crossGap, layoutTree, MAP_SHAPES, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { afterForDir, clampScale, crossGap, layoutTree, MAP_SHAPES, RUN, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
@@ -70,18 +70,24 @@ const OPPOSITE_DIR: Record<MapDir, MapDir> = { right: "left", left: "right", up:
 const CLOCKWISE_DIRS: MapDir[] = ["up", "right", "down", "left"];
 const DIR_ARROWS: Record<MapDir, string> = { right: "→", left: "←", up: "↑", down: "↓" };
 /** A card's children shown inside it: sizes (card units). */
-const KIDS_COL = 150;
-const KIDS_ROW = 26;
-const KIDS_BOX = 40;
-const KIDS_HEAD = 22;
 const KIDS_PAD = 8;
+/** Room kept for the card's border round a table of its children. */
+const KIDS_BORDER = 12;
+/** A table's entries wrap past this width at the board's text size (as cards do, the auto-resize default), in proportion to their text. */
+const KIDS_MAX_WIDTH = 400;
 
 interface KidsView {
 	show: "table" | "grid";
-	/** One column per branch (direction), clockwise from above. */
-	cols: { dir: MapDir; ids: string[] }[];
-	/** Where it starts below the card's own text. */
-	top: number;
+	/** Every 3 children in order: one column, one branch (its way). */
+	cols: { dir: MapDir; ids: string[]; w: number }[];
+	/** Rows of at most 3 columns (a line between two), with each row's cell heights. */
+	bands: { cols: number[]; rows: number[] }[];
+	/** Text size and line height of the entries (the card's units): the board's, times the children's size. */
+	fs: number;
+	lh: number;
+	/** The table's own size (inside the card's border, below its text). */
+	tw: number;
+	th: number;
 	w: number;
 	h: number;
 }
@@ -108,7 +114,8 @@ interface Shown {
 }
 
 type Press =
-	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean }
+	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean; cell?: string }
+	| { kind: "cell"; id: number; mother: string; kid: string; after: string | null | undefined }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
 	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null }
 	| { kind: "plus"; id: number; card: string; add: "child" | "sibling"; dir?: MapDir }
@@ -892,7 +899,12 @@ export class InfiniteMap {
 			keepOnly(solo);
 			items.get(solo)!.f = 1;
 		}
-		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape });
+		// Cards that show their children inside them (a table, a grid): every 3 children one branch.
+		const kidsShow = (id: string) => {
+			const node = this.canvas.nodes.get(id);
+			return node ? this.ctx.data.node(node).get().mapKidsShow : undefined;
+		};
+		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape, kidsRuns: (id) => !!kidsShow(id) });
 		if (solo && !alone) keepOnly(solo);
 		this.viewStops = stops;
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
@@ -910,21 +922,17 @@ export class InfiniteMap {
 		// as big as the card and that, the children still branching out of it.
 		const kidsViews = new Map<string, KidsView>();
 		for (const [id, it] of items) {
-			const node = this.canvas.nodes.get(id);
-			const show = node ? this.ctx.data.node(node).get().mapKidsShow : undefined;
+			const show = kidsShow(id);
 			if (!show || !it.kids.length) continue;
-			const cols = CLOCKWISE_DIRS.map((dir) => ({ dir, ids: it.kids.filter((k) => items.get(k)?.dir === dir) })).filter((c) => c.ids.length);
-			if (!cols.length) continue;
-			const rows = Math.max(...cols.map((c) => c.ids.length));
-			const top = it.h;
-			const w = Math.max(it.w, cols.length * KIDS_COL + 2 * KIDS_PAD);
-			const h = top + KIDS_HEAD + rows * (show === "grid" ? KIDS_BOX : KIDS_ROW) + 2 * KIDS_PAD;
-			kidsViews.set(id, { show, cols, top, w, h });
-			it.w = w;
-			it.h = h;
+			const kv = this.kidsGeometry(show, it.kids.filter((k) => items.has(k)), items);
+			kv.w = Math.max(it.w, kv.tw + 2 * KIDS_BORDER);
+			kv.h = it.h + kv.th + KIDS_BORDER;
+			kidsViews.set(id, kv);
+			it.w = kv.w;
+			it.h = kv.h;
 		}
 		// A card whose inner table or grid changed is drawn again.
-		const sigOf = (kv: KidsView | undefined, id: string) => (kv ? `${kv.show}|${kv.w}|${kv.h}|${kv.cols.map((c) => `${c.dir}:${c.ids.map((k) => `${k}=${this.canvas.nodes.get(k)?.text ?? ""}`).join(",")}`).join(";")}` : `-${id}`);
+		const sigOf = (kv: KidsView | undefined, id: string) => (kv ? `${kv.show}|${kv.w}|${kv.h}|${kv.fs}|${kv.cols.map((c) => `${c.dir}:${c.w}:${c.ids.map((k) => `${k}=${this.canvas.nodes.get(k)?.text ?? ""}`).join(",")}`).join(";")}` : `-${id}`);
 		for (const id of new Set([...kidsViews.keys(), ...this.kidsViews.keys()])) {
 			const sig = sigOf(kidsViews.get(id), id);
 			if (this.kidsSigs.get(id) === sig) continue;
@@ -1357,7 +1365,16 @@ export class InfiniteMap {
 		const kv = this.kidsViews.get(id);
 		try {
 			const pending = this.faces.fill(c.el, node, { actual: !group, font: this.canvasFont, canvasFont: this.canvasFont }, c.comp);
-			if (kv) this.drawKids(c.el, kv);
+			if (kv) {
+				// The table is part of the card: inside its border, under its text (17 Dec: it hung below the card).
+				const shell = c.el.querySelector<HTMLElement>(":scope > .opc-columns-replica");
+				c.el.setCssProps({ "--opc-card-width": `${it.w}px`, "--opc-card-height": `${it.h}px` });
+				shell?.setCssProps({ "--canvas-node-width": `${it.w}px`, "--canvas-node-height": `${it.h}px` });
+				shell?.setCssStyles({ width: `${it.w}px`, height: `${it.h}px` });
+				const host = shell?.querySelector<HTMLElement>(":scope > .canvas-node-container") ?? c.el;
+				host.addClass("opc-imap-kids-host");
+				this.drawKids(host, kv, c.comp);
+			}
 			this.faces.tintBackground(c.el);
 			if (group) c.el.setCssStyles({ fontSize: `${Math.round(this.canvasFont * 1.4)}px` });
 			void pending?.then(() => this.faces.tintBackground(c.el));
@@ -1366,24 +1383,162 @@ export class InfiniteMap {
 		}
 	}
 
-	/** The card's children inside it: a table (one column per branch) or a grid of boxes. A tap on one goes to it. */
-	private drawKids(el: HTMLElement, kv: KidsView): void {
+	/** The text an entry of a table of children shows: its card's first line (a group's name). */
+	private kidText(kid: string): string {
+		const node = this.canvas.nodes.get(kid);
+		return node ? (nodeType(node) === "group" ? (node.label ?? "") : rawFirstLine(node.text ?? node.file?.basename ?? "")) : "";
+	}
+
+	private measureCtx: CanvasRenderingContext2D | null = null;
+	private measureFont = "";
+
+	/** How wide a text is on one line, and in how many lines it wraps at `width` (the card's units). */
+	private textLines(text: string, font: string, width: number): { one: number; lines: number } {
+		this.measureCtx ??= this.el.doc.createElement("canvas").getContext("2d");
+		const m = this.measureCtx;
+		if (!m) return { one: text.length * 8, lines: 1 };
+		m.font = font;
+		const space = m.measureText(" ").width;
+		let lines = 1;
+		let line = 0;
+		for (const word of text.split(/\s+/).filter(Boolean)) {
+			const w = m.measureText(word).width;
+			if (line && line + space + w > width) {
+				lines++;
+				line = 0;
+			}
+			if (w > width) {
+				lines += Math.ceil(w / width) - 1;
+				line = w % width;
+			} else line += (line ? space : 0) + w;
+		}
+		return { one: m.measureText(text).width, lines };
+	}
+
+	/**
+	 * A table (or grid) of a card's children: every 3 in order one column (their branch), at most 3
+	 * columns a row and a line before the next row. Entries at the board's text size times the
+	 * children's size; a column as wide as its longest entry, up to the width a card wraps at.
+	 */
+	private kidsGeometry(show: "table" | "grid", kids: string[], items: ReadonlyMap<string, MapItem>): KidsView {
+		const f = clampScale(items.get(kids[0]!)?.f ?? 1);
+		const fs = this.canvasFont * f;
+		const lh = Math.round(fs * 1.35 * 100) / 100;
+		const padX = fs * 0.45;
+		const padY = fs * 0.3;
+		const gap = show === "grid" ? fs * 0.4 : 0;
+		if (!this.measureFont) this.measureFont = this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif";
+		const font = `${fs}px ${this.measureFont}`;
+		const maxW = KIDS_MAX_WIDTH * f;
+		const minW = fs * 5;
+		const plain = new Map(kids.map((k) => [k, shownText(this.kidText(k))]));
+		const cols: KidsView["cols"] = [];
+		for (let i = 0; i < kids.length; i += RUN) {
+			const ids = kids.slice(i, i + RUN);
+			const widest = Math.max(0, ...ids.map((k) => this.textLines(plain.get(k)!, font, Infinity).one));
+			cols.push({ dir: items.get(ids[0]!)?.dir ?? "right", ids, w: Math.round(Math.min(maxW, Math.max(minW, widest + 2 * padX + 4))) });
+		}
+		const bands: KidsView["bands"] = [];
+		let tw = 0;
+		let th = 2 * KIDS_PAD;
+		for (let b = 0; b * 3 < cols.length; b++) {
+			const ci = [b * 3, b * 3 + 1, b * 3 + 2].filter((i) => i < cols.length);
+			const rows: number[] = [];
+			for (let r = 0; r < RUN; r++) {
+				let h = 0;
+				for (const i of ci) {
+					const k = cols[i]!.ids[r];
+					if (k) h = Math.max(h, this.textLines(plain.get(k)!, font, cols[i]!.w - 2 * padX - 4).lines * lh + 2 * padY + gap);
+				}
+				if (h) rows.push(Math.ceil(h));
+			}
+			bands.push({ cols: ci, rows });
+			tw = Math.max(tw, ci.reduce((a, i) => a + cols[i]!.w, 0));
+			th += lh + rows.reduce((a, x) => a + x, 0) + (b ? fs * 0.6 : 0);
+		}
+		return { show, cols, bands, fs, lh, tw: Math.ceil(tw + 2 * KIDS_PAD), th: Math.ceil(th), w: 0, h: 0 };
+	}
+
+	/** The card's children inside it, at its bottom: a table or a grid of boxes, links and marks shown as in the cards. A tap on one goes to it. */
+	private drawKids(host: HTMLElement, kv: KidsView, comp: Component): void {
 		const t = this.ctx.t;
-		const wrap = el.createDiv({ cls: `opc-imap-kids is-${kv.show}` });
-		wrap.setCssStyles({ top: `${kv.top}px`, padding: `${KIDS_PAD}px` });
-		wrap.style.removeProperty("bottom");
-		wrap.setCssProps({ "--opc-imap-kids-col": `${KIDS_COL}px`, "--opc-imap-kids-row": `${kv.show === "grid" ? KIDS_BOX : KIDS_ROW}px`, "--opc-imap-kids-head": `${KIDS_HEAD}px` });
-		for (const col of kv.cols) {
-			const c = wrap.createDiv({ cls: "opc-imap-kids-col" });
-			c.createDiv({ cls: "opc-imap-kids-head", text: DIR_ARROWS[col.dir], attr: { "aria-label": t(`infiniteMap.dir.${col.dir}`) } });
-			for (const kid of col.ids) {
-				const node = this.canvas.nodes.get(kid);
-				const text = node ? (nodeType(node) === "group" ? (node.label ?? "") : firstLineOf(node.text ?? node.file?.basename ?? "")) : "";
-				const cell = c.createDiv({ cls: "opc-imap-kids-cell", text, attr: { "data-kid": kid } });
-				const color = this.cardColor(kid);
-				if (color) cell.setCssProps({ "--opc-imap-kids-color": color });
+		const source = this.canvas.view?.file?.path ?? "";
+		const wrap = host.createDiv({ cls: `opc-imap-kids is-${kv.show}` });
+		wrap.setCssStyles({ height: `${kv.th}px`, padding: `${KIDS_PAD}px`, fontSize: `${kv.fs}px`, lineHeight: `${kv.lh}px` });
+		wrap.setCssProps({ "--opc-imap-kids-pad-x": `${kv.fs * 0.45}px`, "--opc-imap-kids-pad-y": `${kv.fs * 0.3}px`, "--opc-imap-kids-gap": `${kv.show === "grid" ? kv.fs * 0.4 : 0}px`, "--opc-imap-kids-sep": `${kv.fs * 0.6}px` });
+		for (const band of kv.bands) {
+			const row = wrap.createDiv({ cls: "opc-imap-kids-band" });
+			for (const ci of band.cols) {
+				const col = kv.cols[ci]!;
+				const c = row.createDiv({ cls: "opc-imap-kids-col", attr: { "data-col": String(ci) } });
+				c.setCssStyles({ width: `${col.w}px` });
+				c.createDiv({ cls: "opc-imap-kids-head", text: DIR_ARROWS[col.dir], attr: { "aria-label": t(`infiniteMap.dir.${col.dir}`) } }).setCssStyles({ height: `${kv.lh}px` });
+				col.ids.forEach((kid, r) => {
+					const cell = c.createDiv({ cls: "opc-imap-kids-cell", attr: { "data-kid": kid } });
+					cell.setCssStyles({ height: `${(band.rows[r] ?? kv.lh) - (kv.show === "grid" ? kv.fs * 0.4 : 0)}px` });
+					const color = this.cardColor(kid);
+					if (color) cell.setCssProps({ "--opc-imap-kids-color": color });
+					const text = cell.createDiv({ cls: "opc-imap-kids-text markdown-rendered" });
+					void MarkdownRenderer.render(this.app, this.kidText(kid), text, source, comp).catch(() => text.setText(this.kidText(kid)));
+				});
 			}
 		}
+	}
+
+	/** Where an entry dragged in a table of children would go: the sibling it would follow (null: first), and the line that shows it. */
+	private cellDrop(mother: string, kid: string, cx: number, cy: number): string | null | undefined {
+		const el = this.cards.get(mother)?.el;
+		const kv = this.kidsViews.get(mother);
+		if (!el || !kv) return undefined;
+		el.querySelector(".opc-imap-kids-drop")?.remove();
+		// The column under the pointer, else the nearest.
+		let best: { col: HTMLElement; d: number } | null = null;
+		for (const col of el.querySelectorAll<HTMLElement>(".opc-imap-kids-col")) {
+			const r = col.getBoundingClientRect();
+			const dx = cx < r.left ? r.left - cx : cx > r.right ? cx - r.right : 0;
+			const dy = cy < r.top ? r.top - cy : cy > r.bottom ? cy - r.bottom : 0;
+			const d = Math.hypot(dx, dy);
+			if (!best || d < best.d) best = { col, d };
+		}
+		if (!best) return undefined;
+		const ci = Number(best.col.dataset.col);
+		const cells = [...best.col.querySelectorAll<HTMLElement>(".opc-imap-kids-cell")].filter((c) => c.dataset.kid !== kid);
+		const above = cells.filter((c) => {
+			const r = c.getBoundingClientRect();
+			return r.top + r.height / 2 < cy;
+		});
+		const before = kv.cols.slice(0, ci).flatMap((c) => c.ids).filter((k) => k !== kid);
+		const after = above.length ? above[above.length - 1]!.dataset.kid! : (before[before.length - 1] ?? null);
+		// The line: under the last entry above, else over the first one.
+		const wrap = el.querySelector<HTMLElement>(".opc-imap-kids");
+		if (wrap) {
+			const wr = wrap.getBoundingClientRect();
+			const cr = best.col.getBoundingClientRect();
+			const ref = above.length ? above[above.length - 1]!.getBoundingClientRect() : cells[0]?.getBoundingClientRect();
+			const y = ref ? (above.length ? ref.bottom : ref.top) : cr.top + cr.height / 2;
+			const k = wr.width / Math.max(1, wrap.offsetWidth);
+			const line = wrap.createDiv({ cls: "opc-imap-kids-drop" });
+			line.setCssStyles({ left: `${(cr.left - wr.left) / k}px`, top: `${(y - wr.top) / k - 1.5}px`, width: `${cr.width / k}px` });
+		}
+		return after;
+	}
+
+	private endCellDrag(mother: string): void {
+		const el = this.cards.get(mother)?.el;
+		el?.querySelector(".opc-imap-kids-drop")?.remove();
+		el?.querySelectorAll(".opc-imap-kids-cell.is-moving").forEach((n) => n.removeClass("is-moving"));
+	}
+
+	/**
+	 * Moves a child among its siblings (an entry dragged in the table inside its mother): its place
+	 * in the outline changes, and with it its column and branch.
+	 */
+	reorderKid(mother: string, kid: string, after: string | null): void {
+		const parent = this.canvas.nodes.get(mother);
+		const node = this.canvas.nodes.get(kid);
+		if (!parent || !node || after === kid) return;
+		mutate(this.ctx, this.canvas, () => recordChild(this.ctx, this.canvas, parent, node, after));
+		this.boardChanged();
 	}
 
 	private dropCard(id: string, c: DomCard): void {
@@ -1702,7 +1857,9 @@ export class InfiniteMap {
 		}
 		const card = this.cardAt(x, y);
 		// The pen moves a card's branch at once (fingers pan the view, or hold a card to move it).
-		const press: Press = { kind: card ? "card" : "pan", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: false, now: !!card && e.pointerType === "pen" };
+		// An entry of a table of children inside the card: held (or with the pen) and moved, it moves in the table.
+		const cell = card ? ((e.target as HTMLElement | null)?.closest?.<HTMLElement>(".opc-imap-kids-cell")?.dataset.kid ?? undefined) : undefined;
+		const press: Press = { kind: card ? "card" : "pan", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: false, now: !!card && e.pointerType === "pen", cell };
 		this.press = press;
 		if (card && e.pointerType !== "mouse")
 			press.timer = this.el.win.setTimeout(() => {
@@ -1742,6 +1899,10 @@ export class InfiniteMap {
 			this.drawOverlay();
 			return;
 		}
+		if (p.kind === "cell") {
+			p.after = this.cellDrop(p.mother, p.kid, e.clientX, e.clientY);
+			return;
+		}
 		if (p.kind === "branch") {
 			p.x = x;
 			p.y = y;
@@ -1762,6 +1923,13 @@ export class InfiniteMap {
 			this.el.win.clearTimeout(p.timer);
 			// A held card (finger, pen) or a card dragged with the mouse: its branch moves.
 			const canMove = p.kind === "card" && p.card && !this.gridMode() && !this.canvas.readonly && (p.held || p.now || p.type === "mouse");
+			if (canMove && p.cell && this.kidsViews.has(p.card!)) {
+				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
+				this.press = { kind: "cell", id: p.id, mother: p.card!, kid: p.cell, after: undefined };
+				this.cards.get(p.card!)?.el.querySelector(`.opc-imap-kids-cell[data-kid="${CSS.escape(p.cell)}"]`)?.addClass("is-moving");
+				this.press.after = this.cellDrop(p.card!, p.cell, e.clientX, e.clientY);
+				return;
+			}
 			if (canMove) {
 				const moving = this.picked.has(p.card!) && this.picked.size > 1 ? this.topPicked() : [p.card!];
 				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
@@ -1788,6 +1956,12 @@ export class InfiniteMap {
 		const y = e.clientY - box.top;
 		if (p.kind === "lasso") {
 			this.finishLasso(p.points, x, y);
+			return;
+		}
+		if (p.kind === "cell") {
+			this.endCellDrag(p.mother);
+			if (p.after !== undefined) this.reorderKid(p.mother, p.kid, p.after);
+			this.swallowClick = performance.now() + 300;
 			return;
 		}
 		if (p.kind === "branch") {
@@ -1863,6 +2037,7 @@ export class InfiniteMap {
 		if (!p) return;
 		if (p.kind === "card" || p.kind === "pan") this.el.win.clearTimeout(p.timer);
 		if (p.kind === "branch") this.endBranchDrag();
+		if (p.kind === "cell") this.endCellDrag(p.mother);
 		this.press = null;
 		this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
 		this.drawOverlay();
@@ -3064,6 +3239,17 @@ function turnOf(from: MapDir, to: MapDir): number {
 /** A direction turned by quarter turns (clockwise). */
 function turned(dir: MapDir, turn: number): MapDir {
 	return DIR_TURN[(DIR_TURN.indexOf(dir) + turn) % 4]!;
+}
+
+/** A card's first line as written (links, marks), without a heading or list mark: an entry of a table of children. */
+function rawFirstLine(text: string): string {
+	const line = text.split("\n").find((l) => l.trim()) ?? "";
+	return line.replace(/^\s*(#+|[-*+]|\d+[.)])\s+/, "").trim();
+}
+
+/** What an entry shows, to measure it: no Markdown marks, HTML tags or link targets. */
+function shownText(md: string): string {
+	return firstLineOf(md.replace(/<[^>]*>/g, "").replace(/\[\[([^\]|#]+)#[^\]|]*/g, "[[$1"));
 }
 
 /** A card's first line, without Markdown marks, for a cell. */

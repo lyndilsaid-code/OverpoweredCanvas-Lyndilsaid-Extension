@@ -249,7 +249,13 @@ body.opc-mod-infinite-map .opc-imap-kids-dot path {
 	stroke-linecap: round;
 	fill: none;
 }
-/* A card's children shown inside it: one column per branch, as a table or as boxes. */
+/* A card's children shown inside it, inside its border under its text: every 3 a column (a branch),
+   at most 3 columns a row, as a table or as boxes. */
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-host {
+	position: relative;
+	box-sizing: border-box;
+	height: 100%;
+}
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids {
 	position: absolute;
 	left: 0;
@@ -257,14 +263,23 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-kids {
 	bottom: 0;
 	box-sizing: border-box;
 	display: flex;
-	gap: 0;
+	flex-direction: column;
+	align-items: center;
 	border-top: 1px solid var(--background-modifier-border);
-	font-size: 13px;
-	line-height: 1.2;
+	overflow: hidden;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-band {
+	display: flex;
+	flex: none;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-band + .opc-imap-kids-band {
+	margin-top: var(--opc-imap-kids-sep);
+	border-top: 2px solid var(--background-modifier-border);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-col {
-	flex: 1 1 var(--opc-imap-kids-col);
+	flex: none;
 	min-width: 0;
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 }
@@ -272,35 +287,49 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-table .opc-imap-kids-col +
 	border-left: 1px solid var(--background-modifier-border);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-head {
-	height: var(--opc-imap-kids-head);
+	flex: none;
 	text-align: center;
 	color: var(--text-muted);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-cell {
-	height: var(--opc-imap-kids-row);
+	flex: none;
 	box-sizing: border-box;
-	padding: 0 6px;
-	display: flex;
-	align-items: center;
+	padding: var(--opc-imap-kids-pad-y) var(--opc-imap-kids-pad-x);
 	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
+	white-space: normal;
+	overflow-wrap: anywhere;
 	cursor: pointer;
+	touch-action: none;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-text,
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-text p {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-table .opc-imap-kids-cell {
 	border-top: 1px solid var(--background-modifier-border);
 	border-left: 3px solid var(--opc-imap-kids-color, transparent);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-grid .opc-imap-kids-col {
-	padding: 0 3px;
+	padding: 0 calc(var(--opc-imap-kids-gap) / 2);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-grid .opc-imap-kids-cell {
-	height: calc(var(--opc-imap-kids-row) - 6px);
-	margin-bottom: 6px;
+	margin-bottom: var(--opc-imap-kids-gap);
 	border: 1px solid var(--opc-imap-kids-color, var(--background-modifier-border));
 	border-radius: var(--radius-s);
 	background: var(--background-primary);
-	white-space: normal;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-cell.is-moving {
+	opacity: 0.4;
+}
+/* Where a dragged entry would go. */
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-drop {
+	position: absolute;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+	pointer-events: none;
 }
 
 /* Saved views: the window that manages them. */
