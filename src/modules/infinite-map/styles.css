@@ -341,3 +341,47 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-grid .opc-imap-kids-cell {
 	color: var(--text-warning);
 	font-size: var(--font-ui-smaller);
 }
+
+/* Where a saved view stops: a sign that opens the deeper view starting there. */
+body.opc-mod-infinite-map .opc-imap-stop-dot circle {
+	fill: var(--interactive-accent);
+	stroke: var(--background-primary);
+	stroke-width: 2;
+}
+body.opc-mod-infinite-map .opc-imap-stop-dot path {
+	stroke: var(--text-on-accent);
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	fill: none;
+}
+/* The arrows that move between cards along the branches. */
+body.opc-mod-infinite-map .opc-imap-arrows {
+	position: absolute;
+	right: var(--size-4-4);
+	bottom: var(--size-4-4);
+	z-index: 3;
+	display: grid;
+	grid-template-columns: repeat(3, 40px);
+	grid-template-rows: repeat(3, 40px);
+	gap: 2px;
+}
+body.opc-mod-infinite-map .opc-imap-arrow {
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-up {
+	grid-area: 1 / 2;
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-left {
+	grid-area: 2 / 1;
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-right {
+	grid-area: 2 / 3;
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-down {
+	grid-area: 3 / 2;
+}

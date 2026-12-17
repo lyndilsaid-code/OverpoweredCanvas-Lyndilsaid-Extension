@@ -215,6 +215,10 @@ export class InfiniteMap {
 	soloShape: MapShape | null = null;
 	/** Shown alone or only the rest hidden, for this zoom (a saved view's way), else as the settings say. */
 	soloModeOver: "alone" | "hide" | null = null;
+	/** Cards that start a deeper saved view, where the view shown now stops. */
+	private viewStops = new Set<string>();
+	/** The on-screen arrows (move between cards along the branches). */
+	private arrows: HTMLElement | null = null;
 	/** The whole map as a tree (for the saved views' index), as last built. */
 	private tree: MapTree = { roots: [], kids: () => [] };
 	/** Where the view was before each jump (a tap, Fit, a new card): the Back button returns there. */
@@ -518,6 +522,99 @@ export class InfiniteMap {
 		new ViewsModal(this.app, this).open();
 	}
 
+	/** The signs on the cards where the view stops (a deeper saved view starts there). */
+	private stopDots(): { id: string; x: number; y: number }[] {
+		const out: { id: string; x: number; y: number }[] = [];
+		for (const s of this.shown) if (this.viewStops.has(s.id) && s.w >= 12) out.push({ id: s.id, x: s.x + s.w + 4, y: s.y + s.h + 4 });
+		return out;
+	}
+
+	/** Opens the saved view that starts at a card (from the sign where the view stops). */
+	enterView(card: string): void {
+		const v = viewOf(this.views(), card);
+		if (v) this.openView(v.id);
+	}
+
+	/**
+	 * One step along the branches from the card in hand (the tapped one, else the zoomed one, else
+	 * the one in the middle): the parent, a child or a sibling, whichever lies that way on screen.
+	 * Past the end of a view: into the deeper view that starts there, or out to the view (or the
+	 * whole map) that holds it.
+	 */
+	step(dir: MapDir): void {
+		const from = [this.focus, this.solo, this.cam.anchor].find((x): x is string => !!x && this.placed.has(x));
+		if (!from) return;
+		const p = this.placed.get(from)!;
+		const near = new Set<string>();
+		if (p.parent && p.parent !== WORLD) {
+			near.add(p.parent);
+			for (const k of this.placed.get(p.parent)?.kids ?? []) if (k !== from) near.add(k);
+		}
+		for (const k of p.kids) near.add(k);
+		const rels = relative(this.placed, from, () => true);
+		const [vx, vy] = dir === "right" ? [1, 0] : dir === "left" ? [-1, 0] : dir === "down" ? [0, 1] : [0, -1];
+		const cx = p.w / 2;
+		const cy = p.h / 2;
+		let best: { id: string; score: number } | null = null;
+		for (const id of near) {
+			const r = rels.get(id);
+			const q = this.placed.get(id);
+			if (!r || !q) continue;
+			const dx = r.tx + (r.s * q.w) / 2 - cx;
+			const dy = r.ty + (r.s * q.h) / 2 - cy;
+			const d = Math.hypot(dx, dy);
+			if (d < 1) continue;
+			const cos = (dx * vx + dy * vy) / d;
+			if (cos < 0.5) continue;
+			const score = d * (2 - cos);
+			if (!best || score < best.score) best = { id, score };
+		}
+		if (best) {
+			this.focus = best.id;
+			this.flyTo(best.id, undefined, true);
+			return;
+		}
+		// The end of a view: in, toward a deeper view, or out, toward the view that holds this one.
+		if (this.viewStops.has(from)) {
+			this.enterView(from);
+			this.focus = from;
+			return;
+		}
+		if (this.solo && from === this.solo) {
+			const outer = this.viewsIndex().find((e) => e.view.card === this.solo)?.under;
+			const holder = outer ? this.views().find((v) => v.id === outer) : undefined;
+			const back = this.solo;
+			if (holder) this.openView(holder.id);
+			else this.setSolo(null);
+			this.focus = back;
+			this.request();
+		}
+	}
+
+	/** The on-screen arrows: shown while the zoom tool is on or a branch is zoomed. */
+	private renderArrows(): void {
+		const want = this.soloTool || !!this.solo;
+		if (!want) {
+			this.arrows?.remove();
+			this.arrows = null;
+			return;
+		}
+		if (this.arrows) return;
+		const pad = this.el.createDiv({ cls: "opc-imap-arrows" });
+		this.arrows = pad;
+		const t = this.ctx.t;
+		for (const [dir, icon] of [["up", "arrow-up"], ["left", "arrow-left"], ["right", "arrow-right"], ["down", "arrow-down"]] as [MapDir, string][]) {
+			const b = pad.createEl("button", { cls: `clickable-icon opc-imap-arrow is-${dir}`, attr: { "aria-label": t(`infiniteMap.step.${dir}` as never) } });
+			setIcon(b, icon);
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				this.step(dir);
+			});
+		}
+	}
+
 	/** The zoom tool on or off (off also shows the whole map again). */
 	setSoloTool(on: boolean): void {
 		this.soloTool = on;
@@ -614,6 +711,9 @@ export class InfiniteMap {
 		// directions it has in the whole map.
 		const solo = this.solo && items.has(this.solo) ? this.solo : null;
 		if (this.solo && !solo) this.solo = null;
+		// Stop at the next saved view: a card that starts a deeper view ends this one (shown, with a sign that opens its view).
+		const viewCards = new Set(this.views().map((v) => v.card));
+		const stops = new Set<string>();
 		const keepOnly = (root: string) => {
 			const keep = new Set<string>();
 			const stack = [root];
@@ -621,7 +721,13 @@ export class InfiniteMap {
 				const k = stack.pop()!;
 				if (keep.has(k)) continue;
 				keep.add(k);
-				stack.push(...(items.get(k)?.kids ?? []));
+				const it = items.get(k);
+				if (k !== root && settings.stopAtViews && viewCards.has(k) && it) {
+					if (it.kids.length) stops.add(k);
+					it.kids = [];
+					continue;
+				}
+				stack.push(...(it?.kids ?? []));
 			}
 			for (const id of [...items.keys()]) if (!keep.has(id)) items.delete(id);
 			roots.splice(0, roots.length, root);
@@ -633,6 +739,7 @@ export class InfiniteMap {
 		}
 		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape });
 		if (solo && !alone) keepOnly(solo);
+		this.viewStops = stops;
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
 			const first = kidsOf.get(id)?.[0];
@@ -1153,15 +1260,15 @@ export class InfiniteMap {
 	}
 
 	/** Glides to card `id` at its 100% (a card of the roots' size at the board's 100%). */
-	flyTo(id: string, then?: () => void): void {
+	flyTo(id: string, then?: () => void, keepZoom = false): void {
 		const p = this.placed.get(id);
 		const rel = this.rels.get(id) ?? relative(this.placed, this.cam.anchor, () => true).get(id);
 		if (!p || !rel) return;
 		const from = rebase(this.cam, id, rel);
 		const W = this.el.clientWidth;
 		const H = this.el.clientHeight;
-		// 100%, unless the card is bigger than the screen: then it fits.
-		const z = Math.min(1, (0.92 * W) / p.w, (0.85 * H) / p.h);
+		// 100%, unless the card is bigger than the screen: then it fits (stepping with the arrows: the zoom of now).
+		const z = keepZoom ? from.z : Math.min(1, (0.92 * W) / p.w, (0.85 * H) / p.h);
 		const to = cameraOn(id, p.w, p.h, z);
 		this.remember();
 		this.stopFly();
@@ -1255,6 +1362,8 @@ export class InfiniteMap {
 				const r = this.bar.getBoundingClientRect();
 				this.looksMenu(r.left, r.bottom);
 			});
+		if (this.views().length) button("between-horizontal-end", t("infiniteMap.views.stop"), () => this.host.updateSettings({ stopAtViews: !this.host.settings().stopAtViews }), this.host.settings().stopAtViews);
+		this.renderArrows();
 		button("list-tree", t("infiniteMap.views.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.viewsMenu(r.left, r.bottom);
@@ -1373,6 +1482,13 @@ export class InfiniteMap {
 		if (fold) {
 			this.swallowClick = performance.now() + 300;
 			this.toggleFold([fold.id]);
+			return;
+		}
+		const stop = this.stopDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
+		if (stop) {
+			this.swallowClick = performance.now() + 300;
+			this.pointers.delete(e.pointerId);
+			this.enterView(stop.id);
 			return;
 		}
 		const kids = this.kidsDot();
@@ -1612,6 +1728,10 @@ export class InfiniteMap {
 		} else if (e.key === "Backspace") {
 			e.preventDefault();
 			this.goBack();
+		}
+		else if (e.key.startsWith("Arrow") && !e.altKey && !e.metaKey && !e.ctrlKey) {
+			e.preventDefault();
+			this.step(e.key.slice(5).toLowerCase() as MapDir);
 		}
 		else if (e.key === "+" || e.key === "=") this.zoomBy(1.4);
 		else if (e.key === "-") this.zoomBy(1 / 1.4);
@@ -2093,6 +2213,16 @@ export class InfiniteMap {
 				const minus = g.createSvg("path");
 				minus.setAttribute("d", `M${b.x - 5} ${b.y}H${b.x + 5}`);
 			}
+		}
+		for (const d of this.stopDots()) {
+			const g = svg.createSvg("g", { cls: "opc-imap-stop-dot" });
+			const c = g.createSvg("circle");
+			c.setAttribute("cx", String(d.x));
+			c.setAttribute("cy", String(d.y));
+			c.setAttribute("r", "11");
+			// A bookmark with an arrow in: another saved view starts here.
+			const path = g.createSvg("path");
+			path.setAttribute("d", `M${d.x - 5} ${d.y}H${d.x + 4}M${d.x + 1} ${d.y - 3}L${d.x + 4} ${d.y}L${d.x + 1} ${d.y + 3}`);
 		}
 		const kd = this.kidsDot();
 		if (kd) {
