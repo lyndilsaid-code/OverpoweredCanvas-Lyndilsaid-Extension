@@ -80,7 +80,7 @@ export async function run(page, h) {
 	if (!(await page.$(".opc-imap-arrows .opc-imap-arrow.is-right"))) return "no on-screen arrows while a view is shown";
 	// The stop turned off: the whole branch.
 	await page.evaluate(() => {
-		window.imap.host.updateSettings({ stopAtViews: false });
+		window.imap.host.updateSettings({ viewLinks: false });
 		window.imap.openView(window.rootData.imapViews.find((v) => v.card === "Pat").id);
 	});
 	await h.wait(200);

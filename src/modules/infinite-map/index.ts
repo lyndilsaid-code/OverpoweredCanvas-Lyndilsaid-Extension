@@ -341,7 +341,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		new Setting(el)
 			.setName(t("infiniteMap.views.stop"))
 			.setDesc(t("infiniteMap.views.stopDesc"))
-			.addToggle((x) => x.setValue(ctx.settings.stopAtViews).onChange((v) => void ctx.updateSettings({ stopAtViews: v })));
+			.addToggle((x) => x.setValue(ctx.settings.viewLinks).onChange((v) => void ctx.updateSettings({ viewLinks: v })));
 		new Setting(el)
 			.setName(t("infiniteMap.adoptSize.name"))
 			.setDesc(t("infiniteMap.adoptSize.desc"))

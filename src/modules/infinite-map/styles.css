@@ -55,9 +55,13 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-card.is-group {
 	text-align: center;
 	border-style: dashed;
 }
-body.opc-mod-infinite-map .opc-imap .opc-imap-card.is-picked {
-	outline: 3px solid var(--interactive-accent);
-	outline-offset: 2px;
+/* Picked cards: a frame in the overlay (a card's own border is an outline, so not an outline). */
+body.opc-mod-infinite-map .opc-imap-picked {
+	fill: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+	stroke: var(--interactive-accent);
+	stroke-width: 3;
+	stroke-dasharray: 7 4;
+	pointer-events: none;
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-card.is-held {
 	box-shadow: 0 0 0 3px var(--interactive-accent), var(--shadow-l);

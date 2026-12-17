@@ -69,3 +69,11 @@ describe("R6 · the drawer never loses entries (16 Dec 15:49: entries he had pla
 		expect(s.trash).toEqual({});
 	});
 });
+
+describe("R7 · deeper saved views are links in the view above (17 Dec 21:50, 22:25, 22:46: they still showed)", () => {
+	it("an old 'Stop at the next saved view' turned off (a bar button easy to tap by mistake) no longer shows deeper views inside", async () => {
+		const { sanitizeInfiniteMap, INFINITE_MAP_DEFAULTS } = await import("../modules/infinite-map/settings");
+		expect(sanitizeInfiniteMap({ stopAtViews: false }, INFINITE_MAP_DEFAULTS).viewLinks).toBe(true);
+		expect(sanitizeInfiniteMap({ viewLinks: false }, INFINITE_MAP_DEFAULTS).viewLinks).toBe(false);
+	});
+});
