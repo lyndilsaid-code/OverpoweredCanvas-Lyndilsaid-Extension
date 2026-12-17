@@ -304,7 +304,11 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-kids-cell {
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-text,
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-text p {
 	margin: 0;
+	font-family: inherit;
 	font-size: inherit;
+	font-weight: inherit;
+	font-style: inherit;
+	letter-spacing: inherit;
 	line-height: inherit;
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids.is-table .opc-imap-kids-cell {
@@ -413,6 +417,12 @@ body.opc-mod-infinite-map .opc-imap-arrow.is-right {
 }
 body.opc-mod-infinite-map .opc-imap-arrow.is-down {
 	grid-area: 3 / 2;
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-view-out {
+	grid-area: 1 / 1;
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-view-in {
+	grid-area: 3 / 3;
 }
 
 /* A branch shown as text (enhanced Markdown sheets) over the map. */

@@ -12,6 +12,10 @@ export async function run(page, h) {
 	await h.board([]);
 	await page.evaluate(({ cards, edges }) => {
 		window.rootData = {};
+		// A theme with its own card font (monospace, bigger, spaced), as on the owner's iPad.
+		const st = document.createElement("style");
+		st.textContent = ".canvas-node .markdown-preview-view { font-family: 'Courier New', monospace; font-size: 23px; letter-spacing: 1.5px; }";
+		document.head.append(st);
 		window.canvasRef.importData({ nodes: cards, edges });
 		window.openMap({});
 	}, { cards, edges });
@@ -45,6 +49,16 @@ export async function run(page, h) {
 	if (!(st.table.left > st.card.right)) return "the table card is not beside its card, where its children grow";
 	if (!st.tableWire || Math.abs(st.tableWire[2] - st.table.left) > 2) return `no connector from the card to its table: ${JSON.stringify(st.tableWire)}`;
 	if (st.cols.join("|") !== "K0K1K2|K3K4K5|K6K7K8|K9") return `columns of 3 in order expected, got ${st.cols.join("|")}`;
+	// 17 Dec 21:40: the entries in the cards' own font and size, not the interface's.
+	const font = await page.evaluate(() => {
+		const pick = (el) => {
+			const cs = el && getComputedStyle(el);
+			return cs ? `${cs.fontFamily} ${cs.fontSize} ${cs.letterSpacing}` : "none";
+		};
+		return { cell: pick(document.querySelector('.opc-imap-kids-cell[data-kid="K1"] .opc-imap-kids-text')), card: pick(document.querySelector('.opc-imap-card[data-id="K1"] .markdown-preview-view')) };
+	});
+	if (font.card === "none") return "the child card K1 is not on screen to compare its font";
+	if (font.cell !== font.card) return `table entries are not in their cards' font: entry ${font.cell}, card ${font.card}`;
 	if (st.bands !== 2) return `rows of 3 columns expected (2 rows), got ${st.bands}`;
 	if (JSON.stringify(st.dir) !== JSON.stringify({ K0: "up", K3: "right", K6: "down", K9: "up" })) return `each column one branch expected, got ${JSON.stringify(st.dir)}`;
 	// Drag K0 (pen) below K4: the order and the branches follow.
