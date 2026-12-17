@@ -197,6 +197,10 @@ views and ways, changes their layout and mode, opens and deletes them.
 deeper saved view starts; that card ends it, with a round sign that opens the deeper view. **Arrows** (on screen while
 zooming, or the arrow keys) move to the parent, a child or a sibling, whichever lies that way; past the end of a view
 they go into the deeper view, and back from its start to the view that holds it.
+**Show this branch as text** (bar): the zoomed branch (else the tapped card's, else the map in view) on enhanced
+Markdown sheets, the first card a heading and the others list items by level, with the sheets' zoom, levels and pen;
+changing the words of a line changes its card (adding, removing or moving lines is left to the map); **Back to the
+map** returns to it as it was.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the

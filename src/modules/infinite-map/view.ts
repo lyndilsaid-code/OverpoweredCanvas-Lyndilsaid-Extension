@@ -43,6 +43,8 @@ import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
 import { ViewsModal } from "./views-modal";
+import { branchMarkdown, textEdits } from "./as-text";
+import { superMdHost, type TextSheets } from "../super-markdown/api";
 import type { ImapView, ImapViewLook } from "../../data/schema";
 
 /** A group is shown as its name: a box of this size (card units). */
@@ -217,6 +219,8 @@ export class InfiniteMap {
 	soloModeOver: "alone" | "hide" | null = null;
 	/** Cards that start a deeper saved view, where the view shown now stops. */
 	private viewStops = new Set<string>();
+	/** A branch shown as text (the enhanced Markdown view) over the map, until "Back to the map". */
+	private textView: { el: HTMLElement; sheets: TextSheets | null; ids: string[] } | null = null;
 	/** The on-screen arrows (move between cards along the branches). */
 	private arrows: HTMLElement | null = null;
 	/** The whole map as a tree (for the saved views' index), as last built. */
@@ -589,6 +593,80 @@ export class InfiniteMap {
 			this.focus = back;
 			this.request();
 		}
+	}
+
+	/** The branch in hand: the zoomed one, else the tapped card's, else the whole map in view. */
+	private branchInHand(): string | null {
+		if (this.solo && this.placed.has(this.solo)) return this.solo;
+		if (this.focus && this.placed.has(this.focus)) return this.focus;
+		if (this.placed.has(this.cam.anchor)) return this.rootOf(this.cam.anchor);
+		return this.roots[0] ?? null;
+	}
+
+	/** Shows the branch in hand as text on enhanced Markdown sheets; a change of words goes back to its card. */
+	async showAsText(): Promise<void> {
+		const mount = superMdHost.mount;
+		const root = this.branchInHand();
+		if (!mount || !root || this.textView) return;
+		const t = this.ctx.t;
+		const textOf = (id: string) => {
+			const node = this.canvas.nodes.get(id);
+			if (!node) return "";
+			const type = nodeType(node);
+			if (type === "text") return node.text ?? "";
+			const file = (node as { file?: { basename?: string } }).file;
+			return file?.basename ?? (node as { label?: string }).label ?? "";
+		};
+		const b = branchMarkdown(root, (id) => this.placed.get(id)?.kids ?? [], textOf);
+		const wrap = this.el.createDiv({ cls: "opc-imap-text" });
+		const head = wrap.createDiv({ cls: "opc-imap-text-bar" });
+		const back = head.createEl("button", { cls: "opc-imap-text-back", text: t("infiniteMap.text.back") });
+		setIcon(back.createSpan({ cls: "opc-imap-text-back-icon" }), "arrow-left");
+		back.prepend(back.lastChild!);
+		back.addEventListener("click", (e) => {
+			e.preventDefault();
+			this.closeText();
+		});
+		head.createSpan({ cls: "opc-imap-text-hint", text: t("infiniteMap.text.hint") });
+		const body = wrap.createDiv({ cls: "opc-imap-text-body" });
+		const view: { el: HTMLElement; sheets: TextSheets | null; ids: string[] } = { el: wrap, sheets: null, ids: b.ids };
+		this.textView = view;
+		this.renderBar();
+		const write = (before: string, after: string) => {
+			const edits = textEdits(view.ids, before, after);
+			if (!edits) {
+				new Notice(t("infiniteMap.text.onlyWords"));
+				this.el.win.setTimeout(() => void view.sheets?.setText(before), 0);
+				return;
+			}
+			if (!edits.size) return;
+			mutate(this.ctx, this.canvas, () => {
+				for (const [id, text] of edits) {
+					const node = this.canvas.nodes.get(id);
+					if (node && nodeType(node) === "text") node.setData({ ...node.getData(), text });
+				}
+			});
+			this.boardChanged();
+		};
+		const path = this.canvas.view?.file?.path ?? "";
+		try {
+			view.sheets = await mount(body, b.text, path, write);
+		} catch (error) {
+			logError("[overpowered-canvas] infinite map: show as text", error);
+			this.closeText();
+		}
+		if (this.textView !== view) view.sheets?.destroy();
+	}
+
+	/** Back to the map from the branch's text. */
+	closeText(): void {
+		const v = this.textView;
+		if (!v) return;
+		this.textView = null;
+		v.sheets?.destroy();
+		v.el.remove();
+		this.refreshAll();
+		this.el.focus({ preventScroll: true });
 	}
 
 	/** The on-screen arrows: shown while the zoom tool is on or a branch is zoomed. */
@@ -1364,6 +1442,7 @@ export class InfiniteMap {
 			});
 		if (this.views().length) button("between-horizontal-end", t("infiniteMap.views.stop"), () => this.host.updateSettings({ stopAtViews: !this.host.settings().stopAtViews }), this.host.settings().stopAtViews);
 		this.renderArrows();
+		if (superMdHost.mount) button("file-text", t("infiniteMap.text.button"), () => void this.showAsText(), !!this.textView);
 		button("list-tree", t("infiniteMap.views.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.viewsMenu(r.left, r.bottom);
@@ -1457,7 +1536,7 @@ export class InfiniteMap {
 	}
 
 	private onDown = (e: PointerEvent) => {
-		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-imap-text")) return;
 		if (this.editing) this.editing.input.blur();
 		if (e.pointerType === "mouse" && e.button !== 0) return;
 		// No emulated mouse after a finger or the pen: it would take the focus from an editor that
@@ -1700,7 +1779,7 @@ export class InfiniteMap {
 	};
 
 	private onWheel = (e: WheelEvent) => {
-		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor")) return;
+		if ((e.target as HTMLElement).closest(".opc-imap-bar, .opc-imap-editor, .opc-imap-text")) return;
 		e.preventDefault();
 		this.stopFly();
 		const box = this.el.getBoundingClientRect();
@@ -1721,6 +1800,13 @@ export class InfiniteMap {
 
 	private onKey = (e: KeyboardEvent) => {
 		if (this.editing) return;
+		if (this.textView) {
+			if (e.key === "Escape" && !(e.target as HTMLElement).closest?.("textarea")) {
+				e.preventDefault();
+				this.closeText();
+			}
+			return;
+		}
 		if (e.key === "Escape") {
 			e.preventDefault();
 			if (this.picking) this.togglePicking();
@@ -2818,6 +2904,8 @@ export class InfiniteMap {
 	// ---------- the end ----------
 
 	destroy(): void {
+		this.textView?.sheets?.destroy();
+		this.textView = null;
 		this.destroyed = true;
 		this.stopFly();
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);

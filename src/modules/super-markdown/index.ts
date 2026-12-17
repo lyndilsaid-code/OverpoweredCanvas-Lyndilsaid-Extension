@@ -5,7 +5,9 @@
  * icon in a note's header switches between the normal and the enhanced view; the choice is kept
  * per note.
  */
-import { MarkdownView, Setting, TFile, type WorkspaceLeaf } from "obsidian";
+import { Component, MarkdownRenderer, MarkdownView, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
+import { superMdHost } from "./api";
+import { MdSurface } from "./surface";
 import { defineModule } from "../../core/module";
 import { PAPER_FORMATS } from "../paper/layout";
 import { inkPath } from "./ink";
@@ -159,6 +161,37 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			void view.leaf.setViewState({ type: "markdown", state: { file: file.path, mode: "preview" }, active: true });
 		};
 		ctx.registerView(SMD_VIEW, (leaf) => new SuperMdView(leaf, ctx, toNormal));
+		// A text that is not a file (a mind map's branch): the same sheets, edits handed back.
+		superMdHost.mount = async (parent, text, sourcePath, write) => {
+			const surface = new MdSurface(parent, {
+				t: ctx.t,
+				settings: () => ctx.settings,
+				saveTool: (patch) => void ctx.updateSettings(patch),
+				render: (markdown, el, owner) => MarkdownRenderer.render(app, markdown, el, sourcePath, owner),
+				component: () => new Component(),
+				write,
+				saveInk: () => undefined,
+				saveAttachment: async (name, data) => {
+					const path = await app.fileManager.getAvailablePathForAttachment(name, sourcePath);
+					const file = await app.vault.createBinary(path, data);
+					return app.metadataCache.fileToLinktext(file, sourcePath, true);
+				},
+				createDrawing: () => Promise.reject(new Error("no drawings here")),
+				openDrawing: (link) => void app.workspace.openLinkText(link, sourcePath, "split"),
+				openLink: (href, newTab) => void app.workspace.openLinkText(href, sourcePath, newTab),
+				openPartCanvas: () => Promise.reject(new Error("no parts here")),
+				copyText: (x) => void navigator.clipboard?.writeText(x).catch(() => {}),
+				noteNames: () => [],
+				isSelf: (path) => !path,
+				notice: (m) => new Notice(m),
+				isDark: () => activeDocument.body.hasClass("theme-dark"),
+			});
+			await surface.setText(text);
+			return { el: surface.el, setText: (x) => surface.setText(x), destroy: () => surface.destroy() };
+		};
+		ctx.register(() => {
+			superMdHost.mount = null;
+		});
 		const views = () => app.workspace.getLeavesOfType(SMD_VIEW).map((l) => l.view).filter((v): v is SuperMdView => v instanceof SuperMdView);
 
 		ctx.addCommand({
