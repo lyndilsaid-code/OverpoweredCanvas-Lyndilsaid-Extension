@@ -18,7 +18,7 @@ export interface InkStroke extends Stroke {
 	k: number;
 	a: InkAnchor;
 	/** Phase 7: the word it was drawn by (its text, which of the same, and where that word was from the block's corner, sheet px): when the block's text changes, the stroke follows the word. */
-	w?: { q: string; n: number; dx: number; dy: number };
+	w?: { q: string; n: number; dx: number; dy: number; h?: number };
 }
 
 export const MARK_KINDS = ["box", "ellipse", "underline", "highlight", "divider"] as const;

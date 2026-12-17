@@ -103,6 +103,13 @@ export async function run(page) {
 	const u3 = m.find((x) => x.kind === "underline");
 	if (qq.length >= 2 && u3.rects.length < 2) return "the underline did not wrap with its words";
 	if (Math.abs(u3.rects[0].x + base.left - qq[0].left) > 3) return "the underline is not under its words after the text grew";
+	// The free stroke grows with its word, round it (it keeps the same place against the word).
+	const r3 = (await word("running"))[0];
+	const freeAt3 = await page.evaluate((id) => window.smd.debugStrokeAt(id), free[0].id);
+	const ratio = (r3.bottom - r3.top) / (r2.bottom - r2.top);
+	const want = { x: (freeAt2.x + base.left - r2.left) * ratio, y: (freeAt2.y + base.top - r2.top) * ratio };
+	const got = { x: freeAt3.x + base.left - r3.left, y: freeAt3.y + base.top - r3.top };
+	if (ratio < 1.5 || Math.abs(got.x - want.x) > 3 || Math.abs(got.y - want.y) > 3) return `the free stroke did not grow with its word (ratio ${ratio.toFixed(2)}, at ${JSON.stringify(got)}, expected ${JSON.stringify(want)})`;
 	await page.evaluate(async () => {
 		window.smdSettings.scale = 1;
 		window.smd.refresh();

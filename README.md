@@ -406,7 +406,7 @@ back) or ↗ for another note; a link to a heading of the note goes there in the
 Pen on the text: with the pen, a loop round words becomes a box or a circle round them, a line under words an
 underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
 between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
-follow the word nearest them (each kind, the line width and the following can be turned off in the settings).
+follow the word nearest them and grow or shrink with its text size (each kind, the line width and the following can be turned off in the settings).
 **Zoom on a line**: with the zoom button on the bar, a pen tap on a line shows only it and the lines under it, laid out
 as if they were the whole note (starting from the left edge, numbers, colors and indents counted again from it; setting:
 or only hide the rest, nothing moving); fingers still move the view, a pen tap outside or **Show the whole note** brings

@@ -272,7 +272,7 @@ export class MdSurface {
 	private convStart: number | null = null;
 	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
 	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
-	private strokeShift = new Map<InkStroke, { x: number; y: number }>();
+	private strokeShift = new Map<InkStroke, { x: number; y: number; s: number }>();
 	/** Phase 6: the names automatic links look for (made again when notes change), and the signs at the sheets' edges. */
 	private linkIndex: LinkIndex | null = null;
 	private linkVersion = 0;
@@ -821,7 +821,7 @@ export class MdSurface {
 	// ---------- ink ----------
 
 	/** A stroke's corner in sheet px from the top of the first sheet (its block's corner, or its sheet's). */
-	private origin(s: InkStroke): { x: number; y: number } | null {
+	private origin(s: InkStroke): { x: number; y: number; k: number } | null {
 		let i = this.strokeBlock.get(s);
 		if (i === undefined) i = resolveAnchor(this.blocks, s.a, (k) => !!this.flow.placed[k]);
 		if (i >= 0) {
@@ -829,11 +829,11 @@ export class MdSurface {
 			if (!p) return null;
 			const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
 			const shift = this.strokeShift.get(s);
-			return { x: at.x + p.x + (shift?.x ?? 0), y: at.y + p.y + (shift?.y ?? 0) };
+			return { x: at.x + p.x + (shift?.x ?? 0), y: at.y + p.y + (shift?.y ?? 0), k: s.k * (shift?.s ?? 1) };
 		}
 		if ("s" in s.a) {
 			const at = this.pos[Math.min(s.a.s, this.pos.length - 1)];
-			return at ? { ...at } : null;
+			return at ? { x: at.x, y: at.y, k: s.k } : null;
 		}
 		return null;
 	}
@@ -867,7 +867,7 @@ export class MdSurface {
 			const o = this.origin(s);
 			if (!o) continue;
 			const geom = strokeGeom(s);
-			const k = s.k;
+			const k = o.k;
 			const x0 = (o.x + geom.minX * k - x) * z;
 			const x1 = (o.x + geom.maxX * k - x) * z;
 			const y0 = (o.y + geom.minY * k - y) * z;
@@ -976,7 +976,7 @@ export class MdSurface {
 		};
 		// The word nearest the stroke: after an edit, the stroke follows it.
 		const near = index >= 0 ? this.nearestWord(index, pts) : null;
-		if (near) stroke.w = { q: near.q, n: near.n, dx: Math.round((near.x - ox) * 100) / 100, dy: Math.round((near.y - oy) * 100) / 100 };
+		if (near) stroke.w = { q: near.q, n: near.n, dx: Math.round((near.x - ox) * 100) / 100, dy: Math.round((near.y - oy) * 100) / 100, h: Math.round(near.h * 100) / 100 };
 		const before = [...this.inkFile.strokes];
 		this.inkFile.strokes.push(stroke);
 		this.strokeBlock.set(stroke, index);
@@ -991,8 +991,8 @@ export class MdSurface {
 		const keep = this.inkFile.strokes.filter((s) => {
 			const o = this.origin(s);
 			if (!o) return true;
-			const local = { x: (p.x - o.x) / s.k, y: (p.y - o.y) / s.k };
-			return !hitsStroke(local, r / s.k, unpack(s.pts), s.size);
+			const local = { x: (p.x - o.x) / o.k, y: (p.y - o.y) / o.k };
+			return !hitsStroke(local, r / o.k, unpack(s.pts), s.size);
 		});
 		const marks = this.inkFile.marks ?? [];
 		const em = this.em();
@@ -1922,9 +1922,12 @@ export class MdSurface {
 			if (!r) continue;
 			const o = this.pos[p.sheet] ?? { x: 0, y: 0 };
 			const q = map(r.left, r.top);
-			const dx = q.x - (o.x + p.x) - s.w.dx;
-			const dy = q.y - (o.y + p.y) - s.w.dy;
-			if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) this.strokeShift.set(s, { x: dx, y: dy });
+			// The word's size now against when it was drawn: the stroke grows or shrinks with the text, round the word.
+			const hNow = r.height / map.scale;
+			const sc = s.w.h && hNow > 0 && Math.abs(hNow / s.w.h - 1) > 0.02 ? hNow / s.w.h : 1;
+			const dx = q.x - (o.x + p.x) - s.w.dx * sc;
+			const dy = q.y - (o.y + p.y) - s.w.dy * sc;
+			if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || sc !== 1) this.strokeShift.set(s, { x: dx, y: dy, s: sc });
 		}
 	}
 
@@ -1981,7 +1984,7 @@ export class MdSurface {
 	}
 
 	/** The word nearest a stroke's middle (its text, which of the same, and its corner, sheet px). */
-	private nearestWord(index: number, pts: InkPoint[]): { q: string; n: number; x: number; y: number } | null {
+	private nearestWord(index: number, pts: InkPoint[]): { q: string; n: number; x: number; y: number; h: number } | null {
 		if (!this.settings.reanchor) return null;
 		const found = this.wordsOf(index);
 		if (!found?.words.length) return null;
@@ -1997,7 +2000,7 @@ export class MdSurface {
 			}
 		}
 		const q = found.ti.text.slice(best.start, best.end);
-		return { q, n: occurrenceAt(found.ti.text, q, best.start), x: best.x, y: best.y };
+		return { q, n: occurrenceAt(found.ti.text, q, best.start), x: best.x, y: best.y, h: best.h };
 	}
 
 	/** The word marks, drawn from where their words are now. */
@@ -2765,7 +2768,7 @@ export class MdSurface {
 		const o = s ? this.origin(s) : null;
 		if (!s || !o) return null;
 		const pts = unpack(s.pts);
-		return { x: (o.x + (pts[0]?.x ?? 0) * s.k - this.cam.x) * this.cam.z, y: (o.y + (pts[0]?.y ?? 0) * s.k - this.cam.y) * this.cam.z };
+		return { x: (o.x + (pts[0]?.x ?? 0) * o.k - this.cam.x) * this.cam.z, y: (o.y + (pts[0]?.y ?? 0) * o.k - this.cam.y) * this.cam.z };
 	}
 
 	/** Where a block is on screen (view px), for tests and the tutorial. */
