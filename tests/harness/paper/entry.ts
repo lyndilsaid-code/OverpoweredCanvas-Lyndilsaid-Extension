@@ -117,3 +117,15 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 	await new Promise((r) => setTimeout(r, 50));
 	return true;
 };
+
+// The infinite mind map on the same stub board (cards and edges from setup + importData).
+import { InfiniteMap } from "../../../src/modules/infinite-map/view";
+import { INFINITE_MAP_DEFAULTS } from "../../../src/modules/infinite-map/settings";
+(window as any).openMap = (settings: any = {}) => {
+	const s: any = { ...INFINITE_MAP_DEFAULTS, ...settings };
+	document.body.classList.add("opc-mod-infinite-map");
+	const map = new InfiniteMap(ctx.app, ctx, canvas, { settings: () => s, updateSettings: (p: any) => { Object.assign(s, p); map.refreshAll(); }, close() {} });
+	for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"]) ctx.on(ev, () => map.boardChanged());
+	Object.assign(window as any, { imap: map, imapSettings: s });
+	return true;
+};

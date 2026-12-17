@@ -331,6 +331,14 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			.setDesc(t("infiniteMap.splitPer.desc"))
 			.addSlider((x) => x.setLimits(2, 10, 1).setValue(ctx.settings.splitPer).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ splitPer: v })));
 		new Setting(el)
+			.setName(t("infiniteMap.solo.name"))
+			.setDesc(t("infiniteMap.solo.desc"))
+			.addDropdown((d) => {
+				d.addOption("alone", t("superMd.zoom.alone"));
+				d.addOption("hide", t("superMd.zoom.hide"));
+				d.setValue(ctx.settings.soloMode).onChange((v) => void ctx.updateSettings({ soloMode: v === "hide" ? "hide" : "alone" }));
+			});
+		new Setting(el)
 			.setName(t("infiniteMap.adoptSize.name"))
 			.setDesc(t("infiniteMap.adoptSize.desc"))
 			.addToggle((x) => x.setValue(ctx.settings.adoptSize).onChange((v) => void ctx.updateSettings({ adoptSize: v })));
