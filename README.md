@@ -191,17 +191,18 @@ children still branch out; tap a name to go there). Dragging a child onto anothe
 that one.
 **Zoom on a branch**: with the zoom button on the bar, a pen or finger tap on a card (or **Show only this branch** in its menu)
 shows only that card and what grows from it, as if it were the whole map (laid out again by the map's rules; **Map
-layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; a pen or finger tap beside
-the cards or **Show the whole map** brings the whole map back, the zoom staying on for the next card.
+layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; **Show the whole map** (bar, a map icon) or a pen tap beside
+the cards brings the whole map back, the zoom staying on for the next card (a finger tap beside the cards does nothing).
 **Saved views**: while zoomed, **Save this view** keeps the branch (with its layout for that time) in the map's file;
 the **Saved views** button lists them as an index in the map's own order, whatever order they were saved in (a view
-inside another's branch one level in), and opens one with a tap. A view can keep several ways to show it (each its own
+inside another's branch one level in), and opens one with a tap, zoomed on its first card. A view can keep several ways to show it (each its own
 layout, shown alone or only hiding the rest), chosen from **Ways to show this view**; **Manage saved views…** renames
 views and ways, changes their layout and mode, opens and deletes them.
-**Stop at the next saved view** (bar button, on by default; also in the settings): a view shows its branch only until a
+**Stop at the next saved view** (bar button with two rectangles and an arrow, on by default; also in the settings): a view shows its branch only until a
 deeper saved view starts; that card ends it, with a round sign that opens the deeper view. **Arrows** (on screen while
 zooming, or the arrow keys) move to the parent, a child or a sibling, whichever lies that way; past the end of a view
-they go into the deeper view, and back from its start to the view that holds it.
+they go into the deeper view (zoomed on its first card), and back from its start to the view that holds it, onto the
+card where the deeper view started; the next arrow toward the parent goes to that view's first card.
 **Show this branch as text** (bar): the zoomed branch (else the tapped card's, else the map in view) on enhanced
 Markdown sheets, the first card a heading and the others list items by level, with the sheets' zoom, levels and pen;
 changing the words of a line changes its card (adding, removing or moving lines is left to the map); **Back to the
