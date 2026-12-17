@@ -177,6 +177,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 					return app.metadataCache.fileToLinktext(file, sourcePath, true);
 				},
 				createDrawing: () => Promise.reject(new Error("no drawings here")),
+				pictureDrawing: () => Promise.reject(new Error("no drawings here")),
 				openDrawing: (link) => void app.workspace.openLinkText(link, sourcePath, "split"),
 				openLink: (href, newTab) => void app.workspace.openLinkText(href, sourcePath, newTab),
 				openPartCanvas: () => Promise.reject(new Error("no parts here")),

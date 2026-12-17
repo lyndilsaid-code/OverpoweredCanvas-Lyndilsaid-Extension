@@ -387,7 +387,8 @@ section in a word processor. A note's own choices are kept with its ink, never i
 Lines: a first tap **selects** a block (setting: or edit at once) and shows its **line tools**: one level up or down
 (indent for list items, # for headings, children come along), a level chip to jump several levels, move up or down past
 the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)
-and **add a drawing** (a new infinite paper shown in the line, a tap opens it). Hold a line and drag it: an indicator
+and **add a drawing** (a new infinite paper shown in the line, a tap opens it); a tap on a picture of a selected line
+opens it on an inner infinite paper to draw on, the drawing taking its place in the line. Hold a line and drag it: an indicator
 shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
 Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
 shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),
