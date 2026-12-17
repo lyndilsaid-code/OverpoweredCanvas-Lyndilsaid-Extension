@@ -51,6 +51,7 @@ interface OpcRoot {                       // file root "x-opc"
   layers?: { id: string; name: string; hidden?: boolean; locked?: boolean }[];  // bottom to top
   activeLayer?: string;                   // layer id that new items go to
   imapShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // Infinite mind map: this map's layout (absent = the settings')
+  imapViews?: { id: string; card: string; name?: string; looks?: { name?: string; shape?: <imapShape>; mode?: "alone" | "hide" }[]; look?: number }[]; // Infinite mind map: saved views (a card's branch shown alone; `looks` = ways to show it, `look` = the one used last); the index orders them by the map's outline
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,
                                           // or built from a note); a card dropped into the map re-arranges it
   pages?: { id: string; anchor: string; root: string; parent?: string }[];

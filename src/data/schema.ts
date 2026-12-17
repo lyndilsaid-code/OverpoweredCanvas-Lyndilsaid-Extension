@@ -96,6 +96,22 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 /** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
 export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact"] as const;
 
+/** One way to show a saved view: its branch's layout and whether it is shown alone or only the rest hidden. */
+export interface ImapViewLook {
+	name?: string;
+	shape?: (typeof IMAP_SHAPES)[number];
+	mode?: "alone" | "hide";
+}
+
+/** A saved view of the infinite mind map: a card's branch shown alone, in one or more ways (`look` = the one used last). */
+export interface ImapView {
+	id: string;
+	card: string;
+	name?: string;
+	looks?: ImapViewLook[];
+	look?: number;
+}
+
 /** Infinite mind map: how a card can also show its children inside itself. */
 export const IMAP_KIDS_SHOW = ["table", "grid"] as const;
 
@@ -199,6 +215,8 @@ export interface OpcRoot {
 	mapLayouts?: Record<string, MapLayout>;
 	/** Infinite mind map: this map's layout (absent = the one in the settings). See infinite-map/layout.ts. */
 	imapShape?: (typeof IMAP_SHAPES)[number];
+	/** Infinite mind map: saved views (a branch shown alone), in the order saved. See infinite-map/views.ts. */
+	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
 	pages?: PageInfo[];
 	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */

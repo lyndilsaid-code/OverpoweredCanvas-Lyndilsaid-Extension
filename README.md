@@ -188,6 +188,11 @@ that one.
 shows only that card and what grows from it, as if it were the whole map (laid out again by the map's rules; **Map
 layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; a pen tap beside
 the cards or **Show the whole map** brings the whole map back, the zoom staying on for the next card.
+**Saved views**: while zoomed, **Save this view** keeps the branch (with its layout for that time) in the map's file;
+the **Saved views** button lists them as an index in the map's own order, whatever order they were saved in (a view
+inside another's branch one level in), and opens one with a tap. A view can keep several ways to show it (each its own
+layout, shown alone or only hiding the rest), chosen from **Ways to show this view**; **Manage saved views…** renames
+views and ways, changes their layout and mode, opens and deletes them.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the
