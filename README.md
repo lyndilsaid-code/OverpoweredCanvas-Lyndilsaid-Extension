@@ -186,10 +186,10 @@ it), sequence (down, right or left, each card joined to the one before) snake (r
 columns, each card in a cell as tall as its rows). Branch sizes work with every layout; the **branch sizes** button
 on the bar sets how much smaller each level is, for the whole map or for one card's children.
 A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
-card's children only, and its children also shown inside the card (within its border, under its text) as a table or a
-grid: every 3 children in order one column and one branch, at most 3 columns a row and a line before the next row,
+card's children only, and its children also shown as a table or a grid in a card of their own, the card's child
+(the children's branches start from it): every 3 children in order one column and one branch, at most 3 columns a row and a line before the next row,
 entries with links and highlights as in the cards, at the board's text size (smaller when levels shrink), wrapping like
-cards; the real children still branch out of the card; tap a name to go there, drag an entry (pen, or hold first) above,
+cards; the real children branch out of the table card; tap a name to go there, drag an entry (pen, or hold first) above,
 below or into another column to change its place among the children, its column and its branch together. Without a
 table, dragging a child onto another branch of spread children moves only that one.
 **Zoom on a branch**: with the zoom button on the bar, a pen or finger tap on a card (or **Show only this branch** in its menu)
