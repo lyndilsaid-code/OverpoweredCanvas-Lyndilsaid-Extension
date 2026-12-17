@@ -210,7 +210,10 @@ they go into the deeper view (zoomed on its first card), and back from its start
 card where the deeper view started; the next arrow toward the parent goes to that view's first card. Two corner buttons
 of the arrows jump between views: **back** (Page Up) to this view's first card, then to the card where it starts in the
 view above, then to that view's first card…; **in** (Page Down) straight to the next deeper view's first card. The
-index shows names as text, without highlight code.
+index shows names as text, without highlight code. A deeper view is not part of the view above it: there its card is only a
+link (a pill with the view's name; a tap opens it), and the whole map links to its top views the same way. The map's bar
+is in groups (moving, layout, editing, window), with the views' buttons in the last group on the right. A table card's
+frame is as thick as its card's border.
 **Show this branch as text** (bar): the zoomed branch (else the tapped card's, else the map in view) on enhanced
 Markdown sheets, the first card a heading and the others list items by level, with the sheets' zoom, levels and pen;
 changing the words of a line changes its card (adding, removing or moving lines is left to the map); **Back to the

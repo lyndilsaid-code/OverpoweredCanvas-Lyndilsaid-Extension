@@ -1129,6 +1129,7 @@ export const ru: Record<I18nKey, string> = {
 	"infiniteMap.views.button": "Сохранённые виды",
 	"infiniteMap.views.save": "Сохранить этот вид",
 	"infiniteMap.views.saved": "Вид сохранён: {name}",
+	"infiniteMap.views.link": "Открыть сохранённый вид {name}",
 	"infiniteMap.views.update": "Сохранить этот способ в виде",
 	"infiniteMap.views.addLook": "Сохранить как ещё один способ показа",
 	"infiniteMap.views.looks": "Способы показа этого вида",

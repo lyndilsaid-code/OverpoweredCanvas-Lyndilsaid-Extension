@@ -1129,6 +1129,7 @@ export const zh: Record<I18nKey, string> = {
 	"infiniteMap.views.button": "已保存的视图",
 	"infiniteMap.views.save": "保存此视图",
 	"infiniteMap.views.saved": "已保存视图：{name}",
+	"infiniteMap.views.link": "打开已保存视图 {name}",
 	"infiniteMap.views.update": "用当前方式更新已保存的视图",
 	"infiniteMap.views.addLook": "另存为另一种显示方式",
 	"infiniteMap.views.looks": "此视图的显示方式",
