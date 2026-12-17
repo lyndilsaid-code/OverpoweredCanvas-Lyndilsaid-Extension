@@ -1115,6 +1115,7 @@ export const ja: Record<I18nKey, string> = {
 	"infiniteMap.shape.chain-right": "シーケンス・右向き",
 	"infiniteMap.shape.chain-left": "シーケンス・左向き",
 	"infiniteMap.shape.snake": "スネーク（行が折り返す）",
+	"infiniteMap.shape.table": "表（レベルごとの列、入れ子のセル）",
 	"infiniteMap.solo.tool": "ズーム：カードをタップしてその枝だけを表示",
 	"infiniteMap.solo.all": "マップ全体を表示",
 	"infiniteMap.solo.this": "この枝だけを表示",

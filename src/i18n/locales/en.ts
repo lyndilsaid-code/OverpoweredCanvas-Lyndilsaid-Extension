@@ -1117,6 +1117,7 @@ export const en = {
 	"infiniteMap.shape.chain-right": "Sequence, to the right",
 	"infiniteMap.shape.chain-left": "Sequence, to the left",
 	"infiniteMap.shape.snake": "Snake (rows back and forth)",
+	"infiniteMap.shape.table": "Table (levels in columns, nested cells)",
 	"infiniteMap.solo.tool": "Zoom: tap a card to see only its branch",
 	"infiniteMap.solo.all": "Show the whole map",
 	"infiniteMap.solo.this": "Show only this branch",

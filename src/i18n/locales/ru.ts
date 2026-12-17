@@ -1115,6 +1115,7 @@ export const ru: Record<I18nKey, string> = {
 	"infiniteMap.shape.chain-right": "Последовательность вправо",
 	"infiniteMap.shape.chain-left": "Последовательность влево",
 	"infiniteMap.shape.snake": "Змейка (ряды туда и обратно)",
+	"infiniteMap.shape.table": "Таблица (уровни по столбцам, вложенные ячейки)",
 	"infiniteMap.solo.tool": "Масштаб: коснитесь карточки, чтобы видеть только её ветвь",
 	"infiniteMap.solo.all": "Показать всю карту",
 	"infiniteMap.solo.this": "Показать только эту ветвь",

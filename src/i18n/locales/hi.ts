@@ -1115,6 +1115,7 @@ export const hi: Record<I18nKey, string> = {
 	"infiniteMap.shape.chain-right": "क्रम, दाईं ओर",
 	"infiniteMap.shape.chain-left": "क्रम, बाईं ओर",
 	"infiniteMap.shape.snake": "साँप (आगे-पीछे पंक्तियाँ)",
+	"infiniteMap.shape.table": "तालिका (स्तर कॉलम में, नेस्टेड सेल)",
 	"infiniteMap.solo.tool": "ज़ूम: केवल उसकी शाखा देखने के लिए किसी कार्ड पर टैप करें",
 	"infiniteMap.solo.all": "पूरा मानचित्र दिखाएँ",
 	"infiniteMap.solo.this": "केवल यह शाखा दिखाएँ",
