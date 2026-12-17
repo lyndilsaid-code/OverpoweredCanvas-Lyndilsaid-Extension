@@ -119,6 +119,8 @@ export interface SurfaceHost {
 	createDrawing(): Promise<string>;
 	/** Opens an embedded drawing (a canvas) beside the note. */
 	openDrawing(link: string): void;
+	/** A drawing (an inner infinite paper) holding a picture of the note, to draw on it; gives the link to embed in its place. */
+	pictureDrawing(src: string): Promise<string>;
 	openLink(href: string, newTab: boolean): void;
 	/** Phase 5: writes a part's canvas (a new file when `path` is null or gone) and opens it on the Infinite paper beside the note; gives its path. */
 	openPartCanvas(path: string | null, canvas: CanvasFileData, name: string, fresh: boolean): Promise<string>;
@@ -160,6 +162,8 @@ const TAP_SLOP = 8;
 const HOLD_MS = 450;
 /** Item indent per level and the room for its bullet (em). */
 const ITEM_INDENT = 1.6;
+/** Pictures that can be drawn on (embedded in a line). */
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
 const ITEM_GUTTER = 1.5;
 const BULLETS = ["•", "◦", "▪"];
 const SIZES = [1, 2, 4, 8, 16];
@@ -1449,6 +1453,11 @@ export class MdSurface {
 		}
 		const blockEl = target?.closest<HTMLElement>(".opc-smd-block, .opc-smd-conv-node");
 		const index = blockEl ? Number(blockEl.dataset.index) : NaN;
+		// A picture in a selected line: it opens on an inner infinite paper to draw on (the drawing takes its place in the line).
+		if (embed && PICTURE.test(src.split("#")[0]!) && Number.isFinite(index) && this.selected.has(index) && !this.editor) {
+			void this.drawOnPicture(index, src);
+			return;
+		}
 		// A press on a converted part, not on one of its boxes: it opens on the Infinite paper (setting).
 		const partEl = !blockEl || blockEl.hasClass("is-root-dot") ? target?.closest<HTMLElement>(".opc-smd-conv") : null;
 		if (partEl && !this.editor) {
@@ -1773,6 +1782,24 @@ export class MdSurface {
 			})();
 		});
 		input.click();
+	}
+
+	/** A picture of a line becomes a drawing holding it (opened to draw on); the line embeds the drawing instead. */
+	async drawOnPicture(index: number, src: string): Promise<void> {
+		const b = this.blocks[index];
+		if (!b) return;
+		let link: string;
+		try {
+			link = await this.host.pictureDrawing(src);
+		} catch {
+			return;
+		}
+		const esc = src.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const lines = splitLines(this.text).lines.slice(b.from, b.to).join("\n");
+		const swapped = lines.replace(new RegExp(`!\\[\\[${esc}(\\|[^\\]]*)?\\]\\]`), `![[${link}]]`);
+		if (swapped === lines) return;
+		this.applyNote(replaceLines(this.text, b.from, b.to, swapped), [index]);
+		this.host.openDrawing(link);
 	}
 
 	/** A new drawing (an inner infinite paper) beside the block's words. */

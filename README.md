@@ -179,7 +179,9 @@ mouse drag at once). A moved or new card takes the size of the cards already at 
 **Map layout** (bar, per map; the default in the settings) lays out the branches not moved by hand: to the right,
 left, down or up, both sides, above and below, or compact in every direction (each branch where the map stays
 smallest, at every level); a card with many children (6 or more by default) spreads them in groups of 3 toward
-different directions. Branch sizes work with every layout.
+different directions. Special layouts: fishbone (spine to the right or left, children on slanting bones above and
+below), timeline (downward with children right and left, or to the right with them above and below), tree list
+(every level indented under its card) and radial (children on a circle). Branch sizes work with every layout.
 A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
 card's children only, and its children also shown inside the card as a table or a grid (one column per branch; the real
 children still branch out; tap a name to go there). Dragging a child onto another branch of spread children moves only
@@ -387,7 +389,8 @@ section in a word processor. A note's own choices are kept with its ink, never i
 Lines: a first tap **selects** a block (setting: or edit at once) and shows its **line tools**: one level up or down
 (indent for list items, # for headings, children come along), a level chip to jump several levels, move up or down past
 the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)
-and **add a drawing** (a new infinite paper shown in the line, a tap opens it). Hold a line and drag it: an indicator
+and **add a drawing** (a new infinite paper shown in the line, a tap opens it); a tap on a picture of a selected line
+opens it on an inner infinite paper to draw on, the drawing taking its place in the line. Hold a line and drag it: an indicator
 shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
 Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
 shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),

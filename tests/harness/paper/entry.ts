@@ -95,6 +95,8 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 			if (h) { el.createEl(("h" + h[1]!.length) as any, { text: h[2]! }); return; }
 			for (const line of m.split("\n")) {
 				const p = el.createEl("p");
+				const emb = /!\[\[(.+?)\]\]/.exec(line);
+				if (emb) { p.appendText(line.slice(0, emb.index)); const sp = p.createSpan({ cls: "internal-embed", attr: { src: emb[1]!.split("|")[0]! } }); sp.setText(emb[1]!); p.appendText(line.slice(emb.index! + emb[0].length)); continue; }
 				const link = /\[\[(.+?)\]\]/.exec(line);
 				if (link) { p.appendText(line.slice(0, link.index)); p.createEl("a", { cls: "internal-link", text: link[1]!, attr: { "data-href": link[1]!, href: link[1]! } }); p.appendText(line.slice(link.index! + link[0].length)); }
 				else p.setText(line);
@@ -103,7 +105,7 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 		component: comp as any,
 		write: (before: string, after: string) => { md.writes.push([before, after]); if (md.file === before) md.file = after; },
 		saveInk: () => { md.inkSaves++; },
-		saveAttachment: async (name: string) => name, createDrawing: async () => "Drawing 1.canvas", openDrawing: (l: string) => md.opened.push(l),
+		saveAttachment: async (name: string) => name, createDrawing: async () => "Drawing 1.canvas", pictureDrawing: async (src: string) => { md.pictures = [...(md.pictures ?? []), src]; return `${src.replace(/\.\w+$/, "")} drawing.canvas`; }, openDrawing: (l: string) => md.opened.push(l),
 		openLink: (href: string) => md.opened.push(href),
 		openPartCanvas: async (path: string | null, canvas: any, name: string, fresh: boolean) => { md.canvases.push({ path, canvas, name, fresh }); return path ?? `Parts/${name}.canvas`; },
 		copyText: (x: string) => { md.copied = x; },
@@ -139,7 +141,7 @@ superMdHost.mount = async (parent: HTMLElement, text: string, _path: string, wri
 	const surface = new MdSurface(parent, {
 		t, settings: () => s, saveTool: (p: any) => Object.assign(s, p),
 		render: async (m: string, el: HTMLElement) => { const h = /^(#{1,6}) (.*)$/.exec(m); if (h) { el.createEl(("h" + h[1]!.length) as any, { text: h[2]! }); return; } for (const line of m.split("\n")) el.createEl("p", { text: line }); },
-		component: comp as any, write, saveInk: () => {}, saveAttachment: async (n: string) => n, createDrawing: async () => "", openDrawing: () => {}, openLink: () => {},
+		component: comp as any, write, saveInk: () => {}, saveAttachment: async (n: string) => n, createDrawing: async () => "", pictureDrawing: async () => "", openDrawing: () => {}, openLink: () => {},
 		openPartCanvas: async () => "", copyText: () => {}, noteNames: () => [], isSelf: (p: string) => !p, notice: (m: string) => console.log("NOTICE", m), isDark: () => false,
 	} as any);
 	await surface.setText(text);

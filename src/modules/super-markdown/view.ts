@@ -255,6 +255,20 @@ export class SuperMdView extends FileView {
 				const file = await this.app.vault.create(path, JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }, null, "\t"));
 				return this.app.metadataCache.fileToLinktext(file, this.file?.path ?? "", true);
 			},
+			pictureDrawing: async (src) => {
+				const notePath = this.file?.path ?? "";
+				const picture = this.app.metadataCache.getFirstLinkpathDest(src.split("#")[0]!.split("|")[0]!, notePath);
+				if (!picture) throw new Error("picture not found");
+				const name = `${picture.basename} ${ctx.t("superMd.drawing.name")}.canvas`;
+				const path = await this.app.fileManager.getAvailablePathForAttachment(name, notePath);
+				// The picture as the drawing's first card, at its own proportions where they are known.
+				const img = this.contentEl.querySelector<HTMLImageElement>(`.internal-embed[src="${CSS.escape(src)}"] img`);
+				const w = 800;
+				const h = img?.naturalWidth ? Math.round((w * img.naturalHeight) / img.naturalWidth) : 600;
+				const canvas = { nodes: [{ id: "picture", type: "file", file: picture.path, x: 0, y: 0, width: w, height: h }], edges: [], "x-opc": { v: 1, paperView: true } };
+				const file = await this.app.vault.create(path, JSON.stringify(canvas, null, "\t"));
+				return this.app.metadataCache.fileToLinktext(file, notePath, true);
+			},
 			openPartCanvas: async (path, canvas, name, fresh) => {
 				const json = JSON.stringify(canvas, null, "\t");
 				let file = path ? this.app.vault.getAbstractFileByPath(path) : null;
