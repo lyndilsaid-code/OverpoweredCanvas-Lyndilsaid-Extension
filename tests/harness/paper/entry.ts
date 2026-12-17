@@ -129,3 +129,20 @@ import { INFINITE_MAP_DEFAULTS } from "../../../src/modules/infinite-map/setting
 	Object.assign(window as any, { imap: map, imapSettings: s });
 	return true;
 };
+
+// The enhanced Markdown sheets for a text that is not a file (a mind map's branch shown as text).
+import { superMdHost } from "../../../src/modules/super-markdown/api";
+superMdHost.mount = async (parent: HTMLElement, text: string, _path: string, write: (a: string, b: string) => void) => {
+	document.body.classList.add("opc-mod-super-markdown");
+	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", convStyles: readStyles(null), convTap: "open", autoLinks: true, autoLinkMin: 3, autoLinkCase: false, autoLinkFirst: false, portals: true, portalSide: "right", portalAuto: false, smartPen: true, smartBox: true, smartUnderline: true, smartHighlight: true, smartDivider: true, markWidth: 1.5, underlineStyle: "single", reanchor: true, zoomMode: "alone" };
+	const comp = () => ({ load() {}, unload() {}, addChild() {} });
+	const surface = new MdSurface(parent, {
+		t, settings: () => s, saveTool: (p: any) => Object.assign(s, p),
+		render: async (m: string, el: HTMLElement) => { const h = /^(#{1,6}) (.*)$/.exec(m); if (h) { el.createEl(("h" + h[1]!.length) as any, { text: h[2]! }); return; } for (const line of m.split("\n")) el.createEl("p", { text: line }); },
+		component: comp as any, write, saveInk: () => {}, saveAttachment: async (n: string) => n, createDrawing: async () => "", openDrawing: () => {}, openLink: () => {},
+		openPartCanvas: async () => "", copyText: () => {}, noteNames: () => [], isSelf: (p: string) => !p, notice: (m: string) => console.log("NOTICE", m), isDark: () => false,
+	} as any);
+	await surface.setText(text);
+	(window as any).branchSheets = surface;
+	return { el: surface.el, setText: (x: string) => surface.setText(x), destroy: () => surface.destroy() };
+};
