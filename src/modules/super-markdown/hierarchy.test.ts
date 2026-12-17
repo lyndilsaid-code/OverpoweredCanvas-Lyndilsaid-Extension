@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
-import { levels, readColors, symbolShape, symbolWidth } from "./hierarchy";
+import { levels, readColors, symbolShape, symbolWidth, zoomBlocks, zoomLevels } from "./hierarchy";
+import { subtreeEnd } from "./outline-edit";
 
 describe("levels", () => {
 	const note = "## Start\n\n- a\n  - b\n\n# One\n\ntext\n\n- c\n\n## Two\n\n### Deep\n\n## Three\n\n- d\n  - e\n- f\n\n# Second";
@@ -21,5 +22,26 @@ describe("levels", () => {
 		expect(readColors([], ["#000000"])).toEqual(["#000000"]);
 		expect(symbolWidth(3)).toBeGreaterThan(symbolWidth(1));
 		expect(symbolShape(0)).not.toBe(symbolShape(1));
+	});
+});
+
+describe("zoom as if alone", () => {
+	const note = "# One\n\n- a\n  - b\n    - c\n      - d\n    - e\n  - f\n\n## Two\n\n- g\n\n# Next";
+	const blocks = parseBlocks(note);
+	const at = (body: string) => blocks.findIndex((b) => b.body === body);
+
+	it("counts a deep item and its sub-outline again from the top", () => {
+		const from = at("b");
+		const lv = zoomLevels(blocks, from, subtreeEnd(blocks, from));
+		const shown = blocks.map((b, i) => `${b.body}:${lv[i]!.index}`).filter((s) => !s.endsWith(":"));
+		expect(shown).toEqual(["b:1", "c:1.1", "d:1.1.1", "e:1.2"]);
+		expect(zoomBlocks(blocks, from, subtreeEnd(blocks, from)).blocks.map((b) => b.depth)).toEqual([0, 1, 2, 1]);
+	});
+
+	it("makes a sub-heading the top heading", () => {
+		const from = at("Two");
+		const z = zoomBlocks(blocks, from, subtreeEnd(blocks, from));
+		expect(z.blocks.map((b) => `${b.body}:${b.level ?? b.depth}`)).toEqual(["Two:1", "g:0"]);
+		expect(zoomLevels(blocks, from, subtreeEnd(blocks, from)).slice(from).map((l) => l.index)).toEqual(["1", "1.1", ""]);
 	});
 });

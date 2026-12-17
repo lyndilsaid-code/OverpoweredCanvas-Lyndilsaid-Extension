@@ -83,3 +83,26 @@ export type SymbolShape = (typeof SYMBOL_SHAPES)[number];
 export function symbolShape(depth: number): SymbolShape {
 	return SYMBOL_SHAPES[depth % SYMBOL_SHAPES.length]!;
 }
+
+/**
+ * Zoom (shown "as if alone"): the blocks from `from` to `to` as if they were the whole note. The
+ * first block's own level becomes the top: a list item's depth and a heading's level are taken
+ * back by as much, so its index, colors and indents count again from it.
+ */
+export function zoomBlocks(blocks: readonly MdBlock[], from: number, to: number): { blocks: MdBlock[]; depth: number; level: number } {
+	const first = blocks[from];
+	const depth = first?.kind === "item" ? (first.depth ?? 0) : 0;
+	const level = first?.kind === "heading" ? (first.level ?? 1) - 1 : 0;
+	const out = blocks.slice(from, to).map((b) => {
+		if (b.kind === "item") return { ...b, depth: Math.max(0, (b.depth ?? 0) - depth) };
+		if (b.kind === "heading") return { ...b, level: Math.max(1, (b.level ?? 1) - level) };
+		return b;
+	});
+	return { blocks: out, depth, level };
+}
+
+/** The levels of every block with a zoom on: those of the zoomed part counted as if alone, none for the rest. */
+export function zoomLevels(blocks: readonly MdBlock[], from: number, to: number, scope: ColorScope = "items"): LevelInfo[] {
+	const part = levels(zoomBlocks(blocks, from, to).blocks, scope);
+	return blocks.map((_, i) => (i >= from && i < to ? part[i - from]! : { index: "", depth: -1, color: -1 }));
+}

@@ -387,6 +387,10 @@ Pen on the text: with the pen, a loop round words becomes a box or a circle roun
 underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
 between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
 follow the word nearest them (each kind, the line width and the following can be turned off in the settings).
+**Zoom on a line**: with the zoom button on the bar, a pen tap on a line shows only it and the lines under it, laid out
+as if they were the whole note (starting from the left edge, numbers, colors and indents counted again from it; setting:
+or only hide the rest, nothing moving); fingers still move the view, a pen tap outside or **Show the whole note** brings
+the whole note back and the zoom stays on for the next line.
 The same forms on the Infinite paper: select a card (with its children) or cards with the lasso and press **Show as**:
 mind maps, the tree and the diagram arrange the cards themselves and join mothers to children, the grid puts each
 branch in a framed column, the two tables make a card holding the table, tied to the cards both ways (room between
