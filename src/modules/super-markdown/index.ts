@@ -20,7 +20,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -70,6 +70,7 @@ const DEFAULTS: SuperMdSettings = {
 	markWidth: 1.5,
 	underlineStyle: "single",
 	reanchor: true,
+	zoomMode: "alone",
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -131,6 +132,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			markWidth: num(s.markWidth, 0.5, 8, d.markWidth),
 			underlineStyle: s.underlineStyle === "double" || s.underlineStyle === "wavy" ? s.underlineStyle : "single",
 			reanchor: typeof s.reanchor === "boolean" ? s.reanchor : d.reanchor,
+			zoomMode: s.zoomMode === "hide" ? "hide" : "alone",
 		};
 	},
 
@@ -328,6 +330,14 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setDesc(t("superMd.offIndent.desc"))
 			.addSlider((s) => s.setLimits(1, 10, 0.5).setValue(ctx.settings.offIndent).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ offIndent: v })))
 			.addSlider((s) => s.setLimits(30, 100, 5).setValue(ctx.settings.offWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ offWidth: v })));
+		new Setting(el)
+			.setName(t("superMd.zoom.name"))
+			.setDesc(t("superMd.zoom.desc"))
+			.addDropdown((d) => {
+				d.addOption("alone", t("superMd.zoom.alone"));
+				d.addOption("hide", t("superMd.zoom.hide"));
+				d.setValue(ctx.settings.zoomMode).onChange((v) => void ctx.updateSettings({ zoomMode: v === "hide" ? "hide" : "alone" }));
+			});
 		new Setting(el)
 			.setName(t("superMd.scale.name"))
 			.setDesc(t("superMd.scale.desc"))

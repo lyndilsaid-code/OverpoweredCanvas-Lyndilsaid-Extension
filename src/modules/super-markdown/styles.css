@@ -651,3 +651,12 @@ body.opc-mod-super-markdown .opc-smd-portal.is-back {
 	color: var(--text-on-accent, #fff);
 	font-size: 0.65em;
 }
+
+/* Zoom: only the chosen block and its sub-outline are shown. */
+body.opc-mod-super-markdown .opc-smd-block.is-zoomed-out,
+body.opc-mod-super-markdown .opc-smd-conv.is-zoomed-out {
+	display: none;
+}
+body.opc-mod-super-markdown .opc-smd.is-zooming .opc-smd-sheet {
+	cursor: zoom-in;
+}

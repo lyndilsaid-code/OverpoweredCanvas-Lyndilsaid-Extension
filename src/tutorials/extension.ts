@@ -572,6 +572,7 @@ const superMarkdown: TutorialDefinition = {
 		{ title: "tut.smd.showas.title", body: "tut.smd.showas.body", touch: "tut.smd.showas.touch" },
 		{ title: "tut.smd.pen.title", body: "tut.smd.pen.body", touch: "tut.smd.pen.touch" },
 		{ title: "tut.smd.levels.title", body: "tut.smd.levels.body", touch: "tut.smd.levels.touch" },
+		{ title: "tut.smd.focus.title", body: "tut.smd.focus.body", touch: "tut.smd.focus.touch" },
 		{ title: "tut.smd.pages.title", body: "tut.smd.pages.body", touch: "tut.smd.pages.touch" },
 		{ title: "tut.smd.back.title", body: "tut.smd.back.body" },
 	],

@@ -20,10 +20,10 @@ import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
-import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
-import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, appendToLine, type DropWhere } from "./outline-edit";
+import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
+import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
-import { LEVEL_COLORS, levels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
+import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 import { CONV_KINDS, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
 import { ConvView } from "./convert-view";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
@@ -68,6 +68,8 @@ export interface SurfaceSettings {
 	offWidth: number;
 	/** One size for everything (text, headings, symbols): times the text size. */
 	scale: number;
+	/** Zoom on a block: shown as if it were the whole note (levels counted again from it), or only the rest hidden. */
+	zoomMode: "alone" | "hide";
 	/** Phase 3, for notes without their own: landscape sheets, columns, book mode, pages going down or across. */
 	landscape: boolean;
 	columns: number;
@@ -304,6 +306,10 @@ export class MdSurface {
 		| { kind: "erase"; id: number; before: InkStroke[]; mb: WordMark[]; hit: boolean } = { kind: "none" };
 	/** An Apple Pencil (or other pen) was used: fingers then only move and zoom. */
 	penSeen = false;
+	/** Zoom tool on: a pen (or mouse) tap chooses the block to show alone; fingers still move. */
+	zoomTool = false;
+	/** The block shown alone with its sub-outline (none: the whole note). */
+	private zoomAnchor: InkAnchor | null = null;
 	private raf = 0;
 	private settleTimer = 0;
 	private relayoutTimer = 0;
@@ -489,7 +495,10 @@ export class MdSurface {
 	/** Section index, level colors and the bullet or symbol of every block (phase 2). */
 	decorate(): void {
 		const s = this.settings;
-		this.levels = levels(this.blocks, s.colorScope);
+		const z = this.zoomRange();
+		const alone = !!z && s.zoomMode === "alone";
+		this.levels = z && alone ? zoomLevels(this.blocks, z.from, z.to, s.colorScope) : levels(this.blocks, s.colorScope);
+		const shift = z && alone ? zoomBlocks(this.blocks, z.from, z.to).depth : 0;
 		const colors = s.colors.length ? s.colors : [...LEVEL_COLORS];
 		this.blocks.forEach((b, i) => {
 			const v = this.views[i];
@@ -519,7 +528,8 @@ export class MdSurface {
 			if (!g) return;
 			g.empty();
 			g.className = "opc-smd-gutter";
-			const d = b.depth ?? 0;
+			const d = Math.max(0, (b.depth ?? 0) - shift);
+			v.el.style.setProperty("--opc-smd-depth", String(d));
 			if (symbols) {
 				const w = symbolWidth(d);
 				g.addClass("is-symbol");
@@ -584,19 +594,26 @@ export class MdSurface {
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
 		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
+		const z = this.zoomRange();
+		const shift = z && s.zoomMode === "alone" ? zoomBlocks(this.blocks, z.from, z.to).depth : 0;
 		const items: SectionItem[] = this.blocks.map((b, i) => {
 			const v = this.views[i];
+			const out = !!z && (i < z.from || i >= z.to);
+			v?.el.toggleClass("is-zoomed-out", out);
+			if (out) return { kind: b.kind, level: b.level, indent: 0, width: 0, height: 0, hidden: true, section: sectionOf(i) };
 			const section = sectionOf(i);
 			const f = formats[section]!;
 			const across = spans(f, b.kind, b.level);
 			const text = across ? f.width - f.margin * 2 : columnWidth(f);
 			const d = b.kind === "item" ? (b.depth ?? 0) : 0;
+			// Zoomed as if alone: indented again from the zoomed block (past the edge, nothing moves).
+			const dn = Math.max(0, d - shift);
 			let indent = 0;
 			let width = text;
 			// Past the edge needs the whole page: with columns, levels are indented.
 			const mode = s.indentMode === "off" && f.columns > 1 ? "normal" : s.indentMode;
 			if (b.kind === "item" && mode === "normal") {
-				indent = Math.min(d * ITEM_INDENT * em, text * 0.6);
+				indent = Math.min(dn * ITEM_INDENT * em, text * 0.6);
 				width = text - indent;
 			} else if (b.kind === "item" && mode === "off") {
 				// Deep levels go on past the page's edge, keeping their width.
@@ -619,6 +636,7 @@ export class MdSurface {
 			}
 			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section };
 		});
+		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
 		// Heights at their width (wherever the blocks are, their layout size is the same).
 		this.views.forEach((v, i) => {
 			if (!v || this.convOf.has(i)) return;
@@ -1160,6 +1178,36 @@ export class MdSurface {
 
 	// ---------- pointers ----------
 
+	/** The blocks shown with a zoom on: the chosen one and its sub-outline (none: the whole note). */
+	zoomRange(): { from: number; to: number } | null {
+		if (!this.zoomAnchor) return null;
+		const i = resolveAnchor(this.blocks, this.zoomAnchor);
+		if (i < 0) return null;
+		return { from: i, to: subtreeEnd(this.blocks, i) };
+	}
+
+	/** Shows only a block and its sub-outline (null: the whole note again). */
+	zoomTo(index: number | null): void {
+		const was = this.zoomRange();
+		this.zoomAnchor = index !== null && this.blocks[index] ? blockAnchor(this.blocks, index) : null;
+		const now = this.zoomRange();
+		if (was?.from === now?.from && was?.to === now?.to) return;
+		this.commitEdit();
+		this.select([]);
+		this.decorate();
+		this.layout();
+		this.fitWidth(false);
+		this.renderBar();
+	}
+
+	/** The zoom tool on or off (off also shows the whole note again). */
+	setZoomTool(on: boolean): void {
+		this.zoomTool = on;
+		this.el.toggleClass("is-zooming", on);
+		if (!on) this.zoomTo(null);
+		this.renderBar();
+	}
+
 	private drawTool(): boolean {
 		const t = this.settings.tool;
 		return t === "pen" || t === "highlighter" || t === "eraser";
@@ -1182,6 +1230,18 @@ export class MdSurface {
 		}
 		this.pointers.set(e.pointerId, { ...at, type: e.pointerType });
 		const touch = e.pointerType === "touch";
+		// Zoom tool: a pen (or mouse, or a finger before any pen) tap on a block shows it alone; off the shown blocks, the whole note again.
+		if (this.zoomTool && (!touch || !this.penSeen) && e.button === 0 && this.pointers.size === 1 && !target.closest(".opc-smd-linebar, .opc-smd-portal")) {
+			e.preventDefault();
+			this.pointers.delete(e.pointerId);
+			const i = this.blockAtView(at.x, at.y, 16 / this.cam.z);
+			const part = i >= 0 ? this.convOf.get(i) : undefined;
+			const hit = part ? part.from : i;
+			const z = this.zoomRange();
+			if (hit < 0 || (z && (hit < z.from || hit >= z.to))) this.zoomTo(null);
+			else this.zoomTo(hit);
+			return;
+		}
 		const draws = this.drawTool() && (!touch || !this.penSeen) && e.button === 0;
 		if (touch && this.pointers.size >= 2) {
 			// Two fingers: pinch (a stroke, a lasso or a hold a finger began is dropped).
@@ -1544,7 +1604,7 @@ export class MdSurface {
 	}
 
 	/** The block under a view point (the one whose box holds it, else the nearest in that column). */
-	private blockAtView(vx: number, vy: number): number {
+	private blockAtView(vx: number, vy: number, within = Infinity): number {
 		const w = this.toWorld(vx, vy);
 		const sheet = this.sheetAt(w.x, w.y);
 		const at = this.pos[sheet] ?? { x: 0, y: 0 };
@@ -1557,7 +1617,7 @@ export class MdSurface {
 			const dx = lx < p.x ? p.x - lx : lx > p.x + p.w ? lx - p.x - p.w : 0;
 			const dy = ly < p.y ? p.y - ly : ly > p.y + p.h ? ly - p.y - p.h : 0;
 			const d = dy + dx * 0.5;
-			if (d < bestD) {
+			if (d < bestD && Math.max(dx, dy) <= within) {
 				bestD = d;
 				best = i;
 			}
@@ -2478,6 +2538,12 @@ export class MdSurface {
 		// Phase 3: pages.
 		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
 		pageB.addClass("opc-smd-page-button");
+		// Zoom: a tap shows one block and its sub-outline alone.
+		this.bar.createDiv({ cls: "opc-smd-sep" });
+		const zoomB = this.button(this.bar, "scan-search", t("superMd.zoom.tool"), () => this.setZoomTool(!this.zoomTool));
+		zoomB.addClass("opc-smd-zoom-button");
+		zoomB.toggleClass("is-active", this.zoomTool);
+		if (this.zoomAnchor) this.button(this.bar, "maximize-2", t("superMd.zoom.all"), () => this.zoomTo(null)).addClass("opc-smd-zoom-all");
 	}
 
 	/** A look setting changed from the bar: kept, and the sheets laid out again. */
