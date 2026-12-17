@@ -94,7 +94,7 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 
 /** How a mind map is arranged (auto layout); "right"/"left" are logical (mirrored in RTL). */
 /** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
-export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake"] as const;
+export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
 
 /** One way to show a saved view: its branch's layout and whether it is shown alone or only the rest hidden. */
 export interface ImapViewLook {

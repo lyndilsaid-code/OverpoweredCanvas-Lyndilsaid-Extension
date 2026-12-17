@@ -225,7 +225,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 			else groups[p.dir].push({ id: kid, p });
 		}
 		if (it.style) {
-			placeSpecial(it.style, it, all, sub);
+			placeSpecial(it.style, it, all, sub, f, (p) => p.kids.map((k) => out.get(k)).filter((x): x is Placed => !!x));
 			const placed: Placed = { parent, x: 0, y: 0, f, sub, w: it.w, h: it.h, dir: it.dir, kids: placedKids };
 			out.set(id, placed);
 			busy.delete(id);
@@ -367,7 +367,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 }
 
 /** Layouts that place a card's children in a figure of their own instead of by direction. */
-export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake"] as const;
+export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
 export type MapStyle = (typeof SPECIAL_SHAPES)[number];
 export const isSpecial = (s: string | undefined): s is MapStyle => !!s && (SPECIAL_SHAPES as readonly string[]).includes(s);
 
@@ -385,7 +385,7 @@ function boxIn(p: Placed): Box {
  * - outline: children stacked under the card, indented, on a rail (a file list);
  * - radial: children round the card on a circle, straight connectors.
  */
-function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box): void {
+function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ownF = 1, kidsOf: (p: Placed) => Placed[] = () => []): void {
 	const grow = (b: Box) => {
 		sub.minX = Math.min(sub.minX, b.minX);
 		sub.minY = Math.min(sub.minY, b.minY);
@@ -490,6 +490,43 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box): v
 			];
 			y = p.y + p.sub.maxY * p.f + crossGap(p.f);
 			grow(boxIn(p));
+		}
+		return;
+	}
+	if (style === "table") {
+		// A nested table: the children in a column to the right, each in a cell as tall as its own
+		// rows; the card in the middle of its rows. The cells' borders are the connectors.
+		const pad = crossGap(1) / 2;
+		// The children's column starts at this card's own cell's right side (drawn in its mother's units).
+		const l = it.w + pad / ownF;
+		const x0 = l + pad;
+		const kw = Math.max(...kids.map((p) => p.f * p.w), 0);
+		// A cell with cells of its own is as tall as they are; a last one holds its card with room round it.
+		const band = (p: Placed) => (p.kids.length ? Math.max((p.sub.maxY - p.sub.minY) * p.f, p.f * p.h + pad * 2) : p.f * p.h + pad * 2);
+		let y = it.h / 2 - kids.reduce((a, p) => a + band(p), 0) / 2;
+		for (const p of kids) {
+			const b = band(p);
+			p.x = x0;
+			p.y = y + b / 2 - (p.f * p.h) / 2;
+			const r = x0 + kw + pad;
+			// Its own cells start at its column's right side, whatever its card's width.
+			const d = (kw - p.f * p.w) / p.f;
+			if (d > 1e-6 && p.kids.length) {
+				for (const g of kidsOf(p)) {
+					g.x += d;
+					if (g.path) g.path = g.path.map(([x, y]) => [x + d, y] as [number, number]);
+				}
+				p.sub.maxX += d;
+			}
+			p.path = [
+				[l, y],
+				[r, y],
+				[r, y + b],
+				[l, y + b],
+				[l, y],
+			];
+			grow({ minX: l, minY: y, maxX: Math.max(r, p.x + p.sub.maxX * p.f + pad), maxY: y + b });
+			y += b;
 		}
 		return;
 	}
@@ -1028,7 +1065,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 				style = undefined;
 				row = true;
 				next = "outline";
-			} else if (pick && isSpecial(pick)) next = pick === "outline" ? "outline" : ks ? deep : undefined;
+			} else if (pick && isSpecial(pick)) next = pick === "outline" || pick === "table" ? pick : ks ? deep : undefined;
 			it.style = style;
 			const kids = it.kids.filter((k) => items.has(k));
 			if (row)
@@ -1050,7 +1087,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 								: i % 2
 									? "left"
 									: "right"
-							: style === "outline" || style === "chain-down"
+							: style === "outline" || style === "chain-down" || style === "table"
 								? "right"
 								: style === "chain-right" || style === "chain-left" || style === "snake"
 									? "down"

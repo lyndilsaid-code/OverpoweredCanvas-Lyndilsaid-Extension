@@ -134,7 +134,7 @@ describe("special layouts", () => {
 			}
 		return out;
 	};
-	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake"] as MapShape[])
+	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake", "table"] as MapShape[])
 		it(`${s}: no card covers another, every child has a connector, sizes shrink`, () => {
 			for (const [n, k, f] of [[7, 2, 0.6], [1, 0, 1], [12, 3, 1]] as const) {
 				const items = shape(tree(n, k, f), s);
@@ -204,5 +204,19 @@ describe("special layouts", () => {
 		const xs = [0, 1, 2, 3, 4, 5, 6].map((i) => sn.get(`c${i}`)!.x);
 		expect(Math.max(...xs.slice(0, 2))).toBeGreaterThan(0);
 		expect(sn.get("c6")!.y).toBeGreaterThan(sn.get("c0")!.y);
+	});
+	it("table: levels in columns, each card in the middle of its rows, cells as tall as their rows", () => {
+		const items = shape(tree(3, 2), "table");
+		const p = layoutTree(items, ["r"]);
+		expect(items.get("c0")!.style).toBe("table");
+		const c0 = p.get("c0")!;
+		const cell = c0.path!;
+		expect(cell.length).toBe(5);
+		// Its cell holds its whole branch (two rows).
+		const h = cell[2]![1] - cell[0]![1];
+		expect(h).toBeGreaterThan(2 * 60);
+		// Next cell starts where this one ends.
+		expect(p.get("c1")!.path![0]![1]).toBeCloseTo(cell[2]![1]);
+		expect(p.get("c0-0")!.x).toBeGreaterThan(200);
 	});
 });

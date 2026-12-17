@@ -182,7 +182,8 @@ smallest, at every level); a card with many children (6 or more by default) spre
 different directions. Special layouts: fishbone (spine to the right or left, children on slanting bones above and
 below), timeline (downward with children right and left, or to the right with them above and below), tree list
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
-it), sequence (down, right or left, each card joined to the one before) and snake (rows back and forth). Branch sizes work with every layout.
+it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
+columns, each card in a cell as tall as its rows). Branch sizes work with every layout.
 A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
 card's children only, and its children also shown inside the card as a table or a grid (one column per branch; the real
 children still branch out; tap a name to go there). Dragging a child onto another branch of spread children moves only

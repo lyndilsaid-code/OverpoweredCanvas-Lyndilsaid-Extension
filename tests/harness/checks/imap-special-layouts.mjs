@@ -1,5 +1,5 @@
 export const id = "imap-special-layouts";
-export const bug = "Infinite mind map special layouts (fishbone right/left, timelines, tree list, radial, org chart, sequences, snake): no card covers another, every child has its connector from its mother to its own side, branch sizes still shrink, a card's own special layout works";
+export const bug = "Infinite mind map special layouts (fishbone right/left, timelines, tree list, radial, org chart, sequences, snake, table): no card covers another, every child has its connector from its mother to its own side, branch sizes still shrink, a card's own special layout works";
 
 export async function run(page, h) {
 	const cards = [{ id: "A", text: "Effect", x: 0, y: 0, width: 160, height: 60 }];
@@ -19,7 +19,7 @@ export async function run(page, h) {
 	await page.evaluate(() => window.openMap({ gridSizes: true }));
 	await h.wait(200);
 	const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
-	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake"]) {
+	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake", "table"]) {
 		const st = await page.evaluate(async (shape) => {
 			window.imapSettings.shape = shape;
 			window.imap.refreshAll();
@@ -39,7 +39,7 @@ export async function run(page, h) {
 				const b = list[j];
 				if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) return `${shape}: ${a.id} covers ${b.id}`;
 			}
-		for (const k of [...kids, "B1", "C2"]) {
+		for (const k of shape === "table" ? [] : [...kids, "B1", "C2"]) {
 			const w = st.wires[k];
 			if (!w?.length) return `${shape}: ${k} has no connector`;
 			const [, , ex, ey] = w[w.length - 1];
@@ -57,6 +57,15 @@ export async function run(page, h) {
 		if (shape === "chain-down" && !(by.C.y > by.B.y + by.B.h && by.D.y > by.C.y)) return "chain-down: not one after the other downward";
 		if (shape === "chain-right" && !(by.C.x > by.B.x + by.B.w && by.D.x > by.C.x)) return "chain-right: not one after the other to the right";
 		if (shape === "chain-left" && !(by.C.x + by.C.w < by.B.x && by.D.x < by.C.x)) return "chain-left: not one after the other to the left";
+		if (shape === "table") {
+			// Cells: each child's border round it, its children in the next column.
+			const cell = st.wires.B;
+			if (!cell || cell.length !== 4) return `table: B has no cell (${JSON.stringify(cell)})`;
+			const xs = cell.flatMap(([x1, , x2]) => [x1, x2]);
+			const ys = cell.flatMap(([, y1, , y2]) => [y1, y2]);
+			if (!(Math.min(...xs) <= by.B.x && Math.max(...xs) >= by.B.x + by.B.w && Math.min(...ys) <= by.B1.y && Math.max(...ys) >= by.B2.y + by.B2.h - 1)) return "table: B's cell does not hold its rows";
+			if (!(by.B1.x > by.B.x + by.B.w && by.C.y > by.B2.y)) return "table: not levels in columns";
+		}
 		if (shape === "snake" && !(Math.max(...list.map((x) => x.y)) > A.y + A.h)) return "snake: no second row";
 		if (shape === "outline" && !(by.B.y > A.y + A.h && by.B.x > A.x && by.B1.y > by.B.y + by.B.h && by.B1.x > by.B.x && by.C.y > by.B2.y)) return "outline: not an indented list";
 	}

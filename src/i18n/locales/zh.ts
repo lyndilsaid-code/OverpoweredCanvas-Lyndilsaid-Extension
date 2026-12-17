@@ -1115,6 +1115,7 @@ export const zh: Record<I18nKey, string> = {
 	"infiniteMap.shape.chain-right": "顺序，向右",
 	"infiniteMap.shape.chain-left": "顺序，向左",
 	"infiniteMap.shape.snake": "蛇形（往返排列的行）",
+	"infiniteMap.shape.table": "表格（按层级分列，嵌套单元格）",
 	"infiniteMap.solo.tool": "聚焦：点按卡片，只看它的分支",
 	"infiniteMap.solo.all": "显示整张导图",
 	"infiniteMap.solo.this": "只显示这个分支",
