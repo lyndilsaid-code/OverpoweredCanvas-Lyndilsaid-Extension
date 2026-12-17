@@ -28,7 +28,7 @@ export interface InfiniteMapSettings {
 	/** Zoom on a branch: shown as if it were the whole map (laid out again from it), or only the rest hidden. */
 	soloMode: "alone" | "hide";
 	/** A saved view stops where a deeper saved view starts (a sign there opens it). */
-	stopAtViews: boolean;
+	viewLinks: boolean;
 }
 
 export type MapEdges = "board" | "curve" | "elbow" | "straight";
@@ -48,7 +48,7 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	adoptSize: true,
 	edges: "board",
 	soloMode: "alone",
-	stopAtViews: true,
+	viewLinks: true,
 };
 
 const DIRS: readonly MapDir[] = ["right", "left", "up", "down"];
@@ -89,6 +89,6 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 		adoptSize: typeof s.adoptSize === "boolean" ? s.adoptSize : d.adoptSize,
 		edges: MAP_EDGES.includes(s.edges as MapEdges) ? (s.edges as MapEdges) : d.edges,
 		soloMode: s.soloMode === "hide" ? "hide" : "alone",
-		stopAtViews: typeof s.stopAtViews === "boolean" ? s.stopAtViews : d.stopAtViews,
+		viewLinks: typeof s.viewLinks === "boolean" ? s.viewLinks : d.viewLinks,
 	};
 }

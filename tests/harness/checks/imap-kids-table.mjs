@@ -11,7 +11,8 @@ export async function run(page, h) {
 	const edges = [{ id: "eA", fromNode: "P", toNode: "A", fromSide: "right", toSide: "left" }, ...kids.map((k) => ({ id: `e${k}`, fromNode: "A", toNode: k, fromSide: "right", toSide: "left" }))];
 	await h.board([]);
 	await page.evaluate(({ cards, edges }) => {
-		window.rootData = {};
+		// Each level 70% of the one above (Branch sizes): the table card is drawn smaller than its card.
+		window.rootData = { imapRatio: 0.7 };
 		// A theme with its own card font (monospace, bigger, spaced), as on the owner's iPad.
 		const st = document.createElement("style");
 		st.textContent = ".canvas-node .markdown-preview-view { font-family: 'Courier New', monospace; font-size: 23px; letter-spacing: 1.5px; } .canvas-node .canvas-node-container { border: 7px solid #3cc; }";
@@ -58,11 +59,13 @@ export async function run(page, h) {
 		return { cell: pick(document.querySelector('.opc-imap-kids-cell[data-kid="K1"] .opc-imap-kids-text')), card: pick(document.querySelector('.opc-imap-card[data-id="K1"] .markdown-preview-view')) };
 	});
 	// 17 Dec 22:25: the table's frame as thick as its card's border.
-	const borders = await page.evaluate(() => ({
-		table: getComputedStyle(document.querySelector('.opc-imap-card[data-id="A::kids"]')).borderTopWidth,
-		card: getComputedStyle(document.querySelector('.opc-imap-card[data-id="A"] .canvas-node-container')).borderTopWidth,
-	}));
-	if (borders.table !== borders.card) return `the table's border is ${borders.table}, its card's ${borders.card}`;
+	// On screen (17 Dec 22:46: with smaller levels the frame was thinner than the card's border).
+	const borders = await page.evaluate(() => {
+		const k = Object.fromEntries(window.imap.debugState().shown.map((s) => [s.id, s.k]));
+		const px = (sel) => Number.parseFloat(getComputedStyle(document.querySelector(sel)).borderTopWidth);
+		return { table: px('.opc-imap-card[data-id="A::kids"]') * k["A::kids"], card: px('.opc-imap-card[data-id="A"] .canvas-node-container') * k.A, kt: k["A::kids"], ka: k.A };
+	});
+	if (Math.abs(borders.table - borders.card) > 0.6) return `on screen the table's border is ${borders.table.toFixed(1)} px, its card's ${borders.card.toFixed(1)} px (sizes ${borders.kt}, ${borders.ka})`;
 	if (font.card === "none") return "the child card K1 is not on screen to compare its font";
 	if (font.cell !== font.card) return `table entries are not in their cards' font: entry ${font.cell}, card ${font.card}`;
 	if (st.bands !== 2) return `rows of 3 columns expected (2 rows), got ${st.bands}`;

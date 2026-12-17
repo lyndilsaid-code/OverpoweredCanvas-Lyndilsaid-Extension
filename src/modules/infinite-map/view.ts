@@ -975,7 +975,7 @@ export class InfiniteMap {
 				if (keep.has(k)) continue;
 				keep.add(k);
 				const it = items.get(k);
-				if (!tops.has(k) && settings.stopAtViews && viewCards.has(k) && it) {
+				if (!tops.has(k) && settings.viewLinks && viewCards.has(k) && it) {
 					if (it.kids.length) {
 						stops.add(k);
 						const pill = this.linkSize(k);
@@ -994,7 +994,7 @@ export class InfiniteMap {
 		if (solo && alone) {
 			keepOnly(solo);
 			items.get(solo)!.f = 1;
-		} else if (!solo && viewCards.size && settings.stopAtViews) keepOnly(null);
+		} else if (!solo && viewCards.size && settings.viewLinks) keepOnly(null);
 		// Cards that show their children inside them (a table, a grid): every 3 children one branch.
 		const kidsShow = (id: string) => {
 			const node = this.canvas.nodes.get(id);
@@ -1536,7 +1536,8 @@ export class InfiniteMap {
 		const color = this.cardColor(mother);
 		if (color) c.el.setCssProps({ "--opc-imap-kids-frame": color });
 		this.cellFont(mother);
-		c.el.setCssProps({ "--opc-imap-kids-border": `${this.cardBorders.get(mother) ?? 3}px` });
+		// As thick on screen as its card's: the table card is drawn a level smaller (its size f).
+		c.el.setCssProps({ "--opc-imap-kids-border": `${(this.cardBorders.get(mother) ?? 3) / Math.max(0.05, it.f)}px` });
 		this.drawKids(c.el, kv, c.comp);
 	}
 
@@ -1922,7 +1923,6 @@ export class InfiniteMap {
 				const r = this.bar.getBoundingClientRect();
 				this.looksMenu(r.left, r.bottom);
 			});
-		if (this.views().length) button("between-horizontal-end", t("infiniteMap.views.stop"), () => this.host.updateSettings({ stopAtViews: !this.host.settings().stopAtViews }), this.host.settings().stopAtViews);
 		button("list-tree", t("infiniteMap.views.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.viewsMenu(r.left, r.bottom);
@@ -2777,6 +2777,17 @@ export class InfiniteMap {
 		if (p?.kind === "lasso" && p.points.length > 1) {
 			const line = svg.createSvg("polyline", { cls: "opc-imap-lasso" });
 			line.setAttribute("points", p.points.map((q) => `${q.x},${q.y}`).join(" "));
+		}
+		// Picked cards: a frame round each, drawn over the map (17 Dec 22:52: a card's own border is
+		// drawn as an outline, which hid the picked outline, so 16 picked cards looked like one).
+		for (const sh of this.shown) {
+			if (!this.picked.has(sh.id)) continue;
+			const r = svg.createSvg("rect", { cls: "opc-imap-picked" });
+			r.setAttribute("x", String(sh.x - 5));
+			r.setAttribute("y", String(sh.y - 5));
+			r.setAttribute("width", String(sh.w + 10));
+			r.setAttribute("height", String(sh.h + 10));
+			r.setAttribute("rx", "6");
 		}
 		const drag = p?.kind === "branch" && !p.other ? { x: p.x, y: p.y, target: p.target, skip: new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])) } : this.crossing;
 		if (drag) {
