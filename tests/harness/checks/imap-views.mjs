@@ -60,6 +60,15 @@ export async function run(page, h) {
 	await h.wait(150);
 	s = await shown(page);
 	if (!(s.Str.x < s.Dia.x)) return "second way (to the left) not shown";
+	// The view fits the branch as laid out in that way (all its cards on screen), not where it was before.
+	if (ids(s) !== "Dia,Lab,Str") return `the second way does not show the whole branch on screen: ${ids(s)}`;
+	await page.evaluate(() => window.imap.openView(window.rootData.imapViews.find((x) => x.card === "Dia").id, 1));
+	await h.wait(100);
+	const fit = await page.evaluate(() => {
+		const box = window.imap.el.getBoundingClientRect();
+		return window.imap.debugState().shown.every((c) => c.x >= -1 && c.y >= -1 && c.x + c.w <= box.width + 1 && c.y + c.h <= box.height + 1);
+	});
+	if (!fit) return "opening a view in another layout left cards off screen";
 	// The window: rename a view, delete another.
 	await barButton("Saved views");
 	await page.evaluate(() => window.lastMenu.click("Manage saved views…"));

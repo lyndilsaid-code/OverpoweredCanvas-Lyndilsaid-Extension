@@ -183,14 +183,15 @@ different directions. Special layouts: fishbone (spine to the right or left, chi
 below), timeline (downward with children right and left, or to the right with them above and below), tree list
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
-columns, each card in a cell as tall as its rows). Branch sizes work with every layout.
+columns, each card in a cell as tall as its rows). Branch sizes work with every layout; the **branch sizes** button
+on the bar sets how much smaller each level is, for the whole map or for one card's children.
 A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
 card's children only, and its children also shown inside the card as a table or a grid (one column per branch; the real
 children still branch out; tap a name to go there). Dragging a child onto another branch of spread children moves only
 that one.
-**Zoom on a branch**: with the zoom button on the bar, a pen tap on a card (or **Show only this branch** in its menu)
+**Zoom on a branch**: with the zoom button on the bar, a pen or finger tap on a card (or **Show only this branch** in its menu)
 shows only that card and what grows from it, as if it were the whole map (laid out again by the map's rules; **Map
-layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; a pen tap beside
+layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; a pen or finger tap beside
 the cards or **Show the whole map** brings the whole map back, the zoom staying on for the next card.
 **Saved views**: while zoomed, **Save this view** keeps the branch (with its layout for that time) in the map's file;
 the **Saved views** button lists them as an index in the map's own order, whatever order they were saved in (a view

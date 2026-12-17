@@ -280,6 +280,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
+	imapRatio: inRange(0.05, 1),
 	imapViews: arrayOf(
 		objectOf<ImapView>(
 			{
