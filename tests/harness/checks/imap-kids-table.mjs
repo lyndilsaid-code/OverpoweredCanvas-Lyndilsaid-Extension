@@ -1,5 +1,5 @@
 export const id = "imap-kids-table";
-export const bug = "Infinite mind map, a card's children as a table inside it (17 Dec): the table is inside the card's border (one card, connectors reach the card), a column per 3 children and each column one branch, rows of 3 columns with a separator, cells show links and highlights as the card does, a dragged entry changes the children's order and branch";
+export const bug = "Infinite mind map, a card's children as a table (17 Dec): the table is a card of its own, the card's child (a connector from the card to it), the real children branch out of the table card, a column per 3 children and each column one branch, rows of 3 columns with a separator, cells show links and highlights as the card does, a dragged entry changes the children's order and branch";
 
 export async function run(page, h) {
 	const kids = Array.from({ length: 10 }, (_, i) => `K${i}`);
@@ -24,22 +24,29 @@ export async function run(page, h) {
 	if (process.env.DBG) console.log(await page.evaluate(() => { const el = document.querySelector('.opc-imap-card[data-id="A"]'); return el ? el.outerHTML.slice(0, 1500) + " | " + JSON.stringify(el.getBoundingClientRect()) + " kids " + JSON.stringify(document.querySelector(".opc-imap-kids")?.getBoundingClientRect()) : "no card"; }));
 	if (process.env.SHOT) await page.screenshot({ path: `/tmp/w/imap/kids-${process.env.SHOW ?? "table"}.png` });
 	const st = await page.evaluate(() => {
+		const T = '.opc-imap-card[data-id="A::kids"]';
 		const card = document.querySelector('.opc-imap-card[data-id="A"]').getBoundingClientRect();
-		const kids = document.querySelector('.opc-imap-card[data-id="A"] .opc-imap-kids').getBoundingClientRect();
-		const cols = [...document.querySelectorAll('.opc-imap-card[data-id="A"] .opc-imap-kids-col')].map((c) => [...c.querySelectorAll(".opc-imap-kids-cell")].map((x) => x.dataset.kid).join(""));
-		const bands = document.querySelectorAll('.opc-imap-card[data-id="A"] .opc-imap-kids-band').length;
+		const table = document.querySelector(T)?.getBoundingClientRect();
+		const inA = !!document.querySelector('.opc-imap-card[data-id="A"] .opc-imap-kids');
+		const cols = [...document.querySelectorAll(`${T} .opc-imap-kids-col`)].map((c) => [...c.querySelectorAll(".opc-imap-kids-cell")].map((x) => x.dataset.kid).join(""));
+		const bands = document.querySelectorAll(`${T} .opc-imap-kids-band`).length;
+		const placed = window.imap.placed;
+		const parents = { table: placed.get("A::kids")?.parent, K0: placed.get("K0")?.parent, K9: placed.get("K9")?.parent };
+		const tw = window.imap.debugState().wires["A::kids"];
 		const dirs = Object.fromEntries(window.imap.debugState().shown.map((s) => [s.id, s]));
 		const items = window.imap.items;
 		const wire = window.imap.debugState().wires.A;
-		return { card, kids, cols, bands, dir: Object.fromEntries(["K0", "K3", "K6", "K9"].map((k) => [k, items.get(k).dir])), wireEnd: wire?.[wire.length - 1], cells: document.querySelectorAll('.opc-imap-card[data-id="A"] .opc-imap-kids-cell').length };
+		void wire;
+		return { card, table, inA, parents, tableWire: tw?.[tw.length - 1], cols, bands, dir: Object.fromEntries(["K0", "K3", "K6", "K9"].map((k) => [k, items.get(k).dir])), cells: document.querySelectorAll('.opc-imap-card[data-id="A"] .opc-imap-kids-cell').length };
 	});
-	const inside = st.kids.left >= st.card.left - 0.5 && st.kids.right <= st.card.right + 0.5 && st.kids.top >= st.card.top - 0.5 && st.kids.bottom <= st.card.bottom + 0.5;
-	if (!inside) return `the table is not inside its card: card ${JSON.stringify(st.card)}, table ${JSON.stringify(st.kids)}`;
+	if (st.inA) return "the table is drawn inside the card, not as its child";
+	if (!st.table) return "no table card";
+	if (st.parents.table !== "A" || st.parents.K0 !== "A::kids" || st.parents.K9 !== "A::kids") return `the table card should be A's child and the children's parent: ${JSON.stringify(st.parents)}`;
+	if (!(st.table.left > st.card.right)) return "the table card is not beside its card, where its children grow";
+	if (!st.tableWire || Math.abs(st.tableWire[2] - st.table.left) > 2) return `no connector from the card to its table: ${JSON.stringify(st.tableWire)}`;
 	if (st.cols.join("|") !== "K0K1K2|K3K4K5|K6K7K8|K9") return `columns of 3 in order expected, got ${st.cols.join("|")}`;
 	if (st.bands !== 2) return `rows of 3 columns expected (2 rows), got ${st.bands}`;
 	if (JSON.stringify(st.dir) !== JSON.stringify({ K0: "up", K3: "right", K6: "down", K9: "up" })) return `each column one branch expected, got ${JSON.stringify(st.dir)}`;
-	// The connector from the parent reaches the card itself (its side, at the middle of the whole card).
-	if (!st.wireEnd || Math.abs(st.wireEnd[2] - st.card.left) > 2 || Math.abs(st.wireEnd[3] - (st.card.top + st.card.bottom) / 2) > 2) return `the parent's connector does not reach the card's side: ${JSON.stringify(st.wireEnd)}`;
 	// Drag K0 (pen) below K4: the order and the branches follow.
 	const pos = await page.evaluate(() => {
 		const r = (k) => document.querySelector(`.opc-imap-kids-cell[data-kid="${k}"]`).getBoundingClientRect();
@@ -61,7 +68,7 @@ export async function run(page, h) {
 	}, pos);
 	const after = await page.evaluate(() => ({
 		line: window.__line,
-		cols: [...document.querySelectorAll('.opc-imap-card[data-id="A"] .opc-imap-kids-col')].map((c) => [...c.querySelectorAll(".opc-imap-kids-cell")].map((x) => x.dataset.kid).join("")),
+		cols: [...document.querySelectorAll('.opc-imap-card[data-id="A::kids"] .opc-imap-kids-col')].map((c) => [...c.querySelectorAll(".opc-imap-kids-cell")].map((x) => x.dataset.kid).join("")),
 		dir: window.imap.items.get("K0").dir,
 		dir3: window.imap.items.get("K3").dir,
 	}));

@@ -249,23 +249,23 @@ body.opc-mod-infinite-map .opc-imap-kids-dot path {
 	stroke-linecap: round;
 	fill: none;
 }
-/* A card's children shown inside it, inside its border under its text: every 3 a column (a branch),
-   at most 3 columns a row, as a table or as boxes. */
-body.opc-mod-infinite-map .opc-imap .opc-imap-kids-host {
-	position: relative;
+/* A card's children shown as a table or boxes in a card of their own, its child: every 3 a column
+   (a branch), at most 3 columns a row. */
+/* The table card: a child of the card, framed in its color. */
+body.opc-mod-infinite-map .opc-imap .opc-imap-kids-card {
 	box-sizing: border-box;
-	height: 100%;
+	border: 3px solid var(--opc-imap-kids-frame, var(--background-modifier-border));
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids {
 	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
+	inset: 0;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	border-top: 1px solid var(--background-modifier-border);
+	justify-content: center;
 	overflow: hidden;
 }
 body.opc-mod-infinite-map .opc-imap .opc-imap-kids-band {
