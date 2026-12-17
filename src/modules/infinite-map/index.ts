@@ -339,6 +339,10 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 				d.setValue(ctx.settings.soloMode).onChange((v) => void ctx.updateSettings({ soloMode: v === "hide" ? "hide" : "alone" }));
 			});
 		new Setting(el)
+			.setName(t("infiniteMap.views.stop"))
+			.setDesc(t("infiniteMap.views.stopDesc"))
+			.addToggle((x) => x.setValue(ctx.settings.stopAtViews).onChange((v) => void ctx.updateSettings({ stopAtViews: v })));
+		new Setting(el)
 			.setName(t("infiniteMap.adoptSize.name"))
 			.setDesc(t("infiniteMap.adoptSize.desc"))
 			.addToggle((x) => x.setValue(ctx.settings.adoptSize).onChange((v) => void ctx.updateSettings({ adoptSize: v })));

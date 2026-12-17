@@ -193,6 +193,10 @@ the **Saved views** button lists them as an index in the map's own order, whatev
 inside another's branch one level in), and opens one with a tap. A view can keep several ways to show it (each its own
 layout, shown alone or only hiding the rest), chosen from **Ways to show this view**; **Manage saved views…** renames
 views and ways, changes their layout and mode, opens and deletes them.
+**Stop at the next saved view** (bar button, on by default; also in the settings): a view shows its branch only until a
+deeper saved view starts; that card ends it, with a round sign that opens the deeper view. **Arrows** (on screen while
+zooming, or the arrow keys) move to the parent, a child or a sibling, whichever lies that way; past the end of a view
+they go into the deeper view, and back from its start to the view that holds it.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the
@@ -749,6 +753,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
+| ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | M                                     | Minimap on/off                                            |
 | ×1 chip on the side bar               | Navigation speed (also the commands Navigate faster / slower) |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
