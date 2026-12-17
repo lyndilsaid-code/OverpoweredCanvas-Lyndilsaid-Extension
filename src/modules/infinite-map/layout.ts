@@ -853,6 +853,8 @@ export interface ShapeOpts {
 	splitPer: number;
 	/** A card's own layout for its children (card menu), over the map's. */
 	kidsShape?: (id: string) => MapShape | undefined;
+	/** Cards that show their children inside them (table, grid): every 3 children are one branch (a column there). */
+	kidsRuns?: (id: string) => boolean;
 	/** Compact: branches arranged before, kept between layouts (a change only redoes the branches it is in). */
 	cache?: Map<string, { ext: Ext; rel: [string, MapDir][] }>;
 }
@@ -967,6 +969,23 @@ export function splitRuns(n: number, base: MapDir, first: boolean, per: number):
 		for (let j = 0; j < size + (i < extra ? 1 : 0); j++) out.push(d);
 	});
 	return out;
+}
+
+/** Children per column (and branch) of a table shown inside a card. */
+export const RUN = 3;
+
+/**
+ * Directions for `n` children taken 3 by 3 (a card showing them as a table): one way per run,
+ * toward the ways a spread uses (the growth first, then beside it; past the ways there are, they
+ * start again), in the outline's order round the card.
+ */
+export function runsOf(n: number, base: MapDir, first: boolean): MapDir[] {
+	const runs = Math.ceil(n / RUN);
+	const avail = first ? [base, OPPOSITE[base], cw(base, 1), cw(base, -1)] : [base, cw(base, 1), cw(base, -1)];
+	const start = first ? base : cw(base, -1);
+	const chosen = avail.slice(0, Math.min(runs, avail.length));
+	const order = [0, 1, 2, 3].map((i) => cw(start, i)).filter((d) => chosen.includes(d));
+	return Array.from({ length: n }, (_, i) => order[Math.floor(i / RUN) % order.length]!);
 }
 
 /**
@@ -1207,6 +1226,29 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 		};
 		for (const r of roots) walk(r, true);
 	};
+	/**
+	 * Cards that show their children inside them: every 3 children in order are one branch (one
+	 * column of the table), toward the ways a spread uses; the order alone decides, so moving an
+	 * entry in the table moves its card's branch with it.
+	 */
+	const tableRuns = () => {
+		if (!o.kidsRuns) return;
+		const rootSet = new Set(roots);
+		for (const [id, it] of items) {
+			if (it.style || !o.kidsRuns(id)) continue;
+			const kids = it.kids.filter((k) => items.has(k) && !items.get(k)!.hang);
+			if (!kids.length) continue;
+			const first = rootSet.has(id);
+			const dirs = runsOf(kids.length, first ? base : it.dir, first);
+			kids.forEach((k, i) => {
+				const kid = items.get(k)!;
+				const d = dirs[i]!;
+				const turnBy = CLOCKWISE.indexOf(d) - CLOCKWISE.indexOf(kid.dir);
+				kid.dir = d;
+				if (turnBy) spin(k, turnBy, new Set([id, k]));
+			});
+		}
+	};
 	const done = new Set<string>();
 	if (o.shape === "compact") {
 		for (const r of roots) {
@@ -1235,6 +1277,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 		}
 		ownLayouts();
 		applySpecials();
+		tableRuns();
 		return;
 	}
 	const visit = (id: string, dir: MapDir | null) => {
@@ -1261,5 +1304,6 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 	for (const r of roots) visit(r, null);
 	ownLayouts();
 	applySpecials();
+	tableRuns();
 	// Cards in a cycle with no root were left as they were.
 }
