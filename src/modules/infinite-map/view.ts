@@ -41,6 +41,9 @@ import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, typ
 import { afterForDir, clampScale, crossGap, layoutTree, MAP_SHAPES, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
 import type { InfiniteMapSettings } from "./settings";
+import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
+import { ViewsModal } from "./views-modal";
+import type { ImapView, ImapViewLook } from "../../data/schema";
 
 /** A group is shown as its name: a box of this size (card units). */
 const GROUP_BOX = { w: 260, h: 64 };
@@ -210,6 +213,10 @@ export class InfiniteMap {
 	solo: string | null = null;
 	/** A layout for the zoomed branch only, while it is shown alone (the map is not changed). */
 	soloShape: MapShape | null = null;
+	/** Shown alone or only the rest hidden, for this zoom (a saved view's way), else as the settings say. */
+	soloModeOver: "alone" | "hide" | null = null;
+	/** The whole map as a tree (for the saved views' index), as last built. */
+	private tree: MapTree = { roots: [], kids: () => [] };
 	/** Where the view was before each jump (a tap, Fit, a new card): the Back button returns there. */
 	private history: Camera[] = [];
 	private backButton: HTMLElement | null = null;
@@ -309,7 +316,7 @@ export class InfiniteMap {
 		const t = this.ctx.t;
 		const menu = new Menu();
 		// A branch shown alone: a layout for it alone, this time only (the map stays as it is).
-		if (this.solo && this.host.settings().soloMode === "alone") {
+		if (this.solo && this.soloMode() === "alone") {
 			const node = this.canvas.nodes.get(this.solo);
 			const own = this.soloShape ?? (node ? this.ctx.data.node(node).get().mapKidsShape : undefined) ?? this.shape();
 			menu.addItem((i) => i.setTitle(t("infiniteMap.solo.layout")).setIsLabel?.(true));
@@ -350,6 +357,7 @@ export class InfiniteMap {
 		if (id === this.solo) return;
 		this.solo = id && this.canvas.nodes.has(id) ? id : null;
 		this.soloShape = null;
+		this.soloModeOver = null;
 		this.modelDirty = true;
 		this.build();
 		this.stopFly();
@@ -358,6 +366,156 @@ export class InfiniteMap {
 		if (target && this.placed.has(target)) this.cam = this.fitCamera(target);
 		this.renderBar();
 		this.request();
+	}
+
+	/** As if alone or hide only, for the zoom now. */
+	soloMode(): "alone" | "hide" {
+		return this.soloModeOver ?? this.host.settings().soloMode;
+	}
+
+	/** This map's saved views. */
+	views(): ImapView[] {
+		return this.ctx.data.root(this.canvas).get().imapViews ?? [];
+	}
+
+	private writeViews(views: ImapView[]): void {
+		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ imapViews: views.length ? views : undefined }));
+		this.renderBar();
+	}
+
+	/** A view's name: its own, else its card's first line. */
+	viewName(v: ImapView): string {
+		const node = this.canvas.nodes.get(v.card);
+		return v.name?.trim() || (node ? firstLineOf(node.text ?? "") : "") || this.ctx.t("infiniteMap.views.untitled");
+	}
+
+	/** The way the zoom is shown now (to keep in a view). */
+	private lookNow(): ImapViewLook {
+		const look: ImapViewLook = {};
+		if (this.soloShape) look.shape = this.soloShape;
+		if (this.soloModeOver) look.mode = this.soloModeOver;
+		return look;
+	}
+
+	/** Saves the branch shown now as a view; one that exists gets its way now (`asNew`: one more way). */
+	saveView(asNew = false): ImapView | null {
+		if (!this.solo) return null;
+		const views: ImapView[] = this.views().map((v) => ({ ...v, ...(v.looks ? { looks: v.looks.map((l) => ({ ...l })) } : {}) }));
+		let v = viewOf(views, this.solo);
+		if (!v) {
+			v = { id: newViewId(views), card: this.solo, looks: [this.lookNow()], look: 0 };
+			views.push(v);
+		} else if (asNew) {
+			v.looks = [...(v.looks ?? [{}]), this.lookNow()];
+			v.look = v.looks.length - 1;
+		} else {
+			const looks = v.looks?.length ? v.looks : [{}];
+			const at = Math.min(v.look ?? 0, looks.length - 1);
+			looks[at] = { ...looks[at], ...this.lookNow(), ...(looks[at]?.name ? { name: looks[at].name } : {}) };
+			if (!this.soloShape) delete looks[at]!.shape;
+			v.looks = looks;
+			v.look = at;
+		}
+		this.writeViews(views);
+		new Notice(this.ctx.t("infiniteMap.views.saved", { name: this.viewName(v) }));
+		return v;
+	}
+
+	/** Shows a saved view, in one of its ways (else the one used last). */
+	openView(id: string, look?: number): void {
+		const v = this.views().find((x) => x.id === id);
+		if (!v || !this.canvas.nodes.has(v.card)) return;
+		const looks = v.looks?.length ? v.looks : [{}];
+		const at = Math.max(0, Math.min(look ?? v.look ?? 0, looks.length - 1));
+		if (look !== undefined && look !== v.look) this.writeViews(this.views().map((x) => (x.id === id ? { ...x, look: at } : x)));
+		if (this.solo !== v.card) this.setSolo(v.card);
+		const l = looks[at]!;
+		this.soloShape = l.shape ?? null;
+		this.soloModeOver = l.mode ?? null;
+		this.refreshAll();
+		const p = this.placed.get(v.card);
+		if (p) this.cam = this.fitCamera(v.card);
+		this.request();
+	}
+
+	/** Changes saved views (the window that manages them). */
+	updateViews(change: (views: ImapView[]) => ImapView[]): void {
+		this.writeViews(change(this.views().map((v) => ({ ...v, ...(v.looks ? { looks: v.looks.map((l) => ({ ...l })) } : {}) }))));
+	}
+
+	/** The saved views as an index (the map's outline order, views inside others one level in). */
+	viewsIndex(): ReturnType<typeof viewIndex> {
+		const { order, parent } = outlineOrder(this.tree);
+		return viewIndex(this.views(), order, parent);
+	}
+
+	/** The saved views' menu: the index, then manage. */
+	private viewsMenu(x: number, y: number): void {
+		const t = this.ctx.t;
+		const menu = new Menu();
+		const idx = this.viewsIndex();
+		if (!idx.length) menu.addItem((i) => i.setTitle(t("infiniteMap.views.none")).setDisabled(true));
+		for (const e of idx)
+			menu.addItem((i) =>
+				i
+					.setTitle(`${"\u2003".repeat(e.depth)}${e.depth ? "└ " : ""}${this.viewName(e.view)}${e.missing ? ` (${t("infiniteMap.views.missing")})` : ""}`)
+					.setChecked(this.solo === e.view.card)
+					.setDisabled(e.missing)
+					.onClick(() => this.openView(e.view.id)),
+			);
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t("infiniteMap.views.manage")).setIcon("settings-2").onClick(() => this.manageViews()));
+		menu.showAtPosition({ x, y });
+	}
+
+	/** The save button: a new view at once; for a saved one, keep this way in it or add it as another way. */
+	private saveMenu(x: number, y: number): void {
+		if (!this.solo) return;
+		if (!viewOf(this.views(), this.solo)) {
+			this.saveView();
+			return;
+		}
+		const t = this.ctx.t;
+		const menu = new Menu();
+		menu.addItem((i) => i.setTitle(t("infiniteMap.views.update")).setIcon("save").onClick(() => this.saveView()));
+		menu.addItem((i) => i.setTitle(t("infiniteMap.views.addLook")).setIcon("copy-plus").onClick(() => this.saveView(true)));
+		menu.showAtPosition({ x, y });
+	}
+
+	/** The ways a saved view can be shown (when it has more than one). */
+	private looksMenu(x: number, y: number): void {
+		const v = this.solo ? viewOf(this.views(), this.solo) : undefined;
+		if (!v) return;
+		const t = this.ctx.t;
+		const menu = new Menu();
+		(v.looks ?? [{}]).forEach((l, n) =>
+			menu.addItem((i) =>
+				i
+					.setTitle(this.lookName(l, n))
+					.setChecked((v.look ?? 0) === n)
+					.onClick(() => this.openView(v.id, n)),
+			),
+		);
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(t("infiniteMap.views.addLook")).setIcon("copy-plus").onClick(() => this.saveView(true)));
+		menu.showAtPosition({ x, y });
+	}
+
+	/** A way's name: its own, else its layout and mode. */
+	lookName(l: ImapViewLook, n: number): string {
+		const t = this.ctx.t;
+		if (l.name?.trim()) return l.name.trim();
+		const parts = [t(`infiniteMap.shape.${l.shape ?? this.shape()}` as never)];
+		if (l.mode === "hide") parts.push(t("superMd.zoom.hide"));
+		return `${n + 1}. ${parts.join(", ")}`;
+	}
+
+	/** The text of a key (the window that manages the views). */
+	readonly ctxT = (key: string, vars?: Record<string, string | number>): string => this.ctx.t(key as never, vars as never);
+
+	/** The window that renames saved views, sets their ways of being shown, opens and deletes them. */
+	manageViews(): void {
+		new ViewsModal(this.app, this).open();
 	}
 
 	/** The zoom tool on or off (off also shows the whole map again). */
@@ -445,10 +603,12 @@ export class InfiniteMap {
 				reach(id);
 			}
 		const kidsShape = (id: string) => {
-			if (id === this.solo && this.soloShape && settings.soloMode === "alone") return this.soloShape;
+			if (id === this.solo && this.soloShape && this.soloMode() === "alone") return this.soloShape;
 			const node = this.canvas.nodes.get(id);
 			return node ? this.ctx.data.node(node).get().mapKidsShape : undefined;
 		};
+		const allRoots = [...roots];
+		this.tree = { roots: allRoots, kids: (id) => kidsOf.get(id) ?? [] };
 		// Zoom on a branch: only that card and what grows from it. As if alone, the card is the
 		// map's root and its branch is laid out by the map's rules again; hide only keeps the
 		// directions it has in the whole map.
@@ -466,7 +626,7 @@ export class InfiniteMap {
 			for (const id of [...items.keys()]) if (!keep.has(id)) items.delete(id);
 			roots.splice(0, roots.length, root);
 		};
-		const alone = settings.soloMode === "alone";
+		const alone = this.soloMode() === "alone";
 		if (solo && alone) {
 			keepOnly(solo);
 			items.get(solo)!.f = 1;
@@ -1084,6 +1244,21 @@ export class InfiniteMap {
 		});
 		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
 		if (this.solo) button("maximize-2", t("infiniteMap.solo.all"), () => this.setSolo(null));
+		if (this.solo && !this.canvas.readonly)
+			button("bookmark-plus", t("infiniteMap.views.save"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.saveMenu(r.left, r.bottom);
+			});
+		const saved = this.solo ? viewOf(this.views(), this.solo) : undefined;
+		if (saved && (saved.looks?.length ?? 0) > 1)
+			button("layers", t("infiniteMap.views.looks"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.looksMenu(r.left, r.bottom);
+			});
+		button("list-tree", t("infiniteMap.views.button"), () => {
+			const r = this.bar.getBoundingClientRect();
+			this.viewsMenu(r.left, r.bottom);
+		});
 		const grid = this.gridMode();
 		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
 		if (!grid && !this.canvas.readonly) {

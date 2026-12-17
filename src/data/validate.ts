@@ -47,6 +47,8 @@ import {
 	PAPER_FORMAT_IDS,
 	PAPER_PATTERNS,
 	IMAP_SHAPES,
+	type ImapView,
+	type ImapViewLook,
 	IMAP_KIDS_SHOW,
 	CARD_REP_KINDS,
 	type CardRep,
@@ -278,6 +280,18 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
+	imapViews: arrayOf(
+		objectOf<ImapView>(
+			{
+				id: nonEmptyStr,
+				card: nonEmptyStr,
+				name: str,
+				looks: arrayOf(objectOf<ImapViewLook>({ name: str, shape: oneOf(IMAP_SHAPES), mode: oneOf(["alone", "hide"] as const) })),
+				look: inRange(0, 19),
+			},
+			{ required: ["id", "card"] },
+		),
+	),
 	pages: arrayOf(objectOf<PageInfo>({ id: nonEmptyStr, anchor: nonEmptyStr, root: nonEmptyStr, parent: nonEmptyStr }, { required: ["id", "anchor", "root"] })),
 	pageIndexCards: arrayOf(nonEmptyStr),
 	childOrder: recordOf(arrayOf(nonEmptyStr)),
