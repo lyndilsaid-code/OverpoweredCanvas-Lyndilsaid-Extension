@@ -1,5 +1,5 @@
 export const id = "imap-solo";
-export const bug = "Infinite mind map zoom: with the zoom button on, a pen or finger tap on a card shows only its branch (as if alone: the card becomes the start of the map; hide only: same directions as in the whole map); a tap beside the cards shows the whole map; a layout for the branch alone does not change the map";
+export const bug = "Infinite mind map zoom: with the zoom button on, a pen or finger tap on a card shows only its branch (as if alone: the card becomes the start of the map; hide only: same directions as in the whole map); a pen tap beside the cards or the bar's Show the whole map button (not a finger tap beside) shows the whole map; a layout for the branch alone does not change the map";
 
 const shown = (page) => page.evaluate(() => Object.fromEntries(window.imap.debugState().shown.map((s) => [s.id, s])));
 const ids = (s) => Object.keys(s).sort().join(",");
@@ -47,9 +47,15 @@ export async function run(page, h) {
 	await tap("D", "touch");
 	if (ids(await shown(page)) !== "D,F") return `a finger tap on D with the zoom on shows ${ids(await shown(page))}`;
 	if (await page.evaluate(() => window.imap.solo !== "D")) return "the finger tap did not zoom on D";
-	// A finger tap beside the cards: the whole map again.
+	// A finger tap beside the cards does nothing (17 Dec: leaving is the bar's button, not a tap beside).
 	await tap(null, "touch");
-	if (ids(await shown(page)) !== "A,B,C,D,E,F") return `a finger tap beside the cards shows ${ids(await shown(page))}`;
+	if (ids(await shown(page)) !== "D,F") return `a finger tap beside the cards left the zoom: ${ids(await shown(page))}`;
+	// The bar's Show the whole map button: the whole map again.
+	const wholeBtn = await page.$('.opc-imap-button[aria-label="Show the whole map"]');
+	if (!wholeBtn) return "no Show the whole map button on the bar while zoomed";
+	await wholeBtn.click();
+	await h.wait(150);
+	if (ids(await shown(page)) !== "A,B,C,D,E,F") return `Show the whole map shows ${ids(await shown(page))}`;
 	await tap("B");
 	if (ids(await shown(page)) !== "B,D,E,F") return "back to B did not work";
 	// A layout for the branch alone (left), this time only: the map's own layout is unchanged.

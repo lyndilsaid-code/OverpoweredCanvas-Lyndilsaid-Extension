@@ -214,6 +214,8 @@ export class InfiniteMap {
 	private focus: string | null = null;
 	/** Zoom tool on: a pen (or mouse) tap on a card shows only its branch; fingers still move. */
 	soloTool = false;
+	/** The card where a deeper view started, just come back to with the arrows (the next arrow toward its parent goes to the start). */
+	private cameBackTo: string | null = null;
 	/** The card whose branch alone is shown (none: the whole map). */
 	solo: string | null = null;
 	/** A layout for the zoomed branch only, while it is shown alone (the map is not changed). */
@@ -488,9 +490,21 @@ export class InfiniteMap {
 		// Laid out in this way now, so the view fits the branch as it will be drawn (not as it was).
 		this.build();
 		this.stopFly();
-		const p = this.placed.get(v.card);
-		if (p) this.cam = this.fitCamera(v.card);
+		// Its first card in the middle, as a tap on it shows it.
+		if (this.placed.has(v.card)) this.cam = this.cardCamera(v.card);
+		this.focus = v.card;
+		this.cameBackTo = null;
+		this.renderBar();
 		this.request();
+	}
+
+	/** A camera on one card, as a tap on it shows it (100%, or fitted when it is bigger than the screen). */
+	private cardCamera(id: string): Camera {
+		const p = this.placed.get(id);
+		if (!p) return this.cam;
+		const W = Math.max(100, this.el.clientWidth);
+		const H = Math.max(100, this.el.clientHeight);
+		return cameraOn(id, p.w, p.h, Math.min(1, (0.92 * W) / p.w, (0.85 * H) / p.h));
 	}
 
 	/** Changes saved views (the window that manages them). */
@@ -620,6 +634,18 @@ export class InfiniteMap {
 			const score = d * (2 - cos);
 			if (!best || score < best.score) best = { id, score };
 		}
+		// Just back from a deeper view, on the card where it started: the arrow toward its parent goes
+		// to the first card of the view (or of the map) it is in.
+		const back = this.cameBackTo === from;
+		this.cameBackTo = null;
+		if (back && (!best || best.id === p.parent)) {
+			const start = this.solo && this.placed.has(this.solo) ? this.solo : this.rootOf(from);
+			if (start && start !== from) {
+				this.focus = start;
+				this.flyTo(start);
+				return;
+			}
+		}
 		if (best) {
 			this.focus = best.id;
 			this.flyTo(best.id, undefined, true);
@@ -637,7 +663,10 @@ export class InfiniteMap {
 			const back = this.solo;
 			if (holder) this.openView(holder.id);
 			else this.setSolo(null);
+			// First the card where the view started (the end of the one that holds it), zoomed.
+			if (this.placed.has(back)) this.cam = this.cardCamera(back);
 			this.focus = back;
+			this.cameBackTo = back;
 			this.request();
 		}
 	}
@@ -1490,7 +1519,7 @@ export class InfiniteMap {
 			this.shapeMenu(r.left, r.bottom);
 		});
 		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
-		if (this.solo) button("maximize-2", t("infiniteMap.solo.all"), () => this.setSolo(null));
+		if (this.solo) button("map", t("infiniteMap.solo.all"), () => this.setSolo(null));
 		if (this.solo && !this.canvas.readonly)
 			button("bookmark-plus", t("infiniteMap.views.save"), () => {
 				const r = this.bar.getBoundingClientRect();
@@ -1787,11 +1816,6 @@ export class InfiniteMap {
 			return;
 		}
 		if (p.kind !== "card" || !p.card) {
-			// Zoom tool, a finger tap beside the cards: the whole map again.
-			if (this.soloTool && p.type === "touch" && this.solo) {
-				this.setSolo(null);
-				return;
-			}
 			// A tap on the background: the "+" buttons go.
 			if (this.focus) {
 				this.focus = null;
