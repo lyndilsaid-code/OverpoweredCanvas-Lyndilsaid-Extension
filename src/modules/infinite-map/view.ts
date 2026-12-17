@@ -964,29 +964,37 @@ export class InfiniteMap {
 		// Stop at the next saved view: a card that starts a deeper view ends this one (shown, with a sign that opens its view).
 		const viewCards = new Set(this.views().map((v) => v.card));
 		const stops = new Set<string>();
-		const keepOnly = (root: string) => {
+		// A deeper view is not part of the one above it (17 Dec 22:25): its card is only a link there,
+		// a small pill with its name that opens it. `root` null: the whole map, cut at its top views.
+		const keepOnly = (root: string | null) => {
 			const keep = new Set<string>();
-			const stack = [root];
+			const tops = new Set(root ? [root] : roots);
+			const stack = [...tops];
 			while (stack.length) {
 				const k = stack.pop()!;
 				if (keep.has(k)) continue;
 				keep.add(k);
 				const it = items.get(k);
-				if (k !== root && settings.stopAtViews && viewCards.has(k) && it) {
-					if (it.kids.length) stops.add(k);
+				if (!tops.has(k) && settings.stopAtViews && viewCards.has(k) && it) {
+					if (it.kids.length) {
+						stops.add(k);
+						const pill = this.linkSize(k);
+						it.w = pill.w;
+						it.h = pill.h;
+					}
 					it.kids = [];
 					continue;
 				}
 				stack.push(...(it?.kids ?? []));
 			}
 			for (const id of [...items.keys()]) if (!keep.has(id)) items.delete(id);
-			roots.splice(0, roots.length, root);
+			if (root) roots.splice(0, roots.length, root);
 		};
 		const alone = this.soloMode() === "alone";
 		if (solo && alone) {
 			keepOnly(solo);
 			items.get(solo)!.f = 1;
-		}
+		} else if (!solo && viewCards.size && settings.stopAtViews) keepOnly(null);
 		// Cards that show their children inside them (a table, a grid): every 3 children one branch.
 		const kidsShow = (id: string) => {
 			const node = this.canvas.nodes.get(id);
@@ -998,6 +1006,7 @@ export class InfiniteMap {
 		const kidsViews = new Map<string, KidsView>();
 		const kidsCards = new Map<string, string>();
 		this.cellFonts.clear();
+		this.cardBorders.clear();
 		for (const [id, it] of [...items]) {
 			const show = kidsShow(id);
 			const real = it.kids.filter((k) => items.has(k));
@@ -1019,6 +1028,11 @@ export class InfiniteMap {
 		// The arrow on each column: the way its branch goes.
 		for (const kv of kidsViews.values()) for (const col of kv.cols) col.dir = items.get(col.ids[0]!)?.dir ?? col.dir;
 		if (solo && !alone) keepOnly(solo);
+		// Cards that became a link, or stopped being one, are drawn again.
+		for (const id of new Set([...stops, ...this.viewStops])) if (stops.has(id) !== this.viewStops.has(id)) {
+			const c = this.cards.get(id);
+			if (c) c.dirty = true;
+		}
 		this.viewStops = stops;
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
@@ -1450,7 +1464,37 @@ export class InfiniteMap {
 		return c;
 	}
 
+	/** The size of a deeper view's link pill: its name on one line. */
+	private linkSize(id: string): { w: number; h: number } {
+		const v = viewOf(this.views(), id);
+		const name = v ? this.viewName(v) : "";
+		const fs = this.canvasFont;
+		const one = this.textLines(name, `600 ${fs}px ${this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif"}`, Infinity).one;
+		return { w: Math.round(Math.min(fs * 24, Math.max(fs * 9, one + fs * 4.5))), h: Math.round(fs * 2.8) };
+	}
+
+	/** A deeper view in the view above it: a pill with its name and a sign; a tap opens the view. */
+	private fillViewLink(id: string, c: DomCard): void {
+		const it = this.items.get(id);
+		const v = viewOf(this.views(), id);
+		if (!it || !v) return;
+		c.dirty = false;
+		c.comp.unload();
+		this.component.removeChild(c.comp);
+		c.comp = new Component();
+		this.component.addChild(c.comp);
+		c.el.empty();
+		c.el.className = "opc-columns-card opc-imap-card opc-imap-view-link";
+		c.el.setCssStyles({ width: `${it.w}px`, height: `${it.h}px`, fontSize: `${this.canvasFont}px` });
+		const color = this.cardColor(id);
+		if (color) c.el.setCssProps({ "--opc-imap-link-color": color });
+		c.el.setAttribute("aria-label", this.ctx.t("infiniteMap.views.link", { name: this.viewName(v) }));
+		setIcon(c.el.createSpan({ cls: "opc-imap-view-link-icon" }), "arrow-down-right");
+		c.el.createSpan({ cls: "opc-imap-view-link-name", text: this.viewName(v) });
+	}
+
 	private fillCard(id: string, c: DomCard): void {
+		if (this.viewStops.has(id)) return this.fillViewLink(id, c);
 		const mother = this.kidsCards.get(id);
 		if (mother) return this.fillKidsCard(id, mother, c);
 		const node = this.canvas.nodes.get(id);
@@ -1491,6 +1535,8 @@ export class InfiniteMap {
 		c.el.setCssStyles({ width: `${it.w}px`, height: `${it.h}px` });
 		const color = this.cardColor(mother);
 		if (color) c.el.setCssProps({ "--opc-imap-kids-frame": color });
+		this.cellFont(mother);
+		c.el.setCssProps({ "--opc-imap-kids-border": `${this.cardBorders.get(mother) ?? 3}px` });
 		this.drawKids(c.el, kv, c.comp);
 	}
 
@@ -1528,6 +1574,8 @@ export class InfiniteMap {
 
 	/** Fonts of cards read this build (a table's entries take their cards' fonts). */
 	private cellFonts = new Map<string, CellFont>();
+	/** Border thickness of cards read this build (with their fonts). */
+	private cardBorders = new Map<string, number>();
 
 	/**
 	 * The font of a card's text as its card in the map shows it: read from a hidden copy of the
@@ -1541,8 +1589,14 @@ export class InfiniteMap {
 		let font: CellFont = { family: this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif", size: this.canvasFont, weight: "400", style: "normal", spacing: 0, lh: this.canvasFont * 1.5 };
 		try {
 			if (node?.nodeEl && nodeType(node) === "text") {
-				const sizer = this.faces.textReplica(this.faces.replica(probe, node), node);
+				const container = this.faces.replica(probe, node);
+				const sizer = this.faces.textReplica(container, node);
 				const p = sizer.createEl("p", { text: "Ag" });
+				// Its border too: a table card's frame is as thick as its card's (17 Dec 22:25).
+				const bs = this.el.win.getComputedStyle(container);
+				const own = Number.parseFloat(bs.borderTopWidth);
+				const bw = this.ctx.data.node(node).get().borderWidth;
+				this.cardBorders.set(id, bw !== undefined ? bw : own > 0 ? own : 2);
 				const cs = this.el.win.getComputedStyle(p);
 				const size = Number.parseFloat(cs.fontSize);
 				if (size > 0) {
@@ -1794,8 +1848,14 @@ export class InfiniteMap {
 		const bar = this.bar;
 		bar.empty();
 		const t = this.ctx.t;
+		// The bar in groups (17 Dec 22:25: one long row had become a mess): moving round, how the
+		// map is laid out, editing, the window, and last, at the right, the saved views.
+		let seg = bar;
+		const group = (name: string) => {
+			seg = bar.createDiv({ cls: `opc-imap-seg is-${name}` });
+		};
 		const button = (icon: string, label: string, run: () => void, active = false) => {
-			const b = bar.createEl("button", { cls: "clickable-icon opc-imap-button", attr: { "aria-label": label } });
+			const b = seg.createEl("button", { cls: "clickable-icon opc-imap-button", attr: { "aria-label": label } });
 			setIcon(b, icon);
 			b.toggleClass("is-active", active);
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1806,24 +1866,49 @@ export class InfiniteMap {
 			});
 			return b;
 		};
+		const grid = this.gridMode();
+		group("move");
 		this.backButton = button("arrow-left", t("infiniteMap.back"), () => this.goBack());
 		this.backButton.toggleClass("is-disabled", !this.history.length);
 		button("zoom-out", t("infiniteMap.zoomOut"), () => this.zoomBy(fasterFactor(1 / 1.6, navSpeed.z)));
 		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(fasterFactor(1.6, navSpeed.z)));
-		navSpeedHost.mountChip?.(bar, "clickable-icon opc-imap-button");
+		navSpeedHost.mountChip?.(seg, "clickable-icon opc-imap-button");
 		button("maximize", t("infiniteMap.fit"), () => {
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
 			if (root) this.flyToCamera(this.fitCamera(root));
 		});
-		if (!this.gridMode() && !this.canvas.readonly)
-			button("scaling", t("infiniteMap.ratio.button"), () => {
-				const r = this.bar.getBoundingClientRect();
-				this.ratioMenu(r.left, r.bottom);
-			});
+		group("layout");
 		button("network", t("infiniteMap.shape.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.shapeMenu(r.left, r.bottom);
 		});
+		if (!grid && !this.canvas.readonly)
+			button("scaling", t("infiniteMap.ratio.button"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.ratioMenu(r.left, r.bottom);
+			});
+		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
+		if (superMdHost.mount) button("file-text", t("infiniteMap.text.button"), () => void this.showAsText(), !!this.textView);
+		if (!grid && !this.canvas.readonly) {
+			group("edit");
+			button("undo-2", t("infiniteMap.undo"), () => this.canvas.undo());
+			button("redo-2", t("infiniteMap.redo"), () => this.canvas.redo());
+			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
+			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
+			if (marksHost.api) {
+				button("highlighter", t("textHighlight.button"), () => this.toggleMark("highlight"), this.marking === "highlight");
+				button("baseline", t("textHighlight.color.button"), () => this.toggleMark("color"), this.marking === "color");
+			}
+		}
+		group("window");
+		if (this.host.panesMenu)
+			button("layout-panel-left", t("infiniteMap.panes"), () => {
+				const r = this.bar.getBoundingClientRect();
+				this.host.panesMenu?.(this, { x: r.left, y: r.bottom });
+			});
+		if (drawerHost.available) button("archive", t("drawer.toggle"), () => drawerHost.toggle());
+		button("x", t("infiniteMap.close"), () => this.host.close());
+		group("views");
 		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
 		if (this.solo) button("map", t("infiniteMap.solo.all"), () => this.setSolo(null));
 		if (this.solo && !this.canvas.readonly)
@@ -1838,33 +1923,14 @@ export class InfiniteMap {
 				this.looksMenu(r.left, r.bottom);
 			});
 		if (this.views().length) button("between-horizontal-end", t("infiniteMap.views.stop"), () => this.host.updateSettings({ stopAtViews: !this.host.settings().stopAtViews }), this.host.settings().stopAtViews);
-		this.renderArrows();
-		if (superMdHost.mount) button("file-text", t("infiniteMap.text.button"), () => void this.showAsText(), !!this.textView);
 		button("list-tree", t("infiniteMap.views.button"), () => {
 			const r = this.bar.getBoundingClientRect();
 			this.viewsMenu(r.left, r.bottom);
 		});
-		const grid = this.gridMode();
-		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
-		if (!grid && !this.canvas.readonly) {
-			button("undo-2", t("infiniteMap.undo"), () => this.canvas.undo());
-			button("redo-2", t("infiniteMap.redo"), () => this.canvas.redo());
-			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
-			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
-			if (marksHost.api) {
-				button("highlighter", t("textHighlight.button"), () => this.toggleMark("highlight"), this.marking === "highlight");
-				button("baseline", t("textHighlight.color.button"), () => this.toggleMark("color"), this.marking === "color");
-			}
-		}
-		if (this.host.panesMenu)
-			button("layout-panel-left", t("infiniteMap.panes"), () => {
-				const r = this.bar.getBoundingClientRect();
-				this.host.panesMenu?.(this, { x: r.left, y: r.bottom });
-			});
-		if (drawerHost.available) button("archive", t("drawer.toggle"), () => drawerHost.toggle());
-		button("x", t("infiniteMap.close"), () => this.host.close());
+		this.renderArrows();
 		if (this.picking) {
-			bar.createSpan({ cls: "opc-imap-hint", text: this.picked.size ? t("infiniteMap.picked", { n: this.picked.size }) : t("infiniteMap.lassoHelp") });
+			group("picking");
+			seg.createSpan({ cls: "opc-imap-hint", text: this.picked.size ? t("infiniteMap.picked", { n: this.picked.size }) : t("infiniteMap.lassoHelp") });
 			if (this.picked.size) button("more-horizontal", t("infiniteMap.menu"), () => {
 				const first = [...this.picked][0]!;
 				const r = this.bar.getBoundingClientRect();
@@ -2167,6 +2233,12 @@ export class InfiniteMap {
 		if (this.lastTap.id === p.card && now - this.lastTap.at < DOUBLE_TAP_MS) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(p.card);
+			return;
+		}
+		// A deeper view's link: opens that view.
+		if (this.viewStops.has(p.card)) {
+			this.lastTap = { id: "", at: 0 };
+			this.enterView(p.card);
 			return;
 		}
 		// A tap on a child shown inside the card (table or grid): to that child.

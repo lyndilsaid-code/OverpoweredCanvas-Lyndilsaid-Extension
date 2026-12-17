@@ -14,7 +14,7 @@ export async function run(page, h) {
 		window.rootData = {};
 		// A theme with its own card font (monospace, bigger, spaced), as on the owner's iPad.
 		const st = document.createElement("style");
-		st.textContent = ".canvas-node .markdown-preview-view { font-family: 'Courier New', monospace; font-size: 23px; letter-spacing: 1.5px; }";
+		st.textContent = ".canvas-node .markdown-preview-view { font-family: 'Courier New', monospace; font-size: 23px; letter-spacing: 1.5px; } .canvas-node .canvas-node-container { border: 7px solid #3cc; }";
 		document.head.append(st);
 		window.canvasRef.importData({ nodes: cards, edges });
 		window.openMap({});
@@ -57,6 +57,12 @@ export async function run(page, h) {
 		};
 		return { cell: pick(document.querySelector('.opc-imap-kids-cell[data-kid="K1"] .opc-imap-kids-text')), card: pick(document.querySelector('.opc-imap-card[data-id="K1"] .markdown-preview-view')) };
 	});
+	// 17 Dec 22:25: the table's frame as thick as its card's border.
+	const borders = await page.evaluate(() => ({
+		table: getComputedStyle(document.querySelector('.opc-imap-card[data-id="A::kids"]')).borderTopWidth,
+		card: getComputedStyle(document.querySelector('.opc-imap-card[data-id="A"] .canvas-node-container')).borderTopWidth,
+	}));
+	if (borders.table !== borders.card) return `the table's border is ${borders.table}, its card's ${borders.card}`;
 	if (font.card === "none") return "the child card K1 is not on screen to compare its font";
 	if (font.cell !== font.card) return `table entries are not in their cards' font: entry ${font.cell}, card ${font.card}`;
 	if (st.bands !== 2) return `rows of 3 columns expected (2 rows), got ${st.bands}`;

@@ -1129,6 +1129,7 @@ export const ja: Record<I18nKey, string> = {
 	"infiniteMap.views.button": "保存したビュー",
 	"infiniteMap.views.save": "このビューを保存",
 	"infiniteMap.views.saved": "ビューを保存しました：{name}",
+	"infiniteMap.views.link": "保存したビュー {name} を開く",
 	"infiniteMap.views.update": "保存したビューをこの表示に更新",
 	"infiniteMap.views.addLook": "別の表示方法として保存",
 	"infiniteMap.views.looks": "このビューの表示方法",

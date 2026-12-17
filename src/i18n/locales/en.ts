@@ -1131,6 +1131,7 @@ export const en = {
 	"infiniteMap.views.button": "Saved views",
 	"infiniteMap.views.save": "Save this view",
 	"infiniteMap.views.saved": "View saved: {name}",
+	"infiniteMap.views.link": "Open the saved view {name}",
 	"infiniteMap.views.update": "Keep this way in the saved view",
 	"infiniteMap.views.addLook": "Save as another way to show it",
 	"infiniteMap.views.looks": "Ways to show this view",

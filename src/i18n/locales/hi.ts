@@ -1129,6 +1129,7 @@ export const hi: Record<I18nKey, string> = {
 	"infiniteMap.views.button": "सहेजे गए दृश्य",
 	"infiniteMap.views.save": "यह दृश्य सहेजें",
 	"infiniteMap.views.saved": "दृश्य सहेजा गया: {name}",
+	"infiniteMap.views.link": "सहेजा गया दृश्य {name} खोलें",
 	"infiniteMap.views.update": "सहेजे गए दृश्य में यही तरीका रखें",
 	"infiniteMap.views.addLook": "इसे दिखाने के दूसरे तरीके के रूप में सहेजें",
 	"infiniteMap.views.looks": "इस दृश्य को दिखाने के तरीके",
