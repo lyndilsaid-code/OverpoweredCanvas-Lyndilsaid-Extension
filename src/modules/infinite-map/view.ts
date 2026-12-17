@@ -204,6 +204,12 @@ export class InfiniteMap {
 	private lastTap = { id: "", at: 0 };
 	/** The card last tapped: its "+" buttons show beside it. */
 	private focus: string | null = null;
+	/** Zoom tool on: a pen (or mouse) tap on a card shows only its branch; fingers still move. */
+	soloTool = false;
+	/** The card whose branch alone is shown (none: the whole map). */
+	solo: string | null = null;
+	/** A layout for the zoomed branch only, while it is shown alone (the map is not changed). */
+	soloShape: MapShape | null = null;
 	/** Where the view was before each jump (a tap, Fit, a new card): the Back button returns there. */
 	private history: Camera[] = [];
 	private backButton: HTMLElement | null = null;
@@ -301,8 +307,26 @@ export class InfiniteMap {
 	/** The layouts, to pick this map's (one undo step). */
 	private shapeMenu(x: number, y: number): void {
 		const t = this.ctx.t;
-		const now = this.shape();
 		const menu = new Menu();
+		// A branch shown alone: a layout for it alone, this time only (the map stays as it is).
+		if (this.solo && this.host.settings().soloMode === "alone") {
+			const node = this.canvas.nodes.get(this.solo);
+			const own = this.soloShape ?? (node ? this.ctx.data.node(node).get().mapKidsShape : undefined) ?? this.shape();
+			menu.addItem((i) => i.setTitle(t("infiniteMap.solo.layout")).setIsLabel?.(true));
+			for (const s of MAP_SHAPES)
+				menu.addItem((i) =>
+					i
+						.setTitle(t(`infiniteMap.shape.${s}` as never))
+						.setChecked(s === own)
+						.onClick(() => {
+							this.soloShape = s;
+							this.refreshAll();
+						}),
+				);
+			menu.showAtPosition({ x, y });
+			return;
+		}
+		const now = this.shape();
 		for (const s of MAP_SHAPES)
 			menu.addItem((i) =>
 				i
@@ -318,6 +342,30 @@ export class InfiniteMap {
 
 	private gridMode(): boolean {
 		return this.host.settings().gridSizes;
+	}
+
+	/** Shows only a card's branch (null: the whole map again), the branch in view. */
+	setSolo(id: string | null): void {
+		const back = this.solo;
+		if (id === this.solo) return;
+		this.solo = id && this.canvas.nodes.has(id) ? id : null;
+		this.soloShape = null;
+		this.modelDirty = true;
+		this.build();
+		this.stopFly();
+		// The branch in view, or (back to the whole map) the whole map the branch is in.
+		const target = this.solo ?? (back && this.placed.has(back) ? this.rootOf(back) : this.roots[0]);
+		if (target && this.placed.has(target)) this.cam = this.fitCamera(target);
+		this.renderBar();
+		this.request();
+	}
+
+	/** The zoom tool on or off (off also shows the whole map again). */
+	setSoloTool(on: boolean): void {
+		this.soloTool = on;
+		this.el.toggleClass("is-zooming", on);
+		if (!on) this.setSolo(null);
+		this.renderBar();
 	}
 
 	private build(): void {
@@ -397,10 +445,34 @@ export class InfiniteMap {
 				reach(id);
 			}
 		const kidsShape = (id: string) => {
+			if (id === this.solo && this.soloShape && settings.soloMode === "alone") return this.soloShape;
 			const node = this.canvas.nodes.get(id);
 			return node ? this.ctx.data.node(node).get().mapKidsShape : undefined;
 		};
-		shapeDirs(items, roots, ownDir, { shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape });
+		// Zoom on a branch: only that card and what grows from it. As if alone, the card is the
+		// map's root and its branch is laid out by the map's rules again; hide only keeps the
+		// directions it has in the whole map.
+		const solo = this.solo && items.has(this.solo) ? this.solo : null;
+		if (this.solo && !solo) this.solo = null;
+		const keepOnly = (root: string) => {
+			const keep = new Set<string>();
+			const stack = [root];
+			while (stack.length) {
+				const k = stack.pop()!;
+				if (keep.has(k)) continue;
+				keep.add(k);
+				stack.push(...(items.get(k)?.kids ?? []));
+			}
+			for (const id of [...items.keys()]) if (!keep.has(id)) items.delete(id);
+			roots.splice(0, roots.length, root);
+		};
+		const alone = settings.soloMode === "alone";
+		if (solo && alone) {
+			keepOnly(solo);
+			items.get(solo)!.f = 1;
+		}
+		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape });
+		if (solo && !alone) keepOnly(solo);
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
 			const first = kidsOf.get(id)?.[0];
@@ -1010,6 +1082,8 @@ export class InfiniteMap {
 			const r = this.bar.getBoundingClientRect();
 			this.shapeMenu(r.left, r.bottom);
 		});
+		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
+		if (this.solo) button("maximize-2", t("infiniteMap.solo.all"), () => this.setSolo(null));
 		const grid = this.gridMode();
 		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
 		if (!grid && !this.canvas.readonly) {
@@ -1156,6 +1230,13 @@ export class InfiniteMap {
 				return;
 			}
 			this.press = { kind: "lasso", id: e.pointerId, points: [{ x, y }] };
+			return;
+		}
+		// Zoom tool: a pen or mouse tap on a card shows only its branch, a tap beside the cards the whole map.
+		if (this.soloTool && e.pointerType !== "touch") {
+			this.pointers.delete(e.pointerId);
+			this.swallowClick = performance.now() + 400;
+			this.setSolo(this.cardAt(x, y));
 			return;
 		}
 		const card = this.cardAt(x, y);
@@ -1921,6 +2002,12 @@ export class InfiniteMap {
 		if (this.gridMode() || this.canvas.readonly) {
 			const menu = new Menu();
 			menu.addItem((i) => i.setTitle(this.ctx.t("infiniteMap.showOnBoard")).setIcon("locate").onClick(() => this.showOnBoard(id)));
+			menu.addItem((i) =>
+				i
+					.setTitle(this.ctx.t(this.solo === id ? "infiniteMap.solo.all" : "infiniteMap.solo.this"))
+					.setIcon(this.solo === id ? "maximize-2" : "scan-search")
+					.onClick(() => this.setSolo(this.solo === id ? null : id)),
+			);
 			menu.showAtPosition({ x, y }, this.el.doc);
 			return;
 		}
@@ -1956,6 +2043,13 @@ export class InfiniteMap {
 		const doc = this.el.doc;
 		const node = this.canvas.nodes.get(id);
 		if (ids.length === 1 && node && nodeType(node) === "text") menu.addItem((i) => i.setTitle(t("infiniteMap.edit")).setIcon("pencil").onClick(() => this.edit(id)));
+		if (ids.length === 1)
+			menu.addItem((i) =>
+				i
+					.setTitle(t(this.solo === id ? "infiniteMap.solo.all" : "infiniteMap.solo.this"))
+					.setIcon(this.solo === id ? "maximize-2" : "scan-search")
+					.onClick(() => this.setSolo(this.solo === id ? null : id)),
+			);
 		if (ids.length === 1) {
 			menu.addItem((i) => i.setTitle(t("infiniteMap.addChild")).setIcon("corner-down-right").onClick(() => this.addCard(id, "child")));
 			if (this.placed.get(id)?.parent !== WORLD) menu.addItem((i) => i.setTitle(t("infiniteMap.addSibling")).setIcon("list-plus").onClick(() => this.addCard(id, "sibling")));

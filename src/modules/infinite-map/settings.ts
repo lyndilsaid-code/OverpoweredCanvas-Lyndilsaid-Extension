@@ -25,6 +25,8 @@ export interface InfiniteMapSettings {
 	adoptSize: boolean;
 	/** How the map draws its connectors: as the board does (its default route), or its own way. */
 	edges: MapEdges;
+	/** Zoom on a branch: shown as if it were the whole map (laid out again from it), or only the rest hidden. */
+	soloMode: "alone" | "hide";
 }
 
 export type MapEdges = "board" | "curve" | "elbow" | "straight";
@@ -43,6 +45,7 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	minCard: 24,
 	adoptSize: true,
 	edges: "board",
+	soloMode: "alone",
 };
 
 const DIRS: readonly MapDir[] = ["right", "left", "up", "down"];
@@ -82,5 +85,6 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 		minCard: num(s.minCard, 4, 200, d.minCard),
 		adoptSize: typeof s.adoptSize === "boolean" ? s.adoptSize : d.adoptSize,
 		edges: MAP_EDGES.includes(s.edges as MapEdges) ? (s.edges as MapEdges) : d.edges,
+		soloMode: s.soloMode === "hide" ? "hide" : "alone",
 	};
 }

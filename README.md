@@ -184,6 +184,10 @@ A tapped card with children shows a small tree indicator (or **Show the children
 card's children only, and its children also shown inside the card as a table or a grid (one column per branch; the real
 children still branch out; tap a name to go there). Dragging a child onto another branch of spread children moves only
 that one.
+**Zoom on a branch**: with the zoom button on the bar, a pen tap on a card (or **Show only this branch** in its menu)
+shows only that card and what grows from it, as if it were the whole map (laid out again by the map's rules; **Map
+layout** then gives the branch another layout for this time only) or, by setting, only hiding the rest; a pen tap beside
+the cards or **Show the whole map** brings the whole map back, the zoom staying on for the next card.
 Double-tap to edit; the **+** buttons beside a tapped card (or its menu) add a child or a sibling (when its children
 hang on the siblings' side, the child **+** goes on with the branch's own way); after closing the map, a map with a
 recorded layout arranges itself again on the board; the

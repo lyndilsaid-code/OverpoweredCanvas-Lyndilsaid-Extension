@@ -686,6 +686,7 @@ const infiniteMap: TutorialDefinition = {
 		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
 		{ title: "tut.imap.layout.title", body: "tut.imap.layout.body", touch: "tut.imap.layout.touch" },
 		{ title: "tut.imap.kids.title", body: "tut.imap.kids.body", touch: "tut.imap.kids.touch" },
+		{ title: "tut.imap.solo.title", body: "tut.imap.solo.body", touch: "tut.imap.solo.touch" },
 		{ title: "tut.imap.pen.title", body: "tut.imap.pen.body" },
 		{
 			title: "tut.imap.panes.title",
