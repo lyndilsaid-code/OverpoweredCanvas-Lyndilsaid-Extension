@@ -76,15 +76,28 @@ const KIDS_BORDER = 12;
 /** A table's entries wrap past this width at the board's text size (as cards do, the auto-resize default), in proportion to their text. */
 const KIDS_MAX_WIDTH = 400;
 
+/** The font of a card's text as the map shows it. */
+interface CellFont {
+	family: string;
+	size: number;
+	weight: string;
+	style: string;
+	/** Letter spacing in px. */
+	spacing: number;
+	lh: number;
+}
+
 interface KidsView {
 	show: "table" | "grid";
 	/** Every 3 children in order: one column, one branch (its way). */
 	cols: { dir: MapDir; ids: string[]; w: number }[];
 	/** Rows of at most 3 columns (a line between two), with each row's cell heights. */
 	bands: { cols: number[]; rows: number[] }[];
-	/** Text size and line height of the entries (the card's units): the board's, times the children's size. */
+	/** Text size and line height of the entries (the card's units): the first child's, as its card shows it. */
 	fs: number;
 	lh: number;
+	/** Each entry's font, the same as its card's (family, size, weight, spacing). */
+	fonts: Map<string, CellFont>;
 	/** The table's own size (inside the card's border, below its text). */
 	tw: number;
 	th: number;
@@ -277,6 +290,9 @@ export class InfiniteMap {
 		this.el.addEventListener("contextmenu", this.onContext);
 		this.el.addEventListener("click", this.onClick, true);
 		this.el.addEventListener("keydown", this.onKey);
+		this.el.win.addEventListener("pointerdown", this.onWinDown, true);
+		this.el.win.addEventListener("pointerup", this.onWinUp, true);
+		this.el.win.addEventListener("pointercancel", this.onWinUp, true);
 		this.el.tabIndex = -1;
 		this.component.load();
 		this.canvasFont = this.faces.canvasFontSize();
@@ -451,7 +467,7 @@ export class InfiniteMap {
 	/** A view's name: its own, else its card's first line. */
 	viewName(v: ImapView): string {
 		const node = this.canvas.nodes.get(v.card);
-		return v.name?.trim() || (node ? firstLineOf(node.text ?? "") : "") || this.ctx.t("infiniteMap.views.untitled");
+		return v.name?.trim() || (node ? shownText(node.text ?? "") : "") || this.ctx.t("infiniteMap.views.untitled");
 	}
 
 	/** The way the zoom is shown now (to keep in a view). */
@@ -649,7 +665,8 @@ export class InfiniteMap {
 		// to the first card of the view (or of the map) it is in.
 		const back = this.cameBackTo === from;
 		this.cameBackTo = null;
-		if (back && (!best || best.id === p.parent)) {
+		const towardParent = dir === OPPOSITE[this.items.get(from)?.dir ?? "right"];
+		if (back && (!best || best.id === p.parent || towardParent)) {
 			const start = this.solo && this.placed.has(this.solo) ? this.solo : this.rootOf(from);
 			if (start && start !== from) {
 				this.focus = start;
@@ -778,6 +795,73 @@ export class InfiniteMap {
 				this.step(dir);
 			});
 		}
+		// Between saved views (17 Dec 21:50): back out (start of this view, then the card where it
+		// starts in the view above, then that view's start…) and in (the next deeper view's start).
+		for (const [cls, icon, key, act] of [
+			["is-view-out", "arrow-up-to-line", "infiniteMap.step.viewOut", () => this.viewOut()],
+			["is-view-in", "arrow-down-to-line", "infiniteMap.step.viewIn", () => this.viewIn()],
+		] as [string, string, string, () => void][]) {
+			const b = pad.createEl("button", { cls: `clickable-icon opc-imap-arrow ${cls}`, attr: { "aria-label": t(key as never) } });
+			setIcon(b, icon);
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				act();
+			});
+		}
+	}
+
+	/**
+	 * Back between saved views: to this view's first card; from there to the card where this view
+	 * starts, in the view that holds it (its last card there), zoomed; again to that view's first
+	 * card, and so on up to the whole map.
+	 */
+	viewOut(): void {
+		this.cameBackTo = null;
+		const start = this.solo && this.placed.has(this.solo) ? this.solo : null;
+		const at = this.focus && this.placed.has(this.focus) ? this.focus : null;
+		if (start && at !== start) {
+			this.focus = start;
+			this.flyTo(start);
+			return;
+		}
+		if (!start) {
+			// The whole map: to the first card of its tree.
+			const root = at ? this.rootOf(at) : this.roots[0];
+			if (root && root !== at) {
+				this.focus = root;
+				this.flyTo(root);
+			}
+			return;
+		}
+		const outer = this.viewsIndex().find((e) => e.view.card === start)?.under;
+		const holder = outer ? this.views().find((v) => v.id === outer) : undefined;
+		if (holder) this.openView(holder.id);
+		else this.setSolo(null);
+		this.build();
+		this.stopFly();
+		if (this.placed.has(start)) this.cam = this.cardCamera(start);
+		this.focus = start;
+		this.renderBar();
+		this.request();
+	}
+
+	/**
+	 * In between saved views: straight to the first card of the next deeper view after the card in
+	 * hand (in the outline's order; the first one when none comes after).
+	 */
+	viewIn(): void {
+		this.cameBackTo = null;
+		const { order } = outlineOrder(this.tree);
+		const at = this.focus && order.has(this.focus) ? order.get(this.focus)! : -1;
+		const idx = this.viewsIndex().filter((e) => !e.missing);
+		const here = this.solo ? idx.find((e) => e.view.card === this.solo) : undefined;
+		// The views one level in from this one (from the whole map: the top ones).
+		const deeper = idx.filter((e) => (here ? e.under === here.view.id : e.depth === 0) && e.view.card !== this.solo);
+		if (!deeper.length) return;
+		const next = deeper.find((e) => (order.get(e.view.card) ?? -1) >= at && e.view.card !== this.focus) ?? deeper.find((e) => e.view.card === this.focus) ?? deeper[0]!;
+		this.openView(next.view.id);
 	}
 
 	/** The zoom tool on or off (off also shows the whole map again). */
@@ -913,6 +997,7 @@ export class InfiniteMap {
 		// children stay the card's children in the file and the outline.
 		const kidsViews = new Map<string, KidsView>();
 		const kidsCards = new Map<string, string>();
+		this.cellFonts.clear();
 		for (const [id, it] of [...items]) {
 			const show = kidsShow(id);
 			const real = it.kids.filter((k) => items.has(k));
@@ -1416,19 +1501,19 @@ export class InfiniteMap {
 	}
 
 	private measureCtx: CanvasRenderingContext2D | null = null;
-	private measureFont = "";
 
 	/** How wide a text is on one line, and in how many lines it wraps at `width` (the card's units). */
-	private textLines(text: string, font: string, width: number): { one: number; lines: number } {
+	private textLines(text: string, font: string, width: number, spacing = 0): { one: number; lines: number } {
 		this.measureCtx ??= this.el.doc.createElement("canvas").getContext("2d");
 		const m = this.measureCtx;
 		if (!m) return { one: text.length * 8, lines: 1 };
 		m.font = font;
-		const space = m.measureText(" ").width;
+		const wide = (x: string) => m.measureText(x).width + spacing * x.length;
+		const space = wide(" ");
 		let lines = 1;
 		let line = 0;
 		for (const word of text.split(/\s+/).filter(Boolean)) {
-			const w = m.measureText(word).width;
+			const w = wide(word);
 			if (line && line + space + w > width) {
 				lines++;
 				line = 0;
@@ -1438,7 +1523,39 @@ export class InfiniteMap {
 				line = w % width;
 			} else line += (line ? space : 0) + w;
 		}
-		return { one: m.measureText(text).width, lines };
+		return { one: wide(text), lines };
+	}
+
+	/** Fonts of cards read this build (a table's entries take their cards' fonts). */
+	private cellFonts = new Map<string, CellFont>();
+
+	/**
+	 * The font of a card's text as its card in the map shows it: read from a hidden copy of the
+	 * card built like the map builds it (the board's, the theme's and the card's own styles).
+	 */
+	private cellFont(id: string): CellFont {
+		const known = this.cellFonts.get(id);
+		if (known) return known;
+		const node = this.canvas.nodes.get(id);
+		const probe = this.stage.createDiv({ cls: "opc-columns-card opc-imap-card is-actual opc-imap-probe" });
+		let font: CellFont = { family: this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif", size: this.canvasFont, weight: "400", style: "normal", spacing: 0, lh: this.canvasFont * 1.5 };
+		try {
+			if (node?.nodeEl && nodeType(node) === "text") {
+				const sizer = this.faces.textReplica(this.faces.replica(probe, node), node);
+				const p = sizer.createEl("p", { text: "Ag" });
+				const cs = this.el.win.getComputedStyle(p);
+				const size = Number.parseFloat(cs.fontSize);
+				if (size > 0) {
+					const lh = Number.parseFloat(cs.lineHeight);
+					const spacing = Number.parseFloat(cs.letterSpacing);
+					font = { family: cs.fontFamily || font.family, size, weight: cs.fontWeight || "400", style: cs.fontStyle || "normal", spacing: Number.isFinite(spacing) ? spacing : 0, lh: lh > 0 ? lh : Math.max(size * 1.2, p.getBoundingClientRect().height || size * 1.5) };
+				}
+			}
+		} finally {
+			probe.remove();
+		}
+		this.cellFonts.set(id, font);
+		return font;
 	}
 
 	/**
@@ -1448,22 +1565,26 @@ export class InfiniteMap {
 	 */
 	private kidsGeometry(show: "table" | "grid", kids: string[], items: ReadonlyMap<string, MapItem>): KidsView {
 		void items;
-		// The table card is at the children's size: its entries at the board's text size in it.
-		const f = 1;
-		const fs = this.canvasFont * f;
-		const lh = Math.round(fs * 1.35 * 100) / 100;
+		// The table card is at the children's size: each entry in its own card's font, at its size.
+		const fonts = new Map(kids.map((k) => [k, this.cellFont(k)]));
+		const first = fonts.get(kids[0]!)!;
+		const fs = first.size;
+		const lh = first.lh;
 		const padX = fs * 0.45;
 		const padY = fs * 0.3;
 		const gap = show === "grid" ? fs * 0.4 : 0;
-		if (!this.measureFont) this.measureFont = this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif";
-		const font = `${fs}px ${this.measureFont}`;
-		const maxW = KIDS_MAX_WIDTH * f;
+		const css = (f: CellFont) => `${f.style} ${f.weight} ${f.size}px ${f.family}`;
+		const measure = (k: string, width: number) => {
+			const f = fonts.get(k)!;
+			return this.textLines(plain.get(k)!, css(f), width, f.spacing);
+		};
+		const maxW = KIDS_MAX_WIDTH * (fs / Math.max(1, this.canvasFont));
 		const minW = fs * 5;
 		const plain = new Map(kids.map((k) => [k, shownText(this.kidText(k))]));
 		const cols: KidsView["cols"] = [];
 		for (let i = 0; i < kids.length; i += RUN) {
 			const ids = kids.slice(i, i + RUN);
-			const widest = Math.max(0, ...ids.map((k) => this.textLines(plain.get(k)!, font, Infinity).one));
+			const widest = Math.max(0, ...ids.map((k) => measure(k, Infinity).one));
 			cols.push({ dir: items.get(ids[0]!)?.dir ?? "right", ids, w: Math.round(Math.min(maxW, Math.max(minW, widest + 2 * padX + 4))) });
 		}
 		const bands: KidsView["bands"] = [];
@@ -1476,7 +1597,7 @@ export class InfiniteMap {
 				let h = 0;
 				for (const i of ci) {
 					const k = cols[i]!.ids[r];
-					if (k) h = Math.max(h, this.textLines(plain.get(k)!, font, cols[i]!.w - 2 * padX - 4).lines * lh + 2 * padY + gap);
+					if (k) h = Math.max(h, measure(k, cols[i]!.w - 2 * padX - 4).lines * fonts.get(k)!.lh + 2 * padY + gap);
 				}
 				if (h) rows.push(Math.ceil(h));
 			}
@@ -1484,7 +1605,7 @@ export class InfiniteMap {
 			tw = Math.max(tw, ci.reduce((a, i) => a + cols[i]!.w, 0));
 			th += lh + rows.reduce((a, x) => a + x, 0) + (b ? fs * 0.6 : 0);
 		}
-		return { show, cols, bands, fs, lh, tw: Math.ceil(tw + 2 * KIDS_PAD), th: Math.ceil(th), w: 0, h: 0 };
+		return { show, cols, bands, fs, lh, fonts, tw: Math.ceil(tw + 2 * KIDS_PAD), th: Math.ceil(th), w: 0, h: 0 };
 	}
 
 	/** The card's children inside it, at its bottom: a table or a grid of boxes, links and marks shown as in the cards. A tap on one goes to it. */
@@ -1507,6 +1628,8 @@ export class InfiniteMap {
 					const color = this.cardColor(kid);
 					if (color) cell.setCssProps({ "--opc-imap-kids-color": color });
 					const text = cell.createDiv({ cls: "opc-imap-kids-text markdown-rendered" });
+					const f = kv.fonts.get(kid);
+					if (f) text.setCssStyles({ fontFamily: f.family, fontSize: `${f.size}px`, fontWeight: f.weight, fontStyle: f.style, letterSpacing: `${f.spacing}px`, lineHeight: `${f.lh}px` });
 					void MarkdownRenderer.render(this.app, this.kidText(kid), text, source, comp).catch(() => text.setText(this.kidText(kid)));
 				});
 			}
@@ -1817,7 +1940,13 @@ export class InfiniteMap {
 		// this tap opens (and select text under the finger).
 		if (e.pointerType !== "mouse") e.preventDefault();
 		this.stopFly();
+		// A release can be lost (the card under the finger redrawn, a menu, a swipe at the screen's
+		// edge): a finger kept from then made the next pinch use it, so two fingers moved the map
+		// to one side instead of zooming (17 Dec, after a tap on a table entry). The first finger of
+		// a new touch drops every other finger, and any press drops pointers no longer down.
+		this.dropStalePointers(e);
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		this.pointerKinds.set(e.pointerId, e.pointerType);
 		const box = this.el.getBoundingClientRect();
 		const x = e.clientX - box.left;
 		const y = e.clientY - box.top;
@@ -1844,11 +1973,11 @@ export class InfiniteMap {
 			this.enterView(stop.id);
 			return;
 		}
-		const kids = this.kidsDot();
-		if (kids && this.focus && Math.hypot(kids.x - x, kids.y - y) <= reach) {
+		const kidsDot = this.kidsDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
+		if (kidsDot) {
 			this.swallowClick = performance.now() + 300;
-			const box = this.el.getBoundingClientRect();
-			this.kidsMenu([this.focus], box.left + kids.x, box.top + kids.y + 14);
+			this.pointers.delete(e.pointerId);
+			this.useKidsDot(kidsDot);
 			return;
 		}
 		const plus = this.plusDots().find((d) => Math.hypot(d.x - x, d.y - y) <= reach);
@@ -2054,7 +2183,40 @@ export class InfiniteMap {
 		this.flyTo(p.card);
 	};
 
+	/** Down pointers as the window saw them: a release outside the map still counts. */
+	private downIds = new Set<number>();
+	private pointerKinds = new Map<number, string>();
+	private onWinDown = (e: PointerEvent) => {
+		this.downIds.add(e.pointerId);
+	};
+	private onWinUp = (e: PointerEvent) => {
+		this.downIds.delete(e.pointerId);
+		const id = e.pointerId;
+		// After the map's own handlers: a release they never got still ends the pointer.
+		this.el.win.setTimeout(() => {
+			if (!this.pointers.has(id) || this.downIds.has(id)) return;
+			this.forgetPointer(id);
+		}, 0);
+	};
+
+	private dropStalePointers(e: PointerEvent): void {
+		for (const id of [...this.pointers.keys()]) {
+			if (id === e.pointerId) continue;
+			const kind = this.pointerKinds.get(id);
+			const newTouch = e.pointerType === "touch" && e.isPrimary && kind === "touch";
+			if (newTouch || e.pointerType === "pen" || kind === "pen" || !this.downIds.has(id)) this.forgetPointer(id);
+		}
+	}
+
+	private forgetPointer(id: number): void {
+		if (this.press?.id === id) this.endPress();
+		this.pointers.delete(id);
+		this.pointerKinds.delete(id);
+		if (this.pointers.size < 2) this.pinch = null;
+	}
+
 	private onCancel = (e: PointerEvent) => {
+		this.pointerKinds.delete(e.pointerId);
 		this.pointers.delete(e.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		if (this.press?.id === e.pointerId) this.endPress();
@@ -2115,6 +2277,13 @@ export class InfiniteMap {
 		} else if (e.key === "Backspace") {
 			e.preventDefault();
 			this.goBack();
+		}
+		else if (e.key === "PageUp") {
+			e.preventDefault();
+			this.viewOut();
+		} else if (e.key === "PageDown") {
+			e.preventDefault();
+			this.viewIn();
 		}
 		else if (e.key.startsWith("Arrow") && !e.altKey && !e.metaKey && !e.ctrlKey) {
 			e.preventDefault();
@@ -2440,20 +2609,43 @@ export class InfiniteMap {
 		return out;
 	}
 
-	/** The indicator beside a tapped card with children: how its children are shown (above its top-right corner). */
-	private kidsDot(): { x: number; y: number } | null {
+	/**
+	 * The indicators above a tapped card about its children (17 Dec 21:40): over its top-right
+	 * corner the table sign turns the children into a table at once, and once there is one the
+	 * same place undoes it; just left of it the grid sign (or the table sign, when a grid shows).
+	 * A child of a table has a sign over its top-left corner that goes back to its table.
+	 */
+	private kidsDots(): { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] {
 		const id = this.focus;
-		if (!id || !this.parents.has(id) || this.folded.has(id) || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return null;
+		if (!id || this.picking || this.inking || this.editing || this.gridMode() || this.press?.kind === "branch") return [];
 		const s = this.shown.find((v) => v.id === id && v.dom);
-		if (!s) return null;
-		return { x: s.x + s.w + 4, y: s.y - 18 };
+		if (!s) return [];
+		const out: { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] = [];
+		const parent = this.placed.get(id)?.parent;
+		if (parent && this.kidsCards.has(parent)) out.push({ kind: "back", mother: parent, x: s.x - 4, y: s.y - 18 });
+		if (this.canvas.readonly) return out;
+		const mother = this.kidsCards.get(id) ?? id;
+		if (!this.parents.has(mother) || this.folded.has(mother)) return out;
+		const node = this.canvas.nodes.get(mother);
+		const show = node ? this.ctx.data.node(node).get().mapKidsShow : undefined;
+		const x = s.x + s.w + 4;
+		const y = s.y - 18;
+		out.push({ kind: show ? "plain" : "table", mother, x, y });
+		out.push({ kind: show === "grid" ? "table" : "grid", mother, x: x - 28, y });
+		return out;
 	}
 
-	/** How these cards' children are shown: the map's layout or one of their own; a table or grid inside. */
-	private kidsMenu(ids: string[], x: number, y: number): void {
-		const menu = new Menu();
-		this.kidsItems(menu, ids);
-		menu.showAtPosition({ x, y }, this.el.doc);
+	/** What a children's indicator does: a table, a grid, back to branches, or back to the table. */
+	private useKidsDot(d: { kind: "table" | "grid" | "plain" | "back"; mother: string }): void {
+		if (d.kind === "back") {
+			this.focus = d.mother;
+			this.flyTo(d.mother);
+			return;
+		}
+		const show = d.kind === "plain" ? undefined : d.kind;
+		this.setKids([d.mother], { mapKidsShow: show });
+		// The tapped card stays the one in focus (the table card goes when the table does).
+		if (!show && this.focus && this.kidsCards.has(this.focus)) this.focus = d.mother;
 	}
 
 	private kidsItems(m: Menu, mothers: string[]): void {
@@ -2615,16 +2807,26 @@ export class InfiniteMap {
 			const path = g.createSvg("path");
 			path.setAttribute("d", `M${d.x - 5} ${d.y}H${d.x + 4}M${d.x + 1} ${d.y - 3}L${d.x + 4} ${d.y}L${d.x + 1} ${d.y + 3}`);
 		}
-		const kd = this.kidsDot();
-		if (kd) {
-			const g = svg.createSvg("g", { cls: "opc-imap-kids-dot" });
+		for (const kd of this.kidsDots()) {
+			const g = svg.createSvg("g", { cls: ["opc-imap-kids-dot", `is-${kd.kind}`], attr: { "data-kind": kd.kind } });
+			g.createSvg("title").textContent = this.ctx.t(`infiniteMap.kids.dot.${kd.kind}` as never);
 			const c = g.createSvg("circle");
 			c.setAttribute("cx", String(kd.x));
 			c.setAttribute("cy", String(kd.y));
 			c.setAttribute("r", "11");
-			// A small tree: one line in, three out (how the children are laid out).
+			const { x, y } = kd;
 			const path = g.createSvg("path");
-			path.setAttribute("d", `M${kd.x - 6} ${kd.y}H${kd.x - 1}M${kd.x - 1} ${kd.y - 5}V${kd.y + 5}M${kd.x - 1} ${kd.y - 5}H${kd.x + 6}M${kd.x - 1} ${kd.y}H${kd.x + 6}M${kd.x - 1} ${kd.y + 5}H${kd.x + 6}`);
+			// table: a frame with a header line and a column line; grid: four boxes; plain: a cross
+			// (back to branches); back: an arrow up into a small table.
+			const d =
+				kd.kind === "table"
+					? `M${x - 6} ${y - 5}H${x + 6}V${y + 5}H${x - 6}ZM${x - 6} ${y - 1.5}H${x + 6}M${x} ${y - 5}V${y + 5}`
+					: kd.kind === "grid"
+						? `M${x - 6} ${y - 6}h5v5h-5ZM${x + 1} ${y - 6}h5v5h-5ZM${x - 6} ${y + 1}h5v5h-5ZM${x + 1} ${y + 1}h5v5h-5Z`
+						: kd.kind === "plain"
+							? `M${x - 4.5} ${y - 4.5}L${x + 4.5} ${y + 4.5}M${x + 4.5} ${y - 4.5}L${x - 4.5} ${y + 4.5}`
+							: `M${x} ${y + 6}V${y - 5}M${x - 4} ${y - 1}L${x} ${y - 5}L${x + 4} ${y - 1}`;
+			path.setAttribute("d", d);
 		}
 		for (const d of this.plusDots()) {
 			const g = svg.createSvg("g", { cls: d.add === "sibling" ? ["opc-imap-plus", "is-sibling"] : "opc-imap-plus" });
@@ -3221,6 +3423,9 @@ export class InfiniteMap {
 		if (this.marking) marksHost.api?.stop(this.canvas);
 		this.editing?.input.blur();
 		this.resizer.disconnect();
+		this.el.win.removeEventListener("pointerdown", this.onWinDown, true);
+		this.el.win.removeEventListener("pointerup", this.onWinUp, true);
+		this.el.win.removeEventListener("pointercancel", this.onWinUp, true);
 		this.component.unload();
 		this.el.remove();
 	}

@@ -185,12 +185,14 @@ below), timeline (downward with children right and left, or to the right with th
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
 columns, each card in a cell as tall as its rows). Branch sizes work with every layout; the **branch sizes** button
 on the bar sets how much smaller each level is, for the whole map or for one card's children.
-A tapped card with children shows a small tree indicator (or **Show the children** in its menu): a layout for that
-card's children only, and its children also shown as a table or a grid in a card of their own, the card's child
-(the children's branches start from it): every 3 children in order one column and one branch, at most 3 columns a row and a line before the next row,
-entries with links and highlights as in the cards, at the board's text size (smaller when levels shrink), wrapping like
-cards; the real children branch out of the table card; tap a name to go there, drag an entry (pen, or hold first) above,
-below or into another column to change its place among the children, its column and its branch together. Without a
+A tapped card with children shows two round signs over its corner: **table** turns its children into a table at once,
+**grid** into a grid, in a card of their own, the card's child (the children's branches start from it); with a table
+the same place shows a cross that takes it away. Every 3 children in order one column and one branch, at most 3 columns
+a row and a line before the next row, entries in their cards' own font and size, with links and highlights, wrapping like
+cards; with shrinking levels the table and the children are one level smaller than their card. The real children branch
+out of the table card; tap a name to go there (an arrow-up sign over that card goes back to the table), drag an entry
+(pen, or hold first) above, below or into another column to change its place among the children, its column and its
+branch together. A layout for one card's children only is in its menu → **Show the children**. Without a
 table, dragging a child onto another branch of spread children moves only that one.
 **Zoom on a branch**: with the zoom button on the bar, a pen or finger tap on a card (or **Show only this branch** in its menu)
 shows only that card and what grows from it, as if it were the whole map (laid out again by the map's rules; **Map
@@ -205,7 +207,10 @@ views and ways, changes their layout and mode, opens and deletes them.
 deeper saved view starts; that card ends it, with a round sign that opens the deeper view. **Arrows** (on screen while
 zooming, or the arrow keys) move to the parent, a child or a sibling, whichever lies that way; past the end of a view
 they go into the deeper view (zoomed on its first card), and back from its start to the view that holds it, onto the
-card where the deeper view started; the next arrow toward the parent goes to that view's first card.
+card where the deeper view started; the next arrow toward the parent goes to that view's first card. Two corner buttons
+of the arrows jump between views: **back** (Page Up) to this view's first card, then to the card where it starts in the
+view above, then to that view's first card…; **in** (Page Down) straight to the next deeper view's first card. The
+index shows names as text, without highlight code.
 **Show this branch as text** (bar): the zoomed branch (else the tapped card's, else the map in view) on enhanced
 Markdown sheets, the first card a heading and the others list items by level, with the sheets' zoom, levels and pen;
 changing the words of a line changes its card (adding, removing or moving lines is left to the map); **Back to the
@@ -769,6 +774,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
+| Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |
 | ×1 chip on the side bar               | Navigation speed (also the commands Navigate faster / slower) |
 | Ctrl/Cmd+F                            | Search the canvas                                         |
