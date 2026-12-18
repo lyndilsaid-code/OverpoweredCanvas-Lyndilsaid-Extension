@@ -4,6 +4,15 @@
  */
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 
+/**
+ * `drawer`: the drag may end on a drawer. `tree`: an outline in the texts becomes cards under
+ * cards (branches) whatever the "outline" setting says: the reader's highlights joined by arrows.
+ */
+export interface DragOptions {
+	drawer?: boolean;
+	tree?: boolean;
+}
+
 /** Where a dragged block went. */
 export type DropResult = "canvas" | "note" | "drawer" | "view" | null;
 
@@ -12,7 +21,7 @@ export const noteBlocksHost: {
 	 * Starts dragging `texts` (one block or several, in order) from (x, y) like a block picked up in a note: dropped on a canvas (with
 	 * the child / sibling targets) or in a note. `done` says where it went. Null while the module is off.
 	 */
-	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void, opts?: { drawer?: boolean }) => void) | null;
+	drag: ((texts: readonly string[], x: number, y: number, pointerId: number | null, done?: (where: DropResult) => void, opts?: DragOptions) => void) | null;
 	/**
 	 * Makes the cards of a dropped block on `canvas` (with its own children under it): a child or a
 	 * sibling of `at.node`, or a card of its own centered on `pos`. Null while the module is off.
@@ -34,7 +43,12 @@ export const drawerHost: {
 	toggle: () => void;
 	/** Removes the drawer entries whose text passes `test`, in every drawer; resolves to how many. */
 	removeMatching: (test: (text: string) => boolean) => Promise<number>;
-} = { available: false, isOpen: () => false, isOver: () => false, add: () => {}, toggle: () => {}, removeMatching: async () => 0 };
+	/**
+	 * Puts the entry whose own line passes `child` under the entry whose own line passes `mother`
+	 * (null: back to the top level), in every drawer that holds them; resolves to how many moved.
+	 */
+	nest: (child: (text: string) => boolean, mother: ((text: string) => boolean) | null) => Promise<number>;
+} = { available: false, isOpen: () => false, isOver: () => false, add: () => {}, toggle: () => {}, removeMatching: async () => 0, nest: async () => 0 };
 
 /** A dropped block as cards: its text, and (outline as a hierarchy) the cards under it. */
 export interface DropItem {

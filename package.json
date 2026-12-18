@@ -1,6 +1,6 @@
 {
 	"name": "overpowered-canvas",
-	"version": "0.141.2",
+	"version": "0.142.0",
 	"private": true,
 	"description": "Turns Obsidian Canvas into a full whiteboard.",
 	"main": "main.js",
@@ -22,6 +22,7 @@
 		"emojibase-data": "^18.0.0",
 		"esbuild": "^0.28.2",
 		"obsidian": "^1.14.4",
+		"pdfjs-dist": "^4.10.38",
 		"typescript": "^7.0.2",
 		"vitest": "^5.0.4"
 	},

@@ -23,11 +23,13 @@ const stub = {
 		b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default ''; export const EditorView={}; export const StateField={define(){return {}}}; export const StateEffect={define(){return {}}}; export const Decoration={mark(){return{}},widget(){return{}},replace(){return{}},none:{}}; export class WidgetType{}; export const ViewPlugin={fromClass(){return{}}}; export const RangeSetBuilder=class{}; export const Prec={}; export const keymap={of(){return{}}}; export const EditorState={}; export const Facet={define(){return{}}}; export const Annotation={define(){return{}}}; export const Transaction={};", loader: "js" }));
 	},
 };
-await esbuild.build({ entryPoints: [join(paper, "entry.ts")], bundle: true, format: "esm", outfile: join(out, "bundle.js"), alias: { obsidian: join(paper, "obsidian.ts") }, plugins: [stub], logLevel: "error", target: "es2022" });
+await esbuild.build({ entryPoints: [join(paper, "entry.ts")], bundle: true, format: "esm", splitting: true, outdir: out, entryNames: "bundle", alias: { obsidian: join(paper, "obsidian.ts") }, plugins: [stub], logLevel: "error", target: "es2022" });
 // The plugin's own styles (built by `npm run build`).
 await copyFile(join(root, "styles.css"), join(out, "plugin.css")).catch(() => console.warn("styles.css missing: run npm run build first"));
+// The PDF.js worker for the reader's checks.
+await copyFile(join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), join(out, "pdf.worker.min.mjs")).catch(() => console.warn("pdfjs-dist missing: run npm install"));
 
-const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 const server = createServer(async (req, res) => {
 	try {
 		const path = join(paper, decodeURIComponent((req.url ?? "/").split("?")[0]));

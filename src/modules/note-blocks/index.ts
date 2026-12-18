@@ -283,7 +283,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 
 		/** The cards a block becomes: one, or (outline as a hierarchy) one per bullet, nested. */
 		const itemsOf = (texts: readonly string[]): DropItem[] => {
-			if (ctx.settings.outline !== "tree") return texts.map((text) => ({ text, children: [] }));
+			if (ctx.settings.outline !== "tree" && !forceTree) return texts.map((text) => ({ text, children: [] }));
 			const conv = (i: OutlineItem): DropItem => ({ text: i.text, children: i.children.map(conv) });
 			return texts.flatMap((text) => {
 				const parsed = parseOutline(text);
@@ -865,6 +865,8 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		let isTouch = false;
 		/** The drag may end on a drawer (the reader's highlights; a note's blocks always may). */
 		let toDrawer = false;
+		/** The drag's outline becomes branches whatever the setting (highlights joined by arrows). */
+		let forceTree = false;
 		ctx.register(() => active?.());
 		// The drawer drags its entries the same way (to a canvas, a note).
 		noteBlocksHost.drag = (texts, x, y, pointerId, done, opts) => {
@@ -872,6 +874,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			active?.();
 			isTouch = pointerId !== null;
 			toDrawer = !!opts?.drawer;
+			forceTree = !!opts?.tree;
 			startDrag({ from: -1, to: -1, text: texts[0]! }, null, x, y, pointerId, done, texts.slice(1));
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
@@ -972,6 +975,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 					if (!block) return;
 					isTouch = p.type !== "mouse";
 					navigator.vibrate?.(15);
+					forceTree = false;
 					startDrag(block, view, p.x, p.y, id);
 				};
 				// The press is kept without a timer too: a tap ends it (inbox mode, the handle).
@@ -1044,6 +1048,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				isTouch = e.pointerType !== "mouse";
 				// A handle shown by a tap can outlive edits to its block.
 				const block = blockAt(view.editor.getValue().split("\n"), handleBlock.from) ?? handleBlock;
+				forceTree = false;
 				startDrag(block, view, e.clientX, e.clientY, e.pointerId);
 			};
 			// A tapped handle stays with its line (the keyboard opening scrolls the note).

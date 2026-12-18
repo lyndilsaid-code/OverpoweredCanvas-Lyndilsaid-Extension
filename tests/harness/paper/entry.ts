@@ -42,7 +42,7 @@ function addNode(s: any) {
 	for (const s of spec) addNode(s);
 	return canvas;
 };
-const t = (k: string) => (en as any)[k] ?? k;
+const t = (k: string, vars?: Record<string, unknown>) => String((en as any)[k] ?? k).replace(/\{(\w+)\}/g, (m, v) => (vars && v in vars ? String(vars[v]) : m));
 const noop = () => () => {};
 const ctx: any = new Proxy({
 	t, settings: { ...DRAWING_DEFAULTS, edgeAsk: true, schemaPens: true, schemaAutoDots: true, schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })) }, moduleId: "drawing", app: { vault: { getName: () => "v" }, workspace: { on: noop } },
@@ -148,3 +148,41 @@ superMdHost.mount = async (parent: HTMLElement, text: string, _path: string, wri
 	(window as any).branchSheets = surface;
 	return { el: surface.el, setText: (x: string) => surface.setText(x), destroy: () => surface.destroy() };
 };
+
+// The reader on a PDF (the view itself, with a stub vault: the book's bytes are given, its highlights kept in memory).
+import { ReaderView } from "../../../src/modules/reader/view";
+import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
+(window as any).openReader = async (b64: string, settings: any = {}, saved: any = null) => {
+	const wrapper = document.getElementById("wrap")!;
+	wrapper.innerHTML = "";
+	document.body.classList.add("opc-mod-reader");
+	const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+	const files = new Map<string, string>();
+	if (saved) files.set("Book.pdf.highlights.json", JSON.stringify(saved));
+	const writes: string[] = [];
+	const vault: any = {
+		readBinary: async () => bytes.slice().buffer,
+		getAbstractFileByPath: (p: string) => (files.has(p) ? Object.assign(new (TFileShim as any)(), { path: p }) : null),
+		read: async (f: any) => files.get(f.path) ?? "",
+		cachedRead: async (f: any) => files.get(f.path) ?? "",
+		create: async (p: string, text: string) => { files.set(p, text); writes.push(text); },
+		modify: async (f: any, text: string) => { files.set(f.path, text); writes.push(text); },
+	};
+	const app: any = { vault, metadataCache: { fileToLinktext: () => "Book.pdf", getFirstLinkpathDest: () => null, resolvedLinks: {} }, workspace: { on: noop } };
+	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {} };
+	const dragged: any[] = [];
+	(noteBlocksHost as any).drag = (texts: string[], _x: number, _y: number, _id: any, done: any, opts: any) => { dragged.push({ texts, opts }); done?.(null); };
+	const view: any = new ReaderView({} as any, host);
+	view.app = app;
+	view.containerEl = wrapper;
+	view.contentEl = wrapper.createDiv();
+	view.contentEl.style.cssText = "position:relative;width:1200px;height:800px;display:flex;flex-direction:column";
+	const file: any = { path: "Book.pdf", extension: "pdf", basename: "Book", parent: { path: "" }, stat: { mtime: 0, size: bytes.length } };
+	view.file = file;
+	view.onload();
+	await view.onLoadFile(file);
+	Object.assign(window as any, { reader: view, readerFiles: files, readerWrites: writes, dragged });
+	return true;
+};
+import { TFile as TFileShim } from "obsidian";

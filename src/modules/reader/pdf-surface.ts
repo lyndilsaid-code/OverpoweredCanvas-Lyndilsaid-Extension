@@ -1,3 +1,4 @@
+import { logTrace } from "../../core/log";
 /**
  * A PDF on screen (Lyndilsaid Extension), with Obsidian's own PDF.js: pages one below the other,
  * drawn when they come near the view, with a text layer for selecting words and a layer for the
@@ -7,7 +8,8 @@
 import { loadPdfJs, type App, type TFile } from "obsidian";
 import { snapToWords, textRects } from "./text-rects";
 import { anchorPage, anchorRect, anchorSelection, type Anchor } from "./links";
-import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { arrowNear, makeArrowSvg, renderArrows, unionBox, type ArrowHit, type Box, type ShownArrow } from "./arrows";
 
 interface PdfViewport {
 	width: number;
@@ -86,6 +88,11 @@ export class PdfSurface implements Surface {
 	private lastWidth = 0;
 	private cleanups: (() => void)[] = [];
 	private lastRange: Range | null = null;
+	/** Arrows between highlights (null while their button is off: nothing drawn, nothing done). */
+	private arrows: readonly ShownArrow[] | null = null;
+	private arrowSvg: SVGSVGElement | null = null;
+	private arrowHits: ArrowHit[] = [];
+	private arrowFrame = 0;
 	onStatus: () => void = () => {};
 
 	constructor(
@@ -193,6 +200,7 @@ export class PdfSurface implements Surface {
 		p.spans = [];
 		p.boxes = [];
 		p.drawn = false;
+		if (this.arrows) this.arrowsSoon();
 	}
 
 	private async draw(p: PageView): Promise<void> {
@@ -442,6 +450,77 @@ export class PdfSurface implements Surface {
 				p.boxes.push({ key: h.key, ...b });
 			}
 		}
+		if (this.arrows) this.arrowsSoon();
+	}
+
+	showArrows(list: readonly ShownArrow[] | null): void {
+		this.arrows = list;
+		if (list) return this.arrowsSoon();
+		if (this.arrowFrame) window.cancelAnimationFrame(this.arrowFrame);
+		this.arrowFrame = 0;
+		this.arrowSvg?.remove();
+		this.arrowSvg = null;
+		this.arrowHits = [];
+	}
+
+	/** Arrows drawn again at the next frame (pages drawn or let go together count once). */
+	private arrowsSoon(): void {
+		if (this.arrowFrame || this.destroyed) return;
+		this.arrowFrame = window.requestAnimationFrame(() => {
+			this.arrowFrame = 0;
+			this.drawArrows();
+		});
+	}
+
+	/**
+	 * The arrows of the pages drawn now, in one SVG over them (only as tall as those pages): the
+	 * pages and their highlights scroll and zoom with it, nothing is redrawn while reading.
+	 */
+	private drawArrows(): void {
+		const list = this.arrows;
+		if (!list || this.destroyed) return;
+		const t0 = performance.now();
+		const drawn = this.pages.filter((p) => p.drawn);
+		const boxes = new Map<string, Box[]>();
+		let top = Infinity;
+		let bottom = -Infinity;
+		for (const p of drawn) {
+			const ox = p.el.offsetLeft;
+			const oy = p.el.offsetTop;
+			top = Math.min(top, oy);
+			bottom = Math.max(bottom, oy + p.el.offsetHeight);
+			for (const b of p.boxes) {
+				const l = boxes.get(b.key) ?? [];
+				l.push({ x: b.x + ox, y: b.y + oy, w: b.w, h: b.h });
+				boxes.set(b.key, l);
+			}
+		}
+		const svg = (this.arrowSvg ??= makeArrowSvg(this.pagesEl));
+		if (!drawn.length) {
+			this.arrowHits = [];
+			while (svg.firstChild) svg.removeChild(svg.firstChild);
+			return;
+		}
+		// Room above and below for the signs of arrows going to other pages.
+		top -= 60;
+		bottom += 60;
+		svg.style.top = `${top}px`;
+		svg.style.height = `${bottom - top}px`;
+		svg.style.width = `${this.pagesEl.offsetWidth}px`;
+		const union = new Map<string, Box | null>();
+		const boxOf = (key: string) => {
+			if (!union.has(key)) union.set(key, unionBox(boxes.get(key) ?? []));
+			return union.get(key)!;
+		};
+		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => void this.goTo(anchor), -top);
+		logTrace("reader: arrows drawn", `${this.arrowHits.length} of ${list.length}`, `${drawn.length} pages`, `${Math.round(performance.now() - t0)} ms`);
+	}
+
+	arrowAt(x: number, y: number): string | null {
+		if (!this.arrows || !this.arrowHits.length) return null;
+		const r = this.pagesEl.getBoundingClientRect();
+		const k = r.width / Math.max(1, this.pagesEl.offsetWidth);
+		return arrowNear(this.arrowHits, (x - r.left) / k, (y - r.top) / k, 12 / k);
 	}
 
 	private rangeOf(p: PageView, sel: [number, number, number, number]): Range | null {
@@ -682,6 +761,7 @@ export class PdfSurface implements Surface {
 
 	destroy(): void {
 		this.destroyed = true;
+		if (this.arrowFrame) window.cancelAnimationFrame(this.arrowFrame);
 		for (const c of this.cleanups) c();
 		this.cleanups = [];
 		this.observer?.disconnect();

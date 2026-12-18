@@ -484,6 +484,18 @@ shown in the grid when it is open). EPUBs reflow with your own size (up to 400%)
 colors and justification, scrolled or in **pages** (swipe or tap a side to turn them), and
 highlights stay on their words. Highlights are kept in
 `<book>.highlights.json` beside the book and follow it when it is renamed or moved.
+**Arrows between highlights**: the arrows button of the reader's bar shows them (they are never
+drawn, and cost nothing, while it is off) and turns on the arrows' pen: draw with the pen (or the
+mouse) from a highlight to another to make the first the **mother** of the second; a finger keeps
+scrolling, and near the top or bottom the book scrolls so an arrow can reach another page. A
+highlight has one mother (a new arrow replaces the old one; one that would make a circle is
+refused). The bar's eraser removes every arrow the pen touches, **Undo** brings arrows back, and a
+tap on an arrow (or **Remove the arrow from its mother** in a highlight's menu) removes one. An
+arrow whose other end is on a page not drawn shows a small sign with that page: tap it to go there.
+Dragged out of the book (or sent to the drawer), a mother brings her children under her: on the
+board, a map, the grid or the columns they become her branches. In the drawer, a child's entry
+moves under its mother's, and a quote with quotes under it shows closed (only the first level;
+the arrow on its left opens it). Remove unused highlights keeps highlights joined by an arrow.
 
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
@@ -813,7 +825,9 @@ The reader has no keys you need: the library icon of the side ribbon or **Open t
 it; select words with a finger or the pen, then tap a color; hold a highlight a moment, then drag;
 pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area or the lasso on, the
 pen draws, one finger scrolls (or draws too, in the settings) and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
-wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight. A
+wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight
+(or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
+from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long

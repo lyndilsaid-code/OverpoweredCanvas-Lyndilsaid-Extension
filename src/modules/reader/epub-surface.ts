@@ -8,7 +8,8 @@ import { type App, type TFile } from "obsidian";
 import { cfiToRange, parseCfi, pointToCfi, rangeToCfi, type ParsedCfi } from "./cfi";
 import { EpubBook, type Chapter } from "./epub-book";
 import { anchorCfi, type Anchor } from "./links";
-import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { arrowNear, makeArrowSvg, renderArrows, unionBox, type ArrowHit, type Box, type ShownArrow } from "./arrows";
 
 export interface EpubLook {
 	/** Text size in percent of normal. */
@@ -85,6 +86,10 @@ export class EpubSurface implements Surface {
 	private chapter: Chapter | null = null;
 	private shown: readonly ShownHighlight[] = [];
 	private boxes: { key: string; x: number; y: number; w: number; h: number }[] = [];
+	/** Arrows between highlights (null while their button is off). */
+	private arrows: readonly ShownArrow[] | null = null;
+	private arrowSvg: SVGSVGElement | null = null;
+	private arrowHits: ArrowHit[] = [];
 	private resizeObs: ResizeObserver;
 	onStatus: () => void = () => {};
 	/** Pages: a tap at the sides or a swipe turns them (off while a tool of the view is on). */
@@ -422,6 +427,35 @@ export class EpubSurface implements Surface {
 				this.boxes.push({ key: h.key, ...b });
 			}
 		}
+		if (this.arrows) this.drawArrows();
+	}
+
+	showArrows(list: readonly ShownArrow[] | null): void {
+		this.arrows = list;
+		if (list) return this.drawArrows();
+		this.arrowSvg?.remove();
+		this.arrowSvg = null;
+		this.arrowHits = [];
+	}
+
+	/** The arrows of the chapter (of the page, in pages mode), over its text. */
+	private drawArrows(): void {
+		const list = this.arrows;
+		if (!list) return;
+		const boxes = new Map<string, Box[]>();
+		for (const b of this.boxes) {
+			const l = boxes.get(b.key) ?? [];
+			l.push(b);
+			boxes.set(b.key, l);
+		}
+		const svg = (this.arrowSvg ??= makeArrowSvg(this.page));
+		this.arrowHits = renderArrows(svg, list, (key) => unionBox(boxes.get(key) ?? []), arrowColor, (anchor) => void this.goTo(anchor));
+	}
+
+	arrowAt(x: number, y: number): string | null {
+		if (!this.arrows || !this.arrowHits.length) return null;
+		const box = this.page.getBoundingClientRect();
+		return arrowNear(this.arrowHits, x - box.left, y - box.top, 12);
 	}
 
 	/** The words of a place in the chapter shown (null elsewhere). */
