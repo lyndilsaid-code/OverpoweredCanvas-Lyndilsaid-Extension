@@ -58,3 +58,10 @@ export class App {}
 export const debounce = (f: any) => f;
 export const requestUrl = async () => ({});
 export const addIcon = () => {};
+// The reader's PDFs: the same PDF.js Obsidian ships (a worker copied next to the bundle by run.mjs).
+export const loadPdfJs = async () => {
+	const pdfjs: any = await import("pdfjs-dist/build/pdf.mjs");
+	pdfjs.GlobalWorkerOptions.workerSrc = "out/pdf.worker.min.mjs";
+	return pdfjs;
+};
+export class FuzzySuggestModal extends Modal {}

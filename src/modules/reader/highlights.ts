@@ -8,6 +8,7 @@
  */
 import { TFile, normalizePath, type App } from "obsidian";
 import { findPlaceLinks, type Anchor } from "./links";
+import { wouldLoop } from "./arrows";
 
 export interface Highlight {
 	id: string;
@@ -18,6 +19,8 @@ export interface Highlight {
 	/** A picture of an EPUB: its copy in the vault (shown in notes as an embed). */
 	image?: string;
 	at: number;
+	/** Its mother (an arrow drawn from it to this one): the hierarchy of the arrows. */
+	parent?: string;
 }
 
 interface StoreFile {
@@ -47,6 +50,7 @@ export class HighlightStore {
 		try {
 			const data = JSON.parse(await this.app.vault.read(file)) as Partial<StoreFile>;
 			this.list = Array.isArray(data.highlights) ? data.highlights.filter((h) => h && typeof h.anchor === "string" && typeof h.id === "string") : [];
+			for (const h of this.list) if (h.parent !== undefined && typeof h.parent !== "string") delete h.parent;
 		} catch {
 			this.list = [];
 		}
@@ -85,8 +89,37 @@ export class HighlightStore {
 	}
 
 	remove(id: string): void {
+		const gone = this.get(id);
 		this.list = this.list.filter((h) => h.id !== id);
+		// Its children go to its own mother (or stand alone): the rest of the hierarchy stays.
+		for (const h of this.list) {
+			if (h.parent !== id) continue;
+			if (gone?.parent && gone.parent !== h.id) h.parent = gone.parent;
+			else delete h.parent;
+		}
 		void this.save();
+	}
+
+	/** The mother of a highlight, when it still exists. */
+	parentOf(id: string): string | undefined {
+		const p = this.get(id)?.parent;
+		return p && this.get(p) ? p : undefined;
+	}
+
+	/** Its children, in the order they were linked (made). */
+	childrenOf(id: string): Highlight[] {
+		return this.list.filter((h) => h.parent === id);
+	}
+
+	/** Gives `child` a mother (null: none). False when it would close a loop. */
+	setParent(child: string, mother: string | null): boolean {
+		const h = this.get(child);
+		if (!h) return false;
+		if (mother && wouldLoop((id) => this.parentOf(id), child, mother)) return false;
+		if (mother) h.parent = mother;
+		else delete h.parent;
+		void this.save();
+		return true;
 	}
 
 	private save(): Promise<void> {

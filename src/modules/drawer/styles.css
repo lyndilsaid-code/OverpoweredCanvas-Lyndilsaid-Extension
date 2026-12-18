@@ -402,3 +402,30 @@ body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-entry.is-heading,
 body.opc-mod-drawer .opc-drawer.is-row .opc-drawer-gap {
 	flex: 0 0 100%;
 }
+
+/* A quote with quotes under it (the reader's arrows): open or closed, with how many are under it. */
+body.opc-mod-drawer .opc-drawer-entry.has-fold {
+	padding-left: 30px;
+}
+body.opc-mod-drawer .opc-drawer-fold {
+	position: absolute;
+	left: 2px;
+	top: 3px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0;
+	width: 26px;
+	min-height: 26px;
+	padding: 2px;
+	cursor: pointer;
+}
+body.opc-mod-drawer .opc-drawer-fold svg {
+	width: 16px;
+	height: 16px;
+}
+body.opc-mod-drawer .opc-drawer-fold-count {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	line-height: 1;
+}

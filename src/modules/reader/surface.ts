@@ -1,5 +1,6 @@
 /** What the reader view needs from a book shown on screen (a PDF or an EPUB). */
 import type { Anchor } from "./links";
+import type { ShownArrow } from "./arrows";
 
 export interface ShownHighlight {
 	key: string;
@@ -34,6 +35,10 @@ export interface Surface {
 	highlightAt(x: number, y: number): string | null;
 	/** Where a highlight is drawn on screen (empty when it is not drawn now). */
 	rectsOf(key: string): DOMRect[];
+	/** Arrows between highlights, drawn on the pages shown (null: off, nothing is drawn or kept). */
+	showArrows(list: readonly ShownArrow[] | null): void;
+	/** The arrow under a screen point (its key), while arrows are shown. */
+	arrowAt(x: number, y: number): string | null;
 	/** Where reading is (to come back to it). */
 	position(): string | null;
 	restore(position: string): Promise<void>;
@@ -49,4 +54,9 @@ export function highlightFill(color: string, alpha = 0.38): string {
 	const named: Record<string, string> = { yellow: "#ffd43b", red: "#ff8787", green: "#8ce99a", blue: "#74c0fc", note: "#74c0fc", important: "#ff8787", purple: "#b197fc", orange: "#ffa94d", pink: "#faa2c1" };
 	const c = named[color.toLowerCase()] ?? color;
 	return `color-mix(in srgb, ${c} ${Math.round(alpha * 100)}%, transparent)`;
+}
+
+/** The color of an arrow from a highlight: its color, darker, so a light yellow still shows on white. */
+export function arrowColor(color: string): string {
+	return `color-mix(in srgb, ${highlightFill(color, 1)} 62%, #000)`;
 }

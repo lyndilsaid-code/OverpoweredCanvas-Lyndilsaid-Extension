@@ -14,7 +14,7 @@ import { logError, logTrace } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
-import { cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withoutBlock, withoutGap, withoutHighlights, type DrawerEntry } from "./items";
+import { childCounts, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
 	/** What each drawer shows (one per drawer; "" = the first section). */
@@ -354,6 +354,11 @@ class DrawerPanel {
 	private last: number | null = null;
 	/** The line of the entry just added below the insertion point, to move the point onto it. */
 	private anchorNext: number | null = null;
+	/**
+	 * Entries shown with or without what is under them, by their own text. A quote from a book with
+	 * quotes under it (the reader's arrows) starts closed: only the first level shows (18 Dec).
+	 */
+	private readonly folds = new Map<string, boolean>();
 	place: Place;
 
 	constructor(
@@ -541,7 +546,16 @@ class DrawerPanel {
 		const rendering: Promise<void>[] = [];
 		const palette = this.s.colors();
 		const anchorLine = this.anchor ? (this.entries.find((e) => e.kind !== "gap" && this.keyOf(e) === this.anchor)?.line ?? null) : null;
+		// Closed entries hide what is under them (not while searching or showing one color).
+		const counts = childCounts(this.entries);
+		const filtering = !!this.query.trim() || !!this.color;
+		let hideBelow: number | null = null;
 		for (const entry of shown) {
+			if (!filtering) {
+				if (hideBelow !== null && entry.kind === "item" && entry.depth > hideBelow) continue;
+				hideBelow = null;
+				if (counts.has(entry.line) && this.isFolded(entry)) hideBelow = entry.depth;
+			}
 			if (entry.kind === "gap") {
 				const gap = rows.createDiv({ cls: "opc-drawer-gap" });
 				gap.dataset.line = String(entry.line);
@@ -556,6 +570,20 @@ class DrawerPanel {
 			const row = rows.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
 			row.dataset.line = String(entry.line);
 			row.setCssProps({ "--opc-depth": String(entry.depth) });
+			const under = filtering ? 0 : (counts.get(entry.line) ?? 0);
+			if (under) {
+				const folded = this.isFolded(entry);
+				const fold = row.createEl("button", { cls: "opc-drawer-fold clickable-icon", attr: { "aria-label": t(folded ? "drawer.fold.open" : "drawer.fold.close") } });
+				setIcon(fold, folded ? "chevron-right" : "chevron-down");
+				if (folded) fold.createSpan({ cls: "opc-drawer-fold-count", text: `+${under}` });
+				fold.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+				fold.addEventListener("click", (ev) => {
+					ev.stopPropagation();
+					this.folds.set(entryKey(entry.text), !folded);
+					void this.renderList();
+				});
+				row.addClass("has-fold");
+			}
 			// A PDF++ quote shows in its highlight color, as in the PDF.
 			const c = entry.kind === "heading" ? null : entryColor(this.blockText(entry));
 			if (c) {
@@ -646,12 +674,15 @@ class DrawerPanel {
 		if (!drag) return void new Notice(this.ctx.t("drawer.needsNoteBlocks"));
 		const moving = this.dragged(entry);
 		const texts = moving.map((e) => withoutHighlights(this.blockText(e)));
+		// A quote with quotes under it (the reader's arrows) lands as a branch with its children.
+		const counts = childCounts(this.entries);
+		const tree = moving.some((e) => counts.has(e.line) && /#(page=\d+&|cfi=)/.test(e.text));
 		drag(texts, x, y, pointerId, (where) => {
 			if (where !== "canvas" && where !== "note" && where !== "view") return;
 			this.s.markUsed(this.notePath(), texts);
 			this.picked.clear();
 			this.showNext(moving[moving.length - 1]!);
-		});
+		}, { tree });
 	}
 
 	/**
@@ -781,7 +812,15 @@ class DrawerPanel {
 		this.picked.clear();
 	}
 
-	/** Removes the entries whose text passes `test` (the reader takes back a highlight); returns how many. */
+	/** Closed: what is under it is hidden. Quotes from a book start closed, other entries open. */
+	private isFolded(entry: DrawerEntry): boolean {
+		return this.folds.get(entryKey(entry.text)) ?? /#(page=\d+&|cfi=)/.test(entry.text);
+	}
+
+	/**
+	 * Removes the entries whose own text passes `test` (the reader takes back a highlight); returns
+	 * how many. Only the entry's own lines go: the quotes under it move up a level and stay.
+	 */
 	async removeMatching(test: (text: string) => boolean): Promise<number> {
 		const file = this.noteFile();
 		if (!file) return 0;
@@ -789,18 +828,50 @@ class DrawerPanel {
 		const taken: string[] = [];
 		await this.ctx.app.vault.process(file, (data) => {
 			let lines = data.split("\n");
-			const gone = drawerEntries(lines).filter((e) => (e.kind === "item" || e.kind === "para") && test(entryBlock(lines, e)?.text ?? e.text));
+			const gone = drawerEntries(lines).filter((e) => (e.kind === "item" || e.kind === "para") && test(e.kind === "item" ? e.text : (entryBlock(lines, e)?.text ?? e.text)));
 			if (!gone.length) return data;
 			for (const e of gone.sort((x, y) => y.line - x.line)) {
 				const block = entryBlock(lines, e);
 				if (!block) continue;
-				taken.unshift(lines.slice(block.from, block.to + 1).join("\n"));
-				lines = withoutBlock(lines, block.from, block.to);
+				const own = e.kind === "item" ? withoutOwn(lines, e) : null;
+				if (own) {
+					taken.unshift(lines[e.line]!);
+					lines = own;
+				} else {
+					taken.unshift(lines.slice(block.from, block.to + 1).join("\n"));
+					lines = withoutBlock(lines, block.from, block.to);
+				}
 				n++;
 			}
 			return lines.join("\n");
 		});
 		await this.keepRemoved(file.path, taken, "highlight taken back");
+		return n;
+	}
+
+	/**
+	 * The reader's arrows: the entry whose own line passes `child` goes under the one that passes
+	 * `mother` (null: back to the top level). Returns 1 when it moved.
+	 */
+	async nest(child: (text: string) => boolean, mother: ((text: string) => boolean) | null): Promise<number> {
+		const file = this.noteFile();
+		if (!file) return 0;
+		let n = 0;
+		await this.ctx.app.vault.process(file, (data) => {
+			const lines = data.split("\n");
+			const entries = drawerEntries(lines);
+			const c = entries.find((e) => e.kind === "item" && child(e.text));
+			if (!c) return data;
+			let out: string[] | null;
+			if (mother) {
+				const m = entries.find((e) => e.kind === "item" && e.line !== c.line && mother(e.text));
+				out = m ? withNested(lines, c, m) : null;
+			} else out = withUnnested(lines, c);
+			if (!out) return data;
+			n = 1;
+			return out.join("\n");
+		});
+		if (n) logTrace("drawer: entry moved by an arrow", mother ? "under its mother" : "to the top level");
 		return n;
 	}
 
@@ -1533,6 +1604,17 @@ export const drawerModule = defineModule<DrawerSettings>({
 			}
 			return n;
 		};
+		drawerHost.nest = async (child, mother) => {
+			let n = 0;
+			const seen = new Set<string>();
+			for (const p of panels) {
+				const path = p.notePath();
+				if (seen.has(path)) continue;
+				seen.add(path);
+				n += await p.nest(child, mother);
+			}
+			return n;
+		};
 		ctx.register(() => {
 			drawerHost.available = false;
 			drawerHost.isOpen = () => false;
@@ -1540,6 +1622,7 @@ export const drawerModule = defineModule<DrawerSettings>({
 			drawerHost.add = () => {};
 			drawerHost.toggle = () => {};
 			drawerHost.removeMatching = async () => 0;
+			drawerHost.nest = async () => 0;
 			if (pausedAutoPaste) {
 				const settings = pdfPlus()?.settings;
 				if (settings) settings.autoPaste = true;

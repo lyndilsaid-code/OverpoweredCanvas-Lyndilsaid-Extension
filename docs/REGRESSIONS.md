@@ -82,3 +82,6 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | imap-view-links | Infinite mind map, views Tipi ⊃ Cisteina: in Tipi the cisteina card is a link pill and its children are not shown; a tap on the pill opens the cisteina view (no longer a pill there); the whole map ends at the Tipi pill (17 Dec 22:25) |
 | imap-lasso-shows-picked | Infinite mind map: a lasso round 4 cards with their own border thickness (8): 4 picked and 4 drawn as picked (a dashed frame in the overlay; the card's border outline hid the picked outline, 17 Dec 22:52) |
 | R7 (src/regressions) | Deeper views as links: an old stopAtViews: false (a bar toggle tapped by mistake, on the owner's iPad) is ignored, the new setting viewLinks is on (17 Dec 22:46, third report) |
+| reader-arrows | Reader arrows (18 Dec): hidden unless the button is on, pen only (a finger scrolls), one mother, no loops, eraser + Undo, sign to a page not drawn, a mother drags out with her children as a tree, saved with the highlights |
+| reader-arrows-perf | 400-page PDF, 4,800 highlights, 4,400 arrows: nothing drawn while off; on in well under 250 ms, only the drawn pages' arrows, scrolling stays fast |
+| `src/modules/drawer/nest.test.ts` | The drawer follows the arrows (child under mother, back to the top level); a quote taken back leaves the quotes under it |

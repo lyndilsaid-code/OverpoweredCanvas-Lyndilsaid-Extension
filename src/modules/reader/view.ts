@@ -23,11 +23,15 @@ import { PdfSurface } from "./pdf-surface";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { highlightFill, type ShownHighlight, type Surface } from "./surface";
+import { treeOutline, type ShownArrow } from "./arrows";
 
 export const READER_VIEW = "opc-reader";
 
-/** What a press on the book does: read (select, hold to drag), an area or a picture, the lasso, the highlighter. */
-type Mode = "read" | "area" | "lasso" | "mark";
+/** What a press on the book does: read (select, hold to drag), an area or a picture, the lasso, the highlighter, arrows. */
+type Mode = "read" | "area" | "lasso" | "mark" | "arrow";
+
+/** What Undo takes back: a highlight (or the color it had), or arrows (with the mother each child had). */
+type Made = { id: string; color?: string } | { arrows: { id: string; parent: string | null }[] };
 
 type Caret = { node: Node; offset: number };
 
@@ -79,6 +83,12 @@ interface Press {
 	/** The highlighter: where the drag over the text started. */
 	mark?: { start: { node: Node; offset: number } | null; range?: Range };
 	lasso?: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement };
+	/** An arrow being drawn from a highlight: its start in the book's scrolled content, the pen's point. */
+	arrow?: { from: string; sx: number; sy: number; at: { x: number; y: number }; svg: SVGSVGElement; line: SVGPathElement; head: SVGPathElement; scroll: number; frame: number };
+	/** The arrows' eraser: the arrows touched so far. */
+	erase?: { gone: Set<string>; svg: SVGSVGElement; dot: SVGCircleElement };
+	/** A press on an arrow (its menu on release). */
+	arrowTap?: string;
 }
 
 export class ReaderView extends FileView {
@@ -102,7 +112,9 @@ export class ReaderView extends FileView {
 	private scrub!: HTMLElement;
 	private scrubbing = false;
 	/** Highlights made here, newest last, for Undo: the id, and the color it had if it existed. */
-	private made: { id: string; color?: string }[] = [];
+	private made: Made[] = [];
+	/** The arrows' eraser is on (with the arrows button). */
+	private arrowErase = false;
 	private press: Press | null = null;
 	private selTimer = 0;
 	/** The highlighter's latest point, drawn at the next frame. */
@@ -338,6 +350,13 @@ export class ReaderView extends FileView {
 		undo.addClass("opc-reader-undo");
 		undo.toggleClass("is-disabled", !this.made.length);
 		this.button(bar, "lasso", this.t("reader.lasso"), () => this.setMode(this.mode === "lasso" ? "read" : "lasso"), this.mode === "lasso");
+		// Arrows between highlights: shown only while this is on, drawn with the pen (18 Dec).
+		this.button(bar, "move-up-right", this.t("reader.arrows"), () => this.setMode(this.mode === "arrow" ? "read" : "arrow"), this.mode === "arrow").addClass("opc-reader-arrows-button");
+		if (this.mode === "arrow")
+			this.button(bar, "eraser", this.t("reader.arrows.erase"), () => {
+				this.arrowErase = !this.arrowErase;
+				this.renderBar();
+			}, this.arrowErase).addClass("opc-reader-arrows-eraser");
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
 		this.button(bar, this.full ? "minimize" : "maximize", this.t(this.full ? "reader.fullExit" : "reader.full"), () => this.setFull(!this.full), this.full).addClass("opc-reader-full-button");
@@ -380,10 +399,14 @@ export class ReaderView extends FileView {
 		this.contentEl.toggleClass("is-area", mode === "area");
 		this.contentEl.toggleClass("is-lasso", mode === "lasso");
 		this.contentEl.toggleClass("is-mark", mode === "mark");
+		this.contentEl.toggleClass("is-arrow", mode === "arrow");
+		if (mode !== "arrow") this.arrowErase = false;
 		if (this.surface instanceof EpubSurface) {
 			this.surface.gestures = mode === "read";
-			this.surface.fingerSwipe = mode !== "read" && this.ctx.settings.fingers === "scroll";
+			this.surface.fingerSwipe = mode !== "read" && (this.ctx.settings.fingers === "scroll" || mode === "arrow");
 		}
+		// Arrows exist on screen only while their button is on: nothing is drawn or kept otherwise.
+		this.surface?.showArrows(mode === "arrow" ? this.arrowList() : null);
 		if (mode !== "read") {
 			document.getSelection()?.removeAllRanges();
 			this.selBar.hide();
@@ -542,6 +565,7 @@ export class ReaderView extends FileView {
 		const s = this.surface;
 		if (!s) return;
 		const list: ShownHighlight[] = this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key) }));
+		if (this.mode === "arrow") s.showArrows(this.arrowList());
 		s.show(list);
 		this.renderPanel();
 		this.renderPickBar();
@@ -568,9 +592,7 @@ export class ReaderView extends FileView {
 		const before = store.byAnchor(anchor);
 		const was = before ? before.color : undefined;
 		const h = store.add(image ? { anchor, text, color, image } : { anchor, text, color });
-		this.made.push(before ? { id: h.id, color: was } : { id: h.id });
-		if (this.made.length > 100) this.made.shift();
-		this.bar.querySelector(".opc-reader-undo")?.removeClass("is-disabled");
+		this.pushMade(before ? { id: h.id, color: was } : { id: h.id });
 		// Saved only when it changes (each save writes all the settings).
 		if (this.ctx.settings.lastColor !== color) void this.ctx.updateSettings({ lastColor: color });
 		const t0 = performance.now();
@@ -582,11 +604,28 @@ export class ReaderView extends FileView {
 		return e;
 	}
 
-	/** Undo the last highlight made here (a color given to an old one goes back). */
+	private pushMade(m: Made): void {
+		this.made.push(m);
+		if (this.made.length > 100) this.made.shift();
+		this.bar.querySelector(".opc-reader-undo")?.removeClass("is-disabled");
+	}
+
+	/** Undo the last highlight made here (a color given to an old one goes back), or the last arrows drawn or erased. */
 	private undoHighlight(): void {
 		const last = this.made.pop();
 		this.bar.querySelector(".opc-reader-undo")?.toggleClass("is-disabled", !this.made.length);
 		if (!last || !this.store) return;
+		if ("arrows" in last) {
+			const store = this.store;
+			const back = last.arrows.filter((a) => store.get(a.id) && (!a.parent || store.get(a.parent)));
+			if (!back.length) return this.undoHighlight();
+			for (const a of back) {
+				store.setParent(a.id, a.parent);
+				void this.nestInDrawer(a.id);
+			}
+			this.redrawHighlights();
+			return;
+		}
 		const h = this.store.get(last.id);
 		if (!h) return this.undoHighlight();
 		if (last.color !== undefined) this.store.update(h.id, { color: last.color });
@@ -631,23 +670,158 @@ export class ReaderView extends FileView {
 		});
 	}
 
+	/** Made here, linked from no note or canvas, and joined to no other highlight by an arrow. */
+	private isUnused(e: Entry): boolean {
+		const store = this.store;
+		if (!e.own || e.refs.length || !store) return false;
+		return !store.parentOf(e.own.id) && !store.childrenOf(e.own.id).length;
+	}
+
 	/**
 	 * Removes this book's highlights that nothing uses: not linked from any note or canvas (the
 	 * drawer is a note too) . Asks first.
 	 */
 	removeUnused(): void {
-		const unused = this.entries().filter((e) => e.own && !e.refs.length);
+		const unused = this.entries().filter((e) => this.isUnused(e));
 		if (!unused.length) return void new Notice(this.t("reader.unusedNone"));
 		new ConfirmModal(this.app, this.t("reader.unusedAsk", { n: unused.length }), { ok: this.t("reader.deleteUnused"), cancel: this.t("common.cancel") }, () => {
 			void this.refreshRefs().then(() => {
 				// Read again just before: a link made meanwhile keeps its highlight.
-				const still = this.entries().filter((e) => e.own && !e.refs.length);
+				const still = this.entries().filter((e) => this.isUnused(e));
 				for (const e of still) this.store?.remove(e.own!.id);
 				this.picked.clear();
 				new Notice(this.t("reader.deleted", { n: still.length }));
 				this.redrawHighlights();
 			});
 		}).open();
+	}
+
+	// ---------- arrows between highlights ----------
+
+	/** The arrows to draw: one from each mother to each of its children. */
+	private arrowList(): ShownArrow[] {
+		const store = this.store;
+		const s = this.surface;
+		if (!store || !s) return [];
+		const label = (a: Anchor) => {
+			const page = anchorPage(a);
+			return page ? this.t("reader.pageN", { n: page }) : "↗";
+		};
+		const out: ShownArrow[] = [];
+		for (const h of store.all()) {
+			const m = h.parent ? store.get(h.parent) : undefined;
+			if (!m) continue;
+			out.push({ key: h.id, from: m.id, to: h.id, color: m.color, fromAnchor: m.anchor, toAnchor: h.anchor, fromLabel: label(m.anchor), toLabel: label(h.anchor), fromOrder: s.order(m.anchor), toOrder: s.order(h.anchor) });
+		}
+		return out;
+	}
+
+	/** The highlight of a key as one of this book's own (a place only linked from a note becomes one). */
+	private ownOf(key: string): Highlight | null {
+		const e = this.entry(key);
+		if (!e || !this.store) return null;
+		return e.own ?? this.store.add({ anchor: e.anchor, text: this.textOf(e), color: e.color });
+	}
+
+	/** An arrow from `fromKey` (the mother) to `toKey` (the child). A highlight has one mother: a new arrow replaces the old one. */
+	private linkArrow(fromKey: string, toKey: string): void {
+		const store = this.store;
+		const mother = this.ownOf(fromKey);
+		const child = this.ownOf(toKey);
+		if (!store || !mother || !child || mother.id === child.id) return;
+		const before = store.parentOf(child.id) ?? null;
+		if (before === mother.id) return;
+		if (!store.setParent(child.id, mother.id)) return void new Notice(this.t("reader.arrows.loop"));
+		this.pushMade({ arrows: [{ id: child.id, parent: before }] });
+		if (before) new Notice(this.t("reader.arrows.replaced"));
+		logTrace("reader: arrow drawn", `${store.all().filter((h) => h.parent).length} arrows in this book`, before ? "replaced the old mother" : "new");
+		void this.nestInDrawer(child.id);
+		this.redrawHighlights();
+	}
+
+	/** Removes the arrows to these children (Undo puts them back). */
+	private unlinkArrows(ids: readonly string[]): void {
+		const store = this.store;
+		if (!store) return;
+		const gone = ids.map((id) => ({ id, parent: store.parentOf(id) ?? null })).filter((a) => a.parent);
+		if (!gone.length) return;
+		for (const a of gone) {
+			store.setParent(a.id, null);
+			void this.nestInDrawer(a.id);
+		}
+		this.pushMade({ arrows: gone });
+		logTrace("reader: arrows erased", `${gone.length}`);
+		this.redrawHighlights();
+	}
+
+	/** A test for drawer entries that hold the link to this place of this book. */
+	private linksTo(anchor: Anchor): (text: string) => boolean {
+		const file = this.file;
+		return (text) => !!file && findPlaceLinks(text).some((l) => l.anchor === anchor && this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file);
+	}
+
+	/**
+	 * The drawer follows the arrows: a child's entry goes under its mother's entry (or back to the
+	 * top level when it has none), when both are in a drawer.
+	 */
+	private async nestInDrawer(childId: string): Promise<void> {
+		const store = this.store;
+		const child = store?.get(childId);
+		if (!store || !child || !drawerHost.available) return;
+		const motherId = store.parentOf(childId);
+		const mother = motherId ? store.get(motherId) : undefined;
+		const n = await drawerHost.nest(this.linksTo(child.anchor), mother ? this.linksTo(mother.anchor) : null);
+		if (n) logTrace("reader: drawer follows arrow", mother ? "child under its mother" : "child back to the top");
+	}
+
+	/**
+	 * What a highlight becomes when it leaves the book: its link, or (a mother) an outline with its
+	 * children under it, each with its own link, so a map or a canvas gets them as branches.
+	 */
+	private blocksOf(list: readonly Entry[]): { texts: string[]; tree: boolean } {
+		const store = this.store;
+		const all = new Map(this.entries().map((e) => [e.key, e]));
+		const s = this.surface;
+		const kids = (id: string) => {
+			const k = store?.childrenOf(id) ?? [];
+			return (s ? [...k].sort((a, b) => s.order(a.anchor) - s.order(b.anchor)) : k).map((h) => h.id).filter((x) => all.has(x));
+		};
+		// A child carried with its mother goes once, under her.
+		const keys = new Set(list.map((e) => e.key));
+		const under = (e: Entry) => {
+			let at = e.own ? store?.parentOf(e.own.id) : undefined;
+			for (let guard = 0; at && guard < 10_000; guard++) {
+				if (keys.has(at)) return true;
+				at = store?.parentOf(at);
+			}
+			return false;
+		};
+		let tree = false;
+		const texts = list
+			.filter((e) => !under(e))
+			.map((e) => {
+				if (!e.own || !kids(e.own.id).length) return this.linkOf(e);
+				tree = true;
+				return treeOutline([e.own.id], kids, (id) => {
+					const en = all.get(id);
+					return en ? this.linkOf(en) : "";
+				});
+			});
+		return { texts, tree };
+	}
+
+	/** A tap on an arrow: go to either end, or remove it. */
+	private arrowMenu(key: string, x: number, y: number): void {
+		const store = this.store;
+		const child = store?.get(key);
+		const mother = child?.parent ? store?.get(child.parent) : undefined;
+		if (!child || !mother) return;
+		const menu = new Menu();
+		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
+		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goChild")).setIcon("arrow-down-right").onClick(() => void this.surface?.goTo(child.anchor)));
+		menu.addSeparator();
+		menu.addItem((it) => it.setTitle(this.t("reader.arrows.remove")).setIcon("trash-2").onClick(() => this.unlinkArrows([key])));
+		menu.showAtPosition({ x, y });
 	}
 
 	// ---------- the page bar ----------
@@ -826,7 +1000,7 @@ export class ReaderView extends FileView {
 		el.addEventListener("touchstart", (e) => {
 			const t = e.touches[0];
 			stopGlide();
-			finger = e.touches.length === 1 && t && isFinger(t) && this.ctx.settings.fingers === "scroll" ? { x: t.clientX, y: t.clientY, t: performance.now(), vx: 0, vy: 0 } : null;
+			finger = e.touches.length === 1 && t && isFinger(t) && (this.ctx.settings.fingers === "scroll" || this.mode === "arrow") ? { x: t.clientX, y: t.clientY, t: performance.now(), vx: 0, vy: 0 } : null;
 			if (e.touches.length === 2) {
 				const m = mid(e.touches);
 				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface instanceof PdfSurface ? this.surface.zoom : 1, x: m.x, y: m.y };
@@ -893,6 +1067,7 @@ export class ReaderView extends FileView {
 	private onDown(e: PointerEvent): void {
 		const s = this.surface;
 		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+		if (this.mode === "arrow") return this.arrowDown(s, e);
 		// A finger with a tool on scrolls (attachPinch); only the pen and the mouse draw.
 		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") return;
 		this.endPress();
@@ -948,6 +1123,11 @@ export class ReaderView extends FileView {
 		const p = this.press;
 		if (!p || p.id !== e.pointerId || p.dragged) return;
 		const far = Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP;
+		if (p.arrow || p.erase || p.arrowTap) {
+			e.preventDefault();
+			p.moved ||= far;
+			return this.arrowMove(p, e.clientX, e.clientY);
+		}
 		if (p.area) {
 			e.preventDefault();
 			p.moved ||= far;
@@ -986,6 +1166,7 @@ export class ReaderView extends FileView {
 		const p = this.press;
 		if (!p || p.id !== e.pointerId) return;
 		if (p.dragged) return void (this.press = null);
+		if (p.arrow || p.erase || p.arrowTap) return this.arrowUp(p, e.clientX, e.clientY);
 		if (p.mark) {
 			this.markTo(p, e.clientX, e.clientY);
 			this.endPress();
@@ -1132,12 +1313,138 @@ export class ReaderView extends FileView {
 		window.clearTimeout(p.timer);
 		p.area?.remove();
 		p.lasso?.svg.remove();
+		if (p.arrow) {
+			p.arrow.svg.remove();
+			if (p.arrow.frame) window.cancelAnimationFrame(p.arrow.frame);
+		}
+		if (p.erase) {
+			p.erase.svg.remove();
+			for (const g of Array.from(this.surface?.el.querySelectorAll(".opc-reader-arrow.is-erasing") ?? [])) g.removeClass("is-erasing");
+		}
 		if (p.mark) {
 			this.drawLive(null);
 			if (this.surface instanceof PdfSurface) this.surface.marking = false;
 		}
 		this.press = null;
 		this.contentEl.removeClass("is-holding");
+	}
+
+	// ---------- the arrows' pen ----------
+
+	/**
+	 * Arrows are drawn with the pen (the mouse on a computer); a finger always scrolls. From a
+	 * highlight to another: an arrow. On an arrow: its menu. With the eraser: every arrow touched goes.
+	 */
+	private arrowDown(s: Surface, e: PointerEvent): void {
+		if (e.pointerType === "touch") return;
+		this.endPress();
+		e.preventDefault();
+		const base = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false };
+		const svgEl = (cls: string) => {
+			const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+			svg.setAttribute("class", cls);
+			this.contentEl.appendChild(svg);
+			return svg;
+		};
+		if (this.arrowErase) {
+			const svg = svgEl("opc-reader-arrow-live");
+			const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+			dot.setAttribute("class", "opc-reader-arrow-erase");
+			dot.setAttribute("r", "12");
+			svg.appendChild(dot);
+			this.press = { ...base, erase: { gone: new Set(), svg, dot } };
+			return this.arrowMove(this.press, e.clientX, e.clientY);
+		}
+		const key = s.highlightAt(e.clientX, e.clientY);
+		if (key) {
+			const rects = s.rectsOf(key);
+			const r = rects.length ? rects.reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }) : { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY };
+			const sr = s.el.getBoundingClientRect();
+			const svg = svgEl("opc-reader-arrow-live");
+			const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+			const head = document.createElementNS("http://www.w3.org/2000/svg", "path");
+			head.setAttribute("class", "is-head");
+			svg.append(line, head);
+			this.press = { ...base, key, arrow: { from: key, sx: (r.left + r.right) / 2 - sr.left + s.el.scrollLeft, sy: (r.top + r.bottom) / 2 - sr.top + s.el.scrollTop, at: { x: e.clientX, y: e.clientY }, svg, line, head, scroll: 0, frame: 0 } };
+			return this.arrowMove(this.press, e.clientX, e.clientY);
+		}
+		const arrow = s.arrowAt(e.clientX, e.clientY);
+		if (arrow) this.press = { ...base, arrowTap: arrow };
+	}
+
+	private arrowMove(p: Press, x: number, y: number): void {
+		const s = this.surface;
+		if (!s) return;
+		const box = this.contentEl.getBoundingClientRect();
+		if (p.erase) {
+			p.erase.dot.setAttribute("cx", String(x - box.left));
+			p.erase.dot.setAttribute("cy", String(y - box.top));
+			const hit = s.arrowAt(x, y);
+			if (hit && !p.erase.gone.has(hit)) {
+				p.erase.gone.add(hit);
+				s.el.querySelector(`.opc-reader-arrow[data-key="${CSS.escape(hit)}"]`)?.addClass("is-erasing");
+			}
+			return;
+		}
+		const a = p.arrow;
+		if (!a) return;
+		a.at = { x, y };
+		this.drawLiveArrow(p);
+		// Near the top or the bottom of the book, it scrolls: an arrow can reach another page.
+		const sr = s.el.getBoundingClientRect();
+		const edge = 56;
+		a.scroll = y < sr.top + edge ? -Math.min(24, (sr.top + edge - y) / 2) : y > sr.bottom - edge ? Math.min(24, (y - (sr.bottom - edge)) / 2) : 0;
+		if (a.scroll && !a.frame) {
+			const step = () => {
+				a.frame = 0;
+				if (this.press !== p || !a.scroll) return;
+				s.el.scrollTop += a.scroll;
+				this.drawLiveArrow(p);
+				a.frame = window.requestAnimationFrame(step);
+			};
+			a.frame = window.requestAnimationFrame(step);
+		}
+	}
+
+	/** The arrow being drawn: from its highlight (which scrolls with the book) to the pen. */
+	private drawLiveArrow(p: Press): void {
+		const a = p.arrow;
+		const s = this.surface;
+		if (!a || !s) return;
+		const box = this.contentEl.getBoundingClientRect();
+		const sr = s.el.getBoundingClientRect();
+		const from = { x: sr.left + a.sx - s.el.scrollLeft - box.left, y: sr.top + a.sy - s.el.scrollTop - box.top };
+		const to = { x: a.at.x - box.left, y: a.at.y - box.top };
+		const target = s.highlightAt(a.at.x, a.at.y);
+		a.svg.toggleClass("is-on", !!target && target !== a.from);
+		a.line.setAttribute("d", `M${from.x.toFixed(1)},${from.y.toFixed(1)} L${to.x.toFixed(1)},${to.y.toFixed(1)}`);
+		const ang = Math.atan2(to.y - from.y, to.x - from.x);
+		const pt = (da: number) => `${(to.x - 11 * Math.cos(ang + da)).toFixed(1)},${(to.y - 11 * Math.sin(ang + da)).toFixed(1)}`;
+		a.head.setAttribute("d", `M${to.x.toFixed(1)},${to.y.toFixed(1)} L${pt(0.45)} L${pt(-0.45)} Z`);
+	}
+
+	private arrowUp(p: Press, x: number, y: number): void {
+		const s = this.surface;
+		const moved = p.moved;
+		if (p.erase) {
+			const gone = [...p.erase.gone];
+			this.endPress();
+			if (gone.length) this.unlinkArrows(gone);
+			return;
+		}
+		if (p.arrowTap) {
+			const key = p.arrowTap;
+			this.endPress();
+			if (!moved) this.arrowMenu(key, x, y);
+			return;
+		}
+		const a = p.arrow;
+		this.endPress();
+		if (!a || !s) return;
+		const target = s.highlightAt(x, y);
+		if (target && target !== a.from) return this.linkArrow(a.from, target);
+		// A tap on a highlight (no arrow drawn): its menu.
+		if (!moved) this.highlightMenu(a.from, x, y);
 	}
 
 	private placeArea(x: number, y: number): void {
@@ -1173,14 +1480,15 @@ export class ReaderView extends FileView {
 		window.clearTimeout(p.timer);
 		document.getSelection()?.removeAllRanges();
 		this.selBar.hide();
-		drag(carried.map((e) => this.linkOf(e)), x, y, p.type === "mouse" ? null : p.id, (where) => {
+		const out = this.blocksOf(carried);
+		drag(out.texts, x, y, p.type === "mouse" ? null : p.id, (where) => {
 			this.contentEl.removeClass("is-holding");
 			if (where && this.picked.size) {
 				this.picked.clear();
 				this.redrawHighlights();
 			}
 			if (where) this.refsChangedSoon();
-		}, { drawer: true });
+		}, { drawer: true, tree: out.tree });
 	}
 
 	// ---------- the menu of a highlight ----------
@@ -1199,7 +1507,13 @@ export class ReaderView extends FileView {
 		}
 		if (e.refs.length) menu.addSeparator();
 		menu.addItem((it) => it.setTitle(this.t("reader.copyLink")).setIcon("link").onClick(() => void navigator.clipboard.writeText(this.linkOf(e)).then(() => new Notice(this.t("reader.copied")))));
-		if (drawerHost.available) menu.addItem((it) => it.setTitle(this.t("reader.toDrawer")).setIcon("archive").onClick(() => drawerHost.add(this.linkOf(e))));
+		if (drawerHost.available) menu.addItem((it) => it.setTitle(this.t("reader.toDrawer")).setIcon("archive").onClick(() => this.blocksOf([e]).texts.forEach((text) => drawerHost.add(text))));
+		// Arrows: where its mother is, and taking the arrow away (pen or not).
+		const mother = e.own?.parent ? this.store?.get(e.own.parent) : undefined;
+		if (mother) {
+			menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
+			menu.addItem((it) => it.setTitle(this.t("reader.arrows.removeMother")).setIcon("unlink").onClick(() => this.unlinkArrows([e.own!.id])));
+		}
 		addSubmenu(menu, this.t("reader.color"), "palette", (m) => {
 			for (const color of this.ctx.settings.colors)
 				m.addItem((it) => {
@@ -1236,10 +1550,10 @@ export class ReaderView extends FileView {
 		bar.createSpan({ cls: "opc-reader-pick-count", text: picked.length ? this.t("reader.picked", { n: picked.length }) : this.t("reader.lassoHelp") });
 		if (!picked.length) return;
 		if (drawerHost.available) this.button(bar, "archive", this.t("reader.toDrawer"), () => {
-			for (const e of picked) drawerHost.add(this.linkOf(e));
+			for (const text of this.blocksOf(picked).texts) drawerHost.add(text);
 			new Notice(this.t("reader.addedToDrawer", { n: picked.length }));
 		});
-		this.button(bar, "link", this.t("reader.copyLinks"), () => void navigator.clipboard.writeText(picked.map((e) => this.linkOf(e)).join("\n")).then(() => new Notice(this.t("reader.copied"))));
+		this.button(bar, "link", this.t("reader.copyLinks"), () => void navigator.clipboard.writeText(this.blocksOf(picked).texts.join("\n")).then(() => new Notice(this.t("reader.copied"))));
 		if (picked.some((e) => e.own)) this.button(bar, "trash-2", this.t("reader.deletePicked"), () => this.deleteHighlights(picked.map((e) => e.key)));
 		this.button(bar, "x", this.t("reader.clearPicks"), () => {
 			this.picked.clear();
@@ -1257,7 +1571,7 @@ export class ReaderView extends FileView {
 		if (!this.ctx.settings.panel) return;
 		const head = panel.createDiv({ cls: "opc-reader-panel-head" });
 		head.createSpan({ text: this.t("reader.panel") });
-		if (this.entries().some((e) => e.own && !e.refs.length)) this.button(head, "eraser", this.t("reader.removeUnused"), () => this.removeUnused());
+		if (this.entries().some((e) => this.isUnused(e))) this.button(head, "eraser", this.t("reader.removeUnused"), () => this.removeUnused());
 		// All colors together, in the order they were made (default), or in the book's order.
 		const taken = this.ctx.settings.panelOrder === "taken";
 		this.button(head, taken ? "history" : "book-open", this.t(taken ? "reader.orderTaken" : "reader.orderBook"), () => void this.ctx.updateSettings({ panelOrder: taken ? "book" : "taken" }).then(() => this.renderPanel()));
@@ -1329,12 +1643,13 @@ export class ReaderView extends FileView {
 		if (!drag) return void new Notice(this.t("reader.needsNoteBlocks"));
 		const carried = this.carried(key);
 		if (!carried.length) return;
-		drag(carried.map((e) => this.linkOf(e)), x, y, pointerId, (where) => {
+		const out = this.blocksOf(carried);
+		drag(out.texts, x, y, pointerId, (where) => {
 			if (where && this.picked.size) {
 				this.picked.clear();
 				this.redrawHighlights();
 			}
 			if (where) this.refsChangedSoon();
-		}, { drawer: true });
+		}, { drawer: true, tree: out.tree });
 	}
 }

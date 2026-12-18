@@ -67,14 +67,16 @@ body.opc-mod-reader .opc-reader-error {
 /* While a finger holds a highlight, no text is selected under it. */
 body.opc-mod-reader .opc-reader.is-holding .opc-reader-scroll,
 body.opc-mod-reader .opc-reader.is-area .opc-reader-scroll,
-body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll {
+body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-arrow .opc-reader-scroll {
 	user-select: none;
 	-webkit-user-select: none;
 }
 /* With a tool on, one finger draws (two fingers scroll, by the reader). */
 body.opc-mod-reader .opc-reader.is-area .opc-reader-scroll,
 body.opc-mod-reader .opc-reader.is-lasso .opc-reader-scroll,
-body.opc-mod-reader .opc-reader.is-mark .opc-reader-scroll {
+body.opc-mod-reader .opc-reader.is-mark .opc-reader-scroll,
+body.opc-mod-reader .opc-reader.is-arrow .opc-reader-scroll {
 	touch-action: none;
 	cursor: crosshair;
 }
@@ -123,7 +125,9 @@ body.opc-mod-reader .opc-reader.is-holding .opc-pdf-text > span,
 body.opc-mod-reader .opc-reader.is-mark .opc-pdf-text,
 body.opc-mod-reader .opc-reader.is-mark .opc-pdf-text > span,
 body.opc-mod-reader .opc-reader.is-area .opc-pdf-text > span,
-body.opc-mod-reader .opc-reader.is-lasso .opc-pdf-text > span {
+body.opc-mod-reader .opc-reader.is-lasso .opc-pdf-text > span,
+body.opc-mod-reader .opc-reader.is-arrow .opc-pdf-text,
+body.opc-mod-reader .opc-reader.is-arrow .opc-pdf-text > span {
 	user-select: none;
 	-webkit-user-select: none;
 }
@@ -558,7 +562,8 @@ body.opc-mod-reader .opc-epub-scroll.is-paged {
 }
 body.opc-mod-reader .opc-reader.is-area .opc-epub-scroll.is-paged,
 body.opc-mod-reader .opc-reader.is-lasso .opc-epub-scroll.is-paged,
-body.opc-mod-reader .opc-reader.is-mark .opc-epub-scroll.is-paged {
+body.opc-mod-reader .opc-reader.is-mark .opc-epub-scroll.is-paged,
+body.opc-mod-reader .opc-reader.is-arrow .opc-epub-scroll.is-paged {
 	touch-action: none;
 }
 body.opc-mod-reader .opc-epub-scroll.is-paged .opc-epub-page {
@@ -734,4 +739,74 @@ body.opc-mod-reader.opc-reader-full-on :has(.opc-reader-full) {
 	contain: none !important;
 	will-change: auto !important;
 	backdrop-filter: none !important;
+}
+
+/* Arrows between highlights (only while the arrows button is on) */
+body.opc-mod-reader .opc-pdf-pages {
+	position: relative;
+}
+body.opc-mod-reader .opc-reader-arrows {
+	position: absolute;
+	left: 0;
+	top: 0;
+	overflow: visible;
+	pointer-events: none;
+	z-index: 3;
+}
+body.opc-mod-reader .opc-epub-page > .opc-reader-arrows {
+	width: 100%;
+	height: 100%;
+}
+body.opc-mod-reader .opc-reader-arrow-line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+body.opc-mod-reader .opc-reader-arrow-halo {
+	fill: none;
+	stroke: #fff;
+	stroke-opacity: 0.7;
+	stroke-width: 5;
+	stroke-linecap: round;
+}
+body.opc-mod-reader .opc-reader-arrow.is-erasing {
+	opacity: 0.25;
+}
+body.opc-mod-reader .opc-reader-arrow-sign {
+	pointer-events: auto;
+	cursor: pointer;
+}
+body.opc-mod-reader .opc-reader-arrow-sign text {
+	font-size: 11px;
+	font-weight: 600;
+	fill: #fff;
+	font-family: var(--font-interface);
+}
+body.opc-mod-reader .opc-reader-arrow-live {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	z-index: 20;
+	pointer-events: none;
+	overflow: visible;
+}
+body.opc-mod-reader .opc-reader-arrow-live path {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 2.5;
+	stroke-dasharray: 6 4;
+	stroke-linecap: round;
+}
+body.opc-mod-reader .opc-reader-arrow-live path.is-head {
+	fill: var(--interactive-accent);
+	stroke: none;
+}
+body.opc-mod-reader .opc-reader-arrow-live.is-on path {
+	stroke-dasharray: none;
+}
+body.opc-mod-reader .opc-reader-arrow-live .opc-reader-arrow-erase {
+	fill: hsla(var(--interactive-accent-hsl), 0.15);
+	stroke: var(--interactive-accent);
+	stroke-width: 1.5;
 }
