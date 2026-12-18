@@ -1,6 +1,7 @@
 /** What the reader view needs from a book shown on screen (a PDF or an EPUB). */
 import type { Anchor } from "./links";
 import type { ShownArrow } from "./arrows";
+import { isDarkColor } from "./auto-color";
 
 export interface ShownHighlight {
 	key: string;
@@ -51,6 +52,8 @@ export interface Surface {
 
 /** A color with some see-through, for highlights over text. */
 export function highlightFill(color: string, alpha = 0.38): string {
+	// Dark tones (the automatic color) are fainter over text, so the words stay easy to read.
+	if (alpha < 0.6 && isDarkColor(color)) alpha *= 0.5;
 	const named: Record<string, string> = { yellow: "#ffd43b", red: "#ff8787", green: "#8ce99a", blue: "#74c0fc", note: "#74c0fc", important: "#ff8787", purple: "#b197fc", orange: "#ffa94d", pink: "#faa2c1" };
 	const c = named[color.toLowerCase()] ?? color;
 	return `color-mix(in srgb, ${c} ${Math.round(alpha * 100)}%, transparent)`;

@@ -810,3 +810,21 @@ body.opc-mod-reader .opc-reader-arrow-live .opc-reader-arrow-erase {
 	stroke: var(--interactive-accent);
 	stroke-width: 1.5;
 }
+
+/* The automatic color (dark, see-through, unlike its neighbours) */
+body.opc-mod-reader .opc-reader-color.opc-reader-color-auto {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+	background: conic-gradient(#1c4e80, #7a1f2b, #1f6b46, #5b2a86, #8a5a12, #0f6b73, #1c4e80) !important;
+}
+body.opc-mod-reader .opc-reader-color.opc-reader-color-auto svg {
+	width: 16px;
+	height: 16px;
+}
+
+/* An arrow being drawn: where it starts and where it would land light up */
+body.opc-mod-reader .opc-reader-hl.is-arrow-end {
+	box-shadow: 0 0 0 3px var(--interactive-accent), 0 0 14px 4px color-mix(in srgb, var(--interactive-accent) 60%, transparent);
+}

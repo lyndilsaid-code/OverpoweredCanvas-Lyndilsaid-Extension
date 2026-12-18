@@ -495,7 +495,12 @@ arrow whose other end is on a page not drawn shows a small sign with that page: 
 Dragged out of the book (or sent to the drawer), a mother brings her children under her: on the
 board, a map, the grid or the columns they become her branches. In the drawer, a child's entry
 moves under its mother's, and a quote with quotes under it shows closed (only the first level;
-the arrow on its left opens it). Remove unused highlights keeps highlights joined by an arrow.
+the arrow on its left opens it). Remove unused highlights keeps highlights joined by an arrow. While an arrow is drawn, the highlight it starts from and the one it would land on light
+up. A drawer entry (or a highlight) held over a highlight of the book lights it up, and let go
+there makes the entry its mother: an arrow to a quote many pages back without scrolling. The
+highlighter's **automatic color** (magic wand before the colors, also in the bar over a selection)
+gives each new highlight a dark, see-through tone, always unlike the highlights just before and
+after it.
 
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
@@ -827,7 +832,8 @@ pinch to zoom a PDF (Ctrl + wheel with a mouse); with the highlighter, the area 
 pen draws, one finger scrolls (or draws too, in the settings) and two fingers scroll; EPUB pages turn with a swipe or a tap on a side (the
 wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
-from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them. A
+from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
+with a finger, hold a highlight or a drawer entry and let it go on another highlight. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long

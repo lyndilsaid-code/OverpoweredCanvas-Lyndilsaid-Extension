@@ -782,7 +782,7 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				const view = viewSpotAt(last.x, last.y);
 				if (view) {
 					zones?.remove();
-					return done(view.drop(items) ? "view" : null);
+					return done(view.drop(items) ? (view.result ?? "view") : null);
 				}
 				const target = targetAt(last.x, last.y, zones);
 				zones?.remove();
