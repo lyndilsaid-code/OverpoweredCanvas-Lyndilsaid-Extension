@@ -14,7 +14,8 @@ export interface DragOptions {
 }
 
 /** Where a dragged block went. */
-export type DropResult = "canvas" | "note" | "drawer" | "view" | null;
+/** "link": it joined something (a drawer entry dropped on a highlight of the reader makes an arrow), nothing was placed. */
+export type DropResult = "canvas" | "note" | "drawer" | "view" | "link" | null;
 
 export const noteBlocksHost: {
 	/**
@@ -63,6 +64,8 @@ export interface ViewSpot {
 	hide(): void;
 	/** Puts them there; false when nothing was added. */
 	drop(items: readonly DropItem[]): boolean;
+	/** What a drop here counts as (default "view": placed). */
+	result?: DropResult;
 }
 
 /** Views that take dragged blocks: each says what is under a screen point (set by the views' modules). */

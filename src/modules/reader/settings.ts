@@ -15,6 +15,8 @@ export interface ReaderSettings {
 	colors: string[];
 	/** The color used last (new highlights from "Copy link" or an area). */
 	lastColor: string;
+	/** New highlights take a dark, see-through color of their own, unlike the ones before and after. */
+	autoColor: boolean;
 	/** New highlights go into the open drawer. */
 	toDrawer: boolean;
 	/** PDFs open in the reader (instead of Obsidian's or PDF++'s viewer). */
@@ -49,6 +51,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	withColor: true,
 	colors: DEFAULT_COLORS,
 	lastColor: DEFAULT_COLORS[0]!,
+	autoColor: false,
 	toDrawer: true,
 	pdfDefault: false,
 	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false, margin: 0 },
@@ -78,6 +81,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		withColor: typeof s.withColor === "boolean" ? s.withColor : d.withColor,
 		colors: colors.length ? colors : d.colors,
 		lastColor: typeof s.lastColor === "string" && HEX.test(s.lastColor) ? s.lastColor : d.lastColor,
+		autoColor: typeof s.autoColor === "boolean" ? s.autoColor : d.autoColor,
 		toDrawer: typeof s.toDrawer === "boolean" ? s.toDrawer : d.toDrawer,
 		pdfDefault: typeof s.pdfDefault === "boolean" ? s.pdfDefault : d.pdfDefault,
 		look: {

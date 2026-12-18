@@ -11,7 +11,7 @@ import { pagesHost } from "../../../src/modules/pages/api";
 import { pagesModule } from "../../../src/modules/pages/index";
 import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
 import { en } from "../../../src/i18n/locales/en";
-import { noteBlocksHost } from "../../../src/modules/note-blocks/api";
+import { noteBlocksHost, viewTargets } from "../../../src/modules/note-blocks/api";
 
 const listeners = new Map<string, ((...a: any[]) => void)[]>();
 const extra = new Map<string, any>();
@@ -160,6 +160,7 @@ import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 	const files = new Map<string, string>();
 	if (saved) files.set("Book.pdf.highlights.json", JSON.stringify(saved));
 	const writes: string[] = [];
+	const file: any = { path: "Book.pdf", extension: "pdf", basename: "Book", parent: { path: "" }, stat: { mtime: 0, size: bytes.length } };
 	const vault: any = {
 		readBinary: async () => bytes.slice().buffer,
 		getAbstractFileByPath: (p: string) => (files.has(p) ? Object.assign(new (TFileShim as any)(), { path: p }) : null),
@@ -168,7 +169,7 @@ import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 		create: async (p: string, text: string) => { files.set(p, text); writes.push(text); },
 		modify: async (f: any, text: string) => { files.set(f.path, text); writes.push(text); },
 	};
-	const app: any = { vault, metadataCache: { fileToLinktext: () => "Book.pdf", getFirstLinkpathDest: () => null, resolvedLinks: {} }, workspace: { on: noop } };
+	const app: any = { vault, metadataCache: { fileToLinktext: () => "Book.pdf", getFirstLinkpathDest: (t: string) => (t === "Book.pdf" ? file : null), resolvedLinks: {} }, workspace: { on: noop } };
 	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {} };
 	const dragged: any[] = [];
@@ -178,11 +179,10 @@ import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 	view.containerEl = wrapper;
 	view.contentEl = wrapper.createDiv();
 	view.contentEl.style.cssText = "position:relative;width:1200px;height:800px;display:flex;flex-direction:column";
-	const file: any = { path: "Book.pdf", extension: "pdf", basename: "Book", parent: { path: "" }, stat: { mtime: 0, size: bytes.length } };
 	view.file = file;
 	view.onload();
 	await view.onLoadFile(file);
-	Object.assign(window as any, { reader: view, readerFiles: files, readerWrites: writes, dragged });
+	Object.assign(window as any, { reader: view, readerFiles: files, readerWrites: writes, dragged, viewTargets });
 	return true;
 };
 import { TFile as TFileShim } from "obsidian";

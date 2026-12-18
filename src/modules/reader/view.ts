@@ -13,7 +13,7 @@ import type { I18nKey } from "../../i18n";
 import { inPolygon } from "../../geometry/ink";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
-import { drawerHost, noteBlocksHost } from "../note-blocks/api";
+import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { FontPickerModal, familyCss } from "../text-align/fonts";
 import { EpubSurface, type EpubLook } from "./epub-surface";
 import { HighlightStore, type Highlight, type Reference, type References } from "./highlights";
@@ -24,6 +24,7 @@ import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { highlightFill, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow } from "./arrows";
+import { AUTO_COLORS, pickAutoColor } from "./auto-color";
 
 export const READER_VIEW = "opc-reader";
 
@@ -234,6 +235,7 @@ export class ReaderView extends FileView {
 		}
 		if (this.surface !== surface) return;
 		this.attachPointer(surface.el);
+		this.attachDropTarget(surface);
 		const pos = this.loadPosition();
 		if (pos) await surface.restore(pos);
 		this.loaded = true;
@@ -328,11 +330,16 @@ export class ReaderView extends FileView {
 		this.button(bar, "highlighter", this.t("reader.highlighter"), () => this.setMode(this.mode === "mark" ? "read" : "mark"), this.mode === "mark");
 		if (this.mode === "mark") {
 			const dots = bar.createDiv({ cls: "opc-reader-bar-colors" });
+			// Automatic color: dark, see-through, unlike the highlights next to it.
+			const auto = dots.createEl("button", { cls: "opc-reader-color opc-reader-color-auto", attr: { "aria-label": this.t("reader.autoColor") } });
+			setIcon(auto, "wand-2");
+			auto.toggleClass("is-active", this.ctx.settings.autoColor);
+			auto.addEventListener("click", () => void this.ctx.updateSettings({ autoColor: !this.ctx.settings.autoColor }).then(() => this.renderBar()));
 			for (const color of this.ctx.settings.colors) {
 				const b = dots.createEl("button", { cls: "opc-reader-color", attr: { "aria-label": this.t("reader.highlight") } });
 				b.style.setProperty("--opc-color", color);
-				b.toggleClass("is-active", color === this.ctx.settings.lastColor);
-				b.addEventListener("click", () => void this.ctx.updateSettings({ lastColor: color }).then(() => this.renderBar()));
+				b.toggleClass("is-active", !this.ctx.settings.autoColor && color === this.ctx.settings.lastColor);
+				b.addEventListener("click", () => void this.ctx.updateSettings({ lastColor: color, autoColor: false }).then(() => this.renderBar()));
 			}
 			// A new color, from the device's color picker (more can be removed in the settings).
 			if (this.ctx.settings.colors.length < 16) {
@@ -594,7 +601,10 @@ export class ReaderView extends FileView {
 		const h = store.add(image ? { anchor, text, color, image } : { anchor, text, color });
 		this.pushMade(before ? { id: h.id, color: was } : { id: h.id });
 		// Saved only when it changes (each save writes all the settings).
-		if (this.ctx.settings.lastColor !== color) void this.ctx.updateSettings({ lastColor: color });
+		// An automatic color is never kept as the chosen one.
+		const isAuto = (AUTO_COLORS as readonly string[]).includes(color);
+		if (isAuto) this.lastAuto = color;
+		else if (this.ctx.settings.lastColor !== color) void this.ctx.updateSettings({ lastColor: color });
 		const t0 = performance.now();
 		this.redrawHighlights();
 		logTrace("reader: highlight made", `${this.store?.all().length ?? 0} in this book`, `drawn again in ${Math.round(performance.now() - t0)} ms`);
@@ -602,6 +612,29 @@ export class ReaderView extends FileView {
 		// While a drawer is open, new highlights go into it (setting).
 		if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
 		return e;
+	}
+
+	/** The automatic color given last (the next one starts after it). */
+	private lastAuto: string | null = null;
+
+	/**
+	 * The color of a new highlight at `anchor`: the chosen one, or (automatic color on) a dark one
+	 * unlike the highlights just before and just after it in the book.
+	 */
+	private colorFor(anchor: Anchor, auto = this.ctx.settings.autoColor): string {
+		if (!auto) return this.ctx.settings.lastColor;
+		const s = this.surface;
+		if (!s) return pickAutoColor(null, null, this.lastAuto);
+		const at = s.order(anchor);
+		let prev: { o: number; c: string } | null = null;
+		let next: { o: number; c: string } | null = null;
+		for (const e of this.entries()) {
+			if (e.anchor === anchor) continue;
+			const o = s.order(e.anchor);
+			if (o <= at && (!prev || o > prev.o)) prev = { o, c: e.color };
+			if (o > at && (!next || o < next.o)) next = { o, c: e.color };
+		}
+		return pickAutoColor(prev?.c ?? null, next?.c ?? null, this.lastAuto);
 	}
 
 	private pushMade(m: Made): void {
@@ -810,6 +843,50 @@ export class ReaderView extends FileView {
 		return { texts, tree };
 	}
 
+	/**
+	 * A drawer entry (or a highlight) held over a highlight of the book: it lights up, and let go
+	 * there the entry's highlight becomes its mother, an arrow made without going back pages.
+	 */
+	private attachDropTarget(s: Surface): void {
+		const at = (x: number, y: number): ViewSpot | null => {
+			if (this.surface !== s || !this.loaded) return null;
+			const r = s.el.getBoundingClientRect();
+			if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+			const top = s.el.ownerDocument.elementFromPoint(x, y);
+			if (!top || !s.el.contains(top)) return null;
+			const key = s.highlightAt(x, y);
+			if (!key) return null;
+			return { show: () => this.lightArrowEnds([key]), hide: () => this.lightArrowEnds([]), drop: (items) => this.linkFromDrop(items, key), result: "link" };
+		};
+		viewTargets.add(at);
+		this.cleanups.push(() => {
+			viewTargets.delete(at);
+			this.lightArrowEnds([]);
+		});
+	}
+
+	/** The first dropped entry's place in this book becomes the mother of highlight `key`. */
+	private linkFromDrop(items: readonly DropItem[], key: string): boolean {
+		this.lightArrowEnds([]);
+		const file = this.file;
+		const store = this.store;
+		if (!file || !store) return false;
+		const link = findPlaceLinks(items[0]?.text ?? "").find((l) => this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file);
+		if (!link) {
+			new Notice(this.t("reader.arrows.otherBook"));
+			return false;
+		}
+		const from = this.entries().find((e) => e.anchor === link.anchor) ?? this.entry(store.add({ anchor: link.anchor, text: this.surface?.textOf(link.anchor) ?? "", color: link.color ?? this.ctx.settings.lastColor }).id);
+		if (!from || from.key === key) return false;
+		const child = this.ownOf(key);
+		const before = child ? store.parentOf(child.id) : undefined;
+		this.linkArrow(from.key, key);
+		const now = child ? store.parentOf(child.id) : undefined;
+		if (!now || now === before) return false;
+		if (this.mode !== "arrow") new Notice(this.t("reader.arrows.made"));
+		return true;
+	}
+
 	/** A tap on an arrow: go to either end, or remove it. */
 	private arrowMenu(key: string, x: number, y: number): void {
 		const store = this.store;
@@ -892,6 +969,15 @@ export class ReaderView extends FileView {
 		if (!s || !place) return void bar.hide();
 		bar.empty();
 		const hold = (b: HTMLElement) => b.addEventListener("pointerdown", (e) => e.preventDefault());
+		const auto = bar.createEl("button", { cls: "opc-reader-color opc-reader-color-auto", attr: { "aria-label": this.t("reader.autoColor") } });
+		setIcon(auto, "wand-2");
+		hold(auto);
+		auto.addEventListener("click", () => {
+			const now = s.selection() ?? place;
+			this.create(now.anchor, now.text, this.colorFor(now.anchor, true));
+			document.getSelection()?.removeAllRanges();
+			bar.hide();
+		});
 		for (const color of this.ctx.settings.colors) {
 			const b = bar.createEl("button", { cls: "opc-reader-color", attr: { "aria-label": this.t("reader.highlight") } });
 			b.style.setProperty("--opc-color", color);
@@ -905,7 +991,7 @@ export class ReaderView extends FileView {
 		}
 		const copy = this.button(bar, "link", this.t("reader.copyLink"), () => {
 			const now = s.selection() ?? place;
-			const e = this.create(now.anchor, now.text, this.ctx.settings.lastColor);
+			const e = this.create(now.anchor, now.text, this.colorFor(now.anchor));
 			if (e) void navigator.clipboard.writeText(this.linkOf(e)).then(() => new Notice(this.t("reader.copied")));
 			document.getSelection()?.removeAllRanges();
 			bar.hide();
@@ -915,7 +1001,7 @@ export class ReaderView extends FileView {
 			const d = this.button(bar, "archive", this.t("reader.toDrawer"), () => {
 				const now = s.selection() ?? place;
 				const before = this.ctx.settings.toDrawer && drawerHost.isOpen();
-				const e = this.create(now.anchor, now.text, this.ctx.settings.lastColor);
+				const e = this.create(now.anchor, now.text, this.colorFor(now.anchor));
 				if (e && !before) drawerHost.add(this.linkOf(e));
 				document.getSelection()?.removeAllRanges();
 				bar.hide();
@@ -1179,7 +1265,7 @@ export class ReaderView extends FileView {
 				logTrace("reader: highlighter up", `start ${s.describe(p.mark.start)}`, `end ${s.describe(at)}`, place ? `${place.anchor} ${txt.length} chars "${txt.slice(0, 30)}…${txt.slice(-30)}"` : "nothing selected");
 			}
 			document.getSelection()?.removeAllRanges();
-			if (place) this.create(place.anchor, place.text, this.ctx.settings.lastColor);
+			if (place) this.create(place.anchor, place.text, this.colorFor(place.anchor));
 			return;
 		}
 		if (this.mode === "area" && this.surface instanceof EpubSurface && !p.area && !p.lasso) {
@@ -1194,7 +1280,7 @@ export class ReaderView extends FileView {
 			const s = this.surface;
 			if (s instanceof PdfSurface && r.width > 6 && r.height > 6) {
 				const anchor = s.areaAnchor({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-				if (anchor) this.create(anchor, "", this.ctx.settings.lastColor);
+				if (anchor) this.create(anchor, "", this.colorFor(anchor));
 			}
 			return;
 		}
@@ -1276,7 +1362,7 @@ export class ReaderView extends FileView {
 		const live = this.live ?? this.contentEl.createDiv({ cls: "opc-reader-live" });
 		this.live = live;
 		live.empty();
-		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.lastColor, 0.42));
+		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.autoColor ? AUTO_COLORS[0] : this.ctx.settings.lastColor, 0.42));
 		const view = this.surface?.el.getBoundingClientRect();
 		for (const r of textRects(range)) {
 			if (r.width < 1 || r.height < 1 || r.width > (view?.width ?? Infinity) * 0.98) continue;
@@ -1301,7 +1387,7 @@ export class ReaderView extends FileView {
 				if (!bytes) return void new Notice(this.t("reader.noPicture"));
 				await this.app.vault.createBinary(path, bytes.slice().buffer as ArrayBuffer);
 			}
-			this.create(pic.anchor, "", this.ctx.settings.lastColor, path);
+			this.create(pic.anchor, "", this.colorFor(pic.anchor), path);
 		} catch (e) {
 			new Notice(this.t("reader.pictureFailed", { error: e instanceof Error ? e.message : String(e) }));
 		}
@@ -1314,6 +1400,7 @@ export class ReaderView extends FileView {
 		p.area?.remove();
 		p.lasso?.svg.remove();
 		if (p.arrow) {
+			this.lightArrowEnds([]);
 			p.arrow.svg.remove();
 			if (p.arrow.frame) window.cancelAnimationFrame(p.arrow.frame);
 		}
@@ -1406,6 +1493,19 @@ export class ReaderView extends FileView {
 		}
 	}
 
+	/** The highlights lit while an arrow is drawn (or a drawer entry is held over one): where it starts and where it lands. */
+	private lit: string[] = [];
+	private lightArrowEnds(keys: readonly (string | null)[]): void {
+		const want = keys.filter((k): k is string => !!k);
+		const el = this.surface?.el;
+		if (!el) return;
+		// Pages drawn meanwhile (scrolling) draw their highlights again: set every time, it is two lookups.
+		if (!want.length && !this.lit.length) return;
+		for (const d of Array.from(el.querySelectorAll(".opc-reader-hl.is-arrow-end"))) d.removeClass("is-arrow-end");
+		for (const k of want) for (const d of Array.from(el.querySelectorAll(`.opc-reader-hl[data-key="${CSS.escape(k)}"]`))) d.addClass("is-arrow-end");
+		this.lit = want;
+	}
+
 	/** The arrow being drawn: from its highlight (which scrolls with the book) to the pen. */
 	private drawLiveArrow(p: Press): void {
 		const a = p.arrow;
@@ -1416,7 +1516,9 @@ export class ReaderView extends FileView {
 		const from = { x: sr.left + a.sx - s.el.scrollLeft - box.left, y: sr.top + a.sy - s.el.scrollTop - box.top };
 		const to = { x: a.at.x - box.left, y: a.at.y - box.top };
 		const target = s.highlightAt(a.at.x, a.at.y);
-		a.svg.toggleClass("is-on", !!target && target !== a.from);
+		const landing = target && target !== a.from ? target : null;
+		a.svg.toggleClass("is-on", !!landing);
+		this.lightArrowEnds([a.from, landing]);
 		a.line.setAttribute("d", `M${from.x.toFixed(1)},${from.y.toFixed(1)} L${to.x.toFixed(1)},${to.y.toFixed(1)}`);
 		const ang = Math.atan2(to.y - from.y, to.x - from.x);
 		const pt = (da: number) => `${(to.x - 11 * Math.cos(ang + da)).toFixed(1)},${(to.y - 11 * Math.sin(ang + da)).toFixed(1)}`;

@@ -85,3 +85,4 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | reader-arrows | Reader arrows (18 Dec): hidden unless the button is on, pen only (a finger scrolls), one mother, no loops, eraser + Undo, sign to a page not drawn, a mother drags out with her children as a tree, saved with the highlights |
 | reader-arrows-perf | 400-page PDF, 4,800 highlights, 4,400 arrows: nothing drawn while off; on in well under 250 ms, only the drawn pages' arrows, scrolling stays fast |
 | `src/modules/drawer/nest.test.ts` | The drawer follows the arrows (child under mother, back to the top level); a quote taken back leaves the quotes under it |
+| reader-auto-color-drop | Automatic color (dark, see-through, unlike neighbours, never replaces the chosen color); an arrow being drawn lights both ends; a drawer entry let go on a highlight makes the arrow, an entry of another book does not (18 Dec evening) |
