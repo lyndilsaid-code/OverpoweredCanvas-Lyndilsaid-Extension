@@ -420,10 +420,11 @@ export class EpubSurface implements Surface {
 				if (r.width < 0.5 || r.height < 0.5) continue;
 				if (seen && (r.left + r.width / 2 < seen.left || r.left + r.width / 2 > seen.right)) continue;
 				const b = { x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height };
-				const div = this.hlEl.createDiv({ cls: `opc-reader-hl${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}`, attr: { "data-key": h.key } });
+				const div = this.hlEl.createDiv({ cls: `opc-reader-hl${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}${h.underline ? " is-underline" : ""}${h.underline && h.arrowed ? " is-arrowed" : ""}`, attr: { "data-key": h.key } });
 				Object.assign(div.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
 				div.style.setProperty("--opc-hl", highlightFill(h.color, 0.38));
 				div.style.setProperty("--opc-hl-line", highlightFill(h.color, 0.9));
+				if (h.underline) div.style.setProperty("--opc-ul", h.color);
 				this.boxes.push({ key: h.key, ...b });
 			}
 		}
@@ -450,6 +451,15 @@ export class EpubSurface implements Surface {
 		}
 		const svg = (this.arrowSvg ??= makeArrowSvg(this.page));
 		this.arrowHits = renderArrows(svg, list, (key) => unionBox(boxes.get(key) ?? []), arrowColor, (anchor) => void this.goTo(anchor));
+	}
+
+	/** Squares are on PDF pages only (an EPUB's text flows again): none here. */
+	squareAt(): string | null {
+		return null;
+	}
+
+	pointAnchor(): Anchor | null {
+		return null;
 	}
 
 	arrowAt(x: number, y: number): string | null {

@@ -21,6 +21,14 @@ export interface Highlight {
 	at: number;
 	/** Its mother (an arrow drawn from it to this one): the hierarchy of the arrows. */
 	parent?: string;
+	/** Drawn as a thick underline instead of a fill (the underliner, 19 Dec). */
+	style?: "underline";
+	/**
+	 * A small square where an arrow was let go in the empty page (22 Dec): not a highlight, a stop
+	 * on the way. Arrows go on from it, and what they reach is a child of the mother before it.
+	 * Its anchor is "page=N&relay=x,y" (PDF units).
+	 */
+	kind?: "relay";
 }
 
 interface StoreFile {
@@ -50,7 +58,11 @@ export class HighlightStore {
 		try {
 			const data = JSON.parse(await this.app.vault.read(file)) as Partial<StoreFile>;
 			this.list = Array.isArray(data.highlights) ? data.highlights.filter((h) => h && typeof h.anchor === "string" && typeof h.id === "string") : [];
-			for (const h of this.list) if (h.parent !== undefined && typeof h.parent !== "string") delete h.parent;
+			for (const h of this.list) {
+				if (h.parent !== undefined && typeof h.parent !== "string") delete h.parent;
+				if (h.style !== undefined && h.style !== "underline") delete h.style;
+				if (h.kind !== undefined && h.kind !== "relay") delete h.kind;
+			}
 		} catch {
 			this.list = [];
 		}
@@ -72,6 +84,8 @@ export class HighlightStore {
 		const known = this.byAnchor(h.anchor);
 		if (known) {
 			known.color = h.color;
+			if (h.style) known.style = h.style;
+			else if ("style" in h) delete known.style;
 			void this.save();
 			return known;
 		}
@@ -104,6 +118,41 @@ export class HighlightStore {
 	parentOf(id: string): string | undefined {
 		const p = this.get(id)?.parent;
 		return p && this.get(p) ? p : undefined;
+	}
+
+	/** The real mother: the first one up that is a highlight (squares on the way are skipped). */
+	motherOf(id: string): string | undefined {
+		let at = this.parentOf(id);
+		for (let guard = 0; at && guard < 10_000; guard++) {
+			if (this.get(at)?.kind !== "relay") return at;
+			at = this.parentOf(at);
+		}
+		return undefined;
+	}
+
+	/** The highlights whose real mother is `id` (through the squares under it), in the order made. */
+	kidsOf(id: string): Highlight[] {
+		const out: Highlight[] = [];
+		const walk = (from: string, depth: number) => {
+			for (const h of this.childrenOf(from)) {
+				if (h.kind === "relay") {
+					if (depth < 1000) walk(h.id, depth + 1);
+				} else out.push(h);
+			}
+		};
+		walk(id, 0);
+		return out;
+	}
+
+	/** A copy of every highlight (for Undo). */
+	snapshot(): Highlight[] {
+		return this.list.map((h) => ({ ...h }));
+	}
+
+	/** Puts back a snapshot. */
+	restore(list: readonly Highlight[]): void {
+		this.list = list.map((h) => ({ ...h }));
+		void this.save();
 	}
 
 	/** Its children, in the order they were linked (made). */

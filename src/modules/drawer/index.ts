@@ -14,7 +14,7 @@ import { logError, logTrace } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
-import { childCounts, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
+import { briefText, childCounts, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
 	/** What each drawer shows (one per drawer; "" = the first section). */
@@ -37,6 +37,8 @@ interface DrawerSettings {
 	entryWidth: number;
 	/** Entries taken out of the drawer, by note, newest last: they can be put back (16 Dec). */
 	trash: Record<string, string[]>;
+	/** Short text: each entry shows only its first words; a button beside it opens the whole text (22 Dec). */
+	brief: boolean;
 }
 
 type Ctx = ModuleContext<DrawerSettings>;
@@ -45,8 +47,10 @@ type Ctx = ModuleContext<DrawerSettings>;
 const CAPTURE_SETTLE_MS = 700;
 /** The same quote again within this time is not added a second time. */
 const CAPTURE_REPEAT_MS = 60_000;
-const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true, horizontal: false, entryWidth: 220, trash: {} };
+const DEFAULTS: DrawerSettings = { notes: [""], used: {}, capture: true, dock: "float", dockWidth: 340, textSize: 100, follow: true, horizontal: false, entryWidth: 220, trash: {}, brief: false };
 const DOCK_MIN = 220;
+/** An entry that is a quote from a book (a PDF++ or reader link). */
+const QUOTE = /#(page=\d+&|cfi=)/;
 const DOCK_MAX = 900;
 const TEXT_MIN = 60;
 const TEXT_MAX = 160;
@@ -569,7 +573,8 @@ class DrawerPanel {
 			}
 			const row = rows.createDiv({ cls: `opc-drawer-entry is-${entry.kind}` });
 			row.dataset.line = String(entry.line);
-			row.setCssProps({ "--opc-depth": String(entry.depth) });
+			// Quotes joined by the reader's arrows go in one step only, however deep: no long stairs (22 Dec).
+			row.setCssProps({ "--opc-depth": String(entry.depth > 1 && QUOTE.test(entry.text) ? 1 : entry.depth) });
 			const under = filtering ? 0 : (counts.get(entry.line) ?? 0);
 			if (under) {
 				const folded = this.isFolded(entry);
@@ -600,8 +605,20 @@ class DrawerPanel {
 				row.addClass("is-anchor");
 				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
 			}
-			const old = take(entry.text);
-			if (old) {
+			const old = this.ctx.settings.brief && entry.kind !== "heading" ? null : take(entry.text);
+			if (this.ctx.settings.brief && entry.kind !== "heading") {
+				row.addClass("is-brief");
+				const body = row.createDiv({ cls: "opc-drawer-text is-brief" });
+				if (/#(page=\d+&|cfi=)/.test(entry.text)) body.createSpan({ cls: "opc-drawer-brief-book", text: "📖 " });
+				body.createSpan({ text: briefText(entry.text) || "…" });
+				const peek = row.createEl("button", { cls: "opc-drawer-peek-button clickable-icon", attr: { "aria-label": t("drawer.peek") } });
+				setIcon(peek, "maximize-2");
+				peek.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+				peek.addEventListener("click", (ev) => {
+					ev.stopPropagation();
+					this.peek(entry, row);
+				});
+			} else if (old) {
 				row.appendChild(old.el);
 				rendering.push(old.ready);
 				reused++;
@@ -810,6 +827,30 @@ class DrawerPanel {
 		if (!file) return;
 		await this.ctx.app.vault.process(file, (data) => fn(data.split("\n")).join("\n"));
 		this.picked.clear();
+	}
+
+	/** The whole text of an entry (short text mode), in a bigger panel beside the drawer; a tap anywhere else closes it. */
+	private peek(entry: DrawerEntry, row: HTMLElement): void {
+		const doc = row.doc;
+		doc.querySelector(".opc-drawer-peek")?.remove();
+		const box = doc.body.createDiv({ cls: "opc-drawer-peek" });
+		const comp = new Component();
+		comp.load();
+		const body = box.createDiv({ cls: "opc-drawer-peek-text markdown-rendered" });
+		void MarkdownRenderer.render(this.ctx.app, this.blockText(entry), body, this.notePath(), comp);
+		const r = row.getBoundingClientRect();
+		const w = Math.min(460, doc.win.innerWidth - 24);
+		const left = r.left - w - 12 >= 8 ? r.left - w - 12 : Math.min(doc.win.innerWidth - w - 8, r.right + 12);
+		box.setCssProps({ "--opc-peek-x": `${Math.max(8, left)}px`, "--opc-peek-y": `${Math.max(8, Math.min(r.top, doc.win.innerHeight - 240))}px`, "--opc-peek-w": `${w}px` });
+		const close = () => {
+			comp.unload();
+			box.remove();
+			doc.win.removeEventListener("pointerdown", outside, true);
+		};
+		const outside = (e: PointerEvent) => {
+			if (!box.contains(e.target as Node)) close();
+		};
+		window.setTimeout(() => doc.win.addEventListener("pointerdown", outside, true), 0);
 	}
 
 	/** Closed: what is under it is hidden. Quotes from a book start closed, other entries open. */
@@ -1231,6 +1272,13 @@ class DrawerPanel {
 			});
 		});
 		follow.toggleClass("is-active", this.ctx.settings.follow);
+		const brief = this.button(tools, "align-left", t("drawer.brief"), () => {
+			void this.ctx.updateSettings({ brief: !this.ctx.settings.brief }).then(() => {
+				brief.toggleClass("is-active", this.ctx.settings.brief);
+				void this.renderList();
+			});
+		});
+		brief.toggleClass("is-active", this.ctx.settings.brief);
 		this.button(tools, "eraser", t("drawer.removeUsed"), () => this.removeUsed());
 		this.button(tools, "archive-restore", t("drawer.trash.title"), () => this.openRestore());
 		this.button(tools, "archive-x", t("drawer.empty.title"), () => this.empty());
@@ -1404,6 +1452,7 @@ export const drawerModule = defineModule<DrawerSettings>({
 			textSize: num(r.textSize, TEXT_MIN, TEXT_MAX, DEFAULTS.textSize),
 			follow: r.follow !== false,
 			horizontal: r.horizontal === true,
+			brief: r.brief === true,
 			entryWidth: num(r.entryWidth, ENTRY_W_MIN, ENTRY_W_MAX, DEFAULTS.entryWidth),
 			trash: Object.fromEntries(
 				Object.entries((r.trash && typeof r.trash === "object" ? r.trash : {}) as Record<string, unknown>)

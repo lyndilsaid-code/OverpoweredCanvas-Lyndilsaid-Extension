@@ -101,3 +101,9 @@ export function anchorCfi(anchor: Anchor): string | null {
 	const m = /^cfi=(\S+)$/.exec(anchor);
 	return m ? m[1]! : null;
 }
+
+/** A square on an arrow's way (PDF units): "page=N&relay=x,y". Never a link. */
+export function anchorRelay(anchor: Anchor): [number, number] | null {
+	const m = /(?:^|&)relay=(-?[\d.]+),(-?[\d.]+)/.exec(anchor);
+	return m ? [Number(m[1]), Number(m[2])] : null;
+}

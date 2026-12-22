@@ -50,3 +50,12 @@ describe("drawer follows the reader's arrows", () => {
 		expect(c.has(3)).toBe(false);
 	});
 });
+
+import { briefText } from "./items";
+describe("short text in the drawer", () => {
+	it("keeps the first words, without links or marks", () => {
+		expect(briefText("([[Book.pdf#page=3&selection=1,2,3,4&color=255,212,59|📖]])The ==quick== brown fox jumps over the lazy dog")).toBe("The quick brown fox jumps over…");
+		expect(briefText("Short [[Note|alias]] here")).toBe("Short alias here");
+		expect(briefText("![[pic.png]] ([[B.pdf#page=1&rect=1,2,3,4|📖]])")).toBe("pic.png");
+	});
+});
