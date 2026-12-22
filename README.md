@@ -504,7 +504,7 @@ after it. An arrow let go in the empty page leaves a **small square**: arrows go
 it (to more squares, on other pages too, or to highlights), and so does a stroke started on an
 arrow's line; every highlight reached that way is a child of the first mother. A tap on a square
 shows the mother's words for a few seconds; the eraser removes squares too (Undo brings them back).
-The **underliner** (after the highlighter) draws a thick, bright line under the words, its colors
+The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns grey, still
 visible. In the drawer, **short entries** (lines button) shows only each entry's first words, with
 a button that opens the whole text in a large panel; quotes joined by arrows are indented one step

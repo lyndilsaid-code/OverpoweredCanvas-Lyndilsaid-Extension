@@ -23,6 +23,8 @@ export interface Highlight {
 	parent?: string;
 	/** Drawn as a thick underline instead of a fill (the underliner, 19 Dec). */
 	style?: "underline";
+	/** An underline's thickness, px (the setting when it was drawn). */
+	width?: number;
 	/**
 	 * A small square where an arrow was let go in the empty page (22 Dec): not a highlight, a stop
 	 * on the way. Arrows go on from it, and what they reach is a child of the mother before it.
@@ -61,6 +63,7 @@ export class HighlightStore {
 			for (const h of this.list) {
 				if (h.parent !== undefined && typeof h.parent !== "string") delete h.parent;
 				if (h.style !== undefined && h.style !== "underline") delete h.style;
+				if (h.width !== undefined && !(typeof h.width === "number" && h.width >= 1 && h.width <= 20)) delete h.width;
 				if (h.kind !== undefined && h.kind !== "relay") delete h.kind;
 			}
 		} catch {
@@ -86,6 +89,8 @@ export class HighlightStore {
 			known.color = h.color;
 			if (h.style) known.style = h.style;
 			else if ("style" in h) delete known.style;
+			if (h.width) known.width = h.width;
+			else if ("style" in h) delete known.width;
 			void this.save();
 			return known;
 		}

@@ -315,6 +315,10 @@ export const readerModule = defineModule<ReaderSettings>({
 					.onChange((v) => void ctx.updateSettings({ fingers: v === "draw" ? "draw" : "scroll" })),
 			);
 		new Setting(el)
+			.setName(t("reader.underWidthName"))
+			.setDesc(t("reader.underWidthDesc"))
+			.addSlider((x) => x.setLimits(2, 12, 1).setValue(ctx.settings.underWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ underWidth: v })));
+		new Setting(el)
 			.setName(t("reader.scrubber"))
 			.setDesc(t("reader.scrubberDesc"))
 			.addToggle((x) => x.setValue(ctx.settings.scrubber).onChange((v) => void ctx.updateSettings({ scrubber: v })));

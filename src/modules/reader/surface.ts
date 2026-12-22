@@ -13,6 +13,8 @@ export interface ShownHighlight {
 	picked: boolean;
 	/** Drawn as a thick underline (the underliner). */
 	underline?: boolean;
+	/** An underline's thickness (px). */
+	width?: number;
 	/** An arrow starts or ends at it (an underline turns grey). */
 	arrowed?: boolean;
 }

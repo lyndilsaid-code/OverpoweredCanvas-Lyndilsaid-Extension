@@ -1,7 +1,7 @@
 import { makePdf } from "../lib/pdf.mjs";
 
 export const id = "reader-squares-underline";
-export const bug = "Reader 22 Dec: an arrow let go in the empty page makes a small square; arrows go on from it (and from an arrow's line) and give children to the same mother; a tap on a square shows the mother's words; eraser + Undo; underliner: thick, colors take turns, grey when an arrow joins it";
+export const bug = "Reader 22 Dec: an arrow let go in the empty page makes a small square; arrows go on from it (and from an arrow's line) and give children to the same mother; a tap on a square shows the mother's words; eraser + Undo; underliner: thick (thickness to choose), colors take turns, grey when an arrow joins it";
 
 const hl = (id, page, line, extra = {}) => ({ id, anchor: `page=${page}&selection=${line - 1},0,${line - 1},20`, color: "#ffd43b", text: `line ${line}`, at: 1, ...extra });
 
@@ -98,6 +98,19 @@ export async function run(page, h) {
 	if (list[0].color === list[1].color || list[1].color === list[2].color) return `underline colors repeat: ${list.map((x) => x.color)}`;
 	const css = await page.evaluate((k) => { const d = document.querySelector(`.opc-reader-hl.is-underline[data-key="${k}"]`); const c = d && getComputedStyle(d); return c ? { w: parseFloat(c.borderBottomWidth), color: c.borderBottomColor } : null; }, list[0].id);
 	if (!css || css.w < 3) return `the underline is not thick: ${JSON.stringify(css)}`;
+	// Thickness: pick the thickest sample, the next underline takes it; the old ones keep theirs.
+	await page.evaluate(() => [...document.querySelectorAll(".opc-reader-under-width")].at(-1)?.click());
+	await h.wait(100);
+	{
+		const l = await line(6);
+		await page.mouse.move(l.a.x, l.a.y);
+		await page.mouse.down();
+		await page.mouse.move(l.b.x, l.b.y, { steps: 6 });
+		await page.mouse.up();
+		await h.wait(100);
+	}
+	const widths = await page.evaluate(() => [...document.querySelectorAll(".opc-reader-hl.is-underline")].map((d) => parseFloat(getComputedStyle(d).borderBottomWidth)));
+	if (widths.length !== 4 || widths[3] !== 11 || widths[0] !== css.w) return `underline thickness: ${JSON.stringify(widths)}`;
 	await button("Underliner");
 	await button("Arrows between");
 	await h.wait(200);

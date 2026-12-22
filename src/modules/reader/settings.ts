@@ -15,6 +15,8 @@ export interface ReaderSettings {
 	colors: string[];
 	/** The color used last (new highlights from "Copy link" or an area). */
 	lastColor: string;
+	/** Thickness of new underlines, in px. */
+	underWidth: number;
 	/** New highlights take a dark, see-through color of their own, unlike the ones before and after. */
 	autoColor: boolean;
 	/** New highlights go into the open drawer. */
@@ -52,6 +54,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	colors: DEFAULT_COLORS,
 	lastColor: DEFAULT_COLORS[0]!,
 	autoColor: false,
+	underWidth: 5,
 	toDrawer: true,
 	pdfDefault: false,
 	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false, margin: 0 },
@@ -82,6 +85,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		colors: colors.length ? colors : d.colors,
 		lastColor: typeof s.lastColor === "string" && HEX.test(s.lastColor) ? s.lastColor : d.lastColor,
 		autoColor: typeof s.autoColor === "boolean" ? s.autoColor : d.autoColor,
+		underWidth: Math.round(num(s.underWidth, 2, 12, d.underWidth)),
 		toDrawer: typeof s.toDrawer === "boolean" ? s.toDrawer : d.toDrawer,
 		pdfDefault: typeof s.pdfDefault === "boolean" ? s.pdfDefault : d.pdfDefault,
 		look: {
