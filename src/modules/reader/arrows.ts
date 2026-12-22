@@ -38,6 +38,16 @@ export interface ShownArrow {
 	toOrder: number;
 }
 
+/** A small square on an arrow's way (where an arrow was let go in the empty page). */
+export interface ShownSquare {
+	key: string;
+	anchor: Anchor;
+	color: string;
+}
+
+/** Half the side of a square, in px. */
+export const SQUARE = 7;
+
 /** A drawn arrow, as points in the boxes' units (to find it under the pen). */
 export interface ArrowHit {
 	key: string;
@@ -187,7 +197,7 @@ const NS = "http://www.w3.org/2000/svg";
  * SVG's units, before `dy` is added), or null when it is not; a tap on the sign of an end out of
  * sight calls `jump` with that end's place.
  */
-export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], boxOf: (key: string) => Box | null, fill: (color: string) => string, jump: (anchor: Anchor) => void, dy = 0): ArrowHit[] {
+export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], boxOf: (key: string) => Box | null, fill: (color: string) => string, jump: (anchor: Anchor) => void, dy = 0, squares: readonly ShownSquare[] = []): ArrowHit[] {
 	while (svg.firstChild) svg.removeChild(svg.firstChild);
 	const hits: ArrowHit[] = [];
 	const g = svg.ownerDocument.createElementNS(NS, "g");
@@ -237,6 +247,12 @@ export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], 
 		el("path", { class: "opc-reader-arrow-head", d: geo.head, fill: color }, group);
 		el("circle", { class: "opc-reader-arrow-dot", cx: geo.start.x.toFixed(1), cy: geo.start.y.toFixed(1), r: "3", fill: color }, group);
 		hits.push({ key: a.key, pts: geo.pts });
+	}
+	// The squares, over the arrows (a square is pressed to go on from it).
+	for (const q of squares) {
+		const b = boxOf(q.key);
+		if (!b) continue;
+		el("rect", { class: "opc-reader-square", "data-key": q.key, x: b.x.toFixed(1), y: b.y.toFixed(1), width: b.w.toFixed(1), height: b.h.toFixed(1), rx: "2", stroke: fill(q.color) });
 	}
 	return hits;
 }

@@ -1,6 +1,6 @@
 /** What the reader view needs from a book shown on screen (a PDF or an EPUB). */
 import type { Anchor } from "./links";
-import type { ShownArrow } from "./arrows";
+import type { ShownArrow, ShownSquare } from "./arrows";
 import { isDarkColor } from "./auto-color";
 
 export interface ShownHighlight {
@@ -11,6 +11,10 @@ export interface ShownHighlight {
 	linked: boolean;
 	/** Picked with the lasso. */
 	picked: boolean;
+	/** Drawn as a thick underline (the underliner). */
+	underline?: boolean;
+	/** An arrow starts or ends at it (an underline turns grey). */
+	arrowed?: boolean;
 }
 
 export interface SelectionPlace {
@@ -37,7 +41,11 @@ export interface Surface {
 	/** Where a highlight is drawn on screen (empty when it is not drawn now). */
 	rectsOf(key: string): DOMRect[];
 	/** Arrows between highlights, drawn on the pages shown (null: off, nothing is drawn or kept). */
-	showArrows(list: readonly ShownArrow[] | null): void;
+	showArrows(list: readonly ShownArrow[] | null, squares?: readonly ShownSquare[]): void;
+	/** The square under a screen point (its key), while arrows are shown. */
+	squareAt(x: number, y: number): string | null;
+	/** A place on the page under a screen point, for a square (null where there is none: an EPUB). */
+	pointAnchor(x: number, y: number): Anchor | null;
 	/** The arrow under a screen point (its key), while arrows are shown. */
 	arrowAt(x: number, y: number): string | null;
 	/** Where reading is (to come back to it). */

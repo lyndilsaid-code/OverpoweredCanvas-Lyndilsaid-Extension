@@ -254,3 +254,19 @@ export function childCounts(entries: readonly DrawerEntry[]): Map<number, number
 	}
 	return out;
 }
+
+/**
+ * The first words of an entry, as plain text (links, embeds and marks left out): the drawer's
+ * "short text" mode shows only these, the whole text opens on request (19-22 Dec).
+ */
+export function briefText(text: string, words = 6): string {
+	const plain = withoutHighlights(text)
+		.replace(/\(\s*!?\[\[[^\]]*\]\]\s*\)/g, " ")
+		.replace(/!?\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_m, _t, label: string) => (/^[\p{Extended_Pictographic}\s]*$/u.test(label) ? " " : ` ${label} `))
+		.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/[*_`~#>]+/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+	const list = plain.split(" ").filter(Boolean);
+	return list.length > words ? `${list.slice(0, words).join(" ")}…` : list.join(" ");
+}

@@ -828,3 +828,49 @@ body.opc-mod-reader .opc-reader-color.opc-reader-color-auto svg {
 body.opc-mod-reader .opc-reader-hl.is-arrow-end {
 	box-shadow: 0 0 0 3px var(--interactive-accent), 0 0 14px 4px color-mix(in srgb, var(--interactive-accent) 60%, transparent);
 }
+
+/* The underliner: a thick line under the words; grey (still clear) once an arrow starts or ends at it */
+body.opc-mod-reader .opc-reader-hl.is-underline {
+	background: transparent;
+	border-radius: 0;
+	mix-blend-mode: normal;
+	border-bottom: 4px solid var(--opc-ul);
+}
+body.opc-mod-reader .opc-reader-hl.is-underline.is-arrowed {
+	border-bottom-color: #8c8c8c;
+}
+body.opc-mod-reader .opc-reader-hl.is-underline.is-picked {
+	background: hsla(var(--interactive-accent-hsl), 0.15);
+}
+body.opc-mod-reader .opc-reader-live.is-underline .opc-reader-live-box {
+	background: transparent;
+	border-bottom: 4px solid var(--interactive-accent);
+}
+
+/* A square on an arrow's way (an arrow let go in the empty page) */
+body.opc-mod-reader .opc-reader-square {
+	fill: var(--background-primary, #fff);
+	stroke-width: 2.5;
+}
+body.opc-mod-reader .opc-reader-square.is-erasing {
+	opacity: 0.25;
+}
+body.opc-mod-reader .opc-reader-square-tip {
+	position: absolute;
+	z-index: 25;
+	max-width: min(420px, 80%);
+	max-height: 40%;
+	overflow-y: auto;
+	padding: var(--size-4-2) var(--size-4-3);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-left: 4px solid var(--opc-tip-color, var(--interactive-accent));
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	font-size: var(--font-ui-medium);
+	line-height: 1.45;
+	transition: opacity 0.4s ease;
+}
+body.opc-mod-reader .opc-reader-square-tip.is-fading {
+	opacity: 0;
+}

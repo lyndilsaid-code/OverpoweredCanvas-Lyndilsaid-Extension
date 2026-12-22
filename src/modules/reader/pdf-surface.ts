@@ -7,9 +7,9 @@ import { logTrace } from "../../core/log";
  */
 import { loadPdfJs, type App, type TFile } from "obsidian";
 import { snapToWords, textRects } from "./text-rects";
-import { anchorPage, anchorRect, anchorSelection, type Anchor } from "./links";
+import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
-import { arrowNear, makeArrowSvg, renderArrows, unionBox, type ArrowHit, type Box, type ShownArrow } from "./arrows";
+import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
 
 interface PdfViewport {
 	width: number;
@@ -93,6 +93,9 @@ export class PdfSurface implements Surface {
 	private arrowSvg: SVGSVGElement | null = null;
 	private arrowHits: ArrowHit[] = [];
 	private arrowFrame = 0;
+	private squares: readonly ShownSquare[] = [];
+	/** The squares drawn now, in the pages' px (to find one under the pen). */
+	private squareBoxes: { key: string; box: Box }[] = [];
 	onStatus: () => void = () => {};
 
 	constructor(
@@ -440,22 +443,25 @@ export class PdfSurface implements Surface {
 				boxes.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
 			}
 			for (const b of boxes) {
-				const div = p.hlEl.createDiv({ cls: `opc-reader-hl${rect ? " is-area" : ""}${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}`, attr: { "data-key": h.key } });
+				const div = p.hlEl.createDiv({ cls: `opc-reader-hl${rect ? " is-area" : ""}${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}${h.underline ? " is-underline" : ""}${h.underline && h.arrowed ? " is-arrowed" : ""}`, attr: { "data-key": h.key } });
 				div.style.left = `${b.x}px`;
 				div.style.top = `${b.y}px`;
 				div.style.width = `${b.w}px`;
 				div.style.height = `${b.h}px`;
 				div.style.setProperty("--opc-hl", highlightFill(h.color, rect ? 0.18 : 0.38));
 				div.style.setProperty("--opc-hl-line", highlightFill(h.color, 0.9));
+				if (h.underline) div.style.setProperty("--opc-ul", h.color);
 				p.boxes.push({ key: h.key, ...b });
 			}
 		}
 		if (this.arrows) this.arrowsSoon();
 	}
 
-	showArrows(list: readonly ShownArrow[] | null): void {
+	showArrows(list: readonly ShownArrow[] | null, squares: readonly ShownSquare[] = []): void {
 		this.arrows = list;
+		this.squares = list ? squares : [];
 		if (list) return this.arrowsSoon();
+		this.squareBoxes = [];
 		if (this.arrowFrame) window.cancelAnimationFrame(this.arrowFrame);
 		this.arrowFrame = 0;
 		this.arrowSvg?.remove();
@@ -508,12 +514,45 @@ export class PdfSurface implements Surface {
 		svg.style.height = `${bottom - top}px`;
 		svg.style.width = `${this.pagesEl.offsetWidth}px`;
 		const union = new Map<string, Box | null>();
+		// Squares: their place on a page drawn now.
+		this.squareBoxes = [];
+		for (const q of this.squares) {
+			const p = this.pages[(anchorPage(q.anchor) ?? 0) - 1];
+			const pt = anchorRelay(q.anchor);
+			if (!p?.drawn || !p.viewport || !pt) continue;
+			const [vx, vy] = p.viewport.convertToViewportPoint(pt[0], pt[1]);
+			const box = { x: p.el.offsetLeft + vx - SQUARE, y: p.el.offsetTop + vy - SQUARE, w: SQUARE * 2, h: SQUARE * 2 };
+			union.set(q.key, box);
+			this.squareBoxes.push({ key: q.key, box });
+		}
 		const boxOf = (key: string) => {
 			if (!union.has(key)) union.set(key, unionBox(boxes.get(key) ?? []));
 			return union.get(key)!;
 		};
-		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => void this.goTo(anchor), -top);
+		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => void this.goTo(anchor), -top, this.squares);
 		logTrace("reader: arrows drawn", `${this.arrowHits.length} of ${list.length}`, `${drawn.length} pages`, `${Math.round(performance.now() - t0)} ms`);
+	}
+
+	squareAt(x: number, y: number): string | null {
+		if (!this.arrows || !this.squareBoxes.length) return null;
+		const r = this.pagesEl.getBoundingClientRect();
+		const k = r.width / Math.max(1, this.pagesEl.offsetWidth);
+		const lx = (x - r.left) / k;
+		const ly = (y - r.top) / k;
+		const reach = 8 / k;
+		return this.squareBoxes.find((q) => lx >= q.box.x - reach && lx <= q.box.x + q.box.w + reach && ly >= q.box.y - reach && ly <= q.box.y + q.box.h + reach)?.key ?? null;
+	}
+
+	pointAnchor(x: number, y: number): Anchor | null {
+		for (const p of this.pages) {
+			if (!p.drawn || !p.viewport) continue;
+			const box = p.el.getBoundingClientRect();
+			if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
+			const k = box.width / Math.max(1, p.el.offsetWidth);
+			const [px, py] = p.viewport.convertToPdfPoint((x - box.left) / k, (y - box.top) / k);
+			return `page=${p.n}&relay=${Math.round(px)},${Math.round(py)}`;
+		}
+		return null;
 	}
 
 	arrowAt(x: number, y: number): string | null {

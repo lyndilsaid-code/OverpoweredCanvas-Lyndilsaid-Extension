@@ -429,3 +429,40 @@ body.opc-mod-drawer .opc-drawer-fold-count {
 	color: var(--text-muted);
 	line-height: 1;
 }
+
+/* Short text: the first words only, the whole text in a bigger panel on request (22 Dec) */
+body.opc-mod-drawer .opc-drawer-entry.is-brief {
+	padding-right: 34px;
+}
+body.opc-mod-drawer .opc-drawer-text.is-brief {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.5;
+}
+body.opc-mod-drawer .opc-drawer-peek-button {
+	position: absolute;
+	right: 2px;
+	top: 2px;
+	width: 30px;
+	min-height: 28px;
+	padding: 4px;
+}
+body.opc-mod-drawer .opc-drawer-entry.is-used.is-brief .opc-drawer-done {
+	right: 32px;
+}
+.opc-drawer-peek {
+	position: fixed;
+	z-index: calc(var(--layer-popover, 30) + 1);
+	left: var(--opc-peek-x);
+	top: var(--opc-peek-y);
+	width: var(--opc-peek-w);
+	max-height: 60vh;
+	overflow-y: auto;
+	padding: var(--size-4-3) var(--size-4-4);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-l);
+	font-size: 1.05em;
+}

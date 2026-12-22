@@ -500,7 +500,15 @@ up. A drawer entry (or a highlight) held over a highlight of the book lights it 
 there makes the entry its mother: an arrow to a quote many pages back without scrolling. The
 highlighter's **automatic color** (magic wand before the colors, also in the bar over a selection)
 gives each new highlight a dark, see-through tone, always unlike the highlights just before and
-after it.
+after it. An arrow let go in the empty page leaves a **small square**: arrows go on from
+it (to more squares, on other pages too, or to highlights), and so does a stroke started on an
+arrow's line; every highlight reached that way is a child of the first mother. A tap on a square
+shows the mother's words for a few seconds; the eraser removes squares too (Undo brings them back).
+The **underliner** (after the highlighter) draws a thick, bright line under the words, its colors
+taking turns so two in a row never match; an underline joined by an arrow turns grey, still
+visible. In the drawer, **short entries** (lines button) shows only each entry's first words, with
+a button that opens the whole text in a large panel; quotes joined by arrows are indented one step
+under their mother, never deeper.
 
 **Background colors** (Lyndilsaid Extension) — a card's color colors its border everywhere (board,
 grid, columns), and the **Background** button (paint bucket) of the selection toolbar gives it a
@@ -833,7 +841,9 @@ pen draws, one finger scrolls (or draws too, in the settings) and two fingers sc
 wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
-with a finger, hold a highlight or a drawer entry and let it go on another highlight. A
+with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
+are made and continued with the pen too, and a tap shows their words. The underliner is a button
+of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
 the grid or the columns. The column view's lasso: its button in the bottom-left corner, then long
