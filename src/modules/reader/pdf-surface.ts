@@ -451,6 +451,7 @@ export class PdfSurface implements Surface {
 				div.style.setProperty("--opc-hl", highlightFill(h.color, rect ? 0.18 : 0.38));
 				div.style.setProperty("--opc-hl-line", highlightFill(h.color, 0.9));
 				if (h.underline) div.style.setProperty("--opc-ul", h.color);
+				if (h.underline && h.width) div.style.setProperty("--opc-ul-w", `${h.width}px`);
 				p.boxes.push({ key: h.key, ...b });
 			}
 		}

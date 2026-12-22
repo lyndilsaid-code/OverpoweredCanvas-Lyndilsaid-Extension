@@ -834,7 +834,7 @@ body.opc-mod-reader .opc-reader-hl.is-underline {
 	background: transparent;
 	border-radius: 0;
 	mix-blend-mode: normal;
-	border-bottom: 4px solid var(--opc-ul);
+	border-bottom: var(--opc-ul-w, 5px) solid var(--opc-ul);
 }
 body.opc-mod-reader .opc-reader-hl.is-underline.is-arrowed {
 	border-bottom-color: #8c8c8c;
@@ -844,7 +844,7 @@ body.opc-mod-reader .opc-reader-hl.is-underline.is-picked {
 }
 body.opc-mod-reader .opc-reader-live.is-underline .opc-reader-live-box {
 	background: transparent;
-	border-bottom: 4px solid var(--interactive-accent);
+	border-bottom: var(--opc-ul-w, 5px) solid var(--interactive-accent);
 }
 
 /* A square on an arrow's way (an arrow let go in the empty page) */
@@ -873,4 +873,28 @@ body.opc-mod-reader .opc-reader-square-tip {
 }
 body.opc-mod-reader .opc-reader-square-tip.is-fading {
 	opacity: 0;
+}
+
+/* Thickness of new underlines, beside the underliner */
+body.opc-mod-reader .opc-reader-under-width {
+	width: 30px;
+	height: 30px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border-radius: var(--radius-s);
+	background: transparent;
+	box-shadow: none;
+}
+body.opc-mod-reader .opc-reader-under-width::after {
+	content: "";
+	width: 18px;
+	height: var(--opc-w);
+	background: var(--text-normal);
+	border-radius: 1px;
+}
+body.opc-mod-reader .opc-reader-under-width.is-active {
+	background: var(--background-modifier-active-hover);
+	outline: 2px solid var(--interactive-accent);
 }

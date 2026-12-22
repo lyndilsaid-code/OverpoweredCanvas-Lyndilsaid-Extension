@@ -330,6 +330,16 @@ export class ReaderView extends FileView {
 		this.button(bar, "highlighter", this.t("reader.highlighter"), () => this.setMode(this.mode === "mark" ? "read" : "mark"), this.mode === "mark");
 		// The underliner: a thick line under the words, colors taking turns, never two alike side by side.
 		this.button(bar, "underline", this.t("reader.underline"), () => this.setMode(this.mode === "under" ? "read" : "under"), this.mode === "under").addClass("opc-reader-underline-button");
+		if (this.mode === "under") {
+			// How thick new underlines are (each keeps the thickness it was drawn with).
+			const row = bar.createDiv({ cls: "opc-reader-bar-colors" });
+			for (const w of [3, 5, 8, 11]) {
+				const b = row.createEl("button", { cls: "opc-reader-under-width", attr: { "aria-label": this.t("reader.underWidth", { n: w }) } });
+				b.style.setProperty("--opc-w", `${w}px`);
+				b.toggleClass("is-active", this.ctx.settings.underWidth === w);
+				b.addEventListener("click", () => void this.ctx.updateSettings({ underWidth: w }).then(() => this.renderBar()));
+			}
+		}
 		if (this.mode === "mark") {
 			const dots = bar.createDiv({ cls: "opc-reader-bar-colors" });
 			// Automatic color: dark, see-through, unlike the highlights next to it.
@@ -579,7 +589,7 @@ export class ReaderView extends FileView {
 		// An underline joined by an arrow (one that starts or ends at it) turns grey (19 Dec).
 		const arrowed = new Set<string>();
 		for (const h of store?.all() ?? []) if (h.parent && store?.get(h.parent)) arrowed.add(h.id).add(h.parent);
-		const list: ShownHighlight[] = this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", arrowed: arrowed.has(e.key) }));
+		const list: ShownHighlight[] = this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", width: e.own?.width, arrowed: arrowed.has(e.key) }));
 		if (this.mode === "arrow") s.showArrows(this.arrowList(), this.squareList());
 		s.show(list);
 		this.renderPanel();
@@ -601,12 +611,12 @@ export class ReaderView extends FileView {
 		return link;
 	}
 
-	private create(anchor: Anchor, text: string, color: string, image?: string, style?: "underline"): Entry | null {
+	private create(anchor: Anchor, text: string, color: string, image?: string, style?: "underline", width?: number): Entry | null {
 		const store = this.store;
 		if (!store) return null;
 		const before = store.byAnchor(anchor);
 		const was = before ? before.color : undefined;
-		const h = store.add({ anchor, text, color, ...(image ? { image } : {}), style });
+		const h = store.add({ anchor, text, color, ...(image ? { image } : {}), style, ...(width ? { width } : {}) });
 		this.pushMade(before ? { id: h.id, color: was } : { id: h.id });
 		// Saved only when it changes (each save writes all the settings).
 		// An automatic color is never kept as the chosen one.
@@ -1290,7 +1300,7 @@ export class ReaderView extends FileView {
 				logTrace("reader: highlighter up", `start ${s.describe(p.mark.start)}`, `end ${s.describe(at)}`, place ? `${place.anchor} ${txt.length} chars "${txt.slice(0, 30)}…${txt.slice(-30)}"` : "nothing selected");
 			}
 			document.getSelection()?.removeAllRanges();
-			if (place && this.mode === "under") this.create(place.anchor, place.text, this.colorFor(place.anchor, true, UNDER_COLORS), undefined, "underline");
+			if (place && this.mode === "under") this.create(place.anchor, place.text, this.colorFor(place.anchor, true, UNDER_COLORS), undefined, "underline", this.ctx.settings.underWidth);
 			else if (place) this.create(place.anchor, place.text, this.colorFor(place.anchor));
 			return;
 		}
@@ -1388,6 +1398,7 @@ export class ReaderView extends FileView {
 		const live = this.live ?? this.contentEl.createDiv({ cls: "opc-reader-live" });
 		this.live = live;
 		live.toggleClass("is-underline", this.mode === "under");
+		live.style.setProperty("--opc-ul-w", `${this.ctx.settings.underWidth}px`);
 		live.empty();
 		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.autoColor ? AUTO_COLORS[0] : this.ctx.settings.lastColor, 0.42));
 		const view = this.surface?.el.getBoundingClientRect();
