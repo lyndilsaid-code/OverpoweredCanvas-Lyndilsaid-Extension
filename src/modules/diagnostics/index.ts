@@ -1,7 +1,7 @@
 import { Notice, Platform, Setting, TFile, apiVersion, normalizePath, type Workspace } from "obsidian";
 import { defineModule } from "../../core/module";
 import { EVENT_PREFIX } from "../../core/events";
-import { setLogSink } from "../../core/log";
+import { recentSpans, setLogSink } from "../../core/log";
 import { getActiveCanvas } from "../../internals/guards";
 import { probeCanvasInternals } from "../../internals/probe";
 import type { CanvasLike } from "../../internals/types";
@@ -263,6 +263,11 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 		// of the app is logged with the view in front, and every 30 s the number of elements on the
 		// page (when it only grows, something keeps adding to the page and the app gets slower).
 		const SLOW_MS = 150;
+		// What the plugin was doing during the stall (its timed work), so the log names the cause.
+		const busy = (ms: number): string[] => {
+			const list = recentSpans(ms).slice(0, 3);
+			return list.length ? [`busy with: ${list.map((s) => `${s.name} ${Math.round(s.ms)} ms${s.detail ? ` (${s.detail})` : ""}`).join("; ")}`] : ["busy with: nothing the plugin timed (another plugin, Obsidian or the page drawing)"];
+		};
 		let slowCount = 0;
 		let slowTotal = 0;
 		let lastSample = performance.now();
@@ -279,7 +284,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 				if (!document.hidden && !away && gap >= SLOW_MS && gap < FROZEN_MS) {
 					slowCount++;
 					slowTotal += gap;
-					record("warn", [`perf: app blocked ${Math.round(gap)} ms`, `in ${front()}`]);
+					record("warn", [`perf: app blocked ${Math.round(gap)} ms`, `in ${front()}`, ...busy(gap + 500)]);
 				}
 				if (now - lastSample >= 30_000 && !document.hidden) {
 					lastSample = now;
@@ -290,7 +295,7 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 					slowTotal = 0;
 				}
 				if (gap < FROZEN_MS || document.hidden || away) return;
-				record("warn", [`app FROZEN for ${Math.round(gap)} ms (canvas: ${canvasState()})`]);
+				record("warn", [`app FROZEN for ${Math.round(gap)} ms (canvas: ${canvasState()})`, ...busy(gap + 500)]);
 				void writeNote(notePath(FROZEN_NOTE), formatLog(buffer.all(), header())).catch(() => undefined);
 			}, 500),
 		);

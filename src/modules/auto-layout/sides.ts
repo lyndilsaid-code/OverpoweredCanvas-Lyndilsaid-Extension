@@ -53,6 +53,52 @@ interface Line {
 	to: string;
 }
 
+/**
+ * Boxes put into square cells, to find the ones near a box without looking at all of them
+ * (23 Dec: a map of 2,000 cards spent 14 s choosing sides, testing every curve against every card
+ * and every other curve). A box too big for the cells sits in a list that every query sees.
+ */
+class BoxGrid<T> {
+	private cells = new Map<number, Set<T>>();
+	private big = new Set<T>();
+	constructor(private size = 400) {}
+	private range(b: Box): [number, number, number, number] | null {
+		const x0 = Math.floor(b.minX / this.size);
+		const x1 = Math.floor(b.maxX / this.size);
+		const y0 = Math.floor(b.minY / this.size);
+		const y1 = Math.floor(b.maxY / this.size);
+		if (!Number.isFinite(x0 + x1 + y0 + y1) || (x1 - x0 + 1) * (y1 - y0 + 1) > 256) return null;
+		return [x0, x1, y0, y1];
+	}
+	// Cells keyed by one number (x, y within ±2^20 cells).
+	private key = (x: number, y: number) => (x + 1048576) * 2097152 + (y + 1048576);
+	add(item: T, b: Box): void {
+		const r = this.range(b);
+		if (!r) return void this.big.add(item);
+		for (let x = r[0]; x <= r[1]; x++)
+			for (let y = r[2]; y <= r[3]; y++) {
+				const k = this.key(x, y);
+				(this.cells.get(k) ?? this.cells.set(k, new Set()).get(k)!).add(item);
+			}
+	}
+	remove(item: T, b: Box): void {
+		const r = this.range(b);
+		if (!r) return void this.big.delete(item);
+		for (let x = r[0]; x <= r[1]; x++) for (let y = r[2]; y <= r[3]; y++) this.cells.get(this.key(x, y))?.delete(item);
+	}
+	/** Every item whose cells meet the box's (a few more than overlap it: callers test). */
+	near(b: Box): Set<T> {
+		const out = new Set<T>(this.big);
+		const r = this.range(b);
+		if (!r) {
+			for (const c of this.cells.values()) for (const i of c) out.add(i);
+			return out;
+		}
+		for (let x = r[0]; x <= r[1]; x++) for (let y = r[2]; y <= r[3]; y++) for (const i of this.cells.get(this.key(x, y)) ?? []) out.add(i);
+		return out;
+	}
+}
+
 const toBox = (b: SideBox): Box => ({ minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
 
 /** The core's bezier for an edge: control points 70–150 px out along each side's normal. */
@@ -126,7 +172,7 @@ function length(pts: P[]): number {
 	return sum;
 }
 
-function hits(pts: P[], box: Box, cards: Box[]): number {
+function hits(pts: P[], box: Box, cards: Iterable<Box>): number {
 	let n = 0;
 	for (const c of cards) {
 		if (!overlaps(box, c)) continue;
@@ -177,26 +223,40 @@ export function chooseSides(cards: SideBox[], edges: SideEdge[]): Map<string, Si
 		if (line) lines.set(e.id, line);
 	}
 	const movable = edges.filter((e) => e.change && e.from !== e.to && boxes.has(e.from) && boxes.has(e.to));
-	const all = [...shrunk.values()];
-	const cost = (e: SideEdge, line: Line, fromSide: EdgeSide, toSide: EdgeSide) => {
-		const others = [...lines.entries()].filter(([id]) => id !== e.id).map(([, l]) => l);
-		const hit = hits(line.pts, line.box, all);
-		let c = length(line.pts) + HIT_COST * hit + CROSS_COST * crossings(line, others);
+	const cardGrid = new BoxGrid<Box>();
+	for (const b of shrunk.values()) cardGrid.add(b, b);
+	const lineGrid = new BoxGrid<string>();
+	for (const [id, l] of lines) lineGrid.add(id, l.box);
+	// What lies near any of an edge's candidate curves, looked up once per edge (not per pair of sides).
+	const cost = (e: SideEdge, line: Line, fromSide: EdgeSide, toSide: EdgeSide, nearCards: readonly Box[], nearLines: readonly Line[]) => {
+		const hit = hits(line.pts, line.box, nearCards);
+		let c = length(line.pts) + HIT_COST * hit + CROSS_COST * crossings(line, nearLines);
 		if ((e.preferFrom && fromSide !== e.preferFrom) || (e.preferTo && toSide !== e.preferTo)) c += UNPREFERRED_COST;
 		return { c, hit };
 	};
 	const result = new Map<string, SideChoice>();
 	const pick = (e: SideEdge) => {
 		let best: { from: EdgeSide; to: EdgeSide; c: number; hit: number; line: Line } | null = null;
+		const tries: { fromSide: EdgeSide; toSide: EdgeSide; line: Line }[] = [];
 		for (const fromSide of e.keepFrom ? [e.fromSide] : SIDES)
 			for (const toSide of e.keepTo ? [e.toSide] : SIDES) {
 				const line = lineOf(e, fromSide, toSide);
-				if (!line) continue;
-				const { c, hit } = cost(e, line, fromSide, toSide);
-				if (!best || c < best.c) best = { from: fromSide, to: toSide, c, hit, line };
+				if (line) tries.push({ fromSide, toSide, line });
 			}
+		if (!tries.length) return;
+		const all = tries.reduce((u, t) => ({ minX: Math.min(u.minX, t.line.box.minX), minY: Math.min(u.minY, t.line.box.minY), maxX: Math.max(u.maxX, t.line.box.maxX), maxY: Math.max(u.maxY, t.line.box.maxY) }), tries[0]!.line.box);
+		const nearCards = [...cardGrid.near(all)].filter((c) => overlaps(all, c));
+		const nearLines: Line[] = [];
+		for (const id of lineGrid.near(all)) if (id !== e.id && overlaps(all, lines.get(id)!.box)) nearLines.push(lines.get(id)!);
+		for (const { fromSide, toSide, line } of tries) {
+			const { c, hit } = cost(e, line, fromSide, toSide, nearCards, nearLines);
+			if (!best || c < best.c) best = { from: fromSide, to: toSide, c, hit, line };
+		}
 		if (!best) return;
+		const old = lines.get(e.id);
+		if (old) lineGrid.remove(e.id, old.box);
 		lines.set(e.id, best.line);
+		lineGrid.add(e.id, best.line.box);
 		result.set(e.id, { fromSide: best.from, toSide: best.to, blocked: best.hit > 0 });
 	};
 	// Short edges first (they have the fewest good options), then one more pass now that every
@@ -225,13 +285,20 @@ export function troubledEdges(cards: SideBox[], edges: SideEdge[], only: Readonl
 		lines.set(e.id, { pts, box: boundsOf(pts), from: e.from, to: e.to });
 	}
 	const out = new Set<string>();
+	const cardGrid = new BoxGrid<{ id: string; box: Box }>();
+	for (const c of grown) cardGrid.add(c, c.box);
+	const lineGrid = new BoxGrid<string>();
+	for (const [id, l] of lines) lineGrid.add(id, l.box);
+	// Near enough to touch: the box grown by TOUCH.
+	const reach = (b: Box): Box => ({ minX: b.minX - TOUCH, minY: b.minY - TOUCH, maxX: b.maxX + TOUCH, maxY: b.maxY + TOUCH });
 	for (const [id, line] of lines) {
 		if (!only.has(id)) continue;
-		const others = [...lines.entries()].filter(([o]) => o !== id).map(([, l]) => l);
+		const others: Line[] = [];
+		for (const o of lineGrid.near(reach(line.box))) if (o !== id) others.push(lines.get(o)!);
 		const under = hits(
 			line.pts,
 			line.box,
-			grown.filter((c) => c.id !== line.from && c.id !== line.to).map((c) => c.box),
+			[...cardGrid.near(line.box)].filter((c) => c.id !== line.from && c.id !== line.to).map((c) => c.box),
 		);
 		if (under > 0 || crossings(line, others) > 0 || others.some((o) => touching(line, o))) out.add(id);
 	}

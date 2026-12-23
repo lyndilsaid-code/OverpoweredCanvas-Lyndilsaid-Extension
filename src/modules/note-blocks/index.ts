@@ -17,7 +17,7 @@ import { blockAt, type Block } from "./block";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type DropResult, type ViewSpot } from "./api";
 import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
 import { CropModal, loadImage } from "./crop";
-import { logError } from "../../core/log";
+import { logError, logTrace, timed } from "../../core/log";
 
 /** Wait before centering a dropped card; a card that fits its text is measured again once the view
  * reaches it, so it is centered a second time (unless the board was moved meanwhile). */
@@ -220,7 +220,12 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			}, FOLLOW_AGAIN);
 		};
 
-		const dropCard = (target: Target, text: string): CanvasNodeLike | null => {
+		/**
+		 * A card for a dropped block. `quiet`: one card of a whole tree being made: the map is arranged
+		 * once for the tree (settleTree), not once per card (23 Dec: a quote with many sub-outlines
+		 * arranged the whole map again for each of its cards, and again after each one took its size).
+		 */
+		const dropCard = (target: Target, text: string, quiet = false): CanvasNodeLike | null => {
 			const { canvas } = target;
 			if (canvas.readonly) return null;
 			const size = sizeFor(canvas, text);
@@ -262,6 +267,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			});
 			if (!ok || !created) return null;
 			const card: CanvasNodeLike = created;
+			if (quiet) {
+				ctx.events.emit("note-block-dropped", canvas, card);
+				return card;
+			}
 			const follow = ctx.settings.follow === "all" || (ctx.settings.follow === "targets" && !!target.zone);
 			// Center the card once the map has made room for it and the card has its final size.
 			const settled = parent ? relayout(canvas, card, sibling?.id).catch((e) => logError("[overpowered-canvas] note-blocks layout", e)) : Promise.resolve();
@@ -291,11 +300,50 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			});
 		};
 
+		/**
+		 * After a whole tree of cards was made: the map arranges itself once, and once more only if
+		 * some of them took another size when their text was shown (one check for all of them).
+		 */
+		const settleTree = (target: Target, made: readonly CanvasNodeLike[]): void => {
+			const { canvas } = target;
+			const top = made[0];
+			if (!top) return;
+			const t0 = performance.now();
+			const sibling = target.zone?.kind === "sibling" ? target.zone.node : null;
+			const joined = !!target.zone && (target.zone.kind === "child" || !!parentOf(edgesOf(canvas), target.zone.node.id));
+			const settled = joined ? relayout(canvas, top, sibling?.id).catch((e) => logError("[overpowered-canvas] note-blocks layout", e)) : Promise.resolve();
+			if (made.length > 1) logTrace("note-blocks: tree dropped", `${made.length} cards`, `${canvas.nodes.size} cards on the canvas`, `${Math.round(performance.now() - t0)} ms to arrange`);
+			if (joined) {
+				const size = (n: CanvasNodeLike) => `${n.width}x${n.height}`;
+				let seen = made.map(size);
+				for (const ms of RESIZE_CHECKS)
+					window.setTimeout(() => {
+						const live = made.filter((n) => canvas.nodes.get(n.id) === n);
+						if (!live.length || canvas.nodes.get(top.id) !== top) return;
+						const now = made.map(size);
+						if (now.every((v, i) => v === seen[i])) return;
+						seen = now;
+						relayout(canvas, top).catch((e) => logError("[overpowered-canvas] note-blocks layout", e));
+					}, ms);
+			}
+			const follow = ctx.settings.follow === "all" || (ctx.settings.follow === "targets" && !!target.zone);
+			if (follow) void settled.then(() => window.setTimeout(() => followCard(canvas, top), FOLLOW_DELAY));
+		};
+
 		/** An item and the items under it on a canvas: each one a child of the one above. */
 		const dropTree = (target: Target, item: DropItem): CanvasNodeLike | null => {
-			const card = dropCard(target, item.text);
-			if (card) for (const child of item.children) dropTree({ canvas: target.canvas, pos: target.pos, zone: { kind: "child", node: card } }, child);
-			return card;
+			if (!item.children.length) return dropCard(target, item.text);
+			const made: CanvasNodeLike[] = [];
+			const walk = (at: Target, it: DropItem): CanvasNodeLike | null => {
+				const card = dropCard(at, it.text, true);
+				if (!card) return null;
+				made.push(card);
+				for (const child of it.children) walk({ canvas: at.canvas, pos: at.pos, zone: { kind: "child", node: card } }, child);
+				return card;
+			};
+			const top = timed("drop: make the cards", () => mutate(ctx, target.canvas, () => void walk(target, item)), () => `${made.length} cards`) ? made[0] ?? null : null;
+			settleTree(target, made);
+			return top;
 		};
 
 		/** The view (grid, columns) under a screen point that takes blocks, if any. */
@@ -881,13 +929,15 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 		// The grid and the columns make dropped cards the same way.
 		noteBlocksHost.place = (canvas, item, at, pos) => {
 			const made: CanvasNodeLike[] = [];
+			const quiet = item.children.length > 0;
 			const tree = (target: Target, it: DropItem): void => {
-				const card = dropCard(target, it.text);
+				const card = dropCard(target, it.text, quiet);
 				if (!card) return;
 				made.push(card);
 				for (const child of it.children) tree({ canvas, pos, zone: { kind: "child", node: card } }, child);
 			};
-			mutate(ctx, canvas, () => tree({ canvas, pos, zone: at }, item));
+			timed("drop: make the cards", () => mutate(ctx, canvas, () => tree({ canvas, pos, zone: at }, item)), () => `${made.length} cards`);
+			if (quiet) settleTree({ canvas, pos, zone: at }, made);
 			return made;
 		};
 		ctx.register(() => (noteBlocksHost.place = null));
