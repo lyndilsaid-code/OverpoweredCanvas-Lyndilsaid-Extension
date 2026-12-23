@@ -16,7 +16,7 @@ const note = [
 	"Closing words.",
 ].join("\n");
 export async function run(page) {
-	await page.evaluate((t) => window.openMd(t, { portals: false }), note);
+	await page.evaluate((t) => window.openMd(t, { portals: false, convTarget: "self" }), note);
 	await page.addStyleTag({ content: "body .opc-smd .opc-smd-sheet { font-family: Georgia; color: rgb(10, 20, 30); } table, td, th { font-size: 9px; font-family: monospace; color: rgb(200, 0, 0); }" });
 	await page.evaluate(() => window.smd.fitWidth());
 	const wait = (ms = 250) => page.waitForTimeout(ms);

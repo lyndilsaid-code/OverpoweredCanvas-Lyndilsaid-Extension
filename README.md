@@ -439,7 +439,11 @@ shown alone; a sign (↘, settable) in the box goes there and **Back to the box*
 indents never change). One box's branch can go out on its own; selected boxes (also with the lasso) take a color of
 their own; the column table goes on in a next column after 5 entries and a new row after 5 columns (settable); a held
 box dragged onto another entry or column moves its line. A paragraph at the edge after a list now belongs to the
-heading, not to the list's last item.
+heading, not to the list's last item. The Convert menu first asks what it takes: the line's **children** (default; the line
+stays and the part starts from a box with its text, the column table showing only the children), its **sisters'
+children** too (one part each) or **the line itself**, then the depth; besides the drawn forms it offers a **Mermaid
+chart**, **headings one level down** (view only) and **a sub-section of its own** (shown alone through a sign after
+the line, with a way back).
 Links: a word that is a note's name or alias shows as a link to it (also inside converted parts; the text is not
 changed; settings: on/off, shortest name, case, only the first mention). **Portals**: a round sign on the sheet's edge
 beside each line that links elsewhere, the page number for a heading of this note (a sign at the target brings you

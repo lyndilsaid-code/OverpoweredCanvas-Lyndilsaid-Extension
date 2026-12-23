@@ -27,7 +27,7 @@ import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
-import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, allNodes, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode, type ConvRange, type ConvTarget, type LookKind } from "./convert";
 import { ConvView } from "./convert-view";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import { findQuote, occurrenceAt, recognize } from "./smart-pen";
@@ -87,6 +87,9 @@ export interface SurfaceSettings {
 	/** Phase 5: the look of each kind of converted part, and what a tap on a part (not on a box) does. */
 	convStyles: Record<ConvKind, ConvStyle>;
 	convTap: "open" | "none";
+	/** 23 Dec (session 7): what a new conversion takes, and how deep it goes (0: all), as last chosen in its menu. */
+	convTarget: ConvTarget;
+	convDepth: number;
 	/** Phase 6: words that are a note's name shown as links (shortest name, case, only the first mention); portals at the sheet's edge. */
 	autoLinks: boolean;
 	autoLinkMin: number;
@@ -318,8 +321,8 @@ export class MdSurface {
 	private sheetEls: HTMLElement[] = [];
 	/** Phase 5: the converted parts (by id), where they are now, and a start marked for the next one. */
 	private convViews = new Map<string, ConvView>();
-	ranges: { conv: Conv; from: number; to: number }[] = [];
-	private convOf = new Map<number, { conv: Conv; from: number; to: number }>();
+	ranges: ConvRange[] = [];
+	private convOf = new Map<number, ConvRange>();
 	/**
 	 * Session 6: blocks cut from a part (past its depth, or a box's branch on its own), shown after
 	 * it as the part's `rest` says: the box they hang from, its part, how deep they are under it,
@@ -2885,8 +2888,9 @@ export class MdSurface {
 		const s = this.settings;
 		this.ranges = convRanges(this.blocks, this.inkFile.convs ?? [], (k) => !!this.views[k]);
 		this.convOf.clear();
-		for (const r of this.ranges) for (let i = r.from; i < r.to; i++) this.convOf.set(i, r);
-		const keep = new Set(this.ranges.map((r) => r.conv.id));
+		const isLook = (r: ConvRange) => LOOK_KINDS.includes(r.conv.kind as LookKind);
+		for (const r of this.ranges) if (!isLook(r)) for (let i = r.from; i < r.to; i++) this.convOf.set(i, r);
+		const keep = new Set(this.ranges.filter((r) => !isLook(r)).map((r) => r.conv.id));
 		for (const [id, cv] of this.convViews)
 			if (!keep.has(id)) {
 				cv.destroy();
@@ -2897,8 +2901,9 @@ export class MdSurface {
 		const avail = columnWidth(this.formats().formats[0]!);
 		const waits: Promise<void>[] = [];
 		for (const r of this.ranges) {
+			if (isLook(r)) continue;
 			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
-			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, r.conv.cells ?? null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
+			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, r.conv.cells ?? null, r.mother !== undefined ? this.blocks[r.mother]?.text : null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
 			let cv = this.convViews.get(r.conv.id);
 			if (cv) cv.conv = r.conv;
 			if (cv && cv.key === key) continue;
@@ -2916,12 +2921,32 @@ export class MdSurface {
 			}
 			// Measured where nothing hides it (a sheet out of sight is not laid out).
 			if (cv.el.parentElement !== this.measure) this.measure.appendChild(cv.el);
-			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail));
+			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail, r.mother));
 		}
 		await Promise.all(waits);
 		// What the parts cut out is shown after them as blocks of their own again.
 		this.restOf.clear();
 		for (const r of this.ranges) {
+			// Session 7: lines only shown otherwise (as headings, or in a section of their own).
+			if (isLook(r)) {
+				const mode: RestMode = r.conv.kind === "section" ? "section" : "headings";
+				const top = r.mother ?? r.from;
+				let h = 1;
+				for (let k = top; k >= 0; k--)
+					if (this.blocks[k]?.kind === "heading") {
+						h = this.blocks[k]!.level ?? 1;
+						break;
+					}
+				const mb = r.mother !== undefined ? this.blocks[r.mother] : undefined;
+				const fb = this.blocks[r.from];
+				const base = mb ? (mb.kind === "item" ? (mb.depth ?? 0) : -1) : fb?.kind === "item" ? (fb.depth ?? 0) - 1 : -1;
+				for (let i = r.from; i < r.to; i++) {
+					const b = this.blocks[i]!;
+					const rel = b.kind === "item" ? Math.max(1, (b.depth ?? 0) - base) : 1;
+					this.restOf.set(i, { cut: r.mother ?? -1, id: r.conv.id, mode, rel, h: mode === "headings" ? h - 1 : h });
+				}
+				continue;
+			}
 			const cv = this.convViews.get(r.conv.id);
 			if (!cv) continue;
 			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
@@ -2951,7 +2976,7 @@ export class MdSurface {
 	private decorateRest(): void {
 		for (const v of this.views) {
 			if (!v) continue;
-			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back").forEach((x) => x.remove());
+			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back, .opc-smd-look-link").forEach((x) => x.remove());
 			v.el.removeClass("is-rest", ...REST_MODES.map((m) => `is-rest-${m}`));
 			v.el.removeAttribute("data-rest-h");
 			v.el.style.removeProperty("--opc-smd-sym");
@@ -2993,10 +3018,23 @@ export class MdSurface {
 			// The line's marker stays beside its own text, below the head.
 			if (v.gutter) v.gutter.style.top = `${head.offsetHeight}px`;
 		}
+		// A section of its own made from a line's children: a sign after the line goes there.
+		for (const r of this.ranges) {
+			if (r.conv.kind !== "section" || r.mother === undefined) continue;
+			const mv = this.views[r.mother];
+			if (!mv) continue;
+			const at = mv.body.lastElementChild && !/^(UL|OL|TABLE|PRE)$/.test(mv.body.lastElementChild.tagName) ? mv.body.lastElementChild : mv.body;
+			const mark = (at as HTMLElement).createSpan({ cls: "opc-smd-conv-link opc-smd-look-link", text: ` ${styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv).linkMark}` });
+			mark.dataset.index = String(r.mother);
+		}
 		for (const [cut, i] of lasts) {
 			const v = this.views[i];
-			if (!v) continue;
-			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t("superMd.rest.back")}` });
+			const r = this.restOf.get(i);
+			if (!v || !r || cut < 0) continue;
+			// Lines only shown as headings stay where they are: no way back needed.
+			const box = this.convViews.has(r.id);
+			if (!box && r.mode !== "section") continue;
+			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t(box ? "superMd.rest.back" : "superMd.rest.backLine")}` });
 			back.dataset.index = String(cut);
 		}
 	}
@@ -3008,7 +3046,11 @@ export class MdSurface {
 		const cv = part ? this.convViews.get(part.conv.id) : undefined;
 		const node = this.nodeOf(i);
 		const pp = part ? this.flow.placed[part.from] : undefined;
-		if (!part || !cv || !node || !pp) return;
+		// Not a box (the line a section was made from): back to that line.
+		if (!part || !cv || !node || !pp) {
+			if (this.flow.placed[i]) this.jumpTo(i);
+			return;
+		}
 		const at = this.pos[pp.sheet] ?? { x: 0, y: 0 };
 		const z = this.cam.z;
 		const nr = node.getBoundingClientRect();
@@ -3056,22 +3098,56 @@ export class MdSurface {
 	}
 
 	/** Shows blocks [from, to) in another form (a part already there is replaced). */
-	convert(from: number, to: number, kind: ConvKind): void {
-		this.commitEdit();
-		if (from < 0 || to <= from || !this.blocks[to - 1]) return;
-		const conv: Conv = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, a: blockAnchor(this.blocks, from), z: blockAnchor(this.blocks, to - 1), kind };
-		const rest = (this.inkFile.convs ?? []).filter((c) => !this.ranges.some((r) => r.conv.id === c.id && r.from < to && from < r.to));
-		this.convStart = null;
-		this.select([]);
-		this.saveConvs([...rest, conv]);
+	convert(from: number, to: number, kind: ConvKind | LookKind, _target?: undefined, depth = 0): void {
+		this.convertMany([{ from, to }], kind, depth);
 	}
 
 	/** The selection (and a start marked before it) converted. */
-	convertSelection(kind: ConvKind): void {
+	convertSelection(kind: ConvKind | LookKind, target: ConvTarget = this.settings.convTarget, depth = this.settings.convDepth): void {
 		const chosen = [...this.selected];
-		if (this.convStart !== null && this.blocks[this.convStart]) chosen.push(this.convStart);
-		const r = rangeFor(this.blocks, chosen);
-		if (r) this.convert(r[0], r[1], kind);
+		const marked = this.convStart !== null && !!this.blocks[this.convStart];
+		if (marked) chosen.push(this.convStart!);
+		// From a start mark, or the line itself: the lines as chosen (the old way).
+		if (marked || (target === "self" && kind !== "section")) {
+			const r = rangeFor(this.blocks, chosen);
+			if (r) this.convert(r[0], r[1], kind, undefined, depth);
+			return;
+		}
+		// The children of each chosen line (or of each of its sisters): each line stays, one part under each.
+		let mothers = roots(this.blocks, chosen);
+		if (target === "sisters") {
+			const all = new Set<number>();
+			for (const m of mothers) {
+				let k = m;
+				while (siblingOf(this.blocks, k, -1) >= 0) k = siblingOf(this.blocks, k, -1);
+				for (; k >= 0; k = siblingOf(this.blocks, k, 1)) all.add(k);
+			}
+			mothers = [...all].sort((a, b) => a - b);
+		}
+		const withKids = mothers.filter((m) => subtreeEnd(this.blocks, m) > m + 1);
+		if (!withKids.length) {
+			this.host.notice(this.host.t("superMd.conv.noChildren"));
+			return;
+		}
+		this.convertMany(withKids.map((m) => ({ from: m, to: subtreeEnd(this.blocks, m), mother: true })), kind, depth);
+	}
+
+	/** Several parts at once (one undo step): each over its blocks, `mother` taking only the line's children. */
+	private convertMany(list: { from: number; to: number; mother?: boolean }[], kind: ConvKind | LookKind, depth: number): void {
+		this.commitEdit();
+		const made: Conv[] = [];
+		for (const x of list) {
+			if (x.from < 0 || x.to <= x.from || !this.blocks[x.to - 1]) continue;
+			const conv: Conv = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${made.length}`, a: blockAnchor(this.blocks, x.from), z: blockAnchor(this.blocks, x.to - 1), kind };
+			if (x.mother) conv.target = "children";
+			if (depth > 0 && kind !== "columns" && CONV_KINDS.includes(kind as ConvKind)) conv.opts = { depth };
+			made.push(conv);
+		}
+		const covers = (c: Conv) => this.ranges.some((r) => r.conv.id === c.id && list.some((x) => r.from < x.to && x.from < r.to));
+		const rest = (this.inkFile.convs ?? []).filter((c) => !covers(c));
+		this.convStart = null;
+		this.select([]);
+		this.saveConvs([...rest, ...made]);
 	}
 
 	private patchConv(id: string, patch: Partial<Conv> | null): void {
@@ -3170,7 +3246,7 @@ export class MdSurface {
 	copyMermaid(id: string): string {
 		const cv = this.convViews.get(id);
 		if (!cv?.tree) return "";
-		const text = mermaidOf(cv.tree, (i) => boxMarkdown(this.blocks[i]!), cv.conv.kind);
+		const text = mermaidOf(cv.tree, (i) => boxMarkdown(this.blocks[i]!), cv.conv.kind as ConvKind);
 		this.host.copyText(text);
 		this.host.notice(this.host.t("superMd.conv.copied"));
 		return text;
@@ -3187,10 +3263,12 @@ export class MdSurface {
 		const r = this.ranges.find((x) => x.conv.id === id);
 		const cv = this.convViews.get(id);
 		if (!r || !cv?.tree) return;
-		const tree = cv.tree;
+		// The part's own lines, all of them (not the mother's box, nothing cut by the depth): what comes back writes exactly these lines.
+		const whole = r.mother === undefined && !cv.rest.size;
+		const tree = whole ? cv.tree : convTree(this.blocks, r.from, r.to);
 		const em2 = (this.em() * styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv).size) / 100;
 		const k = 16 / Math.max(1, em2);
-		let drawing = cv.drawing;
+		let drawing = whole ? cv.drawing : null;
 		if (!drawing) {
 			const sizes = new Map<number, { w: number; h: number }>();
 			for (const n of allNodes(tree)) {
@@ -3274,12 +3352,45 @@ export class MdSurface {
 	private openConvertPop(anchor: HTMLElement): void {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-convert-pop");
+		const s = this.settings;
+		const again = () => window.setTimeout(() => this.openConvertPop(anchor), 0);
+		// 23 Dec (session 7): what it takes (kept for the next time), and how deep it goes.
+		if (this.convStart === null) {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.target") });
+			for (const target of ["children", "sisters", "self"] as ConvTarget[])
+				this.choice(pop, t(`superMd.conv.target.${target}`), `opc-smd-conv-target-${target}`, s.convTarget === target, () => {
+					close();
+					this.host.saveTool({ convTarget: target });
+					again();
+				});
+		}
+		const drow = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-conv-depth" });
+		drow.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.conv.opt.depth")}: ${s.convDepth ? String(s.convDepth) : t("superMd.conv.depth.all")}` });
+		for (const [icon, d] of [["minus", -1], ["plus", 1]] as const) {
+			const b = this.button(drow, icon, `${t("superMd.conv.opt.depth")} ${d > 0 ? "+" : "−"}`, () => {
+				close();
+				this.host.saveTool({ convDepth: Math.min(12, Math.max(0, s.convDepth + d)) });
+				again();
+			});
+			b.addClass(d > 0 ? "is-plus" : "is-minus");
+		}
+		pop.createDiv({ cls: "opc-smd-sep-line" });
 		pop.createDiv({ cls: "opc-smd-pop-title", text: t(this.convStart !== null ? "superMd.conv.fromMark" : "superMd.conv.to") });
 		for (const k of CONV_KINDS)
 			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, false, () => {
 				close();
 				this.convertSelection(k);
 			});
+		for (const k of LOOK_KINDS)
+			this.choice(pop, t(`superMd.conv.kind.${k}`), `opc-smd-conv-kind-${k}`, false, () => {
+				close();
+				this.convertSelection(k);
+			});
+		// The new grid inside the enhanced view comes with the new grid mode (a later step).
+		this.choice(pop, t("superMd.conv.kind.gridSoon"), "opc-smd-conv-kind-grid-soon", false, () => {
+			close();
+			this.host.notice(t("superMd.conv.kind.gridSoonNotice"));
+		}).addClass("is-disabled");
 		const only = this.selected.size === 1 ? [...this.selected][0]! : -1;
 		if (only >= 0 && this.convStart !== only)
 			this.choice(pop, t("superMd.conv.markStart"), "opc-smd-conv-start", false, () => {
