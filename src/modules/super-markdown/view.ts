@@ -19,6 +19,8 @@ export interface SuperMdSettings extends SurfaceSettings {
 	notes: string[];
 	/** Where the pen's ink of each note is kept ("" = the plugin's files folder, then "Markdown ink"). */
 	inkFolder: string;
+	/** Book mode was redone (23 Dec): every heading starts a section; set once the old level was moved on. */
+	bookV2: boolean;
 }
 
 export type SmdCtx = ModuleContext<SuperMdSettings>;
