@@ -56,6 +56,14 @@ interface PresentationSettings {
 	zoomGridActual: boolean;
 	zoomGridLook: "frames" | "colors";
 	zoomGridPaint: "fill" | "text";
+	/** Zoom grid (session 12): a card shows its sub-grid when zoomed in, with its icon, or small under its text. */
+	zoomGridReveal: "zoom" | "icon" | "inline";
+	/** Zoom grid, with the icon: a tap on a card with children shows its sub-grid (or hides it). */
+	zoomGridTap: boolean;
+	/** Zoom grid: a level not arranged by hand fills row by row, or column by column (top to bottom, then left to right). */
+	zoomGridOrder: "rows" | "columns";
+	/** Zoom grid: cards per column when it fills column by column. */
+	zoomGridPer: number;
 	/** Table of contents: a lasso that picked cards opens their menu at once. */
 	tocLassoMenu: boolean;
 	/** Table of contents: outline thickness of groups and sub-groups (px), unless a group has its own. */
@@ -148,7 +156,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -168,6 +176,10 @@ export const presentationModule = defineModule<PresentationSettings>({
 			zoomGridActual: typeof s.zoomGridActual === "boolean" ? s.zoomGridActual : defaults.zoomGridActual,
 			zoomGridLook: s.zoomGridLook === "colors" ? "colors" : "frames",
 			zoomGridPaint: s.zoomGridPaint === "text" ? "text" : "fill",
+			zoomGridReveal: s.zoomGridReveal === "icon" || s.zoomGridReveal === "inline" ? s.zoomGridReveal : "zoom",
+			zoomGridTap: s.zoomGridTap === true,
+			zoomGridOrder: s.zoomGridOrder === "columns" ? "columns" : "rows",
+			zoomGridPer: typeof s.zoomGridPer === "number" && s.zoomGridPer >= 1 && s.zoomGridPer <= 20 ? Math.round(s.zoomGridPer) : 4,
 			tocLassoMenu: typeof s.tocLassoMenu === "boolean" ? s.tocLassoMenu : defaults.tocLassoMenu,
 			tocGroupWidth: num(s.tocGroupWidth, 1, 32, defaults.tocGroupWidth),
 			tocGroupLine: (TOC_LINES as readonly string[]).includes(s.tocGroupLine) ? s.tocGroupLine : defaults.tocGroupLine,
@@ -260,7 +272,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 				cascadeAll: ctx.settings.tocCascadeAll,
 				branchDim: ctx.settings.tocBranchDim,
 				branchNumbers: ctx.settings.tocBranchNumbers,
-				zoomGrid: { actualSize: ctx.settings.zoomGridActual, groupLook: ctx.settings.zoomGridLook, paint: ctx.settings.zoomGridPaint },
+				zoomGrid: { actualSize: ctx.settings.zoomGridActual, groupLook: ctx.settings.zoomGridLook, paint: ctx.settings.zoomGridPaint, reveal: ctx.settings.zoomGridReveal, tap: ctx.settings.zoomGridTap, order: ctx.settings.zoomGridOrder, per: ctx.settings.zoomGridPer },
 			}),
 			(patch) =>
 				void ctx.updateSettings({
@@ -270,7 +282,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 					...(patch.palette ? { tocGroupColors: patch.palette } : {}),
 					...(patch.cascade !== undefined ? { tocCascade: patch.cascade } : {}),
 					...(patch.cascadeAll !== undefined ? { tocCascadeAll: patch.cascadeAll } : {}),
-					...(patch.zoomGrid ? { zoomGridActual: patch.zoomGrid.actualSize, zoomGridLook: patch.zoomGrid.groupLook, zoomGridPaint: patch.zoomGrid.paint } : {}),
+					...(patch.zoomGrid ? { zoomGridActual: patch.zoomGrid.actualSize, zoomGridLook: patch.zoomGrid.groupLook, zoomGridPaint: patch.zoomGrid.paint, zoomGridReveal: patch.zoomGrid.reveal ?? ctx.settings.zoomGridReveal, zoomGridTap: patch.zoomGrid.tap ?? ctx.settings.zoomGridTap, zoomGridOrder: patch.zoomGrid.order ?? ctx.settings.zoomGridOrder, zoomGridPer: patch.zoomGrid.per ?? ctx.settings.zoomGridPer } : {}),
 				}),
 			(canvas) => {
 				if (walker.walking(canvas)) walker.stop(canvas);
@@ -286,7 +298,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		};
 		ctx.onSettingsChange((next, prev) => {
 			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap) walker.refresh();
-			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers", "zoomGridActual", "zoomGridLook", "zoomGridPaint"] as const;
+			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers", "zoomGridActual", "zoomGridReveal", "zoomGridTap", "zoomGridOrder", "zoomGridPer", "zoomGridLook", "zoomGridPaint"] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
 
@@ -907,6 +919,31 @@ export const presentationModule = defineModule<PresentationSettings>({
 				.addOption("text", ctx.t("presentation.zoomGrid.text"))
 				.setValue(ctx.settings.zoomGridPaint)
 				.onChange((v) => ctx.updateSettings({ zoomGridPaint: v === "text" ? "text" : "fill" })),
+		);
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.reveal")).setDesc(ctx.t("presentation.zoomGrid.reveal.desc")).addDropdown((d) =>
+			d
+				.addOption("zoom", ctx.t("presentation.zoomGrid.reveal.zoom"))
+				.addOption("icon", ctx.t("presentation.zoomGrid.reveal.icon"))
+				.addOption("inline", ctx.t("presentation.zoomGrid.reveal.inline"))
+				.setValue(ctx.settings.zoomGridReveal)
+				.onChange((v) => ctx.updateSettings({ zoomGridReveal: v === "icon" || v === "inline" ? v : "zoom" })),
+		);
+		new Setting(el)
+			.setName(ctx.t("presentation.zoomGrid.tap"))
+			.addToggle((t) => t.setValue(ctx.settings.zoomGridTap).onChange((v) => ctx.updateSettings({ zoomGridTap: v })));
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.order")).setDesc(ctx.t("presentation.zoomGrid.order.desc")).addDropdown((d) =>
+			d
+				.addOption("rows", ctx.t("presentation.zoomGrid.order.rows"))
+				.addOption("columns", ctx.t("presentation.zoomGrid.order.columns"))
+				.setValue(ctx.settings.zoomGridOrder)
+				.onChange((v) => ctx.updateSettings({ zoomGridOrder: v === "columns" ? "columns" : "rows" })),
+		);
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.per")).addSlider((sl) =>
+			sl
+				.setLimits(1, 12, 1)
+				.setValue(ctx.settings.zoomGridPer)
+				.setDynamicTooltip()
+				.onChange((v) => ctx.updateSettings({ zoomGridPer: v })),
 		);
 		new Setting(el)
 			.setName(ctx.t("presentation.tocLassoMenu.name"))

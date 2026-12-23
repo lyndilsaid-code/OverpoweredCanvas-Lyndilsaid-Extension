@@ -2120,6 +2120,33 @@ export const toc: TutorialDefinition = {
 				}
 			},
 		},
+		{
+			// Session 12: sub-grids with a button on the card (and all at once, a tap), or small under the text.
+			title: "tut.toc.zoomModes.title",
+			body: "tut.toc.zoomModes.body",
+			task: "tut.toc.zoomModes.task",
+			touch: "tut.toc.zoomModes.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-mode") ?? null,
+			check: (rt) => !!tocEl(rt)?.hasClass("is-zoom-grid") && !!tocEl(rt)?.querySelector(".opc-zg-unpin"),
+			demo: async (rt) => {
+				if (!tocEl(rt)?.hasClass("is-zoom-grid")) {
+					if (tocEl(rt)) rt.command("presentation:toc");
+					await rt.wait(300);
+					rt.select(["t-root"]);
+					rt.command("presentation:zoom-grid");
+					await rt.wait(900);
+				}
+				if (!tocEl(rt)?.querySelector(".opc-zg-pin")) {
+					tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-mode")?.click();
+					await rt.wait(300);
+					// Second item: "With a button on the card".
+					activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item")[1]?.click();
+					await rt.wait(500);
+				}
+				tocEl(rt)?.querySelector<HTMLElement>(".opc-zg-pin")?.click();
+				await rt.wait(500);
+			},
+		},
 		{ title: "tut.toc.end.title", body: "tut.toc.end.body" },
 	],
 };
