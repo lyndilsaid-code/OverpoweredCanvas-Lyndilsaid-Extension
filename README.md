@@ -547,6 +547,16 @@ kept in the same note, in a hidden comment section at its end, so the note's own
 **Text looks** (off by default, setting and bar button): Headings, Textbook, Essay or Light notes make an outline read like
 a normal text, only on screen; what a line has of its own stays above the look. **Headings of what goes on below** (in
 the converted parts' options) chooses whether those headings go on under the section's heading or start again from H1.
+Windows (index, symbols, menus) stay inside the screen and move by their top bar and resize from their corner; the
+index keeps the headings' colors; a **Justify** button on the bar; **This line alone** can also show the line **as a
+title** (it becomes the first heading, its children start the outline); an empty annotation opens ready to type (pencil
+button). With columns or pages side by side, an **arrow** at each column's end goes to the next column's start and back
+(animated; both can be turned off). Word marks: backgrounds are drawn under the words, a box stops at an underline,
+nearly closed loops with corners become boxes, the mark is as thick as the stroke, and with the pen in hand a finger tap
+on a mark opens its menu. **Line or break before this** in a line's tools puts in your own line (color and thickness,
+tap it to change or remove) or a page or column break; empty room on a page shows a small ornament. Pictures stay
+small on the page; a tap opens one alone with unlimited zoom (pinch, wheel, + and −; double tap fits, ×, Esc or a tap
+beside it closes).
 The same forms on the Infinite paper: select a card (with its children) or cards with the lasso and press **Show as**:
 mind maps, the tree and the diagram arrange the cards themselves and join mothers to children, the grid puts each
 branch in a framed column, the two tables make a card holding the table, tied to the cards both ways (room between
@@ -932,6 +942,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text look** on the bar; **This line alone** in a line's tools |
+| (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
+| Esc, wheel, (none: tap / pinch) | Enhanced Markdown: tap a picture to open it alone; pinch, wheel or + / − zoom without limit; double tap fits; ×, Esc or a tap beside it closes |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |

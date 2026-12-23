@@ -73,7 +73,9 @@ export class ConvView {
 		const cellOf = (i: number) => this.conv.cells?.[cellKey(blocks, i)];
 		// A line's children: they hang from a box of the mother's text (not for the column table: only the children, as columns).
 		const whole = mother !== undefined && blocks[mother] && kind !== "columns" ? motherTree(convTree(blocks, from, to), mother) : convTree(blocks, from, to);
-		const pruned = pruneTree(whole, kind === "columns" ? 0 : style.depth, (i) => !!cellOf(i)?.cut);
+		// A Mermaid chart shows every line under it, so nothing goes on after it (23 Dec: the lines showed
+		// again under the chart, as boxes).
+		const pruned = kind === "mermaid" ? { tree: whole, cuts: [] as number[], rest: new Map<number, number>() } : pruneTree(whole, kind === "columns" ? 0 : style.depth, (i) => !!cellOf(i)?.cut);
 		const tree = pruned.tree;
 		this.tree = tree;
 		this.cuts = pruned.cuts;

@@ -57,6 +57,33 @@ export interface InkFile {
 	marks?: WordMark[];
 	/** Annotations: the words each belongs to (their text is a hidden section of the note, session 8). */
 	notes?: NoteAnchor[];
+	/**
+	 * Breaks and lines put in by hand before a block (23 Dec): a new page, a new column, or a line
+	 * of its own thickness (px at the text size) and color. Only the view: the note's text is untouched.
+	 */
+	breaks?: UserBreak[];
+}
+
+export interface UserBreak {
+	id: string;
+	a: InkAnchor;
+	kind: "page" | "column" | "line";
+	size?: number;
+	color?: string;
+}
+
+const BREAK_KINDS = ["page", "column", "line"] as const;
+
+/** Breaks read back; anything unreadable is left out. */
+export function readBreaks(raw: unknown): UserBreak[] {
+	if (!Array.isArray(raw)) return [];
+	const out: UserBreak[] = [];
+	for (const r of raw as Partial<UserBreak>[]) {
+		const a = r?.a as Partial<{ b: string; n: number; line: number }> | undefined;
+		if (!r || typeof r.id !== "string" || !BREAK_KINDS.includes(r.kind as UserBreak["kind"]) || !a || typeof a.b !== "string") continue;
+		out.push({ id: r.id, a: { b: a.b, n: typeof a.n === "number" ? a.n : 0, line: typeof a.line === "number" ? a.line : 0 }, kind: r.kind as UserBreak["kind"], ...(typeof r.size === "number" && r.size > 0 ? { size: Math.min(24, r.size) } : {}), ...(typeof r.color === "string" && /^#[0-9a-f]{3,8}$/i.test(r.color) ? { color: r.color } : {}) });
+	}
+	return out;
 }
 
 /** Reads a saved ink file; anything unreadable is left out. */
@@ -93,6 +120,8 @@ export function readInk(raw: unknown): InkFile {
 		}
 	const notes = raw && typeof raw === "object" ? readNoteAnchors((raw as { notes?: unknown }).notes, readInk) : [];
 	if (notes.length) out.notes = notes;
+	const breaks = raw && typeof raw === "object" ? readBreaks((raw as { breaks?: unknown }).breaks) : [];
+	if (breaks.length) out.breaks = breaks;
 	const list = raw && typeof raw === "object" ? (raw as { strokes?: unknown }).strokes : null;
 	if (!Array.isArray(list)) return out;
 	for (const s of list) {

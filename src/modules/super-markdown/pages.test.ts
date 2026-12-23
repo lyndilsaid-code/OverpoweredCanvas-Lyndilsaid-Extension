@@ -141,3 +141,43 @@ describe("book mode, redone (23 Dec)", () => {
 		expect(sheetPositions(sheets, 40, false, true)).toEqual([{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 1600, y: 0 }, { x: 0, y: 1040 }]);
 	});
 });
+
+import { columnHops } from "./pages";
+describe("columnHops (arrows at the end of columns, 23 Dec)", () => {
+	it("two columns: from each column's end to the next column's start, then the next page", () => {
+		const f = fmt(2);
+		const r = flowSections([item("para", 500), item("para", 500), item("para", 500), item("para", 500)], [f], 10);
+		const hops = columnHops(r, [f], false);
+		expect(hops.map((h) => [h.from.sheet, h.from.x, h.to.sheet, h.to.x, h.to.y])).toEqual([
+			[0, 100, 0, 410, 100],
+			[0, 410, 1, 100, 100],
+			[1, 100, 1, 410, 100],
+		]);
+		expect(hops[0]!.from.y).toBe(600);
+	});
+	it("one column under one another: none; pages side by side: one per page", () => {
+		const f = fmt(1);
+		const r = flowSections([item("para", 700), item("para", 700), item("para", 700)], [f], 10);
+		expect(columnHops(r, [f], false)).toEqual([]);
+		expect(columnHops(r, [f], true).map((h) => [h.from.sheet, h.to.sheet])).toEqual([
+			[0, 1],
+			[1, 2],
+		]);
+	});
+});
+
+describe("breaks put in by hand (23 Dec)", () => {
+	it("a page break starts a new page; a column break the next column", () => {
+		const one = fmt(1);
+		const r = flowSections([item("para", 100), { ...item("para", 100), breakBefore: "page" }, item("para", 100)], [one], 10);
+		expect(r.placed.map((p) => p && p.sheet)).toEqual([0, 1, 1]);
+		const two = fmt(2);
+		const c = flowSections([item("para", 100), { ...item("para", 100), breakBefore: "column" }, item("para", 100), { ...item("para", 100), breakBefore: "column" }], [two], 10);
+		expect(c.placed.map((p) => p && [p.sheet, p.x])).toEqual([
+			[0, 100],
+			[0, 410],
+			[0, 410],
+			[1, 100],
+		]);
+	});
+});
