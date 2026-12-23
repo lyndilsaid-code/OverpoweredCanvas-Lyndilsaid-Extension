@@ -1,0 +1,115 @@
+/* 3D view (23 Dec, session 15): cards in space over a deep background. */
+body.opc-mod-space-3d .opc-3d {
+	position: absolute;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--background-primary) 70%, var(--interactive-accent) 8%), var(--background-secondary) 75%);
+	outline: none;
+}
+body.opc-mod-space-3d .opc-3d-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+	z-index: 2;
+}
+body.opc-mod-space-3d .opc-3d-path {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+body.opc-mod-space-3d .opc-3d-crumb {
+	cursor: pointer;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-space-3d .opc-3d-crumb:hover {
+	color: var(--text-accent);
+}
+body.opc-mod-space-3d .opc-3d-sep {
+	margin: 0 0.4em;
+	color: var(--text-faint);
+}
+body.opc-mod-space-3d .opc-3d-tools {
+	display: flex;
+	gap: 2px;
+	flex-wrap: wrap;
+}
+body.opc-mod-space-3d .opc-3d-tools .is-active {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+body.opc-mod-space-3d .opc-3d-stage {
+	position: relative;
+	flex: 1;
+	overflow: hidden;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+}
+body.opc-mod-space-3d .opc-3d-lines {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 0;
+}
+body.opc-mod-space-3d .opc-3d-line {
+	stroke: var(--text-muted);
+	stroke-linecap: round;
+}
+body.opc-mod-space-3d .opc-3d-line.is-dim {
+	stroke: var(--text-faint);
+	stroke-dasharray: 2 6;
+}
+body.opc-mod-space-3d .opc-3d-cards {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+/* A card in space: its face, always turned toward the eye (placed by our projection). */
+body.opc-mod-space-3d .opc-3d .opc-3d-card.opc-columns-card {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	margin: 0;
+	opacity: 1;
+	pointer-events: auto;
+	cursor: pointer;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+	will-change: transform;
+	background: var(--background-primary);
+}
+body.opc-mod-space-3d .opc-3d .opc-3d-card.is-dim {
+	filter: grayscale(0.7);
+}
+body.opc-mod-space-3d .opc-3d .opc-3d-card.is-dim > * {
+	opacity: 0.35;
+}
+/* Far away: a small chip in the card's color, no text. */
+body.opc-mod-space-3d .opc-3d .opc-3d-card.opc-columns-card.is-far {
+	width: 24px !important;
+	height: 24px;
+	min-width: 0;
+	padding: 0;
+	border-radius: 50%;
+	overflow: hidden;
+	background: var(--opc-card-color, var(--text-muted)) !important;
+	box-shadow: none;
+}
+body.opc-mod-space-3d .opc-3d .opc-3d-card.is-far > * {
+	display: none;
+}
+body.opc-mod-space-3d .opc-3d-empty {
+	padding: var(--size-4-8);
+	color: var(--text-muted);
+	pointer-events: none;
+}

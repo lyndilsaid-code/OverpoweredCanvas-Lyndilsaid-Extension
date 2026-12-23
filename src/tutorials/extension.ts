@@ -1065,4 +1065,78 @@ const gridPages: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, home];
+// ---------- 3D view (23 Dec, session 15) ----------
+
+const spEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-3d");
+const openSp = async (rt: TutorialRuntime) => {
+	if (spEl(rt)) return;
+	rt.select([]);
+	rt.command("space-3d:open");
+	await rt.wait(600);
+};
+
+const space3d: TutorialDefinition = {
+	id: "space-3d",
+	icon: "box",
+	title: "tut.sp.title",
+	summary: "tut.sp.summary",
+	modules: ["presentation", "space-3d"],
+	restoreSettings: [
+		{ module: "space-3d", key: "layout" },
+		{ module: "space-3d", key: "autoSpin" },
+	],
+	board: (t) => ({
+		nodes: [
+			card("sp-root", t("tut.sp.board.root"), 0, 200, 220, 70, { color: "5" }),
+			card("sp-a", t("tut.sp.board.plants"), 320, 60, 200, 60, { color: "4" }),
+			card("sp-b", t("tut.sp.board.animals"), 320, 200, 200, 60, { color: "2" }),
+			card("sp-c", t("tut.sp.board.fungi"), 320, 340, 200, 60, { color: "6" }),
+			card("sp-a1", t("tut.sp.board.trees"), 620, 0, 220, 60),
+			card("sp-a2", t("tut.sp.board.flowers"), 620, 80, 220, 60),
+			card("sp-b1", t("tut.sp.board.birds"), 620, 180, 220, 60),
+			card("sp-b2", t("tut.sp.board.fish"), 620, 260, 220, 60),
+		],
+		edges: [
+			edge("sp-e1", "sp-root", "right", "sp-a", "left"),
+			edge("sp-e2", "sp-root", "right", "sp-b", "left"),
+			edge("sp-e3", "sp-root", "right", "sp-c", "left"),
+			edge("sp-e4", "sp-a", "right", "sp-a1", "left"),
+			edge("sp-e5", "sp-a", "right", "sp-a2", "left"),
+			edge("sp-e6", "sp-b", "right", "sp-b1", "left"),
+			edge("sp-e7", "sp-b", "right", "sp-b2", "left"),
+		],
+	}),
+	steps: [
+		{ title: "tut.sp.s1.title", body: "tut.sp.s1.body" },
+		{
+			title: "tut.sp.open.title",
+			body: "tut.sp.open.body",
+			task: "tut.sp.open.task",
+			touch: "tut.sp.open.touch",
+			check: (rt) => !!spEl(rt),
+			demo: (rt) => openSp(rt),
+		},
+		{
+			title: "tut.sp.fly.title",
+			body: "tut.sp.fly.body",
+			task: "tut.sp.fly.task",
+			touch: "tut.sp.fly.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>('.opc-3d-card[data-id="sp-b"]') ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector('.opc-3d-crumb[data-id="sp-b"]'),
+			demo: async (rt) => {
+				await openSp(rt);
+				const el = spEl(rt)?.querySelector<HTMLElement>('.opc-3d-card[data-id="sp-b"]');
+				const stage = spEl(rt)?.querySelector<HTMLElement>(".opc-3d-stage");
+				if (!el || !stage) return;
+				const r = el.getBoundingClientRect();
+				const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, pointerId: 7, isPrimary: true };
+				stage.dispatchEvent(new PointerEvent("pointerdown", at));
+				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
+				await rt.wait(800);
+			},
+		},
+		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, space3d, home];
