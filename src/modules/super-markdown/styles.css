@@ -424,8 +424,13 @@ body.opc-mod-super-markdown .opc-smd-body .opc-smd-body img {
 	vertical-align: top;
 	margin: 0.2em 0.3em 0.2em 0;
 }
-body.opc-mod-super-markdown .opc-smd-body .image-embed img {
-	max-height: 12em;
+body.opc-mod-super-markdown .opc-smd-body .image-embed img,
+body.opc-mod-super-markdown .opc-smd-body img {
+	/* Small on the page (23 Dec): a tap opens the picture alone, to zoom in without limit. */
+	max-height: 7em;
+	max-width: min(45%, 16em);
+	object-fit: contain;
+	cursor: zoom-in;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 6px;
 }
@@ -681,23 +686,23 @@ body.opc-mod-super-markdown .opc-smd-piece {
 body.opc-mod-super-markdown .opc-smd-filler {
 	position: absolute;
 	box-sizing: border-box;
-	border: 2px dashed var(--background-modifier-border-hover, rgba(128, 128, 128, 0.45));
-	border-radius: 10px;
 	pointer-events: none;
-	opacity: 0.7;
+	opacity: 0.55;
 }
-/* One picture for every frame (the same arrow, never copies of an image): "the text goes on below". */
+/* One picture for every frame (never copies of an image): an ornament that points down, "the text
+   goes on below" (23 Dec: the dashed box with an arrow was plain). Drawn in the text's own faint
+   color, so it suits the page's background and theme. */
 body.opc-mod-super-markdown .opc-smd-filler::after {
 	content: "";
 	position: absolute;
 	left: 50%;
 	top: 50%;
-	width: 40px;
-	height: min(56px, 80%);
+	width: min(78%, 320px);
+	height: min(80%, 128px);
 	transform: translate(-50%, -50%);
-	background-color: var(--text-faint, #999);
-	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M5 14l7 7 7-7'/%3E%3C/svg%3E") center / contain no-repeat;
-	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M5 14l7 7 7-7'/%3E%3C/svg%3E") center / contain no-repeat;
+	background-color: var(--opc-smd-filler-color, var(--text-faint, #999));
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 120' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E %3Cpath d='M36 18H264' stroke-width='2'/%3E %3Cpath d='M60 26H240' stroke-width='1.5'/%3E %3Cpath d='M150 26V84'/%3E %3Cpath d='M150 116L136 88Q150 95 164 88Z' fill='black'/%3E %3Cpath d='M150 40C122 40 112 22 88 24C66 26 62 50 79 54C92 57 98 43 88 37'/%3E %3Cpath d='M150 40C178 40 188 22 212 24C234 26 238 50 221 54C208 57 202 43 212 37'/%3E %3Cpath d='M150 64C126 66 108 82 84 76C64 71 62 92 79 95C90 97 94 86 86 82'/%3E %3Cpath d='M150 64C174 66 192 82 216 76C236 71 238 92 221 95C210 97 206 86 214 82'/%3E %3Cpath d='M79 54C58 64 36 56 28 40'/%3E %3Cpath d='M221 54C242 64 264 56 272 40'/%3E %3Cpath d='M112 33q9 -13 21 -8q-9 12 -21 8z' fill='black' stroke-width='1'/%3E %3Cpath d='M188 33q-9 -13 -21 -8q9 12 21 8z' fill='black' stroke-width='1'/%3E %3Cpath d='M112 72q10 10 22 4q-10 -10 -22 -4z' fill='black' stroke-width='1'/%3E %3Cpath d='M188 72q-10 10 -22 4q10 -10 22 -4z' fill='black' stroke-width='1'/%3E %3Cpath d='M150 44l-7 9l7 9l7 -9z' fill='black' stroke-width='1'/%3E %3Ccircle cx='26' cy='38' r='3.5' fill='black' stroke='none'/%3E %3Ccircle cx='274' cy='38' r='3.5' fill='black' stroke='none'/%3E %3Ccircle cx='150' cy='10' r='3' fill='black' stroke='none'/%3E %3Ccircle cx='60' cy='86' r='2.5' fill='black' stroke='none'/%3E %3Ccircle cx='240' cy='86' r='2.5' fill='black' stroke='none'/%3E %3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 120' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E %3Cpath d='M36 18H264' stroke-width='2'/%3E %3Cpath d='M60 26H240' stroke-width='1.5'/%3E %3Cpath d='M150 26V84'/%3E %3Cpath d='M150 116L136 88Q150 95 164 88Z' fill='black'/%3E %3Cpath d='M150 40C122 40 112 22 88 24C66 26 62 50 79 54C92 57 98 43 88 37'/%3E %3Cpath d='M150 40C178 40 188 22 212 24C234 26 238 50 221 54C208 57 202 43 212 37'/%3E %3Cpath d='M150 64C126 66 108 82 84 76C64 71 62 92 79 95C90 97 94 86 86 82'/%3E %3Cpath d='M150 64C174 66 192 82 216 76C236 71 238 92 221 95C210 97 206 86 214 82'/%3E %3Cpath d='M79 54C58 64 36 56 28 40'/%3E %3Cpath d='M221 54C242 64 264 56 272 40'/%3E %3Cpath d='M112 33q9 -13 21 -8q-9 12 -21 8z' fill='black' stroke-width='1'/%3E %3Cpath d='M188 33q-9 -13 -21 -8q9 12 21 8z' fill='black' stroke-width='1'/%3E %3Cpath d='M112 72q10 10 22 4q-10 -10 -22 -4z' fill='black' stroke-width='1'/%3E %3Cpath d='M188 72q-10 10 -22 4q10 -10 22 -4z' fill='black' stroke-width='1'/%3E %3Cpath d='M150 44l-7 9l7 9l7 -9z' fill='black' stroke-width='1'/%3E %3Ccircle cx='26' cy='38' r='3.5' fill='black' stroke='none'/%3E %3Ccircle cx='274' cy='38' r='3.5' fill='black' stroke='none'/%3E %3Ccircle cx='150' cy='10' r='3' fill='black' stroke='none'/%3E %3Ccircle cx='60' cy='86' r='2.5' fill='black' stroke='none'/%3E %3Ccircle cx='240' cy='86' r='2.5' fill='black' stroke='none'/%3E %3C/svg%3E") center / contain no-repeat;
 }
 body.opc-mod-super-markdown .opc-smd-pop-note {
 	font-size: var(--font-ui-smaller);
@@ -1050,4 +1055,158 @@ body.opc-mod-super-markdown .opc-smd-zg-pin {
 body.opc-mod-super-markdown .opc-smd-zg-pin svg {
 	width: 100%;
 	height: 100%;
+}
+
+/* Zoom "as a title" (23 Dec): the zoomed line looks like a level 1 heading, headings under it go up */
+body.opc-mod-super-markdown .opc-smd-block.is-item[data-zoom-h="1"] .opc-smd-body,
+body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="1"] :is(h1, h2, h3, h4, h5, h6) {
+	font-size: var(--h1-size, 2em);
+	font-weight: var(--h1-weight, 700);
+	line-height: var(--h1-line-height, 1.2);
+}
+body.opc-mod-super-markdown .opc-smd-block.is-item[data-zoom-h="1"] .opc-smd-gutter { display: none; }
+body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="2"] :is(h1, h2, h3, h4, h5, h6) { font-size: var(--h2-size, 1.6em); }
+body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="3"] :is(h1, h2, h3, h4, h5, h6) { font-size: var(--h3-size, 1.37em); }
+body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="4"] :is(h1, h2, h3, h4, h5, h6) { font-size: var(--h4-size, 1.25em); }
+body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="5"] :is(h1, h2, h3, h4, h5, h6) { font-size: var(--h5-size, 1.12em); }
+
+/* Windows stay inside the view, scroll inside, move by their grip and resize from their corner (23 Dec) */
+body.opc-mod-super-markdown .opc-smd-pop {
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding-top: 16px;
+}
+body.opc-mod-super-markdown .opc-smd-pop > .opc-smd-pop-grip {
+	position: absolute;
+	top: 3px;
+	left: 50%;
+	transform: translateX(-50%);
+	width: 44px;
+	height: 10px;
+	border-radius: 5px;
+	background: var(--background-modifier-border);
+	cursor: grab;
+	touch-action: none;
+	flex: none;
+}
+body.opc-mod-super-markdown .opc-smd-pop > .opc-smd-pop-grip::after {
+	content: "";
+	position: absolute;
+	inset: -10px -14px;
+}
+body.opc-mod-super-markdown .opc-smd-pop > .opc-smd-pop-corner {
+	position: sticky;
+	align-self: flex-end;
+	margin-top: auto;
+	bottom: -6px;
+	right: -6px;
+	width: 22px;
+	height: 22px;
+	min-height: 22px;
+	flex: none;
+	cursor: nwse-resize;
+	touch-action: none;
+	background: linear-gradient(135deg, transparent 50%, var(--background-modifier-border) 50% 60%, transparent 60% 70%, var(--background-modifier-border) 70% 80%, transparent 80%);
+}
+body.opc-mod-super-markdown .opc-smd-pop.is-sized { max-width: none; box-sizing: border-box; }
+/* Long choices wrap instead of running out of the window */
+body.opc-mod-super-markdown .opc-smd-pop .opc-smd-choice {
+	white-space: normal;
+	height: auto;
+	text-align: left;
+	line-height: 1.3;
+	padding-top: 6px;
+	padding-bottom: 6px;
+}
+body.opc-mod-super-markdown .opc-smd-pop .opc-smd-pop-row { flex-wrap: wrap; }
+body.opc-mod-super-markdown .opc-smd-pop .opc-smd-pop-title { white-space: normal; }
+
+/* Arrows at the end of each column to the next one's start, and back (23 Dec) */
+body.opc-mod-super-markdown .opc-smd-col-hop {
+	position: absolute;
+	z-index: 4;
+	transform: translateX(-50%);
+	width: 30px;
+	height: 22px;
+	padding: 0;
+	border-radius: 11px;
+	color: var(--text-accent);
+	background: color-mix(in srgb, var(--background-primary) 80%, transparent);
+	border: 1px solid color-mix(in srgb, var(--text-accent) 40%, transparent);
+	box-shadow: none;
+	opacity: 0.75;
+}
+body.opc-mod-super-markdown .opc-smd-col-hop:hover { opacity: 1; }
+body.opc-mod-super-markdown .opc-smd-col-hop svg { width: 15px; height: 15px; }
+
+/* Mark backgrounds under the words: blended, so the text keeps its own color (23 Dec) */
+body.opc-mod-super-markdown .opc-smd-ink.opc-smd-ink-under {
+	z-index: 2;
+	mix-blend-mode: multiply;
+}
+body.opc-mod-super-markdown .opc-smd-ink.opc-smd-ink-under.is-dark {
+	mix-blend-mode: screen;
+}
+
+/* Lines and breaks put in by hand (23 Dec) */
+body.opc-mod-super-markdown .opc-smd-user-line {
+	position: absolute;
+	left: 0;
+	right: 0;
+	border-radius: 2px;
+	cursor: pointer;
+}
+body.opc-mod-super-markdown .opc-smd-user-line::after {
+	content: "";
+	position: absolute;
+	inset: -8px 0;
+}
+body.opc-mod-super-markdown .opc-smd-user-break {
+	position: absolute;
+	left: -30px;
+	top: 0;
+	width: 22px;
+	height: 22px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 6px;
+	color: var(--text-faint);
+	border: 1px dashed var(--background-modifier-border-hover, rgba(128, 128, 128, 0.5));
+	cursor: pointer;
+}
+body.opc-mod-super-markdown .opc-smd-user-break svg { width: 14px; height: 14px; }
+
+/* A picture opened alone: it fills the view, zooms without limit (23 Dec) */
+body.opc-mod-super-markdown .opc-smd-image-view {
+	position: absolute;
+	inset: 0;
+	z-index: 40;
+	overflow: hidden;
+	touch-action: none;
+	background: color-mix(in srgb, var(--background-primary) 92%, transparent);
+	backdrop-filter: blur(2px);
+}
+body.opc-mod-super-markdown .opc-smd-image-view > img {
+	position: absolute;
+	left: 0;
+	top: 0;
+	max-width: none;
+	max-height: none;
+	transform-origin: 0 0;
+	user-select: none;
+	-webkit-user-drag: none;
+	image-rendering: auto;
+	box-shadow: 0 6px 30px rgba(0, 0, 0, 0.3);
+}
+body.opc-mod-super-markdown .opc-smd-image-bar {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+	display: flex;
+	gap: 4px;
+	padding: 4px;
+	border-radius: 10px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
 }

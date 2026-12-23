@@ -54,6 +54,8 @@ export interface SectionItem {
 	fill?: boolean;
 	/** Book mode: it starts a block of text of its own (a paragraph, a top list item), a dashed line above it. */
 	starts?: boolean;
+	/** A break put in by hand before it (23 Dec): it starts a new page, or the next column. */
+	breakBefore?: "page" | "column";
 }
 
 /**
@@ -185,6 +187,13 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 				sheets[sheet] = { section: it.section, width: f.width, height: f.height };
 			}
 		}
+		// A page break by hand: what follows starts a new page.
+		if (it.breakBefore && y > 0 && (it.breakBefore === "page" || spans(f, it.kind, it.level) || f.columns <= 1)) {
+			// The room a break by hand leaves gets the same ornament as any other empty space.
+			const room = area() - y - em;
+			if (room > em * 3 && !f.continuous) fillers.push({ sheet, x: f.margin, y: topOf(f) + y + em / 2, w: f.width - f.margin * 2, h: room });
+			newSheet(it.section);
+		}
 		const text = f.width - f.margin * 2;
 		if (spans(f, it.kind, it.level)) {
 			// Across the page, under the row before it.
@@ -245,7 +254,7 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 		while (j < items.length) {
 			const b = items[j]!;
 			if (!b.hidden) {
-				if (b.section !== it.section || spans(f, b.kind, b.level)) break;
+				if (b.section !== it.section || spans(f, b.kind, b.level) || (b.breakBefore === "page" && run.length)) break;
 				run.push(j);
 			}
 			j++;
@@ -291,6 +300,11 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			y = rowTop + used.bottom;
 			prev = used.last;
 			if (!queue.length) break;
+			if (items[queue[0]!.k]!.breakBefore === "page" && queue[0]!.from === 0) {
+				newSheet(items[queue[0]!.k]!.section);
+				rowTop = 0;
+				continue;
+			}
 			if (book && y + rowGap + em * 3 <= area()) {
 				// Another row of the same section, under a line.
 				rules.push({ kind: "row", sheet, x: f.margin, y: topOf(f) + y + rowGap / 2, len: f.width - f.margin * 2, group });
@@ -357,6 +371,11 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 		while (idx < queue.length) {
 			const k = queue[idx]!.k;
 			const it = items[k]!;
+			// A column break by hand: it starts the next column (after the last one, the next row or page).
+			if (it.breakBefore === "column" && from === 0 && h > 0 && placed[k] === null) {
+				if (col + 1 >= n) return done(queue.slice(idx));
+				nextColumn(0, { ...it, fill: false });
+			}
 			const rem = it.height - from;
 			const limit = col === n - 1 ? last : cap;
 			const g = h === 0 ? 0 : gapBefore(it.kind, p) * em;
@@ -465,4 +484,56 @@ export function readLayout(raw: unknown): NoteLayout | undefined {
 		}
 	}
 	return out;
+}
+
+/** A jump of the reading order to another column or page: from the bottom of one run to the top of the next. */
+export interface ColumnHop {
+	from: { sheet: number; x: number; y: number; w: number };
+	to: { sheet: number; x: number; y: number; w: number };
+}
+
+/**
+ * Where the reading goes on in another column (23 Dec): the end of each column, and of each page
+ * when pages lie side by side (rows of three, or across). Blocks across the page (book headings)
+ * start a new run; a column after such a block is not a jump. One column of pages under one
+ * another has none (the next page is just below).
+ */
+export function columnHops(flow: Pick<SectionFlow, "placed" | "pieces" | "sheets">, formats: readonly PageFormatSpec[], sideBySide: boolean): ColumnHop[] {
+	type Run = { sheet: number; key: string; x: number; w: number; top: number; bottom: number };
+	const runs: Run[] = [];
+	const pieces = new Map<number, Piece[]>();
+	for (const pc of flow.pieces) pieces.set(pc.index, [...(pieces.get(pc.index) ?? []), pc]);
+	const add = (sheet: number, x: number, y: number, w: number, h: number) => {
+		const info = flow.sheets[sheet];
+		const f = info ? formats[info.section] : undefined;
+		if (!f || h <= 0) return;
+		const cw = columnWidth(f);
+		const left = f.margin;
+		const across = f.columns > 1 && w > cw + 1;
+		const col = across ? -1 : f.columns > 1 ? Math.max(0, Math.min(f.columns - 1, Math.floor((x - left + f.gap / 2) / (cw + f.gap)))) : 0;
+		const key = across ? `${sheet}:span:${y}` : `${sheet}:${col}`;
+		const cx = across ? left : left + col * (cw + f.gap);
+		const last = runs[runs.length - 1];
+		if (last && last.key === key) {
+			last.bottom = Math.max(last.bottom, y + h);
+			return;
+		}
+		runs.push({ sheet, key, x: cx, w: across ? f.width - f.margin * 2 : cw, top: y, bottom: y + h });
+	};
+	flow.placed.forEach((p, i) => {
+		if (p) add(p.sheet, p.x, p.y, p.w, p.h);
+		for (const pc of (pieces.get(i) ?? []).sort((a, b) => a.from - b.from)) add(pc.sheet, pc.x, pc.y, pc.w, pc.h);
+	});
+	const hops: ColumnHop[] = [];
+	for (let k = 1; k < runs.length; k++) {
+		const a = runs[k - 1]!;
+		const b = runs[k]!;
+		if (a.key.includes(":span:") || b.key.includes(":span:")) continue;
+		const fa = formats[flow.sheets[a.sheet]?.section ?? 0];
+		const fb = formats[flow.sheets[b.sheet]?.section ?? 0];
+		const multi = (fa?.columns ?? 1) > 1 || (fb?.columns ?? 1) > 1;
+		if (!multi && !(sideBySide && a.sheet !== b.sheet)) continue;
+		hops.push({ from: { sheet: a.sheet, x: a.x, y: a.bottom, w: a.w }, to: { sheet: b.sheet, x: b.x, y: b.top, w: b.w } });
+	}
+	return hops;
 }

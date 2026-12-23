@@ -23,7 +23,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps", "colArrows", "colAnim"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -84,6 +84,8 @@ const DEFAULTS: SuperMdSettings = {
 	zoomMode: "alone",
 	widthMode: "fit",
 	continuous: false,
+	colArrows: true,
+	colAnim: true,
 	justify: false,
 	preset: "none",
 	marginTop: 19,
@@ -162,9 +164,13 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			boxStyle: (BOX_STYLES as readonly string[]).includes(s.boxStyle as string) ? (s.boxStyle as SuperMdSettings["boxStyle"]) : d.boxStyle,
 			markFill: s.markFill === "yellow" || s.markFill === "auto" ? s.markFill : "none",
 			reanchor: typeof s.reanchor === "boolean" ? s.reanchor : d.reanchor,
-			zoomMode: s.zoomMode === "hide" ? "hide" : "alone",
+			zoomMode: s.zoomMode === "hide" || s.zoomMode === "title" ? s.zoomMode : "alone",
 			widthMode: s.widthMode === "text" || s.widthMode === "free" ? s.widthMode : "fit",
 			continuous: typeof s.continuous === "boolean" ? s.continuous : d.continuous,
+			colArrows: typeof s.colArrows === "boolean" ? s.colArrows : d.colArrows,
+			...(typeof s.lineSize === "number" && s.lineSize >= 1 && s.lineSize <= 24 ? { lineSize: s.lineSize } : {}),
+			...(typeof s.lineColor === "string" && COLOR.test(s.lineColor) ? { lineColor: s.lineColor } : {}),
+			colAnim: typeof s.colAnim === "boolean" ? s.colAnim : d.colAnim,
 			justify: typeof s.justify === "boolean" ? s.justify : d.justify,
 			preset: readPreset(s.preset),
 			// Before these existed the one margin went all round: kept as it was.
@@ -333,6 +339,14 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setDesc(t("superMd.continuous.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.continuous).onChange((v) => void ctx.updateSettings({ continuous: v })));
 		new Setting(el)
+			.setName(t("superMd.colArrows.name"))
+			.setDesc(t("superMd.colArrows.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.colArrows).onChange((v) => void ctx.updateSettings({ colArrows: v })));
+		new Setting(el)
+			.setName(t("superMd.colAnim.name"))
+			.setDesc(t("superMd.colAnim.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.colAnim).onChange((v) => void ctx.updateSettings({ colAnim: v })));
+		new Setting(el)
 			.setName(t("superMd.justify.name"))
 			.addToggle((tg) => tg.setValue(ctx.settings.justify).onChange((v) => void ctx.updateSettings({ justify: v })));
 		new Setting(el)
@@ -453,7 +467,8 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.addDropdown((d) => {
 				d.addOption("alone", t("superMd.zoom.alone"));
 				d.addOption("hide", t("superMd.zoom.hide"));
-				d.setValue(ctx.settings.zoomMode).onChange((v) => void ctx.updateSettings({ zoomMode: v === "hide" ? "hide" : "alone" }));
+				d.addOption("title", t("superMd.zoom.title"));
+				d.setValue(ctx.settings.zoomMode).onChange((v) => void ctx.updateSettings({ zoomMode: v === "hide" || v === "title" ? v : "alone" }));
 			});
 		new Setting(el)
 			.setName(t("superMd.scale.name"))

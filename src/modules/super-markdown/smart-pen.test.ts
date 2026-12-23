@@ -73,3 +73,29 @@ describe("half box (session 9)", () => {
 		expect(recognize(line(40, 140, 21), words, 16, all)?.kind).toBe("underline");
 	});
 });
+
+import { loopShape } from "./smart-pen";
+describe("loopShape (23 Dec: rectangles came out as ellipses)", () => {
+	const rect = (w: number, h: number, round: number) => {
+		// A hand-drawn rectangle: straight sides, corners rounded a little, a small overshoot.
+		const pts: { x: number; y: number }[] = [];
+		const side = (x0: number, y0: number, x1: number, y1: number) => {
+			for (let i = 0; i <= 10; i++) pts.push({ x: x0 + ((x1 - x0) * i) / 10, y: y0 + ((y1 - y0) * i) / 10 });
+		};
+		side(round, 0, w - round, 0);
+		side(w, round, w, h - round);
+		side(w - round, h, round, h);
+		side(0, h - round, 0, round);
+		pts.push({ x: round + 4, y: -1 });
+		return pts;
+	};
+	const ellipse = (w: number, h: number) => Array.from({ length: 41 }, (_, i) => ({ x: w / 2 + (w / 2) * Math.cos((i / 40) * Math.PI * 2), y: h / 2 + (h / 2) * Math.sin((i / 40) * Math.PI * 2) }));
+	it("a rectangle with slightly rounded corners is a box", () => {
+		expect(loopShape(rect(200, 50, 8))).toBe("box");
+		expect(loopShape(rect(120, 40, 5))).toBe("box");
+	});
+	it("an ellipse stays an ellipse", () => {
+		expect(loopShape(ellipse(200, 50))).toBe("ellipse");
+		expect(loopShape(ellipse(80, 60))).toBe("ellipse");
+	});
+});

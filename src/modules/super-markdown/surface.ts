@@ -11,6 +11,8 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { openImageView } from "./image-view";
+import { watchWindows } from "./pop-window";
 import type { Component } from "obsidian";
 import { setIcon } from "obsidian";
 import type { Translate } from "../../i18n";
@@ -21,8 +23,8 @@ import { navControl } from "../../ui/nav-controls";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
-import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
-import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
+import { columnHops, columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
+import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type UserBreak, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
 import { presetLook, TEXT_PRESETS, type TextPreset } from "./presets";
 import { readNotes, removeNote, shownText, writeNote } from "./notes";
@@ -82,7 +84,7 @@ export interface SurfaceSettings {
 	/** One size for everything (text, headings, symbols): times the text size. */
 	scale: number;
 	/** Zoom on a block: shown as if it were the whole note (levels counted again from it), or only the rest hidden. */
-	zoomMode: "alone" | "hide";
+	zoomMode: "alone" | "hide" | "title";
 	/** Phase 3, for notes without their own: landscape sheets, columns, book mode, pages going down or across. */
 	landscape: boolean;
 	columns: number;
@@ -129,6 +131,12 @@ export interface SurfaceSettings {
 	widthMode: "fit" | "text" | "free";
 	/** No pages: the whole note on one sheet as tall as the text. */
 	continuous: boolean;
+	/** The last thickness (px at the text size) and color given to a line put in by hand (23 Dec). */
+	lineSize?: number;
+	lineColor?: string;
+	/** Arrows at each column's end to the next column's start (and back), 23 Dec; moving there animated. */
+	colArrows: boolean;
+	colAnim: boolean;
 	justify: boolean;
 	/** Session 8: how the outline reads (only the view). */
 	preset: TextPreset;
@@ -223,7 +231,7 @@ interface TapGesture {
 	side?: number;
 }
 
-type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] };
+type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] } | { kind: "breaks"; before: UserBreak[]; after: UserBreak[] };
 
 const MIN_ZOOM = 0.05;
 /** A press that moves less than this (px) is a tap. */
@@ -432,6 +440,9 @@ export class MdSurface {
 		// Focusable, for Ctrl/Cmd+Z and Page Up / Page Down.
 		this.el.tabIndex = -1;
 		this.desk = this.el.createDiv({ cls: "opc-smd-desk" });
+		// Backgrounds of marks go under the words (23 Dec): their own canvas, blended so the text shows
+		// through untouched (multiply on a light page, screen on a dark one).
+		this.under = this.el.createEl("canvas", { cls: "opc-smd-ink opc-smd-ink-under" });
 		this.ink = this.el.createEl("canvas", { cls: "opc-smd-ink" });
 		this.measure = this.el.createDiv({ cls: "opc-smd-sheet opc-smd-measure markdown-rendered" });
 		this.bar = this.el.createDiv({ cls: "opc-smd-bar" });
@@ -440,6 +451,7 @@ export class MdSurface {
 		this.lineBar = this.el.createDiv({ cls: "opc-smd-linebar" });
 		this.dropLine = this.el.createDiv({ cls: "opc-smd-dropline" });
 		this.ghost = this.el.createDiv({ cls: "opc-smd-ghost" });
+		this.unwatchWindows = watchWindows(this.el);
 		if (start && typeof start.z === "number" && start.z > 0) {
 			this.cam = { x: start.x ?? 0, y: start.y ?? 0, z: start.z };
 			this.fitted = true;
@@ -470,8 +482,12 @@ export class MdSurface {
 		});
 	}
 
+	private unwatchWindows: () => void;
+	private readonly under: HTMLCanvasElement;
+
 	destroy(): void {
 		this.destroyed = true;
+		this.unwatchWindows();
 		this.closeNote();
 		this.commitEdit();
 		this.resize.disconnect();
@@ -600,17 +616,37 @@ export class MdSurface {
 		this.draw();
 	}
 
+	/**
+	 * How a zoomed part is indented again: nothing when only the rest is hidden; from its first
+	 * line ("as if alone"); or with that line as a title, its children starting the outline.
+	 */
+	private zoomShift(): { shift: number; title: boolean; headShift: number } {
+		const z = this.zoomRange();
+		const mode = this.settings.zoomMode;
+		if (!z || mode === "hide") return { shift: 0, title: false, headShift: 0 };
+		const zb = zoomBlocks(this.blocks, z.from, z.to);
+		const first = this.blocks[z.from];
+		if (mode !== "title") return { shift: zb.depth, title: false, headShift: 0 };
+		return { shift: zb.depth + (first?.kind === "item" ? 1 : 0), title: true, headShift: zb.level };
+	}
+
 	/** Section index, level colors and the bullet or symbol of every block (phase 2). */
 	decorate(): void {
 		const s = this.settings;
 		const z = this.zoomRange();
-		const alone = !!z && s.zoomMode === "alone";
+		const alone = !!z && s.zoomMode !== "hide";
 		this.levels = z && alone ? zoomLevels(this.blocks, z.from, z.to, s.colorScope) : levels(this.blocks, s.colorScope);
-		const shift = z && alone ? zoomBlocks(this.blocks, z.from, z.to).depth : 0;
+		const { shift, title, headShift } = this.zoomShift();
+		const userBreaks = this.breaksByBlock();
 		const colors = s.colors.length ? s.colors : [...LEVEL_COLORS];
 		this.blocks.forEach((b, i) => {
 			const v = this.views[i];
 			if (!v) return;
+			// Zoomed as a title (23 Dec): the line shown as a level 1 heading, the headings under it
+			// one level up each, as the note's own beginning.
+			const zh = !title || !z || i < z.from || i >= z.to ? 0 : i === z.from ? 1 : b.kind === "heading" ? Math.max(1, (b.level ?? 1) - headShift) : 0;
+			if (zh) v.el.dataset.zoomH = String(zh);
+			else delete v.el.dataset.zoomH;
 			const info = this.levels[i]!;
 			const color = s.levelColors && info.color >= 0 ? colors[info.color % colors.length]! : "";
 			v.el.toggleClass("is-colored", !!color);
@@ -632,6 +668,7 @@ export class MdSurface {
 				if (wantCheck) lead.createSpan({ cls: `opc-smd-check${b.task !== " " ? " is-checked" : ""}` });
 				if (wantIndex) lead.createSpan({ cls: "opc-smd-index", text: info.index });
 			}
+			this.decorateBreaks(v.el, userBreaks.get(i) ?? []);
 			const g = v.gutter;
 			if (!g) return;
 			g.empty();
@@ -730,7 +767,8 @@ export class MdSurface {
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
 		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
 		const z = this.zoomRange();
-		const shift = z && s.zoomMode === "alone" ? zoomBlocks(this.blocks, z.from, z.to).depth : 0;
+		const { shift } = this.zoomShift();
+		const userBreaks = this.breaksByBlock();
 		this.decorateRest();
 		const items: SectionItem[] = this.blocks.map((b, i) => {
 			const v = this.views[i];
@@ -791,7 +829,9 @@ export class MdSurface {
 			}
 			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
 			const starts = b.kind !== "heading" && (b.kind !== "item" || (b.depth ?? 0) === 0);
-			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading", starts };
+			const own = userBreaks.get(i) ?? [];
+			const breakBefore = own.some((x) => x.kind === "page") ? ("page" as const) : own.some((x) => x.kind === "column") ? ("column" as const) : undefined;
+			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading", starts, ...(breakBefore ? { breakBefore } : {}) };
 		});
 		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
 		// Heights at their width (wherever the blocks are, their layout size is the same).
@@ -801,6 +841,8 @@ export class MdSurface {
 			items[i]!.height = v.height;
 		});
 		const flow = flowSections(items, formats, em);
+		// An empty note still has its first page, to write on (23 Dec: an empty annotation showed none).
+		if (!flow.sheets.length && formats[0]) flow.sheets.push({ section: 0, width: formats[0].width, height: formats[0].height });
 		this.flow = flow;
 		this.pos = sheetPositions(flow.sheets, s.gap, this.across(), this.three());
 		this.sheetEls.forEach((el, i) => el.toggleClass("is-in-three", this.three() && i % 3 > 0));
@@ -837,6 +879,7 @@ export class MdSurface {
 			}
 		});
 		this.placePieces();
+		this.placeColumnArrows();
 		if (!this.fitted && this.el.clientWidth > 0) {
 			this.fitted = true;
 			this.fitWidth(false);
@@ -1273,8 +1316,17 @@ export class MdSurface {
 		if (!g) return;
 		g.setTransform(1, 0, 0, 1, 0, 0);
 		g.clearRect(0, 0, c.width, c.height);
+		const u = this.under;
+		if (u.width !== c.width || u.height !== c.height) {
+			u.width = c.width;
+			u.height = c.height;
+		}
+		const gu = u.getContext("2d") ?? g;
+		gu.setTransform(1, 0, 0, 1, 0, 0);
+		gu.clearRect(0, 0, u.width, u.height);
 		const { x, y, z } = this.cam;
 		const dark = this.host.isDark();
+		u.toggleClass("is-dark", dark);
 		for (const s of this.inkFile.strokes) {
 			const o = this.origin(s);
 			if (!o) continue;
@@ -1291,7 +1343,7 @@ export class MdSurface {
 			g.fill(strokePath(s));
 		}
 		g.globalAlpha = 1;
-		this.drawMarks(g, dpr, w, h, dark);
+		this.drawMarks(g, gu, dpr, w, h, dark);
 		// The stroke being drawn.
 		const live = this.gesture.kind === "draw" ? this.gesture : null;
 		if (live && live.pts.length) {
@@ -1451,6 +1503,14 @@ export class MdSurface {
 	}
 
 	private applyStep(step: Step, back: boolean): void {
+		if (step.kind === "breaks") {
+			const list = back ? step.before : step.after;
+			this.inkFile.breaks = list.length ? [...list] : undefined;
+			this.saveInkSoon();
+			this.decorate();
+			this.layout();
+			return;
+		}
 		if (step.kind === "convs") {
 			this.inkFile.convs = [...(back ? step.before : step.after)];
 			this.saveInkSoon();
@@ -2134,6 +2194,20 @@ export class MdSurface {
 				return;
 			}
 		}
+		// 23 Dec: a hand-made line or break: its menu.
+		const userBreak = target?.closest<HTMLElement>(".opc-smd-user-line, .opc-smd-user-break");
+		if (userBreak?.dataset.break) {
+			this.openBreakMenu(userBreak.dataset.break, userBreak);
+			return;
+		}
+		// 23 Dec: a picture opens alone, to zoom in without limit.
+		const picture = target?.closest<HTMLElement>(".opc-smd-body .image-embed, .opc-smd-body img, .opc-smd-conv img");
+		const pic = picture instanceof HTMLImageElement ? picture : picture?.querySelector("img");
+		if (pic?.src && this.settings.tool !== "select") {
+			const { t } = this.host;
+			openImageView(this.el, pic.currentSrc || pic.src, { close: t("superMd.image.close"), zoomIn: t("superMd.zoomIn"), zoomOut: t("superMd.zoomOut"), fit: t("superMd.image.fit") });
+			return;
+		}
 		const embed = target?.closest<HTMLElement>(".internal-embed");
 		const src = embed?.getAttr("src") ?? "";
 		if (embed && /\.canvas$/i.test(src.split("#")[0]!)) {
@@ -2182,7 +2256,16 @@ export class MdSurface {
 		// A part shrunk to fit: a tap on a box zooms on it first, so its text shows at reading size.
 		if (Number.isFinite(index) && blockEl?.hasClass("opc-smd-conv-node") && this.settings.tool !== "select" && this.zoomOnCell(index)) return;
 		const tool = this.settings.tool;
-		// Session 9: with the word marker, a finger tap on a mark opens its menu.
+		// Session 9: with the word marker, a finger tap on a mark opens its menu; with the pen or the
+		// highlighter (the drawing tools), a finger tap on a mark does too (23 Dec).
+		if ((tool === "pen" || tool === "highlighter") && e.pointerType === "touch") {
+			const w = this.toWorld(vx, vy);
+			const hit = this.marksAt(w.x, w.y);
+			if (hit.length) {
+				this.openMarkMenu(hit.map((h) => h.m), w.x, w.y, hit[0]!.seg);
+				return;
+			}
+		}
 		if (tool === "marker") {
 			const w = this.toWorld(vx, vy);
 			const hit = this.marksAt(w.x, w.y);
@@ -2522,6 +2605,17 @@ export class MdSurface {
 				this.select([]);
 				this.zoomTo(only);
 			}).addClass("opc-smd-line-zoom");
+			// 23 Dec: a line of one's own above it, or a page or column break before it (only the view).
+			const brk = this.button(bar, "separator-horizontal", t("superMd.userBreak.button"), () => {
+				const { pop, close } = this.popAt(brk, "opc-smd-break-pop");
+				pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.userBreak.button") });
+				for (const kind of ["line", "page", "column"] as const)
+					this.choice(pop, t(`superMd.userBreak.${kind}`), `opc-smd-break-${kind}`, false, () => {
+						close();
+						this.addBreak(only, kind);
+					});
+			});
+			brk.addClass("opc-smd-line-break");
 		}
 		const part = this.convOf.get(r[0]!);
 		// Session 6: boxes of a part: their own color (several at once, e.g. after the lasso), and a box's branch on its own.
@@ -2546,6 +2640,97 @@ export class MdSurface {
 		conv.addClass("opc-smd-line-convert");
 		conv.toggleClass("is-active", this.convStart !== null);
 		this.button(bar, "x", t("superMd.line.done"), () => this.select([])).addClass("opc-smd-line-done");
+	}
+
+	// ---------- 23 Dec: lines and breaks put in by hand ----------
+
+	/** A block's own lines above it (room made at its top) and the signs of the breaks before it. */
+	private decorateBreaks(el: HTMLElement, list: readonly UserBreak[]): void {
+		for (const x of Array.from(el.querySelectorAll(":scope > .opc-smd-user-line, :scope > .opc-smd-user-break"))) x.remove();
+		const em = this.em();
+		let room = 0;
+		for (const b of list) {
+			if (b.kind === "line") {
+				const size = ((b.size ?? 3) * em) / 16;
+				const line = el.createDiv({ cls: "opc-smd-user-line", attr: { "data-break": b.id } });
+				line.style.top = `${room + em * 0.45}px`;
+				line.style.height = `${Math.max(1, size)}px`;
+				line.style.background = b.color ?? "var(--text-normal)";
+				room += size + em * 0.9;
+			} else {
+				const sign = el.createDiv({ cls: `opc-smd-user-break is-${b.kind}`, attr: { "data-break": b.id, "aria-label": this.host.t(`superMd.userBreak.${b.kind}`) } });
+				setIcon(sign, b.kind === "page" ? "file-plus-2" : "columns-2");
+			}
+		}
+		el.style.paddingTop = room ? `${room}px` : "";
+	}
+
+	/** The hand-made breaks and lines, by the block they come before. */
+	private breaksByBlock(): Map<number, UserBreak[]> {
+		const out = new Map<number, UserBreak[]>();
+		for (const b of this.inkFile.breaks ?? []) {
+			const i = resolveAnchor(this.blocks, b.a, (k) => !!this.views[k]);
+			if (i < 0) continue;
+			out.set(i, [...(out.get(i) ?? []), b]);
+		}
+		return out;
+	}
+
+	private saveBreaks(list: UserBreak[]): void {
+		const before = [...(this.inkFile.breaks ?? [])];
+		this.inkFile.breaks = list.length ? list : undefined;
+		this.pushStep({ kind: "breaks", before, after: list });
+		this.saveInkSoon();
+		this.decorate();
+		this.layout();
+	}
+
+	/** A line (thickness and color as last chosen) above block `i`, or a page or column break before it. */
+	addBreak(i: number, kind: UserBreak["kind"]): void {
+		if (!this.blocks[i]) return;
+		const list = (this.inkFile.breaks ?? []).filter((b) => !(b.kind === kind && kind !== "line" && resolveAnchor(this.blocks, b.a) === i));
+		const id = `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+		const s = this.settings;
+		list.push({ id, a: blockAnchor(this.blocks, i) as UserBreak["a"], kind, ...(kind === "line" ? { size: s.lineSize ?? 3, color: s.lineColor ?? s.penColor } : {}) });
+		this.select([]);
+		this.saveBreaks(list);
+	}
+
+	/** A tap on a hand-made line or break: its color and thickness (a line), or remove it. */
+	private openBreakMenu(id: string, at: HTMLElement): void {
+		const { t } = this.host;
+		const b = (this.inkFile.breaks ?? []).find((x) => x.id === id);
+		if (!b) return;
+		const { pop, close } = this.popAt(at, "opc-smd-break-menu");
+		const change = (patch: Partial<UserBreak> | null) => {
+			const list = (this.inkFile.breaks ?? []).flatMap((x) => (x.id !== id ? [x] : patch ? [{ ...x, ...patch }] : []));
+			if (patch && b.kind === "line") this.host.saveTool({ ...(patch.size ? { lineSize: patch.size } : {}), ...(patch.color ? { lineColor: patch.color } : {}) });
+			this.saveBreaks(list);
+		};
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t(`superMd.userBreak.${b.kind}`) });
+		if (b.kind === "line") {
+			const colors = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-break-colors" });
+			for (const c of [...new Set([...(this.settings.colors.length ? this.settings.colors : LEVEL_COLORS), "#868e96", "#000000"])]) {
+				const dot = colors.createEl("button", { cls: "opc-smd-dot", attr: { "aria-label": c } });
+				dot.style.background = c;
+				dot.toggleClass("is-active", b.color === c);
+				navControl(dot, () => {
+					close();
+					change({ color: c });
+				});
+			}
+			const row = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-break-size" });
+			row.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.mark.size")}: ${b.size ?? 3}` });
+			for (const [icon, d] of [["minus", -1], ["plus", 1]] as const)
+				this.button(row, icon, `${t("superMd.mark.size")} ${d > 0 ? "+" : "−"}`, () => {
+					close();
+					change({ size: Math.min(24, Math.max(1, (b.size ?? 3) + d)) });
+				}).addClass(d > 0 ? "is-plus" : "is-minus");
+		}
+		this.choice(pop, t("superMd.userBreak.remove"), "opc-smd-break-remove", false, () => {
+			close();
+			change(null);
+		});
 	}
 
 	/** Puts the line tools just above the first selected block (below it at the top of the view). */
@@ -2819,7 +3004,8 @@ export class MdSurface {
 			n: occurrenceAt(text, q, start),
 			...(edge ? { edge } : {}),
 			color: r.kind === "highlight" ? s.hlColor : s.penColor,
-			size: s.markWidth,
+			// As thick as the stroke drawn (23 Dec), in the marks' unit (sixteenths of the text size).
+			size: Math.round(Math.min(8, Math.max(0.5, ((s.penSize / this.cam.z) * 16) / this.em())) * 2) / 2,
 			...(r.kind === "underline" ? { style: s.underlineStyle } : {}),
 			...this.markLook(r.kind, s.penColor),
 		};
@@ -3137,11 +3323,14 @@ export class MdSurface {
 	}
 
 	/** The word marks, drawn from where their words are now. */
-	private drawMarks(g: CanvasRenderingContext2D, dpr: number, vw: number, vh: number, dark: boolean): void {
+	private drawMarks(g: CanvasRenderingContext2D, gu: CanvasRenderingContext2D, dpr: number, vw: number, vh: number, dark: boolean): void {
 		if (!this.markGeo.size) return;
 		const { x, y, z } = this.cam;
 		const em = this.em();
 		g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
+		gu.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
+		const underLines: { x: number; y: number; w: number; h: number }[] = [];
+		for (const [m, rects] of this.markGeo) if (m.kind === "underline") underLines.push(...rects);
 		for (const [m, rects] of this.markGeo) {
 			// Session 9: the line and the room round the words follow the words' own text size (a heading's are bigger).
 			const k = Math.max(0.5, Math.min(4, (rects[0]?.h ?? em * 1.2) / (em * 1.2)));
@@ -3158,33 +3347,40 @@ export class MdSurface {
 			g.globalAlpha = 1;
 			g.setLineDash([]);
 			if (m.kind === "highlight") {
-				g.globalAlpha = 0.35;
-				for (const r of rects) g.fillRect(r.x - pad * 0.3, r.y + r.h * 0.08, r.w + pad * 0.6, r.h * 0.86);
-				g.globalAlpha = 1;
+				gu.globalAlpha = 0.45;
+				gu.fillStyle = color;
+				for (const r of rects) gu.fillRect(r.x - pad * 0.3, r.y + r.h * 0.08, r.w + pad * 0.6, r.h * 0.86);
+				gu.globalAlpha = 1;
 				continue;
 			}
-			const box = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x - pad, y: r.y - pad * 0.4, w: r.w + pad * 2, h: r.h + pad * 0.8 });
+			// A box over underlined words stops at the underline (23 Dec: its sides went on below it).
+			const box = (r: { x: number; y: number; w: number; h: number }) => {
+				const b = { x: r.x - pad, y: r.y - pad * 0.4, w: r.w + pad * 2, h: r.h + pad * 0.8 };
+				if (m.kind !== "box" && m.kind !== "halfbox") return b;
+				const line = underLines.find((u) => u.x < r.x + r.w && u.x + u.w > r.x && Math.abs(u.y + u.h - (r.y + r.h)) < r.h * 0.35);
+				if (line) b.h = line.y + line.h - line.h * 0.04 - b.y;
+				return b;
+			};
 			const style = m.kind === "box" || m.kind === "halfbox" ? (m.style ?? "round") : "";
 			const radius = style === "sharp" || style === "double" ? 0 : em * 0.18 * k;
 			// The background (the whole mark, then each piece's own).
 			const cut = this.markCuts.get(m);
 			if (m.fill || cut?.segs.some((_, i) => m.segs?.[i])) {
-				g.globalAlpha = 0.32;
+				gu.globalAlpha = 0.45;
 				const paint = (r: { x: number; y: number; w: number; h: number }, c: string) => {
-					g.fillStyle = inkColor(c, dark);
+					gu.fillStyle = inkColor(c, dark);
 					const b = box(r);
-					g.beginPath();
-					if (m.kind === "ellipse") g.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2 + pad * 1.2, b.h / 2 + pad, 0, 0, Math.PI * 2);
-					else roundRect(g, b.x, b.y, b.w, b.h, radius);
-					g.fill();
+					gu.beginPath();
+					if (m.kind === "ellipse") gu.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2 + pad * 1.2, b.h / 2 + pad, 0, 0, Math.PI * 2);
+					else roundRect(gu, b.x, b.y, b.w, b.h, radius);
+					gu.fill();
 				};
 				if (m.fill) for (const r of rects) paint(r, m.fill);
 				cut?.segs.forEach((seg, i) => {
 					const c = m.segs?.[i];
 					if (c) for (const r of seg) paint(i === 0 ? { ...r } : { x: r.x + pad, y: r.y, w: r.w - pad, h: r.h }, c);
 				});
-				g.globalAlpha = 1;
-				g.fillStyle = color;
+				gu.globalAlpha = 1;
 			}
 			if (style === "dashed") g.setLineDash([lw * 3, lw * 2.2]);
 			if (style === "thick") g.lineWidth = lw * 2.2;
@@ -3317,6 +3513,47 @@ export class MdSurface {
 		const x = this.across() || p.x * z > this.el.clientWidth ? at.x + p.x - 24 / z : this.cam.x;
 		this.animateTo({ x, y: at.y + p.y - 60 / z, z });
 		this.placePortals();
+	}
+
+	/**
+	 * At the end of each column an arrow to the start of the next one (the next page's first column
+	 * after the last), and at the top of the next one an arrow back to where the previous one ended.
+	 * Rows of three pages: the same from the end of the third page to the next row (23 Dec).
+	 */
+	private placeColumnArrows(): void {
+		for (const el of Array.from(this.desk.querySelectorAll(".opc-smd-col-hop"))) el.remove();
+		if (this.settings.colArrows === false || this.settings.continuous) return;
+		const { t } = this.host;
+		const hops = columnHops(this.flow, this.formats().formats, this.across() || this.three());
+		const go = (sheet: number, x: number, y: number, up: boolean) => {
+			const at = this.pos[sheet] ?? { x: 0, y: 0 };
+			const z = this.cam.z;
+			const vh = this.el.clientHeight;
+			// Up: the previous column's end near the bottom of the view; down: the next one's start near the top.
+			// Sideways only where the view may move sideways (or pages lie side by side).
+			const side = !this.lockedX() || this.across() || this.three();
+			const cam = { z, x: side ? at.x + x - 24 / z : this.cam.x, y: up ? at.y + y - (vh - 80) / z : at.y + y - 60 / z };
+			if (this.settings.colAnim !== false) this.animateTo(cam);
+			else {
+				this.cam = cam;
+				this.place();
+			}
+		};
+		for (const h of hops) {
+			const down = this.sheetEls[h.from.sheet];
+			const back = this.sheetEls[h.to.sheet];
+			if (!down || !back) continue;
+			const next = down.createEl("button", { cls: "opc-smd-col-hop is-next clickable-icon", attr: { "aria-label": t("superMd.colArrows.next") } });
+			setIcon(next, "arrow-down-right");
+			next.style.left = `${h.from.x + h.from.w / 2}px`;
+			next.style.top = `${h.from.y + 4}px`;
+			navControl(next, () => go(h.to.sheet, h.to.x, h.to.y, false));
+			const prev = back.createEl("button", { cls: "opc-smd-col-hop is-prev clickable-icon", attr: { "aria-label": t("superMd.colArrows.prev") } });
+			setIcon(prev, "arrow-up-left");
+			prev.style.left = `${h.to.x + h.to.w / 2}px`;
+			prev.style.top = `${Math.max(2, h.to.y - 26)}px`;
+			navControl(prev, () => go(h.from.sheet, h.from.x, h.from.y, true));
+		}
 	}
 
 	/** The way back from the last portal taken. */
@@ -3604,7 +3841,11 @@ export class MdSurface {
 			row.dataset.index = String(i);
 			row.style.paddingLeft = `${0.6 + level * 1.1}em`;
 			row.toggleClass("is-top", level === 0);
-			row.createSpan({ cls: "opc-smd-toc-name", text: shownText(b.kind === "heading" ? b.body : b.body) || "…" });
+			const name = row.createSpan({ cls: "opc-smd-toc-name", text: shownText(b.kind === "heading" ? b.body : b.body) || "…" });
+			// Each heading keeps its own color here (23 Dec), as on the page.
+			const shown = this.views[i]?.body.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6") ?? (b.kind === "heading" ? null : this.views[i]?.body);
+			const color = shown ? getComputedStyle(shown).color : "";
+			if (color) name.style.color = color;
 			const placed = this.flow.placed[i];
 			if (placed) row.createSpan({ cls: "opc-smd-toc-page", text: String(placed.sheet + 1) });
 			navControl(row, () => {
@@ -3740,6 +3981,10 @@ export class MdSurface {
 		const mic = head.createEl("button", { cls: "clickable-icon opc-smd-note-record", attr: { "aria-label": t("superMd.note.record") } });
 		setIcon(mic, "mic");
 		navControl(mic, () => void this.toggleRecording(mic));
+		// Where to write (23 Dec: with another tool on, an empty annotation showed nowhere to type).
+		const write = head.createEl("button", { cls: "clickable-icon opc-smd-note-write", attr: { "aria-label": t("superMd.note.write") } });
+		setIcon(write, "pencil-line");
+		navControl(write, () => this.notePane?.surface.startEdit("end"));
 		const del = head.createEl("button", { cls: "clickable-icon opc-smd-note-delete", attr: { "aria-label": t("superMd.note.delete") } });
 		setIcon(del, "trash-2");
 		navControl(del, () => this.deleteNote(id));
@@ -3763,12 +4008,16 @@ export class MdSurface {
 		const surface = new MdSurface(room, host);
 		this.notePane = { id, el, surface };
 		if (anchor.ink) surface.setInk(anchor.ink);
-		void surface.setText(readNotes(this.text).get(id)?.body ?? "").then(() => {
-			if (anchor.cam && this.notePane?.surface === surface) {
+		const body = readNotes(this.text).get(id)?.body ?? "";
+		void surface.setText(body).then(() => {
+			if (this.notePane?.surface !== surface) return;
+			if (anchor.cam) {
 				surface.fitted = true;
 				surface.cam = { ...anchor.cam };
 				surface.place();
 			}
+			// A new annotation opens ready to type in, whatever tool is on.
+			if (!body.trim()) surface.startEdit("end");
 		});
 	}
 
@@ -4424,6 +4673,10 @@ export class MdSurface {
 		widthB.addClass("opc-smd-width-button");
 		const marginB = this.button(this.bar, "square-dashed", t("superMd.margins.button"), () => this.openPop("margins", marginB));
 		marginB.addClass("opc-smd-margins-button");
+		// Justified text on the bar too (23 Dec: it was only inside the page width menu).
+		const justB = this.button(this.bar, s.justify ? "align-justify" : "align-left", t("superMd.justify.name"), () => this.setLook({ justify: !this.settings.justify }));
+		justB.addClass("opc-smd-justify-button");
+		justB.toggleClass("is-active", s.justify);
 		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
 		breaksB.addClass("opc-smd-breaks-button");
 		// Session 8: the general index (headings with their pages, under one another), and how the outline reads.
@@ -4445,7 +4698,21 @@ export class MdSurface {
 		const zoomB = this.button(this.bar, "scan-search", t("superMd.zoom.tool"), () => this.setZoomTool(!this.zoomTool));
 		zoomB.addClass("opc-smd-zoom-button");
 		zoomB.toggleClass("is-active", this.zoomTool);
-		if (this.zoomAnchor) this.button(this.bar, "maximize-2", t("superMd.zoom.all"), () => this.zoomTo(null)).addClass("opc-smd-zoom-all");
+		if (this.zoomAnchor) {
+			this.button(this.bar, "maximize-2", t("superMd.zoom.all"), () => this.zoomTo(null)).addClass("opc-smd-zoom-all");
+			// How the zoomed line shows (23 Dec): its structure kept, as if alone, or as the note's title.
+			const icon = { hide: "eye-off", alone: "indent-decrease", title: "heading-1" }[this.settings.zoomMode];
+			const modeB = this.button(this.bar, icon, t("superMd.zoom.name"), () => {
+				const { pop, close } = this.popAt(modeB, "opc-smd-zoom-mode-pop");
+				pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.zoom.name") });
+				for (const m of ["hide", "alone", "title"] as const)
+					this.choice(pop, t(`superMd.zoom.${m}`), `opc-smd-zoom-${m}`, this.settings.zoomMode === m, () => {
+						close();
+						this.setLook({ zoomMode: m });
+					});
+			});
+			modeB.addClass("opc-smd-zoom-mode");
+		}
 	}
 
 	/** A look setting changed from the bar: kept, and the sheets laid out again. */
@@ -4563,6 +4830,12 @@ export class MdSurface {
 			const cont = row(t("superMd.page.pages"));
 			choice(cont, t("superMd.page.paged"), !s.continuous, () => this.setLook({ continuous: false }), "opc-smd-paged");
 			choice(cont, t("superMd.page.continuous"), s.continuous, () => this.setLook({ continuous: true }), "opc-smd-continuous");
+			const hop = row(t("superMd.colArrows.name"));
+			const arrowsOn = s.colArrows !== false;
+			const animOn = s.colAnim !== false;
+			choice(hop, t("superMd.colArrows.off"), !arrowsOn, () => this.setLook({ colArrows: false }), "opc-smd-col-arrows-off");
+			choice(hop, t("superMd.colArrows.on"), arrowsOn && !animOn, () => this.setLook({ colArrows: true, colAnim: false }), "opc-smd-col-arrows-on");
+			choice(hop, t("superMd.colArrows.anim"), arrowsOn && animOn, () => this.setLook({ colArrows: true, colAnim: true }), "opc-smd-col-arrows-anim");
 			const just = row(t("superMd.page.align"));
 			choice(just, t("superMd.page.left"), !s.justify, () => this.setLook({ justify: false }), "opc-smd-align-left");
 			choice(just, t("superMd.page.justify"), s.justify, () => this.setLook({ justify: true }), "opc-smd-align-justify");

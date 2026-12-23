@@ -103,14 +103,16 @@ export function recognize(pts: readonly Pt[], words: readonly WordBox[], em: num
 	const first = pts[0]!;
 	const last = pts[pts.length - 1]!;
 	const diag = Math.hypot(b.w, b.h);
-	const closed = Math.hypot(last.x - first.x, last.y - first.y) < Math.max(diag * 0.3, em * 0.6);
+	const gap = Math.hypot(last.x - first.x, last.y - first.y);
+	const len = pathLength(pts);
+	// Closed: the ends meet, or the stroke went most of the way round (23 Dec: a loop left a little
+	// open stayed a free stroke; the mark itself is always drawn closed).
+	const closed = gap < Math.max(diag * 0.3, em * 0.6) || (gap < diag * 0.5 && len > diag * 2.2);
 	// A loop round words: a box or an ellipse.
-	if (kinds.box && closed && b.w > em * 0.8 && b.h > em * 0.6 && pathLength(pts) > diag * 1.6) {
-		const inside = words.filter((w) => inPolygon({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, pts as Pt[]));
-		if (inside.length) {
-			const fill = area(pts) / Math.max(1, b.w * b.h);
-			return { kind: fill > 0.84 ? "box" : "ellipse", ...span(inside) };
-		}
+	if (kinds.box && closed && b.w > em * 0.8 && b.h > em * 0.6 && len > diag * 1.6) {
+		const ring = gap > 0 ? [...pts, first] : pts;
+		const inside = words.filter((w) => inPolygon({ x: w.x + w.w / 2, y: w.y + w.h / 2 }, ring as Pt[]));
+		if (inside.length) return { kind: loopShape(ring), ...span(inside) };
 	}
 	// Session 9: up, across above words and down again (open at the bottom): a half box round them.
 	if (kinds.box && !closed && b.w > em * 0.8 && b.h > em * 0.5) {
@@ -150,6 +152,27 @@ export function recognize(pts: readonly Pt[], words: readonly WordBox[], em: num
 		}
 	}
 	return null;
+}
+
+/**
+ * A loop: a box or an ellipse (23 Dec: most hand-drawn rectangles came out as ellipses). A
+ * rectangle reaches into the corners of its bounding box, an ellipse stays about 0.15 of the
+ * diagonal away from them; when the corners are unclear, how much of the box it fills decides.
+ */
+export function loopShape(pts: readonly Pt[]): "box" | "ellipse" {
+	const b = bbox(pts);
+	const diag = Math.max(1, Math.hypot(b.w, b.h));
+	const corners = [
+		[b.minX, b.minY],
+		[b.maxX, b.minY],
+		[b.maxX, b.maxY],
+		[b.minX, b.maxY],
+	] as const;
+	const near = corners.map(([cx, cy]) => Math.min(...pts.map((p) => Math.hypot(p.x - cx, p.y - cy))) / diag);
+	const mean = near.reduce((a, v) => a + v, 0) / 4;
+	if (mean < 0.075) return "box";
+	if (mean > 0.11) return "ellipse";
+	return area(pts) / Math.max(1, b.w * b.h) > 0.8 ? "box" : "ellipse";
 }
 
 /** Which of the same quotes in a text a place is (0 = the first). */
