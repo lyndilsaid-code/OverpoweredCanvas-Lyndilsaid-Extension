@@ -988,4 +988,81 @@ const flash: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, home];
+// ---------- Grid pages (23 Dec, session 14) ----------
+
+const gpEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-gp");
+const openGp = async (rt: TutorialRuntime) => {
+	if (gpEl(rt)) return;
+	rt.select(["gp-root"]);
+	rt.command("grid-pages:open");
+	await rt.wait(500);
+};
+
+const gridPages: TutorialDefinition = {
+	id: "grid-pages",
+	icon: "book-open-text",
+	title: "tut.gp.title",
+	summary: "tut.gp.summary",
+	modules: ["presentation", "grid-pages"],
+	board: (t) => ({
+		nodes: [
+			card("gp-root", t("tut.gp.board.root"), 0, 200, 220, 70, { color: "5" }),
+			card("gp-a", t("tut.gp.board.valves"), 320, 60, 200, 60),
+			card("gp-b", t("tut.gp.board.rhythm"), 320, 200, 200, 60),
+			card("gp-c", t("tut.gp.board.vessels"), 320, 340, 200, 60),
+			card("gp-a1", t("tut.gp.board.mitral"), 620, 0, 220, 60),
+			card("gp-a2", t("tut.gp.board.aortic"), 620, 100, 220, 60),
+			card("gp-b1", t("tut.gp.board.sinus"), 620, 220, 220, 60),
+		],
+		edges: [
+			edge("gp-e1", "gp-root", "right", "gp-a", "left"),
+			edge("gp-e2", "gp-root", "right", "gp-b", "left"),
+			edge("gp-e3", "gp-root", "right", "gp-c", "left"),
+			edge("gp-e4", "gp-a", "right", "gp-a1", "left"),
+			edge("gp-e5", "gp-a", "right", "gp-a2", "left"),
+			edge("gp-e6", "gp-b", "right", "gp-b1", "left"),
+		],
+	}),
+	steps: [
+		{ title: "tut.gp.s1.title", body: "tut.gp.s1.body" },
+		{
+			title: "tut.gp.open.title",
+			body: "tut.gp.open.body",
+			task: "tut.gp.open.task",
+			touch: "tut.gp.open.touch",
+			focus: ["gp-root"],
+			check: (rt) => !!gpEl(rt),
+			demo: (rt) => openGp(rt),
+		},
+		{
+			title: "tut.gp.place.title",
+			body: "tut.gp.place.body",
+			task: "tut.gp.place.task",
+			touch: "tut.gp.place.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"]'),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
+				activeWindow.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, isPrimary: true }));
+				await rt.wait(400);
+			},
+		},
+		{
+			title: "tut.gp.move.title",
+			body: "tut.gp.move.body",
+			task: "tut.gp.move.task",
+			touch: "tut.gp.move.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-grid.is-nested[data-id="gp-a"]'),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into')?.click();
+				await rt.wait(400);
+			},
+		},
+		{ title: "tut.gp.end.title", body: "tut.gp.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, home];

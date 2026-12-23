@@ -57,6 +57,7 @@ import {
 	type TocSeparator,
 	type TocSubGroup,
 	type TocTree,
+	type GridPlace,
 } from "./schema";
 
 /** Returns the cleaned value, or undefined when the input is unusable. */
@@ -304,6 +305,13 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paper: paperSpec,
 	paperView: bool,
 	paperFolded: arrayOf(nonEmptyStr),
+	gridPages: objectOf<{ mode?: "sheets" | "endless"; grids: Record<string, GridPlace> }>(
+		{
+			mode: oneOf(["sheets", "endless"] as const),
+			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12) }, { required: ["x", "y"] })),
+		},
+		{ required: ["grids"] },
+	),
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
 	schema: arrayOf(schemaShape),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
