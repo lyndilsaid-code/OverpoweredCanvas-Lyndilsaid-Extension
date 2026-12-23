@@ -2776,6 +2776,8 @@ export const zh: Record<I18nKey, string> = {
 	"presentation.zoomGrid.paint": "分组颜色用于",
 	"presentation.zoomGrid.fill": "卡片背景着色",
 	"presentation.zoomGrid.text": "卡片文字着色",
+	"presentation.zoomGrid.real": "卡片按实际大小",
+	"presentation.zoomGrid.fit": "卡片按设定宽度（适应文字）",
 	"presentation.toc.back": "上一层",
 	"presentation.toc.close": "关闭目录",
 	"presentation.toc.empty": "这里没有卡片。",

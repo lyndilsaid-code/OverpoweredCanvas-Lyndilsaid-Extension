@@ -2776,6 +2776,8 @@ export const ja: Record<I18nKey, string> = {
 	"presentation.zoomGrid.paint": "グループの色を付ける場所",
 	"presentation.zoomGrid.fill": "カードの背景に色",
 	"presentation.zoomGrid.text": "カードの文字に色",
+	"presentation.zoomGrid.real": "カードを実際の大きさで",
+	"presentation.zoomGrid.fit": "カードを設定した幅で（文字に合わせる）",
 	"presentation.toc.back": "1つ上の階層へ",
 	"presentation.toc.close": "目次を閉じる",
 	"presentation.toc.empty": "ここにはカードがありません。",

@@ -2094,6 +2094,32 @@ export const toc: TutorialDefinition = {
 				await rt.wait(500);
 			},
 		},
+		{
+			// Session 11: zoomed in, a card shows its sub-grid in its place; zoomed on, the view goes into it.
+			title: "tut.toc.zoomIn.title",
+			body: "tut.toc.zoomIn.body",
+			task: "tut.toc.zoomIn.task",
+			touch: "tut.toc.zoomIn.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>('.opc-toc-card[data-id="t-cells"]') ?? null,
+			check: (rt) => !!tocEl(rt)?.hasClass("is-zoom-grid") && !!tocEl(rt)?.querySelector('.opc-zg-context .opc-toc-card[data-id="t-cells"]'),
+			demo: async (rt) => {
+				if (!tocEl(rt)?.hasClass("is-zoom-grid")) {
+					if (tocEl(rt)) rt.command("presentation:toc");
+					await rt.wait(300);
+					rt.select(["t-root"]);
+					rt.command("presentation:zoom-grid");
+					await rt.wait(900);
+				}
+				// Zoomed in over Cells (Ctrl + wheel), step by step, until the view is in its grid.
+				for (let i = 0; i < 40 && !tocEl(rt)?.querySelector(".opc-zg-context .opc-toc-card"); i++) {
+					const card = tocEl(rt)?.querySelector<HTMLElement>('.opc-toc-card[data-id="t-cells"]') ?? tocEl(rt)?.querySelector<HTMLElement>('.opc-zg-sub[data-id="t-cells"]');
+					if (!card) break;
+					const r = card.getBoundingClientRect();
+					tocEl(rt)?.dispatchEvent(new WheelEvent("wheel", { deltaY: -45, ctrlKey: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, cancelable: true }));
+					await rt.wait(120);
+				}
+			},
+		},
 		{ title: "tut.toc.end.title", body: "tut.toc.end.body" },
 	],
 };

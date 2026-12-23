@@ -76,8 +76,13 @@ export async function run(page) {
 	await page.evaluate(() => document.querySelector(".opc-toc-look").click());
 	await page.waitForTimeout(100);
 	const items = await page.evaluate(() => window.menuLog);
-	if (!items || items.filter((x) => x !== "---").length !== 4) return `the look button does not offer the four choices: ${JSON.stringify(items)}`;
+	// Four looks, then (session 11) real size or set width.
+	if (!items || items.filter((x) => x !== "---").length !== 6) return `the look button does not offer the six choices: ${JSON.stringify(items)}`;
 	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items[0].title));
 	if (await page.evaluate(() => window.gridOpts.zoomGrid?.groupLook) !== "frames") return "choosing Groups with their outline was not kept";
+	await page.evaluate(() => document.querySelector(".opc-toc-look").click());
+	await page.waitForTimeout(100);
+	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items.filter((i) => !i.sep).at(-1).title));
+	if (await page.evaluate(() => window.gridOpts.zoomGrid?.actualSize) !== false) return "choosing cards as wide as set was not kept";
 	return "";
 }
