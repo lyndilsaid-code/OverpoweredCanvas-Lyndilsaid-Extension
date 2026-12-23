@@ -27,7 +27,7 @@ import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
-import { CONV_KINDS, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
 import { ConvView } from "./convert-view";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import { findQuote, occurrenceAt, recognize } from "./smart-pen";
@@ -681,6 +681,8 @@ export class MdSurface {
 		const pg = formats[0]!;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
 		this.el.toggleClass("is-justified", s.justify);
+		// Portals on: the links to books in the lines are hidden (the sign at the page's edge holds them).
+		this.el.toggleClass("is-portals", s.portals);
 		this.el.toggleClass("is-continuous", s.continuous);
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
 		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
@@ -717,12 +719,14 @@ export class MdSurface {
 				if (part.from !== i) return { kind: b.kind, level: b.level, indent: 0, width, height: 0, hidden: true, section };
 				// The part takes its first block's place: shrunk to the column, or going past the edge.
 				const cv = this.convViews.get(part.conv.id);
-				const st = styleOf(part.conv, s.convStyles);
-				const room = columnWidth(f);
+				const st = styleOf(part.conv, s.convStyles, this.inkFile.layout?.conv);
+				// It starts where its first line did (its indent), or at the margin (option "start").
+				const pin = st.start === "indent" && b.kind === "item" ? indent : 0;
+				const room = columnWidth(f) - pin;
 				const natural = cv?.width ?? 0;
 				const scale = st.fit === "fit" && natural > room ? room / natural : 1;
 				if (cv) cv.scale = scale;
-				return { kind: "para" as const, indent: 0, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section, fill: s.fillGaps };
+				return { kind: "para" as const, indent: pin, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section, fill: s.fillGaps };
 			}
 			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
 			const starts = b.kind !== "heading" && (b.kind !== "item" || (b.depth ?? 0) === 0);
@@ -826,6 +830,16 @@ export class MdSurface {
 		const v = this.views[i];
 		const p = this.flow.placed[i];
 		if (!v || !p) return;
+		const part = this.convOf.get(i);
+		if (part) {
+			// A converted part past the edge slides as a whole (its first block holds its place).
+			const cv = part.from === i ? this.convViews.get(part.conv.id) : undefined;
+			if (cv) {
+				cv.el.style.transform = cv.side ? `translateX(${-cv.side}px)` : "";
+				cv.el.style.clipPath = cv.side ? `inset(0 -4000px 0 ${cv.side}px)` : "";
+			}
+			return;
+		}
 		const below = p.full ? Math.max(0, p.full - p.h) : 0;
 		const side = v.side ?? 0;
 		v.el.style.transform = side ? `translateX(${-side}px)` : "";
@@ -1534,7 +1548,7 @@ export class MdSurface {
 			// A box of a converted part: the editor over the box (at least a third of the column wide).
 			const cv = this.convViews.get(part.conv.id)!;
 			sheet = pp.sheet;
-			x = pp.x + node.offsetLeft * cv.scale;
+			x = pp.x - cv.side + node.offsetLeft * cv.scale;
 			y = pp.y + node.offsetTop * cv.scale;
 			w = Math.max(node.offsetWidth * cv.scale, columnWidth(pg as PageFormatSpec) / 3);
 		} else if (ed.index !== "end") {
@@ -1803,7 +1817,10 @@ export class MdSurface {
 		const locked = this.lockedX();
 		if (locked && !g.axis) {
 			g.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
-			if (g.axis === "x" && g.block >= 0 && this.wideness(g.block) > 0) g.side = g.block;
+			// The block under the finger, or the converted part (it slides as a whole, by its first block).
+			const partEl = g.block < 0 ? (g.target as HTMLElement | null)?.closest?.<HTMLElement>(".opc-smd-conv") : null;
+			const wide = partEl ? (this.ranges.find((r) => r.conv.id === partEl.dataset.conv)?.from ?? -1) : g.block;
+			if (g.axis === "x" && wide >= 0 && this.wideness(wide) > 0) g.side = wide;
 		}
 		const now = performance.now();
 		g.trail = [...(g.trail ?? []).filter((q) => now - q.t < 100), { t: now, x: dx * k, y: dy * k }];
@@ -1821,9 +1838,12 @@ export class MdSurface {
 		const v = this.views[i];
 		const p = this.flow.placed[i];
 		const sh = p ? this.flow.sheets[p.sheet] : undefined;
-		if (!v || !p || !sh || this.convOf.has(i)) return 0;
+		if (!v || !p || !sh) return 0;
+		const part = this.convOf.get(i);
+		const cv = part && part.from === i ? this.convViews.get(part.conv.id) : undefined;
+		if (part && !cv) return 0;
 		const f = this.formatList[sh.section] ?? this.formatList[0];
-		const right = p.x + Math.max(p.w, v.el.scrollWidth);
+		const right = cv ? p.x + cv.width * cv.scale : p.x + Math.max(p.w, v.el.scrollWidth);
 		const over = right - (sh.width - (f?.margin ?? 0));
 		return over > 4 ? over : 0;
 	}
@@ -1833,13 +1853,31 @@ export class MdSurface {
 		const v = this.views[i];
 		if (!v) return;
 		const max = this.wideness(i);
-		const next = Math.max(0, Math.min(max, (v.side ?? 0) + d / this.cam.z));
-		if (next === (v.side ?? 0)) return;
-		v.side = next || undefined;
-		this.clipBlock(i);
+		const next = Math.max(0, Math.min(max, this.sideOf(i) + d / this.cam.z));
+		if (next === this.sideOf(i)) return;
+		this.setSide(i, next);
 		this.placePieces();
 		this.measureMarks();
 		this.draw();
+	}
+
+	/** How far a block (or the converted part it starts) is slid left, px. */
+	private sideOf(i: number): number {
+		const part = this.convOf.get(i);
+		if (part) return part.from === i ? (this.convViews.get(part.conv.id)?.side ?? 0) : 0;
+		return this.views[i]?.side ?? 0;
+	}
+
+	private setSide(i: number, side: number): void {
+		const part = this.convOf.get(i);
+		if (part) {
+			const cv = part.from === i ? this.convViews.get(part.conv.id) : undefined;
+			if (cv) cv.side = side;
+		} else {
+			const v = this.views[i];
+			if (v) v.side = side || undefined;
+		}
+		this.clipBlock(i);
 	}
 
 	/** The view moves only up and down (the page fits the screen's width). */
@@ -1991,6 +2029,8 @@ export class MdSurface {
 		}
 		// Past the page's edge: a tap on a block not wholly in sight brings it into sight first.
 		if (Number.isFinite(index) && this.settings.indentMode === "off" && this.bringIntoSight(index)) return;
+		// A part shrunk to fit: a tap on a box zooms on it first, so its text shows at reading size.
+		if (Number.isFinite(index) && blockEl?.hasClass("opc-smd-conv-node") && this.settings.tool !== "select" && this.zoomOnCell(index)) return;
 		const tool = this.settings.tool;
 		if (tool === "select") {
 			// The select tool: a tap adds a block to the selection or takes it out.
@@ -2060,15 +2100,40 @@ export class MdSurface {
 		this.views.forEach((v, i) => {
 			if (!v) return;
 			const next = target ? Math.min(target, this.wideness(i)) : 0;
-			if ((v.side ?? 0) === next) return;
-			v.side = next || undefined;
-			this.clipBlock(i);
+			if (this.sideOf(i) === next) return;
+			this.setSide(i, next);
 			changed = true;
 		});
 		if (!changed) return false;
 		this.placePieces();
 		this.measureMarks();
 		this.draw();
+		return true;
+	}
+
+	/**
+	 * Zooms on a box of a converted part that is shrunk to the page (the part's option "zoom on a
+	 * box"): the box comes to the middle, its text at the size of the note's text. False when the
+	 * option is off, the part is not shrunk, or the view already shows it at that size.
+	 */
+	zoomOnCell(index: number): boolean {
+		const part = this.convOf.get(index);
+		const cv = part ? this.convViews.get(part.conv.id) : undefined;
+		const node = this.nodeOf(index);
+		const pp = part ? this.flow.placed[part.from] : undefined;
+		if (!part || !cv || !node || !pp) return false;
+		if (!styleOf(part.conv, this.settings.convStyles, this.inkFile.layout?.conv).zoomCell || cv.scale >= 0.98) return false;
+		const z = Math.min(this.settings.maxZoom, this.fitZoom() / cv.scale);
+		if (this.cam.z >= z * 0.95) return false;
+		// The box's middle, in sheet px (a table cell's offsets are from its cell, so measured on screen).
+		const nr = node.getBoundingClientRect();
+		const ir = cv.inner.getBoundingClientRect();
+		const k = this.cam.z * cv.scale;
+		if (!(k > 0) || !(nr.width > 0)) return false;
+		const at = this.pos[pp.sheet] ?? { x: 0, y: 0 };
+		const cx = at.x + pp.x - cv.side + ((nr.left + nr.width / 2 - ir.left) / k) * cv.scale;
+		const cy = at.y + pp.y + ((nr.top + nr.height / 2 - ir.top) / k) * cv.scale;
+		this.animateTo({ x: cx - this.el.clientWidth / 2 / z, y: cy - this.el.clientHeight / 2 / z, z });
 		return true;
 	}
 
@@ -2419,7 +2484,7 @@ export class MdSurface {
 		const scale = el.offsetWidth > 0 && r.width > 0 ? r.width / el.offsetWidth : this.cam.z;
 		const k = part ? part.from : i;
 		// A block moved sideways: its words are where they are drawn. Below a cut: on the next page.
-		const side = part ? 0 : (this.views[i]?.side ?? 0);
+		const side = this.sideOf(k);
 		const f = (cx: number, cy: number) => {
 			const lx = (cx - r.left) / scale;
 			const ly = (cy - r.top) / scale;
@@ -2761,7 +2826,7 @@ export class MdSurface {
 		const avail = columnWidth(this.formats().formats[0]!);
 		const waits: Promise<void>[] = [];
 		for (const r of this.ranges) {
-			const st = styleOf(r.conv, s.convStyles);
+			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
 			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
 			let cv = this.convViews.get(r.conv.id);
 			if (cv) cv.conv = r.conv;
@@ -2877,7 +2942,7 @@ export class MdSurface {
 		const cv = this.convViews.get(id);
 		if (!r || !cv?.tree) return;
 		const tree = cv.tree;
-		const em2 = (this.em() * styleOf(r.conv, this.settings.convStyles).size) / 100;
+		const em2 = (this.em() * styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv).size) / 100;
 		const k = 16 / Math.max(1, em2);
 		let drawing = cv.drawing;
 		if (!drawing) {
@@ -2987,7 +3052,7 @@ export class MdSurface {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-part-menu");
 		const id = r.conv.id;
-		const st = styleOf(r.conv, this.settings.convStyles);
+		const st = styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv);
 		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.showAs") });
 		for (const k of CONV_KINDS)
 			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, k === r.conv.kind, () => {
@@ -3022,53 +3087,82 @@ export class MdSurface {
 		});
 	}
 
-	/** This part's own look: box width, room, text size, shape, lines, colors (or as the settings). */
+	/** This part's own look: box width, room, text size, shape, lines, colors (or as the note and the settings). */
 	private openPartOptions(id: string, anchor: HTMLElement): void {
-		const { t } = this.host;
 		const c = (this.inkFile.convs ?? []).find((x) => x.id === id);
 		if (!c) return;
-		const st = styleOf(c, this.settings.convStyles);
 		const { pop, close } = this.popAt(anchor, "opc-smd-part-options");
-		const again = () => window.setTimeout(() => this.openPartOptions(id, anchor), 0);
-		const stepper = (label: string, key: "boxWidth" | "gapX" | "gapY" | "size", step: number, unit: string) => {
+		this.styleOptions(pop, styleOf(c, this.settings.convStyles, this.inkFile.layout?.conv), !c.opts, (patch) => {
+			close();
+			this.setPartStyle(id, patch);
+			if (patch) window.setTimeout(() => this.openPartOptions(id, anchor), 0);
+		});
+	}
+
+	/** The look of every table and diagram of this note (the bar's button): over the settings, under each part's own options. */
+	private openNoteConvOptions(anchor: HTMLElement): void {
+		const { pop, close } = this.popAt(anchor, "opc-smd-note-conv");
+		pop.createDiv({ cls: "opc-smd-pop-title", text: this.host.t("superMd.conv.note") });
+		const own = this.inkFile.layout?.conv;
+		// Shown as a table would be (the kind most parts are), with this note's choices.
+		const st = { ...DEFAULT_STYLES.table, ...this.settings.convStyles.table, ...(own ?? {}) };
+		this.styleOptions(pop, st, !own, (patch) => {
+			close();
+			this.setNoteConv(patch);
+			if (patch) window.setTimeout(() => this.openNoteConvOptions(anchor), 0);
+		});
+	}
+
+	/** This note's look of tables and diagrams; null: as the settings say. */
+	setNoteConv(patch: Partial<ConvStyle> | null): void {
+		const lay = this.inkFile.layout ?? {};
+		const conv = patch ? { ...(lay.conv ?? {}), ...patch } : undefined;
+		this.inkFile.layout = { ...lay, conv };
+		if (!conv) delete this.inkFile.layout.conv;
+		this.saveInkSoon();
+		this.refreshConvs();
+	}
+
+	/**
+	 * The options of a look (one panel, for a part and for the whole note): fit or past the edge,
+	 * zoom on a box, box width, room, text size, smaller deeper levels, where it starts, shape,
+	 * lines, borders, colors (as backgrounds or text, by column or by family).
+	 */
+	private styleOptions(pop: HTMLElement, st: ConvStyle, isDefault: boolean, set: (patch: Partial<ConvStyle> | null) => void): void {
+		const { t } = this.host;
+		const stepper = (label: string, key: "boxWidth" | "gapX" | "gapY" | "size" | "border", step: number, unit: string, min: number, max: number) => {
 			const row = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-opt-${key}` });
 			row.createSpan({ cls: "opc-smd-opt-label", text: `${label}: ${Math.round(st[key] * 10) / 10}${unit}` });
 			for (const [icon, d] of [["minus", -step], ["plus", step]] as const) {
-				const b = this.button(row, icon, `${label} ${d > 0 ? "+" : "−"}`, () => {
-					close();
-					this.setPartStyle(id, { [key]: Math.max(key === "size" ? 40 : key === "boxWidth" ? 4 : 0, st[key] + d) });
-					again();
-				});
+				const b = this.button(row, icon, `${label} ${d > 0 ? "+" : "−"}`, () => set({ [key]: Math.min(max, Math.max(min, Math.round((st[key] + d) * 100) / 100)) }));
 				b.addClass(d > 0 ? "is-plus" : "is-minus");
 			}
 		};
-		stepper(t("superMd.conv.opt.boxWidth"), "boxWidth", 2, " em");
-		stepper(t("superMd.conv.opt.gapX"), "gapX", 0.5, " em");
-		stepper(t("superMd.conv.opt.gapY"), "gapY", 0.25, " em");
-		stepper(t("superMd.conv.opt.size"), "size", 10, " %");
+		const pair = <K extends keyof ConvStyle>(title: string, key: K, values: ConvStyle[K][], label: (v: ConvStyle[K]) => string) => {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			for (const v of values) this.choice(pop, label(v), `opc-smd-opt-${String(key)}-${String(v)}`, st[key] === v, () => set({ [key]: v } as Partial<ConvStyle>));
+		};
+		pair(t("superMd.conv.width"), "fit", ["fit", "overflow"], (v) => t(v === "fit" ? "superMd.conv.fit" : "superMd.conv.overflow"));
+		this.choice(pop, t("superMd.conv.opt.zoomCell"), "opc-smd-opt-zoomCell", st.zoomCell, () => set({ zoomCell: !st.zoomCell }));
+		stepper(t("superMd.conv.opt.boxWidth"), "boxWidth", 2, " em", 4, 60);
+		stepper(t("superMd.conv.opt.gapX"), "gapX", 0.5, " em", 0, 20);
+		stepper(t("superMd.conv.opt.gapY"), "gapY", 0.25, " em", 0, 20);
+		stepper(t("superMd.conv.opt.size"), "size", 10, " %", 40, 200);
+		this.choice(pop, t("superMd.conv.opt.shrink"), "opc-smd-opt-shrink", st.shrink, () => set({ shrink: !st.shrink }));
+		pair(t("superMd.conv.opt.start"), "start", ["indent", "margin"], (v) => t(`superMd.conv.start.${v}`));
 		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.shape") });
 		for (const shape of ["rounded", "rect", "pill", "plain"] as BoxShape[])
-			this.choice(pop, t(`superMd.conv.shape.${shape}` as never), `opc-smd-shape-${shape}`, st.shape === shape, () => {
-				close();
-				this.setPartStyle(id, { shape });
-				again();
-			});
+			this.choice(pop, t(`superMd.conv.shape.${shape}` as never), `opc-smd-shape-${shape}`, st.shape === shape, () => set({ shape }));
 		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.line") });
 		for (const line of ["curve", "elbow", "straight"] as LineStyle[])
-			this.choice(pop, t(`superMd.conv.line.${line}` as never), `opc-smd-line-${line}`, st.line === line, () => {
-				close();
-				this.setPartStyle(id, { line });
-				again();
-			});
-		this.choice(pop, t("superMd.conv.opt.colors"), "opc-smd-opt-colors", st.colors, () => {
-			close();
-			this.setPartStyle(id, { colors: !st.colors });
-			again();
-		});
-		this.choice(pop, t("superMd.conv.opt.reset"), "opc-smd-opt-reset", !c.opts, () => {
-			close();
-			this.setPartStyle(id, null);
-		});
+			this.choice(pop, t(`superMd.conv.line.${line}` as never), `opc-smd-line-${line}`, st.line === line, () => set({ line }));
+		stepper(t("superMd.conv.opt.border"), "border", 0.5, " px", 0, 8);
+		this.choice(pop, t("superMd.conv.opt.colors"), "opc-smd-opt-colors", st.colors, () => set({ colors: !st.colors }));
+		if (st.colors) {
+			pair(t("superMd.conv.opt.paint"), "paint", ["fill", "text"], (v) => t(`superMd.conv.paint.${v}`));
+			pair(t("superMd.conv.opt.by"), "by", ["column", "family"], (v) => t(`superMd.conv.by.${v}`));
+		}
+		this.choice(pop, t("superMd.conv.opt.reset"), "opc-smd-opt-reset", isDefault, () => set(null));
 	}
 
 	private button(parent: HTMLElement, icon: string, label: string, run: () => void): HTMLElement {
@@ -3133,6 +3227,10 @@ export class MdSurface {
 		marginB.addClass("opc-smd-margins-button");
 		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
 		breaksB.addClass("opc-smd-breaks-button");
+		// 23 Dec: how this note's tables and diagrams look.
+		const convB = this.button(this.bar, "table-properties", t("superMd.conv.note"), () => this.openNoteConvOptions(convB));
+		convB.addClass("opc-smd-conv-note-button");
+		convB.toggleClass("is-active", !!this.inkFile.layout?.conv);
 		navSpeedHost.mountChip?.(this.bar, "clickable-icon opc-smd-button");
 		// Zoom: a tap shows one block and its sub-outline alone.
 		this.bar.createDiv({ cls: "opc-smd-sep" });

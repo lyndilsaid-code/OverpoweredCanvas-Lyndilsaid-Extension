@@ -457,7 +457,16 @@ body.opc-mod-super-markdown .opc-smd-conv {
 body.opc-mod-super-markdown .opc-smd-conv-inner {
 	position: relative;
 	transform-origin: 0 0;
-	line-height: 1.35;
+	/* 23 Dec: the text as the note's own (the theme's table font and colors do not apply here). */
+	line-height: var(--line-height-normal, 1.5);
+	font-family: inherit;
+	color: inherit;
+}
+body.opc-mod-super-markdown .opc-smd-conv-inner :is(table, td, th) {
+	font-size: inherit;
+	font-family: inherit;
+	color: inherit;
+	line-height: inherit;
 }
 body.opc-mod-super-markdown .opc-smd-conv-icon {
 	position: absolute;
@@ -485,7 +494,7 @@ body.opc-mod-super-markdown .opc-smd-conv-lines {
 body.opc-mod-super-markdown .opc-smd-conv-line {
 	fill: none;
 	stroke: var(--text-muted);
-	stroke-width: 1.5;
+	stroke-width: var(--opc-smd-border, 1.5px);
 }
 body.opc-mod-super-markdown .opc-smd-conv-node {
 	box-sizing: border-box;
@@ -514,7 +523,7 @@ body.opc-mod-super-markdown :is(.is-map, .is-radial, .is-fishbone, .is-tree, .is
 	width: max-content;
 	padding: 0.3em 0.65em;
 	background: var(--background-primary);
-	border: 1.5px solid var(--opc-smd-color, var(--background-modifier-border-hover));
+	border: var(--opc-smd-border, 1.5px) solid var(--opc-smd-color, var(--background-modifier-border-hover));
 	border-radius: 0.5em;
 }
 body.opc-mod-super-markdown .opc-smd-conv.is-shape-rect .opc-smd-conv-node {
@@ -546,14 +555,14 @@ body.opc-mod-super-markdown .opc-smd-conv .opc-smd-conv-node.is-root-dot {
 body.opc-mod-super-markdown .opc-smd-conv-table {
 	border-collapse: collapse;
 	margin: 0;
+	table-layout: fixed;
 }
 body.opc-mod-super-markdown .opc-smd-conv-table :is(td, th) {
-	border: 1px solid var(--background-modifier-border-hover, #c8c8c8);
+	border: var(--opc-smd-border, 1px) solid var(--background-modifier-border-hover, #c8c8c8);
 	padding: 0.3em 0.55em;
 	vertical-align: top;
 	text-align: left;
 	min-width: 5em;
-	max-width: 22em;
 }
 body.opc-mod-super-markdown .opc-smd-conv-table caption {
 	caption-side: top;
@@ -583,7 +592,7 @@ body.opc-mod-super-markdown .opc-smd-conv-node.is-caption {
 	margin-bottom: 0.4em;
 }
 body.opc-mod-super-markdown .opc-smd-conv-cell {
-	border: 1.5px solid var(--opc-smd-color, var(--background-modifier-border-hover, #c8c8c8));
+	border: var(--opc-smd-border, 1.5px) solid var(--opc-smd-color, var(--background-modifier-border-hover, #c8c8c8));
 	border-radius: 0.5em;
 	padding: 0.35em 0.5em;
 	background: var(--background-primary);
@@ -737,4 +746,26 @@ body.opc-mod-super-markdown .opc-smd-rule.is-block {
 /* Three pages side by side (23 Dec): they touch, like one landscape page in three big columns. */
 body.opc-mod-super-markdown .opc-smd-sheet.is-in-three {
 	border-left: 1px solid var(--background-modifier-border);
+}
+
+/* 23 Dec: colors as cell backgrounds (default) or as text. */
+body.opc-mod-super-markdown .opc-smd-conv.is-paint-fill .opc-smd-conv-table :is(td, th) {
+	background: color-mix(in srgb, var(--opc-smd-color, transparent) 16%, var(--background-primary));
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-paint-fill.is-by-family .opc-smd-conv-node.is-line {
+	background: color-mix(in srgb, var(--opc-smd-color, transparent) 12%, transparent);
+	border-radius: 3px;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-paint-text .opc-smd-conv-node {
+	color: var(--opc-smd-color);
+	background: var(--background-primary);
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-paint-text .opc-smd-conv-node.is-cell,
+body.opc-mod-super-markdown .opc-smd-conv.is-paint-text .opc-smd-conv-node.is-line {
+	border-left-color: transparent;
+}
+
+/* 23 Dec: with portals on, links to a book (PDF, EPUB) in the lines are hidden; the portal holds them. */
+body.opc-mod-super-markdown .opc-smd.is-portals :is(.opc-smd-block, .opc-smd-conv-node) a.internal-link:is([data-href*=".pdf" i], [href*=".pdf" i], [data-href*=".epub" i], [href*=".epub" i]) {
+	display: none;
 }

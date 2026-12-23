@@ -57,13 +57,14 @@ const DEFAULTS: SuperMdSettings = {
 	colGap: 8,
 	bookRow: 1,
 	bookV2: true,
+	portalsV2: true,
 	convStyles: readStyles(null),
 	convTap: "open",
 	autoLinks: true,
 	autoLinkMin: 3,
 	autoLinkCase: false,
 	autoLinkFirst: false,
-	portals: true,
+	portals: false,
 	portalSide: "right",
 	portalAuto: false,
 	smartPen: true,
@@ -136,7 +137,9 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			autoLinkMin: Math.round(num(s.autoLinkMin, 1, 20, d.autoLinkMin)),
 			autoLinkCase: typeof s.autoLinkCase === "boolean" ? s.autoLinkCase : d.autoLinkCase,
 			autoLinkFirst: typeof s.autoLinkFirst === "boolean" ? s.autoLinkFirst : d.autoLinkFirst,
-			portals: typeof s.portals === "boolean" ? s.portals : d.portals,
+			// Portals off by default (23 Dec): an older "on" (the old default) moves to off once.
+			portals: s.portalsV2 === true && typeof s.portals === "boolean" ? s.portals : false,
+			portalsV2: true,
 			portalSide: s.portalSide === "left" ? "left" : "right",
 			portalAuto: typeof s.portalAuto === "boolean" ? s.portalAuto : d.portalAuto,
 			smartPen: typeof s.smartPen === "boolean" ? s.smartPen : d.smartPen,
@@ -538,6 +541,33 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 					.addOption("overflow", t("superMd.conv.overflow"))
 					.setValue(st.fit)
 					.onChange((v) => put({ fit: v === "overflow" ? "overflow" : "fit" })),
+			);
+			// 23 Dec: zoom on a box, smaller deeper levels, where it starts, borders, how colors paint.
+			new Setting(styleBox).setName(t("superMd.conv.opt.zoomCell")).addToggle((tg) => tg.setValue(st.zoomCell).onChange((v) => put({ zoomCell: v })));
+			new Setting(styleBox).setName(t("superMd.conv.opt.shrink")).addToggle((tg) => tg.setValue(st.shrink).onChange((v) => put({ shrink: v })));
+			new Setting(styleBox).setName(t("superMd.conv.opt.start")).addDropdown((d) =>
+				d
+					.addOption("indent", t("superMd.conv.start.indent"))
+					.addOption("margin", t("superMd.conv.start.margin"))
+					.setValue(st.start)
+					.onChange((v) => put({ start: v === "margin" ? "margin" : "indent" })),
+			);
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.border"))
+				.addSlider((x) => x.setLimits(0, 8, 0.5).setValue(st.border).setDynamicTooltip().onChange((v) => put({ border: v })));
+			new Setting(styleBox).setName(t("superMd.conv.opt.paint")).addDropdown((d) =>
+				d
+					.addOption("fill", t("superMd.conv.paint.fill"))
+					.addOption("text", t("superMd.conv.paint.text"))
+					.setValue(st.paint)
+					.onChange((v) => put({ paint: v === "text" ? "text" : "fill" })),
+			);
+			new Setting(styleBox).setName(t("superMd.conv.opt.by")).addDropdown((d) =>
+				d
+					.addOption("family", t("superMd.conv.by.family"))
+					.addOption("column", t("superMd.conv.by.column"))
+					.setValue(st.by)
+					.onChange((v) => put({ by: v === "column" ? "column" : "family" })),
 			);
 		};
 		drawStyle();

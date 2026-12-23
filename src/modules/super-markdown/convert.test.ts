@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
 import { blockAnchor } from "./ink";
-import { allNodes, canvasToLines, convCanvas, convRanges, convTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyles, tableRows, boxMarkdown, CONV_KINDS, type ConvBox } from "./convert";
+import { allNodes, canvasToLines, convCanvas, convRanges, convTree, familyColors, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
 
 const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles", "", "## Valves", "", "- Mitral", "", "# Next", "", "Other."].join("\n");
 const blocks = parseBlocks(note);
@@ -94,5 +94,39 @@ describe("convert: back from the Infinite paper", () => {
 		const back = canvasToLines(canvas, cards, "\t");
 		expect(back).toContain("\t- [ ] Ventricles");
 		expect(back).toContain("- Septum");
+	});
+});
+
+describe("convert: the look of tables (23 Dec)", () => {
+	it("colors by family: sisters of one mother share a color, another mother's children another", () => {
+		const t = convTree(blocks, at("Heart"), at("Next"));
+		const c = familyColors(t);
+		expect(c.get(at("Right"))).toBe(c.get(at("Left")));
+		expect(c.get(at("Atria"))).toBe(c.get(at("Ventricles")));
+		expect(c.get(at("Right"))).not.toBe(c.get(at("Atria")));
+		expect(c.get(at("Mitral"))).not.toBe(c.get(at("Right")));
+	});
+	it("deeper levels a little smaller, never below a floor", () => {
+		expect(shrinkAt(0)).toBe(1);
+		expect(shrinkAt(1)).toBeLessThan(1);
+		expect(shrinkAt(2)).toBeLessThan(shrinkAt(1));
+		expect(shrinkAt(30)).toBeGreaterThanOrEqual(0.62);
+	});
+	it("defaults: text at the note's size, shrink on, start at the indent, colors as backgrounds by family", () => {
+		const st = DEFAULT_STYLES.table;
+		expect(st.size).toBe(100);
+		expect([st.shrink, st.start, st.paint, st.by, st.zoomCell]).toEqual([true, "indent", "fill", "family", false]);
+		expect(DEFAULT_STYLES.columns.by).toBe("column");
+	});
+	it("a part's options win over the note's, the note's over the settings", () => {
+		const conv = { id: "1", a: blockAnchor(blocks, 0), z: blockAnchor(blocks, 1), kind: "table" as const, opts: { paint: "fill" as const } };
+		const st = styleOf(conv, readStyles(null), { paint: "text", border: 3 });
+		expect(st.paint).toBe("fill");
+		expect(st.border).toBe(3);
+	});
+	it("reads the new options and drops wrong values", () => {
+		expect(readStyle({ zoomCell: true, shrink: false, start: "margin", paint: "text", by: "column", border: 2.5 })).toEqual({ zoomCell: true, shrink: false, start: "margin", paint: "text", by: "column", border: 2.5 });
+		expect(readStyle({ start: "x", paint: 3, by: "?" })).toEqual({});
+		expect(readStyle({ border: 99 }).border).toBe(8);
 	});
 });

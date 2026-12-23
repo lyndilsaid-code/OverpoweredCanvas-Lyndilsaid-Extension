@@ -21,6 +21,8 @@ export interface SuperMdSettings extends SurfaceSettings {
 	inkFolder: string;
 	/** Book mode was redone (23 Dec): every heading starts a section; set once the old level was moved on. */
 	bookV2: boolean;
+	/** Portals were turned off by default (23 Dec); set once an older "on" was moved on. */
+	portalsV2: boolean;
 }
 
 export type SmdCtx = ModuleContext<SuperMdSettings>;

@@ -7,7 +7,7 @@
  */
 import type { Component } from "obsidian";
 import type { MdBlock } from "./blocks";
-import { BOX_KINDS, allNodes, boxMarkdown, convTree, layoutConv, tableRows, type Conv, type ConvDrawing, type ConvNode, type ConvStyle } from "./convert";
+import { BOX_KINDS, allNodes, boxMarkdown, convTree, familyColors, layoutConv, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvNode, type ConvStyle } from "./convert";
 
 export interface ConvRenderHost {
 	render(markdown: string, el: HTMLElement, owner: Component): Promise<void>;
@@ -28,6 +28,8 @@ export class ConvView {
 	width = 0;
 	height = 0;
 	scale = 1;
+	/** How far it is slid left (a part past the page's edge, while the page fits the screen), px. */
+	side = 0;
 	tree: ConvNode | null = null;
 	drawing: ConvDrawing | null = null;
 
@@ -55,8 +57,9 @@ export class ConvView {
 		this.key = key;
 		const kind = this.conv.kind;
 		const size = (em * style.size) / 100;
-		this.el.className = `opc-smd-conv is-${kind} is-shape-${style.shape}${style.colors ? " is-colored" : ""}`;
+		this.el.className = `opc-smd-conv is-${kind} is-shape-${style.shape}${style.colors ? ` is-colored is-paint-${style.paint} is-by-${style.by}` : ""}`;
 		this.el.dataset.conv = this.conv.id;
+		this.el.style.setProperty("--opc-smd-border", `${style.border}px`);
 		this.inner.style.fontSize = `${size}px`;
 		this.inner.style.width = "";
 		this.inner.style.height = "";
@@ -64,14 +67,21 @@ export class ConvView {
 		this.tree = tree;
 		this.drawing = null;
 		const base = tree.i < 0 ? 1 : 0;
-		const colorOf = (depth: number) => colors[Math.max(0, depth - base) % Math.max(1, colors.length)] ?? "";
+		const pick = (k: number) => colors[Math.max(0, k) % Math.max(1, colors.length)] ?? "";
+		const family = style.by === "family" ? familyColors(tree) : null;
+		/** A box's color: its column (level, or the column it is listed in), or its family. */
+		const colorOfNode = (n: ConvNode, column?: number) => (family ? pick(family.get(n.i) ?? 0) : pick(column ?? n.depth - base));
+		const colorOf = (depth: number) => pick(depth - base);
+		/** Deeper levels a little smaller (not in the column table, whose lines are a list). */
+		const shrinks = style.shrink && kind !== "columns";
 		const waits: Promise<void>[] = [];
-		const box = (parent: HTMLElement, n: ConvNode, cls = "") => {
+		const box = (parent: HTMLElement, n: ConvNode, cls = "", column?: number) => {
 			const b = blocks[n.i]!;
 			const el = parent.createDiv({ cls: `opc-smd-conv-node is-${b.kind}${cls}` });
 			el.dataset.index = String(n.i);
 			el.dataset.depth = String(n.depth - base);
-			if (style.colors) el.style.setProperty("--opc-smd-color", colorOf(n.depth));
+			if (style.colors) el.style.setProperty("--opc-smd-color", colorOfNode(n, column));
+			if (shrinks && n.depth - base > 0) el.style.fontSize = `${shrinkAt(n.depth - base)}em`;
 			const owner = host.component();
 			owner.load();
 			this.owners.push(owner);
@@ -128,11 +138,13 @@ export class ConvView {
 			defs.appendChild(marker);
 			svg.appendChild(defs);
 			const depthOf = new Map(allNodes(tree).map((n) => [n.i, n.depth]));
+			const nodeAt = new Map(allNodes(tree).map((n) => [n.i, n]));
 			for (const l of d.links) {
 				const p = this.el.ownerDocument.createElementNS(SVG, "path");
 				p.setAttribute("d", l.d);
 				p.classList.add("opc-smd-conv-line");
-				if (style.colors && l.to >= 0) p.style.stroke = colorOf(depthOf.get(l.to) ?? 0);
+				const toNode = nodeAt.get(l.to);
+				if (style.colors && l.to >= 0) p.style.stroke = toNode ? colorOfNode(toNode) : colorOf(depthOf.get(l.to) ?? 0);
 				if (l.arrow) p.setAttribute("marker-end", `url(#${mid})`);
 				svg.appendChild(p);
 			}
@@ -155,10 +167,13 @@ export class ConvView {
 					const td = tr.createEl("td");
 					if (cell.span > 1) td.rowSpan = cell.span;
 					td.dataset.col = String(cell.col);
-					box(td, cell.node, " is-cell");
+					const el = box(td, cell.node, " is-cell");
+					if (style.colors) td.style.setProperty("--opc-smd-color", el.style.getPropertyValue("--opc-smd-color"));
 				}
 			}
-			table.style.minWidth = `${Math.min(avail, tableRows(tree).reduce((m, r) => Math.max(m, ...r.map((c) => c.col + 1)), 1) * style.boxWidth * size)}px`;
+			// 23 Dec: the cells keep their width (the text at the note's size); a wide table is shrunk to the page or goes past its edge.
+			const cols = tableRows(tree).reduce((m, r) => Math.max(m, ...r.map((c) => c.col + 1)), 1);
+			table.style.width = `${cols * style.boxWidth * size}px`;
 		} else if (kind === "columns") {
 			// The tops as column titles (first row), what is under each listed below it with its level.
 			const table = this.inner.createEl("table", { cls: "opc-smd-conv-table is-columns" });
@@ -169,16 +184,20 @@ export class ConvView {
 				const cap = table.createEl("caption");
 				box(cap, tops[0]!, " is-caption");
 			}
-			for (const g of groups) {
-				box(head.createEl("th"), g, " is-cell");
+			groups.forEach((g, col) => {
+				const th = head.createEl("th");
+				const title = box(th, g, " is-cell", col);
+				if (style.colors) th.style.setProperty("--opc-smd-color", title.style.getPropertyValue("--opc-smd-color"));
 				const td = body.createEl("td");
+				if (style.colors && !family) td.style.setProperty("--opc-smd-color", pick(col));
 				const walk = (n: ConvNode, rel: number) => {
-					const el = box(td, n, " is-line");
+					const el = box(td, n, " is-line", col);
 					el.style.marginLeft = `${rel * 1.2}em`;
 					n.children.forEach((c) => walk(c, rel + 1));
 				};
 				g.children.forEach((c) => walk(c, 0));
-			}
+			});
+			table.style.width = `${Math.max(avail * 0.5, groups.length * style.boxWidth * size)}px`;
 		} else {
 			// Pseudo-grid: the tops as boxes side by side, what is under each as boxes inside it.
 			const groups = tops.length === 1 && tops[0]!.children.length ? tops[0]!.children : tops;
@@ -188,7 +207,7 @@ export class ConvView {
 			grid.style.gap = `${style.gapY * size}px ${style.gapX * size}px`;
 			const cell = (parent: HTMLElement, n: ConvNode) => {
 				const wrap = parent.createDiv({ cls: "opc-smd-conv-cell" });
-				if (style.colors) wrap.style.setProperty("--opc-smd-color", colorOf(n.depth));
+				if (style.colors) wrap.style.setProperty("--opc-smd-color", colorOfNode(n));
 				box(wrap, n, " is-title");
 				if (n.children.length) {
 					const inside = wrap.createDiv({ cls: "opc-smd-conv-inside" });
