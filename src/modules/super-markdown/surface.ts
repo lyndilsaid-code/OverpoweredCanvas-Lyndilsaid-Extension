@@ -21,6 +21,7 @@ import { navControl } from "../../ui/nav-controls";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
+import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
@@ -298,7 +299,9 @@ export class MdSurface {
 	private strokeBlock = new Map<InkStroke, number>();
 	private readonly undoList: Step[] = [];
 	private readonly redoList: Step[] = [];
-	private editor: { ta: HTMLTextAreaElement; index: number | "end"; block: MdBlock | null } | null = null;
+	private editor: { ta: HTMLTextAreaElement; index: number | "end"; block: MdBlock | null; insertAt?: number } | null = null;
+	/** A move from block to block is writing the note: the editor's blur must not commit meanwhile. */
+	private flowing = false;
 	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
 	private gesture:
 		| { kind: "none" }
@@ -331,6 +334,9 @@ export class MdSurface {
 	) {
 		const doc = parent.ownerDocument;
 		this.el = parent.createDiv({ cls: "opc-smd" });
+		// Obsidian's mobile swipes (side panels, the pull-down command palette) leave this view alone:
+		// a stroke or a scroll here never opens a menu by accident.
+		this.el.setAttr("data-ignore-swipe", "true");
 		// Focusable, for Ctrl/Cmd+Z and Page Up / Page Down.
 		this.el.tabIndex = -1;
 		this.desk = this.el.createDiv({ cls: "opc-smd-desk" });
@@ -1063,32 +1069,165 @@ export class MdSurface {
 
 	// ---------- editing ----------
 
-	/** Edits a block's Markdown in place ("end": a new block at the end of the note). */
-	startEdit(index: number | "end"): void {
-		this.commitEdit();
+	/**
+	 * Edits a block's Markdown in place ("end": a new block at the end of the note). `ta` reuses the
+	 * editor of a move from block to block (the on-screen keyboard stays up); `insertAt` writes a new
+	 * paragraph at that line of the note.
+	 */
+	startEdit(index: number | "end", opts: { caret?: number; ta?: HTMLTextAreaElement; insertAt?: number } = {}): void {
+		if (!opts.ta) this.commitEdit();
 		const block = index === "end" ? null : (this.blocks[index] ?? null);
 		if (index !== "end" && !block) return;
-		const ta = this.el.ownerDocument.createElement("textarea");
-		ta.addClass("opc-smd-editor");
+		const fresh = !opts.ta;
+		const ta = opts.ta ?? this.el.ownerDocument.createElement("textarea");
 		ta.value = block ? block.text : "";
-		ta.spellcheck = true;
-		ta.setAttr("aria-label", this.host.t("superMd.editor"));
-		this.editor = { ta, index, block };
+		this.editor = { ta, index, block, ...(opts.insertAt !== undefined ? { insertAt: opts.insertAt } : {}) };
 		const view = index === "end" ? null : this.views[index];
 		view?.el.addClass("is-editing");
-		ta.addEventListener("input", () => this.growEditor());
-		ta.addEventListener("blur", () => window.setTimeout(() => this.editor?.ta === ta && this.commitEdit(), 0));
-		ta.addEventListener("keydown", (e) => {
-			if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-				e.preventDefault();
-				this.commitEdit();
-			}
-			e.stopPropagation();
-		});
-		for (const type of ["pointerdown", "pointermove", "pointerup", "wheel"] as const) ta.addEventListener(type, (e) => e.stopPropagation());
+		if (fresh) {
+			ta.addClass("opc-smd-editor");
+			ta.spellcheck = true;
+			ta.setAttr("aria-label", this.host.t("superMd.editor"));
+			ta.addEventListener("input", () => this.growEditor());
+			ta.addEventListener("blur", () => window.setTimeout(() => !this.flowing && this.editor?.ta === ta && this.commitEdit(), 0));
+			ta.addEventListener("keydown", (e) => {
+				if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+					e.preventDefault();
+					this.commitEdit();
+				} else if (!this.flowing && !e.isComposing && this.flowKey(e)) e.preventDefault();
+				e.stopPropagation();
+			});
+			for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "touchstart", "touchmove"] as const) ta.addEventListener(type, (e) => e.stopPropagation());
+		}
 		this.placeEditor();
-		ta.focus({ preventScroll: true });
+		if (this.el.ownerDocument.activeElement !== ta) ta.focus({ preventScroll: true });
+		const caret = Math.max(0, Math.min(opts.caret ?? ta.value.length, ta.value.length));
+		if (opts.caret !== undefined || !fresh) ta.setSelectionRange(caret, caret);
 		this.growEditor();
+	}
+
+	/**
+	 * Keys that write across blocks, as in a text editor: Enter goes on in a new line (a list goes on
+	 * as a list), Backspace at the start joins the line above, Delete at the end the line below, the
+	 * arrows at the edge of a block go on into the next one, Tab and Shift+Tab change an item's level.
+	 * Shift+Enter is a new line inside the block. True when the key was used.
+	 */
+	private flowKey(e: KeyboardEvent): boolean {
+		const ed = this.editor;
+		if (!ed || ed.index === "end" && ed.insertAt === undefined || e.altKey || e.metaKey || e.ctrlKey) return false;
+		const ta = ed.ta;
+		const value = ta.value;
+		const a = ta.selectionStart;
+		const z = ta.selectionEnd;
+		const i = typeof ed.index === "number" ? ed.index : -1;
+		const block = ed.block;
+		// Blocks inside a converted part (a map, a table of cards) are edited as before.
+		if (i >= 0 && this.convOf.get(i)) return false;
+		const kind = block?.kind ?? "para";
+		if (block && !editable(block)) return false;
+		if (e.key === "Enter" && !e.shiftKey) {
+			if (kind === "quote") return false;
+			if (!block) {
+				// A new paragraph: Enter writes it and opens the next one below.
+				if (!value.trim()) return false;
+				const r = this.withEditor(value);
+				if (!r) return false;
+				const at = r.blocks.find((b) => b.from >= (ed.insertAt ?? 0) - 1 && b.text === value.replace(/\s+$/, ""));
+				if (!at) return false;
+				void this.flowTo({ text: r.text, line: at.to, caret: 0, fresh: true });
+				return true;
+			}
+			const base = this.textWith(block, value, false);
+			if (base === null) return false;
+			void this.flowTo(splitAt(base, { ...block, to: block.from + value.split(/\r?\n/).length, text: value }, value, a));
+			return true;
+		}
+		if (a !== z || !block) return false;
+		if (e.key === "Backspace" && a === 0) {
+			const base = this.textWith(block, value);
+			if (base === null) return false;
+			const blocks = parseBlocks(base);
+			const j = blocks.findIndex((b) => b.from === block.from);
+			const r = j > 0 ? joinUp(base, blocks, j, trimEnd(value)) : null;
+			if (!r) return false;
+			void this.flowTo(r);
+			return true;
+		}
+		if (e.key === "Delete" && a === value.length) {
+			const base = this.text;
+			if (!stillThere(base, block)) return false;
+			const r = joinDown(base, this.blocks, i, value);
+			if (!r) return false;
+			void this.flowTo(r);
+			return true;
+		}
+		const up = (e.key === "ArrowUp" && onFirstLine(value, a)) || (e.key === "ArrowLeft" && a === 0);
+		const down = (e.key === "ArrowDown" && onLastLine(value, a)) || (e.key === "ArrowRight" && a === value.length);
+		if (up || down) {
+			const k = neighbour(this.blocks, i, up ? -1 : 1);
+			if (k < 0) return false;
+			const base = this.textWith(block, value);
+			if (base === null) return false;
+			const shift = trimEnd(value).split(/\r?\n/).length - (block.to - block.from);
+			const target = this.blocks[k]!;
+			const line = up ? target.from : target.from + shift;
+			void this.flowTo({ text: base, line, caret: up ? Number.MAX_SAFE_INTEGER : 0 });
+			return true;
+		}
+		if (e.key === "Tab" && kind === "item") {
+			const base = this.textWith(block, value);
+			if (base === null) return true;
+			const blocks = parseBlocks(base);
+			const j = blocks.findIndex((b) => b.from === block.from);
+			const next = j >= 0 ? changeLevel(base, blocks, [j], e.shiftKey ? -1 : 1) : null;
+			if (!next) return true;
+			const grown = (splitLines(next).lines[block.from]?.length ?? 0) - (splitLines(base).lines[block.from]?.length ?? 0);
+			void this.flowTo({ text: next, line: block.from, caret: a + grown });
+			return true;
+		}
+		return false;
+	}
+
+	/** The note with the editor's text in its block (null when the block changed meanwhile). */
+	private textWith(block: MdBlock, value: string, trim = true): string | null {
+		if (!stillThere(this.text, block)) {
+			this.host.notice(this.host.t("superMd.edit.changed"));
+			return null;
+		}
+		return replaceLines(this.text, block.from, block.to, trim ? trimEnd(value) : value);
+	}
+
+	/** The note with a new paragraph's text written where it goes. */
+	private withEditor(value: string): { text: string; blocks: MdBlock[] } | null {
+		const ed = this.editor;
+		if (!ed) return null;
+		const text = ed.insertAt !== undefined ? insertParagraph(this.text, ed.insertAt, value) : appendBlock(this.text, value);
+		return { text, blocks: parseBlocks(text) };
+	}
+
+	/** Writes the note and goes on editing at `line` (the same editor, so the keyboard stays up). */
+	private async flowTo(r: { text: string; line: number; caret: number; fresh?: boolean }): Promise<void> {
+		const ed = this.editor;
+		if (!ed) return;
+		this.flowing = true;
+		try {
+			if (ed.index !== "end") this.views[ed.index]?.el.removeClass("is-editing");
+			this.editor = null;
+			if (r.text !== this.text) {
+				this.pushStep({ kind: "text", before: this.text, after: r.text });
+				this.host.write(this.text, r.text);
+				await this.setText(r.text);
+			}
+			const k = this.blocks.findIndex((b) => b.from === r.line);
+			if (!r.fresh && k >= 0 && editable(this.blocks[k])) this.startEdit(k, { ta: ed.ta, caret: r.caret });
+			else {
+				const total = splitLines(this.text).lines.length;
+				const end = r.line >= total || !this.blocks.some((b) => b.from >= r.line);
+				this.startEdit("end", { ta: ed.ta, caret: 0, ...(end ? {} : { insertAt: r.line }) });
+			}
+		} finally {
+			this.flowing = false;
+		}
 	}
 
 	private growEditor(): void {
@@ -1121,8 +1260,9 @@ export class MdSurface {
 			const p = this.flow.placed[ed.index];
 			if (p) ({ sheet, x, y, w } = p);
 		} else {
-			// Below the last block.
-			const last = [...this.flow.placed].reverse().find((p) => p);
+			// Below the last block (a new paragraph in the middle: below the block above it).
+			const above = ed.insertAt !== undefined ? this.blocks.reduce((k, b, n) => (b.from < ed.insertAt! ? n : k), -1) : -1;
+			const last = above >= 0 ? this.flow.placed[above] : [...this.flow.placed].reverse().find((p) => p);
 			if (last) {
 				sheet = last.sheet;
 				y = last.y + last.h + this.em() * 0.75;
@@ -1158,7 +1298,7 @@ export class MdSurface {
 			next = replaceLines(this.text, ed.block.from, ed.block.to, value);
 		} else {
 			if (!value.trim()) return;
-			next = appendBlock(this.text, value);
+			next = ed.insertAt !== undefined ? insertParagraph(this.text, ed.insertAt, value) : appendBlock(this.text, value);
 		}
 		if (next === this.text) return;
 		this.pushStep({ kind: "text", before: this.text, after: next });
@@ -2785,4 +2925,17 @@ export class MdSurface {
 		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
 		return { x: (at.x + p.x - x) * z, y: (at.y + p.y - y) * z, w: p.w * z, h: p.h * z };
 	}
+}
+
+/** A block's text without trailing blank space (an empty block stays as it is). */
+const trimEnd = (value: string): string => value.replace(/\s+$/, "") || value;
+
+/** The note with a new paragraph at `line`, a blank line on each side. */
+export function insertParagraph(note: string, line: number, value: string): string {
+	const { lines, eol } = splitLines(note);
+	const before = lines.slice(0, line);
+	const after = lines.slice(line);
+	while (before.length && !before[before.length - 1]!.trim()) before.pop();
+	while (after.length && !after[0]!.trim()) after.shift();
+	return [...before, ...(before.length ? [""] : []), ...value.split(/\r?\n/), ...(after.length ? ["", ...after] : [""])].join(eol);
 }

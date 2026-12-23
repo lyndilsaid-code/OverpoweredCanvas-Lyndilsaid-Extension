@@ -386,7 +386,11 @@ number; the text stays sharp at every zoom) and pen (pen, highlighter, eraser, c
 the top; once an Apple Pencil is used, fingers only move and zoom). The file stays plain Markdown, exactly what
 Obsidian shows: with the Text tool a tap on a heading, list item or paragraph opens its Markdown in place and only
 those lines are written back; a tap below the last block adds one at the end; links open, checkboxes tick; a change
-made in the normal view shows at once. Each stroke sticks to the block it was drawn on and moves with it when text
+made in the normal view shows at once. An open block writes on like a text editor: Enter goes on in a new line (the
+next list item with the same indent and marker; on an empty item it steps out), Shift+Enter is a line break inside
+the block, Backspace at the start and Delete at the end join the line above or below, the arrow keys at a block's
+edge go on into the next block, Tab and Shift+Tab move a list item in or out. Swipes in this view never open the
+side panels or the command palette. Each stroke sticks to the block it was drawn on and moves with it when text
 above changes; the ink is kept in a file of its own (setting: ink folder). The icon in a note's header (and the
 command **Switch between normal and enhanced view**) switches views, remembered per note; settings: open every note
 in it, page size, margin, room between pages, text size, deepest zoom, what a tap on a block does. The hierarchy shows on its own
@@ -799,6 +803,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
+| Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |
