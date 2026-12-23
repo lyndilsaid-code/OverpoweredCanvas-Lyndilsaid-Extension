@@ -18,7 +18,7 @@ const note = [
 const cols = ["## Topics", "", ...Array.from({ length: 7 }, (_, g) => [`- Group ${g}`, ...Array.from({ length: g === 0 ? 8 : 2 }, (_, k) => `\t- Entry ${g}.${k}`)]).flat(), "", "End."].join("\n");
 export async function run(page) {
 	const wait = (ms = 300) => page.waitForTimeout(ms);
-	await page.evaluate((t) => window.openMd(t, { portals: false }), note);
+	await page.evaluate((t) => window.openMd(t, { portals: false, convTarget: "self" }), note);
 	await page.evaluate(() => window.smd.fitWidth());
 	const idx = (body) => page.evaluate((b) => window.smd.blocks.findIndex((x) => x.body === b), body);
 	const cardio = await idx("Cardio");
@@ -160,7 +160,7 @@ export async function run(page) {
 	});
 	if (!kept.cells || !Object.values(kept.cells).some((c) => c.cut) || !Object.values(kept.cells).some((c) => c.color)) return `the boxes' choices are not kept: ${JSON.stringify(kept)}`;
 	// 8. The column table wraps at 5 entries and 5 columns; a box dragged to another column moves its line.
-	await page.evaluate((t) => window.openMd(t, { portals: false }), cols);
+	await page.evaluate((t) => window.openMd(t, { portals: false, convTarget: "self" }), cols);
 	await page.evaluate(() => window.smd.fitWidth());
 	await page.evaluate(() => {
 		window.smd.select([0]);

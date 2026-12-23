@@ -2,7 +2,7 @@ export const id = "smd-convert";
 export const bug = "Enhanced Markdown (phase 5): a heading's section shown as a diagram, mind maps, table, grid (text unchanged, boxes apart, fit to the page), a box edits its line, Mermaid, the Infinite paper writes back, back to text, start and end marks, undo";
 const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right atrium", "\t- Left atrium", "- Ventricles", "\t- Right ventricle", "\t- Left ventricle", "", "## Valves", "", "- Mitral", "- Aortic", "", "# After", "", "Closing words."].join("\n");
 export async function run(page) {
-	await page.evaluate((t) => window.openMd(t), note);
+	await page.evaluate((t) => window.openMd(t, { convTarget: "self" }), note);
 	await page.evaluate(() => window.smd.fitWidth());
 	const wait = (ms = 250) => page.waitForTimeout(ms);
 	const idx = (body) => page.evaluate((b) => window.smd.blocks.findIndex((x) => x.body === b), body);

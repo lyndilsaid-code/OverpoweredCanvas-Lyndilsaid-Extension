@@ -17,8 +17,17 @@ import type { MdBlock } from "./blocks";
 import { blockAnchor, resolveAnchor, type InkAnchor } from "./ink";
 import { subtreeEnd } from "./outline-edit";
 
-export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid"] as const;
+export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "mermaid"] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
+/**
+ * 23 Dec (session 7): conversions that draw nothing of their own, only change how the lines look:
+ * as headings one level under the section's, or moved to a section of their own (shown alone
+ * through a link on the line above).
+ */
+export const LOOK_KINDS = ["headings", "section"] as const;
+export type LookKind = (typeof LOOK_KINDS)[number];
+/** What a conversion takes: the line's children (the line stays as it is), its sisters' children too, or the line itself. */
+export type ConvTarget = "children" | "sisters" | "self";
 /** The kinds drawn as boxes and lines (the others are tables and grids). */
 export const BOX_KINDS: readonly ConvKind[] = ["map", "radial", "fishbone", "tree", "diagram"];
 
@@ -82,6 +91,7 @@ export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	table: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1 },
 	columns: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", by: "column", border: 1 },
 	grid: { ...COMMON, boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit" },
+	mermaid: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
 };
 
 /** A level's text size when deeper levels shrink step by step (times the part's). */
@@ -96,7 +106,9 @@ export interface Conv {
 	/** Its first and last block. */
 	a: InkAnchor;
 	z: InkAnchor;
-	kind: ConvKind;
+	kind: ConvKind | LookKind;
+	/** 23 Dec (session 7): "children": `a` is the mother line, shown as it is; the part is what is under it, starting from a box with her text. */
+	target?: "children";
 	/** This part's own style (over the settings). */
 	opts?: Partial<ConvStyle>;
 	/** Opened on the Infinite paper: the canvas, what each card was in the note, and the part's text then. */
@@ -189,8 +201,9 @@ export function readConvs(raw: unknown): Conv[] {
 		const r = c as Record<string, unknown>;
 		const a = readAnchor(r.a);
 		const z = readAnchor(r.z);
-		if (!a || !z || typeof r.id !== "string" || !CONV_KINDS.includes(r.kind as ConvKind)) continue;
-		const conv: Conv = { id: r.id, a, z, kind: r.kind as ConvKind };
+		if (!a || !z || typeof r.id !== "string" || !(CONV_KINDS.includes(r.kind as ConvKind) || LOOK_KINDS.includes(r.kind as LookKind))) continue;
+		const conv: Conv = { id: r.id, a, z, kind: r.kind as ConvKind | LookKind };
+		if (r.target === "children") conv.target = "children";
 		const opts = readStyle(r.opts);
 		if (Object.keys(opts).length) conv.opts = opts;
 		if (typeof r.canvas === "string") conv.canvas = r.canvas;
@@ -216,7 +229,9 @@ export function readConvs(raw: unknown): Conv[] {
 
 /** A part's style: the settings for its kind, then the note's own choices, then the part's own. */
 export function styleOf(conv: Conv, styles: Record<ConvKind, ConvStyle>, note?: Partial<ConvStyle>): ConvStyle {
-	return { ...(styles[conv.kind] ?? DEFAULT_STYLES[conv.kind]), ...(note ?? {}), ...(conv.opts ?? {}) };
+	if (!CONV_KINDS.includes(conv.kind as ConvKind)) return { ...DEFAULT_STYLES.table, ...(note ?? {}), ...(conv.opts ?? {}) };
+	const k = conv.kind as ConvKind;
+	return { ...(styles[k] ?? DEFAULT_STYLES[k]), ...(note ?? {}), ...(conv.opts ?? {}) };
 }
 
 /**
@@ -238,14 +253,21 @@ export function familyColors(tree: ConvNode): Map<number, number> {
 }
 
 /** The blocks a part covers now [from, to), or null when it is gone. Parts that would overlap an earlier one are left out. */
-export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], shown: (i: number) => boolean = () => true): { conv: Conv; from: number; to: number }[] {
-	const found: { conv: Conv; from: number; to: number }[] = [];
+export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], shown: (i: number) => boolean = () => true): ConvRange[] {
+	const found: ConvRange[] = [];
 	for (const conv of convs) {
-		const from = resolveAnchor(blocks, conv.a, shown);
-		if (from < 0) continue;
+		const at = resolveAnchor(blocks, conv.a, shown);
+		if (at < 0) continue;
 		let last = resolveAnchor(blocks, conv.z, shown);
-		if (last < from) last = subtreeEnd(blocks, from) - 1;
-		found.push({ conv, from, to: last + 1 });
+		if (last < at) last = subtreeEnd(blocks, at) - 1;
+		// The mother's children: the part starts below her (she stays a line of her own).
+		if (conv.target === "children") {
+			last = Math.max(last, subtreeEnd(blocks, at) - 1);
+			if (last <= at) continue;
+			found.push({ conv, from: at + 1, to: last + 1, mother: at });
+			continue;
+		}
+		found.push({ conv, from: at, to: last + 1 });
 	}
 	found.sort((x, y) => x.from - y.from);
 	const out: typeof found = [];
@@ -256,6 +278,21 @@ export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], s
 		end = f.to;
 	}
 	return out;
+}
+
+/** A part where it is now: blocks [from, to), and the mother line it hangs from (target "children"). */
+export interface ConvRange {
+	conv: Conv;
+	from: number;
+	to: number;
+	mother?: number;
+}
+
+/** A conversion of a line's children: their tree hangs from a box of the mother's own text. */
+export function motherTree(tree: ConvNode, mother: number): ConvNode {
+	const tops = tree.i < 0 ? tree.children : [tree];
+	const shift = (n: ConvNode, d: number): ConvNode => ({ i: n.i, depth: d, children: n.children.map((c) => shift(c, d + 1)) });
+	return { i: mother, depth: 0, children: tops.map((c) => shift(c, 1)) };
 }
 
 /** The blocks a choice of blocks converts: a heading with its section, an item with its sub-items, several from the first to the end of the last. */
@@ -683,7 +720,7 @@ export function plainText(md: string): string {
 
 /** The part as a Mermaid flowchart (top-down for the diagram, left to right otherwise). */
 export function mermaidOf(tree: ConvNode, text: (i: number) => string, kind: ConvKind): string {
-	const dir = kind === "diagram" || kind === "table" || kind === "columns" || kind === "grid" ? "TD" : "LR";
+	const dir = kind === "diagram" || kind === "tree" || kind === "table" || kind === "columns" || kind === "grid" ? "TD" : "LR";
 	const lines = [`flowchart ${dir}`];
 	const id = new Map<ConvNode, string>();
 	let k = 0;

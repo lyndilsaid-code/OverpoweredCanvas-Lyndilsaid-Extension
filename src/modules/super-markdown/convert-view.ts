@@ -7,7 +7,7 @@
  */
 import type { Component } from "obsidian";
 import type { MdBlock } from "./blocks";
-import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvNode, type ConvStyle } from "./convert";
+import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, mermaidOf, motherTree, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvKind, type ConvNode, type ConvStyle } from "./convert";
 
 export interface ConvRenderHost {
 	render(markdown: string, el: HTMLElement, owner: Component): Promise<void>;
@@ -52,13 +52,13 @@ export class ConvView {
 	}
 
 	/** Draws the part (again): blocks [from, to) of the note, in its kind and style. `em`: the note's text size (px). */
-	async build(host: ConvRenderHost, blocks: readonly MdBlock[], from: number, to: number, style: ConvStyle, em: number, colors: readonly string[], key: string, avail: number): Promise<void> {
+	async build(host: ConvRenderHost, blocks: readonly MdBlock[], from: number, to: number, style: ConvStyle, em: number, colors: readonly string[], key: string, avail: number, mother?: number): Promise<void> {
 		for (const o of this.owners) o.unload();
 		this.owners = [];
 		this.nodes.clear();
 		this.inner.empty();
 		this.key = key;
-		const kind = this.conv.kind;
+		const kind = this.conv.kind as ConvKind;
 		const size = (em * style.size) / 100;
 		this.el.className = `opc-smd-conv is-${kind} is-shape-${style.shape}${style.colors ? ` is-colored is-paint-${style.paint} is-by-${style.by}` : ""}`;
 		this.el.dataset.conv = this.conv.id;
@@ -68,7 +68,9 @@ export class ConvView {
 		this.inner.style.height = "";
 		// Levels past the depth, and branches cut on their own, go on after the part (only the view changes).
 		const cellOf = (i: number) => this.conv.cells?.[cellKey(blocks, i)];
-		const pruned = pruneTree(convTree(blocks, from, to), style.depth, (i) => !!cellOf(i)?.cut);
+		// A line's children: they hang from a box of the mother's text (not for the column table: only the children, as columns).
+		const whole = mother !== undefined && blocks[mother] && kind !== "columns" ? motherTree(convTree(blocks, from, to), mother) : convTree(blocks, from, to);
+		const pruned = pruneTree(whole, kind === "columns" ? 0 : style.depth, (i) => !!cellOf(i)?.cut);
 		const tree = pruned.tree;
 		this.tree = tree;
 		this.cuts = pruned.cuts;
@@ -111,7 +113,19 @@ export class ConvView {
 			this.nodes.set(n.i, el);
 			return el;
 		};
-		if (BOX_KINDS.includes(kind)) {
+		if (kind === "mermaid") {
+			// A Mermaid flowchart of the lines, drawn by the note's own renderer (only shown: the lines stay).
+			const code = mermaidOf(tree, (i) => boxMarkdown(blocks[i]!), "map");
+			const owner = host.component();
+			owner.load();
+			this.owners.push(owner);
+			const holder = this.inner.createDiv({ cls: "opc-smd-conv-mermaid" });
+			waits.push(host.render("```mermaid\n" + code + "\n```", holder, owner).catch(() => holder.setText(code)));
+			await Promise.all(waits);
+			// Mermaid draws after the render: wait a moment for its picture to take its size.
+			await new Promise((r) => window.setTimeout(r, 60));
+			this.inner.style.width = `${Math.max(avail * 0.5, Math.min(avail * 2, holder.scrollWidth || avail))}px`;
+		} else if (BOX_KINDS.includes(kind)) {
 			const maxW = style.boxWidth * size;
 			const els = new Map<number, HTMLElement>();
 			for (const n of allNodes(tree)) {

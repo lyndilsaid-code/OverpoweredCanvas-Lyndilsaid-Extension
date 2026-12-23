@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
 import { blockAnchor } from "./ink";
-import { allNodes, canvasToLines, cellKey, convCanvas, convRanges, convTree, familyColors, pruneTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
+import { allNodes, canvasToLines, cellKey, motherTree, convCanvas, convRanges, convTree, familyColors, pruneTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
 
 const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles", "", "## Valves", "", "- Mitral", "", "# Next", "", "Other."].join("\n");
 const blocks = parseBlocks(note);
@@ -73,7 +73,7 @@ describe("convert: layouts", () => {
 		expect(m.split("\n")[0]).toBe("flowchart TD");
 		expect(m).toContain('["Heart"]');
 		expect((m.match(/-->/g) ?? []).length).toBe(allNodes(t).length - 1);
-		expect(CONV_KINDS.length).toBe(8);
+		expect(CONV_KINDS.length).toBe(9);
 	});
 });
 
@@ -158,5 +158,23 @@ describe("convert: depth and boxes on their own (23 Dec, session 6)", () => {
 		const [c] = readConvs(JSON.parse(JSON.stringify(raw)));
 		expect(c!.cells).toEqual({ [key]: { cut: true, color: "#123456" } });
 		expect(c!.opts).toEqual({ depth: 2, rest: "section", perColumn: 4 });
+	});
+});
+
+describe("convert: a line's children (23 Dec, session 7)", () => {
+	it("the part starts below the mother line, which stays a line of her own", () => {
+		const c = { id: "1", a: blockAnchor(blocks, at("Atria")), z: blockAnchor(blocks, at("Left")), kind: "table" as const, target: "children" as const };
+		const [r] = convRanges(blocks, [c]);
+		expect(r).toEqual({ conv: c, from: at("Right"), to: at("Left") + 1, mother: at("Atria") });
+		expect(convRanges(blocks, [{ ...c, a: blockAnchor(blocks, at("Mitral")), z: blockAnchor(blocks, at("Mitral")) }])).toEqual([]);
+	});
+	it("the children's tree hangs from a box of the mother", () => {
+		const t = motherTree(convTree(blocks, at("Right"), at("Left") + 1), at("Atria"));
+		expect(t.i).toBe(at("Atria"));
+		expect(t.children.map((n) => [n.i, n.depth])).toEqual([[at("Right"), 1], [at("Left"), 1]]);
+	});
+	it("reads look kinds and the target back", () => {
+		const [c] = readConvs([{ id: "x", a: blockAnchor(blocks, 0), z: blockAnchor(blocks, 1), kind: "section", target: "children" }]);
+		expect([c!.kind, c!.target]).toEqual(["section", "children"]);
 	});
 });
