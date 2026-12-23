@@ -5,7 +5,7 @@
  * HTML tables and nested boxes. Every box knows its block (data-index), so a tap on it selects that
  * block and its line tools edit the note's line.
  */
-import type { Component } from "obsidian";
+import { setIcon, type Component } from "obsidian";
 import type { MdBlock } from "./blocks";
 import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, mermaidOf, motherTree, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvKind, type ConvNode, type ConvStyle } from "./convert";
 
@@ -35,6 +35,8 @@ export class ConvView {
 	/** Boxes whose sub-outline goes on outside the part (session 6), and each block taken out with the box it hangs from. */
 	cuts: number[] = [];
 	rest = new Map<number, number>();
+	/** Zoom grid (session 12b): the sub-grid buttons drawn (their box's block in data-zg). */
+	pins: HTMLElement[] = [];
 
 	constructor(
 		public conv: Conv,
@@ -52,10 +54,11 @@ export class ConvView {
 	}
 
 	/** Draws the part (again): blocks [from, to) of the note, in its kind and style. `em`: the note's text size (px). */
-	async build(host: ConvRenderHost, blocks: readonly MdBlock[], from: number, to: number, style: ConvStyle, em: number, colors: readonly string[], key: string, avail: number, mother?: number): Promise<void> {
+	async build(host: ConvRenderHost, blocks: readonly MdBlock[], from: number, to: number, style: ConvStyle, em: number, colors: readonly string[], key: string, avail: number, mother?: number, open: ReadonlySet<number> = new Set()): Promise<void> {
 		for (const o of this.owners) o.unload();
 		this.owners = [];
 		this.nodes.clear();
+		this.pins = [];
 		this.inner.empty();
 		this.key = key;
 		const kind = this.conv.kind as ConvKind;
@@ -84,7 +87,7 @@ export class ConvView {
 		const colorOfNode = (n: ConvNode, column?: number) => (family ? pick(family.get(n.i) ?? 0) : pick(column ?? n.depth - base));
 		const colorOf = (depth: number) => pick(depth - base);
 		/** Deeper levels a little smaller (not in the column table, whose lines are a list). */
-		const shrinks = style.shrink && kind !== "columns";
+		const shrinks = style.shrink && kind !== "columns" && kind !== "zgrid";
 		const waits: Promise<void>[] = [];
 		const box = (parent: HTMLElement, n: ConvNode, cls = "", column?: number) => {
 			const b = blocks[n.i]!;
@@ -267,6 +270,46 @@ export class ConvView {
 						}
 					}),
 				);
+		} else if (kind === "zgrid") {
+			// 23 Dec (session 12b): the zoom grid in the note. A table of boxes (as many per row as set);
+			// a box with children shows its sub-grid in its place (zoomed in on it, or by its button),
+			// or small under its text past a thin line. Deeper sub-grids open the same way inside.
+			const groups = tops.length === 1 && tops[0]!.children.length ? tops[0]!.children : tops;
+			if (groups !== tops) box(this.inner, tops[0]!, " is-caption");
+			const per = Math.max(1, style.perRow);
+			const level = (parent: HTMLElement, list: ConvNode[]) => {
+				const g = parent.createDiv({ cls: "opc-smd-zg" });
+				const cols = Math.min(per, list.length);
+				g.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+				for (const n of list) {
+					const cell = g.createDiv({ cls: "opc-smd-zg-cell" });
+					cell.dataset.zg = String(n.i);
+					if (style.colors) cell.style.setProperty("--opc-smd-color", cellOf(n.i)?.color ?? colorOfNode(n));
+					const title = box(cell, n, " is-zg-title");
+					if (!n.children.length) continue;
+					cell.addClass("has-sub");
+					const shown = open.has(n.i);
+					if (style.reveal === "icon") {
+						const pin = cell.createDiv({ cls: "opc-smd-zg-pin clickable-icon" });
+						pin.dataset.zg = String(n.i);
+						pin.toggleClass("is-open", shown);
+						setIcon(pin, shown ? "minimize-2" : "layout-grid");
+						this.pins.push(pin);
+					}
+					if (!shown) continue;
+					cell.addClass("is-open");
+					if (style.reveal === "inline") {
+						cell.addClass("is-inline");
+						cell.createDiv({ cls: "opc-smd-zg-line" });
+					} else title.addClass("is-zg-hidden");
+					const sub = cell.createDiv({ cls: "opc-smd-zg-sub" });
+					// Its text at most 0.6 of the box's (as the zoom grid's sub-grids): zoom in to read it.
+					sub.style.fontSize = `${Math.max(0.3, Math.min(0.6, 1 / Math.min(per, n.children.length)))}em`;
+					level(sub, n.children);
+				}
+			};
+			level(this.inner, groups);
+			this.inner.style.width = `${Math.max(avail * 0.5, Math.min(groups.length, per) * style.boxWidth * size)}px`;
 		} else {
 			// Pseudo-grid: the tops as boxes side by side, what is under each as boxes inside it.
 			const groups = tops.length === 1 && tops[0]!.children.length ? tops[0]!.children : tops;

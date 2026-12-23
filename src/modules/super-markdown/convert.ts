@@ -17,7 +17,7 @@ import type { MdBlock } from "./blocks";
 import { blockAnchor, resolveAnchor, type InkAnchor } from "./ink";
 import { subtreeEnd } from "./outline-edit";
 
-export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "mermaid"] as const;
+export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "zgrid", "mermaid"] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
 /**
  * 23 Dec (session 7): conversions that draw nothing of their own, only change how the lines look:
@@ -71,7 +71,13 @@ export interface ConvStyle {
 	linkMark: string;
 	/** Session 8: lines shown as headings outside a part go on one level under the section's heading, or start again from the first level. */
 	heads: "next" | "top";
+	/** 23 Dec (session 12b), zoom grid: a box's sub-grid shows once zoomed in on it, by its button, or small under its text. */
+	reveal: ZgReveal;
 }
+
+/** How a zoom grid part shows a box's sub-grid (as the zoom grid view's choice). */
+export const ZG_REVEALS = ["zoom", "icon", "inline"] as const;
+export type ZgReveal = (typeof ZG_REVEALS)[number];
 
 /**
  * What follows a part for the sub-outlines cut from it: as an outline from the left edge, as
@@ -82,7 +88,7 @@ export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "
 export type RestMode = (typeof REST_MODES)[number];
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", heads: "next" } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", heads: "next", reveal: "zoom" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -93,6 +99,7 @@ export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	table: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1 },
 	columns: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", by: "column", border: 1 },
 	grid: { ...COMMON, boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit" },
+	zgrid: { ...COMMON, boxWidth: 12, gapX: 0, gapY: 0, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1, perRow: 4, shrink: false },
 	mermaid: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
 };
 
@@ -178,6 +185,7 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (pr !== undefined) out.perRow = Math.round(pr);
 	if (typeof r.linkMark === "string" && r.linkMark.length <= 12) out.linkMark = r.linkMark;
 	if (r.heads === "next" || r.heads === "top") out.heads = r.heads;
+	if (ZG_REVEALS.includes(r.reveal as ZgReveal)) out.reveal = r.reveal as ZgReveal;
 	return out;
 }
 
@@ -723,7 +731,7 @@ export function plainText(md: string): string {
 
 /** The part as a Mermaid flowchart (top-down for the diagram, left to right otherwise). */
 export function mermaidOf(tree: ConvNode, text: (i: number) => string, kind: ConvKind): string {
-	const dir = kind === "diagram" || kind === "tree" || kind === "table" || kind === "columns" || kind === "grid" ? "TD" : "LR";
+	const dir = kind === "diagram" || kind === "tree" || kind === "table" || kind === "columns" || kind === "grid" || kind === "zgrid" ? "TD" : "LR";
 	const lines = [`flowchart ${dir}`];
 	const id = new Map<ConvNode, string>();
 	let k = 0;
