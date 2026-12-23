@@ -91,6 +91,15 @@ sisters dimmed), the grid's own children sit right below it, centered, and the g
 cards and grids are cut short, so a very long or wide sister never pushes the mother away from her children. Numbers pairing a card with its grid (1, 1.1, 2…) are a setting, off by default. Drawer entries dropped on
 a grid go into it.
 
+**Zoom grid** (Lyndilsaid Extension, new, beside the classic grid) — the button under the grid's on the
+board's side bar, or the command **Zoom grid (new)**, opens the same grid drawn as a table: the same
+cards, groups, names, drops, lasso, menus and drawer drops, with a line between all cards and a colored
+outline for each group level inside it. Cards show at their real size by default (setting **Zoom grid:
+cards at their real size**). Its palette button (or the settings **Zoom grid: groups** and **Zoom grid:
+color on**) shows groups with their outline, or by the color of their cards with no outline and no margin,
+the color on the cards' background or on their text; a group's name stays as a card of its color. The
+classic grid is unchanged.
+
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
 goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
@@ -906,7 +915,8 @@ palette and the tab's ⋮ menu.
 Adding a child or a sibling without keys: the "+" beside a selected card. Moving to the parent, a
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
-button in the grid's bottom bar. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
+button in the grid's bottom bar. The zoom grid has no key: its button on the board's side bar or the
+command, and the palette button in its bottom bar. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
 drag on the line between panes (the infinite map's panes: the panes button in its bar; the column view's panes: the panes button with its tools, bottom left). The reader's reading mode
 without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.

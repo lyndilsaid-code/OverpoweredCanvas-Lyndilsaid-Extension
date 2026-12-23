@@ -52,6 +52,10 @@ interface PresentationSettings {
 	tocCellWidth: number;
 	/** Table of contents: cells at their size on the board, with their handwriting. */
 	tocActualSize: boolean;
+	/** Session 10: the zoom grid (real size by default; groups as outlines or colors). */
+	zoomGridActual: boolean;
+	zoomGridLook: "frames" | "colors";
+	zoomGridPaint: "fill" | "text";
 	/** Table of contents: a lasso that picked cards opens their menu at once. */
 	tocLassoMenu: boolean;
 	/** Table of contents: outline thickness of groups and sub-groups (px), unless a group has its own. */
@@ -144,7 +148,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -161,6 +165,9 @@ export const presentationModule = defineModule<PresentationSettings>({
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
 			tocActualSize: typeof s.tocActualSize === "boolean" ? s.tocActualSize : defaults.tocActualSize,
+			zoomGridActual: typeof s.zoomGridActual === "boolean" ? s.zoomGridActual : defaults.zoomGridActual,
+			zoomGridLook: s.zoomGridLook === "colors" ? "colors" : "frames",
+			zoomGridPaint: s.zoomGridPaint === "text" ? "text" : "fill",
 			tocLassoMenu: typeof s.tocLassoMenu === "boolean" ? s.tocLassoMenu : defaults.tocLassoMenu,
 			tocGroupWidth: num(s.tocGroupWidth, 1, 32, defaults.tocGroupWidth),
 			tocGroupLine: (TOC_LINES as readonly string[]).includes(s.tocGroupLine) ? s.tocGroupLine : defaults.tocGroupLine,
@@ -253,6 +260,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 				cascadeAll: ctx.settings.tocCascadeAll,
 				branchDim: ctx.settings.tocBranchDim,
 				branchNumbers: ctx.settings.tocBranchNumbers,
+				zoomGrid: { actualSize: ctx.settings.zoomGridActual, groupLook: ctx.settings.zoomGridLook, paint: ctx.settings.zoomGridPaint },
 			}),
 			(patch) =>
 				void ctx.updateSettings({
@@ -262,6 +270,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 					...(patch.palette ? { tocGroupColors: patch.palette } : {}),
 					...(patch.cascade !== undefined ? { tocCascade: patch.cascade } : {}),
 					...(patch.cascadeAll !== undefined ? { tocCascadeAll: patch.cascadeAll } : {}),
+					...(patch.zoomGrid ? { zoomGridActual: patch.zoomGrid.actualSize, zoomGridLook: patch.zoomGrid.groupLook, zoomGridPaint: patch.zoomGrid.paint } : {}),
 				}),
 			(canvas) => {
 				if (walker.walking(canvas)) walker.stop(canvas);
@@ -277,7 +286,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		};
 		ctx.onSettingsChange((next, prev) => {
 			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap) walker.refresh();
-			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers"] as const;
+			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers", "zoomGridActual", "zoomGridLook", "zoomGridPaint"] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
 
@@ -593,6 +602,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		command("walk-end", ctx.t("presentation.walk.end"), "x", walker.walking, walker.stop);
 		command("walk-columns", ctx.t("presentation.walk.columns"), "columns-3", (c) => !sessions.has(c), (c) => startWalk(c, undefined, true));
 		command("toc", ctx.t("presentation.toc.open"), "layout-grid", (c) => !sessions.has(c), (c) => toc.toggle(c));
+		command("zoom-grid", ctx.t("presentation.zoomGrid.open"), "layout-panel-top", (c) => !sessions.has(c), (c) => toc.toggleZoom(c));
 		command("toc-lock", ctx.t("presentation.toc.lockCommand"), "lock", (c) => toc.isOpen(c) && !c.readonly, (c) => toc.toggleLock(c));
 		// The column view from the side bar too (also in the command palette). While it is open the
 		// side bar is hidden; its own × closes it.
@@ -618,6 +628,15 @@ export const presentationModule = defineModule<PresentationSettings>({
 				setTooltip(item, ctx.t("presentation.toc.open"), { placement: "left" });
 				item.addEventListener("click", () => {
 					if (!sessions.has(canvas)) toc.toggle(canvas);
+				});
+			}
+			// Session 10: the zoom grid, right under the grid.
+			const zoomItem = group?.createDiv({ cls: "canvas-control-item opc-zoom-grid-control", attr: { "aria-label": ctx.t("presentation.zoomGrid.open"), "data-tooltip-position": "left" } });
+			if (zoomItem) {
+				setIcon(zoomItem, "layout-panel-top");
+				setTooltip(zoomItem, ctx.t("presentation.zoomGrid.open"), { placement: "left" });
+				zoomItem.addEventListener("click", () => {
+					if (!sessions.has(canvas)) toc.toggleZoom(canvas);
 				});
 			}
 			return () => group?.remove();
@@ -870,6 +889,25 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.tocActualSize.name"))
 			.setDesc(ctx.t("presentation.tocActualSize.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.tocActualSize).onChange((v) => ctx.updateSettings({ tocActualSize: v })));
+		// Session 10: the zoom grid.
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.heading")).setDesc(ctx.t("presentation.zoomGrid.desc")).setHeading();
+		new Setting(el)
+			.setName(ctx.t("presentation.zoomGrid.actual"))
+			.addToggle((t) => t.setValue(ctx.settings.zoomGridActual).onChange((v) => ctx.updateSettings({ zoomGridActual: v })));
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.look")).addDropdown((d) =>
+			d
+				.addOption("frames", ctx.t("presentation.zoomGrid.frames"))
+				.addOption("colors", ctx.t("presentation.zoomGrid.colors"))
+				.setValue(ctx.settings.zoomGridLook)
+				.onChange((v) => ctx.updateSettings({ zoomGridLook: v === "colors" ? "colors" : "frames" })),
+		);
+		new Setting(el).setName(ctx.t("presentation.zoomGrid.paint")).addDropdown((d) =>
+			d
+				.addOption("fill", ctx.t("presentation.zoomGrid.fill"))
+				.addOption("text", ctx.t("presentation.zoomGrid.text"))
+				.setValue(ctx.settings.zoomGridPaint)
+				.onChange((v) => ctx.updateSettings({ zoomGridPaint: v === "text" ? "text" : "fill" })),
+		);
 		new Setting(el)
 			.setName(ctx.t("presentation.tocLassoMenu.name"))
 			.setDesc(ctx.t("presentation.tocLassoMenu.desc"))
