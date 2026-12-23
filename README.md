@@ -112,6 +112,19 @@ back; an option lets a single tap on the card do it, a double tap still edits), 
 text** past a thin line. Levels never arranged by hand can fill row by row or column by column (cards per
 column), in Settings → Presentations.
 
+**Flash cards** (Lyndilsaid Extension) — **Study as flash cards** (card menu or command palette) studies
+the card's branch, or the whole map with nothing selected. Decks by mother (her children, named after her;
+a mother with fewer children than the smallest deck, 4 by default, joins her sisters' small families under
+the grandmother, each mother with its own border color), by branch (a card and everything under it), by
+level, or all in one deck; all decks together; only the cards due today. On each card what was highlighted
+or underlined is covered (else a few of its words, always the same ones), a tap on a piece shows it, **Show
+the answer** shows all. Four answers (**Again**, **Hard**, **Good**, **Easy**, each showing when the card comes
+back) schedule it by spaced repetition, kept on the card; *again* comes back in the same round. One card at a
+time on its deck (the next ones' outlines under it, its mother's name above) or **all the cards in columns**
+(top to bottom, then left to right, cards per column settable) with a check and a cross each, zoomable;
+outline or random order (shuffle again), previous / next deck and the list of decks, keep or drop the
+cards' own colors, a small map of where the deck's cards are (**Show on the map**), repeat the deck.
+
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
 goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
@@ -879,6 +892,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
+| Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer, answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |

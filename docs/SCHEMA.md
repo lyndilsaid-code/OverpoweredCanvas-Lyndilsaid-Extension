@@ -119,6 +119,7 @@ interface OpcNode {
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
   mapKidsShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch
+  flash?: { due: number; ivl: number; ease: number; reps: number; lapses: number }; // flash cards: due = local day number, ivl = days, ease ≥ 1.3, reps in a row, lapses (spaced repetition)
   mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
   fontWeight?: number;                    // 100 (thin) to 900 (black), steps of 100; absent = regular

@@ -393,6 +393,10 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	mapDir: oneOf(["right", "left", "up", "down"] as const),
 	mapKidsShape: oneOf(IMAP_SHAPES),
 	mapKidsShow: oneOf(IMAP_KIDS_SHOW),
+	flash: objectOf<{ due: number; ivl: number; ease: number; reps: number; lapses: number }>(
+		{ due: finite, ivl: inRange(0, 36500), ease: inRange(1, 10), reps: inRange(0, 1e6), lapses: inRange(0, 1e6) },
+		{ required: ["due", "ivl", "ease", "reps", "lapses"] },
+	),
 	mapHang: objectOf<{ on: string; piece: 0 | 1 | 2; t: number }>(
 		{ on: nonEmptyStr, piece: (raw) => (raw === 0 || raw === 1 || raw === 2 ? raw : undefined), t: inRange(0, 1) },
 		{ required: ["on", "piece", "t"] },

@@ -11,6 +11,7 @@ import { focusModeModule } from "./focus-mode";
 import { pdfAnnotationModule } from "./pdf-annotation";
 import { portalsModule } from "./portals";
 import { presentationModule } from "./presentation";
+import { flashcardsModule } from "./flashcards";
 import { styleAttributesModule } from "./style-attributes";
 import { imageExportModule } from "./image-export";
 import { nodeLinksModule } from "./node-links";
@@ -119,6 +120,7 @@ export const MODULES: readonly AnyModule[] = [
 	menuStyleModule,
 	barButtonsModule,
 	presentationModule,
+	flashcardsModule,
 	portalsModule,
 	collapsibleGroupsModule,
 	focusModeModule,
