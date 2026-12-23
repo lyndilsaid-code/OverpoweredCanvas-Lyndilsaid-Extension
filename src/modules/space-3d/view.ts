@@ -25,6 +25,8 @@ import { axes, clampPitch, eye, mix, pan, project, reach, type Camera } from "./
 import { SPACE_LAYOUTS, TOP, branchOf, layoutSpace, pathTo, type Placed, type SpaceLayout, type Vec3 } from "./layout";
 
 export interface SpaceOptions {
+	/** Which way the view opens: the map in space, or its rooms. */
+	mode: "map" | "rooms";
 	layout: SpaceLayout;
 	autoSpin: boolean;
 	/** Width of a card in the view (world units at scale 1). */
@@ -84,6 +86,7 @@ export class SpaceView {
 		private readonly setOptions: (patch: Partial<SpaceOptions>) => void,
 		private readonly onClose: () => void,
 		private readonly start: string | null,
+		private readonly toRooms: (focus: string | null) => void = () => {},
 	) {
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.owner.load();
@@ -141,6 +144,7 @@ export class SpaceView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
+		this.button(tools, "to-rooms", "door-open", this.t("space.toRooms"), () => this.toRooms(this.focus));
 		this.button(tools, "layout", "orbit", this.t("space.layout"), (e) => this.layoutMenu(e));
 		this.button(tools, "spin", "rotate-3d", this.t("space.spin"), () => this.toggleSpin());
 		this.button(tools, "up", "corner-left-up", this.t("space.up"), () => this.up());

@@ -1082,6 +1082,7 @@ const space3d: TutorialDefinition = {
 	summary: "tut.sp.summary",
 	modules: ["presentation", "space-3d"],
 	restoreSettings: [
+		{ module: "space-3d", key: "mode" },
 		{ module: "space-3d", key: "layout" },
 		{ module: "space-3d", key: "autoSpin" },
 	],
@@ -1133,6 +1134,48 @@ const space3d: TutorialDefinition = {
 				stage.dispatchEvent(new PointerEvent("pointerdown", at));
 				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
 				await rt.wait(800);
+			},
+		},
+		{
+			title: "tut.sp.rooms.title",
+			body: "tut.sp.rooms.body",
+			task: "tut.sp.rooms.task",
+			touch: "tut.sp.rooms.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-rooms") ?? null,
+			check: (rt) => !!rt.canvas.wrapperEl.querySelector(".opc-3d.is-rooms"),
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-rooms")?.click();
+				await rt.wait(600);
+			},
+		},
+		{
+			title: "tut.sp.door.title",
+			body: "tut.sp.door.body",
+			task: "tut.sp.door.task",
+			touch: "tut.sp.door.touch",
+			target: (rt) => rt.canvas.wrapperEl.querySelector<HTMLElement>('.opc-3d.is-rooms .opc-room-card[data-id="sp-a"], .opc-3d.is-rooms .opc-3d-back') ?? null,
+			check: (rt) => !!rt.canvas.wrapperEl.querySelector('.opc-3d.is-rooms .opc-3d-crumb[data-id="sp-a"]'),
+			demo: async (rt) => {
+				const rooms = () => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-3d.is-rooms");
+				if (!rooms()) {
+					await openSp(rt);
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-rooms")?.click();
+					await rt.wait(600);
+				}
+				// Back in the first room if needed, then through the door of Plants.
+				if (!rooms()?.querySelector('.opc-room-card[data-id="sp-a"]')) {
+					rooms()?.querySelector<HTMLElement>(".opc-3d-back")?.click();
+					await rt.wait(500);
+				}
+				const el = rooms()?.querySelector<HTMLElement>('.opc-room-card[data-id="sp-a"]');
+				const stage = rooms()?.querySelector<HTMLElement>(".opc-3d-stage");
+				if (!el || !stage) return;
+				const r = el.getBoundingClientRect();
+				const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, pointerId: 8, isPrimary: true };
+				el.dispatchEvent(new PointerEvent("pointerdown", at));
+				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
+				await rt.wait(1100);
 			},
 		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },
