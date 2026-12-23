@@ -113,3 +113,96 @@ body.opc-mod-space-3d .opc-3d-empty {
 	color: var(--text-muted);
 	pointer-events: none;
 }
+
+/* Rooms (session 16): walls, floor and ceiling under the cards that hang on them. */
+body.opc-mod-space-3d .opc-3d.is-rooms .opc-3d-stage {
+	--opc-room-color: var(--interactive-accent);
+	transition: opacity 0.16s;
+}
+body.opc-mod-space-3d .opc-3d-stage.is-fading {
+	opacity: 0;
+}
+body.opc-mod-space-3d .opc-room-walls {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 0;
+}
+body.opc-mod-space-3d .opc-room-plane {
+	stroke: color-mix(in srgb, var(--opc-room-color) 45%, var(--text-faint));
+	stroke-width: 1.5;
+	stroke-linejoin: round;
+}
+body.opc-mod-space-3d .opc-room-plane.is-wall {
+	fill: color-mix(in srgb, var(--opc-room-color) 9%, var(--background-primary));
+}
+body.opc-mod-space-3d .opc-room-plane.is-floor {
+	fill: color-mix(in srgb, var(--opc-room-color) 16%, var(--background-secondary));
+}
+body.opc-mod-space-3d .opc-room-plane.is-ceiling {
+	fill: color-mix(in srgb, var(--opc-room-color) 4%, var(--background-primary));
+}
+body.opc-mod-space-3d .opc-room-cards {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d .opc-room-card {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	margin: 0;
+	opacity: 1;
+	pointer-events: auto;
+	cursor: pointer;
+	box-sizing: border-box;
+	overflow: hidden;
+	background: var(--background-primary);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+body.opc-mod-space-3d .opc-3d .opc-room-card.is-title {
+	font-size: 1.25em;
+	font-weight: var(--font-semibold);
+	cursor: default;
+}
+/* A door: a card with children of its own (its room is behind it). */
+body.opc-mod-space-3d .opc-3d .opc-room-card.is-door {
+	border-width: 4px;
+	border-style: double;
+	border-radius: 10px 10px 2px 2px;
+	padding-bottom: 1.6em;
+}
+body.opc-mod-space-3d .opc-room-door-badge {
+	position: absolute;
+	right: 6px;
+	bottom: 4px;
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-space-3d .opc-room-door-badge svg {
+	width: 14px;
+	height: 14px;
+}
+body.opc-mod-space-3d .opc-3d .opc-room-back {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 10px;
+	border: 3px dashed var(--text-muted);
+	border-radius: 10px 10px 2px 2px;
+	color: var(--text-muted);
+	text-align: center;
+}
+body.opc-mod-space-3d .opc-3d .opc-room-card.is-lifted {
+	outline: 3px solid var(--interactive-accent);
+	box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}

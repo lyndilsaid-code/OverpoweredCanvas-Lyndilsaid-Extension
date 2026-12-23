@@ -273,9 +273,28 @@ import { SpaceView, type SpaceOptions } from "../../../src/modules/space-3d/view
 	c.zoomToSelection = () => ((window as any).zoomedTo = [...c.selection][0]?.id);
 	document.body.addClass("opc-mod-presentation", "opc-mod-space-3d");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: SpaceOptions = { layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260, ...patch };
+	const opts: SpaceOptions = { mode: "map", layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260, ...patch };
 	(window as any).spaceOpts = opts;
 	const view = new SpaceView(ctx.app, ctx, c, () => opts, (p) => Object.assign(opts, p), () => ((window as any).spaceClosed = true), start);
 	(window as any).space = view;
+	return view;
+};
+
+// Rooms (session 16): the 3D view's second way.
+import { RoomsView } from "../../../src/modules/space-3d/rooms-view";
+(window as any).openRooms = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null) => {
+	const c = (window as any).setup(spec);
+	for (const ed of edges) {
+		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
+		c.edges.set(e.id, e);
+	}
+	(window as any).rootData = rootData;
+	c.selectOnly = (n: any) => (c.selection = new Set([n]));
+	c.zoomToSelection = () => ((window as any).zoomedTo = [...c.selection][0]?.id);
+	document.body.addClass("opc-mod-presentation", "opc-mod-space-3d");
+	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
+	const opts: SpaceOptions = { mode: "rooms", layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260 };
+	const view = new RoomsView(ctx.app, ctx, c, () => opts, () => ((window as any).roomsClosed = true), (f) => ((window as any).toMap = f ?? "none"), start);
+	(window as any).rooms = view;
 	return view;
 };
