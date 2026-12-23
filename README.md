@@ -125,6 +125,18 @@ time on its deck (the next ones' outlines under it, its mother's name above) or 
 outline or random order (shuffle again), previous / next deck and the list of decks, keep or drop the
 cards' own colors, a small map of where the deck's cards are (**Show on the map**), repeat the deck.
 
+**Grid pages** (Lyndilsaid Extension) — **Lay out as grids on pages** (card menu or command palette) lays a
+map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid: the card is its
+title, its children its cells, in the order, groups and columns of the grid view (**Arrange in the grid** on a
+grid's title opens the grid view on it). You start with the first grid only; a cell whose card has children
+shows an indicator: drag it where that card's grid goes (a tap places it beside its mother, **Place every
+grid** places all the missing ones). Child grids are joined to their cells by connectors. Drag a grid by its
+title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the connector becomes
+a page link at both ends. **Into the mother's grid** shows a grid inside its cell as a subgroup, with
+indicators for its own cells (**Out of the mother's grid** puts it back). A grid takes its mother grid's text
+size and border unless given its own (**Text size and border**); defaults in Settings → Grid pages. Places
+are saved with the map.
+
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
 goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
@@ -893,6 +905,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer, answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
+| (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |

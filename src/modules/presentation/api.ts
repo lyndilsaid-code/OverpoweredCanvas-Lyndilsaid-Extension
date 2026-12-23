@@ -3,7 +3,7 @@
  * enabled, else null): the Layers panel shows and edits the sequence, the Frames presentation
  * reveals the layers its frames carry.
  */
-import type { CanvasLike } from "../../internals/types";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 
 /** Reveals layers as a presentation along slides or frames reaches the cards that carry them. */
 export interface SlideRevealer {
@@ -48,3 +48,6 @@ export interface GridLook {
 }
 
 export const gridLookHost: { look: (() => GridLook) | null } = { look: null };
+
+/** Opens the grid at a card's level (grid pages: "Arrange in the grid"); null while the grid is off. */
+export const gridOpenHost: { open: ((canvas: CanvasLike, card: CanvasNodeLike) => void) | null } = { open: null };

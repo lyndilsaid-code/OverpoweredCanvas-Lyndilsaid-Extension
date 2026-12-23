@@ -1,0 +1,221 @@
+/* Grid pages (23 Dec, session 14): sheets with grids on them, over the board. */
+body.opc-mod-grid-pages .opc-gp {
+	position: absolute;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-secondary);
+	outline: none;
+}
+body.opc-mod-grid-pages .opc-gp-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-primary);
+}
+body.opc-mod-grid-pages .opc-gp-title {
+	flex: 1;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-grid-pages .opc-gp-tools {
+	display: flex;
+	gap: 2px;
+	flex-wrap: wrap;
+}
+body.opc-mod-grid-pages .opc-gp-scroll {
+	flex: 1;
+	overflow: auto;
+	touch-action: pan-x pan-y;
+}
+body.opc-mod-grid-pages .opc-gp-sizer {
+	position: relative;
+	margin: var(--size-4-4);
+}
+body.opc-mod-grid-pages .opc-gp-world {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+}
+body.opc-mod-grid-pages .opc-gp-sheet {
+	position: absolute;
+	left: 0;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-grid-pages .opc-gp-sheet-n {
+	position: absolute;
+	right: 8px;
+	bottom: 6px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+body.opc-mod-grid-pages .opc-gp-world.is-endless {
+	background: var(--background-primary);
+}
+body.opc-mod-grid-pages .opc-gp-lines {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	overflow: visible;
+}
+body.opc-mod-grid-pages .opc-gp-line {
+	fill: none;
+	stroke: var(--text-muted);
+	stroke-width: 1.5;
+}
+body.opc-mod-grid-pages .opc-gp-layer {
+	position: absolute;
+	inset: 0;
+}
+body.opc-mod-grid-pages .opc-gp-empty {
+	padding: var(--size-4-8);
+	color: var(--text-muted);
+}
+/* A grid: its title, then its cells as a table (the border inherited from its mother grid). */
+body.opc-mod-grid-pages .opc-gp-grid {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	width: max-content;
+	max-width: 760px;
+	font-size: var(--opc-gp-font);
+	border: var(--opc-gp-border) solid var(--text-normal);
+	background: var(--background-primary);
+	transition: box-shadow 0.2s;
+}
+body.opc-mod-grid-pages .opc-gp-grid.is-nested {
+	position: relative;
+	max-width: none;
+	margin-top: 0.3em;
+}
+body.opc-mod-grid-pages .opc-gp-grid.is-dragging {
+	box-shadow: var(--shadow-l);
+	z-index: 5;
+	opacity: 0.9;
+}
+body.opc-mod-grid-pages .opc-gp-grid.is-unplaced {
+	outline: 2px dashed var(--interactive-accent);
+	outline-offset: 3px;
+}
+body.opc-mod-grid-pages .opc-gp-grid.is-flash {
+	box-shadow: 0 0 0 4px var(--interactive-accent);
+}
+body.opc-mod-grid-pages .opc-gp-head {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	gap: 4px;
+	padding: 2px;
+	border-bottom: var(--opc-gp-border) solid var(--text-normal);
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+}
+body.opc-mod-grid-pages .opc-gp-grid.is-nested > .opc-gp-head {
+	cursor: default;
+	touch-action: auto;
+}
+body.opc-mod-grid-pages .opc-gp-head-tools {
+	display: flex;
+	gap: 0;
+	margin-left: auto;
+}
+body.opc-mod-grid-pages .opc-gp-head-tools button {
+	padding: 2px;
+	width: 24px;
+	height: 24px;
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-face.opc-columns-card {
+	width: auto;
+	min-width: 0;
+	opacity: 1;
+	border: none;
+	border-radius: 0;
+	padding: 0.25em 0.45em;
+	font-size: inherit;
+	cursor: inherit;
+	box-shadow: none;
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-face.is-title {
+	flex: 1;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-grid-pages .opc-gp-row,
+body.opc-mod-grid-pages .opc-gp-split.is-row {
+	display: flex;
+}
+body.opc-mod-grid-pages .opc-gp-split.is-col {
+	display: flex;
+	flex-direction: column;
+}
+body.opc-mod-grid-pages .opc-gp-split.is-group {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+body.opc-mod-grid-pages .opc-gp-row + .opc-gp-row {
+	border-top: var(--opc-gp-border) solid var(--text-normal);
+}
+body.opc-mod-grid-pages .opc-gp-cell {
+	position: relative;
+	width: var(--opc-gp-cell);
+	padding-right: 1.4em;
+	border-right: var(--opc-gp-border) solid var(--text-normal);
+}
+body.opc-mod-grid-pages .opc-gp-cell:last-child {
+	border-right: none;
+}
+body.opc-mod-grid-pages .opc-gp-cell.has-inside {
+	width: auto;
+	min-width: var(--opc-gp-cell);
+	padding: 0 0.3em 0.3em;
+}
+/* A card whose children have no grid yet: its indicator, to drag where that grid goes. */
+body.opc-mod-grid-pages .opc-gp-dot {
+	position: absolute;
+	right: 2px;
+	top: 50%;
+	transform: translateY(-50%);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	cursor: grab;
+	touch-action: none;
+}
+body.opc-mod-grid-pages .opc-gp-dot svg {
+	width: 14px;
+	height: 14px;
+}
+body.opc-mod-grid-pages .opc-gp-ghost {
+	position: absolute;
+	z-index: 6;
+	padding: 4px 8px;
+	border: 2px dashed var(--interactive-accent);
+	background: var(--background-primary);
+	pointer-events: none;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-grid-pages .opc-gp-link {
+	display: inline-block;
+	margin: 2px 4px;
+	padding: 0 6px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	color: var(--text-accent);
+	font-size: 0.8em;
+	cursor: pointer;
+}
+body.opc-mod-grid-pages .opc-gp-head .opc-gp-link {
+	position: absolute;
+	left: 0;
+	top: -1.6em;
+}

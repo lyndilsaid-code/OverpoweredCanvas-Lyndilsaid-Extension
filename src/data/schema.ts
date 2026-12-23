@@ -252,6 +252,13 @@ export interface OpcRoot {
 	paperMarks?: PaperMark[];
 	/** Infinite paper: frames and groups collapsed (their ids: "card#2" for a frame, the grid's group id). */
 	paperFolded?: string[];
+	/**
+	 * Grid pages (23 Dec, session 14): a card's grid (it and its children) placed on sheets or an
+	 * endless page, by the card it is the grid of. `x`/`y`: its top left in page px (sheets stacked
+	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `font`/`border`:
+	 * its own look (absent: its mother grid's). `mode`: on sheets (default) or one endless page.
+	 */
+	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
 	/** Infinite paper: frames and groups made bigger by hand (room added right and below, in their cards' units). */
 	paperBoxGrow?: Record<string, { w: number; h: number }>;
 	/** Infinite paper: lines dividing a frame or group (its id), drawn in its border's look; ends as fractions of its box. */
@@ -384,6 +391,14 @@ export interface TocSeparator {
 }
 
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */
+export interface GridPlace {
+	x: number;
+	y: number;
+	inside?: boolean;
+	font?: number;
+	border?: number;
+}
+
 export interface TocArrangement {
 	rows: TocBlock[][];
 }

@@ -17,7 +17,7 @@ import { logError } from "../../core/log";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { layersHost } from "../layers/api";
 import { pagesHost } from "../pages/api";
-import { cardRevealHost, gridLookHost, layerPresentationHost, type SlideRevealer } from "./api";
+import { cardRevealHost, gridLookHost, gridOpenHost, layerPresentationHost, type SlideRevealer } from "./api";
 import { presentedVisibility, resolveSequence, shownAt, slideSteps, type ResolvedSequence } from "./layer-steps";
 import { cleanSequence, LayerSequenceModal, toggleBaseIn, toggleStepIn } from "./layer-sequence";
 import type { LayerSequence } from "../../data/schema";
@@ -289,6 +289,8 @@ export const presentationModule = defineModule<PresentationSettings>({
 			},
 		);
 		cardRevealHost.reveal = (canvas, id) => toc.reveal(canvas, id);
+		gridOpenHost.open = (canvas, card) => toc.open(canvas, card, "classic");
+		ctx.register(() => (gridOpenHost.open = null));
 		tocPanesHost.setLayout = (canvas, layout) => toc.setLayout(canvas, layout);
 		ctx.register(() => (tocPanesHost.setLayout = null));
 		ctx.register(() => (cardRevealHost.reveal = null));
