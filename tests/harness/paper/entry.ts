@@ -96,7 +96,7 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 	wrapper.innerHTML = "";
 	(document.body as any).addClass?.("opc-mod-super-markdown");
 	document.body.classList.add("opc-mod-super-markdown");
-	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", convStyles: readStyles(null), convTap: "open", autoLinks: true, autoLinkMin: 3, autoLinkCase: false, autoLinkFirst: false, portals: true, portalSide: "right", portalAuto: false, smartPen: true, smartBox: true, smartUnderline: true, smartHighlight: true, smartDivider: true, markWidth: 1.5, underlineStyle: "single", reanchor: true, zoomMode: "alone", ...settings };
+	const s: any = { format: "A4", margin: 19, gap: 40, textSize: 16, maxZoom: 100, tapEdit: true, tool: "text", penColor: "#1e1e1e", penSize: 2, hlColor: "#ffd43b", hlSize: 16, showIndex: true, levelColors: false, colorScope: "items", colorTarget: "text", colors: [], indentMode: "normal", offIndent: 3, offWidth: 80, scale: 1, landscape: false, columns: 1, book: false, bookLevel: 2, pageFlow: "down", colGap: 8, tapFirst: "select", convStyles: readStyles(null), convTap: "open", autoLinks: true, autoLinkMin: 3, autoLinkCase: false, autoLinkFirst: false, portals: true, portalSide: "right", portalAuto: false, smartPen: true, smartBox: true, smartUnderline: true, smartHighlight: true, smartDivider: true, markWidth: 1.5, underlineStyle: "single", reanchor: true, zoomMode: "alone", widthMode: "fit", continuous: false, justify: false, marginTop: 19, marginBottom: 19, splitText: true, splitObjects: "split", fillGaps: true, ...settings };
 	const md: any = { file: text, writes: [] as string[][], inkSaves: 0, opened: [] as string[], canvases: [] as any[], copied: "" };
 	const comp = () => ({ load() {}, unload() {}, addChild() {} });
 	const surface = new MdSurface(wrapper, {
@@ -104,6 +104,15 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 		render: async (m: string, el: HTMLElement) => {
 			const h = /^(#{1,6}) (.*)$/.exec(m);
 			if (h) { el.createEl(("h" + h[1]!.length) as any, { text: h[2]! }); return; }
+			const rows = m.split("\n");
+			if (rows.length > 1 && rows.every((r) => r.trim().startsWith("|"))) {
+				const table = el.createEl("table");
+				rows.filter((r) => !/^\|?\s*:?-+/.test(r.trim().replace(/^\|/, ""))).forEach((r, k) => {
+					const tr = table.createEl("tr");
+					for (const c of r.trim().replace(/^\||\|$/g, "").split("|")) tr.createEl(k ? "td" : "th", { text: c.trim() });
+				});
+				return;
+			}
 			for (const line of m.split("\n")) {
 				const p = el.createEl("p");
 				const emb = /!\[\[(.+?)\]\]/.exec(line);

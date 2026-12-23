@@ -22,7 +22,10 @@ export interface Placed {
 	x: number;
 	y: number;
 	w: number;
+	/** The height shown here (only the block's first part when it goes on on the next page). */
 	h: number;
+	/** Set when the block is split across pages: its whole height (the rest is in `SectionFlow.pieces`). */
+	full?: number;
 }
 
 export interface FlowPage {

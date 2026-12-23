@@ -22,6 +22,11 @@ export interface PageFormatSpec {
 	book: boolean;
 	/** Book mode: headings up to this level run across the page. */
 	bookLevel: number;
+	/** Margins above and below the text (px); absent: `margin`. */
+	top?: number;
+	bottom?: number;
+	/** No pages: one sheet as tall as the text. */
+	continuous?: boolean;
 }
 
 export interface SectionItem {
@@ -35,6 +40,32 @@ export interface SectionItem {
 	hidden?: boolean;
 	/** Which page format it is laid out with (index into the formats). */
 	section: number;
+	/** It may be split across pages (at one of its `breaks`); else it goes whole to the next page. */
+	split?: boolean;
+	/** Where it may be cut (px from its top, ascending): asked only when it does not fit. */
+	breaks?: () => number[];
+	/** Moved whole to the next page: the room it leaves is filled with a frame. */
+	fill?: boolean;
+}
+
+/** The rest of a block split across pages: it shows the block from `from`, `h` tall. */
+export interface Piece {
+	index: number;
+	sheet: number;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	from: number;
+}
+
+/** Room left empty at a page's foot by a block that went whole to the next page. */
+export interface Filler {
+	sheet: number;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
 }
 
 export interface SheetInfo {
@@ -46,6 +77,30 @@ export interface SheetInfo {
 export interface SectionFlow {
 	placed: (Placed | null)[];
 	sheets: SheetInfo[];
+	pieces: Piece[];
+	fillers: Filler[];
+}
+
+/** Margins of a format. */
+export const topOf = (f: PageFormatSpec): number => f.top ?? f.margin;
+export const bottomOf = (f: PageFormatSpec): number => f.bottom ?? f.margin;
+
+/** A part of a split block is at least this many em tall (no single line left alone). */
+const MIN_PART = 1.6;
+
+/**
+ * Where to cut a block that is shown from `from` on, with `room` left: the lowest allowed cut that
+ * fits, leaving a part of at least `min` here and there. 0 when there is none.
+ */
+export function pickCut(breaks: number[], height: number, from: number, room: number, min: number): number {
+	let best = 0;
+	for (const b of breaks) {
+		if (b <= from + min - 0.5) continue;
+		if (b > from + room + 0.5) break;
+		if (height - b < min - 0.5) continue;
+		best = b;
+	}
+	return best;
 }
 
 /** A heading lower than this share of the text area goes to the next sheet with its text. */
@@ -66,12 +121,16 @@ export function spans(f: PageFormatSpec, kind: BlockKind, level?: number): boole
 export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em: number): SectionFlow {
 	const placed: (Placed | null)[] = items.map(() => null);
 	const sheets: SheetInfo[] = [];
+	const pieces: Piece[] = [];
+	const fillers: Filler[] = [];
 	let f = formats[0]!;
 	let sheet = -1;
 	/** How far down the current row starts on this sheet (text area px). */
 	let y = 0;
 	let prev: BlockKind | null = null;
-	const area = () => f.height - f.margin * 2;
+	const area = () => (f.continuous ? Infinity : f.height - topOf(f) - bottomOf(f));
+	/** How far down each sheet's text goes (continuous sheets end there). */
+	const used: number[] = [];
 	const newSheet = (section: number) => {
 		f = formats[section] ?? formats[0]!;
 		sheets.push({ section, width: f.width, height: f.height });
@@ -81,7 +140,8 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 	};
 	const grow = (bottom: number) => {
 		const s = sheets[sheet]!;
-		if (bottom > area()) s.height = Math.max(s.height, bottom + f.margin * 2);
+		used[sheet] = Math.max(used[sheet] ?? 0, bottom);
+		if (bottom > area()) s.height = Math.max(s.height, bottom + topOf(f) + bottomOf(f));
 	};
 	let i = 0;
 	while (i < items.length) {
@@ -106,12 +166,41 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			const next = items.slice(i + 1).find((n) => !n.hidden);
 			const fits = top + it.height <= area();
 			const lonely = it.kind === "heading" && y > 0 && next && (top > area() * HEADING_KEEP || top + it.height + em + Math.min(next.height, area() / 3) > area());
+			const indent = it.width === undefined ? Math.min(it.indent, text * 0.6) : it.indent;
+			const x = f.margin + indent;
+			const w = it.width ?? text - indent;
+			// Too tall for what is left (or for any page): split it at a line, when it may be.
+			if (!fits && !lonely && it.split && it.breaks && (y > 0 || it.height > area())) {
+				const breaks = it.breaks();
+				const cut = pickCut(breaks, it.height, 0, area() - top, em * MIN_PART);
+				if (cut > 0) {
+					placed[i] = { sheet, x, y: topOf(f) + top, w, h: cut, full: it.height };
+					grow(top + cut);
+					let from = cut;
+					for (;;) {
+						newSheet(it.section);
+						const rest = it.height - from;
+						const next = rest > area() ? pickCut(breaks, it.height, from, area(), em * MIN_PART) : 0;
+						const h = next > 0 ? next - from : rest;
+						pieces.push({ index: i, sheet, x, y: topOf(f), w, h, from });
+						grow(h);
+						y = h;
+						if (next <= 0) break;
+						from = next;
+					}
+					prev = it.kind;
+					i++;
+					continue;
+				}
+			}
 			if ((!fits || lonely) && y > 0) {
+				// Moved whole: the room it leaves can be filled.
+				const room = area() - top;
+				if (it.fill && !lonely && room > em * 3) fillers.push({ sheet, x: f.margin, y: topOf(f) + top, w: text, h: room });
 				newSheet(it.section);
 				top = 0;
 			}
-			const indent = it.width === undefined ? Math.min(it.indent, text * 0.6) : it.indent;
-			placed[i] = { sheet, x: f.margin + indent, y: f.margin + top, w: it.width ?? text - indent, h: it.height };
+			placed[i] = { sheet, x, y: topOf(f) + top, w, h: it.height };
 			y = top + it.height;
 			grow(y);
 			prev = it.kind;
@@ -132,7 +221,12 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 		placeRun(run);
 		i = j;
 	}
-	return { placed, sheets };
+	// Continuous: each sheet ends where its text does.
+	sheets.forEach((sh, k) => {
+		const fk = formats[sh.section] ?? formats[0]!;
+		if (fk.continuous) sh.height = Math.max(em * 4, (used[k] ?? 0)) + topOf(fk) + bottomOf(fk);
+	});
+	return { placed, sheets, pieces, fillers };
 
 	/** Lays a run out in the columns of the current format, page after page. */
 	function placeRun(run: number[]): void {
@@ -151,7 +245,7 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			const total = heights.reduce((a, h, x) => a + h + (x ? gapBefore(items[rest[x]!]!.kind, items[rest[x - 1]!]!.kind) * em : 0), 0);
 			// Book mode: when the run fits on this page, its columns are of even height.
 			let cap = avail;
-			if (f.book && total <= n * avail) {
+			if ((f.book || f.continuous) && total <= n * avail) {
 				cap = Math.max(total / n, ...heights);
 				while (cap < avail && columnsNeeded(rest, cap) > n) cap = Math.min(avail, cap * 1.05 + 1);
 			}
@@ -202,7 +296,7 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			}
 			const top = h === 0 ? 0 : h + gapBefore(it.kind, p) * em;
 			const indent = it.width === undefined ? Math.min(it.indent, cw * 0.6) : it.indent;
-			placed[k] = { sheet, x: f.margin + col * (cw + f.gap) + indent, y: f.margin + rowTop + top, w: it.width ?? cw - indent, h: it.height };
+			placed[k] = { sheet, x: f.margin + col * (cw + f.gap) + indent, y: topOf(f) + rowTop + top, w: it.width ?? cw - indent, h: it.height };
 			h = top + it.height;
 			bottom = Math.max(bottom, h);
 			grow(rowTop + h);
@@ -213,7 +307,7 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 		if (!count && run.length) {
 			const k = run[0]!;
 			const it = items[k]!;
-			placed[k] = { sheet, x: f.margin + (it.width === undefined ? Math.min(it.indent, cw * 0.6) : it.indent), y: f.margin + rowTop, w: it.width ?? cw, h: it.height };
+			placed[k] = { sheet, x: f.margin + (it.width === undefined ? Math.min(it.indent, cw * 0.6) : it.indent), y: topOf(f) + rowTop, w: it.width ?? cw, h: it.height };
 			grow(rowTop + it.height);
 			return { count: 1, bottom: it.height, last: it.kind };
 		}
