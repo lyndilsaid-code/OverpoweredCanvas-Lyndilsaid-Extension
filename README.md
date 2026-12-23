@@ -456,7 +456,16 @@ follow the word nearest them and grow or shrink with its text size (each kind, t
 **Zoom on a line**: with the zoom button on the bar, a pen tap on a line shows only it and the lines under it, laid out
 as if they were the whole note (starting from the left edge, numbers, colors and indents counted again from it; setting:
 or only hide the rest, nothing moving); fingers still move the view, a pen tap outside or **Show the whole note** brings
-the whole note back and the zoom stays on for the next line.
+the whole note back and the zoom stays on for the next line. A finger tap zooms too after the pen was used (a finger
+drag still moves the page), and **This line alone** in a selected line's tools does the same without the zoom button.
+**Annotations**: choose words in a line's editor (or select a line) and tap **Annotate**: a page of its own opens, with the
+words at the top and room below to write, draw, add pictures and **record** from the microphone (saved with the
+attachments). A small yellow sign at the end of those words opens it again where it was left; it can be deleted. It is
+kept in the same note, in a hidden comment section at its end, so the note's own lines never change.
+**General index**: the note's headings under one another with their page numbers; a tap goes there.
+**Text looks** (off by default, setting and bar button): Headings, Textbook, Essay or Light notes make an outline read like
+a normal text, only on screen; what a line has of its own stays above the look. **Headings of what goes on below** (in
+the converted parts' options) chooses whether those headings go on under the section's heading or start again from H1.
 The same forms on the Infinite paper: select a card (with its children) or cards with the lasso and press **Show as**:
 mind maps, the tree and the diagram arrange the cards themselves and join mothers to children, the grid puts each
 branch in a framed column, the two tables make a card holding the table, tied to the cards both ways (room between
@@ -834,6 +843,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
+| (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text look** on the bar; **This line alone** in a line's tools |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |

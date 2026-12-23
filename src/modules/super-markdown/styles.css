@@ -839,3 +839,138 @@ body.opc-mod-super-markdown .opc-smd-block.is-rest-symbol .opc-smd-gutter::after
 body.opc-mod-super-markdown .opc-smd-block.is-rest-headings .opc-smd-gutter {
 	display: none;
 }
+
+/* Session 8: annotations (yellow sign after the words; their own page over the note). */
+body.opc-mod-super-markdown .opc-smd-note-sign {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 4px;
+	background: #f5c518;
+	color: #4a3b00;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+	cursor: pointer;
+	z-index: 3;
+}
+body.opc-mod-super-markdown .opc-smd-note-sign svg {
+	width: 72%;
+	height: 72%;
+}
+body.opc-mod-super-markdown .opc-smd-note-pane {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary, #fff);
+	z-index: 30;
+}
+body.opc-mod-super-markdown .opc-smd-note-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--background-modifier-border, #ddd);
+	background: color-mix(in srgb, #f5c518 14%, var(--background-primary, #fff));
+}
+body.opc-mod-super-markdown .opc-smd-note-quote {
+	flex: 1;
+	min-width: 0;
+	max-height: 4.5em;
+	overflow: auto;
+	font-style: italic;
+	color: var(--text-normal);
+}
+body.opc-mod-super-markdown .opc-smd-note-record.is-recording {
+	color: #e03131;
+	animation: opc-smd-rec 1s ease-in-out infinite alternate;
+}
+@keyframes opc-smd-rec {
+	to { opacity: 0.35; }
+}
+body.opc-mod-super-markdown .opc-smd-note-room {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+}
+body.opc-mod-super-markdown .opc-smd-note-room > .opc-smd {
+	position: absolute;
+	inset: 0;
+}
+
+/* Session 8: the general index. */
+body.opc-mod-super-markdown .opc-smd-toc {
+	min-width: 220px;
+	max-width: 360px;
+}
+body.opc-mod-super-markdown .opc-smd-toc-row {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	width: 100%;
+	height: auto;
+	padding-block: 4px;
+	padding-right: 8px;
+	text-align: left;
+	background: none;
+	box-shadow: none;
+	white-space: normal;
+}
+body.opc-mod-super-markdown .opc-smd-toc-row.is-top {
+	font-weight: 600;
+}
+body.opc-mod-super-markdown .opc-smd-toc-name {
+	flex: 1;
+	min-width: 0;
+}
+body.opc-mod-super-markdown .opc-smd-toc-page {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-super-markdown .opc-smd-pop-empty,
+body.opc-mod-super-markdown .opc-smd-pop-hint {
+	padding: 4px 8px;
+	max-width: 300px;
+	color: var(--text-muted);
+	font-size: 0.85em;
+	white-space: normal;
+}
+
+/* Session 8: text looks. Only the view; what a line has of its own (inline styles, marks) stays above. */
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"]) {
+	padding-left: 0;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"]) > .opc-smd-gutter {
+	display: none;
+}
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"], [data-look="h4"], [data-look="title"]) {
+	font-weight: var(--h2-weight, 700);
+	color: var(--h2-color, inherit);
+	line-height: 1.3;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look="h2"] { font-size: var(--h2-size, 1.6em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="h3"] { font-size: var(--h3-size, 1.37em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="h4"] { font-size: var(--h4-size, 1.25em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="title"] { font-size: var(--h3-size, 1.37em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="para"],
+body.opc-mod-super-markdown .opc-smd-block[data-look="lead"] {
+	text-indent: 1.5em;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look="aside"] {
+	color: var(--text-muted);
+	font-size: 0.95em;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look="note"] {
+	padding-left: 1em;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look="note"] > .opc-smd-gutter {
+	width: 0.9em;
+	opacity: 0.6;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look="lead"] {
+	padding-top: 0.6em;
+}
+/* No annotation inside an annotation (its page lives inside the note's hidden section). */
+body.opc-mod-super-markdown .opc-smd-note-room :is(.opc-smd-note-button, .opc-smd-line-note) {
+	display: none;
+}

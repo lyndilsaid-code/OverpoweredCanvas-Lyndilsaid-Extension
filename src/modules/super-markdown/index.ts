@@ -14,6 +14,7 @@ import { inkPath } from "./ink";
 import { ensureFolder, inkFolderOf, SMD_VIEW, SuperMdView, type SmdCtx, type SuperMdSettings } from "./view";
 import type { IndentMode, PageFormat, SmdTool } from "./surface";
 import { LEVEL_COLORS, readColors } from "./hierarchy";
+import { TEXT_PRESETS, readPreset } from "./presets";
 import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle, type RestMode } from "./convert";
 
 const BUTTON_CLASS = "opc-smd-switch";
@@ -22,7 +23,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -81,6 +82,7 @@ const DEFAULTS: SuperMdSettings = {
 	widthMode: "fit",
 	continuous: false,
 	justify: false,
+	preset: "none",
 	marginTop: 19,
 	marginBottom: 19,
 	splitText: true,
@@ -158,6 +160,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			widthMode: s.widthMode === "text" || s.widthMode === "free" ? s.widthMode : "fit",
 			continuous: typeof s.continuous === "boolean" ? s.continuous : d.continuous,
 			justify: typeof s.justify === "boolean" ? s.justify : d.justify,
+			preset: readPreset(s.preset),
 			// Before these existed the one margin went all round: kept as it was.
 			marginTop: num(s.marginTop, 0, 40, num(s.margin, 2, 40, d.marginTop)),
 			marginBottom: num(s.marginBottom, 0, 40, num(s.margin, 2, 40, d.marginBottom)),
@@ -326,6 +329,13 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 		new Setting(el)
 			.setName(t("superMd.justify.name"))
 			.addToggle((tg) => tg.setValue(ctx.settings.justify).onChange((v) => void ctx.updateSettings({ justify: v })));
+		new Setting(el)
+			.setName(t("superMd.preset.name"))
+			.setDesc(t("superMd.preset.desc"))
+			.addDropdown((dd) => {
+				for (const p of TEXT_PRESETS) dd.addOption(p, t(`superMd.preset.${p}`));
+				dd.setValue(ctx.settings.preset).onChange((v) => void ctx.updateSettings({ preset: readPreset(v) }));
+			});
 		new Setting(el)
 			.setName(t("superMd.splitText.name"))
 			.setDesc(t("superMd.splitText.desc"))
@@ -554,6 +564,10 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			new Setting(styleBox).setName(t("superMd.conv.opt.rest")).addDropdown((d) => {
 				for (const m of REST_MODES) d.addOption(m, t(`superMd.conv.rest.${m}`));
 				d.setValue(st.rest).onChange((v) => put({ rest: (REST_MODES as readonly string[]).includes(v) ? (v as RestMode) : "outline" }));
+			});
+			new Setting(styleBox).setName(t("superMd.conv.opt.heads")).addDropdown((d) => {
+				for (const m of ["next", "top"] as const) d.addOption(m, t(`superMd.conv.heads.${m}`));
+				d.setValue(st.heads).onChange((v) => put({ heads: v === "top" ? "top" : "next" }));
 			});
 			new Setting(styleBox).setName(t("superMd.conv.opt.linkMark")).addText((x) => x.setValue(st.linkMark).onChange((v) => put({ linkMark: v.slice(0, 12) || "↘" })));
 			new Setting(styleBox)
