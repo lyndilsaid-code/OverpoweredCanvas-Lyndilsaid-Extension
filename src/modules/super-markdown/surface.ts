@@ -27,7 +27,7 @@ import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
-import { CONV_KINDS, DEFAULT_STYLES, allNodes, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, allNodes, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode } from "./convert";
 import { ConvView } from "./convert-view";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import { findQuote, occurrenceAt, recognize } from "./smart-pen";
@@ -320,6 +320,12 @@ export class MdSurface {
 	private convViews = new Map<string, ConvView>();
 	ranges: { conv: Conv; from: number; to: number }[] = [];
 	private convOf = new Map<number, { conv: Conv; from: number; to: number }>();
+	/**
+	 * Session 6: blocks cut from a part (past its depth, or a box's branch on its own), shown after
+	 * it as the part's `rest` says: the box they hang from, its part, how deep they are under it,
+	 * and the heading level they start from (headings mode).
+	 */
+	private restOf = new Map<number, { cut: number; id: string; mode: RestMode; rel: number; h: number }>();
 	private convStart: number | null = null;
 	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
 	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
@@ -688,6 +694,7 @@ export class MdSurface {
 		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
 		const z = this.zoomRange();
 		const shift = z && s.zoomMode === "alone" ? zoomBlocks(this.blocks, z.from, z.to).depth : 0;
+		this.decorateRest();
 		const items: SectionItem[] = this.blocks.map((b, i) => {
 			const v = this.views[i];
 			const out = !!z && (i < z.from || i >= z.to);
@@ -711,6 +718,18 @@ export class MdSurface {
 				// Deep levels go on past the page's edge, keeping their width.
 				indent = d * s.offIndent * em;
 				width = Math.max(text - indent, (text * s.offWidth) / 100);
+			}
+			// Session 6: cut from a part, shown after it (from the left edge, as headings, or at its own indent).
+			const rest = this.restOf.get(i);
+			if (rest) {
+				if (rest.mode === "section" && !(z && z.from === rest.cut)) return { kind: b.kind, level: b.level, indent: 0, width: 0, height: 0, hidden: true, section };
+				if (rest.mode === "headings") {
+					indent = 0;
+					width = text;
+				} else if (rest.mode !== "indent" && rest.mode !== "section") {
+					indent = Math.min(rest.rel * ITEM_INDENT * em, text * 0.6);
+					width = text - indent;
+				}
 			}
 			if (v) v.el.style.width = `${width}px`;
 			const part = this.convOf.get(i);
@@ -1714,7 +1733,9 @@ export class MdSurface {
 		}
 		// A press on a block: held still, it picks the block up (with the selection it is in).
 		const blockEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-block");
-		const block = blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv") ? Number(blockEl.dataset.index) : -1;
+		// Session 6: a box of a part is held and dragged as its line (to another column, between two entries…).
+		const boxEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-conv-node:not(.is-root-dot):not(.is-cont)");
+		const block = boxEl && !target.closest("a, .opc-smd-conv-link") && this.blocks[Number(boxEl.dataset.index)] ? Number(boxEl.dataset.index) : blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv, .opc-smd-rest-head, .opc-smd-rest-back") ? Number(blockEl.dataset.index) : -1;
 		const id = e.pointerId;
 		const hold = block >= 0 && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
 		// The select tool draws a lasso (fingers too, until a pen is used: then fingers move the view).
@@ -1819,7 +1840,9 @@ export class MdSurface {
 			g.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
 			// The block under the finger, or the converted part (it slides as a whole, by its first block).
 			const partEl = g.block < 0 ? (g.target as HTMLElement | null)?.closest?.<HTMLElement>(".opc-smd-conv") : null;
-			const wide = partEl ? (this.ranges.find((r) => r.conv.id === partEl.dataset.conv)?.from ?? -1) : g.block;
+			let wide = partEl ? (this.ranges.find((r) => r.conv.id === partEl.dataset.conv)?.from ?? -1) : g.block;
+			const inPart = wide >= 0 ? this.convOf.get(wide) : undefined;
+			if (inPart) wide = inPart.from;
 			if (g.axis === "x" && wide >= 0 && this.wideness(wide) > 0) g.side = wide;
 		}
 		const now = performance.now();
@@ -2005,7 +2028,15 @@ export class MdSurface {
 			this.host.openDrawing(src);
 			return;
 		}
-		const blockEl = target?.closest<HTMLElement>(".opc-smd-block, .opc-smd-conv-node");
+		// Session 6: a box's sign goes to its sub-outline after the part; the sign at its end comes back.
+		const restLink = target?.closest<HTMLElement>(".opc-smd-conv-link, .opc-smd-rest-back");
+		if (restLink && !this.editor) {
+			const k = Number(restLink.dataset.index);
+			if (restLink.hasClass("opc-smd-rest-back")) this.goToBox(k);
+			else this.goToRest(k);
+			return;
+		}
+		const blockEl = target?.closest<HTMLElement>(".opc-smd-rest-head, .opc-smd-block, .opc-smd-conv-node");
 		const index = blockEl ? Number(blockEl.dataset.index) : NaN;
 		// A picture in a selected line: it opens on an inner infinite paper to draw on (the drawing takes its place in the line).
 		if (embed && PICTURE.test(src.split("#")[0]!) && Number.isFinite(index) && this.selected.has(index) && !this.editor) {
@@ -2255,8 +2286,22 @@ export class MdSurface {
 		g.y = vy;
 		this.ghost.style.transform = `translate(${vx + 14}px, ${vy + 10}px)`;
 		for (const v of this.views) v?.el.removeClass("is-drop-target");
-		const t = this.blockAtView(vx, vy);
-		const r = t >= 0 ? this.blockRect(t) : null;
+		this.el.querySelectorAll(".opc-smd-conv-node.is-drop-target").forEach((x) => x.removeClass("is-drop-target"));
+		// Over a box of a part: it is the target (before it, after it, or as its child), as a line would be.
+		const base = this.el.getBoundingClientRect();
+		const under = this.el.ownerDocument.elementFromPoint(base.left + vx, base.top + vy) as HTMLElement | null;
+		const boxEl = under?.closest<HTMLElement>(".opc-smd-sheet .opc-smd-conv-node:not(.is-root-dot):not(.is-cont)");
+		const boxAt = boxEl ? Number(boxEl.dataset.index) : -1;
+		let t = boxAt >= 0 && this.blocks[boxAt] && !g.moving.includes(boxAt) ? boxAt : -1;
+		let r: { x: number; y: number; w: number; h: number } | null = null;
+		if (t >= 0 && boxEl) {
+			const b = boxEl.getBoundingClientRect();
+			r = { x: b.left - base.left, y: b.top - base.top, w: b.width, h: b.height };
+			boxEl.addClass("is-drop-target");
+		} else {
+			t = this.blockAtView(vx, vy);
+			r = t >= 0 ? this.blockRect(t) : null;
+		}
 		g.drop = null;
 		this.dropLine.removeClass("is-shown");
 		if (!r || t < 0) return;
@@ -2283,6 +2328,7 @@ export class MdSurface {
 		this.dropLine.removeClass("is-shown");
 		this.el.removeClass("is-dragging");
 		for (const v of this.views) v?.el.removeClass("is-drop-target", "is-moving-block");
+		this.el.querySelectorAll(".opc-smd-conv-node.is-drop-target").forEach((x) => x.removeClass("is-drop-target"));
 		if (g.kind !== "drag" || !keep || !g.drop) return;
 		const r = roots(this.blocks, g.moving);
 		this.applyNote(moveBlocks(this.text, this.blocks, g.moving, g.drop.target, g.drop.where), r);
@@ -2293,11 +2339,21 @@ export class MdSurface {
 		const found: number[] = [];
 		if (pts.length > 2)
 			this.flow.placed.forEach((p, i) => {
-				if (!p) return;
+				if (!p || this.convOf.has(i)) return;
 				const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
 				const mid = { x: at.x + p.x + Math.min(p.w, 120) / 2, y: at.y + p.y + p.h / 2 };
 				if (inPolygon(mid, pts)) found.push(i);
 			});
+		// Session 6: the boxes of parts inside it too (one by one, to color them together, for example).
+		const base = this.el.getBoundingClientRect();
+		for (const cv of this.convViews.values())
+			for (const [i, node] of cv.nodes) {
+				if (!node.isConnected || found.includes(i)) continue;
+				const b = node.getBoundingClientRect();
+				if (!b.width) continue;
+				const mid = this.toWorld(b.left + b.width / 2 - base.left, b.top + b.height / 2 - base.top);
+				if (inPolygon(mid, pts)) found.push(i);
+			}
 		this.select(found);
 		this.draw();
 	}
@@ -2330,6 +2386,21 @@ export class MdSurface {
 			this.button(bar, "pen-tool", t("superMd.line.drawing"), () => void this.addDrawing(only)).addClass("opc-smd-line-drawing");
 		}
 		const part = this.convOf.get(r[0]!);
+		// Session 6: boxes of a part: their own color (several at once, e.g. after the lasso), and a box's branch on its own.
+		const boxes = [...this.selected].filter((i) => this.nodeOf(i));
+		if (boxes.length) {
+			const paint = this.button(bar, "paintbrush", t("superMd.cell.color"), () => this.openCellColor(boxes, paint));
+			paint.addClass("opc-smd-line-cellcolor");
+			const one = boxes.length === 1 ? boxes[0]! : -1;
+			const owner = one >= 0 ? this.convOf.get(one) : undefined;
+			const cutNow = !!owner && !!owner.conv.cells?.[cellKey(this.blocks, one)]?.cut;
+			const hasKids = one >= 0 && subtreeEnd(this.blocks, one) > one + 1;
+			if (owner && (hasKids || cutNow)) {
+				const out = this.button(bar, "git-branch-plus", t(cutNow ? "superMd.cell.join" : "superMd.cell.cut"), () => this.setCell(owner.conv.id, [one], { cut: !cutNow }));
+				out.addClass("opc-smd-line-cellcut");
+				out.toggleClass("is-active", cutNow);
+			}
+		}
 		const conv = this.button(bar, "network", t(part ? "superMd.conv.menu" : "superMd.conv.button"), () => {
 			if (part) this.openPartMenu(part, conv);
 			else this.openConvertPop(conv);
@@ -2827,7 +2898,7 @@ export class MdSurface {
 		const waits: Promise<void>[] = [];
 		for (const r of this.ranges) {
 			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
-			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
+			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, r.conv.cells ?? null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
 			let cv = this.convViews.get(r.conv.id);
 			if (cv) cv.conv = r.conv;
 			if (cv && cv.key === key) continue;
@@ -2848,7 +2919,116 @@ export class MdSurface {
 			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail));
 		}
 		await Promise.all(waits);
+		// What the parts cut out is shown after them as blocks of their own again.
+		this.restOf.clear();
+		for (const r of this.ranges) {
+			const cv = this.convViews.get(r.conv.id);
+			if (!cv) continue;
+			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
+			let h = 1;
+			for (let k = r.from; k >= 0; k--)
+				if (this.blocks[k]?.kind === "heading") {
+					h = this.blocks[k]!.level ?? 1;
+					break;
+				}
+			for (const [i, cut] of cv.rest) {
+				this.convOf.delete(i);
+				const cb = this.blocks[cut]!;
+				const b = this.blocks[i]!;
+				const base = cb.kind === "item" ? (cb.depth ?? 0) : -1;
+				const rel = b.kind === "item" ? Math.max(1, (b.depth ?? 0) - base) : 1;
+				this.restOf.set(i, { cut, id: r.conv.id, mode: st.rest, rel, h });
+			}
+		}
 		for (const i of this.selected) this.nodeOf(i)?.addClass("is-selected");
+	}
+
+	/**
+	 * Session 6: the blocks cut from a part, each first one under its box with the box's text again
+	 * as its head (a tap there is a tap on the box), the last one with a way back to the box; the
+	 * look each mode gives (symbol, color, heading size).
+	 */
+	private decorateRest(): void {
+		for (const v of this.views) {
+			if (!v) continue;
+			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back").forEach((x) => x.remove());
+			v.el.removeClass("is-rest", ...REST_MODES.map((m) => `is-rest-${m}`));
+			v.el.removeAttribute("data-rest-h");
+			v.el.style.removeProperty("--opc-smd-sym");
+			v.el.style.removeProperty("--opc-smd-rest-color");
+			if (v.gutter) v.gutter.style.top = "";
+		}
+		const syms = ["◆", "■", "▲", "●", "◇", "□"];
+		const firsts = new Map<number, number>();
+		const lasts = new Map<number, number>();
+		for (const [i, r] of this.restOf) {
+			if (!firsts.has(r.cut) || i < firsts.get(r.cut)!) firsts.set(r.cut, i);
+			if (!lasts.has(r.cut) || i > lasts.get(r.cut)!) lasts.set(r.cut, i);
+			const v = this.views[i];
+			if (!v) continue;
+			v.el.addClass("is-rest", `is-rest-${r.mode}`);
+			if (r.mode === "headings") v.el.dataset.restH = String(Math.min(6, r.h + 1 + r.rel));
+			if (r.mode === "symbol") v.el.style.setProperty("--opc-smd-sym", `"${syms[(r.rel - 1) % syms.length]}"`);
+			const box = this.convViews.get(r.id)?.nodes.get(r.cut);
+			const color = box?.style.getPropertyValue("--opc-smd-color");
+			if (color) v.el.style.setProperty("--opc-smd-rest-color", color);
+		}
+		const { t } = this.host;
+		for (const [cut, i] of firsts) {
+			const v = this.views[i];
+			const r = this.restOf.get(i)!;
+			const box = this.convViews.get(r.id)?.nodes.get(cut);
+			if (!v || !box) continue;
+			const head = createDiv({ cls: `opc-smd-rest-head is-rest-${r.mode}` });
+			head.dataset.index = String(cut);
+			if (r.mode === "headings") head.dataset.restH = String(Math.min(6, r.h + 1));
+			const copy = box.cloneNode(true) as HTMLElement;
+			copy.querySelectorAll(".opc-smd-conv-link").forEach((x) => x.remove());
+			for (const c of [...copy.childNodes]) head.appendChild(c);
+			const color = box.style.getPropertyValue("--opc-smd-color");
+			if (color) head.style.setProperty("--opc-smd-rest-color", color);
+			// Indented as its branch (outline-like modes: from the left edge; own indent: where its line is).
+			if (r.mode !== "headings" && this.blocks[i]!.kind === "item") head.style.marginLeft = `${-ITEM_INDENT * this.em()}px`;
+			v.el.prepend(head);
+			// The line's marker stays beside its own text, below the head.
+			if (v.gutter) v.gutter.style.top = `${head.offsetHeight}px`;
+		}
+		for (const [cut, i] of lasts) {
+			const v = this.views[i];
+			if (!v) continue;
+			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t("superMd.rest.back")}` });
+			back.dataset.index = String(cut);
+		}
+	}
+
+	/** Goes to a box of a part (the way back from its sub-outline): the whole note again, the box in the middle, lit up a moment. */
+	goToBox(i: number): void {
+		if (this.zoomAnchor) this.zoomTo(null);
+		const part = this.convOf.get(i);
+		const cv = part ? this.convViews.get(part.conv.id) : undefined;
+		const node = this.nodeOf(i);
+		const pp = part ? this.flow.placed[part.from] : undefined;
+		if (!part || !cv || !node || !pp) return;
+		const at = this.pos[pp.sheet] ?? { x: 0, y: 0 };
+		const z = this.cam.z;
+		const nr = node.getBoundingClientRect();
+		const ir = cv.inner.getBoundingClientRect();
+		const k = z * cv.scale;
+		const cy = at.y + pp.y + (k > 0 ? ((nr.top - ir.top) / k) * cv.scale : 0);
+		this.animateTo({ ...this.cam, y: cy - this.el.clientHeight / 3 / z });
+		node.addClass("is-flash");
+		window.setTimeout(() => node.removeClass("is-flash"), 1200);
+	}
+
+	/** Goes from a box to its sub-outline after the part (a section of its own: shown alone). */
+	goToRest(cut: number): void {
+		const first = [...this.restOf].find(([, r]) => r.cut === cut);
+		if (!first) return;
+		if (first[1].mode === "section") {
+			this.zoomTo(cut);
+			return;
+		}
+		this.jumpTo(first[0]);
 	}
 
 	/** The parts drawn again, then the sheets laid out. */
@@ -2897,6 +3077,72 @@ export class MdSurface {
 	private patchConv(id: string, patch: Partial<Conv> | null): void {
 		const list = this.inkFile.convs ?? [];
 		this.saveConvs(patch ? list.map((c) => (c.id === id ? { ...c, ...patch } : c)) : list.filter((c) => c.id !== id));
+	}
+
+	/** Session 6: boxes' own choices (their branch on its own, their color; undefined takes one away). One undo step. */
+	setCell(id: string, indexes: number[], patch: { cut?: boolean; color?: string | null }): void {
+		const c = (this.inkFile.convs ?? []).find((x) => x.id === id);
+		if (!c) return;
+		const cells = { ...(c.cells ?? {}) };
+		for (const i of indexes) {
+			const key = cellKey(this.blocks, i);
+			const o = { ...(cells[key] ?? {}) };
+			if (patch.cut !== undefined) {
+				if (patch.cut) o.cut = true;
+				else delete o.cut;
+			}
+			if (patch.color !== undefined) {
+				if (patch.color) o.color = patch.color;
+				else delete o.color;
+			}
+			if (Object.keys(o).length) cells[key] = o;
+			else delete cells[key];
+		}
+		this.patchConv(id, { cells: Object.keys(cells).length ? cells : undefined });
+	}
+
+	/** The color of the selected boxes (each part they are in), or back to their level or family color. */
+	private openCellColor(indexes: number[], anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-cell-color");
+		const byPart = new Map<string, number[]>();
+		for (const i of indexes) {
+			const p = this.convOf.get(i);
+			if (p) byPart.set(p.conv.id, [...(byPart.get(p.conv.id) ?? []), i]);
+		}
+		const apply = (color: string | null) => {
+			close();
+			const before = [...(this.inkFile.convs ?? [])];
+			for (const [id, list] of byPart) this.setCellQuiet(id, list, color);
+			this.saveConvs(this.inkFile.convs ?? [], false);
+			this.pushStep({ kind: "convs", before, after: [...(this.inkFile.convs ?? [])] });
+		};
+		const row = pop.createDiv({ cls: "opc-smd-swatches" });
+		const colors = this.settings.colors.length ? this.settings.colors : [...LEVEL_COLORS];
+		for (const c of colors) {
+			const b = row.createEl("button", { cls: "opc-smd-swatch-choice", attr: { "aria-label": c } });
+			b.style.background = c;
+			navControl(b, () => apply(c));
+		}
+		this.choice(pop, t("superMd.cell.auto"), "opc-smd-cell-auto", false, () => apply(null));
+	}
+
+	/** As setCell for the color, without its own undo step (several parts at once). */
+	private setCellQuiet(id: string, indexes: number[], color: string | null): void {
+		const list = this.inkFile.convs ?? [];
+		this.inkFile.convs = list.map((c) => {
+			if (c.id !== id) return c;
+			const cells = { ...(c.cells ?? {}) };
+			for (const i of indexes) {
+				const key = cellKey(this.blocks, i);
+				const o = { ...(cells[key] ?? {}) };
+				if (color) o.color = color;
+				else delete o.color;
+				if (Object.keys(o).length) cells[key] = o;
+				else delete cells[key];
+			}
+			return { ...c, cells: Object.keys(cells).length ? cells : undefined };
+		});
 	}
 
 	/** A part's own look (over the settings); null: as the settings say. */
@@ -3130,7 +3376,7 @@ export class MdSurface {
 	 */
 	private styleOptions(pop: HTMLElement, st: ConvStyle, isDefault: boolean, set: (patch: Partial<ConvStyle> | null) => void): void {
 		const { t } = this.host;
-		const stepper = (label: string, key: "boxWidth" | "gapX" | "gapY" | "size" | "border", step: number, unit: string, min: number, max: number) => {
+		const stepper = (label: string, key: "boxWidth" | "gapX" | "gapY" | "size" | "border" | "perColumn" | "perRow", step: number, unit: string, min: number, max: number) => {
 			const row = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-opt-${key}` });
 			row.createSpan({ cls: "opc-smd-opt-label", text: `${label}: ${Math.round(st[key] * 10) / 10}${unit}` });
 			for (const [icon, d] of [["minus", -step], ["plus", step]] as const) {
@@ -3162,6 +3408,18 @@ export class MdSurface {
 			pair(t("superMd.conv.opt.paint"), "paint", ["fill", "text"], (v) => t(`superMd.conv.paint.${v}`));
 			pair(t("superMd.conv.opt.by"), "by", ["column", "family"], (v) => t(`superMd.conv.by.${v}`));
 		}
+		// Session 6: how deep the part goes, and how what is deeper goes on after it.
+		const drow = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-opt-depth" });
+		drow.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.conv.opt.depth")}: ${st.depth ? String(st.depth) : t("superMd.conv.depth.all")}` });
+		for (const [icon, d] of [["minus", -1], ["plus", 1]] as const) {
+			const b = this.button(drow, icon, `${t("superMd.conv.opt.depth")} ${d > 0 ? "+" : "−"}`, () => set({ depth: Math.min(12, Math.max(0, st.depth + d)) }));
+			b.addClass(d > 0 ? "is-plus" : "is-minus");
+		}
+		this.choice(pop, t("superMd.conv.depth.all"), "opc-smd-opt-depth-all", st.depth === 0, () => set({ depth: 0 }));
+		pair(t("superMd.conv.opt.rest"), "rest", [...REST_MODES], (v) => t(`superMd.conv.rest.${v}`));
+		pair(t("superMd.conv.opt.linkMark"), "linkMark", ["↘", "🔗", "→", "»"], (v) => v);
+		stepper(t("superMd.conv.opt.perColumn"), "perColumn", 1, "", 1, 50);
+		stepper(t("superMd.conv.opt.perRow"), "perRow", 1, "", 1, 20);
 		this.choice(pop, t("superMd.conv.opt.reset"), "opc-smd-opt-reset", isDefault, () => set(null));
 	}
 

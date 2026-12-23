@@ -26,7 +26,7 @@ export async function run(page) {
 		page.evaluate(() => {
 			const conv = document.querySelector(".opc-smd-sheet .opc-smd-conv");
 			if (!conv) return { none: true };
-			const nodes = [...conv.querySelectorAll(".opc-smd-conv-node:not(.is-root-dot)")];
+			const nodes = [...conv.querySelectorAll(".opc-smd-conv-node:not(.is-root-dot):not(.is-cont)")];
 			const rects = nodes.map((n) => n.getBoundingClientRect());
 			let overlap = "";
 			if (conv.matches(".is-map, .is-radial, .is-fishbone, .is-tree, .is-diagram"))

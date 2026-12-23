@@ -7,7 +7,7 @@
  */
 import type { Component } from "obsidian";
 import type { MdBlock } from "./blocks";
-import { BOX_KINDS, allNodes, boxMarkdown, convTree, familyColors, layoutConv, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvNode, type ConvStyle } from "./convert";
+import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvNode, type ConvStyle } from "./convert";
 
 export interface ConvRenderHost {
 	render(markdown: string, el: HTMLElement, owner: Component): Promise<void>;
@@ -32,6 +32,9 @@ export class ConvView {
 	side = 0;
 	tree: ConvNode | null = null;
 	drawing: ConvDrawing | null = null;
+	/** Boxes whose sub-outline goes on outside the part (session 6), and each block taken out with the box it hangs from. */
+	cuts: number[] = [];
+	rest = new Map<number, number>();
 
 	constructor(
 		public conv: Conv,
@@ -63,8 +66,14 @@ export class ConvView {
 		this.inner.style.fontSize = `${size}px`;
 		this.inner.style.width = "";
 		this.inner.style.height = "";
-		const tree = convTree(blocks, from, to);
+		// Levels past the depth, and branches cut on their own, go on after the part (only the view changes).
+		const cellOf = (i: number) => this.conv.cells?.[cellKey(blocks, i)];
+		const pruned = pruneTree(convTree(blocks, from, to), style.depth, (i) => !!cellOf(i)?.cut);
+		const tree = pruned.tree;
 		this.tree = tree;
+		this.cuts = pruned.cuts;
+		this.rest = pruned.rest;
+		const cutSet = new Set(pruned.cuts);
 		this.drawing = null;
 		const base = tree.i < 0 ? 1 : 0;
 		const pick = (k: number) => colors[Math.max(0, k) % Math.max(1, colors.length)] ?? "";
@@ -80,13 +89,25 @@ export class ConvView {
 			const el = parent.createDiv({ cls: `opc-smd-conv-node is-${b.kind}${cls}` });
 			el.dataset.index = String(n.i);
 			el.dataset.depth = String(n.depth - base);
-			if (style.colors) el.style.setProperty("--opc-smd-color", colorOfNode(n, column));
+			const own = cellOf(n.i)?.color;
+			if (style.colors || own) el.style.setProperty("--opc-smd-color", own ?? colorOfNode(n, column));
+			if (own) el.addClass("has-own-color");
 			if (shrinks && n.depth - base > 0) el.style.fontSize = `${shrinkAt(n.depth - base)}em`;
 			const owner = host.component();
 			owner.load();
 			this.owners.push(owner);
 			const md = boxMarkdown(b);
-			waits.push(host.render(md.trim() ? md : "​", el, owner).catch(() => el.setText(md)));
+			const done = host.render(md.trim() ? md : "​", el, owner).catch(() => el.setText(md));
+			// Its sub-outline goes on outside the part: a sign after the text goes there.
+			if (cutSet.has(n.i))
+				waits.push(
+					done.then(() => {
+						const at = el.lastElementChild && !/^(UL|OL|TABLE|PRE)$/.test(el.lastElementChild.tagName) ? el.lastElementChild : el;
+						const mark = at.createSpan({ cls: "opc-smd-conv-link", text: ` ${style.linkMark}` });
+						mark.dataset.index = String(n.i);
+					}),
+				);
+			else waits.push(done);
 			this.nodes.set(n.i, el);
 			return el;
 		};
@@ -175,29 +196,63 @@ export class ConvView {
 			const cols = tableRows(tree).reduce((m, r) => Math.max(m, ...r.map((c) => c.col + 1)), 1);
 			table.style.width = `${cols * style.boxWidth * size}px`;
 		} else if (kind === "columns") {
-			// The tops as column titles (first row), what is under each listed below it with its level.
+			// The tops as column titles, what is under each listed below it with its level. 23 Dec: a
+			// column holds `perColumn` entries and then goes on in the next one; a row holds `perRow`
+			// columns and then a new row starts.
 			const table = this.inner.createEl("table", { cls: "opc-smd-conv-table is-columns" });
-			const head = table.createEl("thead").createEl("tr");
-			const body = table.createEl("tbody").createEl("tr");
 			const groups = tops.length === 1 && tops[0]!.children.length ? tops[0]!.children : tops;
 			if (groups !== tops) {
 				const cap = table.createEl("caption");
 				box(cap, tops[0]!, " is-caption");
 			}
+			type Col = { g: ConvNode; col: number; cont: boolean; lines: { n: ConvNode; rel: number }[] };
+			const cols: Col[] = [];
 			groups.forEach((g, col) => {
-				const th = head.createEl("th");
-				const title = box(th, g, " is-cell", col);
-				if (style.colors) th.style.setProperty("--opc-smd-color", title.style.getPropertyValue("--opc-smd-color"));
-				const td = body.createEl("td");
-				if (style.colors && !family) td.style.setProperty("--opc-smd-color", pick(col));
+				const lines: { n: ConvNode; rel: number }[] = [];
 				const walk = (n: ConvNode, rel: number) => {
-					const el = box(td, n, " is-line", col);
-					el.style.marginLeft = `${rel * 1.2}em`;
+					lines.push({ n, rel });
 					n.children.forEach((c) => walk(c, rel + 1));
 				};
 				g.children.forEach((c) => walk(c, 0));
+				const per = Math.max(1, style.perColumn);
+				for (let k = 0; k === 0 || k < lines.length; k += per) cols.push({ g, col, cont: k > 0, lines: lines.slice(k, k + per) });
 			});
-			table.style.width = `${Math.max(avail * 0.5, groups.length * style.boxWidth * size)}px`;
+			const perRow = Math.max(1, style.perRow);
+			const conts: { th: HTMLElement; g: ConvNode }[] = [];
+			for (let r = 0; r < cols.length; r += perRow) {
+				const part = table.createEl("tbody", { cls: "opc-smd-conv-row" });
+				const head = part.createEl("tr");
+				const body = part.createEl("tr");
+				for (const c of cols.slice(r, r + perRow)) {
+					const th = head.createEl("th");
+					const color = cellOf(c.g.i)?.color ?? (family ? pick(family.get(c.g.i) ?? 0) : pick(c.col));
+					if (style.colors) th.style.setProperty("--opc-smd-color", color);
+					if (c.cont) {
+						th.addClass("is-cont");
+						conts.push({ th, g: c.g });
+					} else box(th, c.g, " is-cell", c.col);
+					const td = body.createEl("td");
+					if (style.colors && !family) td.style.setProperty("--opc-smd-color", pick(c.col));
+					for (const { n, rel } of c.lines) {
+						const el = box(td, n, " is-line", c.col);
+						el.style.marginLeft = `${rel * 1.2}em`;
+					}
+				}
+			}
+			table.style.width = `${Math.max(avail * 0.5, Math.min(cols.length, perRow) * style.boxWidth * size)}px`;
+			// A column that goes on: its title again, faded (once the titles are drawn).
+			if (conts.length)
+				waits.push(
+					Promise.all([...waits]).then(() => {
+						for (const { th, g } of conts) {
+							const first = this.nodes.get(g.i);
+							if (!first) continue;
+							const copy = first.cloneNode(true) as HTMLElement;
+							copy.addClass("is-cont");
+							th.appendChild(copy);
+						}
+					}),
+				);
 		} else {
 			// Pseudo-grid: the tops as boxes side by side, what is under each as boxes inside it.
 			const groups = tops.length === 1 && tops[0]!.children.length ? tops[0]!.children : tops;

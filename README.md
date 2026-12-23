@@ -432,7 +432,14 @@ diagrams** button on the bar sets the look of every part of the note (a part's o
 offer fit the page (with *tap on a box zooms on it*) or past the edge (only that part slides sideways, the page stays
 still), deeper levels a little smaller (on by default), start at the line's indent or at the left margin, border and
 line thickness, and colors as box backgrounds (default) or text, by family (sisters of one mother share a color) or by
-column. Text in boxes and tables has the note's own font, size and color.
+column. Text in boxes and tables has the note's own font, size and color. **Levels shown** limits a part's depth (or the
+whole hierarchy); deeper sub-outlines go on after the part as an outline from the left edge, as headings (one level
+under the section's heading), with a symbol, in the box's color, at their own indent, or in a section of their own
+shown alone; a sign (↘, settable) in the box goes there and **Back to the box** comes back (view only: the note's
+indents never change). One box's branch can go out on its own; selected boxes (also with the lasso) take a color of
+their own; the column table goes on in a next column after 5 entries and a new row after 5 columns (settable); a held
+box dragged onto another entry or column moves its line. A paragraph at the edge after a list now belongs to the
+heading, not to the list's last item.
 Links: a word that is a note's name or alias shows as a link to it (also inside converted parts; the text is not
 changed; settings: on/off, shortest name, case, only the first mention). **Portals**: a round sign on the sheet's edge
 beside each line that links elsewhere, the page number for a heading of this note (a sign at the target brings you
@@ -822,6 +829,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
+| (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |
