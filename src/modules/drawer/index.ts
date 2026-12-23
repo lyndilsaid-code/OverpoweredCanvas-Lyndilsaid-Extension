@@ -14,7 +14,7 @@ import { logError, logTrace } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
-import { briefText, childCounts, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
+import { briefText, childCounts, isNestedQuote, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
 	/** What each drawer shows (one per drawer; "" = the first section). */
@@ -605,8 +605,12 @@ class DrawerPanel {
 				row.addClass("is-anchor");
 				setIcon(row.createSpan({ cls: "opc-drawer-anchor", attr: { "aria-label": t("drawer.anchorMark") } }), "corner-down-right");
 			}
-			const old = this.ctx.settings.brief && entry.kind !== "heading" ? null : take(entry.text);
-			if (this.ctx.settings.brief && entry.kind !== "heading") {
+			// Short: every entry with "short entries" on; a quote nested under its mother (an arrow's
+			// child) always, with the button that shows all its words (23 Dec: the panel he asked for
+			// on 22 Dec was there only with the setting on, so he never saw it).
+			const short = entry.kind !== "heading" && (this.ctx.settings.brief || isNestedQuote(entry));
+			const old = short ? null : take(entry.text);
+			if (short) {
 				row.addClass("is-brief");
 				const body = row.createDiv({ cls: "opc-drawer-text is-brief" });
 				if (/#(page=\d+&|cfi=)/.test(entry.text)) body.createSpan({ cls: "opc-drawer-brief-book", text: "📖 " });

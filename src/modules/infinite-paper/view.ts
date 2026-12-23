@@ -450,6 +450,7 @@ export class InfinitePaper {
 		this.board = this.el.createEl("canvas", { cls: "opc-paper-canvas" });
 		this.g = this.board.getContext("2d");
 		this.cardLayer = new CardLayer(app, ctx, canvas, this.el, null);
+		this.cardLayer.onLines = () => this.request();
 		this.schema = new SchemaTool(this.schemaHost());
 		this.inkBoard = this.el.createEl("canvas", { cls: "opc-paper-canvas opc-paper-ink" });
 		this.gi = this.inkBoard.getContext("2d");
@@ -914,6 +915,15 @@ export class InfinitePaper {
 		if (this.modelDirty) this.build();
 		this.localize();
 		const box = this.el.getBoundingClientRect();
+		this.drawing = { w: box.width, h: box.height };
+		try {
+			this.drawFrame(box, t0);
+		} finally {
+			this.drawing = null;
+		}
+	}
+
+	private drawFrame(box: DOMRect, t0: number): void {
 		const dpr = this.el.win.devicePixelRatio || 1;
 		const w = Math.max(1, Math.round(box.width));
 		const h = Math.max(1, Math.round(box.height));
@@ -1031,9 +1041,15 @@ export class InfinitePaper {
 	}
 
 	private mid(): { x: number; y: number } {
+		// Inside a frame: the size measured when it began (measuring again after the cards moved made
+		// the browser lay the page out a second time in every frame: 23 Dec, slow pinches on the iPad).
+		if (this.drawing) return { x: this.drawing.w / 2, y: this.drawing.h / 2 };
 		const r = this.el.getBoundingClientRect();
 		return { x: r.width / 2, y: r.height / 2 };
 	}
+
+	/** The paper's size while a frame is being drawn (see mid). */
+	private drawing: { w: number; h: number } | null = null;
 
 	/** The point under a point on screen (client px), in the camera's frame. */
 	toLocal(clientX: number, clientY: number): { x: number; y: number } {
@@ -3239,7 +3255,7 @@ export class InfinitePaper {
 		const out: PaperBadge[] = [];
 		const z = this.cam.z;
 		const m = this.mid();
-		const r = this.el.getBoundingClientRect();
+		const r = { width: m.x * 2, height: m.y * 2 };
 		const all = new Map(this.allCards.map((c) => [c.id, c]));
 		for (const c of this.cards) {
 			if (c.group || c.link) continue;

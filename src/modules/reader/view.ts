@@ -17,12 +17,12 @@ import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot }
 import { FontPickerModal, familyCss } from "../text-align/fonts";
 import { EpubSurface, type EpubLook } from "./epub-surface";
 import { HighlightStore, type Highlight, type Reference, type References } from "./highlights";
-import { anchorPage, anchorRect, findPlaceLinks, placeLink, splitSubpath, type Anchor } from "./links";
+import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, selectionUnion, selectionsOverlap, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
 import { PdfSurface } from "./pdf-surface";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
-import { highlightFill, type ShownHighlight, type Surface } from "./surface";
+import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow, type ShownSquare } from "./arrows";
 import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
 
@@ -82,7 +82,7 @@ interface Press {
 	dragged: boolean;
 	area?: HTMLElement;
 	/** The highlighter: where the drag over the text started. */
-	mark?: { start: { node: Node; offset: number } | null; range?: Range };
+	mark?: { start: { node: Node; offset: number } | null; range?: Range; on?: string | null };
 	lasso?: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement };
 	/** An arrow being drawn from a highlight: its start in the book's scrolled content, the pen's point. */
 	arrow?: { from: string; sx: number; sy: number; at: { x: number; y: number }; svg: SVGSVGElement; line: SVGPathElement; head: SVGPathElement; scroll: number; frame: number };
@@ -90,6 +90,8 @@ interface Press {
 	erase?: { gone: Set<string>; svg: SVGSVGElement; dot: SVGCircleElement };
 	/** A press on an arrow (its menu on release). */
 	arrowTap?: string;
+	/** A finger on a square: a tap or a hold shows its words (a finger still scrolls). */
+	squareTap?: string;
 }
 
 export class ReaderView extends FileView {
@@ -630,6 +632,48 @@ export class ReaderView extends FileView {
 		// While a drawer is open, new highlights go into it (setting).
 		if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
 		return e;
+	}
+
+	/**
+	 * A highlight (or underline) drawn over one of the same kind on a PDF page grows that one to
+	 * cover both, instead of a second one on top (23 Dec: underlines lay over each other). The one
+	 * that keeps its place is the one with arrows (its arrows and color stay); others it swallows
+	 * must have no arrows and no links from notes, or they stay as they are. True when it merged.
+	 */
+	private mergeInto(place: SelectionPlace, under: boolean): boolean {
+		const s = this.surface;
+		const store = this.store;
+		const page = anchorPage(place.anchor);
+		const sel = anchorSelection(place.anchor);
+		if (!(s instanceof PdfSurface) || !store || !page || !sel) return false;
+		const free = (h: Highlight) => !h.parent && !store.childrenOf(h.id).length;
+		const over = store.all().filter((h) => {
+			if (h.kind === "relay" || (h.style === "underline") !== under || anchorPage(h.anchor) !== page) return false;
+			const hs = anchorSelection(h.anchor);
+			return !!hs && selectionsOverlap(hs, sel) && !(this.refs.get(h.anchor)?.length);
+		});
+		const keeper = over.find((h) => !free(h)) ?? over[0];
+		if (!keeper) return false;
+		const swallowed = over.filter((h) => h !== keeper && free(h));
+		const union = selectionUnion(sel, [keeper, ...swallowed].map((h) => anchorSelection(h.anchor)!));
+		const grown = s.placeOfSelection(page, union);
+		if (!grown) return false;
+		const before = store.snapshot();
+		const old = [keeper, ...swallowed].map((h) => h.anchor);
+		for (const h of swallowed) {
+			store.remove(h.id);
+			this.picked.delete(h.id);
+		}
+		store.reanchor(keeper.id, grown.anchor, grown.text);
+		this.pushMade({ snapshot: before });
+		logTrace("reader: highlight grown", `${swallowed.length + 1} joined`, grown.anchor);
+		this.redrawHighlights();
+		// The drawer's copies follow: the old places leave it, the grown one comes in (setting).
+		void this.takeBackFromDrawer(old).then(() => {
+			const e = this.entry(keeper.id);
+			if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
+		});
+		return true;
 	}
 
 	/** The automatic color given last (the next one starts after it). */
@@ -1200,13 +1244,15 @@ export class ReaderView extends FileView {
 			this.press = { ...base, key: null };
 			return;
 		}
-		if ((this.mode === "mark" || this.mode === "under") && !key) {
+		// With the pen, a stroke that starts on a highlight still marks (23 Dec: underlining over an
+		// underline did nothing, the press took the old one instead); a tap there opens its menu.
+		if ((this.mode === "mark" || this.mode === "under") && (!key || e.pointerType === "pen")) {
 			e.preventDefault();
 			document.getSelection()?.removeAllRanges();
 			if (s instanceof PdfSurface) s.marking = true;
 			const start = this.caretIn(e.clientX, e.clientY);
 			logTrace("reader: highlighter down", e.pointerType, `${Math.round(e.clientX)},${Math.round(e.clientY)}`, s instanceof PdfSurface ? s.describe(start) : start ? "text" : "none");
-			this.press = { ...base, key: null, mark: { start } };
+			this.press = { ...base, key: null, mark: { start, on: key } };
 			return;
 		}
 		if (this.mode === "area") {
@@ -1288,7 +1334,21 @@ export class ReaderView extends FileView {
 		if (!p || p.id !== e.pointerId) return;
 		if (p.dragged) return void (this.press = null);
 		if (p.arrow || p.erase || p.arrowTap) return this.arrowUp(p, e.clientX, e.clientY);
+		if (p.squareTap !== undefined || (p.type === "touch" && this.mode === "arrow")) {
+			const square = p.squareTap;
+			const moved = p.moved;
+			this.endPress();
+			if (square && !moved) this.squareTip(square, e.clientX, e.clientY);
+			return;
+		}
 		if (p.mark) {
+			if (p.mark.on && !p.moved) {
+				const on = p.mark.on;
+				this.endPress();
+				if (this.surface instanceof PdfSurface) this.surface.marking = false;
+				this.drawLive(null);
+				return this.highlightMenu(on, e.clientX, e.clientY);
+			}
 			this.markTo(p, e.clientX, e.clientY);
 			this.endPress();
 			const s = this.surface;
@@ -1300,7 +1360,9 @@ export class ReaderView extends FileView {
 				logTrace("reader: highlighter up", `start ${s.describe(p.mark.start)}`, `end ${s.describe(at)}`, place ? `${place.anchor} ${txt.length} chars "${txt.slice(0, 30)}…${txt.slice(-30)}"` : "nothing selected");
 			}
 			document.getSelection()?.removeAllRanges();
-			if (place && this.mode === "under") this.create(place.anchor, place.text, this.colorFor(place.anchor, true, UNDER_COLORS), undefined, "underline", this.ctx.settings.underWidth);
+			const under = this.mode === "under";
+			if (place && this.mergeInto(place, under)) return;
+			if (place && under) this.create(place.anchor, place.text, this.colorFor(place.anchor, true, UNDER_COLORS), undefined, "underline", this.ctx.settings.underWidth);
 			else if (place) this.create(place.anchor, place.text, this.colorFor(place.anchor));
 			return;
 		}
@@ -1397,10 +1459,11 @@ export class ReaderView extends FileView {
 		const box = this.contentEl.getBoundingClientRect();
 		const live = this.live ?? this.contentEl.createDiv({ cls: "opc-reader-live" });
 		this.live = live;
-		live.toggleClass("is-underline", this.mode === "under");
-		live.style.setProperty("--opc-ul-w", `${this.ctx.settings.underWidth}px`);
 		live.empty();
-		live.style.setProperty("--opc-hl", highlightFill(this.ctx.settings.autoColor ? AUTO_COLORS[0] : this.ctx.settings.lastColor, 0.42));
+		// The underliner too shows the words as highlighted while the pen moves (23 Dec: easier to
+		// see what it takes); the line comes when the pen lifts.
+		const tone = this.mode === "under" ? UNDER_COLORS[0] : this.ctx.settings.autoColor ? AUTO_COLORS[0] : this.ctx.settings.lastColor;
+		live.style.setProperty("--opc-hl", highlightFill(tone, 0.42));
 		const view = this.surface?.el.getBoundingClientRect();
 		for (const r of textRects(range)) {
 			if (r.width < 1 || r.height < 1 || r.width > (view?.width ?? Infinity) * 0.98) continue;
@@ -1461,7 +1524,20 @@ export class ReaderView extends FileView {
 	 * highlight to another: an arrow. On an arrow: its menu. With the eraser: every arrow touched goes.
 	 */
 	private arrowDown(s: Surface, e: PointerEvent): void {
-		if (e.pointerType === "touch") return;
+		if (e.pointerType === "touch") {
+			// A finger only scrolls, but a tap or a hold on a square shows its words (23 Dec).
+			const square = s.squareAt(e.clientX, e.clientY);
+			if (!square) return;
+			this.endPress();
+			const press: Press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, squareTap: square };
+			press.timer = window.setTimeout(() => {
+				if (this.press !== press || press.moved) return;
+				this.squareTip(square, press.x, press.y);
+				press.squareTap = undefined;
+			}, this.ctx.settings.holdMs);
+			this.press = press;
+			return;
+		}
 		this.endPress();
 		e.preventDefault();
 		const base = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false };
@@ -1609,6 +1685,8 @@ export class ReaderView extends FileView {
 		const target = s.highlightAt(x, y);
 		if (target && target !== a.from) return this.linkArrow(a.from, target);
 		const fromSquare = this.store?.get(a.from)?.kind === "relay";
+		// A pen held on its square wobbles a little: still a tap there, not a new square.
+		if (fromSquare && s.squareAt(x, y) === a.from) return this.squareTip(a.from, x, y);
 		if (!moved) {
 			// A tap on a square: the words of its mother, a moment; on a highlight: its menu.
 			if (fromSquare) return this.squareTip(a.from, x, y);

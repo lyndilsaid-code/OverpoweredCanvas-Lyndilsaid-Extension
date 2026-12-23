@@ -28,6 +28,9 @@ const CARD_MAX_PX = 2400;
 const CARD_MAX_COUNT = 160;
 /** Real cards kept built while off screen, for coming back to them quickly. */
 const KEEP_BUILT = 240;
+/** Quiet time (no frame) before text lines are read, and the most time one reading slice takes. */
+const READ_IDLE_MS = 160;
+const READ_SLICE_MS = 12;
 
 interface Item {
 	el: HTMLElement;
@@ -66,6 +69,15 @@ export class CardLayer {
 	places = new Map<string, CardPlace>();
 	/** A card's text being edited: kept as it is until done. */
 	frozen: string | null = null;
+	/**
+	 * Cards whose text lines are still to be read. Reading them makes the browser lay the page out
+	 * and measure every word, so it is done when nothing moves, a few cards at a time, never in a
+	 * pinch's frames (23 Dec: zooming a small map had frames of 50-100 ms on the iPad, one of 760 ms).
+	 */
+	private toRead = new Set<string>();
+	private readTimer = 0;
+	/** Lines were read: the paper is drawn again with them. */
+	onLines: () => void = () => {};
 
 	constructor(
 		private readonly app: App,
@@ -132,24 +144,15 @@ export class CardLayer {
 			prev = el;
 			shown.add(c.id);
 			this.places.set(c.id, place);
-			if (item.ready && item.linesKey !== `${item.sig}|${item.w}`) this.readLines(item, place.k);
+			if (item.linesKey !== `${item.sig}|${item.w}`) this.toRead.add(c.id);
 		}
 		for (const place of lookOnly.slice(0, 8)) {
 			const node = this.canvas.nodes.get(place.id);
 			if (!node) continue;
 			const it = this.item(node, place, version);
 			it.seen = this.tick - 1;
-			// Laid out unseen at its own size (not painted): its lines can be read from it.
-			if (it.ready && it.linesKey !== `${it.sig}|${it.w}`) {
-				it.el.style.transform = "translate(-200000px, 0px) scale(1)";
-				it.el.style.width = `${place.w}px`;
-				it.el.style.height = `${place.h}px`;
-				it.el.style.visibility = "hidden";
-				it.el.style.display = "";
-				this.readLines(it, 1);
-				it.el.style.visibility = "";
-			}
 			it.el.style.display = "none";
+			if (it.linesKey !== `${it.sig}|${it.w}`) this.toRead.add(place.id);
 		}
 		// Off screen: hidden, and the oldest let go.
 		for (const item of this.items.values()) if (item.seen !== this.tick) item.el.style.display = "none";
@@ -157,7 +160,52 @@ export class CardLayer {
 			const old = [...this.items].filter(([, it]) => it.seen !== this.tick).sort((a, b) => a[1].seen - b[1].seen);
 			for (const [id] of old.slice(0, this.items.size - KEEP_BUILT)) this.drop(id);
 		}
+		this.readSoon();
 		return shown;
+	}
+
+	/** Reads the waiting cards' lines once frames stop coming (each sync puts it off again). */
+	private readSoon(): void {
+		if (!this.toRead.size) return;
+		window.clearTimeout(this.readTimer);
+		this.readTimer = window.setTimeout(() => this.readWaiting(), READ_IDLE_MS);
+	}
+
+	/** Some waiting cards' lines, then the rest a moment later (the page stays free between). */
+	readWaiting(all = false): void {
+		this.readTimer = 0;
+		const t0 = performance.now();
+		let read = 0;
+		for (const id of [...this.toRead]) {
+			if (!all && read > 0 && performance.now() - t0 > READ_SLICE_MS) break;
+			const it = this.items.get(id);
+			if (!it) {
+				this.toRead.delete(id);
+				continue;
+			}
+			if (!it.ready) continue; // its text is still being rendered: read later
+			this.toRead.delete(id);
+			if (it.linesKey === `${it.sig}|${it.w}`) continue;
+			const place = this.places.get(id);
+			if (place && it.el.style.display !== "none") this.readLines(it, place.k);
+			else {
+				// Laid out unseen at its own size (not painted): its lines can be read from it.
+				const keep = { t: it.el.style.transform, d: it.el.style.display };
+				it.el.style.transform = "translate(-200000px, 0px) scale(1)";
+				it.el.style.width = `${it.w}px`;
+				it.el.style.height = `${it.h}px`;
+				it.el.style.visibility = "hidden";
+				it.el.style.display = "";
+				this.readLines(it, 1);
+				it.el.style.visibility = "";
+				it.el.style.transform = keep.t;
+				it.el.style.display = keep.d;
+			}
+			read++;
+		}
+		if (read) this.onLines();
+		if ([...this.toRead].some((id) => this.items.get(id)?.ready)) this.readTimer = window.setTimeout(() => this.readWaiting(), 30);
+		else if (this.toRead.size) this.readTimer = window.setTimeout(() => this.readWaiting(), READ_IDLE_MS);
 	}
 
 	/**
@@ -276,6 +324,7 @@ export class CardLayer {
 	}
 
 	destroy(): void {
+		window.clearTimeout(this.readTimer);
 		for (const id of [...this.items.keys()]) this.drop(id);
 		this.el.remove();
 	}
