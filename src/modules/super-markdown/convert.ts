@@ -69,6 +69,8 @@ export interface ConvStyle {
 	perRow: number;
 	/** The sign after a box whose sub-outline goes on outside the part (a tap goes there). */
 	linkMark: string;
+	/** Session 8: lines shown as headings outside a part go on one level under the section's heading, or start again from the first level. */
+	heads: "next" | "top";
 }
 
 /**
@@ -80,7 +82,7 @@ export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "
 export type RestMode = (typeof REST_MODES)[number];
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘" } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", heads: "next" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -175,6 +177,7 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	const pr = num(r.perRow, 1, 20);
 	if (pr !== undefined) out.perRow = Math.round(pr);
 	if (typeof r.linkMark === "string" && r.linkMark.length <= 12) out.linkMark = r.linkMark;
+	if (r.heads === "next" || r.heads === "top") out.heads = r.heads;
 	return out;
 }
 

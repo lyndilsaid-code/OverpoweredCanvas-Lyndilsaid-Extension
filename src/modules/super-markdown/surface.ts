@@ -24,6 +24,8 @@ import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleT
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
+import { presetLook, TEXT_PRESETS, type TextPreset } from "./presets";
+import { readNotes, removeNote, shownText, writeNote } from "./notes";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
@@ -116,6 +118,8 @@ export interface SurfaceSettings {
 	/** No pages: the whole note on one sheet as tall as the text. */
 	continuous: boolean;
 	justify: boolean;
+	/** Session 8: how the outline reads (only the view). */
+	preset: TextPreset;
 	/** Margins above and below the text (mm); `margin` is the sides'. */
 	marginTop: number;
 	marginBottom: number;
@@ -338,6 +342,10 @@ export class MdSurface {
 	private linkVersion = 0;
 	private linkedKey = "";
 	private portalEls: HTMLElement[] = [];
+	/** Session 8: the yellow signs of annotations, the last words chosen in the editor, the annotation open now. */
+	private noteSignEls: HTMLElement[] = [];
+	private editSel: { index: number; start: number; end: number; text: string; at: number } | null = null;
+	private notePane: { id: string; el: HTMLElement; surface: MdSurface; recorder?: MediaRecorder } | null = null;
 	/** Where a portal inside the note was taken from (its sign back sits at the target). */
 	private back: { cam: SmdCamera; target: number; page: number } | null = null;
 	text = "";
@@ -445,6 +453,7 @@ export class MdSurface {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.closeNote();
 		this.commitEdit();
 		this.resize.disconnect();
 		this.blockResize.disconnect();
@@ -609,6 +618,10 @@ export class MdSurface {
 			g.className = "opc-smd-gutter";
 			const d = Math.max(0, (b.depth ?? 0) - shift);
 			v.el.style.setProperty("--opc-smd-depth", String(d));
+			// Session 8: the text look of this line (the classes are only the view's).
+			const look = b.kind === "item" && s.indentMode !== "off" ? presetLook(s.preset, d) : null;
+			if (look) v.el.dataset.look = look.role;
+			else delete v.el.dataset.look;
 			if (symbols) {
 				const w = symbolWidth(d);
 				g.addClass("is-symbol");
@@ -690,6 +703,7 @@ export class MdSurface {
 		const pg = formats[0]!;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
 		this.el.toggleClass("is-justified", s.justify);
+		for (const p of TEXT_PRESETS) this.el.toggleClass(`is-preset-${p}`, s.preset === p && p !== "none");
 		// Portals on: the links to books in the lines are hidden (the sign at the page's edge holds them).
 		this.el.toggleClass("is-portals", s.portals);
 		this.el.toggleClass("is-continuous", s.continuous);
@@ -714,7 +728,12 @@ export class MdSurface {
 			let width = text;
 			// Past the edge needs the whole page: with columns, levels are indented.
 			const mode = s.indentMode === "off" && f.columns > 1 ? "normal" : s.indentMode;
-			if (b.kind === "item" && mode === "normal") {
+			const look = b.kind === "item" ? presetLook(s.preset, dn) : null;
+			if (look && mode !== "off") {
+				// Session 8: a text look sets its own indent.
+				indent = Math.min(look.indent * ITEM_INDENT * em, text * 0.6);
+				width = text - indent;
+			} else if (b.kind === "item" && mode === "normal") {
 				indent = Math.min(dn * ITEM_INDENT * em, text * 0.6);
 				width = text - indent;
 			} else if (b.kind === "item" && mode === "off") {
@@ -803,6 +822,7 @@ export class MdSurface {
 			this.fitWidth(false);
 		}
 		this.placePortals();
+		this.placeNoteSigns();
 		this.placeEditor();
 		this.measureMarks();
 		this.place();
@@ -1406,6 +1426,14 @@ export class MdSurface {
 			ta.spellcheck = true;
 			ta.setAttr("aria-label", this.host.t("superMd.editor"));
 			ta.addEventListener("input", () => this.growEditor());
+			// Session 8: the words chosen in the editor are kept a moment (the Annotate button takes them after the editor closes).
+			const keepSel = () => {
+				const ed = this.editor;
+				if (!ed || ed.ta !== ta || typeof ed.index !== "number" || ta.selectionStart >= ta.selectionEnd) return;
+				this.editSel = { index: ed.index, start: ta.selectionStart, end: ta.selectionEnd, text: ta.value, at: Date.now() };
+			};
+			for (const type of ["select", "keyup", "pointerup", "touchend"] as const) ta.addEventListener(type, keepSel);
+			ta.ownerDocument.addEventListener("selectionchange", () => this.editor?.ta === ta && this.el.ownerDocument.activeElement === ta && keepSel());
 			ta.addEventListener("blur", () => window.setTimeout(() => !this.flowing && this.editor?.ta === ta && this.commitEdit(), 0));
 			ta.addEventListener("keydown", (e) => {
 				if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
@@ -1661,6 +1689,16 @@ export class MdSurface {
 		this.renderBar();
 	}
 
+	/** The zoom tool's tap: the block there alone, or the whole note again off the shown blocks. */
+	private lensAt(x: number, y: number): void {
+		const i = this.blockAtView(x, y, 16 / this.cam.z);
+		const part = i >= 0 ? this.convOf.get(i) : undefined;
+		const hit = part ? part.from : i;
+		const z = this.zoomRange();
+		if (hit < 0 || (z && (hit < z.from || hit >= z.to))) this.zoomTo(null);
+		else this.zoomTo(hit);
+	}
+
 	/** The zoom tool on or off (off also shows the whole note again). */
 	setZoomTool(on: boolean): void {
 		this.zoomTool = on;
@@ -1696,12 +1734,7 @@ export class MdSurface {
 		if (this.zoomTool && (!touch || !this.penSeen) && e.button === 0 && this.pointers.size === 1 && !target.closest(".opc-smd-linebar, .opc-smd-portal")) {
 			e.preventDefault();
 			this.pointers.delete(e.pointerId);
-			const i = this.blockAtView(at.x, at.y, 16 / this.cam.z);
-			const part = i >= 0 ? this.convOf.get(i) : undefined;
-			const hit = part ? part.from : i;
-			const z = this.zoomRange();
-			if (hit < 0 || (z && (hit < z.from || hit >= z.to))) this.zoomTo(null);
-			else this.zoomTo(hit);
+			this.lensAt(at.x, at.y);
 			return;
 		}
 		const draws = this.drawTool() && (!touch || !this.penSeen) && e.button === 0;
@@ -1962,7 +1995,9 @@ export class MdSurface {
 		if (g.kind === "tap" && g.id === e.pointerId) {
 			window.clearTimeout(g.hold);
 			this.gesture = { kind: "none" };
-			if (!g.moved) this.tap(g.target as HTMLElement | null, g.x, g.y, e);
+			// Session 8: with the zoom tool, a finger tap zooms too once the pen was used (a finger drag still moves the view).
+			if (!g.moved && this.zoomTool && e.pointerType === "touch" && !(g.target as HTMLElement | null)?.closest?.(".opc-smd-linebar, .opc-smd-portal, a")) this.lensAt(g.x, g.y);
+			else if (!g.moved) this.tap(g.target as HTMLElement | null, g.x, g.y, e);
 			else if (e.pointerType !== "mouse" && g.side === undefined) {
 				// A quick swipe glides on (px per ms over the last tenth of a second).
 				const now = performance.now();
@@ -2387,6 +2422,12 @@ export class MdSurface {
 			}).addClass("opc-smd-line-edit");
 			this.button(bar, "image-plus", t("superMd.line.picture"), () => this.pickPictures(only)).addClass("opc-smd-line-picture");
 			this.button(bar, "pen-tool", t("superMd.line.drawing"), () => void this.addDrawing(only)).addClass("opc-smd-line-drawing");
+			// Session 8: an annotation on this line (on chosen words: choose them in the editor first), and the line alone.
+			this.button(bar, "message-square-plus", t("superMd.note.add"), () => this.annotate()).addClass("opc-smd-line-note");
+			this.button(bar, "scan-search", t("superMd.zoom.here"), () => {
+				this.select([]);
+				this.zoomTo(only);
+			}).addClass("opc-smd-line-zoom");
 		}
 		const part = this.convOf.get(r[0]!);
 		// Session 6: boxes of a part: their own color (several at once, e.g. after the lasso), and a box's branch on its own.
@@ -2930,6 +2971,8 @@ export class MdSurface {
 			// Session 7: lines only shown otherwise (as headings, or in a section of their own).
 			if (isLook(r)) {
 				const mode: RestMode = r.conv.kind === "section" ? "section" : "headings";
+				// Session 8: headings that start again from the first level (the note's look, or this part's).
+				const top0 = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv).heads === "top";
 				const top = r.mother ?? r.from;
 				let h = 1;
 				for (let k = top; k >= 0; k--)
@@ -2943,7 +2986,7 @@ export class MdSurface {
 				for (let i = r.from; i < r.to; i++) {
 					const b = this.blocks[i]!;
 					const rel = b.kind === "item" ? Math.max(1, (b.depth ?? 0) - base) : 1;
-					this.restOf.set(i, { cut: r.mother ?? -1, id: r.conv.id, mode, rel, h: mode === "headings" ? h - 1 : h });
+					this.restOf.set(i, { cut: r.mother ?? -1, id: r.conv.id, mode, rel, h: mode === "headings" ? (top0 ? 0 : h - 1) : h });
 				}
 				continue;
 			}
@@ -2962,7 +3005,7 @@ export class MdSurface {
 				const b = this.blocks[i]!;
 				const base = cb.kind === "item" ? (cb.depth ?? 0) : -1;
 				const rel = b.kind === "item" ? Math.max(1, (b.depth ?? 0) - base) : 1;
-				this.restOf.set(i, { cut, id: r.conv.id, mode: st.rest, rel, h });
+				this.restOf.set(i, { cut, id: r.conv.id, mode: st.rest, rel, h: st.rest === "headings" && st.heads === "top" ? 0 : h });
 			}
 		}
 		for (const i of this.selected) this.nodeOf(i)?.addClass("is-selected");
@@ -3037,6 +3080,257 @@ export class MdSurface {
 			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t(box ? "superMd.rest.back" : "superMd.rest.backLine")}` });
 			back.dataset.index = String(cut);
 		}
+	}
+
+	// ---------- session 8: annotations ----------
+
+	/**
+	 * A new annotation: on the words last chosen in the editor (in the last half minute), else at
+	 * the end of the selected line. Its page opens at once.
+	 */
+	annotate(): void {
+		const { t } = this.host;
+		const sel = this.editSel && Date.now() - this.editSel.at < 30000 && this.blocks[this.editSel.index] ? this.editSel : null;
+		let index = -1;
+		let q = "";
+		let n = 0;
+		if (sel) {
+			index = sel.index;
+			const before = shownText(sel.text.slice(0, sel.start));
+			q = shownText(sel.text.slice(sel.start, sel.end));
+			n = occurrenceAt(shownText(sel.text), q, before.length);
+		} else if (this.selected.size) {
+			index = Math.min(...this.selected);
+			const words = shownText(this.blocks[index]!.kind === "heading" ? this.blocks[index]!.body : this.blocks[index]!.text).split(" ");
+			q = words.slice(-4).join(" ");
+			const all = shownText(this.blocks[index]!.kind === "heading" ? this.blocks[index]!.body : this.blocks[index]!.text);
+			n = Math.max(0, occurrenceAt(all, q, all.length) - 1);
+		}
+		if (index < 0 || !q) {
+			this.host.notice(t("superMd.note.pick"));
+			return;
+		}
+		this.commitEdit();
+		this.editSel = null;
+		const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+		(this.inkFile.notes ??= []).push({ id, a: blockAnchor(this.blocks, index), q, n });
+		this.saveInkSoon();
+		this.applyNote(writeNote(this.text, id, ""), []);
+		this.select([]);
+		this.openNote(id);
+	}
+
+	/**
+	 * The general index: the note's headings under one another, each with the page it starts on (a
+	 * note without headings: its first-level lines). A tap goes there.
+	 */
+	openIndex(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-toc");
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.toc.button") });
+		const heads = this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "heading");
+		const list = heads.length ? heads : this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "item" && (b.depth ?? 0) === 0);
+		if (!list.length) {
+			pop.createDiv({ cls: "opc-smd-pop-empty", text: t("superMd.toc.empty") });
+			return;
+		}
+		const top = Math.min(...list.map(({ b }) => (b.kind === "heading" ? (b.level ?? 1) : 1)));
+		for (const { b, i } of list) {
+			const level = b.kind === "heading" ? (b.level ?? 1) - top : 0;
+			const row = pop.createEl("button", { cls: "opc-smd-toc-row" });
+			row.dataset.index = String(i);
+			row.style.paddingLeft = `${0.6 + level * 1.1}em`;
+			row.toggleClass("is-top", level === 0);
+			row.createSpan({ cls: "opc-smd-toc-name", text: shownText(b.kind === "heading" ? b.body : b.body) || "…" });
+			const placed = this.flow.placed[i];
+			if (placed) row.createSpan({ cls: "opc-smd-toc-page", text: String(placed.sheet + 1) });
+			navControl(row, () => {
+				close();
+				const z = this.zoomRange();
+				if (z && (i < z.from || i >= z.to)) this.zoomTo(null);
+				this.jumpTo(i);
+			});
+		}
+	}
+
+	/** The text looks (off by default): how the outline reads. */
+	private openPresetPop(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-preset");
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.preset.name") });
+		for (const p of TEXT_PRESETS)
+			this.choice(pop, t(`superMd.preset.${p}`), `opc-smd-preset-${p}`, this.settings.preset === p, () => {
+				close();
+				this.setLook({ preset: p });
+			});
+		pop.createDiv({ cls: "opc-smd-pop-hint", text: t("superMd.preset.desc") });
+	}
+
+	/** The yellow sign after the words of each annotation (a tap opens it). */
+	private placeNoteSigns(): void {
+		for (const el of this.noteSignEls) el.remove();
+		this.noteSignEls = [];
+		const notes = this.inkFile.notes ?? [];
+		if (!notes.length) return;
+		const kept = readNotes(this.text);
+		const em = this.em();
+		for (const a of notes) {
+			if (!kept.has(a.id)) continue;
+			const i = resolveAnchor(this.blocks, a.a, (k) => !!this.views[k]);
+			const el = i >= 0 ? this.textElOf(i) : null;
+			const map = el && el.isConnected ? this.frameMap(i) : null;
+			const part = i >= 0 ? this.convOf.get(i) : undefined;
+			const p = i >= 0 ? this.flow.placed[part ? part.from : i] : undefined;
+			if (!el || !map || !p) continue;
+			const ti = textIndex(el);
+			let at = findQuote(ti.text, a.q, a.n);
+			if (at < 0) at = findQuote(ti.text, a.q, 0);
+			const rects = at >= 0 ? rangeRects(ti, at, at + a.q.length) : [];
+			const last = rects[rects.length - 1];
+			const box = el.getBoundingClientRect();
+			const q = last ? map(last.right, last.top) : map(box.right, box.top);
+			const sheetAt = this.pos[p.sheet] ?? { x: 0, y: 0 };
+			const host = this.sheetEls[p.sheet];
+			if (!host) continue;
+			const sign = host.createDiv({ cls: "opc-smd-note-sign", attr: { "aria-label": this.host.t("superMd.note.open") } });
+			setIcon(sign, "message-square");
+			// Small but visible, raised at the end of the words (like a note mark), so the next word stays readable.
+			const size = Math.max(10, em * 0.7);
+			sign.style.width = `${size}px`;
+			sign.style.height = `${size}px`;
+			sign.style.left = `${q.x - sheetAt.x - size * 0.15}px`;
+			sign.style.top = `${q.y - sheetAt.y - size * 0.75}px`;
+			sign.dataset.note = a.id;
+			navControl(sign, () => this.openNote(a.id));
+			this.noteSignEls.push(sign);
+		}
+	}
+
+	/**
+	 * An annotation's own page, over the note: its words at the top, below them a page to write on
+	 * as in the note itself (pen, pictures, everything), recordings, and the way back. It opens
+	 * where it was left.
+	 */
+	openNote(id: string): void {
+		const { t } = this.host;
+		const anchor = (this.inkFile.notes ?? []).find((x) => x.id === id);
+		if (!anchor) return;
+		this.closeNote();
+		this.commitEdit();
+		const el = this.el.createDiv({ cls: "opc-smd-note-pane" });
+		const head = el.createDiv({ cls: "opc-smd-note-head" });
+		const back = head.createEl("button", { cls: "clickable-icon opc-smd-note-back", attr: { "aria-label": t("superMd.note.back") } });
+		setIcon(back, "arrow-left");
+		navControl(back, () => this.closeNote());
+		head.createDiv({ cls: "opc-smd-note-quote", text: `“${anchor.q}”` });
+		const mic = head.createEl("button", { cls: "clickable-icon opc-smd-note-record", attr: { "aria-label": t("superMd.note.record") } });
+		setIcon(mic, "mic");
+		navControl(mic, () => void this.toggleRecording(mic));
+		const del = head.createEl("button", { cls: "clickable-icon opc-smd-note-delete", attr: { "aria-label": t("superMd.note.delete") } });
+		setIcon(del, "trash-2");
+		navControl(del, () => this.deleteNote(id));
+		const room = el.createDiv({ cls: "opc-smd-note-room" });
+		const host: SurfaceHost = {
+			...this.host,
+			// The annotation's page writes into its hidden section of this note.
+			write: (_before, after) => {
+				const cur = this.text;
+				const next = writeNote(cur, id, after);
+				if (next === cur) return;
+				this.pushStep({ kind: "text", before: cur, after: next });
+				this.host.write(cur, next);
+				void this.setText(next);
+			},
+			saveInk: (ink) => {
+				anchor.ink = ink;
+				this.saveInkSoon();
+			},
+		};
+		const surface = new MdSurface(room, host);
+		this.notePane = { id, el, surface };
+		if (anchor.ink) surface.setInk(anchor.ink);
+		void surface.setText(readNotes(this.text).get(id)?.body ?? "").then(() => {
+			if (anchor.cam && this.notePane?.surface === surface) {
+				surface.fitted = true;
+				surface.cam = { ...anchor.cam };
+				surface.place();
+			}
+		});
+	}
+
+	/** Back to the note: where the annotation's page was is kept, a recording going on is finished. */
+	closeNote(): void {
+		const pane = this.notePane;
+		if (!pane) return;
+		if (pane.recorder && pane.recorder.state !== "inactive") pane.recorder.stop();
+		const anchor = (this.inkFile.notes ?? []).find((x) => x.id === pane.id);
+		if (anchor) {
+			anchor.cam = { ...pane.surface.cam };
+			this.saveInkSoon();
+		}
+		pane.surface.destroy();
+		pane.el.remove();
+		this.notePane = null;
+		this.placeNoteSigns();
+	}
+
+	/** The annotation and its sign taken away (one undo brings its text back). */
+	deleteNote(id: string): void {
+		this.closeNote();
+		this.inkFile.notes = (this.inkFile.notes ?? []).filter((x) => x.id !== id);
+		this.saveInkSoon();
+		this.applyNote(removeNote(this.text, id), []);
+	}
+
+	/** Records from the microphone into the open annotation (a tap starts, a second tap stops): the sound is kept with the attachments and embedded at the page's end. */
+	private async toggleRecording(button: HTMLElement): Promise<void> {
+		const pane = this.notePane;
+		if (!pane) return;
+		const { t } = this.host;
+		if (pane.recorder && pane.recorder.state !== "inactive") {
+			pane.recorder.stop();
+			return;
+		}
+		const media = this.el.ownerDocument.defaultView?.navigator.mediaDevices;
+		const Rec = (this.el.ownerDocument.defaultView as unknown as { MediaRecorder?: typeof MediaRecorder } | null)?.MediaRecorder;
+		if (!media?.getUserMedia || !Rec) {
+			this.host.notice(t("superMd.note.noMic"));
+			return;
+		}
+		let stream: MediaStream;
+		try {
+			stream = await media.getUserMedia({ audio: true });
+		} catch {
+			this.host.notice(t("superMd.note.noMic"));
+			return;
+		}
+		const rec = new Rec(stream);
+		const chunks: Blob[] = [];
+		rec.addEventListener("dataavailable", (e) => e.data.size && chunks.push(e.data));
+		rec.addEventListener("stop", () => {
+			for (const tr of stream.getTracks()) tr.stop();
+			button.removeClass("is-recording");
+			void (async () => {
+				const type = rec.mimeType || chunks[0]?.type || "audio/webm";
+				const ext = /mp4|aac|m4a/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
+				const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+				const data = await new Blob(chunks, { type }).arrayBuffer();
+				const link = await this.host.saveAttachment(`Recording ${stamp}.${ext}`, data);
+				const id = pane.id;
+				const body = readNotes(this.text).get(id)?.body ?? "";
+				const next = `${body.replace(/\s+$/, "")}${body.trim() ? "\n\n" : ""}![[${link}]]`;
+				const cur = this.text;
+				const after = writeNote(cur, id, next);
+				this.pushStep({ kind: "text", before: cur, after });
+				this.host.write(cur, after);
+				await this.setText(after);
+				if (this.notePane?.id === id) await this.notePane.surface.setText(next);
+			})();
+		});
+		pane.recorder = rec;
+		rec.start();
+		button.addClass("is-recording");
+		this.host.notice(t("superMd.note.recording"));
 	}
 
 	/** Goes to a box of a part (the way back from its sub-outline): the whole note again, the box in the middle, lit up a moment. */
@@ -3528,6 +3822,7 @@ export class MdSurface {
 		}
 		this.choice(pop, t("superMd.conv.depth.all"), "opc-smd-opt-depth-all", st.depth === 0, () => set({ depth: 0 }));
 		pair(t("superMd.conv.opt.rest"), "rest", [...REST_MODES], (v) => t(`superMd.conv.rest.${v}`));
+		pair(t("superMd.conv.opt.heads"), "heads", ["next", "top"], (v) => t(`superMd.conv.heads.${v}`));
 		pair(t("superMd.conv.opt.linkMark"), "linkMark", ["↘", "🔗", "→", "»"], (v) => v);
 		stepper(t("superMd.conv.opt.perColumn"), "perColumn", 1, "", 1, 50);
 		stepper(t("superMd.conv.opt.perRow"), "perRow", 1, "", 1, 20);
@@ -3596,6 +3891,15 @@ export class MdSurface {
 		marginB.addClass("opc-smd-margins-button");
 		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
 		breaksB.addClass("opc-smd-breaks-button");
+		// Session 8: the general index (headings with their pages, under one another), and how the outline reads.
+		const indexB = this.button(this.bar, "list-tree", t("superMd.toc.button"), () => this.openIndex(indexB));
+		indexB.addClass("opc-smd-toc-button");
+		const presetB = this.button(this.bar, "type", t("superMd.preset.name"), () => this.openPresetPop(presetB));
+		presetB.addClass("opc-smd-preset-button");
+		presetB.toggleClass("is-active", s.preset !== "none");
+		// Session 8: an annotation on the words chosen in the editor (or on the selected line).
+		const noteB = this.button(this.bar, "message-square-plus", t("superMd.note.add"), () => this.annotate());
+		noteB.addClass("opc-smd-note-button");
 		// 23 Dec: how this note's tables and diagrams look.
 		const convB = this.button(this.bar, "table-properties", t("superMd.conv.note"), () => this.openNoteConvOptions(convB));
 		convB.addClass("opc-smd-conv-note-button");

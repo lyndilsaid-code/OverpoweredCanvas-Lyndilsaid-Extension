@@ -9,6 +9,7 @@ import type { Stroke } from "../../data/schema";
 import type { MdBlock } from "./blocks";
 import { readLayout, type NoteLayout } from "./pages";
 import { readConvs, readStyle, type Conv } from "./convert";
+import { readNoteAnchors, type NoteAnchor } from "./notes";
 
 /** What a stroke sticks to: a block (by its text's key, which of the blocks with that key, and its first line then), or a sheet. */
 export type InkAnchor = { b: string; n: number; line: number } | { s: number };
@@ -49,6 +50,8 @@ export interface InkFile {
 	convs?: Conv[];
 	/** Marks tied to words (phase 7). */
 	marks?: WordMark[];
+	/** Annotations: the words each belongs to (their text is a hidden section of the note, session 8). */
+	notes?: NoteAnchor[];
 }
 
 /** Reads a saved ink file; anything unreadable is left out. */
@@ -80,6 +83,8 @@ export function readInk(raw: unknown): InkFile {
 				...(typeof r.style === "string" ? { style: r.style } : {}),
 			});
 		}
+	const notes = raw && typeof raw === "object" ? readNoteAnchors((raw as { notes?: unknown }).notes, readInk) : [];
+	if (notes.length) out.notes = notes;
 	const list = raw && typeof raw === "object" ? (raw as { strokes?: unknown }).strokes : null;
 	if (!Array.isArray(list)) return out;
 	for (const s of list) {
