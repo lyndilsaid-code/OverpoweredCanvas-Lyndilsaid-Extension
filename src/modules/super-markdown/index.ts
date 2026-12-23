@@ -22,7 +22,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -73,6 +73,14 @@ const DEFAULTS: SuperMdSettings = {
 	underlineStyle: "single",
 	reanchor: true,
 	zoomMode: "alone",
+	widthMode: "fit",
+	continuous: false,
+	justify: false,
+	marginTop: 19,
+	marginBottom: 19,
+	splitText: true,
+	splitObjects: "split",
+	fillGaps: true,
 };
 
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -88,7 +96,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 		const s = (raw ?? {}) as Partial<SuperMdSettings>;
 		return {
 			format: typeof s.format === "string" && s.format in PAPER_FORMATS ? s.format : d.format,
-			margin: num(s.margin, 5, 40, d.margin),
+			margin: num(s.margin, 2, 40, d.margin),
 			gap: num(s.gap, 0, 160, d.gap),
 			textSize: num(s.textSize, 10, 40, d.textSize),
 			maxZoom: num(s.maxZoom, 4, 400, d.maxZoom),
@@ -135,6 +143,15 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			underlineStyle: s.underlineStyle === "double" || s.underlineStyle === "wavy" ? s.underlineStyle : "single",
 			reanchor: typeof s.reanchor === "boolean" ? s.reanchor : d.reanchor,
 			zoomMode: s.zoomMode === "hide" ? "hide" : "alone",
+			widthMode: s.widthMode === "text" || s.widthMode === "free" ? s.widthMode : "fit",
+			continuous: typeof s.continuous === "boolean" ? s.continuous : d.continuous,
+			justify: typeof s.justify === "boolean" ? s.justify : d.justify,
+			// Before these existed the one margin went all round: kept as it was.
+			marginTop: num(s.marginTop, 0, 40, num(s.margin, 2, 40, d.marginTop)),
+			marginBottom: num(s.marginBottom, 0, 40, num(s.margin, 2, 40, d.marginBottom)),
+			splitText: typeof s.splitText === "boolean" ? s.splitText : d.splitText,
+			splitObjects: s.splitObjects === "move" ? "move" : "split",
+			fillGaps: typeof s.fillGaps === "boolean" ? s.fillGaps : d.fillGaps,
 		};
 	},
 
@@ -276,7 +293,43 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 		new Setting(el)
 			.setName(t("superMd.margin.name"))
 			.setDesc(t("superMd.margin.desc"))
-			.addSlider((s) => s.setLimits(5, 40, 1).setValue(ctx.settings.margin).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ margin: v })));
+			.addSlider((s) => s.setLimits(2, 40, 1).setValue(ctx.settings.margin).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ margin: v })));
+		new Setting(el)
+			.setName(t("superMd.marginTop.name"))
+			.addSlider((s) => s.setLimits(0, 40, 1).setValue(ctx.settings.marginTop).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ marginTop: v })));
+		new Setting(el)
+			.setName(t("superMd.marginBottom.name"))
+			.addSlider((s) => s.setLimits(0, 40, 1).setValue(ctx.settings.marginBottom).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ marginBottom: v })));
+		new Setting(el)
+			.setName(t("superMd.widthMode.name"))
+			.setDesc(t("superMd.widthMode.desc"))
+			.addDropdown((d) => {
+				for (const m of ["fit", "text", "free"] as const) d.addOption(m, t(`superMd.width.${m}`));
+				d.setValue(ctx.settings.widthMode).onChange((v) => void ctx.updateSettings({ widthMode: v as SuperMdSettings["widthMode"] }));
+			});
+		new Setting(el)
+			.setName(t("superMd.continuous.name"))
+			.setDesc(t("superMd.continuous.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.continuous).onChange((v) => void ctx.updateSettings({ continuous: v })));
+		new Setting(el)
+			.setName(t("superMd.justify.name"))
+			.addToggle((tg) => tg.setValue(ctx.settings.justify).onChange((v) => void ctx.updateSettings({ justify: v })));
+		new Setting(el)
+			.setName(t("superMd.splitText.name"))
+			.setDesc(t("superMd.splitText.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.splitText).onChange((v) => void ctx.updateSettings({ splitText: v })));
+		new Setting(el)
+			.setName(t("superMd.splitObjects.name"))
+			.setDesc(t("superMd.splitObjects.desc"))
+			.addDropdown((d) => {
+				d.addOption("split", t("superMd.breaks.split"));
+				d.addOption("move", t("superMd.breaks.move"));
+				d.setValue(ctx.settings.splitObjects).onChange((v) => void ctx.updateSettings({ splitObjects: v === "move" ? "move" : "split" }));
+			});
+		new Setting(el)
+			.setName(t("superMd.fillGaps.name"))
+			.setDesc(t("superMd.fillGaps.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.fillGaps).onChange((v) => void ctx.updateSettings({ fillGaps: v })));
 		new Setting(el)
 			.setName(t("superMd.gap.name"))
 			.setDesc(t("superMd.gap.desc"))

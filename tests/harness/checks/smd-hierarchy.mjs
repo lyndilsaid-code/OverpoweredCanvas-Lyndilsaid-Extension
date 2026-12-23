@@ -27,8 +27,8 @@ export async function run(page) {
 	if (s[0].sym !== "1" || s[1].sym !== "2" || s[3].sym !== "4") return `symbol numbers: ${s.map((r) => r.sym).join(",")}`;
 	if (!(s[3].w > s[1].w && s[1].w > s[0].w)) return `symbols do not grow with depth: ${s.map((r) => Math.round(r.w)).join(",")}`;
 	// Past the edge: deep items go past the page; a tap on one brings the view there, a tap on a top item brings it back.
-	await page.evaluate(() => window.smd.setLook({ indentMode: "off", offIndent: 8, offWidth: 90 }));
-	const o = await page.evaluate(async () => {
+	await page.evaluate(() => window.smd.setLook({ indentMode: "off", offIndent: 8, offWidth: 90, widthMode: "free" }));
+	const run = () => page.evaluate(async () => {
 		const pageW = window.smd.page().width;
 		const idx = window.smd.blocks.findIndex((b) => b.body === "Deeper");
 		const p = window.smd.flow.placed[idx];
@@ -50,12 +50,24 @@ export async function run(page) {
 		const editing1 = !!document.querySelector(".opc-smd-editor");
 		const x1 = window.smd.cam.x;
 		await tapBlock(window.smd.blocks.findIndex((b) => b.body === "Atria"));
-		return { past: p.x + p.w > pageW, x0, x1, x2: window.smd.cam.x, inSight: r.x >= 0 && r.x < base.width, editing1 };
+		const back = window.smd.blockRect(idx);
+		return { past: p.x + p.w > pageW, x0, x1, x2: window.smd.cam.x, inSight: r.x >= 0 && r.x < base.width, editing1, rx: r.x, back: back.x };
 	});
+	const o = await run();
 	if (!o.past) return "past-the-edge mode: the deep item stays inside the page";
 	if (!(o.x1 > o.x0) || !o.inSight) return `a tap on the deep item did not bring the view there (${o.x0} -> ${o.x1})`;
 	if (o.editing1) return "the tap that brings the view there also opened the editor";
 	if (!(o.x2 < o.x1)) return `a tap on a top item did not bring the view back (${o.x1} -> ${o.x2})`;
+	// The page fitting the screen (23 Dec): the page stays still, the blocks past the edge slide into sight and back.
+	await page.evaluate(() => {
+		window.smd.setLook({ widthMode: "fit" });
+		window.smd.fitWidth();
+	});
+	const f = await run();
+	if (f.x1 !== f.x0 || f.x2 !== f.x0) return `with the page fitting the screen the view moved sideways (${f.x0} -> ${f.x1} -> ${f.x2})`;
+	if (!f.inSight) return `with the page fitting the screen a tap did not slide the deep item into sight (x ${f.rx})`;
+	if (f.editing1) return "the tap that slides the item also opened the editor";
+	if (!(f.back > f.rx)) return `a tap on a top item did not slide the deep items back (${f.rx} -> ${f.back})`;
 	// One size for everything.
 	const sz = await page.evaluate(() => {
 		const h = () => document.querySelector(".opc-smd-sheet h1").getBoundingClientRect().height / window.smd.cam.z;

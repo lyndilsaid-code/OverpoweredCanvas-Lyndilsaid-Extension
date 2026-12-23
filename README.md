@@ -403,7 +403,15 @@ brings the view there, a tap on a higher level brings it back); one **size of ev
 Pages (the **Pages and columns** button; defaults in the settings): portrait or landscape, 1 to 3 columns, pages going
 down or across, and **book mode** (a heading up to a chosen level runs across the page, the text under it in columns of
 even height, the next heading starts a new row); **from page … on** changes the format from one page onward, like a
-section in a word processor. A note's own choices are kept with its ink, never in its text.
+section in a word processor. A note's own choices are kept with its ink, never in its text. The same menu switches
+between **pages** and **continuous** (the whole note on one sheet, no page breaks) and left or **justified** text.
+**Page width** (bar button; also in the settings): *fit the screen* (default: the page fills the screen's width and the
+view moves only up and down; a table or list wider than the page slides sideways on its own), *text fits the screen*
+(the page is as wide as the screen at the text's own size) or *move freely*. A quick swipe glides on; the navigation
+speed chip on the bar speeds moves and zooms up. **Margins** (bar button): above, below and at the sides, step by step.
+**Page breaks** (scissors on the bar): a paragraph or list item that does not fit at a page's foot is split at a line
+and goes on on the next page, a table at a row; text blocks and objects (tables, code, formulas) can instead move whole
+to the next page, the room they leave filled by a frame with an arrow (or left empty). Pictures are never cut.
 Lines: a first tap **selects** a block (setting: or edit at once) and shows its **line tools**: one level up or down
 (indent for list items, # for headings, children come along), a level chip to jump several levels, move up or down past
 the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)

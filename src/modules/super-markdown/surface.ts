@@ -18,6 +18,8 @@ import { strokeOutline, unpack, hitsStroke, type InkPoint, pack } from "../../ge
 import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-paper/render";
 import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
+import { navSpeed, navSpeedHost } from "../nav-speed/layer";
+import { fasterFactor } from "../nav-speed/gain";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type WordMark } from "./ink";
@@ -100,6 +102,24 @@ export interface SurfaceSettings {
 	markWidth: number;
 	underlineStyle: "single" | "double" | "wavy";
 	reanchor: boolean;
+	/**
+	 * 23 Dec: how wide the page is shown. fit = the page fills the screen's width and the view moves
+	 * only up and down; text = the page is as wide as the screen at the text's own size (the text
+	 * wraps to the screen); free = moves every way, as before.
+	 */
+	widthMode: "fit" | "text" | "free";
+	/** No pages: the whole note on one sheet as tall as the text. */
+	continuous: boolean;
+	justify: boolean;
+	/** Margins above and below the text (mm); `margin` is the sides'. */
+	marginTop: number;
+	marginBottom: number;
+	/** A text block that does not fit at a page's foot is split at a line (else it goes whole to the next page). */
+	splitText: boolean;
+	/** Tables, code and other objects: split at a row or line, or moved whole to the next page. Pictures are never cut. */
+	splitObjects: "split" | "move";
+	/** The room a block moved whole leaves at a page's foot is filled with a frame. */
+	fillGaps: boolean;
 }
 
 export interface SurfaceHost {
@@ -152,6 +172,34 @@ interface BlockView {
 	height: number;
 	gutter: HTMLElement | null;
 	body: HTMLElement;
+	/** Where it may be cut across pages, for the size it was measured at. */
+	breaks?: { key: string; list: number[] };
+	/** A wide block moved sideways on its own (px), the page staying still. */
+	side?: number;
+}
+
+/** Kinds that are text (split by `splitText`), and objects (split by `splitObjects`). */
+const TEXT_KINDS = new Set<string>(["para", "item", "quote"]);
+const OBJECT_KINDS = new Set<string>(["table", "code", "math"]);
+
+/** A press that is a tap until it moves (then it moves the view, or a wide block sideways). */
+interface TapGesture {
+	kind: "tap";
+	id: number;
+	x: number;
+	y: number;
+	target: EventTarget | null;
+	moved: boolean;
+	cam: SmdCamera;
+	block: number;
+	hold: number;
+	lasso: boolean;
+	/** While the page fits the screen: the one way this move goes. */
+	axis?: "x" | "y";
+	/** The last moves (for a glide after a quick swipe). */
+	trail?: { t: number; x: number; y: number }[];
+	/** The wide block this move slides sideways. */
+	side?: number;
 }
 
 type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] };
@@ -286,11 +334,17 @@ export class MdSurface {
 	/** Each block's section index, depth and color slot. */
 	levels: LevelInfo[] = [];
 	private views: (BlockView | null)[] = [];
-	private flow: SectionFlow = { placed: [], sheets: [] };
+	private flow: SectionFlow = { placed: [], sheets: [], pieces: [], fillers: [] };
 	/** Where each sheet is (sheet px, from the first sheet's corner). */
 	private pos: { x: number; y: number }[] = [];
 	/** The page formats of the last layout (the note's own first). */
 	private formatList: PageFormatSpec[] = [];
+	private flingRaf = 0;
+	private detachSpeed: (() => void) | null = null;
+	/** The view's width at the last layout (the page follows it while the text fits the screen). */
+	private lastWidth = 0;
+	/** Copies showing the rest of split blocks, and the frames filling page feet. */
+	private pieceEls: HTMLElement[] = [];
 	cam: SmdCamera = { x: 0, y: 0, z: 1 };
 	private fitted = false;
 	private generation = 0;
@@ -305,7 +359,7 @@ export class MdSurface {
 	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
 	private gesture:
 		| { kind: "none" }
-		| { kind: "tap"; id: number; x: number; y: number; target: EventTarget | null; moved: boolean; cam: SmdCamera; block: number; hold: number; lasso: boolean }
+		| TapGesture
 		| { kind: "lasso"; id: number; pts: { x: number; y: number }[] }
 		| { kind: "drag"; id: number; moving: number[]; drop: { target: number; where: DropWhere } | null; x: number; y: number }
 		| { kind: "pinch"; d: number; mx: number; my: number; cam: SmdCamera }
@@ -359,6 +413,8 @@ export class MdSurface {
 		this.el.addEventListener("pointerup", this.onUp);
 		this.el.addEventListener("pointercancel", this.onCancel);
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
+		// The navigation speed: the wheel through its layer, fingers here (dragPan, the pinch).
+		this.detachSpeed = navSpeedHost.attach?.(this.el, { pointers: false }) ?? null;
 		// Links are followed by our own tap (a click would also make the browser go to their address).
 		this.el.addEventListener("click", this.onClick, true);
 		this.el.addEventListener("mouseover", this.onHover);
@@ -385,6 +441,8 @@ export class MdSurface {
 		win?.removeEventListener("pointerup", this.onWinUp, true);
 		win?.removeEventListener("pointercancel", this.onWinUp, true);
 		cancelAnimationFrame(this.raf);
+		cancelAnimationFrame(this.flingRaf);
+		this.detachSpeed?.();
 		window.clearTimeout(this.settleTimer);
 		window.clearTimeout(this.relayoutTimer);
 		if (this.inkTimer) {
@@ -564,11 +622,28 @@ export class MdSurface {
 	private formats(): { formats: PageFormatSpec[]; starts: number[] } {
 		const s = this.settings;
 		const lay = this.inkFile.layout ?? {};
+		// "Text fits the screen": the page is as wide as the view at the text's own size.
+		const screen = s.widthMode === "text" && !this.across() ? this.screenWidth() : 0;
 		const make = (landscape: boolean, columns: number): PageFormatSpec => {
 			const [a, b] = PAPER_FORMATS[s.format] ?? PAPER_FORMATS.A4;
-			const w = Math.round((landscape ? Math.max(a, b) : Math.min(a, b)) * PX_PER_MM);
-			const h = Math.round((landscape ? Math.min(a, b) : Math.max(a, b)) * PX_PER_MM);
-			return { width: w, height: h, margin: Math.round(s.margin * PX_PER_MM), columns, gap: Math.round(s.colGap * PX_PER_MM), book: lay.book ?? s.book, bookLevel: s.bookLevel };
+			let w = Math.round((landscape ? Math.max(a, b) : Math.min(a, b)) * PX_PER_MM);
+			let h = Math.round((landscape ? Math.min(a, b) : Math.max(a, b)) * PX_PER_MM);
+			if (screen) {
+				h = Math.round((h * screen) / w);
+				w = screen;
+			}
+			return {
+				width: w,
+				height: h,
+				margin: Math.round(s.margin * PX_PER_MM),
+				top: Math.round(s.marginTop * PX_PER_MM),
+				bottom: Math.round(s.marginBottom * PX_PER_MM),
+				continuous: s.continuous,
+				columns,
+				gap: Math.round(s.colGap * PX_PER_MM),
+				book: lay.book ?? s.book,
+				bookLevel: s.bookLevel,
+			};
 		};
 		const docLandscape = lay.landscape ?? s.landscape;
 		const docColumns = lay.columns ?? s.columns;
@@ -602,6 +677,8 @@ export class MdSurface {
 		};
 		const pg = formats[0]!;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
+		this.el.toggleClass("is-justified", s.justify);
+		this.el.toggleClass("is-continuous", s.continuous);
 		this.el.style.setProperty("--opc-smd-width", `${pg.width}px`);
 		this.measure.style.width = `${pg.width - pg.margin * 2}px`;
 		const z = this.zoomRange();
@@ -642,9 +719,10 @@ export class MdSurface {
 				const natural = cv?.width ?? 0;
 				const scale = st.fit === "fit" && natural > room ? room / natural : 1;
 				if (cv) cv.scale = scale;
-				return { kind: "para" as const, indent: 0, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section };
+				return { kind: "para" as const, indent: 0, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section, fill: s.fillGaps };
 			}
-			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section };
+			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
+			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading" };
 		});
 		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
 		// Heights at their width (wherever the blocks are, their layout size is the same).
@@ -676,6 +754,7 @@ export class MdSurface {
 			if (v.el.parentElement !== sheet) sheet.appendChild(v.el);
 			v.el.style.left = `${p.x}px`;
 			v.el.style.top = `${p.y}px`;
+			this.clipBlock(i);
 			const part = this.convOf.get(i);
 			const cv = part ? this.convViews.get(part.conv.id) : undefined;
 			if (cv) {
@@ -687,6 +766,7 @@ export class MdSurface {
 				cv.inner.style.transform = cv.scale === 1 ? "" : `scale(${cv.scale})`;
 			}
 		});
+		this.placePieces();
 		if (!this.fitted && this.el.clientWidth > 0) {
 			this.fitted = true;
 			this.fitWidth(false);
@@ -696,6 +776,111 @@ export class MdSurface {
 		this.measureMarks();
 		this.place();
 		this.onLaid?.();
+	}
+
+	/**
+	 * Where a block may be cut across pages (px from its top): under each line of text, each table
+	 * row; never inside a picture, an embed or a drawing. Measured only when a block does not fit.
+	 */
+	private breaksOf(i: number): number[] {
+		const v = this.views[i];
+		if (!v) return [];
+		const key = `${v.height}:${v.el.style.width}`;
+		if (v.breaks?.key === key) return v.breaks.list;
+		const el = v.el;
+		const base = el.getBoundingClientRect();
+		const k = el.offsetHeight > 0 && base.height > 0 ? base.height / el.offsetHeight : 1;
+		const lines: { top: number; bottom: number }[] = [];
+		const add = (r: DOMRect) => {
+			if (r.height > 0 && r.width > 0) lines.push({ top: (r.top - base.top) / k, bottom: (r.bottom - base.top) / k });
+		};
+		const doc = el.ownerDocument;
+		const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+		const range = doc.createRange();
+		for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+			if (!n.textContent?.trim()) continue;
+			range.selectNodeContents(n);
+			for (const r of Array.from(range.getClientRects())) add(r);
+		}
+		const cuts = new Set<number>();
+		for (const l of lines) cuts.add(Math.round(l.bottom));
+		el.querySelectorAll("tr").forEach((tr) => cuts.add(Math.round((tr.getBoundingClientRect().bottom - base.top) / k)));
+		// What is never cut: pictures and other embeds, and a line of text itself.
+		const solid: { top: number; bottom: number }[] = [...lines];
+		el.querySelectorAll("img, svg, canvas, video, iframe, .internal-embed, .math-block, mjx-container[display]").forEach((x) => {
+			const r = x.getBoundingClientRect();
+			if (r.height > 0) solid.push({ top: (r.top - base.top) / k, bottom: (r.bottom - base.top) / k });
+		});
+		const list = [...cuts].filter((c) => c > 0 && c < v.height - 0.5 && !solid.some((z) => z.top < c - 1 && z.bottom > c + 1)).sort((a, b) => a - b);
+		v.breaks = { key, list };
+		return list;
+	}
+
+	/** A cut block shows only its first part here; a wide block moved sideways hides what went past the margin. */
+	private clipBlock(i: number): void {
+		const v = this.views[i];
+		const p = this.flow.placed[i];
+		if (!v || !p) return;
+		const below = p.full ? Math.max(0, p.full - p.h) : 0;
+		const side = v.side ?? 0;
+		v.el.style.transform = side ? `translateX(${-side}px)` : "";
+		v.el.style.clipPath = below || side ? `inset(0 -4000px ${below}px ${side}px)` : "";
+	}
+
+	/** The rest of each split block (a copy that shows the part below the cut), and the frames that fill empty page feet. */
+	private placePieces(): void {
+		for (const el of this.pieceEls) el.remove();
+		this.pieceEls = [];
+		for (const pc of this.flow.pieces) {
+			const v = this.views[pc.index];
+			const sheet = this.sheetEls[pc.sheet];
+			const full = this.flow.placed[pc.index]?.full;
+			if (!v || !sheet || !full) continue;
+			const copy = v.el.cloneNode(true) as HTMLElement;
+			copy.addClass("opc-smd-piece");
+			copy.removeClass("is-editing", "is-selected");
+			copy.style.left = `${pc.x}px`;
+			copy.style.top = `${pc.y - pc.from}px`;
+			const side = v.side ?? 0;
+			copy.style.transform = side ? `translateX(${-side}px)` : "";
+			copy.style.clipPath = `inset(${pc.from}px -4000px ${Math.max(0, full - pc.from - pc.h)}px ${side}px)`;
+			sheet.appendChild(copy);
+			this.pieceEls.push(copy);
+		}
+		for (const f of this.flow.fillers) {
+			const sheet = this.sheetEls[f.sheet];
+			if (!sheet) continue;
+			const el = sheet.createDiv({ cls: "opc-smd-filler", attr: { "aria-hidden": "true" } });
+			el.style.left = `${f.x}px`;
+			el.style.top = `${f.y}px`;
+			el.style.width = `${f.w}px`;
+			el.style.height = `${f.h}px`;
+			this.pieceEls.push(el);
+		}
+	}
+
+	/**
+	 * Sheet px of a point inside block `i` (lx, ly from the block's corner): below a cut, on the page
+	 * the rest went to.
+	 */
+	private blockPoint(i: number, lx: number, ly: number): { x: number; y: number } | null {
+		const p = this.flow.placed[i];
+		if (!p) return null;
+		if (p.full && ly >= p.h) {
+			const pc = this.flow.pieces.find((q) => q.index === i && ly >= q.from && ly < q.from + q.h) ?? [...this.flow.pieces].reverse().find((q) => q.index === i);
+			if (pc) {
+				const at = this.pos[pc.sheet] ?? { x: 0, y: 0 };
+				return { x: at.x + pc.x + lx, y: at.y + pc.y + (ly - pc.from) };
+			}
+		}
+		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
+		return { x: at.x + p.x + lx, y: at.y + p.y + ly };
+	}
+
+	/** The page's width when the text fits the screen (sheet px at 100 %). */
+	private screenWidth(): number {
+		const w = this.el.clientWidth || 800;
+		return Math.max(320, Math.round(w - Math.min(24, w * 0.04) * 2));
 	}
 
 	/** Pages go side by side (else one under the other). */
@@ -710,6 +895,17 @@ export class MdSurface {
 			this.fitted = true;
 			this.fitWidth(false);
 		}
+		const w = this.el.clientWidth;
+		if (w > 0 && this.lastWidth && w !== this.lastWidth && this.lockedX() && this.flow.sheets.length) {
+			// The view changed width (a turned tablet, a side panel): the page still fits it.
+			const before = this.fitZoom();
+			const atFit = Math.abs(this.cam.z - before) / before < 0.02;
+			const topY = this.cam.y;
+			this.lastWidth = w;
+			if (this.settings.widthMode === "text") this.layout();
+			if (atFit || this.settings.widthMode === "text") this.cam = { ...this.cam, z: this.fitZoom(), y: topY };
+		}
+		if (w > 0) this.lastWidth = w;
 		this.place();
 	}
 
@@ -759,9 +955,31 @@ export class MdSurface {
 			right = Math.max(right, at.x + sh.width);
 			bottom = Math.max(bottom, at.y + sh.height);
 		});
-		right = Math.max(right, this.contentRight());
-		this.cam.x = Math.min(right - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
+		if (this.lockedX() && this.flow.sheets.length) {
+			// The page fits the screen: centered while it is narrower than the view, else kept inside its edges.
+			let left = Infinity;
+			let wide = 0;
+			this.flow.sheets.forEach((sh, i) => {
+				const at = this.pos[i] ?? { x: 0, y: 0 };
+				left = Math.min(left, at.x);
+				wide = Math.max(wide, at.x + sh.width);
+			});
+			const pad = Math.min(24, this.el.clientWidth * 0.04) / this.cam.z;
+			if (wide - left + pad * 2 <= vw + 0.5) this.cam.x = (left + wide) / 2 - vw / 2;
+			else this.cam.x = Math.min(wide + pad - vw, Math.max(left - pad, this.cam.x));
+		} else {
+			right = Math.max(right, this.contentRight());
+			this.cam.x = Math.min(right - vw * 0.2, Math.max(-vw * 0.8, this.cam.x));
+		}
 		this.cam.y = Math.min(bottom - vh * 0.2, Math.max(-vh * 0.8, this.cam.y));
+	}
+
+	/** The zoom at which the widest sheet fills the view's width. */
+	private fitZoom(): number {
+		const w = this.el.clientWidth || 800;
+		const pad = Math.min(24, w * 0.04);
+		const widest = Math.max(1, ...this.flow.sheets.map((sh) => sh.width));
+		return Math.max(MIN_ZOOM, (w - pad * 2) / widest);
 	}
 
 	/** The text size (px at 100 %): the setting times the size multiplier. */
@@ -835,7 +1053,22 @@ export class MdSurface {
 			if (!p) return null;
 			const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
 			const shift = this.strokeShift.get(s);
-			return { x: at.x + p.x + (shift?.x ?? 0), y: at.y + p.y + (shift?.y ?? 0), k: s.k * (shift?.s ?? 1) };
+			const k = s.k * (shift?.s ?? 1);
+			let x = at.x + p.x + (shift?.x ?? 0) - (this.views[i]?.side ?? 0);
+			let y = at.y + p.y + (shift?.y ?? 0);
+			// Drawn on the part of a split block that is now on the next page: it goes there with it.
+			if (p.full) {
+				const g = strokeGeom(s);
+				const mid = (shift?.y ?? 0) + ((g.minY + g.maxY) / 2) * k;
+				if (mid >= p.h) {
+					const q = this.blockPoint(i, 0, mid);
+					if (q) {
+						x += q.x - (at.x + p.x);
+						y += q.y - (at.y + p.y + mid);
+					}
+				}
+			}
+			return { x, y, k };
 		}
 		if ("s" in s.a) {
 			const at = this.pos[Math.min(s.a.s, this.pos.length - 1)];
@@ -1360,6 +1593,7 @@ export class MdSurface {
 	private readonly onDown = (e: PointerEvent): void => {
 		const target = e.target as HTMLElement;
 		if (target.closest(".opc-smd-bar, .opc-smd-nav, .opc-smd-editor, .opc-smd-pop")) return;
+		this.stopFling();
 		const at = this.viewPoint(e);
 		if (!this.editor) this.el.focus({ preventScroll: true });
 		if (e.pointerType === "pen") {
@@ -1480,7 +1714,7 @@ export class MdSurface {
 			const mx = (a.x + b.x) / 2;
 			const my = (a.y + b.y) / 2;
 			// The point under the fingers' middle at the start stays under it.
-			const z = Math.min(this.settings.maxZoom, Math.max(MIN_ZOOM, g.cam.z * (d / g.d)));
+			const z = Math.min(this.settings.maxZoom, Math.max(MIN_ZOOM, g.cam.z * fasterFactor(d / g.d, navSpeed.z)));
 			const wx = g.cam.x + g.mx / g.cam.z;
 			const wy = g.cam.y + g.my / g.cam.z;
 			this.cam = { x: wx - mx / z, y: wy - my / z, z };
@@ -1507,9 +1741,89 @@ export class MdSurface {
 					return;
 				}
 			}
-			if (g.moved) this.panBy(dx, dy);
+			if (g.moved) this.dragPan(g, dx, dy);
 		}
 	};
+
+	/**
+	 * A finger (or the mouse) moving the view: sped up by the navigation speed. While the page fits
+	 * the screen a move goes one way only (mostly down: only down); sideways on a block wider than
+	 * the page, that block moves alone.
+	 */
+	private dragPan(g: TapGesture, dx: number, dy: number): void {
+		const k = navSpeed.k;
+		const locked = this.lockedX();
+		if (locked && !g.axis) {
+			g.axis = Math.abs(dx) > Math.abs(dy) * 1.5 ? "x" : "y";
+			if (g.axis === "x" && g.block >= 0 && this.wideness(g.block) > 0) g.side = g.block;
+		}
+		const now = performance.now();
+		g.trail = [...(g.trail ?? []).filter((q) => now - q.t < 100), { t: now, x: dx * k, y: dy * k }];
+		if (locked && g.axis === "x" && g.side !== undefined) {
+			this.sideBy(g.side, -dx * k);
+			return;
+		}
+		if (locked && g.axis === "y") this.panBy(0, dy * k);
+		else if (locked) this.panBy(dx * k, 0);
+		else this.panBy(dx * k, dy * k);
+	}
+
+	/** How far a block reaches past the page's right margin (px), 0 when it fits. */
+	private wideness(i: number): number {
+		const v = this.views[i];
+		const p = this.flow.placed[i];
+		const sh = p ? this.flow.sheets[p.sheet] : undefined;
+		if (!v || !p || !sh || this.convOf.has(i)) return 0;
+		const f = this.formatList[sh.section] ?? this.formatList[0];
+		const right = p.x + Math.max(p.w, v.el.scrollWidth);
+		const over = right - (sh.width - (f?.margin ?? 0));
+		return over > 4 ? over : 0;
+	}
+
+	/** Moves a wide block sideways by `d` (px), between its start and its right end at the margin. */
+	private sideBy(i: number, d: number): void {
+		const v = this.views[i];
+		if (!v) return;
+		const max = this.wideness(i);
+		const next = Math.max(0, Math.min(max, (v.side ?? 0) + d / this.cam.z));
+		if (next === (v.side ?? 0)) return;
+		v.side = next || undefined;
+		this.clipBlock(i);
+		this.placePieces();
+		this.measureMarks();
+		this.draw();
+	}
+
+	/** The view moves only up and down (the page fits the screen's width). */
+	private lockedX(): boolean {
+		return this.settings.widthMode !== "free" && !this.across();
+	}
+
+	/** After a quick swipe the view glides on and slows down. */
+	private fling(vx: number, vy: number): void {
+		cancelAnimationFrame(this.flingRaf);
+		let last = performance.now();
+		const step = (now: number) => {
+			const dt = Math.min(40, now - last);
+			last = now;
+			const decay = Math.exp(-dt / 325);
+			vx *= decay;
+			vy *= decay;
+			if (Math.hypot(vx, vy) < 0.02) {
+				this.flingRaf = 0;
+				return;
+			}
+			this.moving();
+			this.panBy(vx * dt, vy * dt);
+			this.flingRaf = requestAnimationFrame(step);
+		};
+		this.flingRaf = requestAnimationFrame(step);
+	}
+
+	private stopFling(): void {
+		cancelAnimationFrame(this.flingRaf);
+		this.flingRaf = 0;
+	}
 
 	private readonly onUp = (e: PointerEvent): void => {
 		const g = this.gesture;
@@ -1537,6 +1851,20 @@ export class MdSurface {
 			window.clearTimeout(g.hold);
 			this.gesture = { kind: "none" };
 			if (!g.moved) this.tap(g.target as HTMLElement | null, g.x, g.y, e);
+			else if (e.pointerType !== "mouse" && g.side === undefined) {
+				// A quick swipe glides on (px per ms over the last tenth of a second).
+				const now = performance.now();
+				const trail = (g.trail ?? []).filter((q) => now - q.t < 100);
+				const span = trail.length > 1 ? Math.max(16, now - trail[0]!.t) : 0;
+				if (span) {
+					const sx = trail.reduce((a, q) => a + q.x, 0) / span;
+					const sy = trail.reduce((a, q) => a + q.y, 0) / span;
+					const locked = this.lockedX();
+					const vx = locked && g.axis !== "x" ? 0 : sx;
+					const vy = locked && g.axis === "x" ? 0 : sy;
+					if (Math.hypot(vx, vy) > 0.3) this.fling(vx, vy);
+				}
+			}
 		}
 	};
 
@@ -1655,6 +1983,7 @@ export class MdSurface {
 
 	/** Moves the view sideways so a block is in sight, its start first (true if it moved). */
 	bringIntoSight(index: number): boolean {
+		if (this.lockedX()) return this.slideIntoSight(index);
 		const r = this.blockRect(index);
 		if (!r) return false;
 		const vw = this.el.clientWidth;
@@ -1664,6 +1993,34 @@ export class MdSurface {
 		// Its start at the left edge, or (if it fits) its end at the right edge, whichever moves less.
 		const dx = r.x < pad || r.w > room ? r.x - pad : r.x + r.w - (vw - pad);
 		this.animateTo({ ...this.cam, x: this.cam.x + dx / this.cam.z });
+		return true;
+	}
+
+	/**
+	 * The page fits the screen: a block past the page's edge is brought into sight by sliding the
+	 * blocks that go past the edge (each as far as it can), the page itself staying still. A tap on a
+	 * block that fits slides them all back.
+	 */
+	private slideIntoSight(index: number): boolean {
+		const p = this.flow.placed[index];
+		const sh = p ? this.flow.sheets[p.sheet] : undefined;
+		const f = sh ? (this.formatList[sh.section] ?? this.formatList[0]) : undefined;
+		if (!p || !sh || !f) return false;
+		const wide = this.wideness(index);
+		const target = wide > 0 ? Math.max(0, Math.min(p.x - f.margin, wide)) : 0;
+		let changed = false;
+		this.views.forEach((v, i) => {
+			if (!v) return;
+			const next = target ? Math.min(target, this.wideness(i)) : 0;
+			if ((v.side ?? 0) === next) return;
+			v.side = next || undefined;
+			this.clipBlock(i);
+			changed = true;
+		});
+		if (!changed) return false;
+		this.placePieces();
+		this.measureMarks();
+		this.draw();
 		return true;
 	}
 
@@ -1761,8 +2118,8 @@ export class MdSurface {
 		const ly = w.y - at.y;
 		let best = -1;
 		let bestD = Infinity;
-		this.flow.placed.forEach((p, i) => {
-			if (!p || p.sheet !== sheet) return;
+		const test = (p: { sheet: number; x: number; y: number; w: number; h: number }, i: number) => {
+			if (p.sheet !== sheet) return;
 			const dx = lx < p.x ? p.x - lx : lx > p.x + p.w ? lx - p.x - p.w : 0;
 			const dy = ly < p.y ? p.y - ly : ly > p.y + p.h ? ly - p.y - p.h : 0;
 			const d = dy + dx * 0.5;
@@ -1770,7 +2127,10 @@ export class MdSurface {
 				bestD = d;
 				best = i;
 			}
-		});
+		};
+		this.flow.placed.forEach((p, i) => p && test(p, i));
+		// The rest of a split block, on the next page.
+		for (const pc of this.flow.pieces) test(pc, pc.index);
 		return best;
 	}
 
@@ -1963,6 +2323,7 @@ export class MdSurface {
 	private readonly onWheel = (e: WheelEvent): void => {
 		if ((e.target as HTMLElement).closest(".opc-smd-editor, .opc-smd-pop")) return;
 		e.preventDefault();
+		this.stopFling();
 		const at = this.viewPoint(e);
 		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.el.clientHeight : 1;
 		if (e.ctrlKey || e.metaKey) {
@@ -2008,7 +2369,15 @@ export class MdSurface {
 		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
 		const r = el.getBoundingClientRect();
 		const scale = el.offsetWidth > 0 && r.width > 0 ? r.width / el.offsetWidth : this.cam.z;
-		const f = (cx: number, cy: number) => ({ x: at.x + p.x + (cx - r.left) / scale, y: at.y + p.y + (cy - r.top) / scale });
+		const k = part ? part.from : i;
+		// A block moved sideways: its words are where they are drawn. Below a cut: on the next page.
+		const side = part ? 0 : (this.views[i]?.side ?? 0);
+		const f = (cx: number, cy: number) => {
+			const lx = (cx - r.left) / scale;
+			const ly = (cy - r.top) / scale;
+			if (p.full && ly >= p.h) return this.blockPoint(k, lx - side, ly) ?? { x: at.x + p.x + lx, y: at.y + p.y + ly };
+			return { x: at.x + p.x + lx - side, y: at.y + p.y + ly };
+		};
 		return Object.assign(f, { scale });
 	}
 
@@ -2708,6 +3077,15 @@ export class MdSurface {
 		// Phase 3: pages.
 		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
 		pageB.addClass("opc-smd-page-button");
+		// 23 Dec: how wide the page is shown, its margins, what happens at a page's foot.
+		const widthIcon = s.widthMode === "free" ? "move" : s.widthMode === "text" ? "wrap-text" : "move-vertical";
+		const widthB = this.button(this.bar, widthIcon, `${t("superMd.widthMode.name")}: ${t(`superMd.width.${s.widthMode}`)}`, () => this.openPop("width", widthB));
+		widthB.addClass("opc-smd-width-button");
+		const marginB = this.button(this.bar, "square-dashed", t("superMd.margins.button"), () => this.openPop("margins", marginB));
+		marginB.addClass("opc-smd-margins-button");
+		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
+		breaksB.addClass("opc-smd-breaks-button");
+		navSpeedHost.mountChip?.(this.bar, "clickable-icon opc-smd-button");
 		// Zoom: a tap shows one block and its sub-outline alone.
 		this.bar.createDiv({ cls: "opc-smd-sep" });
 		const zoomB = this.button(this.bar, "scan-search", t("superMd.zoom.tool"), () => this.setZoomTool(!this.zoomTool));
@@ -2766,7 +3144,7 @@ export class MdSurface {
 		return { landscape: !!f && f.width > f.height, columns: f?.columns ?? 1, own: !!info && info.section > 0 };
 	}
 
-	private openPop(kind: "color" | "size" | "indent" | "scale" | "page", anchor: HTMLElement): void {
+	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
 		const r = anchor.getBoundingClientRect();
@@ -2821,6 +3199,75 @@ export class MdSurface {
 			const pc = pop.createDiv({ cls: "opc-smd-pop-row" });
 			for (const n of [1, 2, 3]) choice(pc, t("superMd.page.cols", { n: String(n) }), here.own && here.columns === n, () => this.setPageFormat({ columns: n }), `opc-smd-here-cols-${n}`);
 			if (here.own) choice(pop, t("superMd.page.asNote"), false, () => this.setPageFormat(null), "opc-smd-here-reset");
+			const cont = row(t("superMd.page.pages"));
+			choice(cont, t("superMd.page.paged"), !s.continuous, () => this.setLook({ continuous: false }), "opc-smd-paged");
+			choice(cont, t("superMd.page.continuous"), s.continuous, () => this.setLook({ continuous: true }), "opc-smd-continuous");
+			const just = row(t("superMd.page.align"));
+			choice(just, t("superMd.page.left"), !s.justify, () => this.setLook({ justify: false }), "opc-smd-align-left");
+			choice(just, t("superMd.page.justify"), s.justify, () => this.setLook({ justify: true }), "opc-smd-align-justify");
+			return;
+		}
+		if (kind === "width" || kind === "breaks") {
+			const { t } = this.host;
+			pop.addClass("is-list");
+			const choice = (parent: HTMLElement, label: string, on: boolean, run: () => void, cls: string) => {
+				const b = parent.createEl("button", { cls: `opc-smd-choice ${cls}`, text: label });
+				if (on) b.addClass("is-active");
+				navControl(b, () => {
+					close();
+					run();
+				});
+			};
+			if (kind === "width") {
+				for (const m of ["fit", "text", "free"] as const)
+					choice(pop, t(`superMd.width.${m}`), s.widthMode === m, () => {
+						this.setLook({ widthMode: m });
+						this.fitWidth();
+					}, `opc-smd-width-${m}`);
+				return;
+			}
+			const row = (title: string) => {
+				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+				return pop.createDiv({ cls: "opc-smd-pop-row" });
+			};
+			const text = row(t("superMd.breaks.text"));
+			choice(text, t("superMd.breaks.split"), s.splitText, () => this.setLook({ splitText: true }), "opc-smd-split-text");
+			choice(text, t("superMd.breaks.move"), !s.splitText, () => this.setLook({ splitText: false }), "opc-smd-move-text");
+			const obj = row(t("superMd.breaks.objects"));
+			choice(obj, t("superMd.breaks.split"), s.splitObjects === "split", () => this.setLook({ splitObjects: "split" }), "opc-smd-split-objects");
+			choice(obj, t("superMd.breaks.move"), s.splitObjects === "move", () => this.setLook({ splitObjects: "move" }), "opc-smd-move-objects");
+			const fill = row(t("superMd.breaks.fill"));
+			choice(fill, t("superMd.breaks.frame"), s.fillGaps, () => this.setLook({ fillGaps: true }), "opc-smd-fill-on");
+			choice(fill, t("superMd.breaks.empty"), !s.fillGaps, () => this.setLook({ fillGaps: false }), "opc-smd-fill-off");
+			pop.createDiv({ cls: "opc-smd-pop-note", text: t("superMd.breaks.pictures") });
+			return;
+		}
+		if (kind === "margins") {
+			const { t } = this.host;
+			pop.addClass("is-list");
+			const rows: ["marginTop" | "marginBottom" | "margin", string, number][] = [
+				["marginTop", t("superMd.margins.top"), 0],
+				["marginBottom", t("superMd.margins.bottom"), 0],
+				["margin", t("superMd.margins.sides"), 2],
+			];
+			for (const [key, label, min] of rows) {
+				const r = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-margin-${key}` });
+				r.createSpan({ cls: "opc-smd-margin-name", text: label });
+				const value = r.createSpan({ cls: "opc-smd-margin-value" });
+				const show = () => value.setText(`${this.settings[key]} mm`);
+				const step = (d: number) => {
+					const next = Math.max(min, Math.min(40, this.settings[key] + d));
+					if (next === this.settings[key]) return;
+					this.setLook({ [key]: next } as Partial<SurfaceSettings>);
+					show();
+				};
+				const less = r.createEl("button", { cls: "opc-smd-choice opc-smd-margin-less", text: "−", attr: { "aria-label": `${label} −` } });
+				navControl(less, () => step(-2));
+				r.appendChild(value);
+				const more = r.createEl("button", { cls: "opc-smd-choice opc-smd-margin-more", text: "+", attr: { "aria-label": `${label} +` } });
+				navControl(more, () => step(2));
+				show();
+			}
 			return;
 		}
 		if (kind === "indent" || kind === "scale") {
@@ -2923,7 +3370,8 @@ export class MdSurface {
 		if (!p) return null;
 		const { x, y, z } = this.cam;
 		const at = this.pos[p.sheet] ?? { x: 0, y: 0 };
-		return { x: (at.x + p.x - x) * z, y: (at.y + p.y - y) * z, w: p.w * z, h: p.h * z };
+		const side = this.views[index]?.side ?? 0;
+		return { x: (at.x + p.x - side - x) * z, y: (at.y + p.y - y) * z, w: p.w * z, h: p.h * z };
 	}
 }
 

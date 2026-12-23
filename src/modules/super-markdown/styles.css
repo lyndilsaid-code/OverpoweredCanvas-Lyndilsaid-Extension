@@ -660,3 +660,49 @@ body.opc-mod-super-markdown .opc-smd-conv.is-zoomed-out {
 body.opc-mod-super-markdown .opc-smd.is-zooming .opc-smd-sheet {
 	cursor: zoom-in;
 }
+
+/* 23 Dec: justified text, split blocks, frames filling a page's foot. */
+body.opc-mod-super-markdown .opc-smd.is-justified .opc-smd-block :is(p, li, blockquote) {
+	text-align: justify;
+	hyphens: auto;
+}
+body.opc-mod-super-markdown .opc-smd-piece {
+	pointer-events: auto;
+}
+body.opc-mod-super-markdown .opc-smd-filler {
+	position: absolute;
+	box-sizing: border-box;
+	border: 2px dashed var(--background-modifier-border-hover, rgba(128, 128, 128, 0.45));
+	border-radius: 10px;
+	pointer-events: none;
+	opacity: 0.7;
+}
+/* One picture for every frame (the same arrow, never copies of an image): "the text goes on below". */
+body.opc-mod-super-markdown .opc-smd-filler::after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 40px;
+	height: min(56px, 80%);
+	transform: translate(-50%, -50%);
+	background-color: var(--text-faint, #999);
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M5 14l7 7 7-7'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M5 14l7 7 7-7'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+body.opc-mod-super-markdown .opc-smd-pop-note {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	padding: 4px 6px 0;
+	max-width: 260px;
+}
+body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-margin-name {
+	min-width: 90px;
+	align-self: center;
+}
+body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-margin-value {
+	min-width: 52px;
+	text-align: center;
+	align-self: center;
+	font-variant-numeric: tabular-nums;
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { flowBlocks } from "./flow";
-import { columnWidth, flowSections, readLayout, sheetPositions, type PageFormatSpec, type SectionItem } from "./pages";
+import { columnWidth, flowSections, pickCut, readLayout, sheetPositions, type PageFormatSpec, type SectionItem } from "./pages";
 
 const fmt = (columns = 1, book = false, width = 800, height = 1000): PageFormatSpec => ({ width, height, margin: 100, columns, gap: 20, book, bookLevel: 2 });
 const item = (kind: SectionItem["kind"], height: number, section = 0, level?: number): SectionItem => ({ kind, height, indent: 0, section, ...(level ? { level } : {}) });
@@ -56,5 +56,51 @@ describe("flowSections", () => {
 
 	it("reads a saved layout", () => {
 		expect(readLayout({ landscape: true, columns: 5, pages: [{ a: { b: "k", n: 0, line: 4 }, columns: 2 }, { a: 3 }] })).toEqual({ landscape: true, pages: [{ a: { b: "k", n: 0, line: 4 }, columns: 2 }] });
+	});
+});
+
+describe("page breaks (23 Dec)", () => {
+	const lines = (h: number, line = 20) => () => Array.from({ length: Math.floor(h / line) - 1 }, (_, k) => (k + 1) * line);
+	it("a text block that does not fit at a page's foot goes on, from a line, on the next page", () => {
+		const items: SectionItem[] = [item("para", 700), { ...item("para", 300), split: true, breaks: lines(300) }];
+		const r = flowSections(items, [fmt()], 10);
+		const p = r.placed[1]!;
+		expect(p.sheet).toBe(0);
+		expect(p.full).toBe(300);
+		// The room left: 800 - 700 - the gap (7.5) = 92.5: cut at the last line above it (80).
+		expect(p.h).toBe(80);
+		expect(r.pieces).toEqual([{ index: 1, sheet: 1, x: 100, y: 100, w: 600, h: 220, from: 80 }]);
+	});
+	it("a block taller than a whole page goes on over as many pages as it needs", () => {
+		const r = flowSections([{ ...item("para", 2000), split: true, breaks: lines(2000) }], [fmt()], 10);
+		expect(r.placed[0]!.h).toBe(800);
+		expect(r.pieces.map((p) => [p.sheet, p.from, p.h])).toEqual([
+			[1, 800, 800],
+			[2, 1600, 400],
+		]);
+		expect(r.sheets.every((s) => s.height === 1000)).toBe(true);
+	});
+	it("without breaks it moves whole and a frame fills the room it leaves", () => {
+		const r = flowSections([item("para", 600), { ...item("table", 300), fill: true }], [fmt()], 10);
+		expect(r.placed[1]!.sheet).toBe(1);
+		expect(r.fillers).toEqual([{ sheet: 0, x: 100, y: 707.5, w: 600, h: 192.5 }]);
+	});
+	it("margins above and below of their own", () => {
+		const f = { ...fmt(), top: 20, bottom: 30 };
+		const r = flowSections([item("para", 900), item("para", 100)], [f], 10);
+		expect(r.placed[0]!.y).toBe(20);
+		// 1000 - 20 - 30 = 950 of text: the second block (gap 7.5) does not fit.
+		expect(r.placed[1]!.sheet).toBe(1);
+	});
+	it("continuous: one sheet as tall as the text", () => {
+		const f = { ...fmt(), continuous: true };
+		const r = flowSections([item("para", 900), item("para", 900), item("para", 900)], [f], 10);
+		expect(r.sheets.length).toBe(1);
+		expect(r.sheets[0]!.height).toBe(900 * 3 + 7.5 * 2 + 200);
+	});
+	it("pickCut: the lowest line that fits, never a lonely line on either side", () => {
+		expect(pickCut([20, 40, 60, 80], 100, 0, 70, 16)).toBe(60);
+		expect(pickCut([20, 40, 60, 80, 90], 100, 0, 95, 16)).toBe(80);
+		expect(pickCut([20, 40], 100, 0, 10, 16)).toBe(0);
 	});
 });
