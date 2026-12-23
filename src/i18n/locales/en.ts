@@ -2778,6 +2778,8 @@ export const en = {
 	"presentation.zoomGrid.paint": "Group color on",
 	"presentation.zoomGrid.fill": "Color on the cards' background",
 	"presentation.zoomGrid.text": "Color on the cards' text",
+	"presentation.zoomGrid.real": "Cards at their real size",
+	"presentation.zoomGrid.fit": "Cards as wide as set (they fit their text)",
 	"presentation.toc.back": "Up one level",
 	"presentation.toc.close": "Close the table of contents",
 	"presentation.toc.empty": "No cards here.",

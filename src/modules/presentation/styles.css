@@ -1677,3 +1677,42 @@ body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors .opc-toc-grip:not
 	left: 2px;
 	right: auto;
 }
+
+/* Zoom grid (session 11): the level above around the grid worked on, read only, and the sub-grids
+   shown in their cards. Both only show; presses go through to the grid. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-frames {
+	position: relative;
+	z-index: 1;
+}
+body.opc-mod-presentation .opc-zg-context {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	pointer-events: none;
+	z-index: 0;
+}
+body.opc-mod-presentation .opc-zg-subs {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	pointer-events: none;
+	z-index: 2;
+}
+body.opc-mod-presentation .opc-zg-sub {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	width: max-content;
+}
+body.opc-mod-presentation .opc-zg-sub .opc-toc-frames,
+body.opc-mod-presentation .opc-zg-context .opc-toc-frames {
+	z-index: auto;
+}
+/* A card holding its sub-grid: its color stays, its own text gives way to the sub-grid. */
+body.opc-mod-presentation .opc-toc-card.is-zg-holder > * {
+	visibility: hidden;
+}

@@ -2776,6 +2776,8 @@ export const ru: Record<I18nKey, string> = {
 	"presentation.zoomGrid.paint": "Цвет группы на",
 	"presentation.zoomGrid.fill": "Цвет на фоне карточек",
 	"presentation.zoomGrid.text": "Цвет на тексте карточек",
+	"presentation.zoomGrid.real": "Карточки в настоящем размере",
+	"presentation.zoomGrid.fit": "Карточки заданной ширины (по тексту)",
 	"presentation.toc.back": "На уровень выше",
 	"presentation.toc.close": "Закрыть оглавление",
 	"presentation.toc.empty": "Здесь нет карточек.",

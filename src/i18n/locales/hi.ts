@@ -2776,6 +2776,8 @@ export const hi: Record<I18nKey, string> = {
 	"presentation.zoomGrid.paint": "समूह का रंग किस पर",
 	"presentation.zoomGrid.fill": "कार्डों की पृष्ठभूमि पर रंग",
 	"presentation.zoomGrid.text": "कार्डों के पाठ पर रंग",
+	"presentation.zoomGrid.real": "कार्ड अपने असली आकार में",
+	"presentation.zoomGrid.fit": "कार्ड तय चौड़ाई के (पाठ के अनुसार)",
 	"presentation.toc.back": "एक स्तर ऊपर",
 	"presentation.toc.close": "विषय-सूची बंद करें",
 	"presentation.toc.empty": "यहाँ कोई कार्ड नहीं है।",
