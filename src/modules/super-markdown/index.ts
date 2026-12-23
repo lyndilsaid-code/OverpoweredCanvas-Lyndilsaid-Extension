@@ -14,7 +14,7 @@ import { inkPath } from "./ink";
 import { ensureFolder, inkFolderOf, SMD_VIEW, SuperMdView, type SmdCtx, type SuperMdSettings } from "./view";
 import type { IndentMode, PageFormat, SmdTool } from "./surface";
 import { LEVEL_COLORS, readColors } from "./hierarchy";
-import { CONV_KINDS, DEFAULT_STYLES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle, type RestMode } from "./convert";
 
 const BUTTON_CLASS = "opc-smd-switch";
 const TOOLS: SmdTool[] = ["text", "select", "pen", "highlighter", "eraser"];
@@ -542,6 +542,22 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 					.setValue(st.fit)
 					.onChange((v) => put({ fit: v === "overflow" ? "overflow" : "fit" })),
 			);
+			// Session 6: depth, what is deeper, the sign, the column table's wrap.
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.depth"))
+				.setDesc(t("superMd.conv.depth.all") + ": 0")
+				.addSlider((x) => x.setLimits(0, 12, 1).setValue(st.depth).setDynamicTooltip().onChange((v) => put({ depth: v })));
+			new Setting(styleBox).setName(t("superMd.conv.opt.rest")).addDropdown((d) => {
+				for (const m of REST_MODES) d.addOption(m, t(`superMd.conv.rest.${m}`));
+				d.setValue(st.rest).onChange((v) => put({ rest: (REST_MODES as readonly string[]).includes(v) ? (v as RestMode) : "outline" }));
+			});
+			new Setting(styleBox).setName(t("superMd.conv.opt.linkMark")).addText((x) => x.setValue(st.linkMark).onChange((v) => put({ linkMark: v.slice(0, 12) || "↘" })));
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.perColumn"))
+				.addSlider((x) => x.setLimits(1, 20, 1).setValue(st.perColumn).setDynamicTooltip().onChange((v) => put({ perColumn: v })));
+			new Setting(styleBox)
+				.setName(t("superMd.conv.opt.perRow"))
+				.addSlider((x) => x.setLimits(1, 10, 1).setValue(st.perRow).setDynamicTooltip().onChange((v) => put({ perRow: v })));
 			// 23 Dec: zoom on a box, smaller deeper levels, where it starts, borders, how colors paint.
 			new Setting(styleBox).setName(t("superMd.conv.opt.zoomCell")).addToggle((tg) => tg.setValue(st.zoomCell).onChange((v) => put({ zoomCell: v })));
 			new Setting(styleBox).setName(t("superMd.conv.opt.shrink")).addToggle((tg) => tg.setValue(st.shrink).onChange((v) => put({ shrink: v })));

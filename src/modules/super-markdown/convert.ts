@@ -14,7 +14,7 @@ import type { CanvasFileData } from "../../data/json-canvas";
 import { buildStructure } from "../canvas-markdown/structure";
 import type { OutlineItem } from "../canvas-markdown/outline";
 import type { MdBlock } from "./blocks";
-import { resolveAnchor, type InkAnchor } from "./ink";
+import { blockAnchor, resolveAnchor, type InkAnchor } from "./ink";
 import { subtreeEnd } from "./outline-edit";
 
 export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid"] as const;
@@ -51,10 +51,27 @@ export interface ConvStyle {
 	by: "column" | "family";
 	/** Borders and connectors (px). */
 	border: number;
+	/** 23 Dec (session 6). Levels shown in the part (0: the whole hierarchy); what is deeper goes on after it as `rest` says. */
+	depth: number;
+	/** How the sub-outlines cut from the part go on (only the view: the note's indents never change). */
+	rest: RestMode;
+	/** Column table: entries in one column, then it goes on in the next; columns in one row, then a new row. */
+	perColumn: number;
+	perRow: number;
+	/** The sign after a box whose sub-outline goes on outside the part (a tap goes there). */
+	linkMark: string;
 }
 
+/**
+ * What follows a part for the sub-outlines cut from it: as an outline from the left edge, as
+ * headings from the edge, with a symbol, in the box's color, at their own indent, or in a
+ * section of their own (shown alone through the box's link).
+ */
+export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "section"] as const;
+export type RestMode = (typeof REST_MODES)[number];
+
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5 } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -88,6 +105,21 @@ export interface Conv {
 	snap?: string;
 	/** The canvas read back as it was written (a canvas only saved again, not changed, writes nothing). */
 	base?: string;
+	/** 23 Dec (session 6). A box's own choices, by its block's key (`cellKey`): its branch out of the part, its color. */
+	cells?: Record<string, CellOpts>;
+}
+
+export interface CellOpts {
+	/** Its sub-outline goes on outside the part (as the part's `rest` says), with a link both ways. */
+	cut?: boolean;
+	/** Its own color (over the level or family color). */
+	color?: string;
+}
+
+/** The key a box's own choices are kept by (its text's key and which of the same). */
+export function cellKey(blocks: readonly MdBlock[], i: number): string {
+	const a = blockAnchor(blocks, i) as { b: string; n: number };
+	return `${a.n}:${a.b}`;
 }
 
 /** What a card on the part's canvas was in the note: its kind, heading level, and the start of its line (marker, checkbox). */
@@ -123,6 +155,14 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (r.by === "column" || r.by === "family") out.by = r.by;
 	const border = num(r.border, 0, 8);
 	if (border !== undefined) out.border = border;
+	const depth = num(r.depth, 0, 12);
+	if (depth !== undefined) out.depth = Math.round(depth);
+	if (REST_MODES.includes(r.rest as RestMode)) out.rest = r.rest as RestMode;
+	const pc = num(r.perColumn, 1, 50);
+	if (pc !== undefined) out.perColumn = Math.round(pc);
+	const pr = num(r.perRow, 1, 20);
+	if (pr !== undefined) out.perRow = Math.round(pr);
+	if (typeof r.linkMark === "string" && r.linkMark.length <= 12) out.linkMark = r.linkMark;
 	return out;
 }
 
@@ -157,6 +197,18 @@ export function readConvs(raw: unknown): Conv[] {
 		if (r.cards && typeof r.cards === "object") conv.cards = r.cards as Record<string, CardOrigin>;
 		if (typeof r.snap === "string") conv.snap = r.snap;
 		if (typeof r.base === "string") conv.base = r.base;
+		if (r.cells && typeof r.cells === "object") {
+			const cells: Record<string, CellOpts> = {};
+			for (const [k, v] of Object.entries(r.cells as Record<string, unknown>)) {
+				const o = v as Partial<CellOpts> | null;
+				if (!o || typeof o !== "object") continue;
+				const c: CellOpts = {};
+				if (o.cut === true) c.cut = true;
+				if (typeof o.color === "string" && o.color.length < 40) c.color = o.color;
+				if (Object.keys(c).length) cells[k] = c;
+			}
+			if (Object.keys(cells).length) conv.cells = cells;
+		}
 		out.push(conv);
 	}
 	return out;
@@ -227,7 +279,9 @@ export interface ConvNode {
 function rank(b: MdBlock): number {
 	if (b.kind === "heading") return b.level ?? 1;
 	if (b.kind === "item") return 10 + (b.depth ?? 0);
-	return 100;
+	// 23 Dec: a paragraph at the left edge after a list belongs to the heading, not to the list's last
+	// item (an indented one goes on that item).
+	return /^\S/.test(b.text) ? 10 : 100;
 }
 
 /** The tree of blocks [from, to): a root of its own (i = -1) unless the part has a single top. */
@@ -251,6 +305,32 @@ export function convTree(blocks: readonly MdBlock[], from: number, to: number): 
 	};
 	setDepth(top, 0);
 	return top;
+}
+
+/**
+ * The part's tree as shown (23 Dec, session 6): levels past `depth` (0: all) and the branches of
+ * boxes cut on their own are taken out. `cuts` are the shown boxes whose sub-outline goes on
+ * outside the part, in the note's order; `rest` each block taken out, with the box it hangs from.
+ */
+export function pruneTree(tree: ConvNode, depth: number, cut: (i: number) => boolean = () => false): { tree: ConvNode; cuts: number[]; rest: Map<number, number> } {
+	const base = tree.i < 0 ? 1 : 0;
+	const cuts: number[] = [];
+	const rest = new Map<number, number>();
+	const drop = (n: ConvNode, from: number) => {
+		rest.set(n.i, from);
+		n.children.forEach((c) => drop(c, from));
+	};
+	const copy = (n: ConvNode): ConvNode => {
+		const level = n.depth - base;
+		const stop = n.i >= 0 && n.children.length > 0 && ((depth > 0 && level >= depth - 1) || cut(n.i));
+		if (stop) {
+			cuts.push(n.i);
+			n.children.forEach((c) => drop(c, n.i));
+			return { i: n.i, depth: n.depth, children: [] };
+		}
+		return { i: n.i, depth: n.depth, children: n.children.map(copy) };
+	};
+	return { tree: copy(tree), cuts, rest };
 }
 
 /** Every node of a tree, the root first. */

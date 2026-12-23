@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
 import { blockAnchor } from "./ink";
-import { allNodes, canvasToLines, convCanvas, convRanges, convTree, familyColors, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
+import { allNodes, canvasToLines, cellKey, convCanvas, convRanges, convTree, familyColors, pruneTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
 
 const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles", "", "## Valves", "", "- Mitral", "", "# Next", "", "Other."].join("\n");
 const blocks = parseBlocks(note);
@@ -128,5 +128,35 @@ describe("convert: the look of tables (23 Dec)", () => {
 		expect(readStyle({ zoomCell: true, shrink: false, start: "margin", paint: "text", by: "column", border: 2.5 })).toEqual({ zoomCell: true, shrink: false, start: "margin", paint: "text", by: "column", border: 2.5 });
 		expect(readStyle({ start: "x", paint: 3, by: "?" })).toEqual({});
 		expect(readStyle({ border: 99 }).border).toBe(8);
+	});
+});
+
+describe("convert: depth and boxes on their own (23 Dec, session 6)", () => {
+	const t = convTree(blocks, at("Heart"), at("Next"));
+	it("past the depth, branches go out of the part, each with the box it hangs from", () => {
+		const p = pruneTree(t, 3);
+		expect(allNodes(p.tree).map((n) => n.i)).not.toContain(at("Right"));
+		expect(p.cuts).toEqual([at("Atria")]);
+		expect(p.rest.get(at("Right"))).toBe(at("Atria"));
+		expect(p.rest.get(at("Left"))).toBe(at("Atria"));
+		expect(pruneTree(t, 0).cuts).toEqual([]);
+	});
+	it("a box's branch on its own leaves the rest whole", () => {
+		const p = pruneTree(t, 0, (i) => i === at("Atria"));
+		expect(p.cuts).toEqual([at("Atria")]);
+		expect(allNodes(p.tree).map((n) => n.i)).toContain(at("Mitral"));
+		expect(p.rest.has(at("Mitral"))).toBe(false);
+	});
+	it("a paragraph at the edge after a list belongs to the heading, not to the last item", () => {
+		const b2 = parseBlocks("# H\n\n- a\n\t- b\n\nAfter.\n");
+		const t2 = convTree(b2, 0, b2.length);
+		expect(t2.children.map((c) => b2[c.i]!.body)).toEqual(["a", "After."]);
+	});
+	it("boxes' own choices are kept and read back", () => {
+		const key = cellKey(blocks, at("Atria"));
+		const raw = [{ id: "1", a: blockAnchor(blocks, at("Chambers")), z: blockAnchor(blocks, at("Left")), kind: "table", cells: { [key]: { cut: true, color: "#123456" }, bad: { x: 1 } }, opts: { depth: 2, rest: "section", perColumn: 4 } }];
+		const [c] = readConvs(JSON.parse(JSON.stringify(raw)));
+		expect(c!.cells).toEqual({ [key]: { cut: true, color: "#123456" } });
+		expect(c!.opts).toEqual({ depth: 2, rest: "section", perColumn: 4 });
 	});
 });
