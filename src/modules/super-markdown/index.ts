@@ -7,7 +7,7 @@
  */
 import { Component, MarkdownRenderer, MarkdownView, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 import { superMdHost } from "./api";
-import { MdSurface } from "./surface";
+import { BOX_STYLES, MARKER_KINDS, MdSurface } from "./surface";
 import { defineModule } from "../../core/module";
 import { PAPER_FORMATS } from "../paper/layout";
 import { inkPath } from "./ink";
@@ -18,7 +18,7 @@ import { TEXT_PRESETS, readPreset } from "./presets";
 import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle, type RestMode } from "./convert";
 
 const BUTTON_CLASS = "opc-smd-switch";
-const TOOLS: SmdTool[] = ["text", "select", "pen", "highlighter", "eraser"];
+const TOOLS: SmdTool[] = ["text", "select", "pen", "highlighter", "eraser", "marker"];
 const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
@@ -77,6 +77,9 @@ const DEFAULTS: SuperMdSettings = {
 	smartDivider: true,
 	markWidth: 1.5,
 	underlineStyle: "single",
+	markKind: "underline",
+	boxStyle: "round",
+	markFill: "none",
 	reanchor: true,
 	zoomMode: "alone",
 	widthMode: "fit",
@@ -155,6 +158,9 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			smartDivider: typeof s.smartDivider === "boolean" ? s.smartDivider : d.smartDivider,
 			markWidth: num(s.markWidth, 0.5, 8, d.markWidth),
 			underlineStyle: s.underlineStyle === "double" || s.underlineStyle === "wavy" ? s.underlineStyle : "single",
+			markKind: (MARKER_KINDS as readonly string[]).includes(s.markKind as string) ? (s.markKind as SuperMdSettings["markKind"]) : d.markKind,
+			boxStyle: (BOX_STYLES as readonly string[]).includes(s.boxStyle as string) ? (s.boxStyle as SuperMdSettings["boxStyle"]) : d.boxStyle,
+			markFill: s.markFill === "yellow" || s.markFill === "auto" ? s.markFill : "none",
 			reanchor: typeof s.reanchor === "boolean" ? s.reanchor : d.reanchor,
 			zoomMode: s.zoomMode === "hide" ? "hide" : "alone",
 			widthMode: s.widthMode === "text" || s.widthMode === "free" ? s.widthMode : "fit",
@@ -662,6 +668,18 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 				.setValue(ctx.settings.underlineStyle)
 				.onChange((v) => void ctx.updateSettings({ underlineStyle: v === "double" || v === "wavy" ? v : "single" })),
 		);
+		// Session 9: boxes' border and the background of boxes, half boxes and circles.
+		new Setting(el).setName(t("superMd.boxStyle.name")).addDropdown((d) => {
+			for (const b of BOX_STYLES) d.addOption(b, t(`superMd.boxStyle.${b}`));
+			d.setValue(ctx.settings.boxStyle).onChange((v) => void ctx.updateSettings({ boxStyle: (BOX_STYLES as readonly string[]).includes(v) ? (v as SuperMdSettings["boxStyle"]) : "round" }));
+		});
+		new Setting(el)
+			.setName(t("superMd.markFill.name"))
+			.setDesc(t("superMd.markFill.desc"))
+			.addDropdown((d) => {
+				for (const f of ["none", "yellow", "auto"] as const) d.addOption(f, t(`superMd.markFill.${f}`));
+				d.setValue(ctx.settings.markFill).onChange((v) => void ctx.updateSettings({ markFill: v === "yellow" || v === "auto" ? v : "none" }));
+			});
 		new Setting(el)
 			.setName(t("superMd.reanchor.name"))
 			.setDesc(t("superMd.reanchor.desc"))

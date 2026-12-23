@@ -974,3 +974,20 @@ body.opc-mod-super-markdown .opc-smd-block[data-look="lead"] {
 body.opc-mod-super-markdown .opc-smd-note-room :is(.opc-smd-note-button, .opc-smd-line-note) {
 	display: none;
 }
+
+/* Session 9: the menu of word marks (by a tapped mark or after the lasso). */
+body.opc-mod-super-markdown .opc-smd-mark-menu {
+	position: absolute;
+	min-width: 240px;
+	max-width: 300px;
+	overflow: auto;
+}
+body.opc-mod-super-markdown .opc-smd-mark-menu .opc-smd-pop-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 2px 6px;
+}
+body.opc-mod-super-markdown .opc-smd-dot.is-none {
+	background: linear-gradient(135deg, transparent 45%, #e03131 45%, #e03131 55%, transparent 55%), var(--background-primary, #fff);
+}

@@ -22,7 +22,7 @@ export interface InkStroke extends Stroke {
 	w?: { q: string; n: number; dx: number; dy: number; h?: number };
 }
 
-export const MARK_KINDS = ["box", "ellipse", "underline", "highlight", "divider"] as const;
+export const MARK_KINDS = ["box", "ellipse", "underline", "highlight", "divider", "halfbox"] as const;
 
 /** Phase 7: a mark tied to words of a block (drawn from where the words are now). */
 export interface WordMark {
@@ -37,8 +37,13 @@ export interface WordMark {
 	color: string;
 	/** Line width at a 16 px text (it grows with the text). */
 	size: number;
-	/** Underline: single, double or wavy. */
+	/** Underline: single, double or wavy. Box: round, sharp, dashed or double. */
 	style?: string;
+	/** Session 9: a background (box, half box, ellipse). */
+	fill?: string;
+	/** Session 9: lines inside the mark between syllables (characters of `q` from its start), and each piece's own background. */
+	cuts?: number[];
+	segs?: (string | null)[];
 }
 
 export interface InkFile {
@@ -81,6 +86,9 @@ export function readInk(raw: unknown): InkFile {
 				color: typeof r.color === "string" ? r.color : "#e03131",
 				size: typeof r.size === "number" && r.size > 0 ? r.size : 1.5,
 				...(typeof r.style === "string" ? { style: r.style } : {}),
+				...(typeof r.fill === "string" ? { fill: r.fill } : {}),
+				...(Array.isArray(r.cuts) && r.cuts.every((c) => typeof c === "number") ? { cuts: [...new Set(r.cuts as number[])].filter((c) => c > 0 && c < (r.q as string).length).sort((x, y) => x - y) } : {}),
+				...(Array.isArray(r.segs) ? { segs: (r.segs as unknown[]).map((c) => (typeof c === "string" ? c : null)) } : {}),
 			});
 		}
 	const notes = raw && typeof raw === "object" ? readNoteAnchors((raw as { notes?: unknown }).notes, readInk) : [];

@@ -5,12 +5,13 @@
  * - a closed loop round words: a box (square-ish loop) or an ellipse (round loop);
  * - a line just under words: an underline, as in a word processor, from the first to the last;
  * - a line through the middle of words, or a scribble over them: a highlight;
- * - a vertical stroke (a zig-zag or a straight one) across a line of text: a divider between two words.
+ * - a vertical stroke (a zig-zag or a straight one) across a line of text: a divider between two words;
+ * - an open bracket over words (up, across above them, down: ⊓): a half box (session 9).
  * Anything else stays a free stroke.
  */
 import { inPolygon } from "../../geometry/ink";
 
-export type MarkKind = "box" | "ellipse" | "underline" | "highlight" | "divider";
+export type MarkKind = "box" | "ellipse" | "underline" | "highlight" | "divider" | "halfbox";
 
 /** A word of a block, where it is (sheet px) and its characters in the block's text [start, end). */
 export interface WordBox {
@@ -109,6 +110,17 @@ export function recognize(pts: readonly Pt[], words: readonly WordBox[], em: num
 		if (inside.length) {
 			const fill = area(pts) / Math.max(1, b.w * b.h);
 			return { kind: fill > 0.84 ? "box" : "ellipse", ...span(inside) };
+		}
+	}
+	// Session 9: up, across above words and down again (open at the bottom): a half box round them.
+	if (kinds.box && !closed && b.w > em * 0.8 && b.h > em * 0.5) {
+		const low = b.minY + b.h * 0.55;
+		const ends = first.y > low && last.y > low && Math.abs(first.x - last.x) > b.w * 0.6;
+		const mid = pts.filter((p) => p.x > b.minX + b.w * 0.25 && p.x < b.maxX - b.w * 0.25);
+		const high = mid.length > 0 && mid.filter((p) => p.y < b.minY + b.h * 0.35).length >= mid.length * 0.7;
+		if (ends && high) {
+			const inside = words.filter((w) => w.x + w.w / 2 > b.minX && w.x + w.w / 2 < b.maxX && w.y + w.h / 2 > b.minY && w.y + w.h / 2 < b.maxY + em * 0.6);
+			if (inside.length) return { kind: "halfbox", ...span(inside) };
 		}
 	}
 	const rx = reversals(pts, "x", em * 0.3);
