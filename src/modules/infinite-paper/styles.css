@@ -504,30 +504,6 @@ body.opc-mod-infinite-paper .opc-paper-zone.is-active {
 	color: var(--text-on-accent);
 	border-color: var(--interactive-accent);
 }
-/* "Group with this" fills up while the finger stays on it: it groups only once full. */
-body.opc-mod-infinite-paper .opc-paper-zone[data-pick="group"].is-active {
-	background: linear-gradient(to right, var(--interactive-accent) 50%, var(--background-secondary) 50%) right / 200% 100% no-repeat;
-	color: var(--text-normal);
-	animation: opc-paper-arm 0.4s linear forwards;
-}
-@keyframes opc-paper-arm {
-	to {
-		background-position: left;
-		color: var(--text-on-accent);
-	}
-}
-/* "Place it here": a bar along a side of the card under the finger (as the grid's drop line). */
-body.opc-mod-infinite-paper .opc-paper-zone.opc-paper-place {
-	padding: 0;
-	border-radius: 4px;
-	background: color-mix(in srgb, var(--interactive-accent) 35%, transparent);
-	border: 1px solid var(--interactive-accent);
-	box-shadow: none;
-}
-body.opc-mod-infinite-paper .opc-paper-zone.opc-paper-place.is-active {
-	background: var(--interactive-accent);
-}
-
 /* A card's background: squares, lines or dots (x-opc.cardPattern), like the paper's sheets. */
 [data-opc-pattern] .canvas-node-container {
 	--opc-rule: color-mix(in srgb, var(--text-muted) 28%, transparent);
@@ -595,39 +571,6 @@ body.opc-mod-infinite-paper .opc-paper-hang-dot {
 .opc-paper-dragging .canvas-menu-container {
 	visibility: hidden;
 	pointer-events: none;
-}
-
-/* The frame or group last tapped: its outline and the handles that make it wider or taller. */
-body.opc-mod-infinite-paper .opc-paper-box-size {
-	position: absolute;
-	inset: 0;
-	z-index: 2;
-	pointer-events: none;
-}
-body.opc-mod-infinite-paper .opc-paper-box-outline {
-	position: absolute;
-	box-sizing: border-box;
-	border: 2px dashed var(--interactive-accent);
-	border-radius: 8px;
-}
-body.opc-mod-infinite-paper .opc-paper-box-handle {
-	position: absolute;
-	width: 22px;
-	height: 22px;
-	margin: -11px 0 0 -11px;
-	border-radius: 50%;
-	background: var(--interactive-accent);
-	border: 2px solid var(--background-primary);
-	pointer-events: auto;
-	touch-action: none;
-	cursor: ew-resize;
-}
-body.opc-mod-infinite-paper .opc-paper-box-handle.is-bottom {
-	cursor: ns-resize;
-}
-body.opc-mod-infinite-paper .opc-paper-box-handle.is-corner {
-	border-radius: 4px;
-	cursor: nwse-resize;
 }
 
 /* The map's "+" beside a selected card: a child, a sibling (as on the board). */
