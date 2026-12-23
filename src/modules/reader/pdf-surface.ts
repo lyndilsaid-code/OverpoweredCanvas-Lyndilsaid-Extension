@@ -6,7 +6,7 @@ import { logTrace } from "../../core/log";
  * areas in PDF units), so links work both ways with PDF++.
  */
 import { loadPdfJs, type App, type TFile } from "obsidian";
-import { snapToWords, textRects } from "./text-rects";
+import { pickNearSpan, snapToWords, textRects } from "./text-rects";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
@@ -379,18 +379,20 @@ export class PdfSurface implements Surface {
 			if (!p.drawn || !p.spans.length) continue;
 			const box = p.el.getBoundingClientRect();
 			if (y < box.top - 4 || y > box.bottom + 4 || x < box.left - 40 || x > box.right + 40) continue;
-			let best: { span: HTMLElement; r: DOMRect; d: number } | null = null;
+			// The line first, then the word on it (23 Dec: a pen that underlines runs a little under the
+			// words, and a taller blank span of the line beside it won on height alone: the end jumped
+			// back to it and the underline was cut, or nothing was underlined).
+			const boxes: { span: HTMLElement; r: DOMRect; dy: number; dx: number }[] = [];
 			for (const span of p.spans) {
 				const text = span.firstChild;
-				if (!text?.textContent) continue;
+				if (!text?.textContent?.trim()) continue;
 				const r = span.getBoundingClientRect();
 				if (r.width < 0.5 || r.height < 0.5) continue;
 				const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
 				const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-				// The line first: a word on the same line beats a nearer one above or below.
-				const d = dy * 1000 + dx;
-				if (!best || d < best.d) best = { span, r, d };
+				boxes.push({ span, r, dy, dx });
 			}
+			const best = pickNearSpan(boxes);
 			if (!best) return null;
 			const text = best.span.firstChild!;
 			const len = text.textContent?.length ?? 0;
@@ -653,6 +655,16 @@ export class PdfSurface implements Surface {
 		return { anchor: `page=${p.n}&selection=${start[0]},${start[1]},${end[0]},${end[1]}`, text, rect: range.getBoundingClientRect() };
 	}
 
+	/** A place of these words on a page that is drawn now (null otherwise). */
+	placeOfSelection(page: number, sel: [number, number, number, number]): SelectionPlace | null {
+		const p = this.pages[page - 1];
+		if (!p?.items) return null;
+		const range = this.rangeOf(p, sel);
+		const text = this.textOf(`page=${page}&selection=${sel.join(",")}`);
+		if (!range || !text) return null;
+		return { anchor: `page=${page}&selection=${sel.join(",")}`, text, rect: range.getBoundingClientRect() };
+	}
+
 	/** The words of a place on a page drawn now (null when the page is not drawn). */
 	textOf(anchor: Anchor): string | null {
 		const n = anchorPage(anchor);
@@ -811,3 +823,4 @@ export class PdfSurface implements Surface {
 		this.el.remove();
 	}
 }
+

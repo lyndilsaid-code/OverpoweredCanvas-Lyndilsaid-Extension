@@ -270,3 +270,8 @@ export function briefText(text: string, words = 6): string {
 	const list = plain.split(" ").filter(Boolean);
 	return list.length > words ? `${list.slice(0, words).join(" ")}…` : list.join(" ");
 }
+
+/** A quote of a book nested under another entry (a child an arrow gave it). */
+export function isNestedQuote(entry: DrawerEntry): boolean {
+	return entry.kind === "item" && entry.depth > 0 && /#(page=\d+&|cfi=)/.test(entry.text);
+}

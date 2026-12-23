@@ -836,15 +836,16 @@ body.opc-mod-reader .opc-reader-hl.is-underline {
 	mix-blend-mode: normal;
 	border-bottom: var(--opc-ul-w, 5px) solid var(--opc-ul);
 }
+/* Fully grey (23 Dec: the line of a link from a note still showed its old color under it) */
 body.opc-mod-reader .opc-reader-hl.is-underline.is-arrowed {
 	border-bottom-color: #8c8c8c;
+	--opc-hl-line: #8c8c8c;
+}
+body.opc-mod-reader .opc-reader-hl.is-underline.is-linked {
+	box-shadow: none;
 }
 body.opc-mod-reader .opc-reader-hl.is-underline.is-picked {
 	background: hsla(var(--interactive-accent-hsl), 0.15);
-}
-body.opc-mod-reader .opc-reader-live.is-underline .opc-reader-live-box {
-	background: transparent;
-	border-bottom: var(--opc-ul-w, 5px) solid var(--interactive-accent);
 }
 
 /* A square on an arrow's way (an arrow let go in the empty page) */

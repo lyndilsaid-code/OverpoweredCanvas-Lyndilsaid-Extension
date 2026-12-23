@@ -91,6 +91,25 @@ export function anchorSelection(anchor: Anchor): [number, number, number, number
 	return m ? [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] : null;
 }
 
+/** Whether two PDF text selections share letters (begin and end as anchorSelection gives them). */
+type Sel = readonly [number, number, number, number];
+export function selectionsOverlap(a: Sel, b: Sel): boolean {
+	const before = (x0: number, x1: number, y0: number, y1: number) => x0 < y0 || (x0 === y0 && x1 < y1);
+	// a starts before b ends, and b starts before a ends.
+	return before(a[0], a[1], b[2], b[3]) && before(b[0], b[1], a[2], a[3]);
+}
+
+/** The smallest selection that holds all of these. */
+export function selectionUnion(first: Sel, rest: readonly Sel[]): [number, number, number, number] {
+	const list = [first, ...rest];
+	let [a, b, c, d] = first;
+	for (const s of list) {
+		if (s[0] < a || (s[0] === a && s[1] < b)) [a, b] = [s[0], s[1]];
+		if (s[2] > c || (s[2] === c && s[3] > d)) [c, d] = [s[2], s[3]];
+	}
+	return [a, b, c, d];
+}
+
 /** A PDF area in PDF units (left, bottom, right, top). */
 export function anchorRect(anchor: Anchor): [number, number, number, number] | null {
 	const m = /(?:^|&)rect=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)/.exec(anchor);

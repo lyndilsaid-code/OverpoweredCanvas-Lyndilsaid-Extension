@@ -100,6 +100,15 @@ export class HighlightStore {
 		return made;
 	}
 
+	/** A highlight now covers other words (its id, color, arrows stay). */
+	reanchor(id: string, anchor: Anchor, text: string): void {
+		const h = this.get(id);
+		if (!h) return;
+		h.anchor = anchor;
+		h.text = text;
+		void this.save();
+	}
+
 	update(id: string, patch: Partial<Pick<Highlight, "color">>): void {
 		const h = this.get(id);
 		if (!h) return;

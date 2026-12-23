@@ -59,3 +59,12 @@ describe("short text in the drawer", () => {
 		expect(briefText("![[pic.png]] ([[B.pdf#page=1&rect=1,2,3,4|📖]])")).toBe("pic.png");
 	});
 });
+
+import { isNestedQuote } from "./items";
+describe("isNestedQuote (children shown short, 23 Dec)", () => {
+	it("a book quote under another entry", () => {
+		expect(isNestedQuote({ line: 1, depth: 1, kind: "item", text: "[[Book.pdf#page=3&selection=1,0,1,4|📖]] words" })).toBe(true);
+		expect(isNestedQuote({ line: 0, depth: 0, kind: "item", text: "[[Book.pdf#page=3&selection=1,0,1,4|📖]] words" })).toBe(false);
+		expect(isNestedQuote({ line: 1, depth: 1, kind: "item", text: "plain words" })).toBe(false);
+	});
+});
