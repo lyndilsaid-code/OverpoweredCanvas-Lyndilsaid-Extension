@@ -79,9 +79,11 @@ export interface SurfaceSettings {
 	book: boolean;
 	/** Book mode: headings up to this level run across the page. */
 	bookLevel: number;
-	pageFlow: "down" | "across";
+	pageFlow: "down" | "across" | "three";
 	/** Room between columns (mm). */
 	colGap: number;
+	/** Book mode: how tall a row of columns gets (share of the page's text height) before the text goes on in a new row. */
+	bookRow: number;
 	/** Phase 5: the look of each kind of converted part, and what a tap on a part (not on a box) does. */
 	convStyles: Record<ConvKind, ConvStyle>;
 	convTap: "open" | "none";
@@ -334,7 +336,7 @@ export class MdSurface {
 	/** Each block's section index, depth and color slot. */
 	levels: LevelInfo[] = [];
 	private views: (BlockView | null)[] = [];
-	private flow: SectionFlow = { placed: [], sheets: [], pieces: [], fillers: [] };
+	private flow: SectionFlow = { placed: [], sheets: [], pieces: [], fillers: [], rules: [] };
 	/** Where each sheet is (sheet px, from the first sheet's corner). */
 	private pos: { x: number; y: number }[] = [];
 	/** The page formats of the last layout (the note's own first). */
@@ -643,6 +645,7 @@ export class MdSurface {
 				gap: Math.round(s.colGap * PX_PER_MM),
 				book: lay.book ?? s.book,
 				bookLevel: s.bookLevel,
+				rowShare: lay.bookRow ?? s.bookRow,
 			};
 		};
 		const docLandscape = lay.landscape ?? s.landscape;
@@ -722,7 +725,8 @@ export class MdSurface {
 				return { kind: "para" as const, indent: 0, width: Math.max(room, natural * scale), height: Math.ceil((cv?.height ?? 0) * scale) + Math.round(em * 1.6), section, fill: s.fillGaps };
 			}
 			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
-			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading" };
+			const starts = b.kind !== "heading" && (b.kind !== "item" || (b.depth ?? 0) === 0);
+			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading", starts };
 		});
 		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
 		// Heights at their width (wherever the blocks are, their layout size is the same).
@@ -733,7 +737,8 @@ export class MdSurface {
 		});
 		const flow = flowSections(items, formats, em);
 		this.flow = flow;
-		this.pos = sheetPositions(flow.sheets, s.gap, this.across());
+		this.pos = sheetPositions(flow.sheets, s.gap, this.across(), this.three());
+		this.sheetEls.forEach((el, i) => el.toggleClass("is-in-three", this.three() && i % 3 > 0));
 		// Sheets: as many as needed.
 		while (this.sheetEls.length < flow.sheets.length) {
 			const el = this.desk.createDiv({ cls: "opc-smd-sheet markdown-rendered" });
@@ -847,6 +852,27 @@ export class MdSurface {
 			sheet.appendChild(copy);
 			this.pieceEls.push(copy);
 		}
+		// Book mode lines, each in its heading's color.
+		const colors = new Map<number, string>();
+		const colorOf = (g: number) => {
+			if (!colors.has(g)) {
+				const h = g >= 0 ? this.views[g]?.body.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6") : null;
+				colors.set(g, h ? getComputedStyle(h).color : "");
+			}
+			return colors.get(g)!;
+		};
+		for (const r of this.flow.rules) {
+			const sheet = this.sheetEls[r.sheet];
+			if (!sheet) continue;
+			const el = sheet.createDiv({ cls: `opc-smd-rule is-${r.kind}`, attr: { "aria-hidden": "true" } });
+			el.style.left = `${r.x}px`;
+			el.style.top = `${r.y}px`;
+			if (r.kind === "column") el.style.height = `${r.len}px`;
+			else el.style.width = `${r.len}px`;
+			const c = colorOf(r.group);
+			if (c) el.style.setProperty("--opc-smd-rule", c);
+			this.pieceEls.push(el);
+		}
 		for (const f of this.flow.fillers) {
 			const sheet = this.sheetEls[f.sheet];
 			if (!sheet) continue;
@@ -883,6 +909,11 @@ export class MdSurface {
 		return Math.max(320, Math.round(w - Math.min(24, w * 0.04) * 2));
 	}
 
+	/** Three pages side by side, like one landscape page in three big columns (rows of three going down). */
+	private three(): boolean {
+		return !this.across() && (this.inkFile.layout?.three ?? this.settings.pageFlow === "three");
+	}
+
 	/** Pages go side by side (else one under the other). */
 	private across(): boolean {
 		return this.inkFile.layout?.across ?? this.settings.pageFlow === "across";
@@ -916,6 +947,17 @@ export class MdSurface {
 		const sheet = keepPlace ? this.sheetAt(this.cam.x + this.el.clientWidth / 2 / this.cam.z, this.cam.y + this.el.clientHeight / 2 / this.cam.z) : 0;
 		const sh = this.flow.sheets[sheet];
 		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		if (this.three()) {
+			// The row of three pages fills the width.
+			const row = Math.floor(sheet / 3) * 3;
+			const first = this.pos[row] ?? at;
+			let right = first.x;
+			for (let k = row; k < Math.min(row + 3, this.flow.sheets.length); k++) right = Math.max(right, (this.pos[k]?.x ?? 0) + (this.flow.sheets[k]?.width ?? 0));
+			const z3 = Math.max(MIN_ZOOM, (w - pad * 2) / Math.max(1, right - first.x));
+			this.cam = { x: first.x - pad / z3, y: first.y - pad / z3, z: z3 };
+			this.place();
+			return;
+		}
 		const z = Math.max(MIN_ZOOM, (w - pad * 2) / (sh?.width ?? this.page().width));
 		this.cam = { x: at.x - pad / z, y: at.y - pad / z, z };
 		this.place();
@@ -978,8 +1020,14 @@ export class MdSurface {
 	private fitZoom(): number {
 		const w = this.el.clientWidth || 800;
 		const pad = Math.min(24, w * 0.04);
-		const widest = Math.max(1, ...this.flow.sheets.map((sh) => sh.width));
-		return Math.max(MIN_ZOOM, (w - pad * 2) / widest);
+		let left = Infinity;
+		let right = 0;
+		this.flow.sheets.forEach((sh, i) => {
+			const at = this.pos[i] ?? { x: 0, y: 0 };
+			left = Math.min(left, at.x);
+			right = Math.max(right, at.x + sh.width);
+		});
+		return Math.max(MIN_ZOOM, (w - pad * 2) / Math.max(1, right - (Number.isFinite(left) ? left : 0)));
 	}
 
 	/** The text size (px at 100 %): the setting times the size multiplier. */
@@ -3188,8 +3236,15 @@ export class MdSurface {
 			const cols = row(t("superMd.page.columns"));
 			for (const n of [1, 2, 3]) choice(cols, String(n), docCols === n, () => this.setLayout({ columns: n }), `opc-smd-doc-cols-${n}`);
 			const flow = row(t("superMd.page.flow"));
-			choice(flow, t("superMd.page.down"), !across, () => this.setLayout({ across: false }), "opc-smd-flow-down");
-			choice(flow, t("superMd.page.across"), across, () => this.setLayout({ across: true }), "opc-smd-flow-across");
+			choice(flow, t("superMd.page.down"), !across && !this.three(), () => this.setLayout({ across: false, three: false }), "opc-smd-flow-down");
+			choice(flow, t("superMd.page.across"), across, () => this.setLayout({ across: true, three: false }), "opc-smd-flow-across");
+			choice(flow, t("superMd.page.three"), this.three(), () => {
+				this.setLayout({ across: false, three: true });
+				this.fitWidth();
+			}, "opc-smd-flow-three");
+			const rowH = row(t("superMd.page.bookRow"));
+			const share = lay.bookRow ?? s.bookRow;
+			for (const v of [1, 0.75, 0.5, 0.33]) choice(rowH, t(`superMd.page.row.${String(v).replace(".", "")}` as never), Math.abs(share - v) < 0.01, () => this.setLayout({ bookRow: v }), `opc-smd-book-row-${String(v).replace(".", "")}`);
 			const bk = row(t("superMd.page.book"));
 			choice(bk, t("superMd.page.bookOff"), !book, () => this.setLayout({ book: false }), "opc-smd-book-off");
 			choice(bk, t("superMd.page.bookOn"), book, () => this.setLayout({ book: true, ...(docCols < 2 ? { columns: 2 } : {}) }), "opc-smd-book-on");

@@ -706,3 +706,35 @@ body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-margin-value {
 	align-self: center;
 	font-variant-numeric: tabular-nums;
 }
+
+/* Book mode (23 Dec): lines in the color of the section's heading. */
+body.opc-mod-super-markdown .opc-smd-rule {
+	position: absolute;
+	pointer-events: none;
+	--opc-smd-rule: var(--text-faint);
+}
+body.opc-mod-super-markdown .opc-smd-rule.is-section {
+	height: 0;
+	border-top: 3px solid var(--opc-smd-rule);
+	transform: translateY(-1.5px);
+}
+body.opc-mod-super-markdown .opc-smd-rule.is-row {
+	height: 0;
+	border-top: 1.5px solid var(--opc-smd-rule);
+	opacity: 0.75;
+}
+body.opc-mod-super-markdown .opc-smd-rule.is-column {
+	width: 0;
+	border-left: 1.5px solid var(--opc-smd-rule);
+	opacity: 0.55;
+}
+body.opc-mod-super-markdown .opc-smd-rule.is-block {
+	height: 0;
+	border-top: 1.5px dashed var(--opc-smd-rule);
+	opacity: 0.55;
+}
+
+/* Three pages side by side (23 Dec): they touch, like one landscape page in three big columns. */
+body.opc-mod-super-markdown .opc-smd-sheet.is-in-three {
+	border-left: 1px solid var(--background-modifier-border);
+}

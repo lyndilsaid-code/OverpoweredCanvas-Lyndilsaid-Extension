@@ -104,3 +104,40 @@ describe("page breaks (23 Dec)", () => {
 		expect(pickCut([20, 40], 100, 0, 10, 16)).toBe(0);
 	});
 });
+
+describe("book mode, redone (23 Dec)", () => {
+	const lines = (h: number, line = 20) => () => Array.from({ length: Math.floor(h / line) - 1 }, (_, k) => (k + 1) * line);
+	it("columns grow to the column height, then the text goes on in a new row under a line", () => {
+		const f = { ...fmt(2, true), rowShare: 0.25 };
+		// Text height 800: a row is 200 tall. Six blocks of 90: two per column, two columns, then a new row.
+		const items = [item("heading", 40, 0, 1), ...Array.from({ length: 6 }, () => ({ ...item("para", 90), starts: true }))];
+		const r = flowSections(items, [f], 10);
+		const p = r.placed.map((x) => x!);
+		expect(p.slice(1, 5).map((x) => x.x)).toEqual([100, 100, 410, 410]);
+		expect(p[5]!.x).toBe(100);
+		expect(p[5]!.y).toBeGreaterThan(p[2]!.y + p[2]!.h);
+		const kinds = r.rules.map((x) => x.kind);
+		expect(kinds).toContain("row");
+		expect(kinds).toContain("column");
+		expect(kinds).toContain("block");
+		expect(r.rules.every((x) => x.group === 0)).toBe(true);
+	});
+	it("a second heading opens its section with a line of its own color", () => {
+		const r = flowSections([item("heading", 40, 0, 1), item("para", 50), item("heading", 40, 0, 2), item("para", 50)], [fmt(2, true)], 10);
+		const sec = r.rules.filter((x) => x.kind === "section");
+		expect(sec).toHaveLength(1);
+		expect(sec[0]!.group).toBe(2);
+		expect(sec[0]!.y).toBeLessThan(r.placed[2]!.y);
+	});
+	it("in columns a block that does not fit goes on in the next column from a line", () => {
+		const r = flowSections([item("para", 700), { ...item("para", 300), split: true, breaks: lines(300) }], [fmt(2)], 10);
+		const p = r.placed[1]!;
+		expect(p.full).toBe(300);
+		expect(p.x).toBe(100);
+		expect(r.pieces[0]).toMatchObject({ index: 1, sheet: 0, x: 410, y: 100, from: p.h });
+	});
+	it("three pages side by side, in rows going down", () => {
+		const sheets = Array.from({ length: 4 }, () => ({ width: 800, height: 1000 }));
+		expect(sheetPositions(sheets, 40, false, true)).toEqual([{ x: 0, y: 0 }, { x: 800, y: 0 }, { x: 1600, y: 0 }, { x: 0, y: 1040 }]);
+	});
+});

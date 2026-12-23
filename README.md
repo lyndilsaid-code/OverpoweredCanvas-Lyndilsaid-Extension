@@ -401,8 +401,11 @@ indented, as **symbols** (no indent: a symbol whose shape and color change with 
 the level number inside, wrapped lines aligned) or **past the page's edge** (deep levels keep their width; a tap on one
 brings the view there, a tap on a higher level brings it back); one **size of everything** multiplier.
 Pages (the **Pages and columns** button; defaults in the settings): portrait or landscape, 1 to 3 columns, pages going
-down or across, and **book mode** (a heading up to a chosen level runs across the page, the text under it in columns of
-even height, the next heading starts a new row); **from page … on** changes the format from one page onward, like a
+down, across or **3 side by side** (rows of three pages touching, like one landscape page in three big columns), and
+**book mode** (every heading, up to a chosen level, opens a section across the page with a line in its color; the text
+under it goes in columns from left to right up to a chosen column height, then on in a new row below; dashed lines part
+the blocks of text, thin lines the columns and rows, all in the heading's color; a block that does not fit goes on in
+the next column); **from page … on** changes the format from one page onward, like a
 section in a word processor. A note's own choices are kept with its ink, never in its text. The same menu switches
 between **pages** and **continuous** (the whole note on one sheet, no page breaks) and left or **justified** text.
 **Page width** (bar button; also in the settings): *fit the screen* (default: the page fills the screen's width and the

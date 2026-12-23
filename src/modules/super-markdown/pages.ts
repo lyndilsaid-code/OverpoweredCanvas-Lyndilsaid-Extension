@@ -27,6 +27,11 @@ export interface PageFormatSpec {
 	bottom?: number;
 	/** No pages: one sheet as tall as the text. */
 	continuous?: boolean;
+	/**
+	 * Book mode: how tall a row of columns gets before the text goes on in a new row below (share of
+	 * the page's text height, 1 = the whole page).
+	 */
+	rowShare?: number;
 }
 
 export interface SectionItem {
@@ -46,6 +51,23 @@ export interface SectionItem {
 	breaks?: () => number[];
 	/** Moved whole to the next page: the room it leaves is filled with a frame. */
 	fill?: boolean;
+	/** Book mode: it starts a block of text of its own (a paragraph, a top list item), a dashed line above it. */
+	starts?: boolean;
+}
+
+/**
+ * Book mode lines, in the color of the section's heading (`group`, the heading's index): above each
+ * heading (section), between rows of columns of the same heading (row), between columns (column),
+ * between blocks of text in a column (block, dashed).
+ */
+export interface Rule {
+	kind: "section" | "row" | "column" | "block";
+	sheet: number;
+	x: number;
+	y: number;
+	/** Length: across for every kind but `column` (down). */
+	len: number;
+	group: number;
 }
 
 /** The rest of a block split across pages: it shows the block from `from`, `h` tall. */
@@ -79,6 +101,7 @@ export interface SectionFlow {
 	sheets: SheetInfo[];
 	pieces: Piece[];
 	fillers: Filler[];
+	rules: Rule[];
 }
 
 /** Margins of a format. */
@@ -123,6 +146,9 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 	const sheets: SheetInfo[] = [];
 	const pieces: Piece[] = [];
 	const fillers: Filler[] = [];
+	const rules: Rule[] = [];
+	/** The heading the blocks now are under (its index), for the lines' color. */
+	let group = -1;
 	let f = formats[0]!;
 	let sheet = -1;
 	/** How far down the current row starts on this sheet (text area px). */
@@ -201,6 +227,11 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 				top = 0;
 			}
 			placed[i] = { sheet, x, y: topOf(f) + top, w, h: it.height };
+			if (it.kind === "heading") {
+				group = i;
+				// Book mode: a line in the heading's color opens its section.
+				if (f.book && f.columns > 1 && top > 0) rules.push({ kind: "section", sheet, x: f.margin, y: topOf(f) + top - Math.min(gap, em) / 2, len: text, group });
+			}
 			y = top + it.height;
 			grow(y);
 			prev = it.kind;
@@ -226,97 +257,160 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 		const fk = formats[sh.section] ?? formats[0]!;
 		if (fk.continuous) sh.height = Math.max(em * 4, (used[k] ?? 0)) + topOf(fk) + bottomOf(fk);
 	});
-	return { placed, sheets, pieces, fillers };
+	return { placed, sheets, pieces, fillers, rules };
 
-	/** Lays a run out in the columns of the current format, page after page. */
+	/** Lays a run out in the columns of the current format, page after page (book mode: rows of columns). */
 	function placeRun(run: number[]): void {
 		const cw = columnWidth(f);
 		const n = Math.max(1, f.columns);
-		let rest = [...run];
-		let rowTop = y === 0 ? 0 : y + gapBefore(items[rest[0]!]!.kind, prev) * em;
-		while (rest.length) {
+		const book = f.book && n > 1;
+		/** What is left to place: each block from where it goes on (> 0: the rest of a split block). */
+		let queue = run.map((k) => ({ k, from: 0 }));
+		let rowTop = y === 0 ? 0 : y + gapBefore(items[queue[0]!.k]!.kind, prev) * em;
+		const rowGap = em * 1.4;
+		while (queue.length) {
 			let avail = area() - rowTop;
 			if (avail < em * 3 && rowTop > 0) {
-				newSheet(items[rest[0]!]!.section);
+				newSheet(items[queue[0]!.k]!.section);
 				rowTop = 0;
 				avail = area();
 			}
-			const heights = rest.map((k) => items[k]!.height);
-			const total = heights.reduce((a, h, x) => a + h + (x ? gapBefore(items[rest[x]!]!.kind, items[rest[x - 1]!]!.kind) * em : 0), 0);
-			// Book mode: when the run fits on this page, its columns are of even height.
-			let cap = avail;
-			if ((f.book || f.continuous) && total <= n * avail) {
-				cap = Math.max(total / n, ...heights);
-				while (cap < avail && columnsNeeded(rest, cap) > n) cap = Math.min(avail, cap * 1.05 + 1);
+			// Book mode: a row is at most this tall; the text goes on in a new row below it.
+			const tall = book && !f.continuous ? Math.max(em * 4, Math.min(avail, (area() * (f.rowShare ?? 1)))) : avail;
+			const rest = queue.map((q) => items[q.k]!.height - q.from);
+			const total = rest.reduce((a, h, x) => a + h + (x ? gapBefore(items[queue[x]!.k]!.kind, items[queue[x - 1]!.k]!.kind) * em : 0), 0);
+			// When what is left fits in this row, its columns are of even height.
+			let cap = tall;
+			if ((book || f.continuous) && total <= n * tall) {
+				cap = Math.max(total / n, Math.min(tall, Math.max(...rest)));
+				while (cap < tall && columnsNeeded(queue, cap) > n) cap = Math.min(tall, cap * 1.05 + 1);
 			}
-			const used = fill(rest, cap, Math.min(avail, Math.max(cap, avail)), n, cw, rowTop);
-			rest = rest.slice(used.count);
+			const used = fillRow(queue, cap, book ? Math.min(avail, Math.max(cap, tall)) : Math.min(avail, Math.max(cap, avail)), n, cw, rowTop, book);
+			queue = used.rest;
 			y = rowTop + used.bottom;
 			prev = used.last;
-			if (rest.length) {
-				newSheet(items[rest[0]!]!.section);
+			if (!queue.length) break;
+			if (book && y + rowGap + em * 3 <= area()) {
+				// Another row of the same section, under a line.
+				rules.push({ kind: "row", sheet, x: f.margin, y: topOf(f) + y + rowGap / 2, len: f.width - f.margin * 2, group });
+				rowTop = y + rowGap;
+				prev = null;
+			} else {
+				newSheet(items[queue[0]!.k]!.section);
 				rowTop = 0;
 			}
 		}
 	}
 
-	/** How many columns `run` takes when each holds up to `cap`. */
-	function columnsNeeded(run: number[], cap: number): number {
+	/** How many columns what is left takes when each holds up to `cap`. */
+	function columnsNeeded(queue: { k: number; from: number }[], cap: number): number {
 		let cols = 1;
 		let h = 0;
 		let p: BlockKind | null = null;
-		for (const k of run) {
-			const it = items[k]!;
+		for (const q of queue) {
+			const it = items[q.k]!;
+			const rem = it.height - q.from;
 			const g = h === 0 ? 0 : gapBefore(it.kind, p) * em;
-			if (h > 0 && h + g + it.height > cap + 0.5) {
+			if (h > 0 && h + g + rem > cap + 0.5) {
 				cols++;
-				h = it.height;
-			} else h += g + it.height;
+				h = rem;
+			} else h += g + rem;
 			p = it.kind;
 		}
 		return cols;
 	}
 
-	/** Fills up to `n` columns (each up to `cap`, never past `avail`); returns how many blocks went in. */
-	function fill(run: number[], cap: number, avail: number, n: number, cw: number, rowTop: number): { count: number; bottom: number; last: BlockKind | null } {
+	/**
+	 * Fills up to `n` columns of one row (each up to `cap`, the last up to `last`); a block that does
+	 * not fit goes on in the next column from a line, when it may be split. Returns what is left.
+	 */
+	function fillRow(queue: { k: number; from: number }[], cap: number, last: number, n: number, cw: number, rowTop: number, book: boolean): { rest: { k: number; from: number }[]; bottom: number; last: BlockKind | null } {
 		let col = 0;
 		let h = 0;
 		let bottom = 0;
 		let p: BlockKind | null = null;
-		let count = 0;
-		for (const k of run) {
+		const colX = (c: number) => f.margin + c * (cw + f.gap);
+		const place = (k: number, from: number, part: number, top: number) => {
 			const it = items[k]!;
-			const g = h === 0 ? 0 : gapBefore(it.kind, p) * em;
-			const limit = col === n - 1 ? avail : cap;
-			if (h > 0 && h + g + it.height > limit + 0.5) {
-				if (col + 1 >= n) break;
-				col++;
-				h = 0;
-				p = null;
-			}
-			const top = h === 0 ? 0 : h + gapBefore(it.kind, p) * em;
 			const indent = it.width === undefined ? Math.min(it.indent, cw * 0.6) : it.indent;
-			placed[k] = { sheet, x: f.margin + col * (cw + f.gap) + indent, y: topOf(f) + rowTop + top, w: it.width ?? cw - indent, h: it.height };
-			h = top + it.height;
+			const x = colX(col) + indent;
+			const w = it.width ?? cw - indent;
+			const yy = topOf(f) + rowTop + top;
+			if (from === 0) placed[k] = part < it.height - 0.5 ? { sheet, x, y: yy, w, h: part, full: it.height } : { sheet, x, y: yy, w, h: it.height };
+			else pieces.push({ index: k, sheet, x, y: yy, w, h: part, from });
+			// Book mode: a dashed line above a new block of text in the column.
+			if (book && top > 0 && from === 0 && it.starts) rules.push({ kind: "block", sheet, x: colX(col), y: yy - gapBefore(it.kind, p) * em / 2, len: cw, group });
+			h = top + part;
 			bottom = Math.max(bottom, h);
 			grow(rowTop + h);
 			p = it.kind;
-			count++;
-		}
-		// Nothing fitted (a block taller than the page): it goes in alone.
-		if (!count && run.length) {
-			const k = run[0]!;
+		};
+		const nextColumn = (room: number, it: SectionItem) => {
+			if (it.fill && room > em * 3 && !book) fillers.push({ sheet, x: colX(col), y: topOf(f) + rowTop + h, w: cw, h: room });
+			col++;
+			h = 0;
+			p = null;
+		};
+		let idx = 0;
+		let from = queue[0]?.from ?? 0;
+		while (idx < queue.length) {
+			const k = queue[idx]!.k;
 			const it = items[k]!;
-			placed[k] = { sheet, x: f.margin + (it.width === undefined ? Math.min(it.indent, cw * 0.6) : it.indent), y: topOf(f) + rowTop, w: it.width ?? cw, h: it.height };
-			grow(rowTop + it.height);
-			return { count: 1, bottom: it.height, last: it.kind };
+			const rem = it.height - from;
+			const limit = col === n - 1 ? last : cap;
+			const g = h === 0 ? 0 : gapBefore(it.kind, p) * em;
+			const room = limit - h - g;
+			if (rem > room + 0.5) {
+				// Split it here at a line, the rest at the top of the next column.
+				const cut = it.split && it.breaks ? pickCut(it.breaks(), it.height, from, room, em * MIN_PART) : 0;
+				if (cut > 0) {
+					place(k, from, cut - from, h + g);
+					from = cut;
+					if (col + 1 >= n) return done([{ k, from }, ...queue.slice(idx + 1)]);
+					nextColumn(0, it);
+					continue;
+				}
+				if (h > 0) {
+					if (col + 1 >= n) return done([{ k, from }, ...queue.slice(idx + 1)]);
+					nextColumn(limit - h, it);
+					continue;
+				}
+			}
+			// It fits (or nothing fits it: it goes in alone, its sheet grows).
+			place(k, from, rem, h + g);
+			idx++;
+			from = queue[idx]?.from ?? 0;
 		}
-		return { count, bottom, last: p };
+		return done([]);
+
+		function done(rest: { k: number; from: number }[]): { rest: { k: number; from: number }[]; bottom: number; last: BlockKind | null } {
+			// Book mode: lines between the columns that hold text.
+			if (book) for (let c = 1; c <= col; c++) rules.push({ kind: "column", sheet, x: colX(c) - f.gap / 2, y: topOf(f) + rowTop, len: bottom, group });
+			return { rest, bottom, last: p };
+		}
 	}
 }
 
-/** Where each sheet goes: one under the other (centered on the widest), or side by side (tops in line). */
-export function sheetPositions(sheets: { width: number; height: number }[], gap: number, across: boolean): { x: number; y: number }[] {
+/**
+ * Where each sheet goes: one under the other (centered on the widest), side by side (tops in
+ * line), or in rows of three touching each other (like one landscape page in three big columns).
+ */
+export function sheetPositions(sheets: { width: number; height: number }[], gap: number, across: boolean, three = false): { x: number; y: number }[] {
+	if (three && !across) {
+		const out: { x: number; y: number }[] = [];
+		let top = 0;
+		for (let r = 0; r < sheets.length; r += 3) {
+			let x = 0;
+			let tall = 0;
+			for (let k = r; k < Math.min(r + 3, sheets.length); k++) {
+				out.push({ x, y: top });
+				x += sheets[k]!.width;
+				tall = Math.max(tall, sheets[k]!.height);
+			}
+			top += tall + gap;
+		}
+		return out;
+	}
 	const widest = Math.max(0, ...sheets.map((s) => s.width));
 	let at = 0;
 	return sheets.map((s) => {
@@ -332,6 +426,10 @@ export interface NoteLayout {
 	columns?: number;
 	book?: boolean;
 	across?: boolean;
+	/** Three pages side by side in rows (a landscape page of three big columns). */
+	three?: boolean;
+	/** Book mode: how tall a row of columns gets (share of the page). */
+	bookRow?: number;
 	/** From the page that starts with this block on: another format. */
 	pages?: PageOverride[];
 }
@@ -350,6 +448,8 @@ export function readLayout(raw: unknown): NoteLayout | undefined {
 	if (typeof r.columns === "number" && r.columns >= 1 && r.columns <= 3) out.columns = Math.round(r.columns);
 	if (typeof r.book === "boolean") out.book = r.book;
 	if (typeof r.across === "boolean") out.across = r.across;
+	if (typeof r.three === "boolean") out.three = r.three;
+	if (typeof r.bookRow === "number" && r.bookRow >= 0.2 && r.bookRow <= 1) out.bookRow = r.bookRow;
 	if (Array.isArray(r.pages)) {
 		out.pages = [];
 		for (const p of r.pages) {

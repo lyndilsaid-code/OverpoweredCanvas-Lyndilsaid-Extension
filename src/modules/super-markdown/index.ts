@@ -22,7 +22,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -52,9 +52,11 @@ const DEFAULTS: SuperMdSettings = {
 	landscape: false,
 	columns: 1,
 	book: false,
-	bookLevel: 2,
+	bookLevel: 6,
 	pageFlow: "down",
 	colGap: 8,
+	bookRow: 1,
+	bookV2: true,
 	convStyles: readStyles(null),
 	convTap: "open",
 	autoLinks: true,
@@ -122,8 +124,11 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			landscape: typeof s.landscape === "boolean" ? s.landscape : d.landscape,
 			columns: Math.round(num(s.columns, 1, 3, d.columns)),
 			book: typeof s.book === "boolean" ? s.book : d.book,
-			bookLevel: Math.round(num(s.bookLevel, 1, 6, d.bookLevel)),
-			pageFlow: s.pageFlow === "across" ? "across" : "down",
+			// Book mode redone (23 Dec): every heading starts a section; the old default (H2) moves on once.
+			bookLevel: s.bookV2 === true ? Math.round(num(s.bookLevel, 1, 6, d.bookLevel)) : 6,
+			bookV2: true,
+			bookRow: num(s.bookRow, 0.2, 1, d.bookRow),
+			pageFlow: s.pageFlow === "across" || s.pageFlow === "three" ? s.pageFlow : "down",
 			colGap: num(s.colGap, 2, 30, d.colGap),
 			convStyles: readStyles(s.convStyles),
 			convTap: s.convTap === "none" ? "none" : "open",
@@ -451,8 +456,9 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 				d
 					.addOption("down", t("superMd.page.down"))
 					.addOption("across", t("superMd.page.across"))
+					.addOption("three", t("superMd.page.three"))
 					.setValue(ctx.settings.pageFlow)
-					.onChange((v) => void ctx.updateSettings({ pageFlow: v === "across" ? "across" : "down" })),
+					.onChange((v) => void ctx.updateSettings({ pageFlow: v === "across" || v === "three" ? v : "down" })),
 			);
 		new Setting(el)
 			.setName(t("superMd.page.book"))
@@ -461,6 +467,13 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.addDropdown((d) => {
 				for (const n of [1, 2, 3, 4, 5, 6]) d.addOption(String(n), t("superMd.book.level", { n: String(n) }));
 				d.setValue(String(ctx.settings.bookLevel)).onChange((v) => void ctx.updateSettings({ bookLevel: Number(v) }));
+			});
+		new Setting(el)
+			.setName(t("superMd.bookRow.name"))
+			.setDesc(t("superMd.bookRow.desc"))
+			.addDropdown((d) => {
+				for (const v of [1, 0.75, 0.5, 0.33]) d.addOption(String(v), t(`superMd.page.row.${String(v).replace(".", "")}` as never));
+				d.setValue(String([1, 0.75, 0.5, 0.33].find((v) => Math.abs(v - ctx.settings.bookRow) < 0.01) ?? 1)).onChange((v) => void ctx.updateSettings({ bookRow: Number(v) }));
 			});
 		// Phase 5: converted parts (the look of each kind; a part's own look is in its menu).
 		new Setting(el).setName(t("superMd.conv.heading")).setDesc(t("superMd.conv.desc")).setHeading();
