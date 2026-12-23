@@ -206,3 +206,21 @@ import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 	return true;
 };
 import { TFile as TFileShim } from "obsidian";
+
+// Session 10: the grid (classic or zoom) on the fake board, with the presentation module's options.
+import { TocView, type TocKind, type TocOptions } from "../../../src/modules/presentation/toc";
+(window as any).openGrid = (kind: TocKind, spec: any[], edges: any[], arrangement: any, patch: Partial<TocOptions> = {}) => {
+	const c = (window as any).setup(spec);
+	for (const ed of edges) {
+		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
+		c.edges.set(e.id, e);
+	}
+	(window as any).rootData = { tocLayouts: arrangement };
+	const opts: TocOptions = { mode: "free", perRow: 3, cellWidth: 200, actualSize: false, fontSize: 0, group: { width: 2, line: "solid", radius: 12 }, palette: [], levels: [], frame: { background: "", border: "", borderWidth: 2, radius: 12, padding: 0, minWidth: 240 }, rememberView: false, openSize: 28, cascade: false, cascadeDir: "right", zoomGrid: { actualSize: true, groupLook: "frames", paint: "fill" }, ...patch };
+	(window as any).gridOpts = opts;
+	document.body.addClass("opc-mod-presentation");
+	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
+	const view = new TocView(ctx.app, ctx, c, () => (window as any).gridOpts, (p: any) => Object.assign((window as any).gridOpts, p), () => {}, { page: "", parent: "" }, kind);
+	(window as any).grid = view;
+	return view;
+};

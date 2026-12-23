@@ -1797,6 +1797,8 @@ export const toc: TutorialDefinition = {
 		{ module: "presentation", key: "tocMode" },
 		{ module: "presentation", key: "tocPerRow" },
 		{ module: "presentation", key: "tocActualSize" },
+		{ module: "presentation", key: "zoomGridLook" },
+		{ module: "presentation", key: "zoomGridPaint" },
 		{ module: "presentation", key: "tocCascade" },
 	],
 	board: (t) => ({
@@ -2068,6 +2070,28 @@ export const toc: TutorialDefinition = {
 				if (!gen || !mem) return;
 				const r = mem.getBoundingClientRect();
 				await tocDragTo(rt, gen, r.right + 4, r.top + r.height / 2);
+			},
+		},
+		{
+			// Session 10: the zoom grid, the same grid drawn as a table, with groups shown by color.
+			title: "tut.toc.zoom.title",
+			body: "tut.toc.zoom.body",
+			task: "tut.toc.zoom.task",
+			touch: "tut.toc.zoom.touch",
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-look") ?? rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-zoom-grid-control"),
+			check: (rt) => !!tocEl(rt)?.hasClass("is-zoom-grid") && rt.setting("presentation", "zoomGridLook") === "colors",
+			demo: async (rt) => {
+				if (!tocEl(rt)?.hasClass("is-zoom-grid")) {
+					if (tocEl(rt)) rt.command("presentation:toc");
+					await rt.wait(300);
+					rt.select(["t-root"]);
+					rt.command("presentation:zoom-grid");
+					await rt.wait(900);
+				}
+				tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-look")?.click();
+				await rt.wait(300);
+				activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item")[1]?.click();
+				await rt.wait(500);
 			},
 		},
 		{ title: "tut.toc.end.title", body: "tut.toc.end.body" },

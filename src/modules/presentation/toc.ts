@@ -34,6 +34,18 @@ import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 
 export type TocMode = "simple" | "free";
+/** Session 10 (23 Dec): the grid as it always was, or the new zoom grid (a table of cards, built for infinite zoom). */
+export type TocKind = "classic" | "zoom";
+
+/** The zoom grid's own choices (settings). */
+export interface ZoomGridOptions {
+	/** Cards at their real size (the default here). */
+	actualSize: boolean;
+	/** Groups shown with their outline, or by the color of their cards (no outline, no margin). */
+	groupLook: "frames" | "colors";
+	/** With groups by color: the cards' background or their text. */
+	paint: "fill" | "text";
+}
 
 export interface TocOptions {
 	/** Simple: rows of `perRow` cells. Free: cells can be dragged into rows and cell groups. */
@@ -70,6 +82,8 @@ export interface TocOptions {
 	branchDim?: boolean;
 	/** All-frames cascade: numbers pair each card with its frame. */
 	branchNumbers?: boolean;
+	/** Session 10: the zoom grid's own choices. */
+	zoomGrid?: ZoomGridOptions;
 }
 
 /** An outline preset for groups at one depth (settings). */
@@ -311,6 +325,8 @@ const tocViews = (() => {
 })();
 
 export class TocView {
+	private readonly options: () => TocOptions;
+	private readonly setOptions: (patch: Partial<TocOptions>) => void;
 	private readonly el: HTMLElement;
 	private readonly zoomEl: HTMLElement;
 	private readonly sheet: HTMLElement;
@@ -382,14 +398,28 @@ export class TocView {
 		private readonly app: App,
 		private readonly ctx: ModuleContext<object>,
 		private readonly canvas: CanvasLike,
-		private readonly options: () => TocOptions,
-		private readonly setOptions: (patch: Partial<TocOptions>) => void,
+		baseOptions: () => TocOptions,
+		baseSetOptions: (patch: Partial<TocOptions>) => void,
 		private readonly onClose: () => void,
 		start: Level,
+		readonly kind: TocKind = "classic",
 	) {
+		// Session 10: the zoom grid works like the grid (every tool, drop and menu is the grid's own),
+		// with its own look and real size by default.
+		const zg = (o: TocOptions): ZoomGridOptions => o.zoomGrid ?? { actualSize: true, groupLook: "frames", paint: "fill" };
+		this.options = kind === "zoom" ? () => {
+			const o = baseOptions();
+			return { ...o, mode: "free", actualSize: zg(o).actualSize, cascade: false, cascadeAll: false };
+		} : baseOptions;
+		this.setOptions = kind === "zoom" ? (patch) => {
+			const { actualSize, ...rest } = patch;
+			const z = zg(baseOptions());
+			baseSetOptions({ ...rest, ...(actualSize !== undefined || patch.zoomGrid ? { zoomGrid: { ...z, ...(actualSize !== undefined ? { actualSize } : {}), ...(patch.zoomGrid ?? {}) } } : {}) });
+		} : baseSetOptions;
 		this.level = start;
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
+		this.el.toggleClass("is-zoom-grid", kind === "zoom");
 		this.zoomInto = new ZoomInto(canvas, this.el, ".opc-toc-card[data-id]");
 		// The frames scroll and zoom inside a clip of their own, so a cell dragged out of a pane can
 		// show over the pane next to it.
@@ -668,6 +698,14 @@ export class TocView {
 		this.arrangement = layout.arrangement;
 		// Locked: nothing moves (a drag pans the view); reading, the tools and going in and out still work.
 		const free = opts.mode === "free" && this.editable() && !this.locked() && !this.tool;
+		// Session 10: the zoom grid's look (groups by outline or by color, on the background or the text).
+		if (this.kind === "zoom") {
+			const z = opts.zoomGrid ?? { actualSize: true, groupLook: "frames", paint: "fill" };
+			this.el.toggleClass("is-look-frames", z.groupLook === "frames");
+			this.el.toggleClass("is-look-colors", z.groupLook === "colors");
+			this.el.toggleClass("is-paint-fill", z.paint === "fill");
+			this.el.toggleClass("is-paint-text", z.paint === "text");
+		}
 		this.el.toggleClass("is-free", free);
 		this.el.toggleClass("is-locked", this.locked());
 		this.el.toggleClass("is-actual-size", opts.actualSize);
@@ -1126,12 +1164,26 @@ export class TocView {
 			const locked = this.locked();
 			button("lock", locked ? "lock" : "lock-open", this.ctx.t(locked ? "presentation.toc.unlock" : "presentation.toc.lock"), () => this.toggleLock(), locked);
 		}
+		// Session 10: the zoom grid's look: groups as outlines or as colors (on the background or the text).
+		if (this.kind === "zoom")
+			button("look", "palette", this.ctx.t("presentation.zoomGrid.look"), (b) => {
+				const z = opts.zoomGrid ?? { actualSize: true, groupLook: "frames" as const, paint: "fill" as const };
+				const m = new Menu();
+				const item = (title: string, on: boolean, patch: Partial<ZoomGridOptions>) => m.addItem((i) => i.setTitle(title).setChecked(on).onClick(() => this.setOptions({ zoomGrid: { ...z, ...patch } })));
+				item(this.ctx.t("presentation.zoomGrid.frames"), z.groupLook === "frames", { groupLook: "frames" });
+				item(this.ctx.t("presentation.zoomGrid.colors"), z.groupLook === "colors", { groupLook: "colors" });
+				m.addSeparator();
+				item(this.ctx.t("presentation.zoomGrid.fill"), z.paint === "fill", { groupLook: "colors", paint: "fill" });
+				item(this.ctx.t("presentation.zoomGrid.text"), z.paint === "text", { groupLook: "colors", paint: "text" });
+				const r = b.getBoundingClientRect();
+				m.showAtPosition({ x: r.left, y: r.top });
+			});
 		// Cascade view: a card's grid opens beside the one it is in.
-		button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade, ...(opts.cascade ? { cascadeAll: false } : {}) }), opts.cascade && !opts.cascadeAll);
+		if (this.kind === "classic") button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade, ...(opts.cascade ? { cascadeAll: false } : {}) }), opts.cascade && !opts.cascadeAll);
 		// Every child frame at once (turns the cascade on with it).
 		const allOn = opts.cascade && !!opts.cascadeAll;
-		button("cascade-all", "network", this.ctx.t("presentation.toc.cascadeAll"), () => this.setOptions(allOn ? { cascadeAll: false } : { cascade: true, cascadeAll: true }), allOn);
-		button("mode", opts.mode === "free" ? "layout-dashboard" : "layout-grid", this.ctx.t(opts.mode === "free" ? "presentation.toc.toSimple" : "presentation.toc.toFree"), () => this.setOptions({ mode: opts.mode === "free" ? "simple" : "free" }), opts.mode === "free");
+		if (this.kind === "classic") button("cascade-all", "network", this.ctx.t("presentation.toc.cascadeAll"), () => this.setOptions(allOn ? { cascadeAll: false } : { cascade: true, cascadeAll: true }), allOn);
+		if (this.kind === "classic") button("mode", opts.mode === "free" ? "layout-dashboard" : "layout-grid", this.ctx.t(opts.mode === "free" ? "presentation.toc.toSimple" : "presentation.toc.toFree"), () => this.setOptions({ mode: opts.mode === "free" ? "simple" : "free" }), opts.mode === "free");
 		const panes = this.panesMenu;
 		if (panes)
 			button("panes", "layout-panel-left", this.ctx.t("presentation.toc.panes"), (b) => {
@@ -3467,7 +3519,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		while (set.views.length < want) {
 			const level = stored?.levels[set.views.length + 1];
 			const start = level && validLevel(canvas, level) ? level : from;
-			set.views.push(wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), start)));
+			set.views.push(wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), start, views.get(canvas)?.kind ?? "classic")));
 		}
 		if (set.active >= paneCount(layout)) set.active = 0;
 		placePanes(canvas);
@@ -3480,7 +3532,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 
 	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => showPanesMenu((k) => ctx.t(k), paneSets.get(canvas)?.layout ?? "1", at, (layout) => setLayout(canvas, layout));
 
-	const open = (canvas: CanvasLike, from?: CanvasNodeLike) => {
+	const open = (canvas: CanvasLike, from?: CanvasNodeLike, kind: TocKind = "classic") => {
 		if (views.has(canvas)) return;
 		beforeOpen(canvas);
 		const page = pagesHost.api?.current(canvas) ?? "";
@@ -3496,7 +3548,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");
 		try {
-			views.set(canvas, wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent })));
+			views.set(canvas, wire(canvas, new TocView(ctx.app, ctx, canvas, options, setOptions, () => close(canvas), { page, parent }, kind)));
 		} catch (e) {
 			// The grid could not be built: the board stays usable (its bars were hidden for good, 10 Dec).
 			canvas.wrapperEl.removeClass("opc-in-toc");
@@ -3510,6 +3562,12 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 	};
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
+	/** Session 10: the zoom grid on or off (the classic grid, if open, gives way to it). */
+	const toggleZoom = (canvas: CanvasLike) => {
+		const was = views.get(canvas)?.kind;
+		if (was) close(canvas);
+		if (was !== "zoom") open(canvas, undefined, "zoom");
+	};
 
 	// A board marked as showing the grid while no grid is open hides its bars for good (10 Dec):
 	// put right whenever the workspace changes.
@@ -3588,6 +3646,8 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		open,
 		close,
 		toggle,
+		toggleZoom,
+		kindOf: (canvas: CanvasLike): TocKind | null => views.get(canvas)?.kind ?? null,
 		isOpen: (canvas: CanvasLike) => views.has(canvas),
 		/** Shows a card in the open grid of its canvas (its frame, the card flashing); false when no grid is open. */
 		reveal: (canvas: CanvasLike, id: string) => activeOf(canvas)?.revealCard(id) ?? false,

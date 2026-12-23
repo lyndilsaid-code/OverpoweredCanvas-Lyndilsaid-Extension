@@ -1603,3 +1603,77 @@ body.opc-mod-presentation .opc-toc.is-cascade-all .opc-toc-branch-panel.is-dim {
 	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 	mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }
+
+/* ---------- Session 10: the zoom grid (a table of cards) ---------- */
+/* A line between all cards, as in a table: rows and groups touch, each cell has the same border. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-grid {
+	gap: 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid :is(.opc-toc-row, .opc-toc-split) {
+	gap: 0;
+	align-items: stretch;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-cell {
+	display: flex;
+	padding: var(--size-4-2);
+	border: 1px solid var(--text-normal);
+	margin: 0 -1px -1px 0;
+	background-color: var(--background-primary);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-card {
+	border-color: transparent;
+	border-radius: var(--radius-s);
+}
+/* Groups with their outline: a colored line inside the table's black one, one more for each level. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) {
+	padding: 0;
+	padding-top: 12px;
+	margin: 0 -1px -1px 0;
+	border-radius: 0;
+	box-shadow: inset 0 0 0 1px var(--text-normal);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) > :is(.opc-toc-split, .opc-toc-cell, .opc-toc-group-head ~ .opc-toc-split) {
+	margin: 0;
+}
+/* Groups by color: no outline and no margin; the group's color is on its cards (background or text). */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) {
+	padding: 0;
+	padding-top: 0;
+	border: none;
+	border-radius: 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors :is(.opc-toc-grip, .opc-toc-grip.is-sub) {
+	top: 2px;
+	left: auto;
+	right: 2px;
+	width: 22px;
+	height: 16px;
+	z-index: 3;
+	opacity: 0.8;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors.is-paint-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) 28%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors.is-paint-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-card {
+	background-color: transparent;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors.is-paint-text :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-card {
+	color: var(--opc-toc-group, var(--color-accent));
+}
+/* A real group's name: a card of the same color, its text brought out. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors .opc-toc-group-head {
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--text-normal);
+	margin: 0 -1px -1px 0;
+	font-weight: var(--font-bold);
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) 45%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors.is-paint-text .opc-toc-group-head {
+	background-color: var(--background-primary);
+	color: var(--opc-toc-group, var(--color-accent));
+	text-decoration: underline;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors .opc-toc-grip:not(.is-sub) {
+	left: 2px;
+	right: auto;
+}
