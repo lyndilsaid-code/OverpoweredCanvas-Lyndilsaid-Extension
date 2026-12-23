@@ -54,3 +54,22 @@ describe("pen on the text", () => {
 		expect(findQuote(t, "cow", 0)).toBe(-1);
 	});
 });
+
+describe("half box (session 9)", () => {
+	const bracket = (x0: number, x1: number, top: number, bottom: number) => [
+		...Array.from({ length: 6 }, (_, i) => ({ x: x0, y: bottom - ((bottom - top) * i) / 5 })),
+		...Array.from({ length: 10 }, (_, i) => ({ x: x0 + ((x1 - x0) * (i + 1)) / 10, y: top })),
+		...Array.from({ length: 6 }, (_, i) => ({ x: x1, y: top + ((bottom - top) * (i + 1)) / 6 })),
+	];
+	it("up, across above words and down is a half box round them", () => {
+		const r = recognize(bracket(34, 145, -5, 19), words, 16, all);
+		expect(r && [r.kind, text.slice(r.from, r.to)]).toEqual(["halfbox", "quick brown"]);
+	});
+	it("a closed loop is still a box, and the half box needs the box kind on", () => {
+		expect(recognize(loop(118, 10, 32, 14, true), words, 16, all)?.kind).toBe("box");
+		expect(recognize(bracket(34, 145, -5, 19), words, 16, { ...all, box: false })?.kind).not.toBe("halfbox");
+	});
+	it("an underline is not taken for a half box", () => {
+		expect(recognize(line(40, 140, 21), words, 16, all)?.kind).toBe("underline");
+	});
+});

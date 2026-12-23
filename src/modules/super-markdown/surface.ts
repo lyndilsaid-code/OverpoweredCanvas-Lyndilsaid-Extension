@@ -36,7 +36,14 @@ import { findQuote, occurrenceAt, recognize } from "./smart-pen";
 import { rangeRects, textIndex, wordBoxes, type TextIndex } from "./text-geo";
 import type { CanvasFileData } from "../../data/json-canvas";
 
-export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser";
+export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser" | "marker";
+/** Session 9: what the word marker puts on the words it is drawn across, and the boxes' borders. */
+export const MARKER_KINDS = ["underline", "box", "halfbox", "ellipse", "highlight"] as const;
+export type MarkerKind = (typeof MARKER_KINDS)[number];
+export const BOX_STYLES = ["round", "sharp", "dashed", "double", "thick"] as const;
+export type BoxStyle = (typeof BOX_STYLES)[number];
+/** The usual highlighter yellow (a mark's background by default). */
+const MARK_YELLOW = "#ffd43b";
 export type PageFormat = keyof typeof PAPER_FORMATS;
 export type IndentMode = "normal" | "symbols" | "off";
 
@@ -108,6 +115,10 @@ export interface SurfaceSettings {
 	smartDivider: boolean;
 	markWidth: number;
 	underlineStyle: "single" | "double" | "wavy";
+	markKind: MarkerKind;
+	boxStyle: BoxStyle;
+	/** A background for boxes, half boxes and circles: none, the highlighter yellow, or the line's own color (lighter). */
+	markFill: "none" | "yellow" | "auto";
 	reanchor: boolean;
 	/**
 	 * 23 Dec: how wide the page is shown. fit = the page fills the screen's width and the view moves
@@ -336,6 +347,10 @@ export class MdSurface {
 	private convStart: number | null = null;
 	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
 	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
+	/** Session 9: a mark's syllable lines and its pieces (sheet px). */
+	private markCuts = new Map<WordMark, { lines: { x: number; y: number; h: number }[]; segs: { x: number; y: number; w: number; h: number }[][] }>();
+	/** Session 9: marks picked with the lasso (their own menu). */
+	private pickedMarks: WordMark[] = [];
 	private strokeShift = new Map<InkStroke, { x: number; y: number; s: number }>();
 	/** Phase 6: the names automatic links look for (made again when notes change), and the signs at the sheets' edges. */
 	private linkIndex: LinkIndex | null = null;
@@ -1287,6 +1302,11 @@ export class MdSurface {
 	/** Keeps a finished stroke: it sticks to the block under its middle (or to its sheet). */
 	private commitStroke(pts: InkPoint[], sheet: number): void {
 		if (!pts.length) return;
+		// Session 9: the word marker marks the words it went across (a tap on a mark opens its menu).
+		if (this.settings.tool === "marker") {
+			this.markRange(pts, sheet);
+			return;
+		}
 		const tool = this.settings.tool === "highlighter" ? "highlighter" : "pen";
 		const z = this.cam.z;
 		const k = inkBucket(z);
@@ -1709,7 +1729,7 @@ export class MdSurface {
 
 	private drawTool(): boolean {
 		const t = this.settings.tool;
-		return t === "pen" || t === "highlighter" || t === "eraser";
+		return t === "pen" || t === "highlighter" || t === "eraser" || t === "marker";
 	}
 
 	private readonly onDown = (e: PointerEvent): void => {
@@ -2101,6 +2121,13 @@ export class MdSurface {
 		// A part shrunk to fit: a tap on a box zooms on it first, so its text shows at reading size.
 		if (Number.isFinite(index) && blockEl?.hasClass("opc-smd-conv-node") && this.settings.tool !== "select" && this.zoomOnCell(index)) return;
 		const tool = this.settings.tool;
+		// Session 9: with the word marker, a finger tap on a mark opens its menu.
+		if (tool === "marker") {
+			const w = this.toWorld(vx, vy);
+			const hit = this.marksAt(w.x, w.y);
+			if (hit.length) this.openMarkMenu(hit.map((h) => h.m), w.x, w.y, hit[0]!.seg);
+			return;
+		}
 		if (tool === "select") {
 			// The select tool: a tap adds a block to the selection or takes it out.
 			if (Number.isFinite(index) && this.blocks[index]) {
@@ -2393,7 +2420,13 @@ export class MdSurface {
 				if (inPolygon(mid, pts)) found.push(i);
 			}
 		this.select(found);
+		// Session 9: marks inside it: their own menu (the line's color and the background apart).
+		this.pickedMarks = pts.length > 2 ? [...this.markGeo].filter(([, rects]) => rects.some((r) => inPolygon({ x: r.x + r.w / 2, y: r.y + r.h / 2 }, pts))).map(([m]) => m) : [];
 		this.draw();
+		if (this.pickedMarks.length) {
+			const last = pts[pts.length - 1]!;
+			this.openMarkMenu(this.pickedMarks, last.x, last.y);
+		}
 	}
 
 	/** The line tools: level up / down (one or many levels), move up / down, edit, picture, drawing, done. */
@@ -2612,6 +2645,7 @@ export class MdSurface {
 	/** Where every word mark is now, and how far each free stroke's word moved. */
 	measureMarks(): void {
 		this.markGeo.clear();
+		this.markCuts.clear();
 		this.strokeShift.clear();
 		const marks = this.inkFile.marks ?? [];
 		const follow = this.settings.reanchor ? this.inkFile.strokes.filter((s) => s.w) : [];
@@ -2645,8 +2679,22 @@ export class MdSurface {
 				this.markGeo.set(m, [{ x: q.x, y: q.y, w: 0, h: r.height / map.scale }]);
 				continue;
 			}
-			const rects = rangeRects(ti, at, at + m.q.length).map((r) => ({ ...map(r.left, r.top), w: r.width / map.scale, h: r.height / map.scale }));
+			const toSheet = (r: DOMRect) => ({ ...map(r.left, r.top), w: r.width / map.scale, h: r.height / map.scale });
+			const rects = rangeRects(ti, at, at + m.q.length).map(toSheet);
 			if (rects.length) this.markGeo.set(m, rects);
+			// Session 9: lines between syllables, and the pieces between them.
+			if (m.cuts?.length && rects.length) {
+				const lines: { x: number; y: number; h: number }[] = [];
+				for (const c of m.cuts) {
+					const r = rangeRects(ti, at + c - 1, at + c)[0];
+					if (!r) continue;
+					const q = map(r.right, r.top);
+					lines.push({ x: q.x, y: q.y, h: r.height / map.scale });
+				}
+				const edges = [0, ...m.cuts, m.q.length];
+				const segs = edges.slice(1).map((e, k) => rangeRects(ti, at + edges[k]!, at + e).map(toSheet));
+				this.markCuts.set(m, { lines, segs });
+			}
 		}
 		for (const s of follow) {
 			const i = this.strokeBlock.get(s) ?? -1;
@@ -2683,6 +2731,8 @@ export class MdSurface {
 		const found = this.wordsOf(index);
 		if (!found) return false;
 		const em = this.em();
+		// Session 9: a stroke up and down inside a box (or a half box, a circle) splits its words between syllables.
+		if (s.smartDivider && this.cutMark(pts, index)) return true;
 		const r = recognize(pts, found.words, em, { box: s.smartBox, underline: s.smartUnderline, highlight: s.smartHighlight, divider: s.smartDivider });
 		if (!r) return false;
 		const text = found.ti.text;
@@ -2710,6 +2760,7 @@ export class MdSurface {
 			color: r.kind === "highlight" ? s.hlColor : s.penColor,
 			size: s.markWidth,
 			...(r.kind === "underline" ? { style: s.underlineStyle } : {}),
+			...this.markLook(r.kind, s.penColor),
 		};
 		const before = [...(this.inkFile.marks ?? [])];
 		this.inkFile.marks = [...before, mark];
@@ -2718,6 +2769,290 @@ export class MdSurface {
 		this.saveInkSoon();
 		this.draw();
 		return true;
+	}
+
+	// ---------- session 9: the word marker ----------
+
+	/** A new mark's border style and background, from the settings. */
+	private markLook(kind: WordMark["kind"], color: string): Partial<WordMark> {
+		const s = this.settings;
+		const out: Partial<WordMark> = {};
+		if (kind === "box" || kind === "halfbox") out.style = s.boxStyle;
+		if ((kind === "box" || kind === "halfbox" || kind === "ellipse") && s.markFill !== "none") out.fill = s.markFill === "yellow" ? MARK_YELLOW : color;
+		return out;
+	}
+
+	/** Adds marks (one per block), as one step. */
+	private addMarks(marks: WordMark[]): void {
+		if (!marks.length) return;
+		const before = [...(this.inkFile.marks ?? [])];
+		this.inkFile.marks = [...before, ...marks];
+		this.pushStep({ kind: "ink", before: [...this.inkFile.strokes], after: [...this.inkFile.strokes], mb: before, ma: [...this.inkFile.marks] });
+		this.measureMarks();
+		this.saveInkSoon();
+		this.draw();
+	}
+
+	/** Changes marks (their color, background, shape…), as one step. */
+	private changeMarks(marks: WordMark[], patch: (m: WordMark) => WordMark | null): void {
+		const before = [...(this.inkFile.marks ?? [])];
+		const next: WordMark[] = [];
+		const picked: WordMark[] = [];
+		for (const m of before) {
+			if (!marks.includes(m)) {
+				next.push(m);
+				continue;
+			}
+			const n = patch(m);
+			if (n) {
+				next.push(n);
+				picked.push(n);
+			}
+		}
+		this.inkFile.marks = next;
+		if (this.pickedMarks.length) this.pickedMarks = picked;
+		this.pushStep({ kind: "ink", before: [...this.inkFile.strokes], after: [...this.inkFile.strokes], mb: before, ma: [...next] });
+		this.measureMarks();
+		this.saveInkSoon();
+		this.draw();
+	}
+
+	/** The marks under a sheet point (with which of a mark's pieces it is on). */
+	private marksAt(wx: number, wy: number): { m: WordMark; seg: number }[] {
+		const em = this.em();
+		const pad = em * 0.3;
+		const out: { m: WordMark; seg: number }[] = [];
+		for (const [m, rects] of this.markGeo) {
+			if (!rects.some((r) => wx >= r.x - pad && wx <= r.x + r.w + pad && wy >= r.y - pad && wy <= r.y + r.h + pad)) continue;
+			const segs = this.markCuts.get(m)?.segs ?? [];
+			const seg = segs.findIndex((rs) => rs.some((r) => wx >= r.x - 1 && wx <= r.x + r.w + 1 && wy >= r.y - pad && wy <= r.y + r.h + pad));
+			out.push({ m, seg });
+		}
+		return out;
+	}
+
+	/**
+	 * The marker drawn across words: they get the chosen mark (underline, box, half box, circle,
+	 * highlight), from the word where it started to the word where it ended, like a text tool's
+	 * selection (over several lines: one mark per line). A tap on a mark opens its menu; a tap on a
+	 * word marks that word.
+	 */
+	private markRange(pts: InkPoint[], sheet: number): void {
+		const s = this.settings;
+		const first = pts[0]!;
+		const last = pts[pts.length - 1]!;
+		const em = this.em();
+		const moved = pts.some((p) => Math.hypot(p.x - first.x, p.y - first.y) > em * 0.4);
+		if (!moved) {
+			const hit = this.marksAt(first.x, first.y);
+			if (hit.length) {
+				this.openMarkMenu(hit.map((h) => h.m), first.x, first.y, hit[0]!.seg);
+				return;
+			}
+		}
+		const at = this.pos[sheet] ?? { x: 0, y: 0 };
+		const blockOf = (p: InkPoint) => {
+			const i = blockAt(this.flow.placed, this.sheetAt(p.x, p.y), p.y - (this.pos[this.sheetAt(p.x, p.y)] ?? at).y);
+			return i;
+		};
+		let i0 = blockOf(first);
+		let i1 = blockOf(last);
+		if (i0 < 0 && i1 < 0) return;
+		if (i0 < 0) i0 = i1;
+		if (i1 < 0) i1 = i0;
+		let a = first;
+		let b = last;
+		if (i1 < i0) {
+			[i0, i1] = [i1, i0];
+			[a, b] = [b, a];
+		}
+		const near = (words: ReturnType<typeof wordBoxes>, p: InkPoint) => {
+			let best = -1;
+			let bestD = Infinity;
+			words.forEach((w, k) => {
+				const dx = Math.max(w.x - p.x, 0, p.x - (w.x + w.w));
+				const dy = Math.max(w.y - p.y, 0, p.y - (w.y + w.h));
+				const d = dx + dy * 3;
+				if (d < bestD) {
+					bestD = d;
+					best = k;
+				}
+			});
+			nearD = bestD;
+			return best;
+		};
+		let nearD = 0;
+		const kind = s.markKind;
+		const color = kind === "highlight" ? s.hlColor : s.penColor;
+		const marks: WordMark[] = [];
+		for (let i = i0; i <= i1; i++) {
+			const found = this.views[i] || this.convOf.has(i) ? this.wordsOf(i) : null;
+			if (!found?.words.length) continue;
+			const words = found.words;
+			let from = i === i0 ? near(words, a) : 0;
+			const dA = i === i0 ? nearD : 0;
+			let to = i === i1 ? near(words, b) : words.length - 1;
+			const dB = i === i1 ? nearD : 0;
+			// Far from any words (a tap on the margin): nothing is marked.
+			if (Math.min(dA, dB) > em * (moved ? 1.5 : 0.6)) continue;
+			if (from > to) [from, to] = [to, from];
+			const text = found.ti.text;
+			const start = words[from]!.start;
+			const end = words[to]!.end;
+			const q = text.slice(start, end);
+			if (!q.trim()) continue;
+			marks.push({
+				id: `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${i}`,
+				kind,
+				a: blockAnchor(this.blocks, i),
+				q,
+				n: occurrenceAt(text, q, start),
+				color,
+				size: s.markWidth,
+				...(kind === "underline" ? { style: s.underlineStyle } : {}),
+				...this.markLook(kind, color),
+			});
+		}
+		this.addMarks(marks);
+	}
+
+	/** A stroke up and down inside a box: a line between two syllables of its words (false: not inside one). */
+	private cutMark(pts: InkPoint[], index: number): boolean {
+		let minX = Infinity;
+		let maxX = -Infinity;
+		let minY = Infinity;
+		let maxY = -Infinity;
+		for (const p of pts) {
+			minX = Math.min(minX, p.x);
+			maxX = Math.max(maxX, p.x);
+			minY = Math.min(minY, p.y);
+			maxY = Math.max(maxY, p.y);
+		}
+		const em = this.em();
+		const h = maxY - minY;
+		if (h < em * 0.6 || maxX - minX > h * 0.7) return false;
+		const mx = (minX + maxX) / 2;
+		const my = (minY + maxY) / 2;
+		const m = this.marksAt(mx, my).find((x) => x.m.kind === "box" || x.m.kind === "halfbox" || x.m.kind === "ellipse")?.m;
+		if (!m || resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]) !== index) return false;
+		const el = this.textElOf(index);
+		const map = el ? this.frameMap(index) : null;
+		if (!el || !map) return false;
+		const ti = textIndex(el);
+		const at = findQuote(ti.text, m.q, m.n);
+		if (at < 0) return false;
+		// The nearest place between two characters of the mark's words, on the stroke's line.
+		let best = -1;
+		let bestD = Infinity;
+		for (let c = 1; c < m.q.length; c++) {
+			const r = rangeRects(ti, at + c - 1, at + c)[0];
+			if (!r) continue;
+			const q = map(r.right, r.top);
+			const hh = r.height / map.scale;
+			if (my < q.y - em * 0.4 || my > q.y + hh + em * 0.4) continue;
+			const d = Math.abs(q.x - mx);
+			if (d < bestD) {
+				bestD = d;
+				best = c;
+			}
+		}
+		if (best < 0 || bestD > em * 0.6) return false;
+		if (m.cuts?.includes(best)) return true;
+		this.changeMarks([m], (x) => {
+			const cuts = [...(x.cuts ?? []), best].sort((p, q) => p - q);
+			// The pieces keep their own backgrounds: the one split gives its color to both halves.
+			const k = cuts.indexOf(best);
+			const segs = x.segs ? [...x.segs.slice(0, k + 1), x.segs[k] ?? null, ...x.segs.slice(k + 1)] : undefined;
+			return { ...x, cuts, ...(segs ? { segs } : {}) };
+		});
+		return true;
+	}
+
+	/**
+	 * The menu of marks (one tapped, or several picked with the lasso): the line's color and the
+	 * background apart, the shape and its border, thicker or thinner, the color of the piece tapped
+	 * (between syllable lines), and Remove.
+	 */
+	private openMarkMenu(marks: WordMark[], wx: number, wy: number, seg = -1): void {
+		if (!marks.length) return;
+		const { t } = this.host;
+		this.el.querySelector(".opc-smd-mark-menu")?.remove();
+		const pop = this.el.createDiv({ cls: "opc-smd-pop is-list opc-smd-mark-menu" });
+		const vx = (wx - this.cam.x) * this.cam.z;
+		const vy = (wy - this.cam.y) * this.cam.z;
+		pop.style.left = `${Math.max(8, Math.min(vx, this.el.clientWidth - 260))}px`;
+		pop.style.top = `${Math.max(8, Math.min(vy + 18, this.el.clientHeight - 320))}px`;
+		pop.style.maxHeight = `${Math.max(200, this.el.clientHeight - 40)}px`;
+		const close = () => {
+			pop.remove();
+			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
+			if (this.pickedMarks.length) {
+				this.pickedMarks = [];
+				this.draw();
+			}
+		};
+		const away = (e: PointerEvent) => {
+			if (!pop.contains(e.target as Node)) close();
+		};
+		window.setTimeout(() => this.el.ownerDocument.addEventListener("pointerdown", away, true), 0);
+		let list = marks;
+		const change = (patch: (m: WordMark) => WordMark | null) => {
+			const keep = this.pickedMarks.length > 0;
+			this.changeMarks(list, patch);
+			const ids = new Set(list.map((m) => m.id));
+			list = (this.inkFile.marks ?? []).filter((m) => ids.has(m.id));
+			if (keep) this.pickedMarks = list;
+			this.draw();
+		};
+		const dots = (title: string, cls: string, colors: (string | null)[], on: (string | null) | undefined, run: (c: string | null) => void) => {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			const row = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-mark-${cls}` });
+			for (const c of colors) {
+				const dot = row.createEl("button", { cls: `opc-smd-dot${c ? "" : " is-none"}`, attr: { "aria-label": c ?? t("superMd.markFill.none") } });
+				if (c) dot.style.setProperty("--opc-smd-swatch", c);
+				dot.dataset.color = c ?? "";
+				if ((on ?? null) === c) dot.addClass("is-active");
+				navControl(dot, () => {
+					run(c);
+					row.querySelectorAll(".opc-smd-dot").forEach((d) => d.toggleClass("is-active", d === dot));
+				});
+			}
+		};
+		const LINE = ["#1e1e1e", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96"];
+		const FILL = [null, MARK_YELLOW, "#69db7c", "#74c0fc", "#f783ac", "#ffa94d", "#b197fc"];
+		dots(t("superMd.mark.line"), "line", LINE, list[0]!.color, (c) => c && change((m) => ({ ...m, color: c })));
+		const boxy = list.some((m) => m.kind === "box" || m.kind === "halfbox" || m.kind === "ellipse");
+		if (boxy) dots(t("superMd.mark.fill"), "fill", FILL, list[0]!.fill ?? null, (c) => change((m) => (m.kind === "box" || m.kind === "halfbox" || m.kind === "ellipse" ? (c ? { ...m, fill: c } : (({ fill: _f, ...rest }) => rest)(m)) : m)));
+		const one = list.length === 1 ? list[0]! : null;
+		if (one?.cuts?.length && seg >= 0)
+			dots(t("superMd.mark.piece"), "piece", FILL, one.segs?.[seg] ?? null, (c) =>
+				change((m) => {
+					const segs = Array.from({ length: (m.cuts?.length ?? 0) + 1 }, (_, i) => m.segs?.[i] ?? null);
+					segs[seg] = c;
+					return { ...m, segs };
+				}),
+			);
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.mark.shape") });
+		for (const k of MARKER_KINDS)
+			this.choice(pop, t(`superMd.marker.${k}`), `opc-smd-mark-kind-${k}`, list.every((m) => m.kind === k), () =>
+				change((m) => {
+					const look = this.markLook(k, m.color);
+					const { style: _s, ...rest } = m;
+					return { ...rest, kind: k, ...(k === "underline" ? { style: this.settings.underlineStyle } : look.style ? { style: m.kind === "box" || m.kind === "halfbox" ? (m.style ?? look.style) : look.style } : {}), ...(k === "box" || k === "halfbox" || k === "ellipse" ? (m.fill || look.fill ? { fill: m.fill ?? look.fill } : {}) : {}) } as WordMark;
+				}),
+			);
+		if (list.some((m) => m.kind === "box" || m.kind === "halfbox")) {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.boxStyle.name") });
+			for (const b of BOX_STYLES) this.choice(pop, t(`superMd.boxStyle.${b}`), `opc-smd-mark-style-${b}`, list.every((m) => (m.style ?? "round") === b), () => change((m) => (m.kind === "box" || m.kind === "halfbox" ? { ...m, style: b } : m)));
+		}
+		const size = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-mark-size" });
+		size.createSpan({ cls: "opc-smd-opt-label", text: t("superMd.mark.size") });
+		for (const [icon, d] of [["minus", -0.5], ["plus", 0.5]] as const) this.button(size, icon, `${t("superMd.mark.size")} ${d > 0 ? "+" : "−"}`, () => change((m) => ({ ...m, size: Math.min(8, Math.max(0.5, m.size + d)) }))).addClass(d > 0 ? "is-plus" : "is-minus");
+		if (list.some((m) => m.cuts?.length)) this.choice(pop, t("superMd.mark.noCuts"), "opc-smd-mark-nocuts", false, () => change((m) => (({ cuts: _c, segs: _g, ...rest }) => rest)(m) as WordMark));
+		this.choice(pop, t("superMd.mark.remove"), "opc-smd-mark-remove", false, () => {
+			change(() => null);
+			close();
+		});
 	}
 
 	/** The word nearest a stroke's middle (its text, which of the same, and its corner, sheet px). */
@@ -2746,9 +3081,11 @@ export class MdSurface {
 		const { x, y, z } = this.cam;
 		const em = this.em();
 		g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
-		const pad = em * 0.14;
 		for (const [m, rects] of this.markGeo) {
-			const lw = (m.size * em) / 16;
+			// Session 9: the line and the room round the words follow the words' own text size (a heading's are bigger).
+			const k = Math.max(0.5, Math.min(4, (rects[0]?.h ?? em * 1.2) / (em * 1.2)));
+			const lw = ((m.size * em) / 16) * k;
+			const pad = em * 0.14 * k;
 			const shown = rects.some((r) => (r.x + r.w - x) * z > -20 && (r.x - x) * z < vw + 20 && (r.y + r.h - y) * z > -20 && (r.y - y) * z < vh + 20);
 			if (!shown) continue;
 			const color = inkColor(m.color, dark);
@@ -2758,15 +3095,63 @@ export class MdSurface {
 			g.lineCap = "round";
 			g.lineJoin = "round";
 			g.globalAlpha = 1;
+			g.setLineDash([]);
 			if (m.kind === "highlight") {
 				g.globalAlpha = 0.35;
 				for (const r of rects) g.fillRect(r.x - pad * 0.3, r.y + r.h * 0.08, r.w + pad * 0.6, r.h * 0.86);
 				g.globalAlpha = 1;
 				continue;
 			}
+			const box = (r: { x: number; y: number; w: number; h: number }) => ({ x: r.x - pad, y: r.y - pad * 0.4, w: r.w + pad * 2, h: r.h + pad * 0.8 });
+			const style = m.kind === "box" || m.kind === "halfbox" ? (m.style ?? "round") : "";
+			const radius = style === "sharp" || style === "double" ? 0 : em * 0.18 * k;
+			// The background (the whole mark, then each piece's own).
+			const cut = this.markCuts.get(m);
+			if (m.fill || cut?.segs.some((_, i) => m.segs?.[i])) {
+				g.globalAlpha = 0.32;
+				const paint = (r: { x: number; y: number; w: number; h: number }, c: string) => {
+					g.fillStyle = inkColor(c, dark);
+					const b = box(r);
+					g.beginPath();
+					if (m.kind === "ellipse") g.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2 + pad * 1.2, b.h / 2 + pad, 0, 0, Math.PI * 2);
+					else roundRect(g, b.x, b.y, b.w, b.h, radius);
+					g.fill();
+				};
+				if (m.fill) for (const r of rects) paint(r, m.fill);
+				cut?.segs.forEach((seg, i) => {
+					const c = m.segs?.[i];
+					if (c) for (const r of seg) paint(i === 0 ? { ...r } : { x: r.x + pad, y: r.y, w: r.w - pad, h: r.h }, c);
+				});
+				g.globalAlpha = 1;
+				g.fillStyle = color;
+			}
+			if (style === "dashed") g.setLineDash([lw * 3, lw * 2.2]);
+			if (style === "thick") g.lineWidth = lw * 2.2;
 			g.beginPath();
-			if (m.kind === "box") for (const r of rects) roundRect(g, r.x - pad, r.y - pad * 0.4, r.w + pad * 2, r.h + pad * 0.8, em * 0.18);
-			else if (m.kind === "ellipse") {
+			if (m.kind === "box") {
+				for (const r of rects) {
+					const b = box(r);
+					roundRect(g, b.x, b.y, b.w, b.h, radius);
+					if (style === "double") roundRect(g, b.x - lw * 2, b.y - lw * 2, b.w + lw * 4, b.h + lw * 4, 0);
+				}
+			} else if (m.kind === "halfbox") {
+				// Open at the bottom (under an underline it closes into a box).
+				for (const r of rects) {
+					const b = box(r);
+					g.moveTo(b.x, b.y + b.h);
+					g.lineTo(b.x, b.y + radius);
+					if (radius) g.quadraticCurveTo(b.x, b.y, b.x + radius, b.y);
+					g.lineTo(b.x + b.w - radius, b.y);
+					if (radius) g.quadraticCurveTo(b.x + b.w, b.y, b.x + b.w, b.y + radius);
+					g.lineTo(b.x + b.w, b.y + b.h);
+					if (style === "double") {
+						g.moveTo(b.x - lw * 2, b.y + b.h);
+						g.lineTo(b.x - lw * 2, b.y - lw * 2);
+						g.lineTo(b.x + b.w + lw * 2, b.y - lw * 2);
+						g.lineTo(b.x + b.w + lw * 2, b.y + b.h);
+					}
+				}
+			} else if (m.kind === "ellipse") {
 				const minX = Math.min(...rects.map((r) => r.x));
 				const minY = Math.min(...rects.map((r) => r.y));
 				const maxX = Math.max(...rects.map((r) => r.x + r.w));
@@ -2776,9 +3161,9 @@ export class MdSurface {
 				for (const r of rects) {
 					const by = r.y + r.h - r.h * 0.04;
 					if (m.style === "wavy") {
-						const step = em * 0.25;
+						const step = em * 0.25 * k;
 						g.moveTo(r.x, by);
-						for (let xx = r.x, k = 0; xx < r.x + r.w; xx += step, k++) g.quadraticCurveTo(xx + step / 2, by + (k % 2 ? -1 : 1) * em * 0.12, Math.min(xx + step, r.x + r.w), by);
+						for (let xx = r.x, j = 0; xx < r.x + r.w; xx += step, j++) g.quadraticCurveTo(xx + step / 2, by + (j % 2 ? -1 : 1) * em * 0.12 * k, Math.min(xx + step, r.x + r.w), by);
 					} else {
 						g.moveTo(r.x, by);
 						g.lineTo(r.x + r.w, by);
@@ -2790,15 +3175,31 @@ export class MdSurface {
 				}
 			} else if (m.kind === "divider") {
 				const r = rects[0]!;
-				const amp = em * 0.13;
-				const top = r.y - em * 0.1;
-				const bottom = r.y + r.h + em * 0.1;
+				const amp = em * 0.13 * k;
+				const top = r.y - em * 0.1 * k;
+				const bottom = r.y + r.h + em * 0.1 * k;
 				const steps = 6;
 				const cx = r.x;
 				g.moveTo(cx, top);
-				for (let k = 1; k <= steps; k++) g.lineTo(cx + (k === steps ? 0 : k % 2 ? amp : -amp), top + ((bottom - top) * k) / steps);
+				for (let j = 1; j <= steps; j++) g.lineTo(cx + (j === steps ? 0 : j % 2 ? amp : -amp), top + ((bottom - top) * j) / steps);
+			}
+			// Syllable lines inside the mark.
+			for (const l of cut?.lines ?? []) {
+				g.moveTo(l.x, l.y - pad * 0.4);
+				g.lineTo(l.x, l.y + l.h + pad * 0.4);
 			}
 			g.stroke();
+			g.setLineDash([]);
+			// Picked with the lasso: a soft outline round it.
+			if (this.pickedMarks.includes(m)) {
+				g.strokeStyle = "rgba(124, 92, 255, 0.8)";
+				g.lineWidth = 1.5 / z;
+				g.setLineDash([4 / z, 3 / z]);
+				g.beginPath();
+				for (const r of rects) g.rect(r.x - pad * 2, r.y - pad * 1.5, r.w + pad * 4, r.h + pad * 3);
+				g.stroke();
+				g.setLineDash([]);
+			}
 		}
 	}
 
@@ -3151,6 +3552,57 @@ export class MdSurface {
 				this.jumpTo(i);
 			});
 		}
+	}
+
+	/** The word marker's choices: what it puts on the words, the boxes' border, the background, the thickness. */
+	private openMarkerPop(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop } = this.popAt(anchor, "opc-smd-marker-pop");
+		const s = this.settings;
+		const redo = () => {
+			pop.remove();
+			this.renderBar();
+			const b = this.bar.querySelector<HTMLElement>(".opc-smd-marker-options");
+			if (b) this.openMarkerPop(b);
+		};
+		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.mark.shape") });
+		for (const k of MARKER_KINDS)
+			this.choice(pop, t(`superMd.marker.${k}`), `opc-smd-marker-${k}`, s.markKind === k, () => {
+				this.host.saveTool({ markKind: k });
+				redo();
+			});
+		if (s.markKind === "box" || s.markKind === "halfbox") {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.boxStyle.name") });
+			for (const b of BOX_STYLES)
+				this.choice(pop, t(`superMd.boxStyle.${b}`), `opc-smd-marker-style-${b}`, s.boxStyle === b, () => {
+					this.host.saveTool({ boxStyle: b });
+					redo();
+				});
+		}
+		if (s.markKind === "underline") {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.underlineStyle.name") });
+			for (const u of ["single", "double", "wavy"] as const)
+				this.choice(pop, t(`superMd.underlineStyle.${u}`), `opc-smd-marker-ul-${u}`, s.underlineStyle === u, () => {
+					this.host.saveTool({ underlineStyle: u });
+					redo();
+				});
+		}
+		if (s.markKind !== "underline" && s.markKind !== "highlight") {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.markFill.name") });
+			for (const f of ["none", "yellow", "auto"] as const)
+				this.choice(pop, t(`superMd.markFill.${f}`), `opc-smd-marker-fill-${f}`, s.markFill === f, () => {
+					this.host.saveTool({ markFill: f });
+					redo();
+				});
+		}
+		const size = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-marker-size" });
+		size.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.mark.size")}: ${s.markWidth}` });
+		for (const [icon, d] of [["minus", -0.25], ["plus", 0.25]] as const)
+			this.button(size, icon, `${t("superMd.mark.size")} ${d > 0 ? "+" : "−"}`, () => {
+				this.host.saveTool({ markWidth: Math.min(8, Math.max(0.5, s.markWidth + d)) });
+				redo();
+			}).addClass(d > 0 ? "is-plus" : "is-minus");
+		pop.createDiv({ cls: "opc-smd-pop-hint", text: t("superMd.marker.hint") });
 	}
 
 	/** The text looks (off by default): how the outline reads. */
@@ -3846,6 +4298,7 @@ export class MdSurface {
 			["select", "lasso", t("superMd.tool.select")],
 			["pen", "pen-line", t("superMd.tool.pen")],
 			["highlighter", "highlighter", t("superMd.tool.highlighter")],
+			["marker", "underline", t("superMd.tool.marker")],
 			["eraser", "eraser", t("superMd.tool.eraser")],
 		];
 		for (const [tool, icon, label] of tools) {
@@ -3863,8 +4316,14 @@ export class MdSurface {
 		const swatch = this.button(this.bar, "palette", t("superMd.color"), () => this.openPop("color", swatch));
 		swatch.addClass("opc-smd-swatch");
 		swatch.style.setProperty("--opc-smd-swatch", color);
-		const sizeB = this.button(this.bar, "circle-dot", t("superMd.size", { n: String(hl ? s.hlSize : s.penSize) }), () => this.openPop("size", sizeB));
-		sizeB.addClass("opc-smd-size");
+		if (s.tool === "marker") {
+			// Session 9: the marker's shape, border, background and thickness.
+			const markB = this.button(this.bar, "shapes", t("superMd.marker.options"), () => this.openMarkerPop(markB));
+			markB.addClass("opc-smd-marker-options");
+		} else {
+			const sizeB = this.button(this.bar, "circle-dot", t("superMd.size", { n: String(hl ? s.hlSize : s.penSize) }), () => this.openPop("size", sizeB));
+			sizeB.addClass("opc-smd-size");
+		}
 		this.button(this.bar, "undo-2", t("superMd.undo"), () => this.undo());
 		this.button(this.bar, "redo-2", t("superMd.redo"), () => this.redo());
 		// Phase 2: how the hierarchy shows.
