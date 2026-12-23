@@ -41,3 +41,11 @@ describe("ink anchors", () => {
 		expect(inkPath("Data/Ink/", "Notes/A.md")).toBe("Data/Ink/Notes/A.md.json");
 	});
 });
+
+describe("ink: the note's look of tables (23 Dec)", () => {
+	it("is kept with the note's layout and read back", () => {
+		const ink = readInk({ strokes: [], layout: { columns: 2, conv: { border: 3, paint: "text", bogus: 1 } } });
+		expect(ink.layout?.conv).toEqual({ border: 3, paint: "text" });
+		expect(readInk(JSON.parse(JSON.stringify(ink))).layout?.conv).toEqual({ border: 3, paint: "text" });
+	});
+});

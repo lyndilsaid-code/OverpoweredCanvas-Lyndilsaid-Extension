@@ -39,18 +39,36 @@ export interface ConvStyle {
 	fit: "fit" | "overflow";
 	/** Text size in the boxes (% of the note's). */
 	size: number;
+	/** 23 Dec. Shrunk to the page: a tap on a box zooms to it. */
+	zoomCell: boolean;
+	/** Deeper levels a little smaller, step by step (maps and diagrams, nested tables). */
+	shrink: boolean;
+	/** Starts at the indent of its first line, or at the left margin (the real indent never changes). */
+	start: "indent" | "margin";
+	/** The colors as the boxes' background, or as their text. */
+	paint: "fill" | "text";
+	/** One color per column (level), or per family (sisters share one, another mother another). */
+	by: "column" | "family";
+	/** Borders and connectors (px). */
+	border: number;
 }
 
+/** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5 } as const;
+
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
-	map: { boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit", size: 90 },
-	radial: { boxWidth: 10, gapX: 2, gapY: 0.6, shape: "pill", line: "straight", colors: true, fit: "fit", size: 85 },
-	fishbone: { boxWidth: 12, gapX: 2, gapY: 0.5, shape: "rect", line: "straight", colors: true, fit: "fit", size: 85 },
-	tree: { boxWidth: 14, gapX: 2.5, gapY: 0.6, shape: "rect", line: "elbow", colors: true, fit: "fit", size: 90 },
-	diagram: { boxWidth: 12, gapX: 1.5, gapY: 2, shape: "rounded", line: "elbow", colors: true, fit: "fit", size: 90 },
-	table: { boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", size: 90 },
-	columns: { boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", size: 90 },
-	grid: { boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit", size: 90 },
+	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
+	radial: { ...COMMON, boxWidth: 10, gapX: 2, gapY: 0.6, shape: "pill", line: "straight", colors: true, fit: "fit" },
+	fishbone: { ...COMMON, boxWidth: 12, gapX: 2, gapY: 0.5, shape: "rect", line: "straight", colors: true, fit: "fit" },
+	tree: { ...COMMON, boxWidth: 14, gapX: 2.5, gapY: 0.6, shape: "rect", line: "elbow", colors: true, fit: "fit" },
+	diagram: { ...COMMON, boxWidth: 12, gapX: 1.5, gapY: 2, shape: "rounded", line: "elbow", colors: true, fit: "fit" },
+	table: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1 },
+	columns: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", by: "column", border: 1 },
+	grid: { ...COMMON, boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit" },
 };
+
+/** A level's text size when deeper levels shrink step by step (times the part's). */
+export const shrinkAt = (depth: number): number => Math.max(0.62, 1 - 0.09 * Math.max(0, depth));
 
 const SHAPES: readonly BoxShape[] = ["rounded", "rect", "pill", "plain"];
 const LINES: readonly LineStyle[] = ["curve", "elbow", "straight"];
@@ -98,6 +116,13 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (r.fit === "fit" || r.fit === "overflow") out.fit = r.fit;
 	const size = num(r.size, 40, 200);
 	if (size !== undefined) out.size = size;
+	if (typeof r.zoomCell === "boolean") out.zoomCell = r.zoomCell;
+	if (typeof r.shrink === "boolean") out.shrink = r.shrink;
+	if (r.start === "indent" || r.start === "margin") out.start = r.start;
+	if (r.paint === "fill" || r.paint === "text") out.paint = r.paint;
+	if (r.by === "column" || r.by === "family") out.by = r.by;
+	const border = num(r.border, 0, 8);
+	if (border !== undefined) out.border = border;
 	return out;
 }
 
@@ -137,9 +162,27 @@ export function readConvs(raw: unknown): Conv[] {
 	return out;
 }
 
-/** A part's style: the settings for its kind, then its own. */
-export function styleOf(conv: Conv, styles: Record<ConvKind, ConvStyle>): ConvStyle {
-	return { ...(styles[conv.kind] ?? DEFAULT_STYLES[conv.kind]), ...(conv.opts ?? {}) };
+/** A part's style: the settings for its kind, then the note's own choices, then the part's own. */
+export function styleOf(conv: Conv, styles: Record<ConvKind, ConvStyle>, note?: Partial<ConvStyle>): ConvStyle {
+	return { ...(styles[conv.kind] ?? DEFAULT_STYLES[conv.kind]), ...(note ?? {}), ...(conv.opts ?? {}) };
+}
+
+/**
+ * Colors of a part's boxes (index into the palette): by column (level), or by family (each group
+ * of sisters its own, in the order they come, so neighbors differ).
+ */
+export function familyColors(tree: ConvNode): Map<number, number> {
+	const out = new Map<number, number>();
+	let next = 0;
+	const walk = (n: ConvNode) => {
+		if (!n.children.length) return;
+		const c = next++;
+		for (const k of n.children) out.set(k.i, c);
+		n.children.forEach(walk);
+	};
+	walk(tree);
+	if (tree.i >= 0) out.set(tree.i, out.size ? next : 0);
+	return out;
 }
 
 /** The blocks a part covers now [from, to), or null when it is gone. Parts that would overlap an earlier one are left out. */

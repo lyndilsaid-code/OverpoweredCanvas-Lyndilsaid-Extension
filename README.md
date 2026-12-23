@@ -427,11 +427,17 @@ shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (bo
 with the ink). Boxes wrap at a chosen width, show links and are their lines: a tap selects one to edit, move or change
 its level. The part's icon menu: another form, back to text, fit the page width or keep its size, options for this part
 (box width, room, text size, shape, lines, level colors), open on the infinite paper (changes there come back into the
-note's lines), copy as Mermaid. Each form's look and what a tap on a part does are in the settings.
+note's lines), copy as Mermaid. Each form's look and what a tap on a part does are in the settings. The **Tables and
+diagrams** button on the bar sets the look of every part of the note (a part's own options win over it); both panels
+offer fit the page (with *tap on a box zooms on it*) or past the edge (only that part slides sideways, the page stays
+still), deeper levels a little smaller (on by default), start at the line's indent or at the left margin, border and
+line thickness, and colors as box backgrounds (default) or text, by family (sisters of one mother share a color) or by
+column. Text in boxes and tables has the note's own font, size and color.
 Links: a word that is a note's name or alias shows as a link to it (also inside converted parts; the text is not
 changed; settings: on/off, shortest name, case, only the first mention). **Portals**: a round sign on the sheet's edge
 beside each line that links elsewhere, the page number for a heading of this note (a sign at the target brings you
-back) or ↗ for another note; a link to a heading of the note goes there in the view.
+back) or ↗ for another note; a link to a heading of the note goes there in the view. Portals are off by default; on,
+links to books (PDF, EPUB) in the lines are hidden, the portal holding them.
 Pen on the text: with the pen, a loop round words becomes a box or a circle round them, a line under words an
 underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
 between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
@@ -815,6 +821,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
+| (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
 | M                                     | Minimap on/off                                            |

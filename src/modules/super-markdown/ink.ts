@@ -8,7 +8,7 @@
 import type { Stroke } from "../../data/schema";
 import type { MdBlock } from "./blocks";
 import { readLayout, type NoteLayout } from "./pages";
-import { readConvs, type Conv } from "./convert";
+import { readConvs, readStyle, type Conv } from "./convert";
 
 /** What a stroke sticks to: a block (by its text's key, which of the blocks with that key, and its first line then), or a sheet. */
 export type InkAnchor = { b: string; n: number; line: number } | { s: number };
@@ -55,7 +55,11 @@ export interface InkFile {
 export function readInk(raw: unknown): InkFile {
 	const out: InkFile = { v: 1, strokes: [] };
 	const layout = raw && typeof raw === "object" ? readLayout((raw as { layout?: unknown }).layout) : undefined;
-	if (layout) out.layout = layout;
+	if (layout) {
+		const conv = readStyle(((raw as { layout?: { conv?: unknown } }).layout ?? {}).conv);
+		if (Object.keys(conv).length) layout.conv = conv;
+		out.layout = layout;
+	}
 	const convs = raw && typeof raw === "object" ? readConvs((raw as { convs?: unknown }).convs) : [];
 	if (convs.length) out.convs = convs;
 	const marks = raw && typeof raw === "object" ? (raw as { marks?: unknown }).marks : null;

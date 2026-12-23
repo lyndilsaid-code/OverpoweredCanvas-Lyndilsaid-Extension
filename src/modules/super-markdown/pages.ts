@@ -10,6 +10,7 @@
  */
 import type { BlockKind } from "./blocks";
 import { gapBefore, type Placed } from "./flow";
+import type { ConvStyle } from "./convert";
 
 export interface PageFormatSpec {
 	/** Sheet size in px (already turned for landscape) and margin. */
@@ -432,6 +433,8 @@ export interface NoteLayout {
 	bookRow?: number;
 	/** From the page that starts with this block on: another format. */
 	pages?: PageOverride[];
+	/** This note's look of tables and diagrams (over the settings, under a part's own options). Read in ink.ts. */
+	conv?: Partial<ConvStyle>;
 }
 
 export interface PageOverride {
