@@ -137,6 +137,17 @@ indicators for its own cells (**Out of the mother's grid** puts it back). A grid
 size and border unless given its own (**Text size and border**); defaults in Settings → Grid pages. Places
 are saved with the map.
 
+**3D view** (Lyndilsaid Extension) — **Open the 3D view** (command palette), or **Show in 3D** on a card's
+menu to fly straight to it, shows the map's cards in space, with their colors and text, always turned toward
+you. Two layouts: a **cone tree** (each card's children on a circle one level below it) and a **sphere** (the
+first card in the middle, each level a larger sphere around it). Drag turns the map, pinch / wheel / buttons
+zoom, two fingers or Shift + wheel move it. A tap on a card flies to it: its circle turns so it comes to the
+front, its branch stays bright and the other branches fade; the bar shows the path (tap a name to go there),
+**Up a level** and **Whole map**. A second tap on a card, or **Show on the board**, closes the view on that
+card. **Turn by itself** spins the map slowly. Far cards become small colored dots and nothing is drawn while
+nothing moves, so big maps stay quick. Settings → 3D view: layout, turning by itself, card width, distance
+between levels.
+
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
 goes on in the Infinite paper, at the same place on screen, and the zoom never ends, so you can keep
@@ -906,6 +917,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer, answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
+| Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |

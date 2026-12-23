@@ -12,6 +12,7 @@ import { pdfAnnotationModule } from "./pdf-annotation";
 import { portalsModule } from "./portals";
 import { presentationModule } from "./presentation";
 import { flashcardsModule } from "./flashcards";
+import { space3dModule } from "./space-3d";
 import { gridPagesModule } from "./grid-pages";
 import { styleAttributesModule } from "./style-attributes";
 import { imageExportModule } from "./image-export";
@@ -123,6 +124,7 @@ export const MODULES: readonly AnyModule[] = [
 	presentationModule,
 	flashcardsModule,
 	gridPagesModule,
+	space3dModule,
 	portalsModule,
 	collapsibleGroupsModule,
 	focusModeModule,

@@ -40,6 +40,7 @@
 @import "./modules/focus-mode/styles.css";
 @import "./modules/flashcards/styles.css";
 @import "./modules/grid-pages/styles.css";
+@import "./modules/space-3d/styles.css";
 @import "./modules/collapsible-groups/styles.css";
 @import "./modules/presentation/styles.css";
 @import "./modules/portals/styles.css";

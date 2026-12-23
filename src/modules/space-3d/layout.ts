@@ -1,0 +1,179 @@
+/**
+ * 3D map layouts (23 Dec spec, session 15): where each card of a tree sits in space.
+ * Pure math, no DOM. World units are pixels at scale 1; y points down, as on the board.
+ *
+ * - "cone": a cone tree (Robertson et al., 1991). A card's children sit on a circle one level
+ *   below it; the circle is wide enough for the children's own circles. Each circle can be spun
+ *   (`spins`), which is how a tapped card is brought to the front.
+ * - "sphere": levels on spheres around the first card; each card owns a patch of its sphere,
+ *   split among its children (by azimuth on even levels, by height on odd ones), so the branches
+ *   open in every direction.
+ */
+
+export type Vec3 = { x: number; y: number; z: number };
+export type SpaceLayout = "cone" | "sphere";
+export const SPACE_LAYOUTS: readonly SpaceLayout[] = ["cone", "sphere"];
+
+export interface SpaceTree {
+	/** The cards at the top (one, or several roots side by side). */
+	tops: readonly string[];
+	kids(id: string): readonly string[];
+}
+
+export interface LayoutOptions {
+	/** Room a card takes on a circle (its width plus a gap). */
+	cardRoom: number;
+	/** Distance between levels. */
+	levelGap: number;
+	/** Spin of each card's circle of children, in radians. */
+	spins?: ReadonlyMap<string, number>;
+}
+
+/** The virtual top of several roots. */
+export const TOP = "\u0000top";
+
+export interface Placed {
+	pos: Map<string, Vec3>;
+	parent: Map<string, string>;
+	depth: Map<string, number>;
+	/** Angle of each card on its parent's circle (cone layout), before the spin. */
+	angle: Map<string, number>;
+}
+
+/** Children of a card, or the tops for the virtual top; each card visited once (no loops). */
+function walk(tree: SpaceTree): { kids: Map<string, string[]>; parent: Map<string, string>; depth: Map<string, number>; order: string[] } {
+	const kids = new Map<string, string[]>();
+	const parent = new Map<string, string>();
+	const depth = new Map<string, number>();
+	const order: string[] = [];
+	const seen = new Set<string>();
+	const tops = tree.tops.filter((t) => !seen.has(t) && (seen.add(t), true));
+	kids.set(TOP, tops);
+	depth.set(TOP, -1);
+	const queue = [...tops];
+	for (const t of tops) {
+		parent.set(t, TOP);
+		depth.set(t, 0);
+	}
+	while (queue.length) {
+		const id = queue.shift()!;
+		order.push(id);
+		const ks = tree.kids(id).filter((k) => !seen.has(k));
+		for (const k of ks) {
+			seen.add(k);
+			parent.set(k, id);
+			depth.set(k, depth.get(id)! + 1);
+			queue.push(k);
+		}
+		kids.set(id, ks);
+	}
+	return { kids, parent, depth, order };
+}
+
+export function layoutSpace(tree: SpaceTree, kind: SpaceLayout, o: LayoutOptions): Placed {
+	return kind === "sphere" ? sphere(tree, o) : cone(tree, o);
+}
+
+function cone(tree: SpaceTree, o: LayoutOptions): Placed {
+	const { kids, parent, depth } = walk(tree);
+	// Bottom-up: each card's circle radius, and the width its whole cone needs.
+	const radius = new Map<string, number>();
+	const span = new Map<string, number>();
+	const size = (id: string): number => {
+		const ks = kids.get(id) ?? [];
+		let total = 0;
+		for (const k of ks) total += size(k);
+		const r = ks.length <= 1 ? 0 : Math.max(o.cardRoom * 0.6, total / (2 * Math.PI));
+		radius.set(id, r);
+		const w = Math.max(o.cardRoom, 2 * r + o.cardRoom * 0.4);
+		span.set(id, w);
+		return w;
+	};
+	size(TOP);
+	const pos = new Map<string, Vec3>();
+	const angle = new Map<string, number>();
+	const place = (id: string, p: Vec3) => {
+		if (id !== TOP) pos.set(id, p);
+		const ks = kids.get(id) ?? [];
+		const r = radius.get(id) ?? 0;
+		const total = ks.reduce((s, k) => s + span.get(k)!, 0) || 1;
+		const spin = o.spins?.get(id) ?? 0;
+		// The first child faces the viewer (angle π/2 = toward +z), the others go round.
+		let acc = ks.length ? -span.get(ks[0] as string)! / total / 2 : 0;
+		const y = id === TOP ? 0 : p.y + o.levelGap;
+		for (const k of ks) {
+			const share = span.get(k)! / total;
+			const a = Math.PI / 2 + (acc + share / 2) * 2 * Math.PI;
+			acc += share;
+			angle.set(k, a);
+			const at = a + spin;
+			place(k, { x: p.x + r * Math.cos(at), y, z: p.z + r * Math.sin(at) });
+		}
+	};
+	place(TOP, { x: 0, y: -o.levelGap, z: 0 });
+	return { pos, parent, depth, angle };
+}
+
+function sphere(tree: SpaceTree, o: LayoutOptions): Placed {
+	const { kids, parent, depth } = walk(tree);
+	const leaves = new Map<string, number>();
+	const count = (id: string): number => {
+		const ks = kids.get(id) ?? [];
+		const n = ks.length ? ks.reduce((s, k) => s + count(k), 0) : 1;
+		leaves.set(id, n);
+		return n;
+	};
+	count(TOP);
+	const pos = new Map<string, Vec3>();
+	const angle = new Map<string, number>();
+	const tops = kids.get(TOP) ?? [];
+	// One root: at the center. Several: the virtual top is the center, roots on the first sphere.
+	const lift = tops.length === 1 ? 0 : 1;
+	const place = (id: string, az0: number, az1: number, el0: number, el1: number) => {
+		const d = (depth.get(id) ?? -1) + lift;
+		const az = (az0 + az1) / 2;
+		const el = (el0 + el1) / 2;
+		const r = d * o.levelGap * 1.3;
+		if (id !== TOP) {
+			pos.set(id, { x: r * Math.cos(el) * Math.cos(az), y: -r * Math.sin(el), z: r * Math.cos(el) * Math.sin(az) });
+			angle.set(id, az);
+		}
+		const ks = kids.get(id) ?? [];
+		if (!ks.length) return;
+		const total = leaves.get(id)!;
+		// Split the patch by azimuth on even levels (and always at the center), by height on odd.
+		const byAz = d <= 0 || d % 2 === 0 || el1 - el0 < 0.2;
+		let acc = 0;
+		for (const k of ks) {
+			const a = acc / total;
+			acc += leaves.get(k)!;
+			const b = acc / total;
+			if (byAz) place(k, az0 + (az1 - az0) * a, az0 + (az1 - az0) * b, el0, el1);
+			else place(k, az0, az1, el0 + (el1 - el0) * a, el0 + (el1 - el0) * b);
+		}
+	};
+	const spin = o.spins?.get(TOP) ?? 0;
+	place(TOP, Math.PI / 2 + spin, Math.PI / 2 + spin + 2 * Math.PI, -1.1, 1.1);
+	return { pos, parent, depth, angle };
+}
+
+/** Every card under `id`, `id` included. */
+export function branchOf(placed: Placed, id: string): Set<string> {
+	const out = new Set<string>([id]);
+	for (const k of placed.pos.keys()) {
+		for (let p = placed.parent.get(k); p && p !== TOP; p = placed.parent.get(p)) {
+			if (p === id) {
+				out.add(k);
+				break;
+			}
+		}
+	}
+	return out;
+}
+
+/** The path from the top to `id` (both included). */
+export function pathTo(placed: Placed, id: string): string[] {
+	const out: string[] = [];
+	for (let p: string | undefined = id; p && p !== TOP; p = placed.parent.get(p)) out.unshift(p);
+	return out;
+}
