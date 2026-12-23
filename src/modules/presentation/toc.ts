@@ -23,7 +23,7 @@ import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
-import { entersSubGrid, fitScale, leavesGrid, showsSubGrid } from "./zoom-reveal";
+import { columnArrangement, entersSubGrid, fitScale, leavesGrid, showsSubGrid } from "./zoom-reveal";
 import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, rowFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
@@ -46,6 +46,14 @@ export interface ZoomGridOptions {
 	groupLook: "frames" | "colors";
 	/** With groups by color: the cards' background or their text. */
 	paint: "fill" | "text";
+	/** Session 12: how a card shows its sub-grid: zoomed in, with its icon, or small under its text. */
+	reveal?: "zoom" | "icon" | "inline";
+	/** With the icon: a tap on a card shows or hides its sub-grid. */
+	tap?: boolean;
+	/** A level not arranged by hand: row by row, or column by column. */
+	order?: "rows" | "columns";
+	/** Cards per column (column by column). */
+	per?: number;
 }
 
 export interface TocOptions {
@@ -121,11 +129,16 @@ interface StoredPanes {
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
+/** Zoom grid, small under the text: the line's gap and the share of the card's width the sub-grid takes. */
+const ZG_LINE_GAP = 6;
+const ZG_INLINE_W = 0.92;
 /** The zoom grid zooms further: a card fills the view before its sub-grid is gone into. */
 const MAX_ZOOM_ZG = 12;
 /** A press that moves farther than this is a drag, not a tap. */
 const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
+/** Zoom grid with the sub-grid button: the cards showing their sub-grid, per note (kept while Obsidian runs). */
+const zgPins = new Map<string, Set<string>>();
 /** How long a press on a group's name takes it out as a card. */
 const LONG_PRESS_MS = 600;
 /** How long the view glides on to a frame opened in the cascade (ms; see styles.css). */
@@ -362,6 +375,7 @@ export class TocView {
 	private zgCtx: { level: Level; opened: string; scale: number } | null = null;
 	private zgEnv: RenderEnv | null = null;
 	private zgTimer = 0;
+	private zgTapTimer = 0;
 	/** Zoomed past the limit over a card: the Infinite paper goes on from there. */
 	private readonly zoomInto: ZoomInto;
 	private level: Level;
@@ -500,6 +514,7 @@ export class TocView {
 		this.el.win.clearTimeout(this.timer);
 		this.el.win.clearTimeout(this.glideTimer);
 		this.el.win.clearTimeout(this.zgTimer);
+		this.el.win.clearTimeout(this.zgTapTimer);
 		this.zgTimer = 0;
 		this.resizer.disconnect();
 		this.editing?.blur();
@@ -823,7 +838,10 @@ export class TocView {
 		const children = levelCells(kids, named, model.kids);
 		const frames: TocFrames = opts.mode === "simple" ? {} : { ...(root.tocFrames?.[tocKey(level)] ?? {}) };
 		// New cards go to the main frame (frame 0), never into the last row of another frame.
-		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(stored, children, opts.perRow, (d) => !!opts.levels[d]?.color, (row) => rowFrame(row, frames) === 0), named, model.kids);
+		// Zoom grid, column by column (session 12): a level never arranged by hand.
+		const zg = this.kind === "zoom" ? opts.zoomGrid : undefined;
+		const base = stored ?? (zg?.order === "columns" ? columnArrangement(children, zg.per ?? 4) : undefined);
+		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(base, children, opts.perRow, (d) => !!opts.levels[d]?.color, (row) => rowFrame(row, frames) === 0), named, model.kids);
 		return { children, arrangement, frames };
 	}
 
@@ -848,6 +866,16 @@ export class TocView {
 			// Every frame of the level is named after its card; the others show they are linked to the first.
 			if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
 			this.renderTitle(head.createSpan({ cls: "opc-toc-title" }), level);
+			// Zoom grid with the button: from inside a sub-grid, back to its card.
+			if (current && frame === 0 && this.kind === "zoom" && this.level.parent && this.zgOpts().reveal === "icon") {
+				const asCard = head.createEl("button", { cls: "clickable-icon opc-zg-tocard", attr: { "aria-label": this.ctx.t("presentation.zoomGrid.hideSub") } });
+				setIcon(asCard, "minimize-2");
+				asCard.addEventListener("pointerdown", (e) => e.stopPropagation());
+				asCard.addEventListener("click", (e) => {
+					e.preventDefault();
+					this.zgBackToCard();
+				});
+			}
 			if (current && frame === 0 && this.canGoBack()) {
 				const up = head.createEl("button", { cls: "clickable-icon opc-toc-back", attr: { "aria-label": this.ctx.t("presentation.toc.back") } });
 				setIcon(up, "corner-left-up");
@@ -1132,6 +1160,17 @@ export class TocView {
 		if (env.free && opts.actualSize && !this.forcedActual && !this.selecting && nodeType(node) !== "group") this.addResizer(cell, card, node);
 		if (kids(tree).length || this.pageOfAnchor(tree)) {
 			cell.addClass("has-children");
+			// Zoom grid with the button (session 12): this card's sub-grid in its place (and back).
+			if (this.kind === "zoom" && kids(tree).length && !this.pageOfAnchor(tree) && this.zgOpts().reveal === "icon" && parentEl.closest(".opc-zg-sub, .opc-zg-context") === null) {
+				const pin = cell.createEl("button", { cls: "clickable-icon opc-zg-pin", attr: { "aria-label": this.ctx.t("presentation.zoomGrid.showSub"), "data-id": tree } });
+				setIcon(pin, "layout-grid");
+				pin.addEventListener("pointerdown", (e) => e.stopPropagation());
+				pin.addEventListener("click", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					this.zgToggle(tree, true);
+				});
+			}
 			const open = cell.createEl("button", { cls: "clickable-icon opc-toc-open", attr: { "aria-label": this.ctx.t("presentation.toc.openCell"), "data-id": tree } });
 			setIcon(open, "corner-down-right");
 			open.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1205,6 +1244,28 @@ export class TocView {
 				const r = b.getBoundingClientRect();
 				m.showAtPosition({ x: r.left, y: r.top });
 			});
+		// Session 12: how sub-grids show (zoom, button, small under the text); with the button, all at once.
+		if (this.kind === "zoom") {
+			const zg = this.zgOpts();
+			const icons = { zoom: "zoom-in", icon: "layout-grid", inline: "panel-bottom" } as const;
+			button("zg-mode", icons[zg.reveal], this.ctx.t("presentation.zoomGrid.mode"), (b) => {
+				const m = new Menu();
+				const set = (patch: Partial<ZoomGridOptions>) => this.setOptions({ zoomGrid: { ...zg, ...patch } });
+				m.addItem((i) => i.setTitle(this.ctx.t("presentation.zoomGrid.reveal.zoom")).setIcon(icons.zoom).setChecked(zg.reveal === "zoom").onClick(() => set({ reveal: "zoom" })));
+				m.addItem((i) => i.setTitle(this.ctx.t("presentation.zoomGrid.reveal.icon")).setIcon(icons.icon).setChecked(zg.reveal === "icon").onClick(() => set({ reveal: "icon" })));
+				m.addItem((i) => i.setTitle(this.ctx.t("presentation.zoomGrid.reveal.inline")).setIcon(icons.inline).setChecked(zg.reveal === "inline").onClick(() => set({ reveal: "inline" })));
+				m.addSeparator();
+				m.addItem((i) => i.setTitle(this.ctx.t("presentation.zoomGrid.tapOn")).setIcon("pointer").setChecked(zg.tap).onClick(() => set({ tap: !zg.tap, ...(!zg.tap ? { reveal: "icon" as const } : {}) })));
+				const r = b.getBoundingClientRect();
+				m.showAtPosition({ x: r.left, y: r.top });
+			});
+			if (zg.reveal === "icon") {
+				const parents = this.zgParents();
+				const pins = this.zgPinned();
+				const allShown = parents.length > 0 && parents.every((id) => pins.has(id));
+				button("zg-all", allShown ? "minimize-2" : "maximize-2", this.ctx.t(allShown ? "presentation.zoomGrid.hideAll" : "presentation.zoomGrid.showAll"), () => this.zgAll(!allShown), allShown);
+			}
+		}
 		// Cascade view: a card's grid opens beside the one it is in.
 		if (this.kind === "classic") button("cascade", opts.cascadeDir === "down" ? "rows-3" : "columns-3", this.ctx.t("presentation.toc.cascade"), () => this.setOptions({ cascade: !opts.cascade, ...(opts.cascade ? { cascadeAll: false } : {}) }), opts.cascade && !opts.cascadeAll);
 		// Every child frame at once (turns the cascade on with it).
@@ -1312,8 +1373,9 @@ export class TocView {
 	 * The view moved: into a sub-grid that fills it, back up when this grid has become small, else
 	 * the cards big enough on screen show their sub-grid (one with children of its own, on this page).
 	 */
-	private zgCheck(): void {
+	private zgCheck(force = false): void {
 		if (this.kind !== "zoom" || !this.el.isConnected || this.drag || this.selecting || this.tool) return;
+		const mode = this.zgOpts().reveal;
 		const vr = this.el.getBoundingClientRect();
 		if (!vr.width || !vr.height) return;
 		if (this.zgCtx && leavesGrid(vr, this.sheet.getBoundingClientRect())) return this.zgLeave();
@@ -1323,13 +1385,15 @@ export class TocView {
 		}
 		const want = new Set<string>();
 		const model = this.model();
+		const pins = this.zgPinned();
 		const cards = [...Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell.has-children > .opc-toc-card")), ...Array.from(this.zgCtxEl?.querySelectorAll<HTMLElement>(".opc-toc-cell.has-children > .opc-toc-card") ?? [])];
 		for (const card of cards) {
 			const id = card.dataset.id;
 			if (!id || id === this.zgCtx?.opened || this.pageOfAnchor(id) || !model.kids(id).length) continue;
-			if (showsSubGrid(vr, card.getBoundingClientRect(), this.zgShown.has(id))) want.add(id);
+			// With the button: the cards it was pressed on, whatever the zoom; else the cards big on screen.
+			if (mode === "icon" ? pins.has(id) : showsSubGrid(vr, card.getBoundingClientRect(), this.zgShown.has(id))) want.add(id);
 		}
-		if (want.size === this.zgShown.size && [...want].every((id) => this.zgShown.has(id))) return;
+		if (!force && want.size === this.zgShown.size && [...want].every((id) => this.zgShown.has(id))) return;
 		// The card in the middle of the view stays where it is while cards around grow or shrink.
 		const anchor = this.zgAnchor(vr);
 		const before = anchor?.getBoundingClientRect();
@@ -1362,13 +1426,13 @@ export class TocView {
 	}
 
 	/** Back to the level above (this grid is small now): it is worked on again, this grid shown in its card. */
-	private zgLeave(): void {
+	private zgLeave(asCard = false): void {
 		const ctx = this.zgCtx;
 		if (!ctx || !this.zgCtxEl) return;
 		const at = this.zgCtxEl.getBoundingClientRect();
 		const opened = this.level.parent;
 		logTrace("zoom grid: back up from", opened);
-		this.zgShown = new Set(opened ? [opened] : []);
+		this.zgShown = new Set(opened && !asCard ? [opened] : []);
 		this.go(ctx.level, true);
 		this.zgLand(at, ctx.scale);
 	}
@@ -1400,9 +1464,10 @@ export class TocView {
 		subsEl.empty();
 		ctxEl.style.transform = "";
 		this.zgCtx = null;
-		for (const c of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-zg-holder"))) {
-			c.removeClass("is-zg-holder");
+		for (const c of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-zg-holder, .opc-toc-card.is-zg-inline"))) {
+			c.removeClass("is-zg-holder", "is-zg-inline");
 			c.style.minHeight = "";
+			delete c.dataset.zgText;
 		}
 		const model = this.model();
 		const late: Promise<void>[] = [];
@@ -1427,14 +1492,23 @@ export class TocView {
 			this.renderSheets(box.createDiv({ cls: "opc-toc-frames" }), level, lay.arrangement, framedRows(lay.arrangement, lay.frames), quiet, false);
 			subs.push({ id, box, w: box.offsetWidth, h: box.offsetHeight });
 		}
+		const inline = this.zgOpts().reveal === "inline";
 		const hold = (card: HTMLElement, h: number) => {
 			card.addClass("is-zg-holder");
 			card.style.minHeight = `${Math.ceil(h)}px`;
 		};
+		// Small under its text (third way): the card keeps its text and grows by the sub-grid's height.
+		const holdSub = (card: HTMLElement, s: { w: number; h: number }) => {
+			if (!inline) return hold(card, s.h * fitScale(card.offsetWidth, s.w, s.h));
+			const text = card.offsetHeight;
+			card.dataset.zgText = String(text);
+			card.addClass("is-zg-inline");
+			card.style.minHeight = `${Math.ceil(text + ZG_LINE_GAP * 2 + s.h * fitScale(card.offsetWidth * ZG_INLINE_W, s.w, s.h))}px`;
+		};
 		// This grid's cards that show theirs.
 		for (const s of subs) {
 			const card = this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(s.id)}"]`);
-			if (card) hold(card, s.h * fitScale(card.offsetWidth, s.w, s.h));
+			if (card) holdSub(card, s);
 		}
 		// The level above: its card grown to hold this grid (and its other cards' sub-grids), put round it.
 		if (before) {
@@ -1445,7 +1519,7 @@ export class TocView {
 				hold(mother, this.sheet.offsetHeight / scale);
 				for (const s of subs) {
 					const card = ctxEl.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(s.id)}"]`);
-					if (card) hold(card, s.h * fitScale(card.offsetWidth, s.w, s.h));
+					if (card) holdSub(card, s);
 				}
 				ctxEl.style.transform = `scale(${scale})`;
 				const z = this.view.zoom || 1;
@@ -1459,14 +1533,21 @@ export class TocView {
 		if (late.length) Promise.all(late).then(() => this.zgPlace(), (e) => logError("[overpowered-canvas] zoom grid: sub-grids", e));
 	}
 
-	/** Each shown sub-grid laid over its card (the card's width, centered in its height). */
+	/**
+	 * Each shown sub-grid laid over its card (the card's width, centered in its height), or under its
+	 * text past a thin line (third way). With the button, a button on it makes it a card again.
+	 */
 	private zgPlace(): void {
-		if (!this.zgSubsEl) return;
+		const subsEl = this.zgSubsEl;
+		if (!subsEl) return;
+		for (const el of Array.from(subsEl.querySelectorAll(".opc-zg-line, .opc-zg-unpin"))) el.remove();
 		const zr = this.zoomEl.getBoundingClientRect();
 		const z = this.view.zoom || 1;
-		for (const box of Array.from(this.zgSubsEl.children) as HTMLElement[]) {
-			const card = box.dataset.id ? this.zgCard(box.dataset.id) : null;
-			if (!card) {
+		const icon = this.zgOpts().reveal === "icon";
+		for (const box of Array.from(subsEl.querySelectorAll<HTMLElement>(":scope > .opc-zg-sub"))) {
+			const id = box.dataset.id;
+			const card = id ? this.zgCard(id) : null;
+			if (!card || !id) {
 				box.hide();
 				continue;
 			}
@@ -1476,12 +1557,36 @@ export class TocView {
 			if (!w || !h) continue;
 			const lw = r.width / z;
 			const lh = r.height / z;
-			const k = Math.min(lw / w, lh / h, fitScale(lw, w, h));
-			const x = (r.left - zr.left) / z + (lw - w * k) / 2;
-			const y = (r.top - zr.top) / z + (lh - h * k) / 2;
-			box.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+			const left = (r.left - zr.left) / z;
+			const top = (r.top - zr.top) / z;
+			const text = Number(card.dataset.zgText ?? 0);
+			if (text > 0 && card.offsetHeight > 0) {
+				// Under the text: a thin line, then the sub-grid, a little narrower than the card.
+				const lineY = top + (lh * text) / card.offsetHeight + ZG_LINE_GAP;
+				const room = top + lh - lineY - ZG_LINE_GAP;
+				const k = Math.min((lw * ZG_INLINE_W) / w, Math.max(1, room) / h, fitScale(lw * ZG_INLINE_W, w, h));
+				const line = subsEl.createDiv({ cls: "opc-zg-line" });
+				line.setCssStyles({ left: `${left + (lw * (1 - ZG_INLINE_W)) / 2}px`, top: `${lineY}px`, width: `${lw * ZG_INLINE_W}px` });
+				box.style.transform = `translate(${left + (lw - w * k) / 2}px, ${lineY + ZG_LINE_GAP}px) scale(${k})`;
+			} else {
+				const k = Math.min(lw / w, lh / h, fitScale(lw, w, h));
+				box.style.transform = `translate(${left + (lw - w * k) / 2}px, ${top + (lh - h * k) / 2}px) scale(${k})`;
+			}
+			// With the button: its way back to a card, at the card's top right (only on this grid's cards).
+			if (icon && this.sheet.contains(card)) {
+				const b = subsEl.createEl("button", { cls: "clickable-icon opc-zg-unpin", attr: { "aria-label": this.ctx.t("presentation.zoomGrid.hideSub"), "data-id": id } });
+				setIcon(b, "minimize-2");
+				b.setCssStyles({ left: `${left + lw - 30}px`, top: `${top + 4}px` });
+				b.addEventListener("pointerdown", (e) => e.stopPropagation());
+				b.addEventListener("click", (e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					this.zgToggle(id, false);
+				});
+			}
 		}
 	}
+
 
 	/** Undo and redo of the canvas, from the grid (the grid draws itself again after). */
 	undo(redo = false): void {
@@ -1497,6 +1602,56 @@ export class TocView {
 		this.view = zoomAround(this.view, Math.min(this.maxZoom(), Math.max(MIN_ZOOM, this.view.zoom * factor)), point);
 		this.applyView();
 		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
+	}
+
+	/** The zoom grid's own options (session 12 defaults for older settings). */
+	private zgOpts(): Required<ZoomGridOptions> {
+		const z = this.options().zoomGrid;
+		return { actualSize: z?.actualSize ?? true, groupLook: z?.groupLook ?? "frames", paint: z?.paint ?? "fill", reveal: z?.reveal ?? "zoom", tap: z?.tap ?? false, order: z?.order ?? "rows", per: z?.per ?? 4 };
+	}
+
+	/** The cards showing their sub-grid by their button, in this note. */
+	private zgPinned(): Set<string> {
+		const key = this.canvas.view.file?.path ?? "";
+		let set = zgPins.get(key);
+		if (!set) zgPins.set(key, (set = new Set()));
+		return set;
+	}
+
+	/** A card's sub-grid shown or hidden by its button (or a tap); `on` forces it. */
+	private zgToggle(id: string, on?: boolean): void {
+		const pins = this.zgPinned();
+		const show = on ?? !pins.has(id);
+		if (show) pins.add(id);
+		else pins.delete(id);
+		logTrace("zoom grid: sub-grid", show ? "shown" : "hidden", id);
+		this.zgShown = new Set([...pins].filter((p) => this.zgParents().includes(p)));
+		this.render(true);
+	}
+
+	/** This grid's cards with children of their own on this page (they can show a sub-grid). */
+	private zgParents(): string[] {
+		const model = this.model();
+		return this.children.filter((id) => !isSep(id) && !this.pageOfAnchor(id) && model.kids(id).length > 0);
+	}
+
+	/** Every card of this grid shows its sub-grid, or every one is a card again. */
+	private zgAll(show: boolean): void {
+		const pins = this.zgPinned();
+		for (const id of this.zgParents()) {
+			if (show) pins.add(id);
+			else pins.delete(id);
+		}
+		this.zgShown = new Set([...pins].filter((p) => this.zgParents().includes(p)));
+		this.render(true);
+	}
+
+	/** From inside a sub-grid: back to the level above, the sub-grid a card again. */
+	private zgBackToCard(): void {
+		const id = this.level.parent;
+		if (id) this.zgPinned().delete(id);
+		if (this.zgCtx) this.zgLeave(true);
+		else this.back();
 	}
 
 	private maxZoom(): number {
@@ -1821,10 +1976,16 @@ export class TocView {
 		const now = Date.now();
 		const twice = this.lastTap.id === press.card && now - this.lastTap.at < DOUBLE_TAP_MS;
 		this.lastTap = { id: press.card, at: now };
+		this.el.win.clearTimeout(this.zgTapTimer);
 		if (twice) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(press.card);
+			return;
 		}
+		// Zoom grid, a tap shows the sub-grid (session 12): once no second tap (editing) follows.
+		const zg = this.kind === "zoom" ? this.zgOpts() : null;
+		const tapped = press.card;
+		if (zg?.reveal === "icon" && zg.tap && this.zgParents().includes(tapped)) this.zgTapTimer = this.el.win.setTimeout(() => this.zgToggle(tapped), DOUBLE_TAP_MS);
 	};
 
 	private onCancel = (evt: PointerEvent) => {

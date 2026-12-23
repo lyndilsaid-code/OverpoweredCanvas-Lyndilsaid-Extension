@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { entersSubGrid, fitScale, leavesGrid, showsSubGrid } from "./zoom-reveal";
+import { columnArrangement, entersSubGrid, fitScale, leavesGrid, showsSubGrid } from "./zoom-reveal";
+import { readingOrder } from "./toc-layout";
 
 const view = { left: 0, top: 0, width: 1000, height: 800 };
 
@@ -32,5 +33,13 @@ describe("zoom grid: sub-grids in place", () => {
 		expect(fitScale(200, 100, 60)).toBeCloseTo(0.6);
 		// Very tall: at most 2.5 widths high.
 		expect(fitScale(200, 100, 2000)).toBeCloseTo(0.25);
+	});
+	it("fills column by column, read in the outline's order", () => {
+		const kids = ["a", "b", "c", "d", "e", "f"];
+		const arr = columnArrangement(kids, 4);
+		expect(arr.rows).toHaveLength(1);
+		expect(arr.rows[0]).toHaveLength(2);
+		expect(readingOrder(arr, {})).toEqual(kids);
+		expect(columnArrangement([], 4).rows).toEqual([]);
 	});
 });

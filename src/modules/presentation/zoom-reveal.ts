@@ -2,6 +2,7 @@
  * Zoom grid (23 Dec spec, session 11): when to show a card's sub-grid in its place, and when the
  * view goes into it or back up. Pure geometry on screen rectangles, so it can be tested alone.
  */
+import type { TocArrangement, TocBlock } from "../../data/schema";
 export interface ScreenRect {
 	left: number;
 	top: number;
@@ -55,4 +56,19 @@ export function fitScale(cardW: number, w: number, h: number, maxRatio = 2.5): n
 	if (w <= 0 || h <= 0 || cardW <= 0) return 1;
 	const k = Math.min(MAX_SUB_SCALE, cardW / w);
 	return h * k > cardW * maxRatio ? (cardW * maxRatio) / h : k;
+}
+
+/**
+ * A level never arranged by hand, filled column by column (session 12): `per` cards from top to
+ * bottom, then the next column to the right. Each column is a stack (cells one under another, no
+ * outline), so the grid reads it in the same order as the outline.
+ */
+export function columnArrangement(children: readonly string[], per: number): TocArrangement {
+	const n = Math.max(1, Math.round(per));
+	const row: TocBlock[] = [];
+	for (let i = 0; i < children.length; i += n) {
+		const items = children.slice(i, i + n);
+		row.push(items.length === 1 ? { id: `b-${items[0]}`, tree: items[0]! } : { id: `c-${items[0]}`, tree: { dir: "col", items }, stack: true });
+	}
+	return { rows: row.length ? [row] : [] };
 }
