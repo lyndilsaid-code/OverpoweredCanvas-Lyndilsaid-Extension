@@ -6,7 +6,6 @@
 import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
 import { lassoHost } from "../lasso/api";
 import { autoResizeHost } from "../auto-resize/api";
-import { autoLayoutHost } from "../auto-layout/api";
 import { addIcon, Setting, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -29,10 +28,6 @@ interface Settings {
 	/** The bars' buttons: which bar each is on (bottom, side, hidden), and their order. */
 	barPlace: Record<string, BarPlace>;
 	barOrder: string[];
-	/** Cards dragged in a group: the group grows with them (fluid) or keeps its borders (rigid: place them with the bars, out of the group when let go outside it). */
-	groupRigid: boolean;
-	/** A child of a card in a group: a copy of its mother (outside the hierarchy) is made where it goes, the child right beside it. */
-	motherCopy: boolean;
 	/** Where a page made by a connector or cards going past the edge starts (its link back): a corner, or facing the edge they went through. */
 	entryCorner: EntryCorner;
 	/** Schema mode: what a consequence sign writes in the outline, and its phrase ("" = the default). */
@@ -98,28 +93,22 @@ export const infinitePaperModule = defineModule<Settings>({
 	description: "infinitePaper.desc",
 	group: "extension",
 	defaultEnabled: false,
-	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], groupRigid: false, motherCopy: true, entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout", schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })), schemaAutoDots: true, schemaDropStyle: "map", schemaPens: false, repRoom: 100, repLinks: true, repFrames: true },
+	defaultSettings: { zoomStep: 1.6, edgeAsk: true, openAll: false, linkSize: 28, linkNames: false, barPlace: {}, barOrder: [], entryCorner: "top-left", schemaConseq: "text", schemaConseqText: "", schemaDeep: "callout", schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })), schemaAutoDots: true, schemaDropStyle: "map", schemaPens: false, repRoom: 100, repLinks: true, repFrames: true },
 	dependsOn: ["drawing"],
 	sanitizeSettings: (raw) => {
 		const r = (raw ?? {}) as Partial<Settings>;
 		const v = Number(r.zoomStep);
-		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, groupRigid: r.groupRigid === true, motherCopy: r.motherCopy !== false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", schemaPresets: readPresets(r.schemaPresets), schemaAutoDots: r.schemaAutoDots !== false, schemaDropStyle: r.schemaDropStyle === "standard" ? "standard" : "map", schemaPens: r.schemaPens === true, repRoom: REP_ROOMS.includes(Number(r.repRoom)) ? Number(r.repRoom) : 100, repLinks: r.repLinks !== false, repFrames: r.repFrames !== false, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
+		return { zoomStep: ZOOM_STEPS.includes(v) ? v : 1.6, edgeAsk: typeof r.edgeAsk === "boolean" ? r.edgeAsk : true, openAll: typeof r.openAll === "boolean" ? r.openAll : false, linkSize: LINK_SIZES.includes(Number(r.linkSize)) ? Number(r.linkSize) : 28, linkNames: typeof r.linkNames === "boolean" ? r.linkNames : false, entryCorner: ENTRY_CORNERS.includes(r.entryCorner as EntryCorner) ? (r.entryCorner as EntryCorner) : "top-left", schemaConseq: SCHEMA_CONSEQ.includes(r.schemaConseq as SchemaConseqKind) ? (r.schemaConseq as SchemaConseqKind) : "text", schemaConseqText: typeof r.schemaConseqText === "string" ? r.schemaConseqText.slice(0, 200) : "", schemaDeep: r.schemaDeep === "bold" || r.schemaDeep === "h6" ? r.schemaDeep : "callout", schemaPresets: readPresets(r.schemaPresets), schemaAutoDots: r.schemaAutoDots !== false, schemaDropStyle: r.schemaDropStyle === "standard" ? "standard" : "map", schemaPens: r.schemaPens === true, repRoom: REP_ROOMS.includes(Number(r.repRoom)) ? Number(r.repRoom) : 100, repLinks: r.repLinks !== false, repFrames: r.repFrames !== false, ...(() => { const b = readBarSettings(r); return { barPlace: b.place, barOrder: b.order }; })() };
 	},
 
 	enable(ctx: ModuleContext<Settings>) {
 		addIcon(PAPER_ICON, PAPER_SVG);
 		const papers = new Map<CanvasLike, InfinitePaper>();
-		// Auto layout moves the paper's groups and frames as rigid blocks (cards inside keep their places).
-		const rigid = (canvas: CanvasLike) => papers.get(canvas)?.rigidBlocks() ?? [];
-		autoLayoutHost.rigid = rigid;
 		// Cards shown on the paper are sized to fit their text as the paper shows it.
 		const shown = (node: CanvasNodeLike) => (node.canvas ? (papers.get(node.canvas)?.measureShown(node) ?? null) : null);
 		autoResizeHost.shown = shown;
 		ctx.register(() => {
 			if (autoResizeHost.shown === shown) autoResizeHost.shown = null;
-		});
-		ctx.register(() => {
-			if (autoLayoutHost.rigid === rigid) autoLayoutHost.rigid = null;
 		});
 
 		/** The view of each note is kept on this device. */
@@ -299,8 +288,6 @@ export const infinitePaperModule = defineModule<Settings>({
 			});
 			return true;
 		};
-		// The selection's menu: the paper's groups picked whole can be made real groups.
-		ctx.onSelectionMenu((menu, canvas) => papers.get(canvas)?.groupsMenu(menu));
 		infinitePaperHost.pinchOver = (canvas, a, b) => papers.get(canvas)?.followPinch(a, b);
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
@@ -412,10 +399,6 @@ export const infinitePaperModule = defineModule<Settings>({
 				for (const k of ENTRY_CORNERS) d.addOption(k, ctx.t(`infinitePaper.entryCorner.${k}`));
 				d.setValue(ctx.settings.entryCorner).onChange((v) => void ctx.updateSettings({ entryCorner: v as EntryCorner }));
 			});
-		new Setting(el)
-			.setName(ctx.t("infinitePaper.motherCopy.name"))
-			.setDesc(ctx.t("infinitePaper.motherCopy.desc"))
-			.addToggle((tg) => tg.setValue(ctx.settings.motherCopy).onChange((v) => void ctx.updateSettings({ motherCopy: v })));
 		new Setting(el)
 			.setName(ctx.t("infinitePaper.rep.room.name"))
 			.setDesc(ctx.t("infinitePaper.rep.room.desc"))

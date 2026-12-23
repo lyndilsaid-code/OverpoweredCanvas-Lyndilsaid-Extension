@@ -754,8 +754,13 @@ const infinitePaper: TutorialDefinition = {
 			body: "tut.ipaper.frames.body",
 			task: "tut.ipaper.frames.task",
 			touch: "tut.ipaper.frames.touch",
-			check: (rt) => Object.keys(rt.root().tocFrames ?? {}).length > 0,
-			demo: (rt) => paperOf(rt)?.demoGroup("ip-card"),
+			// A card dropped on another's Child choice hangs under it (23 Dec: no groups on the paper any more).
+			check: (rt) => {
+				const edges = rt.now().edges ?? [];
+				const kids = new Set(edges.filter((e) => e.fromNode === "ip-card").map((e) => e.toNode));
+				return edges.some((e) => kids.has(e.fromNode));
+			},
+			demo: (rt) => paperOf(rt)?.demoDrop("ip-card"),
 		},
 		{
 			title: "tut.ipaper.deep.title",
