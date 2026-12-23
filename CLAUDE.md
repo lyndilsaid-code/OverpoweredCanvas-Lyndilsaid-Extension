@@ -117,6 +117,14 @@ Notes for working on Overpowered-Canvas (Obsidian plugin, id `overpoweredcanvas-
   empty card) work in their pane without taking it.
 - **Navigation keeps the user's zoom** when the view is already in use. Only move to the target.
 
+- **Big maps: never one pass over the whole map per card.** A dropped quote with 150 sub-outlines
+  arranged the whole map again for each of its cards (and again after each one took its size), and
+  choosing connector sides tested every curve against every card and every connector: 2,000 cards
+  took 14 s per pass. Make trees in one step and arrange once (`settleTree`), use the cell index in
+  `auto-layout/sides.ts` for "what is near", and keep the sides of connectors whose two cards did not
+  move relative to each other. Time heavy work with `timed`/`noteSpan` (core/log): stalls in the
+  debug log then name it. Check with R8 and `paper-big-map-perf`.
+
 ### Start-up time
 - **"Taking long to load" only after a reboot = Windows Defender scanning `main.js`.** Our own
   load takes ~45 ms warm. Obsidian's per-plugin time is wall clock, so a cold first scan counts.

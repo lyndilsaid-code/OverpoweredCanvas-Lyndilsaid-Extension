@@ -4,12 +4,13 @@
  * sides that give them a clear path.
  */
 import type { ModuleContext } from "../../core/module";
+import { noteSpan, timed } from "../../core/log";
 import type { EdgeSide } from "../../data/json-canvas";
 import { SCHEMA_KEY } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { layoutMap } from "../canvas-markdown/apply";
 import { axisOf, orderChildren } from "../canvas-markdown/structure";
-import { childrenOf, directionBetween, parentOf, type Dir, type TEdge, type TNode } from "../mindmap/tree";
+import { directionBetween, parentOf, type Dir, type TEdge, type TNode } from "../mindmap/tree";
 import { storedOrder } from "../mindmap/order-store";
 import { canvasDirection, nodeType, isHiddenNode } from "../shared";
 import { collapseGroups, expandPositions, fitGroups, groupsAround, type BoxNode } from "./blocks";
@@ -92,13 +93,13 @@ export function layoutNodes(canvas: CanvasLike): CanvasNodeLike[] {
  * curve once a later layout finds them a clear path). In "facing" mode they join the sides
  * facing each other. Floating ends keep theirs. Call inside a transaction.
  */
-export function applyEdgeSides(ctx: DataHost, canvas: CanvasLike, moved: ReadonlySet<string>, sameBlock: (a: string, b: string) => boolean = () => false, growth?: (from: CanvasNodeLike, to: CanvasNodeLike) => Dir | null): void {
+export function applyEdgeSides(ctx: DataHost, canvas: CanvasLike, moved: ReadonlySet<string>, sameBlock: (a: string, b: string) => boolean = () => false, growth?: (from: CanvasNodeLike, to: CanvasNodeLike) => Dir | null, keep?: (e: CanvasEdgeLike) => boolean): void {
 	const nodes = layoutNodes(canvas);
 	const shown = new Set(nodes.map((n) => n.id));
 	const touched = [...canvas.edges.values()].filter((e) => {
 		const a = e.from.node.id;
 		const b = e.to.node.id;
-		return a !== b && (moved.has(a) || moved.has(b)) && shown.has(a) && shown.has(b) && !sameBlock(a, b);
+		return a !== b && (moved.has(a) || moved.has(b)) && shown.has(a) && shown.has(b) && !sameBlock(a, b) && !keep?.(e);
 	});
 	const facing = (from: CanvasNodeLike, to: CanvasNodeLike): Dir => growth?.(from, to) ?? directionBetween(from, to);
 	if (arrangeState.sides === "facing") {
@@ -160,7 +161,11 @@ export function mapRootOf(edges: TEdge[], id: string): string {
  * around the whole map stays put and grows to hold it. The root stays where it is.
  * Joins the current undo step (call right after the change that added the card).
  */
+/** Each connector's shape (its cards' place to each other, sizes, sides) when its map was last arranged. */
+const arranged = new WeakMap<CanvasEdgeLike, string>();
+
 export async function relayoutMap(ctx: DataHost, canvas: CanvasLike, start: CanvasNodeLike, after?: string): Promise<void> {
+	const t0 = performance.now();
 	const all = layoutNodes(canvas);
 	const shown = new Map(all.map((n) => [n.id, n]));
 	const edges: TEdge[] = [...canvas.edges.values()].map((e) => ({ from: e.from.node.id, to: e.to.node.id })).filter((e) => shown.has(e.from) && shown.has(e.to));
@@ -171,6 +176,9 @@ export async function relayoutMap(ctx: DataHost, canvas: CanvasLike, start: Canv
 	const stored = storedOrder(ctx, canvas);
 	// Radial maps go around their cards (see radialKids); the others read as the board shows them.
 	const around = layout === "radial" || layout === "condensed" ? radialKids(all.map(boxOf), edges, stored, rtl) : null;
+	// Children by card, read once (a lookup per card in the edge list was slow on big maps).
+	const out = new Map<string, string[]>();
+	for (const e of edges) if (e.from !== e.to) (out.get(e.from) ?? out.set(e.from, []).get(e.from)!).push(e.to);
 	const kids = new Map<string, string[]>();
 	const ids: string[] = [];
 	const stack = [root];
@@ -181,7 +189,7 @@ export async function relayoutMap(ctx: DataHost, canvas: CanvasLike, start: Canv
 		visited.add(id);
 		ids.push(id);
 		const parentNode = shown.get(id)!;
-		const linked = childrenOf(edges, id).filter((c) => !visited.has(c) && shown.has(c));
+		const linked = (out.get(id) ?? []).filter((c) => !visited.has(c) && shown.has(c));
 		let children = around ? (around.get(id) ?? []).filter((c) => linked.includes(c)) : orderChildren(parentNode, linked.map((c) => shown.get(c)!), rtl, stored[id], axisOf(layout, id === root)).map((n) => n.id);
 		if (after && children.includes(after) && children.includes(start.id)) {
 			children = children.filter((c) => c !== start.id);
@@ -218,7 +226,10 @@ export async function relayoutMap(ctx: DataHost, canvas: CanvasLike, start: Canv
 	const byBlock = new Map(blocks.nodes.map((n) => [n.id, n]));
 	const tnodes: TNode[] = order.map((id) => byBlock.get(id) ?? boxes.find((b) => b.id === id)!).map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height }));
 	const tedges = order.flatMap((id) => (blockKids.get(id) ?? []).map((c) => ({ from: id, to: c })));
+	noteSpan("auto layout: read the map", performance.now() - t0, `${all.length} cards, ${edges.length} connectors`);
+	const t1 = performance.now();
 	const pos = await layoutMap(getElk(), tnodes, tedges, blockRoot, blockKids, layout, { rtl, spacing: 30, levelSpacing: 80 });
+	noteSpan(`auto layout: ${layout}`, performance.now() - t1, `${tnodes.length} blocks`);
 	if (canvas.readonly) return;
 	// Keep the root where it is.
 	const anchorBox = tnodes[0]!;
@@ -239,8 +250,23 @@ export async function relayoutMap(ctx: DataHost, canvas: CanvasLike, start: Canv
 			if (horizontal) return d === "right" || d === "left" ? d : from.x + from.width / 2 <= to.x + to.width / 2 ? "right" : "left";
 			return d;
 		};
-		applyEdgeSides(ctx, canvas, new Set(positions.keys()), (a, b) => blocks.blockOf.get(a) !== undefined && blocks.blockOf.get(a) === blocks.blockOf.get(b), growth);
+		// A connector whose two cards keep their sizes and their place to each other (a branch that
+		// only slid down) keeps its sides: choosing them again was the slow part on big maps (23 Dec).
+		const fresh = new Set([start.id, ...grown.keys()]);
+		const keep = (e: CanvasEdgeLike) => {
+			const a = e.from.node;
+			const b = e.to.node;
+			const now = `${b.x - a.x},${b.y - a.y},${a.width},${a.height},${b.width},${b.height},${e.from.side},${e.to.side}`;
+			const same = arranged.get(e) === now && !fresh.has(a.id) && !fresh.has(b.id);
+			return same;
+		};
+		timed("auto layout: connector sides", () => applyEdgeSides(ctx, canvas, new Set(positions.keys()), (a, b) => blocks.blockOf.get(a) !== undefined && blocks.blockOf.get(a) === blocks.blockOf.get(b), growth, keep), () => `${canvas.edges.size} connectors`);
 		styleRadialEdges(ctx, canvas, new Set(positions.keys()), layout === "radial" || layout === "condensed");
+		for (const e of canvas.edges.values()) {
+			const a = e.from.node;
+			const b = e.to.node;
+			if (positions.has(a.id) || positions.has(b.id)) arranged.set(e, `${b.x - a.x},${b.y - a.y},${a.width},${a.height},${b.width},${b.height},${e.from.side},${e.to.side}`);
+		}
 	} finally {
 		// Part of the step that added or linked the card: one undo takes both back.
 		canvas.requestPushHistory.cancel();

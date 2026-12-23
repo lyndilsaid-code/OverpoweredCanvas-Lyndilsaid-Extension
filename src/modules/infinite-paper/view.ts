@@ -24,7 +24,7 @@ import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost } from "./api";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
-import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
 import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
 import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, scaleBetween, SPAN } from "../../geometry/frames";
@@ -34,7 +34,7 @@ import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate,
 import { pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
-import { logError, logTrace } from "../../core/log";
+import { logError, logTrace, noteSpan, timed } from "../../core/log";
 import type { CardLook } from "./render";
 import { lassoHost } from "../lasso/api";
 import { barButtonsHost } from "../bar-buttons/api";
@@ -560,6 +560,31 @@ export class InfinitePaper {
 	}
 
 	private build(): void {
+		timed("paper: read the board", () => this.buildNow(), () => `${this.canvas.nodes.size} cards, ${this.canvas.edges.size} connectors`);
+	}
+
+	/**
+	 * A connector's route as on the board, worked out again only when its cards, sides or settings
+	 * changed (23 Dec: routes around cards were found again for every connector on every change).
+	 */
+	private routes = new WeakMap<CanvasEdgeLike, { key: string; points: { x: number; y: number }[] | undefined }>();
+	private routeOf(e: CanvasEdgeLike): { x: number; y: number }[] | undefined {
+		const extra = this.ctx.data.edge(e).get();
+		const a = e.from.node;
+		const b = e.to.node;
+		const route = extra.route ?? routingState.defaultRoute;
+		if (route === "bezier" && !extra.waypoints?.length) return undefined;
+		// Around cards: what lies in the way counts too (cheap to read, the search is what costs).
+		const near = route === "astar" ? this.canvas.getIntersectingNodes({ minX: Math.min(a.x, b.x) - 400, minY: Math.min(a.y, b.y) - 400, maxX: Math.max(a.x + a.width, b.x + b.width) + 400, maxY: Math.max(a.y + a.height, b.y + b.height) + 400 }).reduce((sum, n) => sum + n.x * 3 + n.y * 7 + n.width * 11 + n.height * 13, 0) : 0;
+		const key = `${route}|${a.x},${a.y},${a.width},${a.height}|${b.x},${b.y},${b.width},${b.height}|${e.from.side},${e.to.side}|${JSON.stringify(extra.waypoints ?? null)}|${near}|${e.fromLineEnd ? 1 : 0}${e.toLineEnd ? 1 : 0}`;
+		const known = this.routes.get(e);
+		if (known?.key === key) return known.points;
+		const points = routeEdge(e, extra, routingState.defaultRoute, 0)?.points;
+		this.routes.set(e, { key, points });
+		return points;
+	}
+
+	private buildNow(): void {
 		this.modelDirty = false;
 		this.modelVersion++;
 		this.ownSize.clear();
@@ -651,7 +676,7 @@ export class InfinitePaper {
 			// To or from a page link: into its icon (the board's route ends at the sign's whole box).
 			const toLink = !!this.ctx.data.node(e.from.node).get().linkSign || !!this.ctx.data.node(e.to.node).get().linkSign;
 			try {
-				points = toLink ? undefined : routeEdge(e, this.ctx.data.edge(e).get(), routingState.defaultRoute, 0)?.points;
+				points = toLink ? undefined : this.routeOf(e);
 			} catch {
 				points = undefined;
 			}
@@ -871,6 +896,7 @@ export class InfinitePaper {
 			st.total += ms;
 			st.max = Math.max(st.max, ms);
 			if (ms > 100) logTrace("paper: slow frame", `${Math.round(ms)} ms`, this.drawCounts());
+			if (ms >= 4) noteSpan("paper: draw", ms, ms >= 50 ? `${this.canvas.nodes.size} cards` : "");
 		});
 	}
 

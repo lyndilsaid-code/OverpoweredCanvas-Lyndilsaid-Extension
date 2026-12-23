@@ -22,7 +22,7 @@ function addNode(s: any) {
 	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
 		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
 		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
-		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, setColor(c: string) { n.color = c; },
+		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, getBBox() { return { minX: n.x, minY: n.y, maxX: n.x + n.width, maxY: n.y + n.height }; }, setColor(c: string) { n.color = c; },
 		setData(d: any) { if (typeof d.text === "string") n.text = d.text; emit("node-set-data", n); } };
 	nodes.set(n.id, n);
 	if (s["x-opc"]) extra.set(n.id, s["x-opc"]);
@@ -74,7 +74,18 @@ const withDeep = (o: any): any => new Proxy(o, { get: (t: any, k: any) => (k in 
 };
 // Blocks from the drawer or a note: a card of 120x60 at the point (the real module sizes it to its text).
 let blockN = 0;
-(noteBlocksHost as any).place = (_c: any, item: any, _at: any, pos: any) => [addNode({ id: `blk${++blockN}`, text: item.text, x: pos.x - 60, y: pos.y - 30, width: 120, height: 60 })];
+// An item with children makes their cards too, each joined to its mother (as the real module).
+(noteBlocksHost as any).place = (_c: any, item: any, _at: any, pos: any) => {
+	const made: any[] = [];
+	const walk = (it: any, x: number, y: number, mother: any) => {
+		const n = addNode({ id: `blk${++blockN}`, text: it.text, x: x - 60, y: y - 30, width: 120, height: 60 });
+		made.push(n);
+		if (mother) canvas.importData({ nodes: [], edges: [{ id: `eb${blockN}`, fromNode: mother.id, fromSide: "right", toNode: n.id, toSide: "left" }] });
+		it.children?.forEach((c: any, i: number) => walk(c, x + 200, y + i * 80, n));
+	};
+	walk(item, pos.x, pos.y, null);
+	return made;
+};
 (window as any).ready = true;
 
 // Enhanced Markdown: the surface alone, with a stub host (the file is a string here).
