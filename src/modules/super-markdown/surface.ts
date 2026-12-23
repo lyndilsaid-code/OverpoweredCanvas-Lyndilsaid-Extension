@@ -31,6 +31,7 @@ import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode, type ConvRange, type ConvTarget, type LookKind } from "./convert";
 import { ConvView } from "./convert-view";
+import { showsSubGrid } from "../presentation/zoom-reveal";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import { findQuote, occurrenceAt, recognize } from "./smart-pen";
 import { rangeRects, textIndex, wordBoxes, type TextIndex } from "./text-geo";
@@ -336,6 +337,9 @@ export class MdSurface {
 	private sheetEls: HTMLElement[] = [];
 	/** Phase 5: the converted parts (by id), where they are now, and a start marked for the next one. */
 	private convViews = new Map<string, ConvView>();
+	/** Zoom grid parts (session 12b): the boxes showing their sub-grid, per part (while the note is open). */
+	private zgOpen = new Map<string, Set<number>>();
+	private zgTimer = 0;
 	ranges: ConvRange[] = [];
 	private convOf = new Map<number, ConvRange>();
 	/**
@@ -480,6 +484,7 @@ export class MdSurface {
 		this.detachSpeed?.();
 		window.clearTimeout(this.settleTimer);
 		window.clearTimeout(this.relayoutTimer);
+		window.clearTimeout(this.zgTimer);
 		if (this.inkTimer) {
 			window.clearTimeout(this.inkTimer);
 			this.host.saveInk(this.inkFile);
@@ -1159,6 +1164,55 @@ export class MdSurface {
 		const mid = this.sheetAt(x + vw / 2 / z, y + vh / 2 / z);
 		this.pageLabel.setText(this.flow.sheets.length ? `${mid + 1} / ${this.flow.sheets.length}` : "");
 		this.draw();
+		this.zgSoon();
+	}
+
+	/** Zoom grid parts that open by zooming: checked once the view rests (one pass over their boxes). */
+	private zgSoon(): void {
+		if (this.zgTimer || ![...this.convViews.values()].some((cv) => cv.conv.kind === "zgrid")) return;
+		this.zgTimer = window.setTimeout(() => {
+			this.zgTimer = 0;
+			if (!this.destroyed) this.zgCheck();
+		}, 140);
+	}
+
+	/** The boxes of zoom grid parts big enough on screen show their sub-grid; smaller again, they are boxes again. */
+	private zgCheck(): void {
+		const vr = this.el.getBoundingClientRect();
+		let changed = false;
+		for (const cv of this.convViews.values()) {
+			if (cv.conv.kind !== "zgrid" || !cv.el.isConnected) continue;
+			const st = styleOf(cv.conv, this.settings.convStyles, this.inkFile.layout?.conv);
+			if (st.reveal === "icon") continue;
+			const was = this.zgOpen.get(cv.conv.id) ?? new Set<number>();
+			const next = new Set<number>();
+			for (const cell of Array.from(cv.el.querySelectorAll<HTMLElement>(".opc-smd-zg-cell.has-sub"))) {
+				const i = Number(cell.dataset.zg);
+				if (showsSubGrid(vr, cell.getBoundingClientRect(), was.has(i))) next.add(i);
+			}
+			if (next.size === was.size && [...next].every((i) => was.has(i))) continue;
+			this.zgOpen.set(cv.conv.id, next);
+			changed = true;
+		}
+		if (changed) this.refreshConvs();
+	}
+
+	/** A zoom grid box's sub-grid shown or hidden by its button. */
+	private zgToggle(id: string, i: number): void {
+		const set = this.zgOpen.get(id) ?? new Set<number>();
+		if (set.has(i)) set.delete(i);
+		else set.add(i);
+		this.zgOpen.set(id, set);
+		this.refreshConvs();
+	}
+
+	/** Every box of a zoom grid part shows its sub-grid (its first level), or every one is a box again. */
+	private zgAll(id: string, show: boolean): void {
+		const cv = this.convViews.get(id);
+		const set = new Set<number>();
+		if (show && cv) for (const pin of cv.pins) set.add(Number(pin.dataset.zg));
+		this.zgOpen.set(id, set);
+		this.refreshConvs();
 	}
 
 	// ---------- ink ----------
@@ -2084,6 +2138,13 @@ export class MdSurface {
 		const src = embed?.getAttr("src") ?? "";
 		if (embed && /\.canvas$/i.test(src.split("#")[0]!)) {
 			this.host.openDrawing(src);
+			return;
+		}
+		// Session 12b: a zoom grid box's sub-grid button.
+		const zgPin = target?.closest<HTMLElement>(".opc-smd-zg-pin");
+		const zgPart = zgPin?.closest<HTMLElement>(".opc-smd-conv")?.dataset.conv;
+		if (zgPin && zgPart && !this.editor) {
+			this.zgToggle(zgPart, Number(zgPin.dataset.zg));
 			return;
 		}
 		// Session 6: a box's sign goes to its sub-outline after the part; the sign at its end comes back.
@@ -3345,7 +3406,8 @@ export class MdSurface {
 		for (const r of this.ranges) {
 			if (isLook(r)) continue;
 			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
-			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, r.conv.cells ?? null, r.mother !== undefined ? this.blocks[r.mother]?.text : null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
+			const open = r.conv.kind === "zgrid" ? (this.zgOpen.get(r.conv.id) ?? new Set<number>()) : new Set<number>();
+			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, [...open].sort((a, b) => a - b), r.conv.cells ?? null, r.mother !== undefined ? this.blocks[r.mother]?.text : null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
 			let cv = this.convViews.get(r.conv.id);
 			if (cv) cv.conv = r.conv;
 			if (cv && cv.key === key) continue;
@@ -3363,7 +3425,7 @@ export class MdSurface {
 			}
 			// Measured where nothing hides it (a sheet out of sight is not laid out).
 			if (cv.el.parentElement !== this.measure) this.measure.appendChild(cv.el);
-			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail, r.mother));
+			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail, r.mother, open));
 		}
 		await Promise.all(waits);
 		// What the parts cut out is shown after them as blocks of their own again.
@@ -4132,11 +4194,6 @@ export class MdSurface {
 				close();
 				this.convertSelection(k);
 			});
-		// The new grid inside the enhanced view comes with the new grid mode (a later step).
-		this.choice(pop, t("superMd.conv.kind.gridSoon"), "opc-smd-conv-kind-grid-soon", false, () => {
-			close();
-			this.host.notice(t("superMd.conv.kind.gridSoonNotice"));
-		}).addClass("is-disabled");
 		const only = this.selected.size === 1 ? [...this.selected][0]! : -1;
 		if (only >= 0 && this.convStart !== only)
 			this.choice(pop, t("superMd.conv.markStart"), "opc-smd-conv-start", false, () => {
@@ -4162,6 +4219,25 @@ export class MdSurface {
 				close();
 				if (k !== r.conv.kind) this.patchConv(id, { kind: k });
 			});
+		// Session 12b: how the zoom grid's sub-grids show (as the zoom grid view's three ways), all at once.
+		if (r.conv.kind === "zgrid") {
+			pop.createDiv({ cls: "opc-smd-pop-title", text: t("presentation.zoomGrid.mode") });
+			for (const reveal of ["zoom", "icon", "inline"] as const)
+				this.choice(pop, t(`presentation.zoomGrid.reveal.${reveal}`), `opc-smd-zg-reveal-${reveal}`, st.reveal === reveal, () => {
+					close();
+					this.zgOpen.delete(id);
+					this.setPartStyle(id, { reveal });
+				});
+			if (st.reveal === "icon") {
+				const cv = this.convViews.get(id);
+				const open = this.zgOpen.get(id);
+				const all = !!cv?.pins.length && cv.pins.every((p) => open?.has(Number(p.dataset.zg)));
+				this.choice(pop, t(all ? "presentation.zoomGrid.hideAll" : "presentation.zoomGrid.showAll"), "opc-smd-zg-all", false, () => {
+					close();
+					this.zgAll(id, !all);
+				});
+			}
+		}
 		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.width") });
 		this.choice(pop, t("superMd.conv.fit"), "opc-smd-conv-fit", st.fit === "fit", () => {
 			close();

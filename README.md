@@ -452,8 +452,11 @@ opens it on an inner infinite paper to draw on, the drawing taking its place in 
 shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
 Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
 shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),
-**table by levels**, **table with a column per branch** or **grid of boxes**; the note's text does not change (kept
-with the ink). Boxes wrap at a chosen width, show links and are their lines: a tap selects one to edit, move or change
+**table by levels**, **table with a column per branch**, **grid of boxes** or **zoom grid**; the note's text does not change (kept
+with the ink). The zoom grid is a table of boxes (cells per row settable) whose boxes with children show their sub-grid
+as the zoom grid view does: in their place once zoomed in on them, by a button on the box (the part's menu also shows
+every sub-grid at once and puts them back), or small under their text past a thin line; chosen in the part's menu, with
+its depth and what follows it as in the other forms. Boxes wrap at a chosen width, show links and are their lines: a tap selects one to edit, move or change
 its level. The part's icon menu: another form, back to text, fit the page width or keep its size, options for this part
 (box width, room, text size, shape, lines, level colors), open on the infinite paper (changes there come back into the
 note's lines), copy as Mermaid. Each form's look and what a tap on a part does are in the settings. The **Tables and
@@ -876,6 +879,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
+| (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |

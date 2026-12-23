@@ -73,7 +73,7 @@ describe("convert: layouts", () => {
 		expect(m.split("\n")[0]).toBe("flowchart TD");
 		expect(m).toContain('["Heart"]');
 		expect((m.match(/-->/g) ?? []).length).toBe(allNodes(t).length - 1);
-		expect(CONV_KINDS.length).toBe(9);
+		expect(CONV_KINDS.length).toBe(10);
 	});
 });
 
