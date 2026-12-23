@@ -224,3 +224,22 @@ import { TocView, type TocKind, type TocOptions } from "../../../src/modules/pre
 	(window as any).grid = view;
 	return view;
 };
+
+// Flash cards (session 13): the map's cards in decks.
+import { FlashView, type FlashOptions } from "../../../src/modules/flashcards/view";
+(window as any).openFlash = (spec: any[], edges: any[], patch: Partial<FlashOptions> = {}, start: string | null = null) => {
+	const c = (window as any).setup(spec);
+	for (const ed of edges) {
+		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
+		c.edges.set(e.id, e);
+	}
+	const opts: FlashOptions = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, ...patch };
+	(window as any).flashOpts = opts;
+	document.body.addClass("opc-mod-presentation", "opc-mod-flashcards");
+	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
+	c.selectOnly = (n: any) => (c.selection = new Set([n]));
+	c.zoomToSelection = () => ((window as any).zoomedTo = [...c.selection][0]?.id);
+	const view = new FlashView(ctx.app, ctx, c, () => (window as any).flashOpts, (p: any) => Object.assign((window as any).flashOpts, p), () => ((window as any).flashClosed = true), start);
+	Object.assign(window as any, { flash: view, extra });
+	return view;
+};

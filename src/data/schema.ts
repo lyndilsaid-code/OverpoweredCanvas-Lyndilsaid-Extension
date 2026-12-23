@@ -589,6 +589,8 @@ export interface OpcNode {
 	mapKidsShape?: (typeof IMAP_SHAPES)[number];
 	/** Infinite map: the card also shows its children inside itself, as a table or a grid (one column per branch); the children still branch out. */
 	mapKidsShow?: (typeof IMAP_KIDS_SHOW)[number];
+	/** Flash cards: when this card comes back (spaced repetition, see flashcards/schedule.ts). */
+	flash?: { due: number; ivl: number; ease: number; reps: number; lapses: number };
 }
 
 export interface OpcEdge {

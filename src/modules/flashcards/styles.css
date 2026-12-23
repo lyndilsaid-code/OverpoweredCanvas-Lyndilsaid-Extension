@@ -1,0 +1,236 @@
+/* Flash cards (23 Dec, session 13): over the board, a bar on top, the cards below. */
+body.opc-mod-flashcards .opc-fc {
+	position: absolute;
+	inset: 0;
+	z-index: 1000;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary);
+	outline: none;
+}
+body.opc-mod-flashcards .opc-fc-bar {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+	flex-wrap: wrap;
+}
+body.opc-mod-flashcards .opc-fc-info {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 1;
+}
+body.opc-mod-flashcards .opc-fc-deck {
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-flashcards .opc-fc-count {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-flashcards .opc-fc-tools {
+	display: flex;
+	gap: 2px;
+	flex-wrap: wrap;
+}
+body.opc-mod-flashcards .opc-fc-tools .is-active {
+	color: var(--interactive-accent);
+}
+body.opc-mod-flashcards .opc-fc-stage {
+	position: relative;
+	flex: 1;
+	overflow: auto;
+	touch-action: pan-x pan-y;
+}
+body.opc-mod-flashcards .opc-fc-empty {
+	margin: 20vh auto;
+	text-align: center;
+	color: var(--text-muted);
+}
+/* One at a time: the card on its deck, the next ones' outlines under it. */
+body.opc-mod-flashcards .opc-fc-stack {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--size-4-4);
+	padding: var(--size-4-6) var(--size-4-3);
+}
+body.opc-mod-flashcards .opc-fc-pile {
+	position: relative;
+	width: min(560px, 92%);
+	margin-bottom: 22px;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+body.opc-mod-flashcards .opc-fc-mother {
+	align-self: flex-start;
+	padding: 1px var(--size-4-2);
+	border-left: 4px solid var(--opc-fc-mother);
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+body.opc-mod-flashcards .opc-fc-ghost {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 30px;
+	bottom: 0;
+	transform: translate(calc(var(--opc-fc-k) * 7px), calc(var(--opc-fc-k) * 7px));
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	opacity: calc(0.9 - var(--opc-fc-k) * 0.2);
+	pointer-events: none;
+}
+/* Above the grid's own card rules (a current card there gets the accent border). */
+body.opc-mod-flashcards .opc-fc .opc-fc-card.opc-columns-card.opc-columns-card {
+	width: 100%;
+	opacity: 1;
+	border-width: 3px;
+	border-color: var(--opc-fc-mother);
+	min-height: 120px;
+	font-size: calc(var(--font-text-size) * 1.15);
+	transition: transform 180ms ease-out, opacity 180ms ease-out;
+}
+body.opc-mod-flashcards .opc-fc .opc-fc-card.is-current {
+	position: relative;
+	z-index: 1;
+	box-shadow: var(--shadow-l);
+	animation: opc-fc-in 200ms ease-out;
+}
+@keyframes opc-fc-in {
+	from {
+		transform: translateY(10px) scale(0.98);
+		opacity: 0.4;
+	}
+}
+body.opc-mod-flashcards .opc-fc .opc-fc-card.is-leaving {
+	transform: translateX(-110%) rotate(-4deg);
+	opacity: 0;
+}
+body.opc-mod-flashcards .opc-fc .opc-fc-card.is-leaving-back {
+	transform: translateY(40px) scale(0.92);
+	opacity: 0;
+}
+/* Without the cards' own colors: plain, only the mother's border. */
+body.opc-mod-flashcards .opc-fc.is-plain .opc-fc-card {
+	background: var(--background-primary) !important;
+}
+/* What is covered: a bar the size of the words, shown by a tap. */
+body.opc-mod-flashcards .opc-fc-card:not(.is-revealed) .opc-fc-hide:not(.is-shown) {
+	color: transparent !important;
+	background: var(--text-normal) !important;
+	border-radius: 3px;
+	cursor: pointer;
+}
+body.opc-mod-flashcards .opc-fc-card:not(.is-revealed) .opc-fc-hide:not(.is-shown) * {
+	visibility: hidden;
+}
+body.opc-mod-flashcards .opc-fc-card.is-revealed .opc-fc-hide,
+body.opc-mod-flashcards .opc-fc-hide.is-shown {
+	outline: 2px solid var(--interactive-accent);
+	border-radius: 3px;
+}
+body.opc-mod-flashcards .opc-fc-answers {
+	display: flex;
+	gap: var(--size-4-2);
+	flex-wrap: wrap;
+	justify-content: center;
+}
+body.opc-mod-flashcards .opc-fc-grade {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	min-width: 76px;
+	height: auto;
+	padding: var(--size-4-2) var(--size-4-3);
+}
+body.opc-mod-flashcards .opc-fc-grade-when {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-flashcards .opc-fc-grade.is-again {
+	border-bottom: 3px solid #e03131;
+}
+body.opc-mod-flashcards .opc-fc-grade.is-hard {
+	border-bottom: 3px solid #f08c00;
+}
+body.opc-mod-flashcards .opc-fc-grade.is-good {
+	border-bottom: 3px solid #2f9e44;
+}
+body.opc-mod-flashcards .opc-fc-grade.is-easy {
+	border-bottom: 3px solid #1971c2;
+}
+body.opc-mod-flashcards .opc-fc-done {
+	margin-top: 10vh;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-3);
+	align-items: center;
+	text-align: center;
+}
+/* All in columns: top to bottom, then left to right; zoomed as a whole. */
+body.opc-mod-flashcards .opc-fc-cols {
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(220px, 300px);
+	gap: var(--size-4-3);
+	padding: var(--size-4-4);
+	transform-origin: 0 0;
+	width: max-content;
+}
+body.opc-mod-flashcards .opc-fc-cell {
+	position: relative;
+}
+body.opc-mod-flashcards .opc-fc-cols .opc-fc-card.is-known {
+	box-shadow: 0 0 0 2px #2f9e44;
+}
+body.opc-mod-flashcards .opc-fc-cols .opc-fc-card.is-again {
+	box-shadow: 0 0 0 2px #e03131;
+}
+body.opc-mod-flashcards .opc-fc-checks {
+	display: flex;
+	justify-content: flex-end;
+	gap: 2px;
+}
+body.opc-mod-flashcards .opc-fc-checks .is-active {
+	color: var(--interactive-accent);
+}
+body.opc-mod-flashcards .opc-fc-zoom {
+	position: sticky;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	display: flex;
+	gap: 2px;
+	width: max-content;
+	padding: 2px;
+	background: var(--background-primary);
+}
+/* The small map: every card a box, the deck's in their mother's color. */
+body.opc-mod-flashcards .opc-fc-map {
+	position: absolute;
+	right: var(--size-4-3);
+	bottom: var(--size-4-3);
+	z-index: 3;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-1);
+	padding: var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-flashcards .opc-fc-map-card {
+	fill: var(--background-modifier-border);
+}
+body.opc-mod-flashcards .opc-fc-map-card.is-current {
+	stroke: var(--text-normal);
+	stroke-width: 2;
+}

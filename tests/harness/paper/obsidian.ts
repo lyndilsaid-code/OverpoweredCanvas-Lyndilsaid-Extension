@@ -38,7 +38,9 @@ export class Menu {
 export class Notice { constructor(m: any) { console.log("NOTICE", String(m)); (window as any).notices = [...((window as any).notices ?? []), String(m)]; } setMessage() { return this; } hide() {} }
 export const Platform = { isMobile: false, isPhone: false, isTablet: false, isDesktop: true, isIosApp: false, isMacOS: false };
 export const Keymap = { isModEvent: () => false, isModifier: () => false };
-export const MarkdownRenderer = { render: async (_a: any, md: string, el: HTMLElement) => { for (const line of md.split("\n")) el.createEl("p", { text: line }); }, renderMarkdown: async (md: string, el: HTMLElement) => { el.createEl("p", { text: md }); } };
+// A line's ==highlights== become <mark> (as Obsidian renders them), the rest plain text.
+const shimLine = (p: HTMLElement, line: string) => line.split(/==([^=\n]+)==/).forEach((part, i) => (i % 2 ? p.createEl("mark", { text: part }) : part && p.appendText(part)));
+export const MarkdownRenderer = { render: async (_a: any, md: string, el: HTMLElement) => { for (const line of md.split("\n")) shimLine(el.createEl("p"), line); }, renderMarkdown: async (md: string, el: HTMLElement) => { el.createEl("p", { text: md }); } };
 export const sanitizeHTMLToDom = (h: string) => { const t = document.createElement("template"); t.innerHTML = h; return t.content; };
 export const setIcon = (el: HTMLElement, name: string) => { el.setAttribute("data-icon", name); el.textContent = name.slice(0, 2); };
 export const setTooltip = () => {};

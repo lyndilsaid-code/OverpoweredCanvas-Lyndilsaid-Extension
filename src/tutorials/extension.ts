@@ -891,4 +891,101 @@ const schemaMode: TutorialDefinition = {
 };
 
 /** The extension's tutorials, the grid's and the column view's among them (worked out with the plugin's original author). */
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, home];
+// ---------- Flash cards (23 Dec, session 13) ----------
+
+const flashEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-fc");
+
+const flash: TutorialDefinition = {
+	id: "flashcards",
+	icon: "gallery-vertical-end",
+	title: "tut.flash.title",
+	summary: "tut.flash.summary",
+	modules: ["presentation", "flashcards"],
+	restoreSettings: [
+		{ module: "flashcards", key: "grouping" },
+		{ module: "flashcards", key: "order" },
+		{ module: "flashcards", key: "layout" },
+	],
+	board: (t) => ({
+		nodes: [
+			card("fc-root", t("tut.flash.board.root"), 0, 200, 220, 70, { color: "6" }),
+			card("fc-a", t("tut.flash.board.causes"), 320, 60, 200, 60, { color: "1" }),
+			card("fc-b", t("tut.flash.board.signs"), 320, 340, 200, 60, { color: "4" }),
+			card("fc-a1", t("tut.flash.board.salt"), 620, -60, 260, 60),
+			card("fc-a2", t("tut.flash.board.kidney"), 620, 20, 260, 60),
+			card("fc-a3", t("tut.flash.board.stress"), 620, 100, 260, 60),
+			card("fc-a4", t("tut.flash.board.genes"), 620, 180, 260, 60),
+			card("fc-b1", t("tut.flash.board.headache"), 620, 300, 260, 60),
+			card("fc-b2", t("tut.flash.board.nose"), 620, 380, 260, 60),
+		],
+		edges: [
+			edge("fc-e1", "fc-root", "right", "fc-a", "left"),
+			edge("fc-e2", "fc-root", "right", "fc-b", "left"),
+			edge("fc-e3", "fc-a", "right", "fc-a1", "left"),
+			edge("fc-e4", "fc-a", "right", "fc-a2", "left"),
+			edge("fc-e5", "fc-a", "right", "fc-a3", "left"),
+			edge("fc-e6", "fc-a", "right", "fc-a4", "left"),
+			edge("fc-e7", "fc-b", "right", "fc-b1", "left"),
+			edge("fc-e8", "fc-b", "right", "fc-b2", "left"),
+		],
+	}),
+	steps: [
+		{ title: "tut.flash.s1.title", body: "tut.flash.s1.body" },
+		{
+			title: "tut.flash.open.title",
+			body: "tut.flash.open.body",
+			task: "tut.flash.open.task",
+			touch: "tut.flash.open.touch",
+			focus: ["fc-root"],
+			check: (rt) => !!flashEl(rt),
+			demo: (rt) => {
+				rt.select(["fc-root"]);
+				rt.command("flashcards:study");
+			},
+		},
+		{
+			title: "tut.flash.answer.title",
+			body: "tut.flash.answer.body",
+			task: "tut.flash.answer.task",
+			touch: "tut.flash.answer.touch",
+			target: (rt) => flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-show, .opc-fc-answers") ?? null,
+			check: (rt) => !!rt.canvas.nodes.get("fc-root") && ["fc-a", "fc-b", "fc-a1", "fc-a2", "fc-a3", "fc-a4", "fc-b1", "fc-b2"].some((id) => {
+				const n = rt.canvas.nodes.get(id);
+				return !!n && !!(n.unknownData[SCHEMA_KEY] as { flash?: unknown } | undefined)?.flash;
+			}),
+			demo: async (rt) => {
+				if (!flashEl(rt)) {
+					rt.select(["fc-root"]);
+					rt.command("flashcards:study");
+					await rt.wait(500);
+				}
+				flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-show")?.click();
+				await rt.wait(400);
+				flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-grade.is-good")?.click();
+				await rt.wait(400);
+			},
+		},
+		{
+			title: "tut.flash.decks.title",
+			body: "tut.flash.decks.body",
+			task: "tut.flash.decks.task",
+			touch: "tut.flash.decks.touch",
+			target: (rt) => flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-next-deck") ?? null,
+			check: (rt) => !!flashEl(rt)?.querySelector(".opc-fc-cols"),
+			demo: async (rt) => {
+				if (!flashEl(rt)) {
+					rt.select(["fc-root"]);
+					rt.command("flashcards:study");
+					await rt.wait(500);
+				}
+				flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-next-deck")?.click();
+				await rt.wait(400);
+				flashEl(rt)?.querySelector<HTMLElement>(".opc-fc-layout")?.click();
+				await rt.wait(400);
+			},
+		},
+		{ title: "tut.flash.end.title", body: "tut.flash.end.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, home];
