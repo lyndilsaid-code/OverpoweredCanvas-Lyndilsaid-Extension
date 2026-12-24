@@ -73,3 +73,22 @@ describe("text looks (session 8)", () => {
 		expect(presetLook("notes", 2)?.indent).toBeCloseTo(1.2);
 	});
 });
+
+describe("deep outlines look (24 Dec)", () => {
+	it("leaves a shallow section as written", () => {
+		expect(presetLook("deep", 1, 2)).toBeNull();
+	});
+	it("lays the first levels at the edge, the rest as a real outline from the edge", () => {
+		// 7 levels: three lie flat, four are an outline.
+		expect(presetLook("deep", 0, 6)).toEqual({ role: "flat", indent: 0 });
+		expect(presetLook("deep", 1, 6)).toEqual({ role: "mark1", indent: 0 });
+		expect(presetLook("deep", 2, 6)).toEqual({ role: "mark2", indent: 0 });
+		expect(presetLook("deep", 3, 6)).toEqual({ role: "list", indent: 0 });
+		expect(presetLook("deep", 6, 6)).toEqual({ role: "list", indent: 3 });
+		// 4 levels: only the first lies flat.
+		expect(presetLook("deep", 0, 3)?.role).toBe("flat");
+		expect(presetLook("deep", 1, 3)).toEqual({ role: "list", indent: 0 });
+		// Very deep: past three steps, half steps.
+		expect(presetLook("deep", 10, 12)).toEqual({ role: "list", indent: 5 });
+	});
+});

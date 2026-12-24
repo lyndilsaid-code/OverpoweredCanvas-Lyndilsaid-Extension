@@ -1,3 +1,5 @@
+import { ViewGate } from "./core/view-gate";
+import { VIEW_TYPES } from "./core/view-types";
 import { getLanguage, Notice, Platform, Plugin, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
 import { CanvasHooks } from "./core/canvas-hooks";
 import { trackCanvasRects } from "./core/canvas-rect";
@@ -70,8 +72,12 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 			},
 		);
 
+		// Every tab type of ours, known before Obsidian restores the saved tabs (24 Dec).
+		const views = new ViewGate(this, () => ({ waiting: this.translate("views.waiting"), off: this.translate("views.off") }));
+		views.preregister(VIEW_TYPES);
 		this.modules = new ModuleManager(
 			{
+				views,
 				app: this.app,
 				plugin: this,
 				patcher: this.patcher,

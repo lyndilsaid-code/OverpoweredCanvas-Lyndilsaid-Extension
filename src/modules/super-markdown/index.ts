@@ -5,6 +5,7 @@
  * icon in a note's header switches between the normal and the enhanced view; the choice is kept
  * per note.
  */
+import { PEEK_KINDS } from "./map-peek";
 import { Component, MarkdownRenderer, MarkdownView, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 import { superMdHost } from "./api";
 import { BOX_STYLES, MARKER_KINDS, MdSurface } from "./surface";
@@ -32,6 +33,7 @@ const DEFAULTS: SuperMdSettings = {
 	textSize: 16,
 	maxZoom: 100,
 	tapEdit: true,
+	liveEdit: true,
 	tapFirst: "select",
 	tool: "text",
 	penColor: "#1e1e1e",
@@ -113,6 +115,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			textSize: num(s.textSize, 10, 40, d.textSize),
 			maxZoom: num(s.maxZoom, 4, 400, d.maxZoom),
 			tapEdit: typeof s.tapEdit === "boolean" ? s.tapEdit : d.tapEdit,
+			liveEdit: typeof s.liveEdit === "boolean" ? s.liveEdit : d.liveEdit,
 			tapFirst: s.tapFirst === "edit" ? "edit" : "select",
 			tool: TOOLS.includes(s.tool as SmdTool) ? (s.tool as SmdTool) : d.tool,
 			penColor: typeof s.penColor === "string" && COLOR.test(s.penColor) ? s.penColor : d.penColor,
@@ -170,6 +173,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			colArrows: typeof s.colArrows === "boolean" ? s.colArrows : d.colArrows,
 			...(typeof s.lineSize === "number" && s.lineSize >= 1 && s.lineSize <= 24 ? { lineSize: s.lineSize } : {}),
 			...(typeof s.lineColor === "string" && COLOR.test(s.lineColor) ? { lineColor: s.lineColor } : {}),
+			...(typeof s.peekKind === "string" && (PEEK_KINDS as readonly string[]).includes(s.peekKind) ? { peekKind: s.peekKind as SuperMdSettings["peekKind"] } : {}),
 			colAnim: typeof s.colAnim === "boolean" ? s.colAnim : d.colAnim,
 			justify: typeof s.justify === "boolean" ? s.justify : d.justify,
 			preset: readPreset(s.preset),
@@ -391,6 +395,10 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setName(t("superMd.tapEdit.name"))
 			.setDesc(t("superMd.tapEdit.desc"))
 			.addToggle((tg) => tg.setValue(ctx.settings.tapEdit).onChange((v) => void ctx.updateSettings({ tapEdit: v })));
+		new Setting(el)
+			.setName(t("superMd.liveEdit.name"))
+			.setDesc(t("superMd.liveEdit.desc"))
+			.addToggle((tg) => tg.setValue(ctx.settings.liveEdit !== false).onChange((v) => void ctx.updateSettings({ liveEdit: v })));
 		new Setting(el)
 			.setName(t("superMd.tapFirst.name"))
 			.setDesc(t("superMd.tapFirst.desc"))

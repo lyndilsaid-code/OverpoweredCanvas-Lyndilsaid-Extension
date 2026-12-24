@@ -114,6 +114,43 @@ body.opc-mod-super-markdown .opc-smd-editor {
 	user-select: text;
 	-webkit-user-select: text;
 }
+/* Obsidian's own editor in a block (24 Dec): it looks like the block, not like a text box. */
+body.opc-mod-super-markdown .opc-smd-editor.is-live {
+	padding: 6px;
+	background: var(--background-primary);
+	border: none;
+	border-radius: 4px;
+	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--interactive-accent) 55%, transparent);
+	overflow: visible;
+	font-size: inherit;
+	/* The page's text size, not the editor's own. */
+	--font-text-size: 1em;
+	--file-line-width: 100%;
+}
+body.opc-mod-super-markdown .opc-smd-editor.is-live .markdown-source-view,
+body.opc-mod-super-markdown .opc-smd-editor.is-live .cm-editor {
+	font-size: inherit;
+	padding: 0 !important;
+}
+body.opc-mod-super-markdown .opc-smd-editor.is-live .cm-scroller {
+	overflow: visible !important;
+	padding: 0;
+	font-family: inherit;
+}
+body.opc-mod-super-markdown .opc-smd-editor.is-live .cm-content {
+	padding: 0;
+	max-width: none !important;
+}
+body.opc-mod-super-markdown .opc-smd-editor.is-live .cm-sizer,
+body.opc-mod-super-markdown .opc-smd-editor.is-live .markdown-source-view.mod-cm6 .cm-contentContainer {
+	max-width: none !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	min-height: 0 !important;
+}
+body.opc-mod-super-markdown .opc-smd-editor.is-live .cm-editor {
+	height: auto;
+}
 body.opc-mod-super-markdown .opc-smd-ink {
 	position: absolute;
 	inset: 0;
@@ -942,11 +979,15 @@ body.opc-mod-super-markdown .opc-smd-pop-hint {
 }
 
 /* Session 8: text looks. Only the view; what a line has of its own (inline styles, marks) stays above. */
-body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"]) {
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"]) {
 	padding-left: 0;
 }
-body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"]) > .opc-smd-gutter {
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"]) > .opc-smd-gutter {
 	display: none;
+}
+/* 24 Dec, deep outlines: the first level at the edge without a sign, in bold. */
+body.opc-mod-super-markdown .opc-smd-block[data-look="flat"] {
+	font-weight: 600;
 }
 body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"], [data-look="h4"], [data-look="title"]) {
 	font-weight: var(--h2-weight, 700);
@@ -1178,7 +1219,7 @@ body.opc-mod-super-markdown .opc-smd-user-break {
 body.opc-mod-super-markdown .opc-smd-user-break svg { width: 14px; height: 14px; }
 
 /* A picture opened alone: it fills the view, zooms without limit (23 Dec) */
-body.opc-mod-super-markdown .opc-smd-image-view {
+body.opc-mod-super-markdown .opc-smd-zoom-pane {
 	position: absolute;
 	inset: 0;
 	z-index: 40;
@@ -1187,7 +1228,7 @@ body.opc-mod-super-markdown .opc-smd-image-view {
 	background: color-mix(in srgb, var(--background-primary) 92%, transparent);
 	backdrop-filter: blur(2px);
 }
-body.opc-mod-super-markdown .opc-smd-image-view > img {
+body.opc-mod-super-markdown .opc-smd-zoom-pane > .opc-smd-zoom-content {
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -1209,4 +1250,39 @@ body.opc-mod-super-markdown .opc-smd-image-bar {
 	border-radius: 10px;
 	background: var(--background-primary);
 	border: 1px solid var(--background-modifier-border);
+}
+
+body.opc-mod-super-markdown .opc-smd-bar .is-hidden {
+	display: none;
+}
+
+/* Where a line is in the whole note's map (24 Dec). */
+body.opc-mod-super-markdown .opc-smd-map-peek .opc-smd-peek-map {
+	background: var(--background-primary);
+	border-radius: 10px;
+	padding: 0;
+}
+body.opc-mod-super-markdown .opc-smd-map-peek .opc-smd-conv {
+	position: relative;
+	margin: 0;
+}
+body.opc-mod-super-markdown .opc-smd-map-peek .opc-smd-conv-node {
+	cursor: pointer;
+}
+body.opc-mod-super-markdown .opc-smd-map-peek .opc-smd-conv-node.is-peek-here {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	box-shadow: 0 0 0 8px color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+	z-index: 2;
+}
+body.opc-mod-super-markdown .opc-smd-peek-kinds {
+	display: flex;
+	gap: 2px;
+	padding-right: 6px;
+	margin-right: 4px;
+	border-right: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-super-markdown .opc-smd-peek-kinds .is-active {
+	color: var(--interactive-accent);
+	background: var(--background-modifier-hover);
 }

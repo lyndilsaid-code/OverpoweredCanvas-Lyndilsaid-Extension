@@ -16,21 +16,49 @@ export interface ImageViewText {
 }
 
 export function openImageView(area: HTMLElement, src: string, text: ImageViewText): HTMLElement {
-	area.querySelector(":scope > .opc-smd-image-view")?.remove();
+	const pane = openZoomPane(area, "opc-smd-image-view", text, (root) => {
+		const img = root.createEl("img", { attr: { src, alt: "", draggable: "false" } });
+		return { el: img, size: () => ({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 }), ready: img.complete ? Promise.resolve() : new Promise<void>((ok) => img.addEventListener("load", () => ok(), { once: true })) };
+	});
+	return pane.root;
+}
+
+export interface ZoomPane {
+	root: HTMLElement;
+	bar: HTMLElement;
+	fit(): void;
+	/** Shows a part of the content (content px) in the middle, at a readable size. */
+	focus(r: { x: number; y: number; w: number; h: number }, k?: number): void;
+	close(): void;
+}
+
+/**
+ * A view over the note that shows one thing alone (a picture, the note's map, 24 Dec), which zooms
+ * without limit (pinch, wheel, buttons), moves with a finger or the mouse; a double tap fits it
+ * again; ×, Esc or a tap beside it closes it.
+ */
+export function openZoomPane(area: HTMLElement, cls: string, text: ImageViewText, make: (root: HTMLElement) => { el: HTMLElement; size: () => { w: number; h: number }; ready: Promise<void> }, onTap?: (target: HTMLElement) => boolean): ZoomPane {
+	// One at a time: the one open closes (with its keys).
+	(area.querySelector(":scope > .opc-smd-zoom-pane") as (HTMLElement & { opcClose?: () => void }) | null)?.opcClose?.();
 	const doc = area.ownerDocument;
 	const win = doc.defaultView ?? window;
-	const root = area.createDiv({ cls: "opc-smd-image-view" });
-	const img = root.createEl("img", { attr: { src, alt: "", draggable: "false" } });
+	const root = area.createDiv({ cls: `opc-smd-zoom-pane ${cls}` });
+	const { el: img, size, ready } = make(root);
+	img.addClass("opc-smd-zoom-content");
 	const bar = root.createDiv({ cls: "opc-smd-image-bar" });
 	let cam = { x: 0, y: 0, k: 1 };
 	const apply = () => {
 		img.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.k})`;
 	};
 	const fit = () => {
-		const w = img.naturalWidth || 1;
-		const h = img.naturalHeight || 1;
+		const { w, h } = size();
 		const k = Math.min((root.clientWidth - 40) / w, (root.clientHeight - 80) / h, 4);
 		cam = { k, x: (root.clientWidth - w * k) / 2, y: (root.clientHeight - h * k) / 2 };
+		apply();
+	};
+	const focus = (r: { x: number; y: number; w: number; h: number }, want?: number) => {
+		const k = want ?? Math.min(1.2, Math.max(0.15, Math.min((root.clientWidth * 0.28) / Math.max(1, r.w), (root.clientHeight * 0.08) / Math.max(1, r.h))));
+		cam = { k, x: root.clientWidth / 2 - (r.x + r.w / 2) * k, y: root.clientHeight / 2 - (r.y + r.h / 2) * k };
 		apply();
 	};
 	const zoomAt = (px: number, py: number, f: number) => {
@@ -51,6 +79,7 @@ export function openImageView(area: HTMLElement, src: string, text: ImageViewTex
 		}
 	};
 	win.addEventListener("keydown", onKey, true);
+	(root as HTMLElement & { opcClose?: () => void }).opcClose = close;
 	const button = (icon: string, label: string, run: () => void, cls: string) => {
 		const b = bar.createEl("button", { cls: `clickable-icon ${cls}`, attr: { "aria-label": label } });
 		setIcon(b, icon);
@@ -65,13 +94,13 @@ export function openImageView(area: HTMLElement, src: string, text: ImageViewTex
 	button("maximize", text.fit, fit, "opc-smd-image-fit");
 	button("zoom-in", text.zoomIn, () => zoomAt(mid().x, mid().y, 1.6), "opc-smd-image-in");
 	button("x", text.close, close, "opc-smd-image-close");
-	if (img.complete) fit();
-	else img.addEventListener("load", fit, { once: true });
-	// Fingers, the pen and the mouse: one moves it, two pinch; a tap beside the picture closes.
+	void ready.then(fit);
+	// Fingers, the pen and the mouse: one moves it, two pinch; a tap beside the content closes.
 	const pts = new Map<number, { x: number; y: number }>();
 	let start: { cam: typeof cam; d: number; cx: number; cy: number; x: number; y: number } | null = null;
 	let moved = false;
 	let lastTap = 0;
+	let downAt: EventTarget | null = null;
 	const local = (e: PointerEvent) => {
 		const r = root.getBoundingClientRect();
 		return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -83,11 +112,19 @@ export function openImageView(area: HTMLElement, src: string, text: ImageViewTex
 		start = { cam: { ...cam }, d: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, x: a.x, y: a.y };
 	};
 	root.addEventListener("pointerdown", (e) => {
+		if (bar.contains(e.target as Node)) return;
 		e.preventDefault();
 		e.stopPropagation();
-		root.setPointerCapture?.(e.pointerId);
+		try {
+			root.setPointerCapture?.(e.pointerId);
+		} catch {
+			/* a pointer the browser no longer knows */
+		}
 		pts.set(e.pointerId, local(e));
-		if (pts.size === 1) moved = false;
+		if (pts.size === 1) {
+			moved = false;
+			downAt = e.target;
+		}
 		begin();
 	});
 	root.addEventListener("pointermove", (e) => {
@@ -122,14 +159,15 @@ export function openImageView(area: HTMLElement, src: string, text: ImageViewTex
 		const now = performance.now();
 		if (now - lastTap < 320) {
 			lastTap = 0;
-			// A double tap: fitted again, or (already fitted) twice as close there.
+			// A double tap: fitted again, or (already fitted) closer there.
 			const k0 = cam.k;
 			fit();
 			if (Math.abs(cam.k - k0) < 0.01) zoomAt(at.x, at.y, 2.5);
 			return;
 		}
 		lastTap = now;
-		// A tap beside the picture closes it.
+		if (onTap && downAt instanceof HTMLElement && img.contains(downAt) && onTap(downAt)) return;
+		// A tap beside the content closes it.
 		const r = img.getBoundingClientRect();
 		const box = root.getBoundingClientRect();
 		const x = at.x + box.left;
@@ -152,5 +190,5 @@ export function openImageView(area: HTMLElement, src: string, text: ImageViewTex
 		},
 		{ passive: false },
 	);
-	return root;
+	return { root, bar, fit, focus, close };
 }

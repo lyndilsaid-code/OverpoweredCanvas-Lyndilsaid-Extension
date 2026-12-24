@@ -18,6 +18,7 @@ import type { AnyModule, ModuleContext, PluginInspector } from "./module";
 import type { Patcher } from "./patcher";
 import { sortByDependencies } from "./dependencies";
 import { logError } from "./log";
+import type { ViewGate } from "./view-gate";
 
 export interface ModuleHost {
 	readonly app: App;
@@ -32,6 +33,8 @@ export interface ModuleHost {
 	readonly settings: PluginSettings;
 	readonly shortcuts: ShortcutStore;
 	readonly menus: MenuKinds;
+	/** Tab types registered at load (see view-gate.ts); a module's view goes through it. */
+	readonly views?: ViewGate;
 	openShortcuts(query?: string): void;
 	t(): Translate;
 	saveSettings(): Promise<void>;
@@ -120,6 +123,7 @@ export class ModuleManager {
 			if (!(def.dependsOn ?? []).every((dep) => this.active.has(dep))) continue;
 			await this.activate(def);
 		}
+		this.host.views?.settle();
 	}
 
 	/** Brings running modules in line with the stored settings (after an external change). */
@@ -288,9 +292,21 @@ export class ModuleManager {
 			addCanvasKey: (spec) => component.register(host.ui.addCanvasKey(spec)),
 			registerView: (type, factory) => {
 				const app = host.plugin.app;
+				const gate = host.views;
+				if (gate?.has(type)) {
+					// Known from the start: restored tabs waited for this and get the real view now.
+					gate.open(type, factory);
+					component.register(() => {
+						gate.close(type);
+						// Only when the module is turned off: closing its tabs while Obsidian closes saved the
+						// layout without them, so the readers (and other views) were gone at the next start (15 Dec).
+						if (!this.unloading) app.workspace.detachLeavesOfType(type);
+					});
+					return;
+				}
 				host.plugin.registerView(type, factory);
-				// Modules start once the layout is ready: tabs of this view restored before that were
-				// laid out without it (a tab named after the raw type, e.g. "opc-home", or an empty one).
+				// A type not known at load: tabs restored before the module started were laid out
+				// without it (a tab named after the raw type, e.g. "opc-home", or an empty one).
 				// They are built again now with the real view.
 				app.workspace.iterateAllLeaves((leaf) => {
 					const l = leaf as unknown as { view: { getViewType(): string; getDisplayText?(): string }; isDeferred?: boolean; updateHeader?(): void; getViewState(): { type: string }; setViewState(s: unknown): Promise<void> };
@@ -300,8 +316,6 @@ export class ModuleManager {
 					l.updateHeader?.();
 				});
 				component.register(() => {
-					// Only when the module is turned off: closing its tabs while Obsidian closes saved the
-					// layout without them, so the readers (and other views) were gone at the next start (15 Dec).
 					if (!this.unloading) app.workspace.detachLeavesOfType(type);
 					(app as unknown as { viewRegistry: { unregisterView(type: string): void } }).viewRegistry.unregisterView(type);
 				});
