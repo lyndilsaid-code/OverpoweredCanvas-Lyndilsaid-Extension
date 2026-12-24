@@ -8,14 +8,28 @@
  * - textbook: the first level is a title, the next ones are paragraphs, deeper ones a little in,
  *   in a quieter tone;
  * - essay: every line a paragraph (first line indented), a blank line before each first-level one;
- * - notes: list signs and lines stay, but in a lighter way (small dashes, tighter, less indent).
+ * - notes: list signs and lines stay, but in a lighter way (small dashes, tighter, less indent);
+ * - deep (24 Dec): for deep outlines. The deeper a section's outline goes, the more of its first
+ *   levels stop moving right: the first starts at the edge without a sign (in bold), the next ones
+ *   at the edge with a level symbol, and only the levels after them are a real, indented outline
+ *   (at most three steps in, then half steps), so the text keeps the column's width. A shallow
+ *   section (three levels or fewer) stays as written.
  */
-export const TEXT_PRESETS = ["none", "headings", "textbook", "essay", "notes"] as const;
+export const TEXT_PRESETS = ["none", "headings", "textbook", "essay", "notes", "deep"] as const;
 export type TextPreset = (typeof TEXT_PRESETS)[number];
 
 /** How a list line at this depth looks: `role` names its CSS look, `indent` its indent in levels (it may be a fraction). */
-export function presetLook(preset: TextPreset, depth: number): { role: string; indent: number } | null {
+export function presetLook(preset: TextPreset, depth: number, sectionDepth = depth): { role: string; indent: number } | null {
 	switch (preset) {
+		case "deep": {
+			const levels = sectionDepth + 1;
+			if (levels <= 3) return null;
+			// How many of the first levels lie flat at the edge: enough to leave three real steps, at most three.
+			const flat = Math.min(3, levels - 3);
+			if (depth < flat) return depth === 0 ? { role: "flat", indent: 0 } : { role: `mark${depth}`, indent: 0 };
+			const step = depth - flat;
+			return { role: "list", indent: step <= 3 ? step : 3 + (step - 3) * 0.5 };
+		}
 		case "headings":
 			return depth < 3 ? { role: `h${depth + 2}`, indent: 0 } : { role: "list", indent: depth - 3 };
 		case "textbook":

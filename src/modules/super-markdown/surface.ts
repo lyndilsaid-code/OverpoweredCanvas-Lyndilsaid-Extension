@@ -11,6 +11,8 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { openMapPeek } from "./map-peek";
+import { textareaBox, type EditBox } from "./edit-box";
 import { openImageView } from "./image-view";
 import { watchWindows } from "./pop-window";
 import type { Component } from "obsidian";
@@ -62,6 +64,10 @@ export interface SurfaceSettings {
 	maxZoom: number;
 	/** A tap on a block (with the text tool) edits it. */
 	tapEdit: boolean;
+	/** Obsidian's own editor in a block (live preview); off = a plain text box (24 Dec). */
+	liveEdit?: boolean;
+	/** The form "Where it is in the map" opens in (24 Dec). */
+	peekKind?: ConvKind;
 	/** Phase 4: a tap on a block selects it first (its line tools show; a second tap edits), or edits at once. */
 	tapFirst: "select" | "edit";
 	tool: SmdTool;
@@ -153,6 +159,8 @@ export interface SurfaceSettings {
 
 export interface SurfaceHost {
 	t: Translate;
+	/** Obsidian's own editor for a block (live preview); none = a plain text box. */
+	makeEditBox?(): EditBox | null;
 	settings(): SurfaceSettings;
 	/** Pen bar choices are kept (tool, colors, sizes). */
 	saveTool(patch: Partial<SurfaceSettings>): void;
@@ -399,7 +407,7 @@ export class MdSurface {
 	private strokeBlock = new Map<InkStroke, number>();
 	private readonly undoList: Step[] = [];
 	private readonly redoList: Step[] = [];
-	private editor: { ta: HTMLTextAreaElement; index: number | "end"; block: MdBlock | null; insertAt?: number } | null = null;
+	private editor: { ta: EditBox; index: number | "end"; block: MdBlock | null; insertAt?: number; last?: number } | null = null;
 	/** A move from block to block is writing the note: the editor's blur must not commit meanwhile. */
 	private flowing = false;
 	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
@@ -676,9 +684,19 @@ export class MdSurface {
 			const d = Math.max(0, (b.depth ?? 0) - shift);
 			v.el.style.setProperty("--opc-smd-depth", String(d));
 			// Session 8: the text look of this line (the classes are only the view's).
-			const look = b.kind === "item" && s.indentMode !== "off" ? presetLook(s.preset, d) : null;
+			const look = b.kind === "item" && s.indentMode !== "off" ? presetLook(s.preset, d, Math.max(0, this.sectionDepth(i) - shift)) : null;
 			if (look) v.el.dataset.look = look.role;
 			else delete v.el.dataset.look;
+			// 24 Dec, deep outlines: a level lying at the edge shows its level symbol.
+			if (look?.role.startsWith("mark") && b.task === undefined) {
+				const w = symbolWidth(d);
+				g.addClass("is-symbol");
+				v.el.style.setProperty("--opc-smd-gutter", `${w + 0.4}em`);
+				const sym = g.createDiv({ cls: `opc-smd-symbol is-${symbolShape(d)}`, text: String(d + 1) });
+				sym.style.width = `${w}em`;
+				sym.style.setProperty("--opc-smd-symbol", colors[d % colors.length]!);
+				return;
+			}
 			if (symbols) {
 				const w = symbolWidth(d);
 				g.addClass("is-symbol");
@@ -694,6 +712,51 @@ export class MdSurface {
 			else g.setText(BULLETS[d % BULLETS.length]!);
 		});
 	}
+
+	/** The whole note as a map, this line's box in the middle (24 Dec). */
+	openPeek(i: number): void {
+		const { t } = this.host;
+		const kind = this.settings.peekKind ?? "map";
+		openMapPeek({
+			area: this.el,
+			blocks: this.blocks,
+			at: i,
+			kind,
+			em: this.em(),
+			colors: this.settings.colors.length ? this.settings.colors : [...LEVEL_COLORS],
+			text: { close: t("superMd.image.close"), zoomIn: t("superMd.zoomIn"), zoomOut: t("superMd.zoomOut"), fit: t("superMd.image.fit"), go: t("superMd.peek.go"), kind: (k) => t(`superMd.conv.kind.${k}` as never) },
+			onKind: (k) => this.host.saveTool({ peekKind: k }),
+			goTo: (k) => {
+				this.jumpTo(k);
+				this.select([k]);
+			},
+		});
+	}
+
+	/** How deep the outline of the section a block is in goes (its deepest list level; 24 Dec). */
+	private sectionDepth(i: number): number {
+		if (this.sectionDepthFor !== this.blocks) {
+			this.sectionDepthFor = this.blocks;
+			this.sectionDepths = new Array(this.blocks.length).fill(0);
+			let start = 0;
+			let deepest = 0;
+			const close = (end: number) => {
+				for (let k = start; k < end; k++) this.sectionDepths[k] = deepest;
+			};
+			this.blocks.forEach((b, k) => {
+				if (b.kind === "heading") {
+					close(k);
+					start = k;
+					deepest = 0;
+				} else if (b.kind === "item") deepest = Math.max(deepest, b.depth ?? 0);
+			});
+			close(this.blocks.length);
+		}
+		return this.sectionDepths[i] ?? 0;
+	}
+
+	private sectionDepthFor: MdBlock[] | null = null;
+	private sectionDepths: number[] = [];
 
 	private heightsChanged(): boolean {
 		return this.views.some((v) => v && v.el.offsetHeight !== v.height);
@@ -713,6 +776,8 @@ export class MdSurface {
 				h = Math.round((h * screen) / w);
 				w = screen;
 			}
+			// 24 Dec: pages side by side can be lower or taller than the paper.
+			if (this.three() && lay.rowHeight) h = Math.round(h * lay.rowHeight);
 			return {
 				width: w,
 				height: h,
@@ -725,6 +790,7 @@ export class MdSurface {
 				book: lay.book ?? s.book,
 				bookLevel: s.bookLevel,
 				rowShare: lay.bookRow ?? s.bookRow,
+				...(this.three() && lay.headRules !== false ? { headRules: true } : {}),
 			};
 		};
 		const docLandscape = lay.landscape ?? s.landscape;
@@ -786,7 +852,7 @@ export class MdSurface {
 			let width = text;
 			// Past the edge needs the whole page: with columns, levels are indented.
 			const mode = s.indentMode === "off" && f.columns > 1 ? "normal" : s.indentMode;
-			const look = b.kind === "item" ? presetLook(s.preset, dn) : null;
+			const look = b.kind === "item" ? presetLook(s.preset, dn, Math.max(0, this.sectionDepth(i) - shift)) : null;
 			if (look && mode !== "off") {
 				// Session 8: a text look sets its own indent.
 				indent = Math.min(look.indent * ITEM_INDENT * em, text * 0.6);
@@ -844,8 +910,8 @@ export class MdSurface {
 		// An empty note still has its first page, to write on (23 Dec: an empty annotation showed none).
 		if (!flow.sheets.length && formats[0]) flow.sheets.push({ section: 0, width: formats[0].width, height: formats[0].height });
 		this.flow = flow;
-		this.pos = sheetPositions(flow.sheets, s.gap, this.across(), this.three());
-		this.sheetEls.forEach((el, i) => el.toggleClass("is-in-three", this.three() && i % 3 > 0));
+		this.pos = sheetPositions(flow.sheets, s.gap, this.across(), this.three(), this.perRow());
+		this.sheetEls.forEach((el, i) => el.toggleClass("is-in-three", this.three() && i % this.perRow() > 0));
 		// Sheets: as many as needed.
 		while (this.sheetEls.length < flow.sheets.length) {
 			const el = this.desk.createDiv({ cls: "opc-smd-sheet markdown-rendered" });
@@ -1033,6 +1099,11 @@ export class MdSurface {
 		return !this.across() && (this.inkFile.layout?.three ?? this.settings.pageFlow === "three");
 	}
 
+	/** Pages side by side: how many in a row (24 Dec: 2 to 5, three by default). */
+	private perRow(): number {
+		return this.inkFile.layout?.rowPages ?? 3;
+	}
+
 	/** Pages go side by side (else one under the other). */
 	private across(): boolean {
 		return this.inkFile.layout?.across ?? this.settings.pageFlow === "across";
@@ -1068,10 +1139,11 @@ export class MdSurface {
 		const at = this.pos[sheet] ?? { x: 0, y: 0 };
 		if (this.three()) {
 			// The row of three pages fills the width.
-			const row = Math.floor(sheet / 3) * 3;
+			const n = this.perRow();
+			const row = Math.floor(sheet / n) * n;
 			const first = this.pos[row] ?? at;
 			let right = first.x;
-			for (let k = row; k < Math.min(row + 3, this.flow.sheets.length); k++) right = Math.max(right, (this.pos[k]?.x ?? 0) + (this.flow.sheets[k]?.width ?? 0));
+			for (let k = row; k < Math.min(row + n, this.flow.sheets.length); k++) right = Math.max(right, (this.pos[k]?.x ?? 0) + (this.flow.sheets[k]?.width ?? 0));
 			const z3 = Math.max(MIN_ZOOM, (w - pad * 2) / Math.max(1, right - first.x));
 			this.cam = { x: first.x - pad / z3, y: first.y - pad / z3, z: z3 };
 			this.place();
@@ -1545,43 +1617,73 @@ export class MdSurface {
 	 * editor of a move from block to block (the on-screen keyboard stays up); `insertAt` writes a new
 	 * paragraph at that line of the note.
 	 */
-	startEdit(index: number | "end", opts: { caret?: number; ta?: HTMLTextAreaElement; insertAt?: number } = {}): void {
+	startEdit(index: number | "end", opts: { caret?: number; ta?: EditBox; insertAt?: number; last?: number; select?: [number, number] } = {}): void {
 		if (!opts.ta) this.commitEdit();
-		const block = index === "end" ? null : (this.blocks[index] ?? null);
+		// 24 Dec: several blocks at once (from `index` to `last`), edited as one piece of text.
+		const last = index !== "end" && opts.last !== undefined && opts.last > index ? Math.min(opts.last, this.blocks.length - 1) : undefined;
+		const block = index === "end" ? null : last !== undefined ? this.rangeBlock(index, last) : (this.blocks[index] ?? null);
 		if (index !== "end" && !block) return;
 		const fresh = !opts.ta;
-		const ta = opts.ta ?? this.el.ownerDocument.createElement("textarea");
+		const ta = opts.ta ?? (this.settings.liveEdit !== false ? this.host.makeEditBox?.() : null) ?? textareaBox(this.el.ownerDocument);
 		ta.value = block ? block.text : "";
-		this.editor = { ta, index, block, ...(opts.insertAt !== undefined ? { insertAt: opts.insertAt } : {}) };
-		const view = index === "end" ? null : this.views[index];
-		view?.el.addClass("is-editing");
+		this.editor = { ta, index, block, ...(opts.insertAt !== undefined ? { insertAt: opts.insertAt } : {}), ...(last !== undefined ? { last } : {}) };
+		if (index !== "end") for (let k = index; k <= (last ?? index); k++) this.views[k]?.el.addClass("is-editing");
 		if (fresh) {
-			ta.addClass("opc-smd-editor");
-			ta.spellcheck = true;
-			ta.setAttr("aria-label", this.host.t("superMd.editor"));
-			ta.addEventListener("input", () => this.growEditor());
+			const box = ta.el;
+			box.addClass("opc-smd-editor");
+			if (ta.live) box.addClass("is-live");
+			box.spellcheck = true;
+			box.setAttr("aria-label", this.host.t("superMd.editor"));
+			ta.onInput(() => this.growEditor());
 			// Session 8: the words chosen in the editor are kept a moment (the Annotate button takes them after the editor closes).
 			const keepSel = () => {
 				const ed = this.editor;
-				if (!ed || ed.ta !== ta || typeof ed.index !== "number" || ta.selectionStart >= ta.selectionEnd) return;
+				if (!ed || ed.ta !== ta || typeof ed.index !== "number" || ed.last !== undefined || ta.selectionStart >= ta.selectionEnd) return;
 				this.editSel = { index: ed.index, start: ta.selectionStart, end: ta.selectionEnd, text: ta.value, at: Date.now() };
 			};
-			for (const type of ["select", "keyup", "pointerup", "touchend"] as const) ta.addEventListener(type, keepSel);
-			ta.ownerDocument.addEventListener("selectionchange", () => this.editor?.ta === ta && this.el.ownerDocument.activeElement === ta && keepSel());
-			ta.addEventListener("blur", () => window.setTimeout(() => !this.flowing && this.editor?.ta === ta && this.commitEdit(), 0));
-			ta.addEventListener("keydown", (e) => {
-				if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-					e.preventDefault();
-					this.commitEdit();
-				} else if (!this.flowing && !e.isComposing && this.flowKey(e)) e.preventDefault();
-				e.stopPropagation();
+			for (const type of ["select", "keyup", "pointerup", "touchend"] as const) box.addEventListener(type, keepSel);
+			box.ownerDocument.addEventListener("selectionchange", () => this.editor?.ta === ta && ta.hasFocus() && keepSel());
+			// The box loses the focus (a link suggestion or the mobile toolbar keeps it inside).
+			box.addEventListener("focusout", (e) => {
+				const to = e.relatedTarget as Node | null;
+				if (to && box.contains(to)) return;
+				window.setTimeout(() => !this.flowing && this.editor?.ta === ta && !ta.hasFocus() && this.commitEdit(), 0);
 			});
-			for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "touchstart", "touchmove"] as const) ta.addEventListener(type, (e) => e.stopPropagation());
+			// Before the editor's own keys (capture): Escape keeps the change, the keys that go across blocks.
+			box.addEventListener(
+				"keydown",
+				(e) => {
+					if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+						e.preventDefault();
+						e.stopPropagation();
+						this.commitEdit();
+						return;
+					}
+					if (!this.flowing && !e.isComposing && (this.growRange(e) || this.flowKey(e))) {
+						e.preventDefault();
+						e.stopPropagation();
+						return;
+					}
+					// The live editor gets its own keys; nothing goes on to the view behind it.
+					if (!ta.live) e.stopPropagation();
+				},
+				true,
+			);
+			if (ta.live) box.addEventListener("keydown", (e) => e.stopPropagation());
+			for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "touchstart", "touchmove"] as const) box.addEventListener(type, (e) => e.stopPropagation());
+			// A drag that selects past the box's top or bottom takes the next block in too.
+			box.addEventListener("pointermove", (e) => {
+				if (!e.buttons || e.pointerType === "touch" || ta.selectionStart === ta.selectionEnd) return;
+				const r = box.getBoundingClientRect();
+				if (e.clientY > r.bottom + 4) this.widenEdit(1);
+				else if (e.clientY < r.top - 4) this.widenEdit(-1);
+			});
 		}
 		this.placeEditor();
-		if (this.el.ownerDocument.activeElement !== ta) ta.focus({ preventScroll: true });
+		if (!ta.hasFocus()) ta.focus();
 		const caret = Math.max(0, Math.min(opts.caret ?? ta.value.length, ta.value.length));
-		if (opts.caret !== undefined || !fresh) ta.setSelectionRange(caret, caret);
+		if (opts.select) ta.setSelectionRange(opts.select[0], opts.select[1]);
+		else if (opts.caret !== undefined || !fresh) ta.setSelectionRange(caret, caret);
 		this.growEditor();
 	}
 
@@ -1594,6 +1696,8 @@ export class MdSurface {
 	private flowKey(e: KeyboardEvent): boolean {
 		const ed = this.editor;
 		if (!ed || ed.index === "end" && ed.insertAt === undefined || e.altKey || e.metaKey || e.ctrlKey) return false;
+		// Several blocks open together: the keys work as inside one text.
+		if (ed.last !== undefined) return false;
 		const ta = ed.ta;
 		const value = ta.value;
 		const a = ta.selectionStart;
@@ -1690,7 +1794,7 @@ export class MdSurface {
 		if (!ed) return;
 		this.flowing = true;
 		try {
-			if (ed.index !== "end") this.views[ed.index]?.el.removeClass("is-editing");
+			this.unmarkEditing(ed);
 			this.editor = null;
 			if (r.text !== this.text) {
 				this.pushStep({ kind: "text", before: this.text, after: r.text });
@@ -1710,10 +1814,71 @@ export class MdSurface {
 	}
 
 	private growEditor(): void {
-		const ta = this.editor?.ta;
-		if (!ta) return;
-		ta.style.height = "auto";
-		ta.style.height = `${ta.scrollHeight + 2}px`;
+		this.editor?.ta.grow();
+	}
+
+	/** The blocks from `i` to `last` as one block (their lines, in one piece). */
+	private rangeBlock(i: number, last: number): MdBlock | null {
+		const a = this.blocks[i];
+		const z = this.blocks[last];
+		if (!a || !z) return null;
+		const lines = splitLines(this.text).lines.slice(a.from, z.to);
+		return { ...a, to: z.to, text: lines.join("\n") };
+	}
+
+	private unmarkEditing(ed: { index: number | "end"; last?: number }): void {
+		if (ed.index === "end") return;
+		for (let k = ed.index; k <= (ed.last ?? ed.index); k++) this.views[k]?.el.removeClass("is-editing");
+	}
+
+	/**
+	 * Takes the block above or below into the open editor, keeping what is selected (24 Dec: select
+	 * across bullets and paragraphs as in a text editor). The text written so far goes in first.
+	 */
+	widenEdit(dir: 1 | -1): boolean {
+		const ed = this.editor;
+		if (!ed || ed.index === "end" || !ed.block || this.flowing) return false;
+		const first = ed.index;
+		const last = ed.last ?? ed.index;
+		const next = dir > 0 ? last + 1 : first - 1;
+		if (next < 0 || next >= this.blocks.length || !editable(this.blocks[next])) return false;
+		const ta = ed.ta;
+		const value = ta.value;
+		let a = ta.selectionStart;
+		let z = ta.selectionEnd;
+		if (value !== ed.block.text) {
+			// Written but not saved yet: keep it, then widen.
+			const base = this.textWith(ed.block, value, false);
+			if (base === null) return false;
+			this.unmarkEditing(ed);
+			this.editor = null;
+			this.pushStep({ kind: "text", before: this.text, after: base });
+			this.host.write(this.text, base);
+			void this.setText(base).then(() => this.startEdit(Math.min(first, next), { ta, last: Math.max(last, next), select: dir > 0 ? [a, z] : [a + this.blocks[next]!.text.length + 1, z + this.blocks[next]!.text.length + 1] }));
+			return true;
+		}
+		this.unmarkEditing(ed);
+		this.editor = null;
+		if (dir < 0) {
+			const shift = this.rangeBlock(next, last)!.text.length - value.length;
+			a += shift;
+			z += shift;
+		}
+		this.startEdit(Math.min(first, next), { ta, last: Math.max(last, next), select: [a, z] });
+		this.placeEditor();
+		return true;
+	}
+
+	/** Shift+arrow at the editor's first or last line selects on into the block above or below. */
+	private growRange(e: KeyboardEvent): boolean {
+		const ed = this.editor;
+		if (!ed || !e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || ed.index === "end") return false;
+		const ta = ed.ta;
+		const value = ta.value;
+		const head = ta.selectionEnd;
+		if (e.key === "ArrowDown" && onLastLine(value, head) && head === value.length) return this.widenEdit(1);
+		if (e.key === "ArrowUp" && onFirstLine(value, ta.selectionStart) && ta.selectionStart === 0) return this.widenEdit(-1);
+		return false;
 	}
 
 	/** Puts the editor where its block is. */
@@ -1753,10 +1918,11 @@ export class MdSurface {
 		}
 		const s = this.sheetEls[Math.max(0, sheet)];
 		if (!s) return;
-		if (ed.ta.parentElement !== s) s.appendChild(ed.ta);
-		ed.ta.style.left = `${x - 6}px`;
-		ed.ta.style.top = `${y - 6}px`;
-		ed.ta.style.width = `${w + 12}px`;
+		const box = ed.ta.el;
+		if (box.parentElement !== s) s.appendChild(box);
+		box.style.left = `${x - 6}px`;
+		box.style.top = `${y - 6}px`;
+		box.style.width = `${w + 12}px`;
 	}
 
 	/** Writes the edited block back into the note (only its own lines change). */
@@ -1765,8 +1931,8 @@ export class MdSurface {
 		if (!ed) return;
 		this.editor = null;
 		const value = ed.ta.value.replace(/\s+$/, "");
-		ed.ta.remove();
-		if (ed.index !== "end") this.views[ed.index]?.el.removeClass("is-editing");
+		ed.ta.destroy();
+		this.unmarkEditing(ed);
 		let next = this.text;
 		if (ed.block) {
 			if (value === ed.block.text.replace(/\s+$/, "")) return;
@@ -2591,6 +2757,17 @@ export class MdSurface {
 		}
 		this.button(bar, "arrow-up", t("superMd.line.moveUp"), () => this.moveStep(-1)).addClass("opc-smd-line-moveup");
 		this.button(bar, "arrow-down", t("superMd.line.moveDown"), () => this.moveStep(1)).addClass("opc-smd-line-movedown");
+		if (this.selected.size > 1) {
+			// 24 Dec: the selected lines (from the first to the last) open as one text, to select across them.
+			const list = [...this.selected].sort((a, b) => a - b);
+			const a = list[0]!;
+			const z = list[list.length - 1]!;
+			if (this.blocks.slice(a, z + 1).every((b) => editable(b)) && !list.some((k) => this.convOf.get(k)))
+				this.button(bar, "text-cursor-input", t("superMd.line.editTogether"), () => {
+					this.select([]);
+					this.startEdit(a, { last: z, caret: 0 });
+				}).addClass("opc-smd-line-edit-all");
+		}
 		if (this.selected.size === 1) {
 			const only = [...this.selected][0]!;
 			this.button(bar, "pencil", t("superMd.line.edit"), () => {
@@ -2601,6 +2778,8 @@ export class MdSurface {
 			this.button(bar, "pen-tool", t("superMd.line.drawing"), () => void this.addDrawing(only)).addClass("opc-smd-line-drawing");
 			// Session 8: an annotation on this line (on chosen words: choose them in the editor first), and the line alone.
 			this.button(bar, "message-square-plus", t("superMd.note.add"), () => this.annotate()).addClass("opc-smd-line-note");
+			// 24 Dec: where this line sits in the whole note, drawn as a map on the spot.
+			this.button(bar, "map", t("superMd.peek.button"), () => this.openPeek(only)).addClass("opc-smd-line-peek");
 			this.button(bar, "scan-search", t("superMd.zoom.here"), () => {
 				this.select([]);
 				this.zoomTo(only);
@@ -4667,6 +4846,11 @@ export class MdSurface {
 		// Phase 3: pages.
 		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
 		pageB.addClass("opc-smd-page-button");
+		// 24 Dec: pages side by side have their own choices (how many, how tall, lines above headings).
+		const rowB = this.button(this.bar, "layout-panel-left", t("superMd.row.button"), () => this.openPop("row", rowB));
+		rowB.addClass("opc-smd-row-button");
+		rowB.toggleClass("is-hidden", !this.three());
+		this.rowButton = rowB;
 		// 23 Dec: how wide the page is shown, its margins, what happens at a page's foot.
 		const widthIcon = s.widthMode === "free" ? "move" : s.widthMode === "text" ? "wrap-text" : "move-vertical";
 		const widthB = this.button(this.bar, widthIcon, `${t("superMd.widthMode.name")}: ${t(`superMd.width.${s.widthMode}`)}`, () => this.openPop("width", widthB));
@@ -4731,6 +4915,7 @@ export class MdSurface {
 		this.inkFile.layout = { ...(this.inkFile.layout ?? {}), ...patch };
 		this.saveInkSoon();
 		this.layout();
+		this.rowButton?.toggleClass("is-hidden", !this.three());
 	}
 
 	/** From the sheet in the middle of the view on: another format (null: as the note's). On the first sheet it is the note's own. */
@@ -4765,7 +4950,9 @@ export class MdSurface {
 		return { landscape: !!f && f.width > f.height, columns: f?.columns ?? 1, own: !!info && info.section > 0 };
 	}
 
-	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks", anchor: HTMLElement): void {
+	private rowButton: HTMLElement | null = null;
+
+	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks" | "row", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
 		const r = anchor.getBoundingClientRect();
@@ -4782,6 +4969,36 @@ export class MdSurface {
 			if (!pop.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) close();
 		};
 		this.el.ownerDocument.addEventListener("pointerdown", away, true);
+		if (kind === "row") {
+			const { t } = this.host;
+			pop.addClass("is-list");
+			const lay = this.inkFile.layout ?? {};
+			const row = (title: string) => {
+				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+				return pop.createDiv({ cls: "opc-smd-pop-row" });
+			};
+			const choice = (parent: HTMLElement, label: string, on: boolean, run: () => void, cls: string) => {
+				const b = parent.createEl("button", { cls: `opc-smd-choice ${cls}`, text: label });
+				if (on) b.addClass("is-active");
+				navControl(b, () => {
+					close();
+					run();
+				});
+			};
+			const n = row(t("superMd.row.count"));
+			for (const k of [2, 3, 4, 5]) choice(n, String(k), this.perRow() === k, () => {
+				this.setLayout({ rowPages: k });
+				this.fitWidth();
+			}, `opc-smd-row-count-${k}`);
+			const h = row(t("superMd.row.height"));
+			const now = lay.rowHeight ?? 1;
+			for (const v of [0.5, 0.75, 1, 1.25, 1.5]) choice(h, `${Math.round(v * 100)} %`, Math.abs(now - v) < 0.01, () => this.setLayout({ rowHeight: v }), `opc-smd-row-height-${Math.round(v * 100)}`);
+			const r = row(t("superMd.row.rules"));
+			const rulesOn = lay.headRules !== false;
+			choice(r, t("superMd.row.rulesOff"), !rulesOn, () => this.setLayout({ headRules: false }), "opc-smd-row-rules-off");
+			choice(r, t("superMd.row.rulesOn"), rulesOn, () => this.setLayout({ headRules: true }), "opc-smd-row-rules-on");
+			return;
+		}
 		if (kind === "page") {
 			const { t } = this.host;
 			pop.addClass("is-list");

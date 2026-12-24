@@ -3,6 +3,7 @@
  * only truth: it is read when it changes (here or anywhere else) and only the edited lines are
  * written back. The pen's ink is kept in a file of its own (ink.ts).
  */
+import { liveBox } from "./edit-box";
 import { Component, FileView, MarkdownRenderer, Notice, TFile, normalizePath, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -227,6 +228,7 @@ export class SuperMdView extends FileView {
 			t: ctx.t,
 			settings: () => ctx.settings,
 			saveTool: (patch) => void ctx.updateSettings(patch),
+			makeEditBox: () => liveBox(this.app, () => this.file),
 			render: (markdown, el, owner) => MarkdownRenderer.render(this.app, markdown, el, this.file?.path ?? "", owner),
 			component: () => new Component(),
 			write: (before, after) => {

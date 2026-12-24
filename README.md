@@ -557,6 +557,14 @@ on a mark opens its menu. **Line or break before this** in a line's tools puts i
 tap it to change or remove) or a page or column break; empty room on a page shows a small ornament. Pictures stay
 small on the page; a tap opens one alone with unlimited zoom (pinch, wheel, + and −; double tap fits, ×, Esc or a tap
 beside it closes).
+A block opens in Obsidian's own editor (live preview: it keeps its look, a link shows its brackets only with the cursor
+inside them, link suggestions; setting to use a plain text box instead); **Edit these lines together** (several lines
+chosen), Shift+↓ / Shift+↑ at the editor's edge, or a drag past it select and edit across blocks as one text. With **3
+side by side**, a **Pages side by side** button: 2 to 5 pages in a row, the pages' height, a line above every heading.
+Text look **Deep outlines**: a deep section's first levels stay at the edge (no sign, then level symbols), only the
+levels after them are indented. **Where it is in the map** (line tools): the whole note drawn on the spot as a mind
+map, radial map, tree, fishbone or diagram, the line's box in the middle; a tap on a box goes to its line. Tabs of the
+extension (readers, enhanced Markdown notes, home screen…) come back as they were after a restart.
 The same forms on the Infinite paper: select a card (with its children) or cards with the lasso and press **Show as**:
 mind maps, the tree and the diagram arrange the cards themselves and join mothers to children, the grid puts each
 branch in a framed column, the two tables make a card holding the table, tied to the cards both ways (room between
@@ -943,6 +951,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text look** on the bar; **This line alone** in a line's tools |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
+| Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
+| (none: tap) | Enhanced Markdown: **Where it is in the map** in a line's tools; **Pages side by side** on the bar (3 side by side) |
 | Esc, wheel, (none: tap / pinch) | Enhanced Markdown: tap a picture to open it alone; pinch, wheel or + / − zoom without limit; double tap fits; ×, Esc or a tap beside it closes |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |

@@ -33,6 +33,8 @@ export interface PageFormatSpec {
 	 * the page's text height, 1 = the whole page).
 	 */
 	rowShare?: number;
+	/** A line in the heading's color above every heading (24 Dec: pages side by side). */
+	headRules?: boolean;
 }
 
 export interface SectionItem {
@@ -240,7 +242,7 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			if (it.kind === "heading") {
 				group = i;
 				// Book mode: a line in the heading's color opens its section.
-				if (f.book && f.columns > 1 && top > 0) rules.push({ kind: "section", sheet, x: f.margin, y: topOf(f) + top - Math.min(gap, em) / 2, len: text, group });
+				if (((f.book && f.columns > 1) || f.headRules) && top > 0) rules.push({ kind: "section", sheet, x: f.margin, y: topOf(f) + top - Math.min(gap, em) / 2, len: text, group });
 			}
 			y = top + it.height;
 			grow(y);
@@ -353,8 +355,17 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
 			const yy = topOf(f) + rowTop + top;
 			if (from === 0) placed[k] = part < it.height - 0.5 ? { sheet, x, y: yy, w, h: part, full: it.height } : { sheet, x, y: yy, w, h: it.height };
 			else pieces.push({ index: k, sheet, x, y: yy, w, h: part, from });
+			let ruled = false;
+			if (it.kind === "heading" && from === 0 && f.headRules) {
+				group = k;
+				// 24 Dec: pages side by side, a line in the heading's color above it.
+				if (top > 0) {
+					rules.push({ kind: "section", sheet, x: colX(col), y: yy - gapBefore(it.kind, p) * em / 2, len: cw, group });
+					ruled = true;
+				}
+			}
 			// Book mode: a dashed line above a new block of text in the column.
-			if (book && top > 0 && from === 0 && it.starts) rules.push({ kind: "block", sheet, x: colX(col), y: yy - gapBefore(it.kind, p) * em / 2, len: cw, group });
+			if (!ruled && book && top > 0 && from === 0 && it.starts) rules.push({ kind: "block", sheet, x: colX(col), y: yy - gapBefore(it.kind, p) * em / 2, len: cw, group });
 			h = top + part;
 			bottom = Math.max(bottom, h);
 			grow(rowTop + h);
@@ -415,14 +426,15 @@ export function flowSections(items: SectionItem[], formats: PageFormatSpec[], em
  * Where each sheet goes: one under the other (centered on the widest), side by side (tops in
  * line), or in rows of three touching each other (like one landscape page in three big columns).
  */
-export function sheetPositions(sheets: { width: number; height: number }[], gap: number, across: boolean, three = false): { x: number; y: number }[] {
+export function sheetPositions(sheets: { width: number; height: number }[], gap: number, across: boolean, three = false, perRow = 3): { x: number; y: number }[] {
 	if (three && !across) {
 		const out: { x: number; y: number }[] = [];
 		let top = 0;
-		for (let r = 0; r < sheets.length; r += 3) {
+		const n = Math.max(2, Math.min(5, Math.round(perRow)));
+		for (let r = 0; r < sheets.length; r += n) {
 			let x = 0;
 			let tall = 0;
-			for (let k = r; k < Math.min(r + 3, sheets.length); k++) {
+			for (let k = r; k < Math.min(r + n, sheets.length); k++) {
 				out.push({ x, y: top });
 				x += sheets[k]!.width;
 				tall = Math.max(tall, sheets[k]!.height);
@@ -450,6 +462,10 @@ export interface NoteLayout {
 	three?: boolean;
 	/** Book mode: how tall a row of columns gets (share of the page). */
 	bookRow?: number;
+	/** Pages side by side (24 Dec): how many in a row (2-5), their height (share of the page's own), lines above headings. */
+	rowPages?: number;
+	rowHeight?: number;
+	headRules?: boolean;
 	/** From the page that starts with this block on: another format. */
 	pages?: PageOverride[];
 	/** This note's look of tables and diagrams (over the settings, under a part's own options). Read in ink.ts. */
@@ -472,6 +488,9 @@ export function readLayout(raw: unknown): NoteLayout | undefined {
 	if (typeof r.across === "boolean") out.across = r.across;
 	if (typeof r.three === "boolean") out.three = r.three;
 	if (typeof r.bookRow === "number" && r.bookRow >= 0.2 && r.bookRow <= 1) out.bookRow = r.bookRow;
+	if (typeof r.rowPages === "number" && r.rowPages >= 2 && r.rowPages <= 5) out.rowPages = Math.round(r.rowPages);
+	if (typeof r.rowHeight === "number" && r.rowHeight >= 0.3 && r.rowHeight <= 2) out.rowHeight = r.rowHeight;
+	if (typeof r.headRules === "boolean") out.headRules = r.headRules;
 	if (Array.isArray(r.pages)) {
 		out.pages = [];
 		for (const p of r.pages) {
