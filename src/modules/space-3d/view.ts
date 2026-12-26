@@ -25,10 +25,11 @@ import { cellDirection, faceCells, facePoint, faceToward, hitBox, tubeVerts, wri
 import { BlockPaint, cssOf, type BlockColors } from "./colors";
 import { CUT, SpaceGL } from "./gl";
 import { TOP, branchOf, layoutSpace, pathTo, type Placed, type Vec3 } from "./layout";
+import { cityShapes, HUES, layoutCity, type Building, type City } from "./city";
 import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3 } from "./house";
 import { modeButtons, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, sidesOf, type Side } from "./present";
-import { CAP, layoutTowers, type Towers } from "./towers";
+import { CAP, CORE, layoutTowers, type Towers } from "./towers";
 import { TextMaker, faceUv, pictureRatio } from "./text";
 import { SheetMaker } from "./sheet";
 import { USUAL, boardSizes, type FaceSize } from "./face-size";
@@ -85,6 +86,7 @@ export class SpaceView {
 	private pieces: { id: string; room: string | null }[] = [];
 	private house: House | null = null;
 	private towers: Towers | null = null;
+	private city: City | null = null;
 	private walls: { room: string; first: number; count: number }[] = [];
 	/** The rooms not drawn: they stand between the eye and the room looked into. */
 	private gone = new Set<string>();
@@ -348,13 +350,16 @@ export class SpaceView {
 	/** Places the cards again (layout, spins); they glide there with the next `flyTo`. */
 	private relayout(): void {
 		const o = this.options();
-		this.house = this.towers = null;
+		this.house = this.towers = this.city = null;
 		/** The widest card there is. */
 		const widest = o.cardWidth * Math.max(1, ...[...this.sizes.values()].map((s) => s.wide));
 		if (o.mode === "house") this.placed = this.house = layoutHouse(this.tree, widest * 1.15 + o.levelGap * 0.25);
 		else if (o.mode === "towers") {
 			const high = (id: string) => this.sizeOf(id).high;
 			this.placed = this.house = this.towers = layoutTowers(this.tree, { card: o.cardWidth, aisle: o.cardWidth * 1.3, high });
+		} else if (o.mode === "city") {
+			const high = (id: string) => this.sizeOf(id).high;
+			this.placed = this.house = this.towers = this.city = layoutCity(this.tree, { card: o.cardWidth, aisle: 0, high });
 		} else this.placed = layoutSpace(this.tree, o.layout, {
 			cardRoom: o.cardWidth * (o.faces ? 1.8 : 1.6),
 			levelGap: o.levelGap + o.cardWidth * 0.5,
@@ -409,7 +414,7 @@ export class SpaceView {
 		this.showReading();
 		this.spins.clear();
 		const fromPos = new Map(this.pos);
-		const from: Camera = { yaw: 0.42, pitch: 0.26, dist: 0, target: { x: 0, y: 0, z: 0 } };
+		const from: Camera = { yaw: 0.42, pitch: this.options().mode === "city" ? 0.5 : 0.26, dist: 0, target: { x: 0, y: 0, z: 0 } };
 		if (!this.house) this.relayout();
 		const to = this.house ? this.fitPoints([...this.house.rooms.values()].flatMap(corners), from, 0) : this.fit(this.placed.pos.keys(), from);
 		this.flyTo(to, fromPos, animate);
@@ -619,7 +624,13 @@ export class SpaceView {
 		if (!house || !from || !to || from === to) return { keys: [], rooms: to ? [to] : [] };
 		const up = this.placed.parent.get(from) === to;
 		if (!up && this.placed.parent.get(to) !== from) return { keys: [], rooms: [to] };
-		const ways: Turn3[] = house.ways.get(up ? from : to) ?? [];
+		if (this.city) {
+			// Over the bridge, looking along it.
+			const { a, b } = this.city.bridges.get(up ? from : to)!;
+			const k = up ? -1 : 1;
+			return { keys: [{ yaw: Math.atan2((a.x - b.x) * k, (a.z - b.z) * k), pitch: 0.5, dist: this.options().cardWidth * 4.5, target: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 } }], rooms: [] };
+		}
+		const ways: Turn3[] = (house.ways.get(up ? from : to) ?? []).filter((w) => !w.bend);
 		const list = up ? [...ways].reverse() : ways;
 		let yaw = this.cam.yaw;
 		const keys = list.map((w): Camera => {
@@ -729,7 +740,7 @@ export class SpaceView {
 
 	/** Close cards, or one shown alone: what stands before it goes, its own branch too. */
 	private crowded(): boolean {
-		return this.focus !== null && (!!this.present || (!this.house && this.options().layout === "close"));
+		return this.focus !== null && !this.city && (!!this.present || !!this.towers || (!this.house && this.options().layout === "close"));
 	}
 
 	/** The blocks that stand before the card looked at. */
@@ -793,6 +804,15 @@ export class SpaceView {
 		this.size = all.length ? reach(all, this.cam.target) : 0;
 	}
 
+	/** Neither the card nor one above it has a color. */
+	private colorless(id: string | undefined): boolean {
+		while (id && id !== TOP) {
+			if (this.blocks.get(id)?.colors.own) return false;
+			id = this.placed.parent.get(id);
+		}
+		return true;
+	}
+
 	/** A branch has its card's color, or the nearest one above it. */
 	private branchColors(): (id: string) => Rgb {
 		const color = new Map<string, Rgb>();
@@ -802,7 +822,8 @@ export class SpaceView {
 			if (known) return known;
 			const b = this.blocks.get(id);
 			color.set(id, plain);
-			const c = !b ? plain : b.colors.own ? b.colors.edge : of(this.placed.parent.get(id) ?? TOP);
+			const quarter = this.city?.buildings.get(id);
+			const c = !b ? plain : b.colors.own ? b.colors.edge : quarter && this.colorless(id) && this.placed.parent.get(id) !== TOP ? HUES[quarter.quarter]! : of(this.placed.parent.get(id) ?? TOP);
 			color.set(id, c);
 			return c;
 		};
@@ -817,26 +838,36 @@ export class SpaceView {
 		for (let n = 0; n < this.pieces.length; ) {
 			const { id } = this.pieces[n]!;
 			const from = this.blocks.get(this.towers ? id : this.placed.parent.get(id)!)!;
-			const to = this.blocks.get(this.towers ? CAP + id : id)!;
+			const to = this.blocks.get(this.city ? CORE + id : this.towers ? CAP + id : id)!;
 			const ways = house.ways.get(id) ?? [];
 			const [a, b] = [this.pos.get(from.id)!, this.pos.get(to.id)!];
 			const toward = (p: Vec3, q: Vec3) => faceToward({ x: q.x - p.x, y: q.y - p.y, z: q.z - p.z });
-			const face = this.towers ? from.face! : ways.length ? faceToward(ways[0]!.way) : toward(a, b);
-			// Leaves a tower's card at its edge, beside the text.
-			let at = facePoint(a, from.half, face, 0.5, this.towers ? 0.05 : 0.5);
+			const face = this.towers ? this.leaves(from, a, ways[0]?.at ?? b) : ways.length ? faceToward(ways[0]!.way) : toward(a, b);
+			let at = facePoint(a, from.half, face, 0.5, 0.5);
 			let na: Vec3 = FACES[face]!.n;
-			const r = width * Math.max(0.014, 0.036 * 0.8 ** ((this.placed.depth.get(id) ?? 1) - 1));
+			const r = width * Math.max(0.014, 0.036 * 0.8 ** ((this.placed.depth.get(id) ?? 1) - 1)) * (this.towers ? 0.5 : 1);
 			const color = colorOf(id);
-			const into = ways.length ? faceToward({ x: -ways.at(-1)!.way.x, y: -ways.at(-1)!.way.y, z: -ways.at(-1)!.way.z }) : toward(b, a);
+			// On a tower: down onto its head, so no branch crosses its name.
+			// In the citadel: along the bridge, to the foot of its building.
+			const into = this.city ? faceToward({ x: a.x - b.x, y: 0, z: a.z - b.z }) : this.towers ? 4 : ways.length ? faceToward({ x: -ways.at(-1)!.way.x, y: -ways.at(-1)!.way.y, z: -ways.at(-1)!.way.z }) : toward(b, a);
 			for (let k = 0; k <= ways.length; k++, n++) {
 				const w = ways[k];
-				const end = w ? w.at : facePoint(b, to.half, into, 0.5, into < 4 ? 0.92 : 0.5);
+				const end = w ? w.at : facePoint(b, to.half, into, 0.5, into < 4 ? (this.city ? 0.99 : 0.92) : 0.5);
 				const nb = w ? { x: -w.way.x, y: -w.way.y, z: -w.way.z } : FACES[into]!.n;
 				writeTube(out, i++ * each, { a: at, na, b: end, nb, ra: r, rb: w ? r : r * 0.8, color }, segs, sides);
 				at = end;
 				if (w) na = w.way;
 			}
 		}
+	}
+
+	/** Where a branch leaves a tower's card: its border, on the side nearest a corner, so it never runs over a text. */
+	private leaves(from: Block, at: Vec3, to: Vec3): number {
+		const n = FACES[from.face!]!.n;
+		const m = this.pos.get(CORE + this.house!.roomOf.get(from.id)!) ?? at;
+		const [u, v] = n.x ? [at.z - m.z, to.z - at.z] : [at.x - m.x, to.x - at.x];
+		const s = (Math.abs(u) > 1 ? u : v) < 0 ? -1 : 1;
+		return faceToward(n.x ? { x: 0, y: 0, z: s } : { x: s, y: 0, z: 0 });
 	}
 
 	private buildWalls(): void {
@@ -849,6 +880,14 @@ export class SpaceView {
 			const c = this.blocks.get(id)?.colors;
 			return c?.own ? mixed(plain, c.edge, k) : plain;
 		};
+		if (this.city) {
+			const own = this.branchColors();
+			const hue = (b: Building): Rgb => own(b.id);
+			const { data, parts } = cityShapes(this.city, this.options().cardWidth, { stone: (b) => mixed(mixed(bg, text, 0.16), hue(b), 0.22), roof: (b) => mixed(hue(b), bg, 0.12), ground: mixed(bg, text, 0.1), dark: mixed(bg, text, 0.42) });
+			this.gl.setWalls(data);
+			this.walls = parts;
+			return;
+		}
 		const { data, parts } = houseWalls(this.house, {
 			wall: (id) => tint(id, 0.16),
 			floor: (id) => mixed(tint(id, 0.26), text, 0.1),
@@ -872,10 +911,25 @@ export class SpaceView {
 			const late = performance.now() - fly.t0 > FLY_MS;
 			room = fly.rooms.find(inside) ?? (late ? room : fly.rooms[0]);
 		}
-		const gone = room ? before(house, room, e) : new Set<string>();
+		const gone = this.city ? this.hiding(this.city, e) : room ? before(house, room, e) : new Set<string>();
 		if (gone.size === this.gone.size && [...gone].every((r) => this.gone.has(r))) return;
 		this.gone = gone;
 		this.setDims();
+	}
+
+	/** The buildings between the eye and the card looked at, unless the eye is far off. */
+	private hiding(city: City, e: Vec3): Set<string> {
+		const out = new Set<string>();
+		const p = this.focus && this.pos.get(this.focus);
+		if (!p || this.cam.dist > this.options().cardWidth * 9) return out;
+		const [x, z] = [p.x - e.x, p.z - e.z];
+		const l = x * x + z * z || 1;
+		for (const b of city.buildings.values()) {
+			if (b.id === city.roomOf.get(this.focus!)) continue;
+			const t = Math.max(0, Math.min(1, ((b.x - e.x) * x + (b.z - e.z) * z) / l));
+			if (Math.hypot(e.x + x * t - b.x, e.z + z * t - b.z) < b.island * 1.15) out.add(b.id);
+		}
+		return out;
 	}
 
 	private dropPicture(b: Block): void {
@@ -963,7 +1017,7 @@ export class SpaceView {
 		}
 		const shown = near.flatMap(({ b }) => (b.pic ? [{ index: b.index, tex: b.pic.tex }] : []));
 		const span = Math.max(this.cam.dist, 1);
-		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut: cutAt }, shown, this.house ? { alpha: this.focus ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : undefined);
+		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut: cutAt }, shown, this.house ? { alpha: this.focus || this.city ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : undefined);
 		if (more) this.later();
 	}
 

@@ -1245,6 +1245,23 @@ const space3d: TutorialDefinition = {
 				await rt.wait(2200);
 			},
 		},
+		{
+			title: "tut.sp.city.title",
+			body: "tut.sp.city.body",
+			task: "tut.sp.city.task",
+			touch: "tut.sp.city.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-city") ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-city.is-active"),
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-city")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
+				await rt.wait(2200);
+			},
+		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },
 	],
 };
