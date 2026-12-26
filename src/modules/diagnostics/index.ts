@@ -5,6 +5,7 @@ import { recentSpans, setLogSink } from "../../core/log";
 import { getActiveCanvas } from "../../internals/guards";
 import { probeCanvasInternals } from "../../internals/probe";
 import type { CanvasLike } from "../../internals/types";
+import { tabLines } from "../../core/tab-titles";
 import { describe, formatLog, LogBuffer } from "./log";
 import { benchmarkViewport, frameStats, type FrameStats } from "./stats";
 import { checkBars } from "./bars-check";
@@ -97,6 +98,8 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			// The canvas in front: which views are open over it and whether its bars show (10 Dec:
 			// the bars were gone, even after a restart, and the log could not say why).
 			canvas: canvasState(),
+			// Each tab: what it holds and what its title shows (26 Dec: empty titles, tabs that never opened).
+			tabs: `\n  ${tabLines(app).join("\n  ")}`,
 		});
 		const canvasState = (): string => {
 			try {
@@ -231,6 +234,14 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			presses.delete(e.pointerId);
 			const went = p ? `after ${Date.now() - p.at} ms, ${p.moves} moves, moved ${Math.round(p.lastX - p.x)},${Math.round(p.lastY - p.y)}` : "";
 			record("input", [e.type === "pointerup" ? "up" : "CANCEL", id, where(target), went]);
+			// 26 Dec: the three dots did nothing: did a menu come, and from which view?
+			if (e.type === "pointerup" && target?.closest?.(".view-action, .view-actions .clickable-icon")) {
+				const name = target.closest(".clickable-icon")?.getAttribute("aria-label") ?? "";
+				window.setTimeout(() => {
+					const menu = document.querySelector(".menu");
+					record("trace", [`tab button "${name}" in ${front()}: ${menu ? `menu with ${menu.querySelectorAll(".menu-item").length} entries` : "no menu came"}`]);
+				}, 450);
+			}
 		};
 		const POINTER_TYPES = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
 		for (const type of POINTER_TYPES) window.addEventListener(type, onPointer as EventListener, true);

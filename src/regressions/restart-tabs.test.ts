@@ -15,12 +15,19 @@ function fakeObsidian() {
 			getViewState() {
 				return { type: this.view?.getViewType?.() ?? "empty", state: this.view?.getState?.() ?? {} };
 			},
+			// As Obsidian does it: a tab whose view already has this type keeps that view and only gets the state.
 			async setViewState(s: { type: string; state: Record<string, unknown> }) {
+				if (this.view?.getViewType() === s.type) return void (await this.view.setState?.(s.state, {}));
 				const make = registry.get(s.type);
 				// A type nobody registered: the tab comes back empty, its state is lost.
 				this.view = make ? make(this) : { getViewType: () => "empty", getState: () => ({}) };
 				await this.view.setState?.(s.state, {});
 				await this.view.onOpen?.();
+			},
+			async open(view: any) {
+				this.view = view;
+				await view.onOpen?.();
+				return view;
 			},
 		};
 		leaves.push(leaf);

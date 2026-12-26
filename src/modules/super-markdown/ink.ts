@@ -171,6 +171,146 @@ export function resolveAnchor(blocks: readonly MdBlock[], a: InkAnchor, shown: (
 	return all.length ? nearest(blocks, all, a.line) : -1;
 }
 
+/**
+ * Where each old block is after a change of the text (26 Dec: marks lost their words when lines moved
+ * and changed at once): blocks with the same text first (kept in order), then, between two of those,
+ * the changed ones by likeness, else by order. -1: gone.
+ */
+export function followBlocks(old: readonly MdBlock[], next: readonly MdBlock[]): number[] {
+	const out: number[] = new Array(old.length).fill(-1);
+	let a = 0;
+	while (a < old.length && a < next.length && old[a]!.key === next[a]!.key) out[a] = a++;
+	let eo = old.length;
+	let en = next.length;
+	while (eo > a && en > a && old[eo - 1]!.key === next[en - 1]!.key) out[--eo] = --en;
+	// What moved whole (cut here, pasted there), or stayed between two changes.
+	const taken = new Set<number>();
+	const byKey = new Map<string, number[]>();
+	for (let j = a; j < en; j++) byKey.set(next[j]!.key, [...(byKey.get(next[j]!.key) ?? []), j]);
+	for (let i = a; i < eo; i++) {
+		const j = byKey.get(old[i]!.key)?.shift();
+		if (j === undefined) continue;
+		out[i] = j;
+		taken.add(j);
+	}
+	const freeOld: number[] = [];
+	for (let i = a; i < eo; i++) if (out[i]! < 0) freeOld.push(i);
+	const freeNext: number[] = [];
+	for (let j = a; j < en; j++) if (!taken.has(j)) freeNext.push(j);
+	if (!freeOld.length || !freeNext.length) return out;
+	// Many changes at once (the file replaced from outside): the places near its own only.
+	const REACH = freeOld.length * freeNext.length > 40000 ? 12 : Infinity;
+	const pairs: { i: number; j: number; s: number }[] = [];
+	const words = (b: MdBlock) => new Set(b.body.toLocaleLowerCase().split(/\s+/).filter(Boolean));
+	const nw = new Map(freeNext.map((j) => [j, words(next[j]!)]));
+	freeOld.forEach((i, x) => {
+		const w = words(old[i]!);
+		freeNext.forEach((j, y) => {
+			if (Math.abs(x - y) > REACH) return;
+			const o = nw.get(j)!;
+			let same = 0;
+			for (const q of w) if (o.has(q)) same++;
+			const like = w.size || o.size ? same / Math.max(1, Math.min(w.size, o.size)) : 1;
+			if (like >= 0.4) pairs.push({ i, j, s: like + same / 1000 - Math.abs(x - y) / 100000 });
+		});
+	});
+	pairs.sort((p, q) => q.s - p.s);
+	const used = new Set<number>();
+	for (const p of pairs) {
+		if (out[p.i]! >= 0 || used.has(p.j)) continue;
+		out[p.i] = p.j;
+		used.add(p.j);
+	}
+	// As many left as before, or one line written anew: the same place.
+	const lo = freeOld.filter((i) => out[i]! < 0);
+	const ln = freeNext.filter((j) => !used.has(j));
+	if (lo.length === ln.length) lo.forEach((i, k) => (out[i] = ln[k]!));
+	return out;
+}
+
+/**
+ * A piece [from, to) of a text after the text changed: what was typed or deleted before, after or
+ * inside it is taken into account. null: nothing of it is left.
+ */
+export function followRange(was: string, now: string, from: number, to: number): [number, number] | null {
+	if (was === now) return [from, to];
+	const max = Math.min(was.length, now.length);
+	let a = 0;
+	while (a < max && was[a] === now[a]) a++;
+	let z = 0;
+	while (z < max - a && was[was.length - 1 - z] === now[now.length - 1 - z]) z++;
+	const eo = was.length - z;
+	const en = now.length - z;
+	// Text put in right at an end of the piece stays out of it.
+	const startIn = from >= a && from < eo;
+	const endIn = to > a && to <= eo;
+	if (a < eo && (startIn || endIn)) return followWords(was, now, from, to);
+	const start = from < a || (from === a && eo > a) ? from : from + en - eo;
+	const end = to <= a ? to : to + en - eo;
+	return end > start ? [start, end] : null;
+}
+
+/**
+ * As followRange when the piece itself was rewritten, or several places of the line changed at once:
+ * word by word. The words of the piece that are still there hold it; the ones put right beside them
+ * take the old ones' places.
+ */
+function followWords(was: string, now: string, from: number, to: number): [number, number] | null {
+	const split = (x: string) => [...x.matchAll(/[\p{L}\p{N}\p{M}]+/gu)].map((m) => ({ w: m[0].toLocaleLowerCase(), at: m.index, end: m.index + m[0].length }));
+	const o = split(was).slice(0, 800);
+	const n = split(now).slice(0, 800);
+	const first = o.findIndex((x) => x.end > from);
+	let last = -1;
+	o.forEach((x, k) => {
+		if (x.at < to) last = k;
+	});
+	if (first < 0 || last < first) return null;
+	// The longest run of common words, in order.
+	const w = n.length + 1;
+	const len = new Uint16Array((o.length + 1) * w);
+	for (let i = o.length - 1; i >= 0; i--)
+		for (let j = n.length - 1; j >= 0; j--) len[i * w + j] = o[i]!.w === n[j]!.w ? len[(i + 1) * w + j + 1]! + 1 : Math.max(len[(i + 1) * w + j]!, len[i * w + j + 1]!);
+	const pair: number[] = new Array(o.length).fill(-1);
+	for (let i = 0, j = 0; i < o.length && j < n.length; ) {
+		if (o[i]!.w === n[j]!.w) pair[i++] = j++;
+		else if (len[(i + 1) * w + j]! >= len[i * w + j + 1]!) i++;
+		else j++;
+	}
+	let before = -1;
+	for (let i = first - 1; i >= 0 && before < 0; i--) before = pair[i]!;
+	let after = n.length;
+	for (let i = last + 1; i < o.length; i++)
+		if (pair[i]! >= 0) {
+			after = pair[i]!;
+			break;
+		}
+	const held: number[] = [];
+	for (let i = first; i <= last; i++) if (pair[i]! >= 0) held.push(i);
+	let lo: number;
+	let hi: number;
+	if (held.length) {
+		lo = Math.max(before + 1, pair[held[0]!]! - (held[0]! - first));
+		hi = Math.min(after - 1, pair[held[held.length - 1]!]! + (last - held[held.length - 1]!));
+	} else {
+		// Nothing of it is left as it was: the words now in that very place, when the gap still fits.
+		let oldFrom = first;
+		while (oldFrom > 0 && pair[oldFrom - 1]! < 0) oldFrom--;
+		let oldTo = last;
+		while (oldTo < o.length - 1 && pair[oldTo + 1]! < 0) oldTo++;
+		const room = after - before - 1;
+		const had = oldTo - oldFrom + 1;
+		const own = last - first + 1;
+		if (room === had) {
+			lo = before + 1 + (first - oldFrom);
+			hi = lo + own - 1;
+		} else if (had === own && room > 0 && room <= own + 2 && (before >= 0 || after < n.length)) {
+			lo = before + 1;
+			hi = after - 1;
+		} else return null;
+	}
+	return n[lo] && n[hi] && hi >= lo ? [n[lo]!.at, n[hi]!.end] : null;
+}
+
 function nearest(blocks: readonly MdBlock[], list: number[], line: number): number {
 	let best = list[0]!;
 	for (const i of list) {

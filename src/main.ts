@@ -23,7 +23,8 @@ import { TUTORIALS } from "./tutorials/catalog";
 import { TutorialListModal, type TutorialListHost, type TutorialSection } from "./tutorials/list";
 import { EXTENSION_TUTORIALS } from "./tutorials/extension";
 import { TutorialRunner } from "./tutorials/runner";
-import { logError } from "./core/log";
+import { logError, logTrace } from "./core/log";
+import { TabTitles } from "./core/tab-titles";
 import { fitMenu } from "./ui/menu-fit";
 import { configureDebug } from "./core/debug";
 import { removeNavControls } from "./ui/nav-controls";
@@ -74,6 +75,7 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 
 		// Every tab type of ours, known before Obsidian restores the saved tabs (24 Dec).
 		const views = new ViewGate(this, () => ({ waiting: this.translate("views.waiting"), off: this.translate("views.off") }));
+		views.note = (line) => logTrace(`start: ${line}`);
 		views.preregister(VIEW_TYPES);
 		this.modules = new ModuleManager(
 			{
@@ -138,6 +140,10 @@ export default class OverpoweredCanvasPlugin extends Plugin {
 
 		this.app.workspace.onLayoutReady(async () => {
 			await this.modules.startAll();
+			const titles = new TabTitles(this.app, () => views.heal());
+			this.register(() => titles.stop());
+			for (const name of ["layout-change", "active-leaf-change", "file-open"] as const) this.registerEvent(this.app.workspace.on(name as "layout-change", () => titles.soon()));
+			titles.start();
 			checkCoexistence(this.app, this.modules, this.settings, () => this.saveSettings(), this.translate);
 		});
 	}

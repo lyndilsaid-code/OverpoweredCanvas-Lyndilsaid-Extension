@@ -6,7 +6,7 @@
 import { Notice, normalizePath, Setting, TFile, TFolder, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
-import { homeReport } from "./check";
+import { homeAct, homeReport } from "./check";
 import { HOME_DEFAULTS, RECENT_MAX, afterRename, sanitizeHome, type HomeSettings } from "./settings";
 import { pushRecent } from "./items";
 import { PresetPicker, addToPreset, openPreset, presetFromTabs } from "./preset-actions";
@@ -80,6 +80,7 @@ export const homeModule = defineModule<HomeSettings>({
 			const view = leaf.view;
 			const box = (leaf as unknown as { containerEl?: HTMLElement }).containerEl;
 			if (!(view instanceof HomeView) || !box || view.containerEl.parentElement === box) return false;
+			homeAct(`put a home view back into its tab (the tab held ${box.childElementCount} things)`);
 			for (const child of Array.from(box.children)) if (child.hasClass("workspace-leaf-content")) child.detach();
 			box.appendChild(view.containerEl);
 			view.render();
@@ -123,6 +124,7 @@ export const homeModule = defineModule<HomeSettings>({
 			const target = leaf ?? app.workspace.getLeavesOfType(HOME_VIEW)[0] ?? app.workspace.getLeaf("tab");
 			// One opening at a time per tab: the new-tab take must not open it a second time meanwhile.
 			taking.add(target);
+			homeAct(`open (${page}) in a tab that held ${target.view?.getViewType() ?? "nothing"}`);
 			void target
 				.setViewState({ type: HOME_VIEW, state: { page, folder: "" }, active: true })
 				.then(() => app.workspace.revealLeaf(target))
@@ -209,6 +211,7 @@ export const homeModule = defineModule<HomeSettings>({
 						return;
 					}
 					tried.add(leaf);
+					homeAct("filled an empty tab with the home screen");
 					// The tab on screen in its group (a new tab is): opened exactly as the Home button
 					// opens it (active, then revealed). Opened in the background, the iPad showed the tab
 					// as current but drew nothing in it, not even its header (black tab, up to 0.50.0).
@@ -292,7 +295,12 @@ export const homeModule = defineModule<HomeSettings>({
 		);
 		ctx.register(() => window.clearTimeout(pending));
 
+		let lastSettings = JSON.stringify(ctx.settings);
 		ctx.onSettingsChange(() => {
+			const before = JSON.parse(lastSettings) as Record<string, unknown>;
+			lastSettings = JSON.stringify(ctx.settings);
+			const now = JSON.parse(lastSettings) as Record<string, unknown>;
+			for (const k of Object.keys(now)) if (k !== "recent" && JSON.stringify(before[k]) !== JSON.stringify(now[k])) homeAct(`changed ${k}: ${JSON.stringify(before[k])?.slice(0, 160)} -> ${JSON.stringify(now[k])?.slice(0, 160)}`);
 			for (const v of homes()) v.render();
 		});
 	},

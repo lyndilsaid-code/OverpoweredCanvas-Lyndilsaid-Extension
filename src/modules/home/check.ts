@@ -3,6 +3,16 @@
  * the tester can send (a black home tab on a tablet could not be reproduced elsewhere).
  */
 import { apiVersion, Platform, type App, type WorkspaceLeaf } from "obsidian";
+import { logTrace } from "../../core/log";
+import { tabLines } from "../../core/tab-titles";
+
+/** What the home screen changed (tabs it filled, opened or put back), newest last: in the debug log and in the check note. */
+export const homeActs: string[] = [];
+export function homeAct(line: string): void {
+	homeActs.push(`${new Date().toISOString().slice(11, 23)} ${line}`);
+	if (homeActs.length > 80) homeActs.shift();
+	logTrace(`home: ${line}`);
+}
 
 /** One element as a line: what it is and how it is drawn. */
 function describeEl(el: Element): string {
@@ -54,6 +64,8 @@ export function homeReport(app: App, leaf: WorkspaceLeaf | null, info: Record<st
 	};
 	out.push("```", ...Object.entries(header).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`), "```", "");
 
+	out.push("## All the tabs", "```", ...tabLines(app), "```", "");
+	out.push("## What the home screen did since the start", "```", ...(homeActs.length ? homeActs : ["nothing"]), "```", "");
 	const l = leaf as unknown as LeafLike | null;
 	if (!l) {
 		out.push("No home tab found.");

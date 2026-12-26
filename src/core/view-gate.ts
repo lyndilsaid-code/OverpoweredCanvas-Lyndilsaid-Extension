@@ -76,12 +76,46 @@ export class ViewGate {
 	/** The module started: waiting tabs of this type get the real view, with their saved state. */
 	open(type: string, creator: Creator): void {
 		this.creators.set(type, creator);
-		for (const leaf of this.waiting(type)) {
-			const view = leaf.view as WaitingView;
-			const state = leaf.getViewState();
-			void leaf.setViewState({ ...state, type, state: { ...view.saved } });
+		this.heal(type);
+	}
+
+	/**
+	 * Waiting tabs whose module runs get the real view (also called later, when the tabs change, so
+	 * none can stay "loading"). Obsidian keeps the view a tab has when its type stays the same: asking
+	 * it for the same type again only handed the state back to the waiting view, which stayed for good
+	 * (26 Dec: the note loaded forever after a restart). So the real view is put in the tab itself.
+	 */
+	heal(only?: string): number {
+		let n = 0;
+		for (const [type, creator] of this.creators) {
+			if (only !== undefined && type !== only) continue;
+			for (const leaf of this.waiting(type)) {
+				if (this.swapping.has(leaf)) continue;
+				this.swapping.add(leaf);
+				n++;
+				void this.swap(leaf, type, creator).finally(() => this.swapping.delete(leaf));
+			}
+		}
+		return n;
+	}
+
+	private async swap(leaf: WorkspaceLeaf, type: string, creator: Creator): Promise<void> {
+		const saved = { ...(leaf.view as WaitingView).saved };
+		const { state: _old, ...rest } = leaf.getViewState();
+		const file = typeof saved.file === "string" ? saved.file : "";
+		try {
+			await leaf.open(creator(leaf) as never);
+			await leaf.setViewState({ ...rest, type, state: saved });
+			(leaf as unknown as { updateHeader?(): void }).updateHeader?.();
+			this.note?.(`restored tab ${type} ${file}: real view put in`);
+		} catch (e) {
+			this.note?.(`restored tab ${type} ${file}: could not open (${e instanceof Error ? e.message : String(e)})`);
 		}
 	}
+
+	private readonly swapping = new Set<WorkspaceLeaf>();
+	/** Told what happened to each restored tab (the debug log). */
+	note: ((line: string) => void) | null = null;
 
 	/** The module stopped: new tabs of this type wait again. */
 	close(type: string): void {
