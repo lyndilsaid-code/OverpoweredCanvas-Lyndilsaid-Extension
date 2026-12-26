@@ -29,7 +29,9 @@ import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3
 import { modeButtons, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, sidesOf, type Side } from "./present";
 import { CAP, layoutTowers, type Towers } from "./towers";
-import { TextMaker, blockHeight, faceUv, pictureRatio, type FaceText } from "./text";
+import { TextMaker, faceUv, pictureRatio } from "./text";
+import { SheetMaker } from "./sheet";
+import { USUAL, boardSizes, type FaceSize } from "./face-size";
 
 /** A block shows its text from this many pixels of width on: near the eye, or all of them. */
 const TEXT_FROM = { near: 24, all: 12 } as const;
@@ -60,7 +62,6 @@ interface Block {
 	high: number;
 	index: number;
 	half: Half;
-	text: FaceText;
 	colors: BlockColors;
 	dim: boolean;
 	/** Its children's places on its faces (one child per face). */
@@ -74,6 +75,8 @@ export class SpaceView {
 	private gl: SpaceGL;
 	private paint: BlockPaint;
 	private maker: TextMaker;
+	private sheets: SheetMaker;
+	private sizes = new Map<string, FaceSize>();
 	private pathEl: HTMLElement;
 	private owner = new Component();
 	private faces: CardFaces;
@@ -143,7 +146,8 @@ export class SpaceView {
 		if (!this.gl.ok) this.stage.createDiv({ cls: "opc-3d-empty", text: this.t("space.noGraphics") });
 		this.paint = new BlockPaint(ctx, this.faces, this.el);
 		this.background = this.paint.read("var(--background-primary)", [1, 1, 1]);
-		this.maker = new TextMaker(this.el.ownerDocument, getComputedStyle(this.el).fontFamily || "sans-serif");
+		this.maker = new TextMaker(this.el.ownerDocument);
+		this.sheets = new SheetMaker(this.faces, this.el, () => this.later());
 		this.stage.addEventListener("pointerdown", this.onDown);
 		this.stage.addEventListener("wheel", this.onWheel, { passive: false });
 		this.pathEl = this.el.querySelector<HTMLElement>(".opc-3d-path")!;
@@ -166,6 +170,7 @@ export class SpaceView {
 		cancelAnimationFrame(this.frame);
 		this.resize.disconnect();
 		this.gl.destroy();
+		this.sheets.destroy();
 		this.reader?.unload();
 		this.owner.unload();
 		this.el.remove();
@@ -286,6 +291,7 @@ export class SpaceView {
 		const kids = (id: string) => orderedChildren(nodes, edges, id, rtl, order).map((n) => n.id);
 		const roots = [...nodes.values()].filter((n) => !edges.some((e) => e.to === n.id)).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
 		this.tree = { tops: roots, kids };
+		this.sizes = boardSizes(this.ctx, [...nodes.keys()].flatMap((id) => this.node(id) ?? []));
 		this.relayout();
 		for (const b of this.blocks.values()) this.dropPicture(b);
 		this.blocks.clear();
@@ -296,11 +302,11 @@ export class SpaceView {
 			const of = tower?.of ?? id;
 			const n = this.node(of);
 			if (!n) continue;
-			const text = this.maker.fit(nodeText(n.getData()));
 			const mine = cells.get(id) ?? [];
-			const h = mine.length ? 1 : blockHeight(text.lines.length);
-			const half = tower?.half ?? { x: o.cardWidth / 2, y: (o.cardWidth * h) / 2, z: o.cardWidth / 2 };
-			this.blocks.set(id, { id, of, face: tower ? tower.face : null, high: half.y / Math.max(half.x, half.z), index: this.blocks.size, half, text, colors: this.paint.of(n), dim: false, cells: mine, pic: null });
+			const size = this.sizeOf(of);
+			const wide = o.cardWidth * size.wide;
+			const half = tower?.half ?? { x: wide / 2, y: (wide * (mine.length ? 1 : size.high)) / 2, z: wide / 2 };
+			this.blocks.set(id, { id, of, face: tower ? tower.face : null, high: half.y / Math.max(half.x, half.z), index: this.blocks.size, half, colors: this.paint.of(n), dim: false, cells: mine, pic: null });
 		}
 		this.pieces = [];
 		for (const id of this.blocks.keys()) {
@@ -343,18 +349,24 @@ export class SpaceView {
 	private relayout(): void {
 		const o = this.options();
 		this.house = this.towers = null;
-		if (o.mode === "house") this.placed = this.house = layoutHouse(this.tree, o.cardWidth * 1.2 + o.levelGap * 0.25);
+		/** The widest card there is. */
+		const widest = o.cardWidth * Math.max(1, ...[...this.sizes.values()].map((s) => s.wide));
+		if (o.mode === "house") this.placed = this.house = layoutHouse(this.tree, widest * 1.15 + o.levelGap * 0.25);
 		else if (o.mode === "towers") {
-			const high = (id: string) => blockHeight(this.maker.fit(nodeText(this.node(id)?.getData() ?? { type: "text", text: "" } as never)).lines.length);
+			const high = (id: string) => this.sizeOf(id).high;
 			this.placed = this.house = this.towers = layoutTowers(this.tree, { card: o.cardWidth, aisle: o.cardWidth * 1.3, high });
 		} else this.placed = layoutSpace(this.tree, o.layout, {
 			cardRoom: o.cardWidth * (o.faces ? 1.8 : 1.6),
 			levelGap: o.levelGap + o.cardWidth * 0.5,
-			pitch: { across: o.cardWidth * 1.15 + o.levelGap * 0.25, up: o.cardWidth * 1.05 + o.levelGap * 0.2 },
+			pitch: { across: Math.max(o.cardWidth * 1.15, widest * 1.05) + o.levelGap * 0.25, up: o.cardWidth * 1.05 + o.levelGap * 0.2 },
 			spins: this.spins,
 			directions: o.faces ? (grow, n) => faceCells(n, grow).map(cellDirection) : undefined,
 		});
 		if (!this.pos.size) this.pos = new Map(this.placed.pos);
+	}
+
+	private sizeOf(id: string): FaceSize {
+		return this.sizes.get(id) ?? USUAL;
 	}
 
 	private focal(): number {
@@ -447,7 +459,7 @@ export class SpaceView {
 		if (["tree", "close"].includes(this.options().layout) || this.house) yaw = this.clearest(id, yaw);
 		let to = this.fit(branchOf(this.placed, id), { ...this.cam, yaw, pitch: 0.2 });
 		// The card itself near the middle, at a readable size.
-		const near = Math.max(600, this.focal() * 1.15);
+		const near = Math.max(600, this.focal() * 1.15) * Math.max(1, this.sizeOf(id).wide);
 		const k = to.dist > near ? 0.12 : 0.4;
 		to = { ...to, dist: Math.min(to.dist, near), target: { x: me.x, y: me.y + (to.target.y - me.y) * Math.min(k, (this.options().cardWidth * 0.8) / (Math.abs(to.target.y - me.y) || 1)), z: me.z } };
 		this.flyTo(to, fromPos, animate, left);
@@ -873,6 +885,12 @@ export class SpaceView {
 		b.pic = null;
 	}
 
+	private sheetOf(id: string) {
+		const n = this.node(id);
+		const s = this.sizeOf(id);
+		return n ? this.sheets.of(n, s.natural, s.high) : null;
+	}
+
 	/** Makes a block's text picture; false when it has it already. */
 	private makePicture(b: Block, want: number): boolean {
 		const faces = b.cells.length > 0;
@@ -880,9 +898,13 @@ export class SpaceView {
 		const side = faces ? Math.min(512, px) : px;
 		if (b.pic && b.pic.px >= side) return false;
 		const h = b.high;
+		// The card as the board shows it: made once, a moment later the first time (the view draws again then).
+		const name = this.sheetOf(b.of);
+		const kids = b.cells.map((k) => ({ cell: k.cell, sheet: this.sheetOf(k.id), css: cssOf(this.blocks.get(k.id)!.colors.edge) }));
+		if (!name || kids.some((k) => !k.sheet)) return false;
 		const pic = faces
-			? this.maker.facesPicture({ name: b.text, color: b.colors.ink, kids: b.cells.map((k) => ({ cell: k.cell, text: this.titleOf(k.id, 80), css: cssOf(this.blocks.get(k.id)!.colors.edge) })) }, side)
-			: this.maker.picture(b.text, h, side, b.colors.ink);
+			? this.maker.facesPicture({ name, color: b.colors.ink, kids: kids.map((k) => ({ ...k, sheet: k.sheet! })) }, side)
+			: this.maker.picture(name, h, side, b.colors.ink);
 		const tex = this.gl.texture(pic);
 		if (!tex) return false;
 		this.dropPicture(b);
@@ -913,7 +935,7 @@ export class SpaceView {
 		for (const b of this.blocks.values()) {
 			const pr = project(this.pos.get(b.id)!, this.cam, w / 2, h / 2, focal, ax, e);
 			const spot = this.spots.get(b.id);
-			const px = pr ? width * pr.scale : 0;
+			const px = pr ? 2 * Math.max(b.half.x, b.half.z) * pr.scale : 0;
 			const seen = !!pr && pr.x > -px && pr.x < w + px && pr.y > -px && pr.y < h + px && !this.out(b);
 			if (spot) {
 				spot.style.display = seen ? "" : "none";
@@ -962,7 +984,7 @@ export class SpaceView {
 		const r = this.stage.getBoundingClientRect();
 		const pr = p && b ? project(p, this.cam, r.width / 2, r.height / 2, this.focal()) : null;
 		if (!pr || !b || pr.x < 0 || pr.y < 0 || pr.x > r.width || pr.y > r.height) return null;
-		return { x: r.left + pr.x, y: r.top + pr.y, w: this.options().cardWidth * pr.scale, dim: b.dim, text: !!b.pic && b.pic.used === this.draws };
+		return { x: r.left + pr.x, y: r.top + pr.y, w: 2 * Math.max(b.half.x, b.half.z) * pr.scale, dim: b.dim, text: !!b.pic && b.pic.used === this.draws };
 	}
 
 	/** The card under a point of the page. */

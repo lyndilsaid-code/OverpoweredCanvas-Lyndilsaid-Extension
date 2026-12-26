@@ -117,7 +117,7 @@ dashed or dotted, color, and the thickness of group outlines. Going into a sub-g
 screen, only which grid can be edited, and waits for the fingers to stop. All of it is also in Settings →
 Presentations.
 
-**Flash cards** (Lyndilsaid Extension) — **Study as flash cards** (card menu or command palette) studies
+**Flash cards** (Lyndilsaid Extension) — **Study as flash cards** (the stacked cards in the canvas's side bar, card menu or command palette) studies
 the card's branch, or the whole map with nothing selected. Decks by mother (her children, named after her;
 a mother with fewer children than the smallest deck, 4 by default, joins her sisters' small families under
 the grandmother, each mother with its own border color), by branch (a card and everything under it), by
@@ -127,7 +127,7 @@ the answer** shows all. Four answers (**Again**, **Hard**, **Good**, **Easy**, e
 back) schedule it by spaced repetition, kept on the card; *again* comes back in the same round. One card at a
 time on its deck (the next ones' outlines under it, its mother's name above) or **all the cards in columns**
 (top to bottom, then left to right, cards per column settable) with a check and a cross each, zoomable;
-outline or random order (shuffle again), previous / next deck and the list of decks, keep or drop the
+outline or random order (shuffle again), arrows beside the card back and forward in the deck, previous / next deck and the list of decks, keep or drop the
 cards' own colors, a small map without texts in a corner, shown or hidden by its button: the deck's cards in color, the way to the current card and
 where it is, the whole map or close to the deck (**Show on the map** goes there). The same deck
 again as many times as wanted, at its end or from the round arrow: in order, shuffled, or only the cards missed; a
@@ -145,9 +145,10 @@ indicators for its own cells (**Out of the mother's grid** puts it back). A grid
 size and border unless given its own (**Text size and border**); defaults in Settings → Grid pages. Places
 are saved with the map.
 
-**3D view** (Lyndilsaid Extension) — **Open the 3D view** (command palette), or **Show in 3D** on a card's
+**3D view** (Lyndilsaid Extension) — **Open the 3D view** (the box in the canvas's side bar, or the command palette), or **Show in 3D** on a card's
 menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
-every face, joined by thin round branches in the cards' colors. Four layouts: a **tree** (the first card at the
+every face, joined by thin round branches in the cards' colors. Cards keep their proportions, line breaks and
+formatting from the board (highlights, colors, fonts, word marks); a long text is written smaller, never cut. Four layouts: a **tree** (the first card at the
 foot; each card's children grow in directions of their own and no branch enters another's space), **close together**
 (short branches: each card in the free place nearest its mother; what stands before the card you fly to is left out),
 a **cone tree**
@@ -984,7 +985,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
-| Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
+| Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons on the bar) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |

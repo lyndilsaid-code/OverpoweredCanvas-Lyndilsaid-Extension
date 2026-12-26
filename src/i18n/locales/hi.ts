@@ -500,6 +500,8 @@ export const hi: Record<I18nKey, string> = {
 	"flash.count": "कार्ड {i} / {n} · डेक {k} / {d}",
 	"flash.prevDeck": "पिछला डेक",
 	"flash.nextDeck": "अगला डेक",
+	"flash.prevCard": "पिछला कार्ड",
+	"flash.nextCard": "अगला कार्ड",
 	"flash.decks": "डेक",
 	"flash.together": "सभी डेक एक साथ",
 	"flash.grouping": "कार्डों को समूहित करें",

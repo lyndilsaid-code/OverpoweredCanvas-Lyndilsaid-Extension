@@ -1,4 +1,5 @@
 import { Setting } from "obsidian";
+import { sideButton } from "../../ui/side-button";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
@@ -66,9 +67,13 @@ export const flashcardsModule = defineModule<FlashSettings>({
 		ctx.onNodeMenu((menu, node) => {
 			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("flash.menu")).setIcon("gallery-vertical-end").onClick(() => study(node.canvas, node)));
 		});
-		ctx.onCanvas((canvas) => () => {
-			open.get(canvas)?.destroy();
-			open.delete(canvas);
+		ctx.onCanvas((canvas) => {
+			const remove = sideButton(canvas, { cls: "opc-fc-control", icon: "gallery-vertical-end", label: ctx.t("flash.command"), run: () => study(canvas, selectedCard(canvas)) });
+			return () => {
+				remove();
+				open.get(canvas)?.destroy();
+				open.delete(canvas);
+			};
 		});
 		ctx.register(() => {
 			for (const v of open.values()) v.destroy();

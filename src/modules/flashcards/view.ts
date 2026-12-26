@@ -162,6 +162,15 @@ export class FlashView {
 		this.render();
 	}
 
+	/** The card before or after in this deck, answered or not (past the last one: how it went). */
+	private step(by: number): void {
+		const to = Math.max(0, Math.min(this.queue.length, this.pos + by));
+		if (to === this.pos) return;
+		this.pos = to;
+		this.revealed = false;
+		this.render();
+	}
+
 	private goDeck(step: number): void {
 		if (!this.decks.length) return;
 		this.deck = (this.deck + step + this.decks.length) % this.decks.length;
@@ -363,6 +372,13 @@ export class FlashView {
 	private renderStack(d: Deck): void {
 		const wrap = this.stage.createDiv({ cls: "opc-fc-stack" });
 		const c = this.queue[this.pos];
+		if (this.queue.length) {
+			// Back and forth in the deck, beside the card.
+			const back = this.button(wrap, "prev-card", "arrow-left", this.t("flash.prevCard"), () => this.step(-1));
+			const on = this.button(wrap, "next-card", "arrow-right", this.t("flash.nextCard"), () => this.step(1));
+			(back as HTMLButtonElement).disabled = this.pos === 0;
+			(on as HTMLButtonElement).disabled = !c;
+		}
 		if (!c) return this.renderDone(wrap);
 		const left = this.queue.length - this.pos - 1;
 		const pile = wrap.createDiv({ cls: "opc-fc-pile" });
@@ -541,8 +557,9 @@ export class FlashView {
 		if (!this.queue[this.pos]) {
 			// The end of the deck: again, or on with the arrows.
 			if (e.key === "Enter" && this.cards.length && e.target === this.el) this.redo("outline");
-			else if (e.key === "ArrowRight" || e.key === "PageDown") this.goDeck(1);
-			else if (e.key === "ArrowLeft" || e.key === "PageUp") this.goDeck(-1);
+			else if (e.key === "PageDown") this.goDeck(1);
+			else if (e.key === "PageUp") this.goDeck(-1);
+			else if (e.key === "ArrowLeft") this.step(-1);
 			return;
 		}
 		if ((e.key === " " || e.key === "Enter") && !this.revealed) {
@@ -551,8 +568,10 @@ export class FlashView {
 		} else if (this.revealed && /^[1-4]$/.test(e.key)) {
 			e.preventDefault();
 			this.answer(this.queue[this.pos]!.id, GRADES[Number(e.key) - 1]!);
-		} else if (e.key === "ArrowRight" || e.key === "PageDown") this.goDeck(1);
-		else if (e.key === "ArrowLeft" || e.key === "PageUp") this.goDeck(-1);
+		} else if (e.key === "ArrowRight") this.step(1);
+		else if (e.key === "ArrowLeft") this.step(-1);
+		else if (e.key === "PageDown") this.goDeck(1);
+		else if (e.key === "PageUp") this.goDeck(-1);
 	};
 
 	private readonly onWheel = (e: WheelEvent): void => {
