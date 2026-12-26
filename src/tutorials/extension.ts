@@ -1153,6 +1153,23 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.sp.present.title",
+			body: "tut.sp.present.body",
+			task: "tut.sp.present.task",
+			touch: "tut.sp.present.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present") ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-present-bar"),
+			demo: async (rt) => {
+				await openSp(rt);
+				if (!spEl(rt)?.querySelector(".opc-3d-present-bar")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
+				for (let i = 0; i < 2; i++) {
+					await rt.wait(1200);
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
+				}
+				await rt.wait(1200);
+			},
+		},
+		{
 			title: "tut.sp.rooms.title",
 			body: "tut.sp.rooms.body",
 			task: "tut.sp.rooms.task",
@@ -1192,6 +1209,40 @@ const space3d: TutorialDefinition = {
 				el.dispatchEvent(new PointerEvent("pointerdown", at));
 				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
 				await rt.wait(2600);
+			},
+		},
+		{
+			title: "tut.sp.house.title",
+			body: "tut.sp.house.body",
+			task: "tut.sp.house.task",
+			touch: "tut.sp.house.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-house") ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-house.is-active"),
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-house")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
+				await rt.wait(2200);
+			},
+		},
+		{
+			title: "tut.sp.towers.title",
+			body: "tut.sp.towers.body",
+			task: "tut.sp.towers.task",
+			touch: "tut.sp.towers.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-towers") ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-towers.is-active"),
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-towers")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
+				await rt.wait(2200);
 			},
 		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },

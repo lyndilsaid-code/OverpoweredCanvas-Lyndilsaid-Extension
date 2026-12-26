@@ -24,13 +24,16 @@ import { axes, clampPitch, type Camera } from "./camera";
 import { BlockPaint } from "./colors";
 import { TOP, layoutSpace, type Vec3 } from "./layout";
 import { BACK_ID, RoomScene, outline, rect, trace, type Look, type Pt, type SceneHost } from "./room-scene";
-import { HALL, WALL_T, carry, carryBack, common, dropIndex, fromWall, hitWall, moveCard, passage, wallPoint, wallYaw, type Passage, type Pose, type Room } from "./rooms";
-import { renderSpacePanel, type SpaceOptions } from "./options";
+import { HALL, WALL_T, carry, carryBack, common, dropIndex, fromWall, hitWall, moveCard, passage, wallPoint, wallYaw, wallsOf, type Passage, type Pose, type Room } from "./rooms";
+import { modeButtons, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
+import { PresentBar, readingWalk, type Side } from "./present";
 
 const TAP_PX = 7;
 const HOLD_MS = 450;
 /** Closest the eye comes to a wall. */
 const KEEP_OFF = 180;
+/** Presenting: straight before the card, from its right, from its left. */
+const SIDEWAYS = [0, 0.75, -0.75] as const;
 /** A door you look at opens from this far, and closes again beyond the second. */
 const OPENS = 460;
 const CLOSES = 600;
@@ -85,6 +88,8 @@ export class RoomsView {
 	private passing = false;
 	private go: (() => void) | null = null;
 	private push = 0;
+	/** Card by card: which one is shown, all of them in order, and the side they are seen from. */
+	private present: { bar: PresentBar; at: string; order: string[]; side: number } | null = null;
 	private frame = 0;
 	private last = 0;
 	private panelEl: HTMLElement | null = null;
@@ -105,7 +110,7 @@ export class RoomsView {
 		private readonly options: () => SpaceOptions,
 		private readonly setOptions: (patch: Partial<SpaceOptions>) => void,
 		private readonly onClose: () => void,
-		private readonly toMap: (focus: string | null) => void,
+		private readonly go3d: (mode: SpaceMode, focus: string | null) => void,
 		start: string | null,
 	) {
 		this.faces = new CardFaces(app, ctx, canvas);
@@ -246,7 +251,8 @@ export class RoomsView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
-		this.button(tools, "to-map", "orbit", this.t("space.toMap"), () => this.toMap(this.roomId === HALL ? null : this.roomId));
+		modeButtons(tools, "rooms", (k) => this.t(k), (m) => this.go3d(m, this.present?.at ?? (this.roomId === HALL ? null : this.roomId)));
+		this.button(tools, "present", "presentation", this.t("space.present"), () => this.togglePresent());
 		this.button(tools, "back", "door-open", this.t("space.back"), () => this.goBack());
 		this.button(tools, "turn-left", "rotate-ccw", this.t("space.turnLeft"), () => this.turn(Math.PI / 2));
 		this.button(tools, "turn-right", "rotate-cw", this.t("space.turnRight"), () => this.turn(-Math.PI / 2));
@@ -300,6 +306,97 @@ export class RoomsView {
 			},
 			true,
 		);
+	}
+
+	// ---------- presenting ----------
+
+	private togglePresent(): void {
+		if (this.present) {
+			this.present.bar.destroy();
+			this.present = null;
+		} else {
+			const order = this.readingOrder();
+			const at = this.near ?? (this.roomId === HALL ? order[0] : this.roomId);
+			if (!at || !order.includes(at)) return;
+			this.present = { at, order, side: 0, bar: null as never };
+			const show = (id: string | undefined) => {
+				if (!id || !this.present) return;
+				this.present.at = id;
+				this.present.bar.sync();
+				this.travel();
+			};
+			this.present.bar = new PresentBar(this.el, {
+				t: (k, v) => this.t(k, v),
+				titleOf: (id) => this.titleOf(id),
+				state: () => ({ at: this.present!.order.indexOf(this.present!.at), of: this.present!.order.length, sides: this.sides() }),
+				step: (by) => show(this.present!.order[this.present!.order.indexOf(this.present!.at) + by]),
+				show,
+				turn: () => {
+					this.present!.side = (this.present!.side + 1) % SIDEWAYS.length;
+					this.travel();
+				},
+				stop: () => this.togglePresent(),
+			});
+			this.travel();
+		}
+		this.el.toggleClass("is-presenting", !!this.present);
+		this.el.querySelector(".opc-3d-present")?.toggleClass("is-active", !!this.present);
+	}
+
+	/** A room's cards as they hang: wall after wall. */
+	private hung(id: string): string[] {
+		return wallsOf(this.kidsOf(id), this.stored()[id]).flat();
+	}
+
+	private readingOrder(): string[] {
+		return readingWalk(this.tops.length > 1 ? this.hung(HALL) : this.tops, (id) => this.hung(id));
+	}
+
+	/** The room a card hangs in (the first card of a map: its own, over the front wall). */
+	private roomOf(id: string): string {
+		return this.above(id) ?? id;
+	}
+
+	/** One door at a time toward the card presented, then up to it. */
+	private travel(): void {
+		const p = this.present;
+		if (!p || this.passing || this.destroyed) return;
+		const to = this.roomOf(p.at);
+		if (to === this.roomId) return this.walkTo(p.at, true, SIDEWAYS[p.side]);
+		const on = () => this.travel();
+		// Down to it, up out of here, or neither: another branch, reached at once.
+		for (let r: string | null = to; r; r = this.above(r)) if (this.above(r) === this.roomId) return this.goThrough(r, on);
+		let near = 0;
+		for (let r: string | null = this.roomId; r && near < 3; r = this.above(r), near++) if (this.kidsUnder(r, to)) return this.goThrough(BACK_ID, on);
+		this.fade(() => {
+			this.enter(to, null);
+			on();
+		});
+	}
+
+	/** Whether `to` is `room` itself or below it. */
+	private kidsUnder(room: string, to: string): boolean {
+		for (let r: string | null = to; r; r = this.above(r)) if (r === room) return true;
+		return false;
+	}
+
+	/** Beside it on the wall (or the next wall), over and under it, into its room and out of this one. */
+	private sides(): Partial<Record<Side, string>> {
+		const at = this.present!.at;
+		const room = this.roomOf(at);
+		const out: Partial<Record<Side, string>> = {};
+		const inner = this.hung(at)[0];
+		if (room === at) {
+			if (inner) out.down = inner;
+			return out;
+		}
+		const all = this.hung(room);
+		const i = all.indexOf(at);
+		out.right = all[i + 1];
+		out.left = all[i - 1];
+		out.up = room === HALL ? undefined : room;
+		out.down = inner;
+		return out;
 	}
 
 	// ---------- rooms ----------
@@ -400,11 +497,15 @@ export class RoomsView {
 	 * step backward if you were facing it (you see it grow smaller and its door close), or walk out
 	 * and turn round to the door.
 	 */
-	private goThrough(id: string): void {
+	private goThrough(id: string, then?: () => void): void {
 		if (this.passing) return;
 		const d = this.scene.door(id);
 		const o = d && this.openDoor(id);
-		if (!d || !o) return this.fade(() => this.enter(id === BACK_ID ? (this.above(this.roomId) ?? this.roomId) : id, id === BACK_ID ? this.roomId : null));
+		if (!d || !o)
+			return this.fade(() => {
+				this.enter(id === BACK_ID ? (this.above(this.roomId) ?? this.roomId) : id, id === BACK_ID ? this.roomId : null);
+				then?.();
+			});
 		this.passing = true;
 		this.near = null;
 		this.aim = null;
@@ -430,6 +531,7 @@ export class RoomsView {
 				if (this.opening) this.opening.want = 0;
 				this.scene.settle();
 				this.opening?.scene.settle();
+				then?.();
 			});
 		};
 		this.walkPath([front]);
@@ -533,7 +635,7 @@ export class RoomsView {
 	}
 
 	/** Walks up to a card, facing its wall, close enough to read it. */
-	walkTo(id: string, animate = true): void {
+	walkTo(id: string, animate = true, side = 0): void {
 		const s = this.scene.slot(id);
 		if (!s) return;
 		this.near = id === BACK_ID ? null : id;
@@ -542,6 +644,13 @@ export class RoomsView {
 		const d = Math.max(KEEP_OFF + 40, Math.min(S / 2, (s.w * this.focal()) / (0.62 * w)));
 		const mid = wallPoint(s.wall, s.u + s.w / 2, s.v + s.h / 2, S, H, d);
 		const me = { x: mid.x, y: Math.max(-H / 2 + 120, Math.min(H / 2 - 120, mid.y)), z: mid.z };
+		if (side) {
+			// From one side: round the card, as far as the walls let you.
+			const c = wallPoint(s.wall, s.u + s.w / 2, s.v + s.h / 2, S, H, 0);
+			const yaw = wallYaw(s.wall) + side;
+			const at = this.inRoom({ x: c.x + Math.sin(yaw) * d * 1.1, y: me.y, z: c.z + Math.cos(yaw) * d * 1.1 });
+			return this.walkPath([{ me: at, yaw: Math.atan2(at.x - c.x, at.z - c.z), pitch: clampPitch(Math.atan2(c.y - at.y, d)) }]);
+		}
 		// Looking up or down a little when the card is higher or lower than the eye can go.
 		const to: Pose = { me, yaw: wallYaw(s.wall), pitch: clampPitch(Math.atan2(mid.y - me.y, d)) };
 		if (animate) return this.walkPath([to]);
@@ -716,6 +825,11 @@ export class RoomsView {
 			this.me = this.inRoom(this.me);
 			this.draw();
 		}
+		if (this.present) {
+			this.present.order = this.readingOrder();
+			if (this.present.order.includes(this.present.at)) this.present.bar.sync();
+			else this.togglePresent();
+		}
 	}
 
 	// ---------- moving a card ----------
@@ -873,6 +987,7 @@ export class RoomsView {
 	};
 
 	private readonly onKey = (e: KeyboardEvent): void => {
+		if (this.present?.bar.key(e)) return;
 		switch (e.key) {
 			case "Escape":
 				this.close();

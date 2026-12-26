@@ -4,6 +4,8 @@
  *
  * - "tree" (26 Dec): grows up like a tree. Each card's children leave in directions of their own
  *   round the way its branch grows, and every branch keeps to a ball of space no other enters.
+ * - "close" (26 Dec): branches and cards near one another. Each card stands in the free place nearest
+ *   its mother on the side its branch grows, one card's room apart from the next.
  * - "cone": a cone tree (Robertson et al., 1991). A card's children sit on a circle one level
  *   below it; the circle is wide enough for the children's own circles. Each circle can be spun
  *   (`spins`), which is how a tapped card is brought to the front.
@@ -13,8 +15,8 @@
  */
 
 export type Vec3 = { x: number; y: number; z: number };
-export type SpaceLayout = "tree" | "cone" | "sphere";
-export const SPACE_LAYOUTS: readonly SpaceLayout[] = ["tree", "cone", "sphere"];
+export type SpaceLayout = "tree" | "close" | "cone" | "sphere";
+export const SPACE_LAYOUTS: readonly SpaceLayout[] = ["tree", "close", "cone", "sphere"];
 
 export interface SpaceTree {
 	/** The cards at the top (one, or several roots side by side). */
@@ -27,6 +29,8 @@ export interface LayoutOptions {
 	cardRoom: number;
 	/** Distance between levels. */
 	levelGap: number;
+	/** Close: how far apart neighbors stand, across and up. */
+	pitch?: { across: number; up: number };
 	/** Spin of each card's circle of children, in radians. */
 	spins?: ReadonlyMap<string, number>;
 	/** Tree: the directions a card's children leave in (default: round the way it grows). */
@@ -47,7 +51,7 @@ export interface Placed {
 }
 
 /** Children of a card, or the tops for the virtual top; each card visited once (no loops). */
-function walk(tree: SpaceTree): { kids: Map<string, string[]>; parent: Map<string, string>; depth: Map<string, number>; order: string[] } {
+export function walkTree(tree: SpaceTree): { kids: Map<string, string[]>; parent: Map<string, string>; depth: Map<string, number>; order: string[] } {
 	const kids = new Map<string, string[]>();
 	const parent = new Map<string, string>();
 	const depth = new Map<string, number>();
@@ -77,7 +81,7 @@ function walk(tree: SpaceTree): { kids: Map<string, string[]>; parent: Map<strin
 }
 
 export function layoutSpace(tree: SpaceTree, kind: SpaceLayout, o: LayoutOptions): Placed {
-	return kind === "tree" ? growing(tree, o) : kind === "sphere" ? sphere(tree, o) : cone(tree, o);
+	return kind === "tree" ? growing(tree, o) : kind === "close" ? close(tree, o) : kind === "sphere" ? sphere(tree, o) : cone(tree, o);
 }
 
 const unit = (v: Vec3): Vec3 => {
@@ -104,7 +108,7 @@ export function spread(grow: Vec3, n: number, top: boolean): Vec3[] {
 }
 
 function growing(tree: SpaceTree, o: LayoutOptions): Placed {
-	const { kids, parent, depth, order } = walk(tree);
+	const { kids, parent, depth, order } = walkTree(tree);
 	const directions = o.directions ?? spread;
 	// Down the tree: which way each branch grows.
 	const grow = new Map<string, Vec3>([[TOP, UP]]);
@@ -175,8 +179,80 @@ function growing(tree: SpaceTree, o: LayoutOptions): Placed {
 	return { pos, parent, depth, angle: new Map(), grow };
 }
 
+/** Places round a card, the nearest first. */
+type Step = Vec3 & { far: number };
+let around: Step[] | null = null;
+function steps(): Step[] {
+	if (around) return around;
+	const out: Step[] = [];
+	const R = 12;
+	for (let x = -R; x <= R; x++)
+		for (let y = -R; y <= R; y++)
+			for (let z = -R; z <= R; z++) {
+				const far = Math.hypot(x, y, z);
+				if (far > 0 && far <= R) out.push({ x, y, z, far });
+			}
+	return (around = out.sort((a, b) => a.far - b.far));
+}
+
+function close(tree: SpaceTree, o: LayoutOptions): Placed {
+	const { kids, parent, depth } = walkTree(tree);
+	const pitch = o.pitch ?? { across: o.cardRoom, up: o.cardRoom };
+	const taken = new Set<string>();
+	const at = new Map<string, Vec3>();
+	const grow = new Map<string, Vec3>();
+	const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+	const put = (id: string, c: Vec3) => {
+		at.set(id, c);
+		taken.add(key(c.x, c.y, c.z));
+	};
+	/** The free place that is near `m` and lies the most along `d`. */
+	const find = (m: Vec3, d: Vec3): Vec3 => {
+		let best: Vec3 | null = null;
+		let least = Infinity;
+		for (const s of steps()) {
+			if (s.far >= least) break;
+			const c = { x: m.x + s.x, y: m.y + s.y, z: m.z + s.z };
+			if (taken.has(key(c.x, c.y, c.z))) continue;
+			let cost = s.far + 1.2 * (1 - (s.x * d.x + s.y * d.y + s.z * d.z) / s.far);
+			// A card right in between would stand on the branch.
+			if (!(s.x % 2 || s.y % 2 || s.z % 2) && taken.has(key(m.x + s.x / 2, m.y + s.y / 2, m.z + s.z / 2))) cost += 0.8;
+			if (cost < least) [least, best] = [cost, c];
+		}
+		if (best) return best;
+		// Full all round: on along the branch until there is room.
+		const main = Math.abs(d.y) >= Math.abs(d.x) && Math.abs(d.y) >= Math.abs(d.z) ? { x: 0, y: Math.sign(d.y) || -1, z: 0 } : Math.abs(d.x) >= Math.abs(d.z) ? { x: Math.sign(d.x), y: 0, z: 0 } : { x: 0, y: 0, z: Math.sign(d.z) };
+		let c = { ...m };
+		while (taken.has(key(c.x, c.y, c.z))) c = { x: c.x + main.x, y: c.y + main.y, z: c.z + main.z };
+		return c;
+	};
+	(kids.get(TOP) ?? []).forEach((k, i) => {
+		// Several first cards: side by side, with room for their first children.
+		put(k, i ? find({ x: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 4, y: 0, z: 0 }, { x: i % 2 ? 1 : -1, y: 0, z: 0 }) : { x: 0, y: 0, z: 0 });
+		grow.set(k, UP);
+	});
+	// Branch by branch, so a card's children find room beside it before other branches come near.
+	const next = [...(kids.get(TOP) ?? [])].reverse();
+	while (next.length) {
+		const id = next.pop()!;
+		const ks = kids.get(id) ?? [];
+		const m = at.get(id)!;
+		const g = grow.get(id)!;
+		spread(g, ks.length, depth.get(id) === 0).forEach((d, i) => {
+			const c = find(m, d);
+			put(ks[i]!, c);
+			const way = unit({ x: c.x - m.x, y: c.y - m.y, z: c.z - m.z });
+			// The branch goes on where it went, still a little up and outward as before.
+			grow.set(ks[i]!, unit({ x: way.x + g.x * 0.3, y: way.y + g.y * 0.3, z: way.z + g.z * 0.3 }));
+		});
+		next.push(...[...ks].reverse());
+	}
+	const pos = new Map([...at].map(([id, c]) => [id, { x: c.x * pitch.across, y: c.y * pitch.up, z: c.z * pitch.across }]));
+	return { pos, parent, depth, angle: new Map(), grow };
+}
+
 function cone(tree: SpaceTree, o: LayoutOptions): Placed {
-	const { kids, parent, depth } = walk(tree);
+	const { kids, parent, depth } = walkTree(tree);
 	// Bottom-up: each card's circle radius, and the width its whole cone needs.
 	const radius = new Map<string, number>();
 	const span = new Map<string, number>();
@@ -216,7 +292,7 @@ function cone(tree: SpaceTree, o: LayoutOptions): Placed {
 }
 
 function sphere(tree: SpaceTree, o: LayoutOptions): Placed {
-	const { kids, parent, depth } = walk(tree);
+	const { kids, parent, depth } = walkTree(tree);
 	const leaves = new Map<string, number>();
 	const count = (id: string): number => {
 		const ks = kids.get(id) ?? [];

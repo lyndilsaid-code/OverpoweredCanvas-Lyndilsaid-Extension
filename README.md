@@ -147,8 +147,10 @@ are saved with the map.
 
 **3D view** (Lyndilsaid Extension) — **Open the 3D view** (command palette), or **Show in 3D** on a card's
 menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
-every face, joined by thin round branches in the cards' colors. Three layouts: a **tree** (the first card at the
-foot; each card's children grow in directions of their own and no branch enters another's space), a **cone tree**
+every face, joined by thin round branches in the cards' colors. Four layouts: a **tree** (the first card at the
+foot; each card's children grow in directions of their own and no branch enters another's space), **close together**
+(short branches: each card in the free place nearest its mother; what stands before the card you fly to is left out),
+a **cone tree**
 (children on a circle one level below) and a **sphere** (the first card in the middle). Drag turns the map, pinch /
 wheel / buttons zoom, two fingers or Shift + wheel move it. A tap on a card flies to it, on the side where the
 least stands before it: its branch stays bright, the other branches fade, and a panel shows the card itself, with
@@ -158,7 +160,7 @@ slowly. The sliders button opens the **options**: layout, **One child per face**
 block stands for a child, whose branch leaves from it; faces are divided past six children), texts only around you
 (default) or everywhere they can be read, the card's panel, turning speed, card width and distance between levels.
 Drawn by the device's graphics card, and only while something moves: maps of thousands of long cards stay quick.
-**Rooms** (the door button on the bar; **Map in space** goes back) is its second way: you stand in a room, a
+**Rooms** (the door button; the four buttons at the start of the tools change the way, on the same card) is its second way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
 floor. Drag (it glides on after the finger) or the turn buttons look around, pinch / wheel / walk buttons go
@@ -167,6 +169,18 @@ or tap it, to walk through, and it closes behind you. The way back is a door in 
 leaves you facing the door you used. Only your room and the one behind the open door are loaded. Hold a card a
 moment, then drag it to another place or wall: the walls keep that order (saved with the map; text is not edited
 here). Several first cards make a hall. The sliders button sets turning speed, walking speed and card width.
+**Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
+middle of a room with its children round it, and the branch to a child with children of its own leaves through a
+window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
+free. From far away the walls are like glass; tap a card and you look into its room, without the rooms before it.
+**A tower in every room** (the building): a structure of blocks in the middle of each room with a different card on
+each outer face, in order down one side and on to the next; a card with children sends its branch out of its own
+window to the room with its children's tower.
+**Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
+large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
+**See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
+for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower is
+shown side by side, then along each branch.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
@@ -968,6 +982,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons on the bar) |
+| Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |

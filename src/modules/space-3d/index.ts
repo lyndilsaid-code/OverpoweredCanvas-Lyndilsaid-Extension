@@ -3,7 +3,7 @@ import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 import { RoomsView } from "./rooms-view";
-import { SPACE_DEFAULTS, SPACE_LIMITS, readSpace, type SpaceOptions } from "./options";
+import { SPACE_DEFAULTS, SPACE_LIMITS, SPACE_MODES, readSpace, type SpaceMode, type SpaceOptions } from "./options";
 import { SpaceView } from "./view";
 
 type SpaceSettings = SpaceOptions;
@@ -31,10 +31,11 @@ export const space3dModule = defineModule<SpaceSettings>({
 			if (mode !== ctx.settings.mode) void ctx.updateSettings({ mode });
 			const c = ctx as unknown as ModuleContext<object>;
 			const closed = () => open.delete(canvas);
+			const go = (to: SpaceMode, focus: string | null) => show(canvas, focus, to);
 			const view =
 				mode === "rooms"
-					? new RoomsView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, (focus) => show(canvas, focus, "map"), start)
-					: new SpaceView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, start, (focus) => show(canvas, focus, "rooms"));
+					? new RoomsView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, go, start)
+					: new SpaceView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, start, go);
 			open.set(canvas, view);
 		};
 		const selected = (canvas: CanvasLike): CanvasNodeLike | null => {
@@ -86,8 +87,8 @@ export const space3dModule = defineModule<SpaceSettings>({
 
 	renderSettings(el, ctx) {
 		new Setting(el).setName(ctx.t("space.mode")).addDropdown((d) => {
-			d.addOption("map", ctx.t("space.mode.map")).addOption("rooms", ctx.t("space.mode.rooms"));
-			d.setValue(ctx.settings.mode).onChange((v) => void ctx.updateSettings({ mode: v === "rooms" ? "rooms" : "map" }));
+			for (const m of SPACE_MODES) d.addOption(m, ctx.t(`space.mode.${m}`));
+			d.setValue(ctx.settings.mode).onChange((v) => void ctx.updateSettings({ mode: v as SpaceMode }));
 		});
 		new Setting(el).setName(ctx.t("space.layout")).addDropdown((d) => {
 			for (const l of SPACE_LAYOUTS) d.addOption(l, ctx.t(`space.layout.${l}`));

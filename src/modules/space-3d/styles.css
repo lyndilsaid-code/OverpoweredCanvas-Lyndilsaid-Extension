@@ -5,8 +5,12 @@ body.opc-mod-space-3d .opc-3d {
 	z-index: 1000;
 	display: flex;
 	flex-direction: column;
-	background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--background-primary) 70%, var(--interactive-accent) 8%), var(--background-secondary) 75%);
+	background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--background-primary) 92%, var(--interactive-accent) 8%), var(--background-secondary) 75%), var(--background-primary);
 	outline: none;
+}
+/* The board, its bars and menus do not show through (themes may have see-through colors). */
+body.opc-mod-space-3d :has(> .opc-3d) > :not(.opc-3d) {
+	visibility: hidden !important;
 }
 body.opc-mod-space-3d .opc-3d-bar {
 	display: flex;
@@ -43,6 +47,54 @@ body.opc-mod-space-3d .opc-3d-tools {
 body.opc-mod-space-3d .opc-3d-tools .is-active {
 	color: var(--text-on-accent);
 	background: var(--interactive-accent);
+}
+body.opc-mod-space-3d .opc-3d-modes {
+	display: flex;
+	gap: 2px;
+	padding-inline-end: var(--size-4-1);
+	margin-inline-end: var(--size-4-1);
+	border-inline-end: 1px solid var(--background-modifier-border);
+}
+/* Presenting: the bar at the foot, wide enough for a finger. */
+body.opc-mod-space-3d .opc-3d-present-bar {
+	position: absolute;
+	z-index: 4;
+	left: 50%;
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+	max-width: calc(100% - 16px);
+	padding: var(--size-4-1) var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 14px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-space-3d .opc-3d-present-bar .clickable-icon {
+	min-width: 40px;
+	min-height: 40px;
+	justify-content: center;
+}
+body.opc-mod-space-3d .opc-3d-present-bar .clickable-icon:disabled {
+	opacity: 0.3;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d-present-pad {
+	display: flex;
+	padding-inline: var(--size-4-1);
+	border-inline: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-space-3d .opc-3d-present-count {
+	min-width: 4.5em;
+	text-align: center;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-space-3d .opc-3d.is-presenting .opc-3d-read {
+	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+	max-height: 32%;
 }
 body.opc-mod-space-3d .opc-3d-stage {
 	position: relative;

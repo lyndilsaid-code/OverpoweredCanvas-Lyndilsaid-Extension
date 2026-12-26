@@ -1,11 +1,18 @@
 /** The 3D view's options and the panel that changes them from the view itself (map and rooms). */
 import type { I18nKey } from "../../i18n";
+import { setIcon } from "obsidian";
 import { optionsPanel } from "../../ui/options-panel";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
+/** The map in space, its rooms, its branches going through rooms, or a tower of cards in every room. */
+export type SpaceMode = "map" | "rooms" | "house" | "towers";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "rooms", "house", "towers"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", rooms: "door-open", house: "git-fork", towers: "building-2" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers" };
+
 export interface SpaceOptions {
-	/** Which way the view opens: the map in space, or its rooms. */
-	mode: "map" | "rooms";
+	/** Which way the view opens. */
+	mode: SpaceMode;
 	layout: SpaceLayout;
 	autoSpin: boolean;
 	/** Width of a card in the view (world units at scale 1). */
@@ -39,7 +46,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
-		mode: r.mode === "rooms" ? "rooms" : "map",
+		mode: SPACE_MODES.includes(r.mode as SpaceMode) ? (r.mode as SpaceMode) : "map",
 		layout: faces ? "tree" : layout,
 		autoSpin: flag("autoSpin"),
 		cardWidth: num("cardWidth"),
@@ -52,7 +59,22 @@ export function readSpace(raw: unknown): SpaceOptions {
 	};
 }
 
-const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", cone: "cone", sphere: "orbit" };
+const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", close: "shrink", cone: "cone", sphere: "orbit" };
+
+/** The four ways on the view's bar, the one shown lit. */
+export function modeButtons(parent: HTMLElement, now: SpaceMode, t: (key: I18nKey) => string, go: (mode: SpaceMode) => void): void {
+	const box = parent.createDiv({ cls: "opc-3d-modes" });
+	for (const m of SPACE_MODES) {
+		const label = t(MODE_LABELS[m]);
+		const b = box.createEl("button", { cls: `clickable-icon opc-3d-to-${m}`, attr: { "aria-label": label, title: label, "aria-pressed": String(m === now) } });
+		b.toggleClass("is-active", m === now);
+		setIcon(b, MODE_ICONS[m]);
+		b.addEventListener("click", (e) => {
+			e.stopPropagation();
+			if (m !== now) go(m);
+		});
+	}
+}
 
 export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): string; options(): SpaceOptions; set(patch: Partial<SpaceOptions>): void; close(): void }, rooms = false): void {
 	const { t } = host;
@@ -72,14 +94,16 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		panel.done();
 		return;
 	}
-	panel.title(t("space.layout"));
-	// One child per face needs the tree: its branches leave where the faces look.
-	panel.choices(SPACE_LAYOUTS.map((l) => ({ id: `layout-${l}`, icon: LAYOUT_ICONS[l], label: t(`space.layout.${l}`), on: o.layout === l, run: () => host.set({ layout: l, ...(l === "tree" ? {} : { faces: false }) }) })));
-	panel.title(t("space.faces"));
-	panel.choices([
-		{ id: "faces-same", icon: "box", label: t("space.faces.same"), on: !o.faces, run: () => host.set({ faces: false }) },
-		{ id: "faces-kids", icon: "boxes", label: t("space.faces.kids"), on: o.faces, run: () => host.set({ faces: true, layout: "tree" }) },
-	]);
+	if (o.mode === "map") {
+		panel.title(t("space.layout"));
+		// One child per face needs the tree: its branches leave where the faces look.
+		panel.choices(SPACE_LAYOUTS.map((l) => ({ id: `layout-${l}`, icon: LAYOUT_ICONS[l], label: t(`space.layout.${l}`), on: o.layout === l, run: () => host.set({ layout: l, ...(l === "tree" ? {} : { faces: false }) }) })));
+		panel.title(t("space.faces"));
+		panel.choices([
+			{ id: "faces-same", icon: "box", label: t("space.faces.same"), on: !o.faces, run: () => host.set({ faces: false }) },
+			{ id: "faces-kids", icon: "boxes", label: t("space.faces.kids"), on: o.faces, run: () => host.set({ faces: true, layout: "tree" }) },
+		]);
+	}
 	panel.title(t("space.texts"), t("space.texts.info"));
 	panel.choices([
 		{ id: "texts-near", icon: "scan-text", label: t("space.texts.near"), on: o.texts === "near", run: () => host.set({ texts: "near" }) },
@@ -94,6 +118,6 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 	slider("turnSpeed", "space.turnSpeed", 10, "%");
 	panel.title(t("space.sizes"));
 	slider("cardWidth", "space.cardWidth", 10);
-	slider("levelGap", "space.levelGap", 10);
+	if (o.mode !== "towers") slider("levelGap", "space.levelGap", 10);
 	panel.done();
 }
