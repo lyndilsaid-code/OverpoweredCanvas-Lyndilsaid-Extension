@@ -209,7 +209,7 @@ export class SuperMdView extends FileView {
 	private async writeInk(file: TFile, ink: InkFile): Promise<void> {
 		const path = inkPath(inkFolderOf(this.ctx), file.path);
 		const existing = this.app.vault.getAbstractFileByPath(path);
-		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !ink.marks?.length && !existing) return;
+		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !ink.marks?.length && !ink.breaks?.length && !ink.notes?.length && !existing) return;
 		const json = JSON.stringify(ink);
 		try {
 			if (existing instanceof TFile) await this.app.vault.modify(existing, json);
@@ -288,6 +288,17 @@ export class SuperMdView extends FileView {
 				} else if (fresh) await this.app.vault.modify(file, json);
 				await this.app.workspace.getLeaf("split").openFile(file as TFile);
 				return file.path;
+			},
+			createNote: async (name, text, backTo) => {
+				const self = this.file;
+				if (!self) throw new Error("no note open");
+				const folder = self.parent && self.parent.path !== "/" ? `${self.parent.path}/` : "";
+				const base = name.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+/, "").trim().slice(0, 80).trim() || ctx.t("superMd.toPage.name");
+				let path = `${folder}${base}.md`;
+				for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${folder}${base} ${n}.md`;
+				const back = this.app.metadataCache.fileToLinktext(self, path, true);
+				const file = await this.app.vault.create(path, text(`[[${back}${backTo}|↩ ${self.basename}]]`));
+				return this.app.metadataCache.fileToLinktext(file, self.path, true);
 			},
 			noteNames: () => this.noteNames(),
 			isSelf: (path) => !path || this.app.metadataCache.getFirstLinkpathDest(path, this.file?.path ?? "") === this.file,

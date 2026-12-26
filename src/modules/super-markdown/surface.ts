@@ -22,6 +22,8 @@ import { strokeOutline, unpack, hitsStroke, type InkPoint, pack } from "../../ge
 import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-paper/render";
 import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
 import { navControl } from "../../ui/nav-controls";
+import { copyText, cutsOf, ordered, replaceCuts, shownAt, toggleSign, type BlockCut, type TextPoint, type TextRange } from "./text-select";
+import { branchOut } from "./branch-note";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
@@ -33,7 +35,7 @@ import { readNotes, removeNote, shownText, writeNote } from "./notes";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
-import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode, type ConvRange, type ConvTarget, type LookKind } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type ShownRest, type ConvRange, type ConvTarget, type LookKind } from "./convert";
 import { ConvView } from "./convert-view";
 import { showsSubGrid } from "../presentation/zoom-reveal";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
@@ -66,6 +68,8 @@ export interface SurfaceSettings {
 	tapEdit: boolean;
 	/** Obsidian's own editor in a block (live preview); off = a plain text box (24 Dec). */
 	liveEdit?: boolean;
+	/** The color round the pages (26 Dec), "" = the theme's. */
+	deskColor?: string;
 	/** The form "Where it is in the map" opens in (24 Dec). */
 	peekKind?: ConvKind;
 	/** Phase 4: a tap on a block selects it first (its line tools show; a second tap edits), or edits at once. */
@@ -183,6 +187,8 @@ export interface SurfaceHost {
 	/** Phase 5: writes a part's canvas (a new file when `path` is null or gone) and opens it on the Infinite paper beside the note; gives its path. */
 	openPartCanvas(path: string | null, canvas: CanvasFileData, name: string, fresh: boolean): Promise<string>;
 	copyText(text: string): void;
+	/** 26 Dec: a new note beside this one with `text` (which gets the link back to `backTo`, a block of this note); gives the link to it. */
+	createNote?(name: string, text: (back: string) => string, backTo: string): Promise<string>;
 	/** Phase 6: the names (and aliases) of the vault's notes, this note's own left out. */
 	noteNames(): LinkName[];
 	/** A link's path is this note (an empty path is). */
@@ -231,6 +237,8 @@ interface TapGesture {
 	block: number;
 	hold: number;
 	lasso: boolean;
+	/** The block whose words were pressed (text tool): held, or dragged with the mouse, it selects text. */
+	textBlock: number;
 	/** While the page fits the screen: the one way this move goes. */
 	axis?: "x" | "y";
 	/** The last moves (for a glide after a quick swipe). */
@@ -363,7 +371,7 @@ export class MdSurface {
 	 * it as the part's `rest` says: the box they hang from, its part, how deep they are under it,
 	 * and the heading level they start from (headings mode).
 	 */
-	private restOf = new Map<number, { cut: number; id: string; mode: RestMode; rel: number; h: number }>();
+	private restOf = new Map<number, { cut: number; id: string; mode: ShownRest; rel: number; h: number }>();
 	private convStart: number | null = null;
 	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
 	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
@@ -408,6 +416,18 @@ export class MdSurface {
 	private readonly undoList: Step[] = [];
 	private readonly redoList: Step[] = [];
 	private editor: { ta: EditBox; index: number | "end"; block: MdBlock | null; insertAt?: number; last?: number } | null = null;
+	/** 26 Dec: text selected across blocks (in the text each block shows), its boxes (sheet px), its two handles and its bar. */
+	private textSel: TextRange | null = null;
+	private textGeo: { x: number; y: number; w: number; h: number }[] = [];
+	private readonly textWords = new Map<number, { ti: TextIndex; words: ReturnType<typeof wordBoxes> } | null>();
+	private readonly textFull = new Map<number, { x: number; y: number; w: number; h: number }[]>();
+	private readonly selHandles: [HTMLElement, HTMLElement];
+	private readonly selBar: HTMLElement;
+	private selScroll = 0;
+	/** Blocks in the order they are laid out, as the pages flow (branches on a page of their own come last). */
+	private flowInOrder: SectionFlow = { placed: [], sheets: [], pieces: [], fillers: [], rules: [] };
+	/** The window just closed, so that the same one opened again at once stays where it was. */
+	private popWas: { cls: string; top: number; style: string; sized: boolean; at: number } | null = null;
 	/** A move from block to block is writing the note: the editor's blur must not commit meanwhile. */
 	private flowing = false;
 	private readonly pointers = new Map<number, { x: number; y: number; type: string }>();
@@ -418,6 +438,7 @@ export class MdSurface {
 		| { kind: "drag"; id: number; moving: number[]; drop: { target: number; where: DropWhere } | null; x: number; y: number }
 		| { kind: "pinch"; d: number; mx: number; my: number; cam: SmdCamera }
 		| { kind: "draw"; id: number; pts: InkPoint[]; sheet: number }
+		| { kind: "textsel"; id: number; base: TextRange; word: boolean; ox: number; oy: number; x: number; y: number }
 		| { kind: "erase"; id: number; before: InkStroke[]; mb: WordMark[]; hit: boolean } = { kind: "none" };
 	/** An Apple Pencil (or other pen) was used: fingers then only move and zoom. */
 	penSeen = false;
@@ -457,6 +478,9 @@ export class MdSurface {
 		this.nav = this.el.createDiv({ cls: "opc-smd-nav" });
 		this.pageLabel = this.nav.createDiv({ cls: "opc-smd-page" });
 		this.lineBar = this.el.createDiv({ cls: "opc-smd-linebar" });
+		this.selBar = this.el.createDiv({ cls: "opc-smd-linebar opc-smd-selbar" });
+		const handle = (end: string) => this.el.createDiv({ cls: `opc-smd-selhandle is-${end}`, attr: { "data-end": end } });
+		this.selHandles = [handle("start"), handle("end")];
 		this.dropLine = this.el.createDiv({ cls: "opc-smd-dropline" });
 		this.ghost = this.el.createDiv({ cls: "opc-smd-ghost" });
 		this.unwatchWindows = watchWindows(this.el);
@@ -464,6 +488,7 @@ export class MdSurface {
 			this.cam = { x: start.x ?? 0, y: start.y ?? 0, z: start.z };
 			this.fitted = true;
 		}
+		this.paintDesk();
 		this.renderBar();
 		this.renderNav();
 		this.el.addEventListener("pointerdown", this.onDown);
@@ -495,6 +520,7 @@ export class MdSurface {
 
 	destroy(): void {
 		this.destroyed = true;
+		cancelAnimationFrame(this.selScroll);
 		this.unwatchWindows();
 		this.closeNote();
 		this.commitEdit();
@@ -532,6 +558,7 @@ export class MdSurface {
 
 	/** Shows a note's text (again): blocks that did not change keep what they drew. */
 	async setText(text: string): Promise<void> {
+		this.setTextSel(null);
 		if (text === this.text && this.views.length) return;
 		this.text = text;
 		this.blocks = parseBlocks(text);
@@ -872,6 +899,9 @@ export class MdSurface {
 				if (rest.mode === "headings") {
 					indent = 0;
 					width = text;
+				} else if (rest.mode === "page") {
+					indent = b.kind === "item" ? Math.min((rest.rel - 1) * ITEM_INDENT * em, text * 0.6) : 0;
+					width = text - indent;
 				} else if (rest.mode !== "indent" && rest.mode !== "section") {
 					indent = Math.min(rest.rel * ITEM_INDENT * em, text * 0.6);
 					width = text - indent;
@@ -896,7 +926,14 @@ export class MdSurface {
 			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
 			const starts = b.kind !== "heading" && (b.kind !== "item" || (b.depth ?? 0) === 0);
 			const own = userBreaks.get(i) ?? [];
-			const breakBefore = own.some((x) => x.kind === "page") ? ("page" as const) : own.some((x) => x.kind === "column") ? ("column" as const) : undefined;
+			// 26 Dec: a branch on a page of its own, and headings of a level that starts a new column or page
+			// (not right under a higher heading: that one just started it).
+			let above = i - 1;
+			while (above >= 0 && !this.views[above]) above--;
+			const up = this.blocks[above];
+			const head = b.kind === "heading" && !(up?.kind === "heading" && (up.level ?? 1) < (b.level ?? 1)) ? this.inkFile.layout?.headStart?.[(b.level ?? 1) as 1] : undefined;
+			const ownPage = rest?.mode === "page" && (i === 0 || this.restOf.get(i - 1)?.cut !== rest.cut);
+			const breakBefore = ownPage || own.some((x) => x.kind === "page") ? ("page" as const) : own.some((x) => x.kind === "column") ? ("column" as const) : head;
 			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading", starts, ...(breakBefore ? { breakBefore } : {}) };
 		});
 		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
@@ -906,7 +943,7 @@ export class MdSurface {
 			v.height = v.el.offsetHeight;
 			items[i]!.height = v.height;
 		});
-		const flow = flowSections(items, formats, em);
+		const flow = this.flowBlocks(items, formats, em);
 		// An empty note still has its first page, to write on (23 Dec: an empty annotation showed none).
 		if (!flow.sheets.length && formats[0]) flow.sheets.push({ section: 0, width: formats[0].width, height: formats[0].height });
 		this.flow = flow;
@@ -956,6 +993,22 @@ export class MdSurface {
 		this.measureMarks();
 		this.place();
 		this.onLaid?.();
+	}
+
+	/** The pages, with the branches that have a page of their own after everything else (in the note's order). */
+	private flowBlocks(items: SectionItem[], formats: PageFormatSpec[], em: number): SectionFlow {
+		const own = items.map((_, i) => this.restOf.get(i)?.mode === "page");
+		if (!own.includes(true)) return (this.flowInOrder = flowSections(items, formats, em));
+		const order = [...items.keys()].filter((i) => !own[i]);
+		let section = 0;
+		for (const i of order) if (!items[i]!.hidden) section = items[i]!.section;
+		const moved = [...items.keys()].filter((i) => own[i]);
+		const list = [...order, ...moved];
+		const f = flowSections(list.map((i) => (own[i] ? { ...items[i]!, section } : items[i]!)), formats, em);
+		this.flowInOrder = f;
+		const placed: SectionFlow["placed"] = new Array(items.length).fill(null);
+		f.placed.forEach((p, k) => (placed[list[k]!] = p));
+		return { ...f, placed, pieces: f.pieces.map((p) => ({ ...p, index: list[p.index]! })), rules: f.rules.map((q) => (q.group >= 0 ? { ...q, group: list[q.group]! } : q)) };
 	}
 
 	/**
@@ -1276,6 +1329,7 @@ export class MdSurface {
 			if (shown) el.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
 		});
 		this.placeLineBar();
+		this.placeTextSel();
 		const mid = this.sheetAt(x + vw / 2 / z, y + vh / 2 / z);
 		this.pageLabel.setText(this.flow.sheets.length ? `${mid + 1} / ${this.flow.sheets.length}` : "");
 		this.draw();
@@ -1416,6 +1470,11 @@ export class MdSurface {
 		}
 		g.globalAlpha = 1;
 		this.drawMarks(g, gu, dpr, w, h, dark);
+		if (this.textGeo.length) {
+			g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
+			g.fillStyle = "rgba(51, 144, 255, 0.32)";
+			for (const r of this.textGeo) if ((r.y + r.h - y) * z > 0 && (r.y - y) * z < h) g.fillRect(r.x, r.y, r.w, r.h);
+		}
 		// The stroke being drawn.
 		const live = this.gesture.kind === "draw" ? this.gesture : null;
 		if (live && live.pts.length) {
@@ -1638,6 +1697,7 @@ export class MdSurface {
 			// Session 8: the words chosen in the editor are kept a moment (the Annotate button takes them after the editor closes).
 			const keepSel = () => {
 				const ed = this.editor;
+				if (ed?.ta === ta) this.renderSelBar();
 				if (!ed || ed.ta !== ta || typeof ed.index !== "number" || ed.last !== undefined || ta.selectionStart >= ta.selectionEnd) return;
 				this.editSel = { index: ed.index, start: ta.selectionStart, end: ta.selectionEnd, text: ta.value, at: Date.now() };
 			};
@@ -1926,10 +1986,11 @@ export class MdSurface {
 	}
 
 	/** Writes the edited block back into the note (only its own lines change). */
-	commitEdit(): void {
+	commitEdit(): Promise<void> | void {
 		const ed = this.editor;
 		if (!ed) return;
 		this.editor = null;
+		this.renderSelBar();
 		const value = ed.ta.value.replace(/\s+$/, "");
 		ed.ta.destroy();
 		this.unmarkEditing(ed);
@@ -1948,7 +2009,7 @@ export class MdSurface {
 		if (next === this.text) return;
 		this.pushStep({ kind: "text", before: this.text, after: next });
 		this.host.write(this.text, next);
-		void this.setText(next);
+		return this.setText(next);
 	}
 
 	isEditing(): boolean {
@@ -2017,6 +2078,23 @@ export class MdSurface {
 		if (target.closest(".opc-smd-bar, .opc-smd-nav, .opc-smd-editor, .opc-smd-pop")) return;
 		this.stopFling();
 		const at = this.viewPoint(e);
+		// 26 Dec: a handle of the selected text is dragged.
+		const handle = target.closest<HTMLElement>(".opc-smd-selhandle");
+		if (handle && this.textSel) {
+			e.preventDefault();
+			this.pointers.clear();
+			this.pointers.set(e.pointerId, { ...at, type: e.pointerType });
+			const start = handle.dataset.end === "start";
+			const fixed = start ? this.textSel.z : this.textSel.a;
+			const end = this.textEnd(start);
+			this.gesture = { kind: "textsel", id: e.pointerId, base: { a: fixed, z: fixed }, word: false, ox: end ? end.x - at.x : 0, oy: end ? end.y - at.y : 0, ...at };
+			try {
+				this.el.setPointerCapture(e.pointerId);
+			} catch {
+				/* not a live pointer */
+			}
+			return;
+		}
 		if (!this.editor) this.el.focus({ preventScroll: true });
 		if (e.pointerType === "pen") {
 			this.penSeen = true;
@@ -2073,10 +2151,12 @@ export class MdSurface {
 		const boxEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-conv-node:not(.is-root-dot):not(.is-cont)");
 		const block = boxEl && !target.closest("a, .opc-smd-conv-link") && this.blocks[Number(boxEl.dataset.index)] ? Number(boxEl.dataset.index) : blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv, .opc-smd-rest-head, .opc-smd-rest-back") ? Number(blockEl.dataset.index) : -1;
 		const id = e.pointerId;
-		const hold = block >= 0 && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
+		const words = this.settings.tool === "text" && blockEl && target.closest(".opc-smd-body") && !target.closest(".opc-smd-check, .internal-embed, .opc-smd-conv-link") ? Number(blockEl.dataset.index) : -1;
+		const textBlock = words >= 0 && !this.selected.has(words) && !this.convOf.has(words) ? words : -1;
+		const hold = (block >= 0 || textBlock >= 0) && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
 		// The select tool draws a lasso (fingers too, until a pen is used: then fingers move the view).
 		const lasso = this.settings.tool === "select" && (!touch || !this.penSeen);
-		this.gesture = { kind: "tap", id, x: at.x, y: at.y, target: e.target, moved: false, cam: { ...this.cam }, block, hold, lasso };
+		this.gesture = { kind: "tap", id, x: at.x, y: at.y, target: e.target, moved: false, cam: { ...this.cam }, block, hold, lasso, textBlock };
 		if (lasso || hold) {
 			try {
 				this.el.setPointerCapture(id);
@@ -2089,7 +2169,10 @@ export class MdSurface {
 	/** A block held still: it is picked up to move. */
 	private holdFired(id: number): void {
 		const g = this.gesture;
-		if (g.kind !== "tap" || g.id !== id || g.moved || g.block < 0) return;
+		if (g.kind !== "tap" || g.id !== id || g.moved) return;
+		// 26 Dec: held on its words, a line selects text, as in any text editor (it is moved by its bullet, or once chosen).
+		if (g.textBlock >= 0 && this.beginTextSel(id, g.x, g.y, true)) return;
+		if (g.block < 0) return;
 		this.commitEdit();
 		const moving = this.selected.has(g.block) ? [...this.selected] : [g.block];
 		this.gesture = { kind: "drag", id, moving, drop: null, x: g.x, y: g.y };
@@ -2150,10 +2233,18 @@ export class MdSurface {
 			this.draw();
 			return;
 		}
+		if (g.kind === "textsel" && g.id === e.pointerId) {
+			g.x = at.x;
+			g.y = at.y;
+			this.dragTextSel();
+			return;
+		}
 		if (g.kind === "tap" && g.id === e.pointerId) {
 			if (!g.moved && Math.hypot(at.x - g.x, at.y - g.y) > TAP_SLOP) {
 				g.moved = true;
 				window.clearTimeout(g.hold);
+				// The mouse dragged over words selects them.
+				if (e.pointerType === "mouse" && g.textBlock >= 0 && this.beginTextSel(g.id, g.x, g.y, false)) return;
 				if (g.lasso) {
 					this.gesture = { kind: "lasso", id: g.id, pts: [this.toWorld(g.x, g.y), this.toWorld(at.x, at.y)] };
 					this.draw();
@@ -2283,6 +2374,11 @@ export class MdSurface {
 			if (this.pointers.size < 2) this.gesture = { kind: "none" };
 			return;
 		}
+		if (g.kind === "textsel" && g.id === e.pointerId) {
+			this.gesture = { kind: "none" };
+			this.renderSelBar();
+			return;
+		}
 		if (g.kind === "drag" && g.id === e.pointerId) {
 			this.finishDrag(true);
 			return;
@@ -2320,7 +2416,10 @@ export class MdSurface {
 		const g = this.gesture;
 		if (g.kind === "tap") window.clearTimeout(g.hold);
 		if (g.kind === "drag" && g.id === e.pointerId) this.finishDrag(false);
-		else if (g.kind === "lasso" && g.id === e.pointerId) {
+		else if (g.kind === "textsel" && g.id === e.pointerId) {
+			this.gesture = { kind: "none" };
+			this.renderSelBar();
+		} else if (g.kind === "lasso" && g.id === e.pointerId) {
 			this.gesture = { kind: "none" };
 			this.draw();
 		} else if ((g.kind === "draw" || g.kind === "erase" || g.kind === "tap") && g.id === e.pointerId) this.finishGesture(g.kind !== "tap");
@@ -2345,6 +2444,13 @@ export class MdSurface {
 	}
 
 	private tap(target: HTMLElement | null, vx: number, vy: number, e: PointerEvent): void {
+		if (this.textSel && !target?.closest(".opc-smd-linebar")) {
+			// Shift+click goes on with the selection; any other tap ends it.
+			const p = e.shiftKey ? this.textPointAt(vx, vy) : null;
+			if (p) this.setTextSel(ordered(p.i < this.textSel.a.i || (p.i === this.textSel.a.i && p.at < this.textSel.a.at) ? this.textSel.z : this.textSel.a, p));
+			else this.setTextSel(null);
+			return;
+		}
 		const link = target?.closest<HTMLAnchorElement>("a");
 		if (link) {
 			const href = link.dataset.href ?? link.getAttr("href") ?? "";
@@ -2562,6 +2668,7 @@ export class MdSurface {
 
 	/** Selects these blocks (the line tools show over them). */
 	select(indexes: number[]): void {
+		if (indexes.length) this.setTextSel(null);
 		for (const i of this.selected) {
 			this.views[i]?.el.removeClass("is-selected");
 			this.nodeOf(i)?.removeClass("is-selected");
@@ -2787,7 +2894,7 @@ export class MdSurface {
 			// 23 Dec: a line of one's own above it, or a page or column break before it (only the view).
 			const brk = this.button(bar, "separator-horizontal", t("superMd.userBreak.button"), () => {
 				const { pop, close } = this.popAt(brk, "opc-smd-break-pop");
-				pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.userBreak.button") });
+				this.popTitle(pop, t("superMd.userBreak.button"), t("superMd.info.userBreak"));
 				for (const kind of ["line", "page", "column"] as const)
 					this.choice(pop, t(`superMd.userBreak.${kind}`), `opc-smd-break-${kind}`, false, () => {
 						close();
@@ -2812,6 +2919,18 @@ export class MdSurface {
 				out.toggleClass("is-active", cutNow);
 			}
 		}
+		// 26 Dec: this line's words selected with handles (then across other lines), and its whole branch taken to another page.
+		if (this.selected.size === 1 && first && editable(first) && !part) {
+			const only = r[0]!;
+			this.button(bar, "text-select", t("superMd.sel.words"), () => {
+				const n = this.shownOf(only)?.length ?? 0;
+				this.select([]);
+				this.setTextSel({ a: { i: only, at: 0 }, z: { i: only, at: n } });
+				this.renderSelBar();
+			}).addClass("opc-smd-line-words");
+		}
+		const out = this.button(bar, "file-output", t("superMd.toPage.button"), () => this.openToPage(out));
+		out.addClass("opc-smd-line-topage");
 		const conv = this.button(bar, "network", t(part ? "superMd.conv.menu" : "superMd.conv.button"), () => {
 			if (part) this.openPartMenu(part, conv);
 			else this.openConvertPop(conv);
@@ -2819,6 +2938,365 @@ export class MdSurface {
 		conv.addClass("opc-smd-line-convert");
 		conv.toggleClass("is-active", this.convStart !== null);
 		this.button(bar, "x", t("superMd.line.done"), () => this.select([])).addClass("opc-smd-line-done");
+	}
+
+	// ---------- 26 Dec: text selected across blocks ----------
+
+	/** The text block `i` shows (null: not on a page). */
+	private shownOf(i: number): string | null {
+		return this.wordsAt(i)?.ti.text ?? null;
+	}
+
+	/** A block's words and where they are, kept until the next layout. */
+	private wordsAt(i: number): { ti: TextIndex; words: ReturnType<typeof wordBoxes> } | null {
+		if (!this.textWords.has(i)) this.textWords.set(i, this.wordsOf(i));
+		return this.textWords.get(i) ?? null;
+	}
+
+	/**
+	 * The place in the text at a view point: the nearest character of the nearest word (with the
+	 * word's own ends in `from` and `to`). `near`: only when a word is about there.
+	 */
+	private textPointAt(vx: number, vy: number, near = false): (TextPoint & { from: number; to: number }) | null {
+		let i = this.blockAtView(vx, vy);
+		if (i < 0) return null;
+		const w = this.toWorld(vx, vy);
+		const part = this.convOf.get(i);
+		if (part) {
+			// A converted part is taken whole.
+			if (near) return null;
+			const r = this.blockRect(part.from);
+			if (r && vy < r.y + r.h / 2) return { i: part.from, at: 0, from: 0, to: 0 };
+			i = part.to - 1;
+			const n = this.shownOf(i)?.length ?? 0;
+			return { i, at: n, from: n, to: n };
+		}
+		const found = this.wordsAt(i);
+		if (!found) return null;
+		const text = found.ti.text;
+		let best: (typeof found.words)[number] | null = null;
+		let bestD = Infinity;
+		for (const b of found.words) {
+			const dy = w.y < b.y ? b.y - w.y : w.y > b.y + b.h ? w.y - b.y - b.h : 0;
+			const dx = w.x < b.x ? b.x - w.x : w.x > b.x + b.w ? w.x - b.x - b.w : 0;
+			// The line first, then the word on it.
+			const d = dy * 1000 + dx;
+			if (d < bestD) {
+				bestD = d;
+				best = b;
+			}
+			if (near && dy <= this.em() * 0.4 && dx <= this.em()) near = false;
+		}
+		if (near) return null;
+		if (!best) {
+			const r = this.blockRect(i);
+			const at = r && vy > r.y + r.h / 2 ? text.length : 0;
+			return { i, at, from: at, to: at };
+		}
+		// The signs that touch the word go with it at its outer side.
+		let from = best.start;
+		let to = best.end;
+		while (from > 0 && /[^\s\p{L}\p{N}]/u.test(text[from - 1]!)) from--;
+		while (to < text.length && /[^\s\p{L}\p{N}]/u.test(text[to]!)) to++;
+		let at: number;
+		if (w.x <= best.x) at = from;
+		else if (w.x >= best.x + best.w) at = to;
+		else {
+			at = best.start;
+			const map = this.frameMap(i);
+			for (let c = best.start; map && c < best.end; c++) {
+				const r = rangeRects(found.ti, c, c + 1)[0];
+				if (!r) continue;
+				if (w.x > (map(r.left, r.top).x + map(r.right, r.top).x) / 2) at = c + 1;
+			}
+		}
+		return { i, at, from: best.start, to: best.end };
+	}
+
+	/** Text selection begins at a press (`word`: it goes word by word). False when no word is there. */
+	private beginTextSel(id: number, x: number, y: number, word: boolean): boolean {
+		const p = this.textPointAt(x, y, true);
+		if (!p) return false;
+		void this.commitEdit();
+		this.select([]);
+		const base = word ? { a: { i: p.i, at: p.from }, z: { i: p.i, at: p.to } } : { a: { i: p.i, at: p.at }, z: { i: p.i, at: p.at } };
+		this.gesture = { kind: "textsel", id, base, word, ox: 0, oy: 0, x, y };
+		this.setTextSel(base);
+		return true;
+	}
+
+	/** The selection follows the finger (from its fixed end), the page scrolling at the view's edges. */
+	private dragTextSel(): void {
+		const g = this.gesture;
+		if (g.kind !== "textsel") return;
+		const p = this.textPointAt(g.x + g.ox, g.y + g.oy);
+		if (p) {
+			const back = p.i < g.base.a.i || (p.i === g.base.a.i && p.at < g.base.a.at);
+			const at = g.word ? (back ? p.from : p.to) : p.at;
+			const next = back ? { a: { i: p.i, at }, z: g.base.z } : ordered(g.base.a, { i: p.i, at: g.word && p.i === g.base.z.i ? Math.max(at, g.base.z.at) : at });
+			const now = this.textSel;
+			if (!now || now.a.i !== next.a.i || now.a.at !== next.a.at || now.z.i !== next.z.i || now.z.at !== next.z.at) this.setTextSel(next);
+		}
+		if (this.selScroll) return;
+		const step = () => {
+			this.selScroll = 0;
+			const d = this.gesture;
+			if (d.kind !== "textsel" || this.destroyed) return;
+			const h = this.el.clientHeight;
+			const by = d.y < 80 ? (80 - d.y) / 5 : d.y > h - 70 ? (h - 70 - d.y) / 5 : 0;
+			if (!by) return;
+			this.panBy(0, Math.max(-18, Math.min(18, by)));
+			this.dragTextSel();
+		};
+		this.selScroll = requestAnimationFrame(step);
+	}
+
+	/** Selects text (null: none). */
+	setTextSel(range: TextRange | null): void {
+		if (!range && !this.textSel) return;
+		this.textSel = range;
+		this.measureTextSel();
+		this.placeTextSel();
+		if (!range) this.renderSelBar();
+		this.draw();
+	}
+
+	/** The boxes of the selected text (sheet px), line by line. */
+	private measureTextSel(): void {
+		this.textGeo = [];
+		const s = this.textSel;
+		if (!s) return;
+		for (let i = s.a.i; i <= s.z.i; i++) {
+			const inner = i > s.a.i && i < s.z.i;
+			const kept = inner ? this.textFull.get(i) : undefined;
+			if (kept) {
+				this.textGeo.push(...kept);
+				continue;
+			}
+			const ti = this.wordsAt(i)?.ti;
+			const map = ti ? this.frameMap(i) : null;
+			if (!ti || !map) continue;
+			const rects = rangeRects(ti, i === s.a.i ? s.a.at : 0, i === s.z.i ? s.z.at : ti.text.length).map((r) => ({ ...map(r.left, r.top), w: r.width / map.scale, h: r.height / map.scale }));
+			if (inner) this.textFull.set(i, rects);
+			this.textGeo.push(...rects);
+		}
+	}
+
+	/** Where an end of the selection is (view px, the middle of its line). */
+	private textEnd(start: boolean): { x: number; y: number; h: number } | null {
+		const r = start ? this.textGeo[0] : this.textGeo[this.textGeo.length - 1];
+		if (!r) return null;
+		const { x, y, z } = this.cam;
+		return { x: ((start ? r.x : r.x + r.w) - x) * z, y: (r.y + r.h / 2 - y) * z, h: r.h * z };
+	}
+
+	/** The handles at the two ends, and the bar above (or below) the selection. */
+	private placeTextSel(): void {
+		const on = !!this.textSel && this.textGeo.length > 0;
+		for (const [k, el] of this.selHandles.entries()) {
+			const p = on ? this.textEnd(k === 0) : null;
+			el.toggleClass("is-shown", !!p);
+			if (!p) continue;
+			el.style.setProperty("--opc-smd-line", `${p.h}px`);
+			el.style.transform = `translate(${p.x}px, ${p.y - p.h / 2}px)`;
+		}
+		if (!this.selBar.hasClass("is-shown")) return;
+		let top: { x: number; y: number; h: number } | null = null;
+		let bottom: { x: number; y: number; h: number } | null = null;
+		if (on) {
+			top = this.textEnd(true);
+			bottom = this.textEnd(false);
+		} else if (this.editor) {
+			const r = this.editor.ta.el.getBoundingClientRect();
+			const base = this.el.getBoundingClientRect();
+			top = { x: r.left - base.left, y: r.top - base.top, h: 0 };
+			bottom = { x: top.x, y: r.bottom - base.top, h: 0 };
+		}
+		if (!top || !bottom) return;
+		const h = this.selBar.offsetHeight || 44;
+		const vh = this.el.clientHeight;
+		const above = top.y - top.h / 2 - h - 26;
+		const below = bottom.y + bottom.h / 2 + 30;
+		const y = above >= 54 ? above : below + h < vh - 8 ? below : Math.max(54, vh - h - 60);
+		const x = Math.max(8, Math.min(this.el.clientWidth - (this.selBar.offsetWidth || 300) - 8, top.x));
+		this.selBar.style.transform = `translate(${x}px, ${y}px)`;
+	}
+
+	/** What can be done with the selected text; in the editor, the way on into other blocks. */
+	private renderSelBar(): void {
+		const bar = this.selBar;
+		const ed = this.editor;
+		const inEditor = !this.textSel && !!ed && typeof ed.index === "number" && ed.last === undefined && !this.convOf.has(ed.index) && ed.ta.selectionEnd > ed.ta.selectionStart;
+		const mode = this.textSel ? "text" : inEditor ? "editor" : "";
+		bar.toggleClass("is-shown", !!mode);
+		if (bar.dataset.mode !== mode) {
+			bar.dataset.mode = mode;
+			bar.empty();
+			const { t } = this.host;
+			const add = (icon: string, label: string, cls: string, run: () => void, words = false) => {
+				const b = this.button(bar, icon, label, run);
+				b.addClass(`opc-smd-sel-${cls}`);
+				if (words) {
+					b.addClass("has-words");
+					b.createSpan({ text: label });
+				}
+			};
+			if (mode === "editor") add("text-select", t("superMd.sel.goOn"), "goon", () => void this.selFromEditor(), true);
+			if (mode === "text") {
+				add("copy", t("superMd.sel.copy"), "copy", () => this.selCopy());
+				add("scissors", t("superMd.sel.cut"), "cut", () => this.selCopy() && this.selRemove());
+				add("pencil", t("superMd.sel.edit"), "edit", () => this.selEdit());
+				add("trash-2", t("superMd.sel.remove"), "remove", () => this.selRemove());
+				add("bold", t("superMd.sel.bold"), "bold", () => this.selSign("**"));
+				add("highlighter", t("superMd.sel.highlight"), "highlight", () => this.selSign("=="));
+				add("rows-3", t("superMd.sel.lines"), "lines", () => {
+					const s = this.textSel;
+					if (s) this.select(Array.from({ length: s.z.i - s.a.i + 1 }, (_, k) => s.a.i + k));
+				});
+				add("x", t("superMd.line.done"), "done", () => this.setTextSel(null));
+			}
+		}
+		if (mode) this.placeTextSel();
+	}
+
+	/** The selection in the note's Markdown (with a notice when it cannot be told). */
+	private selCuts(): BlockCut[] | null {
+		const s = this.textSel;
+		if (!s || (s.a.i === s.z.i && s.a.at === s.z.at)) return null;
+		const cuts = cutsOf(this.blocks, (i) => this.shownOf(i), s);
+		if (!cuts) this.host.notice(this.host.t("superMd.sel.cannot"));
+		return cuts;
+	}
+
+	private selCopy(): boolean {
+		const cuts = this.selCuts();
+		if (!cuts) return false;
+		this.host.copyText(copyText(this.blocks, cuts));
+		this.host.notice(this.host.t("superMd.sel.copied"));
+		return true;
+	}
+
+	private writeNote(next: string): Promise<void> {
+		this.pushStep({ kind: "text", before: this.text, after: next });
+		this.host.write(this.text, next);
+		return this.setText(next);
+	}
+
+	private selRemove(): void {
+		const cuts = this.selCuts();
+		const r = cuts ? replaceCuts(this.blocks, cuts) : null;
+		if (r) void this.writeNote(replaceLines(this.text, r.from, r.to, r.text));
+	}
+
+	/** Bold or highlighted words, in every block of the selection (which stays). */
+	private selSign(sign: string): void {
+		const cuts = this.selCuts();
+		if (!cuts) return;
+		const changed = toggleSign(this.blocks, cuts, sign);
+		if (!changed) return void this.host.notice(this.host.t("superMd.sel.cannot"));
+		let next = this.text;
+		for (const [i, text] of [...changed].reverse()) next = replaceLines(next, this.blocks[i]!.from, this.blocks[i]!.to, text);
+		const keep = this.textSel;
+		void this.writeNote(next).then(() => {
+			this.setTextSel(keep);
+			this.renderSelBar();
+		});
+	}
+
+	/** The blocks of the selection open as one text, the same words selected (`put` typed over them). */
+	private selEdit(put?: string): void {
+		const cuts = this.selCuts();
+		if (!cuts) return;
+		const a = cuts[0]!;
+		const z = cuts[cuts.length - 1]!;
+		if (this.convOf.has(a.i) || this.convOf.has(z.i)) return void this.host.notice(this.host.t("superMd.sel.cannot"));
+		const lines = splitLines(this.text).lines;
+		const offset = (i: number) => lines.slice(this.blocks[a.i]!.from, this.blocks[i]!.from).reduce((n, l) => n + l.length + 1, 0);
+		const select: [number, number] = [a.from, offset(z.i) + z.to];
+		this.setTextSel(null);
+		this.startEdit(a.i, { ...(z.i > a.i ? { last: z.i } : {}), select });
+		const ta = this.editor?.ta;
+		if (put === undefined || !ta) return;
+		ta.value = ta.value.slice(0, select[0]) + put + ta.value.slice(select[1]);
+		ta.setSelectionRange(select[0] + put.length, select[0] + put.length);
+		this.growEditor();
+	}
+
+	/** Keys on selected text, as in a text editor. */
+	private selKey(e: KeyboardEvent): boolean {
+		const mod = e.ctrlKey || e.metaKey;
+		const k = e.key.toLowerCase();
+		if (e.key === "Escape") this.setTextSel(null);
+		else if (e.key === "Backspace" || e.key === "Delete") this.selRemove();
+		else if (e.key === "Enter") this.selEdit();
+		else if (mod && k === "c") this.selCopy();
+		else if (mod && k === "x") void (this.selCopy() && this.selRemove());
+		else if (mod && k === "b") this.selSign("**");
+		else if (!mod && !e.altKey && e.key.length === 1) this.selEdit(e.key);
+		else return false;
+		return true;
+	}
+
+	/** Words chosen in a block's editor go on as a selection with handles, which reaches other blocks. */
+	private async selFromEditor(): Promise<void> {
+		const ed = this.editor;
+		if (!ed || typeof ed.index !== "number") return;
+		const { selectionStart: a, selectionEnd: z, value } = ed.ta;
+		const i = ed.index;
+		await this.commitEdit();
+		const b = this.blocks[i];
+		const shown = this.shownOf(i);
+		if (!b || shown === null || !value.startsWith(b.text.trimEnd())) return;
+		this.setTextSel({ a: { i, at: shownAt(b.text, shown, a) }, z: { i, at: shownAt(b.text, shown, z) } });
+		this.renderSelBar();
+	}
+
+	// ---------- 26 Dec: a branch to another page ----------
+
+	/** Takes the selected lines, each with everything under it, to a page of their own or to a new note. */
+	private openToPage(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const chosen = roots(this.blocks, [...this.selected]);
+		const { pop, close } = this.popAt(anchor, "opc-smd-topage-pop");
+		this.popTitle(pop, t("superMd.toPage.button"), t("superMd.toPage.info"));
+		const here = this.ranges.find((r) => r.conv.kind === "page" && r.mother !== undefined && chosen.includes(r.mother));
+		if (here)
+			this.choice(pop, t("superMd.toPage.back"), "opc-smd-topage-back", false, () => {
+				close();
+				this.select([]);
+				this.unconvert(here.conv.id);
+			});
+		else
+			this.choice(pop, t("superMd.toPage.here"), "opc-smd-topage-here", false, () => {
+				close();
+				this.convertSelection("page", "children", 0);
+			});
+		if (this.host.createNote)
+			this.choice(pop, t("superMd.toPage.note"), "opc-smd-topage-note", false, () => {
+				close();
+				void this.branchToNote(chosen);
+			});
+	}
+
+	/** Each line's branch into a new note beside this one, with links both ways (one undo step for this note). */
+	private async branchToNote(chosen: number[]): Promise<void> {
+		await this.commitEdit();
+		const { t } = this.host;
+		const start = this.text;
+		let next = start;
+		let made = 0;
+		// From the last one up: the lines of the ones above do not move.
+		for (const i of [...chosen].reverse()) {
+			const r = branchOut(next, this.blocks, i, `p${Date.now().toString(36)}${made}`);
+			if (!r || !this.host.createNote) continue;
+			next = r.note(await this.host.createNote(r.name, r.content, r.backTo));
+			made++;
+		}
+		if (!made) return void this.host.notice(t("superMd.toPage.none"));
+		if (this.text !== start) return void this.host.notice(t("superMd.edit.changed"));
+		this.select([]);
+		await this.writeNote(next);
+		this.host.notice(t("superMd.toPage.done"));
 	}
 
 	// ---------- 23 Dec: lines and breaks put in by hand ----------
@@ -2886,7 +3364,7 @@ export class MdSurface {
 			if (patch && b.kind === "line") this.host.saveTool({ ...(patch.size ? { lineSize: patch.size } : {}), ...(patch.color ? { lineColor: patch.color } : {}) });
 			this.saveBreaks(list);
 		};
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t(`superMd.userBreak.${b.kind}`) });
+		this.popTitle(pop, t(`superMd.userBreak.${b.kind}`), t("superMd.info.userBreak"));
 		if (b.kind === "line") {
 			const colors = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-break-colors" });
 			for (const c of [...new Set([...(this.settings.colors.length ? this.settings.colors : LEVEL_COLORS), "#868e96", "#000000"])]) {
@@ -2932,7 +3410,9 @@ export class MdSurface {
 		const base = this.el.getBoundingClientRect();
 		pop.style.left = `${r.left - base.left}px`;
 		pop.style.top = `${r.bottom - base.top + 6}px`;
+		const keep = this.keepPop(pop, "other");
 		const close = () => {
+			keep();
 			pop.remove();
 			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
 		};
@@ -3023,6 +3503,10 @@ export class MdSurface {
 
 	private readonly onKey = (e: KeyboardEvent): void => {
 		if (this.editor) return;
+		if (this.textSel && this.selKey(e)) {
+			e.preventDefault();
+			return;
+		}
 		const mod = e.ctrlKey || e.metaKey;
 		if (mod && e.key.toLowerCase() === "z") {
 			e.preventDefault();
@@ -3069,6 +3553,9 @@ export class MdSurface {
 
 	/** Where every word mark is now, and how far each free stroke's word moved. */
 	measureMarks(): void {
+		this.textWords.clear();
+		this.textFull.clear();
+		if (this.textSel) this.measureTextSel();
 		this.markGeo.clear();
 		this.markCuts.clear();
 		this.strokeShift.clear();
@@ -3431,7 +3918,7 @@ export class MdSurface {
 			this.draw();
 		};
 		const dots = (title: string, cls: string, colors: (string | null)[], on: (string | null) | undefined, run: (c: string | null) => void) => {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			this.popTitle(pop, title);
 			const row = pop.createDiv({ cls: `opc-smd-pop-row opc-smd-mark-${cls}` });
 			for (const c of colors) {
 				const dot = row.createEl("button", { cls: `opc-smd-dot${c ? "" : " is-none"}`, attr: { "aria-label": c ?? t("superMd.markFill.none") } });
@@ -3458,7 +3945,7 @@ export class MdSurface {
 					return { ...m, segs };
 				}),
 			);
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.mark.shape") });
+		this.popTitle(pop, t("superMd.mark.shape"), t("superMd.info.markShape"));
 		for (const k of MARKER_KINDS)
 			this.choice(pop, t(`superMd.marker.${k}`), `opc-smd-mark-kind-${k}`, list.every((m) => m.kind === k), () =>
 				change((m) => {
@@ -3468,7 +3955,7 @@ export class MdSurface {
 				}),
 			);
 		if (list.some((m) => m.kind === "box" || m.kind === "halfbox")) {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.boxStyle.name") });
+			this.popTitle(pop, t("superMd.boxStyle.name"), t("superMd.info.boxStyle"));
 			for (const b of BOX_STYLES) this.choice(pop, t(`superMd.boxStyle.${b}`), `opc-smd-mark-style-${b}`, list.every((m) => (m.style ?? "round") === b), () => change((m) => (m.kind === "box" || m.kind === "halfbox" ? { ...m, style: b } : m)));
 		}
 		const size = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-mark-size" });
@@ -3508,11 +3995,12 @@ export class MdSurface {
 		const em = this.em();
 		g.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
 		gu.setTransform(dpr * z, 0, 0, dpr * z, -dpr * x * z, -dpr * y * z);
-		const underLines: { x: number; y: number; w: number; h: number }[] = [];
-		for (const [m, rects] of this.markGeo) if (m.kind === "underline") underLines.push(...rects);
+		const scaleOf = (rects: { h: number }[]) => Math.max(0.5, Math.min(4, (rects[0]?.h ?? em * 1.2) / (em * 1.2)));
+		const underLines: { x: number; y: number; w: number; h: number; lw: number }[] = [];
+		for (const [m, rects] of this.markGeo) if (m.kind === "underline") for (const r of rects) underLines.push({ ...r, lw: ((m.size * em) / 16) * scaleOf(rects) });
 		for (const [m, rects] of this.markGeo) {
 			// Session 9: the line and the room round the words follow the words' own text size (a heading's are bigger).
-			const k = Math.max(0.5, Math.min(4, (rects[0]?.h ?? em * 1.2) / (em * 1.2)));
+			const k = scaleOf(rects);
 			const lw = ((m.size * em) / 16) * k;
 			const pad = em * 0.14 * k;
 			const shown = rects.some((r) => (r.x + r.w - x) * z > -20 && (r.x - x) * z < vw + 20 && (r.y + r.h - y) * z > -20 && (r.y - y) * z < vh + 20);
@@ -3533,11 +4021,15 @@ export class MdSurface {
 				continue;
 			}
 			// A box over underlined words stops at the underline (23 Dec: its sides went on below it).
+			// 26 Dec: nothing drawn round or between the words shows below their underline (a thicker line ends a little higher).
+			const floor = (r: { x: number; y: number; w: number; h: number }, bottom: number) => {
+				const line = underLines.find((u) => u.x <= r.x + r.w && u.x + u.w >= r.x && Math.abs(u.y + u.h - (r.y + r.h)) < r.h * 0.35);
+				return line ? Math.min(bottom, line.y + line.h * 0.96 - Math.max(0, (g.lineWidth - line.lw) / 2)) : bottom;
+			};
 			const box = (r: { x: number; y: number; w: number; h: number }) => {
 				const b = { x: r.x - pad, y: r.y - pad * 0.4, w: r.w + pad * 2, h: r.h + pad * 0.8 };
 				if (m.kind !== "box" && m.kind !== "halfbox") return b;
-				const line = underLines.find((u) => u.x < r.x + r.w && u.x + u.w > r.x && Math.abs(u.y + u.h - (r.y + r.h)) < r.h * 0.35);
-				if (line) b.h = line.y + line.h - line.h * 0.04 - b.y;
+				b.h = floor(r, b.y + b.h) - b.y;
 				return b;
 			};
 			const style = m.kind === "box" || m.kind === "halfbox" ? (m.style ?? "round") : "";
@@ -3613,7 +4105,7 @@ export class MdSurface {
 				const r = rects[0]!;
 				const amp = em * 0.13 * k;
 				const top = r.y - em * 0.1 * k;
-				const bottom = r.y + r.h + em * 0.1 * k;
+				const bottom = floor(r, r.y + r.h + em * 0.1 * k);
 				const steps = 6;
 				const cx = r.x;
 				g.moveTo(cx, top);
@@ -3622,7 +4114,7 @@ export class MdSurface {
 			// Syllable lines inside the mark.
 			for (const l of cut?.lines ?? []) {
 				g.moveTo(l.x, l.y - pad * 0.4);
-				g.lineTo(l.x, l.y + l.h + pad * 0.4);
+				g.lineTo(l.x, floor({ ...l, w: 0 }, l.y + l.h + pad * 0.4));
 			}
 			g.stroke();
 			g.setLineDash([]);
@@ -3703,7 +4195,7 @@ export class MdSurface {
 		for (const el of Array.from(this.desk.querySelectorAll(".opc-smd-col-hop"))) el.remove();
 		if (this.settings.colArrows === false || this.settings.continuous) return;
 		const { t } = this.host;
-		const hops = columnHops(this.flow, this.formats().formats, this.across() || this.three());
+		const hops = columnHops(this.flowInOrder, this.formats().formats, this.across() || this.three());
 		const go = (sheet: number, x: number, y: number, up: boolean) => {
 			const at = this.pos[sheet] ?? { x: 0, y: 0 };
 			const z = this.cam.z;
@@ -3849,7 +4341,7 @@ export class MdSurface {
 		for (const r of this.ranges) {
 			// Session 7: lines only shown otherwise (as headings, or in a section of their own).
 			if (isLook(r)) {
-				const mode: RestMode = r.conv.kind === "section" ? "section" : "headings";
+				const mode: ShownRest = r.conv.kind === "headings" ? "headings" : r.conv.kind === "page" ? "page" : "section";
 				// Session 8: headings that start again from the first level (the note's look, or this part's).
 				const top0 = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv).heads === "top";
 				const top = r.mother ?? r.from;
@@ -3899,7 +4391,7 @@ export class MdSurface {
 		for (const v of this.views) {
 			if (!v) continue;
 			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back, .opc-smd-look-link").forEach((x) => x.remove());
-			v.el.removeClass("is-rest", ...REST_MODES.map((m) => `is-rest-${m}`));
+			v.el.removeClass("is-rest", "is-rest-page", ...REST_MODES.map((m) => `is-rest-${m}`));
 			v.el.removeAttribute("data-rest-h");
 			v.el.style.removeProperty("--opc-smd-sym");
 			v.el.style.removeProperty("--opc-smd-rest-color");
@@ -3925,6 +4417,22 @@ export class MdSurface {
 			const v = this.views[i];
 			const r = this.restOf.get(i)!;
 			const box = this.convViews.get(r.id)?.nodes.get(cut);
+			if (v && r.mode === "page" && cut >= 0 && this.views[cut]) {
+				// 26 Dec: the page of a branch opens with its line's words as the title, and the way back to it.
+				const title = createDiv({ cls: "opc-smd-rest-head is-rest-page" });
+				title.dataset.index = String(cut);
+				const back = title.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t("superMd.rest.backLine")}` });
+				back.dataset.index = String(cut);
+				const words = title.createDiv({ cls: "opc-smd-rest-title" });
+				const copy = this.views[cut]!.body.cloneNode(true) as HTMLElement;
+				copy.querySelectorAll(".opc-smd-conv-link, .opc-smd-lead, .opc-smd-index").forEach((x) => x.remove());
+				for (const c of [...copy.childNodes]) words.appendChild(c);
+				const item = this.blocks[i]!.kind === "item";
+				if (item) title.style.marginLeft = "calc(-1 * var(--opc-smd-gutter, 1.5em))";
+				v.el.prepend(title);
+				if (v.gutter) v.gutter.style.top = `${title.offsetHeight + parseFloat(getComputedStyle(title).marginBottom || "0")}px`;
+				continue;
+			}
 			if (!v || !box) continue;
 			const head = createDiv({ cls: `opc-smd-rest-head is-rest-${r.mode}` });
 			head.dataset.index = String(cut);
@@ -3942,7 +4450,7 @@ export class MdSurface {
 		}
 		// A section of its own made from a line's children: a sign after the line goes there.
 		for (const r of this.ranges) {
-			if (r.conv.kind !== "section" || r.mother === undefined) continue;
+			if ((r.conv.kind !== "section" && r.conv.kind !== "page") || r.mother === undefined) continue;
 			const mv = this.views[r.mother];
 			if (!mv) continue;
 			const at = mv.body.lastElementChild && !/^(UL|OL|TABLE|PRE)$/.test(mv.body.lastElementChild.tagName) ? mv.body.lastElementChild : mv.body;
@@ -3955,7 +4463,7 @@ export class MdSurface {
 			if (!v || !r || cut < 0) continue;
 			// Lines only shown as headings stay where they are: no way back needed.
 			const box = this.convViews.has(r.id);
-			if (!box && r.mode !== "section") continue;
+			if (!box && r.mode !== "section" && r.mode !== "page") continue;
 			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t(box ? "superMd.rest.back" : "superMd.rest.backLine")}` });
 			back.dataset.index = String(cut);
 		}
@@ -4006,7 +4514,7 @@ export class MdSurface {
 	openIndex(anchor: HTMLElement): void {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-toc");
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.toc.button") });
+		this.popTitle(pop, t("superMd.toc.button"), t("superMd.info.toc"));
 		const heads = this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "heading");
 		const list = heads.length ? heads : this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "item" && (b.depth ?? 0) === 0);
 		if (!list.length) {
@@ -4039,22 +4547,22 @@ export class MdSurface {
 	/** The word marker's choices: what it puts on the words, the boxes' border, the background, the thickness. */
 	private openMarkerPop(anchor: HTMLElement): void {
 		const { t } = this.host;
-		const { pop } = this.popAt(anchor, "opc-smd-marker-pop");
+		const { pop, close } = this.popAt(anchor, "opc-smd-marker-pop");
 		const s = this.settings;
 		const redo = () => {
-			pop.remove();
+			close();
 			this.renderBar();
 			const b = this.bar.querySelector<HTMLElement>(".opc-smd-marker-options");
 			if (b) this.openMarkerPop(b);
 		};
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.mark.shape") });
+		this.popTitle(pop, t("superMd.mark.shape"), t("superMd.info.markShape"));
 		for (const k of MARKER_KINDS)
 			this.choice(pop, t(`superMd.marker.${k}`), `opc-smd-marker-${k}`, s.markKind === k, () => {
 				this.host.saveTool({ markKind: k });
 				redo();
 			});
 		if (s.markKind === "box" || s.markKind === "halfbox") {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.boxStyle.name") });
+			this.popTitle(pop, t("superMd.boxStyle.name"), t("superMd.info.boxStyle"));
 			for (const b of BOX_STYLES)
 				this.choice(pop, t(`superMd.boxStyle.${b}`), `opc-smd-marker-style-${b}`, s.boxStyle === b, () => {
 					this.host.saveTool({ boxStyle: b });
@@ -4062,7 +4570,7 @@ export class MdSurface {
 				});
 		}
 		if (s.markKind === "underline") {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.underlineStyle.name") });
+			this.popTitle(pop, t("superMd.underlineStyle.name"), t("superMd.info.underline"));
 			for (const u of ["single", "double", "wavy"] as const)
 				this.choice(pop, t(`superMd.underlineStyle.${u}`), `opc-smd-marker-ul-${u}`, s.underlineStyle === u, () => {
 					this.host.saveTool({ underlineStyle: u });
@@ -4070,7 +4578,7 @@ export class MdSurface {
 				});
 		}
 		if (s.markKind !== "underline" && s.markKind !== "highlight") {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.markFill.name") });
+			this.popTitle(pop, t("superMd.markFill.name"), t("superMd.markFill.desc"));
 			for (const f of ["none", "yellow", "auto"] as const)
 				this.choice(pop, t(`superMd.markFill.${f}`), `opc-smd-marker-fill-${f}`, s.markFill === f, () => {
 					this.host.saveTool({ markFill: f });
@@ -4091,13 +4599,12 @@ export class MdSurface {
 	private openPresetPop(anchor: HTMLElement): void {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-preset");
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.preset.name") });
+		this.popTitle(pop, t("superMd.preset.name"), t("superMd.preset.desc"));
 		for (const p of TEXT_PRESETS)
 			this.choice(pop, t(`superMd.preset.${p}`), `opc-smd-preset-${p}`, this.settings.preset === p, () => {
 				close();
 				this.setLook({ preset: p });
 			});
-		pop.createDiv({ cls: "opc-smd-pop-hint", text: t("superMd.preset.desc") });
 	}
 
 	/** The yellow sign after the words of each annotation (a tap opens it). */
@@ -4344,7 +4851,7 @@ export class MdSurface {
 		const marked = this.convStart !== null && !!this.blocks[this.convStart];
 		if (marked) chosen.push(this.convStart!);
 		// From a start mark, or the line itself: the lines as chosen (the old way).
-		if (marked || (target === "self" && kind !== "section")) {
+		if (marked || (target === "self" && kind !== "section" && kind !== "page")) {
 			const r = rangeFor(this.blocks, chosen);
 			if (r) this.convert(r[0], r[1], kind, undefined, depth);
 			return;
@@ -4566,7 +5073,9 @@ export class MdSurface {
 		pop.style.left = `${Math.max(8, Math.min(r.left - base.left, this.el.clientWidth - 240))}px`;
 		pop.style.top = `${r.bottom - base.top + 6}px`;
 		pop.style.maxHeight = `${Math.max(160, this.el.clientHeight - (r.bottom - base.top) - 20)}px`;
+		const keep = this.keepPop(pop, cls);
 		const close = () => {
+			keep();
 			pop.remove();
 			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
 		};
@@ -4592,7 +5101,7 @@ export class MdSurface {
 		const again = () => window.setTimeout(() => this.openConvertPop(anchor), 0);
 		// 23 Dec (session 7): what it takes (kept for the next time), and how deep it goes.
 		if (this.convStart === null) {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.target") });
+			this.popTitle(pop, t("superMd.conv.target"), t("superMd.info.convTarget"));
 			for (const target of ["children", "sisters", "self"] as ConvTarget[])
 				this.choice(pop, t(`superMd.conv.target.${target}`), `opc-smd-conv-target-${target}`, s.convTarget === target, () => {
 					close();
@@ -4600,6 +5109,7 @@ export class MdSurface {
 					again();
 				});
 		}
+		this.popTitle(pop, t("superMd.conv.opt.depth"), t("superMd.info.convDepth"));
 		const drow = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-conv-depth" });
 		drow.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.conv.opt.depth")}: ${s.convDepth ? String(s.convDepth) : t("superMd.conv.depth.all")}` });
 		for (const [icon, d] of [["minus", -1], ["plus", 1]] as const) {
@@ -4610,8 +5120,7 @@ export class MdSurface {
 			});
 			b.addClass(d > 0 ? "is-plus" : "is-minus");
 		}
-		pop.createDiv({ cls: "opc-smd-sep-line" });
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t(this.convStart !== null ? "superMd.conv.fromMark" : "superMd.conv.to") });
+		this.popTitle(pop, t(this.convStart !== null ? "superMd.conv.fromMark" : "superMd.conv.to"), t("superMd.info.convTo"));
 		for (const k of CONV_KINDS)
 			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, false, () => {
 				close();
@@ -4641,7 +5150,7 @@ export class MdSurface {
 		const { pop, close } = this.popAt(anchor, "opc-smd-part-menu");
 		const id = r.conv.id;
 		const st = styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv);
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.showAs") });
+		this.popTitle(pop, t("superMd.conv.showAs"), t("superMd.info.convTo"));
 		for (const k of CONV_KINDS)
 			this.choice(pop, t(`superMd.conv.kind.${k}` as never), `opc-smd-conv-kind-${k}`, k === r.conv.kind, () => {
 				close();
@@ -4649,7 +5158,7 @@ export class MdSurface {
 			});
 		// Session 12b: how the zoom grid's sub-grids show (as the zoom grid view's three ways), all at once.
 		if (r.conv.kind === "zgrid") {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: t("presentation.zoomGrid.mode") });
+			this.popTitle(pop, t("presentation.zoomGrid.mode"), t("superMd.info.zoomGrid"));
 			for (const reveal of ["zoom", "icon", "inline"] as const)
 				this.choice(pop, t(`presentation.zoomGrid.reveal.${reveal}`), `opc-smd-zg-reveal-${reveal}`, st.reveal === reveal, () => {
 					close();
@@ -4666,7 +5175,7 @@ export class MdSurface {
 				});
 			}
 		}
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.width") });
+		this.popTitle(pop, t("superMd.conv.width"), t("superMd.info.convWidth"));
 		this.choice(pop, t("superMd.conv.fit"), "opc-smd-conv-fit", st.fit === "fit", () => {
 			close();
 			this.setPartStyle(id, { fit: "fit" });
@@ -4675,7 +5184,7 @@ export class MdSurface {
 			close();
 			this.setPartStyle(id, { fit: "overflow" });
 		});
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.more") });
+		this.popTitle(pop, t("superMd.conv.more"), t("superMd.info.convMore"));
 		this.choice(pop, t("superMd.conv.options"), "opc-smd-conv-options", false, () => {
 			close();
 			this.openPartOptions(id, anchor);
@@ -4709,7 +5218,7 @@ export class MdSurface {
 	/** The look of every table and diagram of this note (the bar's button): over the settings, under each part's own options. */
 	private openNoteConvOptions(anchor: HTMLElement): void {
 		const { pop, close } = this.popAt(anchor, "opc-smd-note-conv");
-		pop.createDiv({ cls: "opc-smd-pop-title", text: this.host.t("superMd.conv.note") });
+		this.popTitle(pop, this.host.t("superMd.conv.note"), this.host.t("superMd.info.convNote")).addClass("is-main");
 		const own = this.inkFile.layout?.conv;
 		// Shown as a table would be (the kind most parts are), with this note's choices.
 		const st = { ...DEFAULT_STYLES.table, ...this.settings.convStyles.table, ...(own ?? {}) };
@@ -4745,31 +5254,35 @@ export class MdSurface {
 				b.addClass(d > 0 ? "is-plus" : "is-minus");
 			}
 		};
-		const pair = <K extends keyof ConvStyle>(title: string, key: K, values: ConvStyle[K][], label: (v: ConvStyle[K]) => string) => {
-			pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+		const pair = <K extends keyof ConvStyle>(title: string, key: K, values: ConvStyle[K][], label: (v: ConvStyle[K]) => string, info: string) => {
+			this.popTitle(pop, title, info);
 			for (const v of values) this.choice(pop, label(v), `opc-smd-opt-${String(key)}-${String(v)}`, st[key] === v, () => set({ [key]: v } as Partial<ConvStyle>));
 		};
-		pair(t("superMd.conv.width"), "fit", ["fit", "overflow"], (v) => t(v === "fit" ? "superMd.conv.fit" : "superMd.conv.overflow"));
-		this.choice(pop, t("superMd.conv.opt.zoomCell"), "opc-smd-opt-zoomCell", st.zoomCell, () => set({ zoomCell: !st.zoomCell }));
+		pair(t("superMd.conv.width"), "fit", ["fit", "overflow"], (v) => t(v === "fit" ? "superMd.conv.fit" : "superMd.conv.overflow"), t("superMd.info.convWidth"));
+		this.popTitle(pop, t("superMd.conv.group.tap"), t("superMd.info.convTap"));
+		this.toggle(pop, t("superMd.conv.opt.zoomCell"), "opc-smd-opt-zoomCell", st.zoomCell, () => set({ zoomCell: !st.zoomCell }));
+		this.popTitle(pop, t("superMd.conv.group.size"), t("superMd.info.convSize"));
 		stepper(t("superMd.conv.opt.boxWidth"), "boxWidth", 2, " em", 4, 60);
 		stepper(t("superMd.conv.opt.gapX"), "gapX", 0.5, " em", 0, 20);
 		stepper(t("superMd.conv.opt.gapY"), "gapY", 0.25, " em", 0, 20);
 		stepper(t("superMd.conv.opt.size"), "size", 10, " %", 40, 200);
-		this.choice(pop, t("superMd.conv.opt.shrink"), "opc-smd-opt-shrink", st.shrink, () => set({ shrink: !st.shrink }));
-		pair(t("superMd.conv.opt.start"), "start", ["indent", "margin"], (v) => t(`superMd.conv.start.${v}`));
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.shape") });
+		this.toggle(pop, t("superMd.conv.opt.shrink"), "opc-smd-opt-shrink", st.shrink, () => set({ shrink: !st.shrink }));
+		pair(t("superMd.conv.opt.start"), "start", ["indent", "margin"], (v) => t(`superMd.conv.start.${v}`), t("superMd.info.convStart"));
+		this.popTitle(pop, t("superMd.conv.opt.shape"), t("superMd.info.convShape"));
 		for (const shape of ["rounded", "rect", "pill", "plain"] as BoxShape[])
 			this.choice(pop, t(`superMd.conv.shape.${shape}` as never), `opc-smd-shape-${shape}`, st.shape === shape, () => set({ shape }));
-		pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.conv.opt.line") });
+		this.popTitle(pop, t("superMd.conv.opt.line"), t("superMd.info.convLine"));
 		for (const line of ["curve", "elbow", "straight"] as LineStyle[])
 			this.choice(pop, t(`superMd.conv.line.${line}` as never), `opc-smd-line-${line}`, st.line === line, () => set({ line }));
 		stepper(t("superMd.conv.opt.border"), "border", 0.5, " px", 0, 8);
-		this.choice(pop, t("superMd.conv.opt.colors"), "opc-smd-opt-colors", st.colors, () => set({ colors: !st.colors }));
+		this.popTitle(pop, t("superMd.conv.group.colors"), t("superMd.info.convColors"));
+		this.toggle(pop, t("superMd.conv.opt.colors"), "opc-smd-opt-colors", st.colors, () => set({ colors: !st.colors }));
 		if (st.colors) {
-			pair(t("superMd.conv.opt.paint"), "paint", ["fill", "text"], (v) => t(`superMd.conv.paint.${v}`));
-			pair(t("superMd.conv.opt.by"), "by", ["column", "family"], (v) => t(`superMd.conv.by.${v}`));
+			pair(t("superMd.conv.opt.paint"), "paint", ["fill", "text"], (v) => t(`superMd.conv.paint.${v}`), t("superMd.info.convPaint"));
+			pair(t("superMd.conv.opt.by"), "by", ["column", "family"], (v) => t(`superMd.conv.by.${v}`), t("superMd.info.convBy"));
 		}
 		// Session 6: how deep the part goes, and how what is deeper goes on after it.
+		this.popTitle(pop, t("superMd.conv.opt.depth"), t("superMd.info.convDepth"));
 		const drow = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-opt-depth" });
 		drow.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.conv.opt.depth")}: ${st.depth ? String(st.depth) : t("superMd.conv.depth.all")}` });
 		for (const [icon, d] of [["minus", -1], ["plus", 1]] as const) {
@@ -4777,12 +5290,63 @@ export class MdSurface {
 			b.addClass(d > 0 ? "is-plus" : "is-minus");
 		}
 		this.choice(pop, t("superMd.conv.depth.all"), "opc-smd-opt-depth-all", st.depth === 0, () => set({ depth: 0 }));
-		pair(t("superMd.conv.opt.rest"), "rest", [...REST_MODES], (v) => t(`superMd.conv.rest.${v}`));
-		pair(t("superMd.conv.opt.heads"), "heads", ["next", "top"], (v) => t(`superMd.conv.heads.${v}`));
-		pair(t("superMd.conv.opt.linkMark"), "linkMark", ["↘", "🔗", "→", "»"], (v) => v);
+		pair(t("superMd.conv.opt.rest"), "rest", [...REST_MODES], (v) => t(`superMd.conv.rest.${v}`), t("superMd.info.convRest"));
+		pair(t("superMd.conv.opt.heads"), "heads", ["next", "top"], (v) => t(`superMd.conv.heads.${v}`), t("superMd.info.convHeads"));
+		pair(t("superMd.conv.opt.linkMark"), "linkMark", ["↘", "🔗", "→", "»"], (v) => v, t("superMd.info.convLink"));
+		this.popTitle(pop, t("superMd.conv.group.wrap"), t("superMd.info.convWrap"));
 		stepper(t("superMd.conv.opt.perColumn"), "perColumn", 1, "", 1, 50);
 		stepper(t("superMd.conv.opt.perRow"), "perRow", 1, "", 1, 20);
+		pop.createDiv({ cls: "opc-smd-sep-line" });
 		this.choice(pop, t("superMd.conv.opt.reset"), "opc-smd-opt-reset", isDefault, () => set(null));
+	}
+
+	/**
+	 * A menu's title: in the accent color, over a line that parts it from what is above. With `info`,
+	 * an "i" beside it shows and hides what the choices below do (26 Dec).
+	 */
+	private popTitle(pop: HTMLElement, text: string, info?: string): HTMLElement {
+		const el = pop.createDiv({ cls: "opc-smd-pop-title" });
+		el.createSpan({ text });
+		if (!info) return el;
+		const b = el.createEl("button", { cls: "opc-smd-info clickable-icon", attr: { "aria-label": `${this.host.t("superMd.info.button")}: ${text}`, "aria-expanded": "false" } });
+		setIcon(b, "info");
+		let note: HTMLElement | null = null;
+		navControl(b, () => {
+			if (note) {
+				note.remove();
+				note = null;
+			} else {
+				note = createDiv({ cls: "opc-smd-pop-info", text: info });
+				el.after(note);
+			}
+			b.setAttr("aria-expanded", String(!!note));
+		});
+		return el;
+	}
+
+	/** An on / off entry of a menu (its box is ticked), told apart from a choice of one among several. */
+	private toggle(pop: HTMLElement, text: string, cls: string, on: boolean, run: () => void): HTMLElement {
+		const b = this.choice(pop, "", `${cls} is-toggle`, on, run);
+		setIcon(b.createSpan({ cls: "opc-smd-toggle-box" }), on ? "check-square" : "square");
+		b.createSpan({ text });
+		return b;
+	}
+
+	/** The color round the pages. */
+	private paintDesk(): void {
+		this.el.style.background = this.settings.deskColor || "";
+	}
+
+	/** The same menu opened again at once (after a choice in it) stays as it was: scrolled, moved and sized. */
+	private keepPop(pop: HTMLElement, cls: string): () => void {
+		const was = this.popWas;
+		this.popWas = null;
+		if (was && was.cls === cls && performance.now() - was.at < 400) {
+			if (was.sized) pop.addClass("is-sized");
+			pop.style.cssText = was.style;
+			requestAnimationFrame(() => (pop.scrollTop = was.top));
+		}
+		return () => (this.popWas = { cls, top: pop.scrollTop, style: pop.style.cssText, sized: pop.hasClass("is-sized"), at: performance.now() });
 	}
 
 	private button(parent: HTMLElement, icon: string, label: string, run: () => void): HTMLElement {
@@ -4809,6 +5373,7 @@ export class MdSurface {
 			const b = this.button(this.bar, icon, label, () => {
 				this.commitEdit();
 				if (tool !== "text" && tool !== "select") this.select([]);
+				this.setTextSel(null);
 				this.host.saveTool({ tool });
 				this.renderBar();
 			});
@@ -4857,6 +5422,9 @@ export class MdSurface {
 		widthB.addClass("opc-smd-width-button");
 		const marginB = this.button(this.bar, "square-dashed", t("superMd.margins.button"), () => this.openPop("margins", marginB));
 		marginB.addClass("opc-smd-margins-button");
+		const deskB = this.button(this.bar, "paint-bucket", t("superMd.desk.name"), () => this.openPop("desk", deskB));
+		deskB.addClass("opc-smd-desk-button");
+		if (s.deskColor) deskB.style.setProperty("box-shadow", `inset 0 -4px 0 ${s.deskColor}`);
 		// Justified text on the bar too (23 Dec: it was only inside the page width menu).
 		const justB = this.button(this.bar, s.justify ? "align-justify" : "align-left", t("superMd.justify.name"), () => this.setLook({ justify: !this.settings.justify }));
 		justB.addClass("opc-smd-justify-button");
@@ -4888,7 +5456,7 @@ export class MdSurface {
 			const icon = { hide: "eye-off", alone: "indent-decrease", title: "heading-1" }[this.settings.zoomMode];
 			const modeB = this.button(this.bar, icon, t("superMd.zoom.name"), () => {
 				const { pop, close } = this.popAt(modeB, "opc-smd-zoom-mode-pop");
-				pop.createDiv({ cls: "opc-smd-pop-title", text: t("superMd.zoom.name") });
+				this.popTitle(pop, t("superMd.zoom.name"), t("superMd.zoom.desc"));
 				for (const m of ["hide", "alone", "title"] as const)
 					this.choice(pop, t(`superMd.zoom.${m}`), `opc-smd-zoom-${m}`, this.settings.zoomMode === m, () => {
 						close();
@@ -4952,7 +5520,7 @@ export class MdSurface {
 
 	private rowButton: HTMLElement | null = null;
 
-	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks" | "row", anchor: HTMLElement): void {
+	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks" | "row" | "desk", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
 		const r = anchor.getBoundingClientRect();
@@ -4961,7 +5529,9 @@ export class MdSurface {
 		pop.style.top = `${r.bottom - base.top + 6}px`;
 		const s = this.settings;
 		const hl = s.tool === "highlighter";
+		const keep = this.keepPop(pop, kind);
 		const close = () => {
+			keep();
 			pop.remove();
 			this.el.ownerDocument.removeEventListener("pointerdown", away, true);
 		};
@@ -4973,8 +5543,8 @@ export class MdSurface {
 			const { t } = this.host;
 			pop.addClass("is-list");
 			const lay = this.inkFile.layout ?? {};
-			const row = (title: string) => {
-				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			const row = (title: string, info: string) => {
+				this.popTitle(pop, title, info);
 				return pop.createDiv({ cls: "opc-smd-pop-row" });
 			};
 			const choice = (parent: HTMLElement, label: string, on: boolean, run: () => void, cls: string) => {
@@ -4985,15 +5555,15 @@ export class MdSurface {
 					run();
 				});
 			};
-			const n = row(t("superMd.row.count"));
+			const n = row(t("superMd.row.count"), t("superMd.info.rowCount"));
 			for (const k of [2, 3, 4, 5]) choice(n, String(k), this.perRow() === k, () => {
 				this.setLayout({ rowPages: k });
 				this.fitWidth();
 			}, `opc-smd-row-count-${k}`);
-			const h = row(t("superMd.row.height"));
+			const h = row(t("superMd.row.height"), t("superMd.info.rowHeight"));
 			const now = lay.rowHeight ?? 1;
 			for (const v of [0.5, 0.75, 1, 1.25, 1.5]) choice(h, `${Math.round(v * 100)} %`, Math.abs(now - v) < 0.01, () => this.setLayout({ rowHeight: v }), `opc-smd-row-height-${Math.round(v * 100)}`);
-			const r = row(t("superMd.row.rules"));
+			const r = row(t("superMd.row.rules"), t("superMd.info.rowRules"));
 			const rulesOn = lay.headRules !== false;
 			choice(r, t("superMd.row.rulesOff"), !rulesOn, () => this.setLayout({ headRules: false }), "opc-smd-row-rules-off");
 			choice(r, t("superMd.row.rulesOn"), rulesOn, () => this.setLayout({ headRules: true }), "opc-smd-row-rules-on");
@@ -5008,8 +5578,8 @@ export class MdSurface {
 			const book = lay.book ?? s.book;
 			const across = this.across();
 			const here = this.pageFormatHere();
-			const row = (title: string) => {
-				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			const row = (title: string, info: string) => {
+				this.popTitle(pop, title, info);
 				return pop.createDiv({ cls: "opc-smd-pop-row" });
 			};
 			const choice = (parent: HTMLElement, label: string, on: boolean, run: () => void, cls = "") => {
@@ -5020,40 +5590,40 @@ export class MdSurface {
 					run();
 				});
 			};
-			const note = row(t("superMd.page.note"));
+			const note = row(t("superMd.page.note"), t("superMd.info.pageNote"));
 			choice(note, t("superMd.page.portrait"), !docLand, () => this.setLayout({ landscape: false }), "opc-smd-doc-portrait");
 			choice(note, t("superMd.page.landscape"), docLand, () => this.setLayout({ landscape: true }), "opc-smd-doc-landscape");
-			const cols = row(t("superMd.page.columns"));
+			const cols = row(t("superMd.page.columns"), t("superMd.info.pageColumns"));
 			for (const n of [1, 2, 3]) choice(cols, String(n), docCols === n, () => this.setLayout({ columns: n }), `opc-smd-doc-cols-${n}`);
-			const flow = row(t("superMd.page.flow"));
+			const flow = row(t("superMd.page.flow"), t("superMd.info.pageFlow"));
 			choice(flow, t("superMd.page.down"), !across && !this.three(), () => this.setLayout({ across: false, three: false }), "opc-smd-flow-down");
 			choice(flow, t("superMd.page.across"), across, () => this.setLayout({ across: true, three: false }), "opc-smd-flow-across");
 			choice(flow, t("superMd.page.three"), this.three(), () => {
 				this.setLayout({ across: false, three: true });
 				this.fitWidth();
 			}, "opc-smd-flow-three");
-			const rowH = row(t("superMd.page.bookRow"));
+			const rowH = row(t("superMd.page.bookRow"), t("superMd.info.bookRow"));
 			const share = lay.bookRow ?? s.bookRow;
 			for (const v of [1, 0.75, 0.5, 0.33]) choice(rowH, t(`superMd.page.row.${String(v).replace(".", "")}` as never), Math.abs(share - v) < 0.01, () => this.setLayout({ bookRow: v }), `opc-smd-book-row-${String(v).replace(".", "")}`);
-			const bk = row(t("superMd.page.book"));
+			const bk = row(t("superMd.page.book"), t("superMd.info.book"));
 			choice(bk, t("superMd.page.bookOff"), !book, () => this.setLayout({ book: false }), "opc-smd-book-off");
 			choice(bk, t("superMd.page.bookOn"), book, () => this.setLayout({ book: true, ...(docCols < 2 ? { columns: 2 } : {}) }), "opc-smd-book-on");
-			const pg = row(t("superMd.page.fromHere", { n: String(this.middleSheet() + 1) }));
+			const pg = row(t("superMd.page.fromHere", { n: String(this.middleSheet() + 1) }), t("superMd.info.fromHere"));
 			choice(pg, t("superMd.page.portrait"), here.own && !here.landscape, () => this.setPageFormat({ landscape: false }), "opc-smd-here-portrait");
 			choice(pg, t("superMd.page.landscape"), here.own && here.landscape, () => this.setPageFormat({ landscape: true }), "opc-smd-here-landscape");
 			const pc = pop.createDiv({ cls: "opc-smd-pop-row" });
 			for (const n of [1, 2, 3]) choice(pc, t("superMd.page.cols", { n: String(n) }), here.own && here.columns === n, () => this.setPageFormat({ columns: n }), `opc-smd-here-cols-${n}`);
 			if (here.own) choice(pop, t("superMd.page.asNote"), false, () => this.setPageFormat(null), "opc-smd-here-reset");
-			const cont = row(t("superMd.page.pages"));
+			const cont = row(t("superMd.page.pages"), t("superMd.info.paged"));
 			choice(cont, t("superMd.page.paged"), !s.continuous, () => this.setLook({ continuous: false }), "opc-smd-paged");
 			choice(cont, t("superMd.page.continuous"), s.continuous, () => this.setLook({ continuous: true }), "opc-smd-continuous");
-			const hop = row(t("superMd.colArrows.name"));
+			const hop = row(t("superMd.colArrows.name"), t("superMd.colArrows.desc"));
 			const arrowsOn = s.colArrows !== false;
 			const animOn = s.colAnim !== false;
 			choice(hop, t("superMd.colArrows.off"), !arrowsOn, () => this.setLook({ colArrows: false }), "opc-smd-col-arrows-off");
 			choice(hop, t("superMd.colArrows.on"), arrowsOn && !animOn, () => this.setLook({ colArrows: true, colAnim: false }), "opc-smd-col-arrows-on");
 			choice(hop, t("superMd.colArrows.anim"), arrowsOn && animOn, () => this.setLook({ colArrows: true, colAnim: true }), "opc-smd-col-arrows-anim");
-			const just = row(t("superMd.page.align"));
+			const just = row(t("superMd.page.align"), t("superMd.info.align"));
 			choice(just, t("superMd.page.left"), !s.justify, () => this.setLook({ justify: false }), "opc-smd-align-left");
 			choice(just, t("superMd.page.justify"), s.justify, () => this.setLook({ justify: true }), "opc-smd-align-justify");
 			return;
@@ -5070,6 +5640,7 @@ export class MdSurface {
 				});
 			};
 			if (kind === "width") {
+				this.popTitle(pop, t("superMd.widthMode.name"), t("superMd.widthMode.desc"));
 				for (const m of ["fit", "text", "free"] as const)
 					choice(pop, t(`superMd.width.${m}`), s.widthMode === m, () => {
 						this.setLook({ widthMode: m });
@@ -5077,25 +5648,43 @@ export class MdSurface {
 					}, `opc-smd-width-${m}`);
 				return;
 			}
-			const row = (title: string) => {
-				pop.createDiv({ cls: "opc-smd-pop-title", text: title });
+			const row = (title: string, info: string) => {
+				this.popTitle(pop, title, info);
 				return pop.createDiv({ cls: "opc-smd-pop-row" });
 			};
-			const text = row(t("superMd.breaks.text"));
+			const text = row(t("superMd.breaks.text"), t("superMd.info.breaksText"));
 			choice(text, t("superMd.breaks.split"), s.splitText, () => this.setLook({ splitText: true }), "opc-smd-split-text");
 			choice(text, t("superMd.breaks.move"), !s.splitText, () => this.setLook({ splitText: false }), "opc-smd-move-text");
-			const obj = row(t("superMd.breaks.objects"));
+			const obj = row(t("superMd.breaks.objects"), t("superMd.info.breaksObjects"));
 			choice(obj, t("superMd.breaks.split"), s.splitObjects === "split", () => this.setLook({ splitObjects: "split" }), "opc-smd-split-objects");
 			choice(obj, t("superMd.breaks.move"), s.splitObjects === "move", () => this.setLook({ splitObjects: "move" }), "opc-smd-move-objects");
-			const fill = row(t("superMd.breaks.fill"));
+			const fill = row(t("superMd.breaks.fill"), t("superMd.info.breaksFill"));
 			choice(fill, t("superMd.breaks.frame"), s.fillGaps, () => this.setLook({ fillGaps: true }), "opc-smd-fill-on");
 			choice(fill, t("superMd.breaks.empty"), !s.fillGaps, () => this.setLook({ fillGaps: false }), "opc-smd-fill-off");
 			pop.createDiv({ cls: "opc-smd-pop-note", text: t("superMd.breaks.pictures") });
+			// 26 Dec: headings of a level start the next column or a new page (kept with the note).
+			this.popTitle(pop, t("superMd.headStart.name"), t("superMd.info.headStart"));
+			const levels = [...new Set(this.blocks.flatMap((b) => (b.kind === "heading" ? [b.level ?? 1] : [])))].sort() as (1 | 2 | 3 | 4 | 5 | 6)[];
+			if (!levels.length) pop.createDiv({ cls: "opc-smd-pop-note", text: t("superMd.headStart.none") });
+			const own = this.inkFile.layout?.headStart ?? {};
+			for (const l of levels) {
+				const line = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-head-start" });
+				line.createSpan({ cls: "opc-smd-opt-label", text: `H${l}` });
+				for (const v of ["on", "column", "page"] as const)
+					choice(line, t(`superMd.headStart.${v}`), (own[l] ?? "on") === v, () => {
+						const next = { ...own };
+						if (v === "on") delete next[l];
+						else next[l] = v;
+						this.setLayout({ headStart: Object.keys(next).length ? next : undefined });
+						this.openPop("breaks", anchor);
+					}, `opc-smd-head-start-${l}-${v}`);
+			}
 			return;
 		}
 		if (kind === "margins") {
 			const { t } = this.host;
 			pop.addClass("is-list");
+			this.popTitle(pop, t("superMd.margins.button"), t("superMd.info.margins"));
 			const rows: ["marginTop" | "marginBottom" | "margin", string, number][] = [
 				["marginTop", t("superMd.margins.top"), 0],
 				["marginBottom", t("superMd.margins.bottom"), 0],
@@ -5128,6 +5717,7 @@ export class MdSurface {
 					? (["normal", "symbols", "off"] as const).map((m) => [t(`superMd.indent.${m}` as never), () => this.setLook({ indentMode: m }), s.indentMode === m])
 					: [0.6, 0.8, 1, 1.2, 1.5, 2, 2.5].map((n) => [`×${n}`, () => this.setLook({ scale: n }), Math.abs(s.scale - n) < 0.001]);
 			pop.addClass("is-list");
+			this.popTitle(pop, t(kind === "indent" ? "superMd.indentMode.name" : "superMd.scale.name"), t(kind === "indent" ? "superMd.indentMode.desc" : "superMd.scale.desc"));
 			for (const [label, run, on] of choices) {
 				const b = pop.createEl("button", { cls: "opc-smd-choice", text: label });
 				if (on) b.addClass("is-active");
@@ -5136,6 +5726,34 @@ export class MdSurface {
 					run();
 				});
 			}
+			return;
+		}
+		if (kind === "desk") {
+			// 26 Dec: the color round the pages, to tell them apart.
+			const { t } = this.host;
+			this.popTitle(pop, t("superMd.desk.name"), t("superMd.desk.desc"));
+			const set = (c: string) => {
+				this.host.saveTool({ deskColor: c });
+				this.paintDesk();
+				this.renderBar();
+			};
+			const now = s.deskColor ?? "";
+			for (const c of ["#000000", "#3b3b3b", "#7a7a7a", "#d6d6d6", "#1f3a5f", "#2d5a4c", "#5b3a6e", "#6b4a2b"]) {
+				const dot = pop.createEl("button", { cls: "opc-smd-dot", attr: { "aria-label": c } });
+				dot.style.setProperty("--opc-smd-swatch", c);
+				dot.toggleClass("is-active", c === now);
+				navControl(dot, () => {
+					close();
+					set(c);
+				});
+			}
+			const any = pop.createEl("input", { cls: "opc-smd-desk-any", attr: { type: "color", "aria-label": t("superMd.color.any") } });
+			any.value = now || "#3b3b3b";
+			any.addEventListener("input", () => set(any.value));
+			this.choice(pop, t("superMd.desk.theme"), "opc-smd-desk-theme", !now, () => {
+				close();
+				set("");
+			});
 			return;
 		}
 		if (kind === "color") {
@@ -5182,6 +5800,7 @@ export class MdSurface {
 
 	/** Settings changed: draw again. */
 	refresh(): void {
+		this.paintDesk();
 		this.linkIndex = null;
 		this.linkVersion++;
 		this.renderBar();

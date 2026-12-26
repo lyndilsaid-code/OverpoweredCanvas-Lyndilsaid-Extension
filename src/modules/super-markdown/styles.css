@@ -335,15 +335,46 @@ body.opc-mod-super-markdown .opc-smd-sep {
 body.opc-mod-super-markdown .opc-smd-pop.is-list {
 	flex-direction: column;
 	flex-wrap: nowrap;
-	gap: 2px;
-	min-width: 170px;
+	gap: 5px;
+	min-width: 220px;
+	max-width: 340px;
+	padding: 8px 12px 12px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+	touch-action: pan-y;
+}
+/* 26 Dec: entries keep their whole height (the window scrolls): squeezed ones ran over each other. */
+body.opc-mod-super-markdown .opc-smd-pop.is-list > * {
+	flex-shrink: 0;
 }
 body.opc-mod-super-markdown .opc-smd-choice {
 	justify-content: flex-start;
 	text-align: left;
-	min-height: 34px;
-	background: transparent;
+	height: auto;
+	min-height: 38px;
+	padding: 8px 12px;
+	white-space: normal;
+	line-height: 1.35;
+	border-radius: 8px;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
 	box-shadow: none;
+}
+body.opc-mod-super-markdown .opc-smd-choice.is-toggle {
+	gap: 8px;
+}
+body.opc-mod-super-markdown .opc-smd-choice.is-toggle.is-active {
+	background: var(--background-secondary);
+	color: var(--text-normal);
+}
+body.opc-mod-super-markdown .opc-smd-toggle-box {
+	display: inline-flex;
+	flex: none;
+	color: var(--text-muted);
+}
+body.opc-mod-super-markdown .is-active > .opc-smd-toggle-box {
+	color: var(--text-accent, var(--interactive-accent));
 }
 body.opc-mod-super-markdown .opc-smd-choice.is-active {
 	background: var(--interactive-accent);
@@ -351,19 +382,139 @@ body.opc-mod-super-markdown .opc-smd-choice.is-active {
 }
 /* Phase 3: the pages and columns menu. */
 body.opc-mod-super-markdown .opc-smd-pop-title {
-	font-size: var(--font-ui-smaller);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	width: 100%;
+	box-sizing: border-box;
+	font-size: var(--font-ui-small);
+	font-weight: 700;
+	line-height: 1.3;
+	color: var(--text-accent, var(--interactive-accent));
+	margin: 12px 0 2px;
+	padding-top: 10px;
+	border-top: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+}
+body.opc-mod-super-markdown .opc-smd-pop > .opc-smd-pop-title:first-child,
+body.opc-mod-super-markdown .opc-smd-pop-grip + .opc-smd-pop-title,
+body.opc-mod-super-markdown .opc-smd-pop-title.is-main + .opc-smd-pop-title {
+	margin-top: 0;
+	padding-top: 0;
+	border-top: none;
+}
+body.opc-mod-super-markdown .opc-smd-pop-title.is-main {
+	color: var(--text-normal);
+	font-size: var(--font-ui-medium);
+	margin-bottom: 8px;
+}
+body.opc-mod-super-markdown .opc-smd-info.clickable-icon {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	padding: 6px;
+	border-radius: 50%;
 	color: var(--text-muted);
-	margin: 6px 2px 0;
+}
+body.opc-mod-super-markdown .opc-smd-info[aria-expanded="true"] {
+	color: var(--text-accent, var(--interactive-accent));
+}
+body.opc-mod-super-markdown .opc-smd-pop-info {
+	/* It takes the window's width and never widens it (the "i" would move from under the finger). */
+	width: 0;
+	min-width: 100%;
+	box-sizing: border-box;
+	padding: 8px 10px;
+	margin-bottom: 4px;
+	font-size: var(--font-ui-small);
+	line-height: 1.45;
+	color: var(--text-normal);
+	background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
+	border-radius: 8px;
 }
 body.opc-mod-super-markdown .opc-smd-pop-row {
 	display: flex;
-	gap: 4px;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	min-height: 38px;
+}
+/* 26 Dec: text selected across blocks: its bar and its two handles. */
+body.opc-mod-super-markdown .opc-smd-selbar button.has-words {
+	display: flex;
+	gap: 6px;
+	padding: 6px 12px;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-super-markdown .opc-smd-selhandle {
+	position: absolute;
+	left: 0;
+	top: 0;
+	z-index: 10;
+	display: none;
+	width: 0;
+	height: var(--opc-smd-line, 20px);
+	touch-action: none;
+	cursor: ew-resize;
+}
+body.opc-mod-super-markdown .opc-smd-selhandle.is-shown {
+	display: block;
+}
+/* The line at the end of the text, its dot, and room round it for a finger. */
+body.opc-mod-super-markdown .opc-smd-selhandle::before {
+	content: "";
+	position: absolute;
+	left: -22px;
+	top: -14px;
+	width: 44px;
+	height: calc(100% + 28px);
+}
+body.opc-mod-super-markdown .opc-smd-selhandle::after {
+	content: "";
+	position: absolute;
+	left: -8px;
+	bottom: -15px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #3390ff;
+	border: 2px solid #fff;
+	box-sizing: border-box;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+body.opc-mod-super-markdown .opc-smd-selhandle.is-start::after {
+	bottom: auto;
+	top: -15px;
+}
+body.opc-mod-super-markdown .opc-smd-selhandle {
+	box-shadow: 0 0 0 1px #3390ff;
+}
+/* The page of a branch: its line's words as a title, and the way back. */
+body.opc-mod-super-markdown .opc-smd-rest-head.is-rest-page {
+	margin-bottom: 0.7em;
+	padding-bottom: 0.35em;
+	border-bottom: 2px solid var(--interactive-accent);
+	cursor: default;
+}
+body.opc-mod-super-markdown .opc-smd-rest-title {
+	font-size: 1.35em;
+	line-height: 1.35;
+}
+body.opc-mod-super-markdown .opc-smd-rest-title > :is(h1, h2, h3, h4, h5, h6) {
+	margin: 0;
+	font-size: inherit;
 }
 body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-choice {
 	flex: 1;
 	justify-content: center;
 	text-align: center;
+	padding: 6px 8px;
+}
+body.opc-mod-super-markdown .opc-smd-pop-row > .clickable-icon {
+	min-width: 40px;
+	min-height: 38px;
 	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
 }
 /* Phase 4: selecting and moving lines, pictures and drawings. */
 body.opc-mod-super-markdown .opc-smd-block.is-selected {
@@ -1114,6 +1265,7 @@ body.opc-mod-super-markdown .opc-smd-block[data-zoom-h="5"] :is(h1, h2, h3, h4, 
 /* Windows stay inside the view, scroll inside, move by their grip and resize from their corner (23 Dec) */
 body.opc-mod-super-markdown .opc-smd-pop {
 	overflow: auto;
+	box-sizing: border-box;
 	overscroll-behavior: contain;
 	padding-top: 16px;
 }

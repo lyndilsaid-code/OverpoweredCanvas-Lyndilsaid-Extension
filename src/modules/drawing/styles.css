@@ -318,6 +318,14 @@ body.opc-mod-drawing .opc-ink-pop {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 	box-shadow: var(--shadow-l, var(--shadow-s));
+	/* A long menu scrolls; its entries are never squeezed onto each other (26 Dec). */
+	max-height: 70vh;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+}
+body.opc-mod-drawing .opc-ink-pop > * {
+	flex-shrink: 0;
 }
 body.opc-mod-drawing .opc-ink-pop-row {
 	display: flex;
@@ -334,7 +342,9 @@ body.opc-mod-drawing .opc-ink-pop-item {
 	gap: var(--size-2-3);
 	justify-content: flex-start;
 	width: 100%;
-	padding: var(--size-2-2) var(--size-2-3);
+	height: auto;
+	white-space: normal;
+	padding: var(--size-2-3) var(--size-2-3);
 	background: none;
 	box-shadow: none;
 	border-radius: var(--radius-s);

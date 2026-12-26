@@ -486,13 +486,19 @@ view moves only up and down; a table or list wider than the page slides sideways
 speed chip on the bar speeds moves and zooms up. **Margins** (bar button): above, below and at the sides, step by step.
 **Page breaks** (scissors on the bar): a paragraph or list item that does not fit at a page's foot is split at a line
 and goes on on the next page, a table at a row; text blocks and objects (tables, code, formulas) can instead move whole
-to the next page, the room they leave filled by a frame with an arrow (or left empty). Pictures are never cut.
+to the next page, the room they leave filled by a frame with an arrow (or left empty). Pictures are never cut. In the same menu, **Where headings start**: each heading size follows on, starts the next column
+or a new page. **Color around the pages** (paint bucket on the bar) sets the background outside the pages. In every menu
+the **i** beside a title explains its choices.
 Lines: a first tap **selects** a block (setting: or edit at once) and shows its **line tools**: one level up or down
 (indent for list items, # for headings, children come along), a level chip to jump several levels, move up or down past
 the next line, edit, **add pictures** (from the device into the vault, beside the line's words, several side by side)
 and **add a drawing** (a new infinite paper shown in the line, a tap opens it); a tap on a picture of a selected line
-opens it on an inner infinite paper to draw on, the drawing taking its place in the line. Hold a line and drag it: an indicator
-shows **Before**, **Sibling** or **Child**. The **Select lines** tool draws a lasso to act on many lines at once.
+opens it on an inner infinite paper to draw on, the drawing taking its place in the line. Hold a line's bullet (or a selected line anywhere) and drag it: an indicator
+shows **Before**, **Sibling** or **Child**. **To another page, with all that is under it** takes a line's whole hierarchy to
+a page of its own at the note's end (view only) or into a new note, with a link after the line and a link back.
+**Text across blocks**: hold a word and drag over the other lines (or drag with the mouse): two handles change the
+selection letter by letter, and a bar copies, cuts, replaces, deletes, makes bold or highlights exactly those words;
+from an open block, **Go on into other lines** turns its selection into this one. The **Select lines** tool draws a lasso to act on many lines at once.
 Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
 shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),
 **table by levels**, **table with a column per branch**, **grid of boxes** or **zoom grid**; the note's text does not change (kept
@@ -952,6 +958,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text look** on the bar; **This line alone** in a line's tools |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
+| Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |
+| (none: tap) | Enhanced Markdown: **To another page, with all that is under it** in a line's tools; **Color around the pages** on the bar; **i** beside a menu's title |
 | (none: tap) | Enhanced Markdown: **Where it is in the map** in a line's tools; **Pages side by side** on the bar (3 side by side) |
 | Esc, wheel, (none: tap / pinch) | Enhanced Markdown: tap a picture to open it alone; pinch, wheel or + / − zoom without limit; double tap fits; ×, Esc or a tap beside it closes |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |

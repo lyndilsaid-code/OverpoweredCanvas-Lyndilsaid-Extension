@@ -466,6 +466,8 @@ export interface NoteLayout {
 	rowPages?: number;
 	rowHeight?: number;
 	headRules?: boolean;
+	/** 26 Dec: headings of these levels start the next column or a new page. */
+	headStart?: Partial<Record<1 | 2 | 3 | 4 | 5 | 6, "column" | "page">>;
 	/** From the page that starts with this block on: another format. */
 	pages?: PageOverride[];
 	/** This note's look of tables and diagrams (over the settings, under a part's own options). Read in ink.ts. */
@@ -491,6 +493,14 @@ export function readLayout(raw: unknown): NoteLayout | undefined {
 	if (typeof r.rowPages === "number" && r.rowPages >= 2 && r.rowPages <= 5) out.rowPages = Math.round(r.rowPages);
 	if (typeof r.rowHeight === "number" && r.rowHeight >= 0.3 && r.rowHeight <= 2) out.rowHeight = r.rowHeight;
 	if (typeof r.headRules === "boolean") out.headRules = r.headRules;
+	if (r.headStart && typeof r.headStart === "object") {
+		const own: NonNullable<NoteLayout["headStart"]> = {};
+		for (const l of [1, 2, 3, 4, 5, 6] as const) {
+			const v = (r.headStart as Record<string, unknown>)[l];
+			if (v === "column" || v === "page") own[l] = v;
+		}
+		if (Object.keys(own).length) out.headStart = own;
+	}
 	if (Array.isArray(r.pages)) {
 		out.pages = [];
 		for (const p of r.pages) {
