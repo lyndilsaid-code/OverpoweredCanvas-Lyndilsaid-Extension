@@ -34,7 +34,7 @@ export async function run(page) {
 				textColor: st(a?.querySelector(".opc-toc-card"))?.color,
 				actual: !!a?.querySelector(".opc-toc-card.is-actual"),
 				cascade: !!el.querySelector(".opc-toc-cascade"),
-				lookButton: !!el.querySelector(".opc-toc-look"),
+				lookButton: !!el.querySelector(".opc-toc-zg-options"),
 			};
 		});
 	// 1. The classic grid keeps its look.
@@ -48,7 +48,7 @@ export async function run(page) {
 	await page.waitForTimeout(300);
 	const z = await look();
 	if (!z.zoom || z.cells.join() !== "A,B,C,D") return `the zoom grid did not show the same cards: ${JSON.stringify(z)}`;
-	if (z.cellBorder !== "1px" || z.rowGap !== "0px") return `the zoom grid is not drawn as a table: ${JSON.stringify(z)}`;
+	if (z.cellBorder !== "2px" || z.rowGap !== "0px") return `the zoom grid is not drawn as a table: ${JSON.stringify(z)}`;
 	if (!z.actual) return "the zoom grid does not show cards at their real size by default";
 	if (z.groupBorder !== "rgb(25, 113, 194)" || z.groupPad !== "0px") return `the group's colored outline is not inside the table: ${JSON.stringify(z)}`;
 	if (!z.lookButton || z.cascade) return `the zoom grid's own buttons are wrong: ${JSON.stringify(z)}`;
@@ -72,17 +72,38 @@ export async function run(page) {
 	await page.waitForTimeout(300);
 	const tx = await look();
 	if (tx.textColor !== "rgb(25, 113, 194)") return `with color on the text, the group's cards' text is not its color: ${tx.textColor}`;
-	// 4. The look button offers the choices, and a choice is kept in the options.
-	await page.evaluate(() => document.querySelector(".opc-toc-look").click());
+	// 4. One button opens a panel with every option (26 Dec); a choice is kept in the options and the panel stays.
+	const choose = async (id) => {
+		await page.evaluate((id) => document.querySelector(`.opc-zg-panel [data-choice="${id}"]`).click(), id);
+		await page.evaluate(() => window.grid.refresh());
+		await page.waitForTimeout(100);
+		return page.evaluate(() => window.gridOpts.zoomGrid);
+	};
+	await page.evaluate(() => document.querySelector(".opc-toc-zg-options").click());
+	const ids = await page.evaluate(() => [...document.querySelectorAll(".opc-zg-panel [data-choice]")].map((e) => e.dataset.choice));
+	for (const id of ["reveal-zoom", "reveal-icon", "reveal-inline", "tap", "when-card", "when-all", "sub-fit", "sub-real", "actual", "fit", "line", "line-dashed", "color-text", "frames", "fill", "text", "rows", "columns"])
+		if (!ids.includes(id)) return `the options panel lacks "${id}": ${ids.join()}`;
+	if ((await choose("frames")).groupLook !== "frames") return "choosing Groups with their outline was not kept";
+	if ((await choose("fit")).actualSize !== false) return "choosing cards as wide as set was not kept";
+	await choose("line-dashed");
+	await page.evaluate(() => {
+		const i = document.querySelector('.opc-zg-panel input[data-choice="line"]');
+		i.value = "5";
+		i.dispatchEvent(new Event("change"));
+		window.grid.refresh();
+	});
 	await page.waitForTimeout(100);
-	const items = await page.evaluate(() => window.menuLog);
-	// Four looks, then (session 11) real size or set width.
-	if (!items || items.filter((x) => x !== "---").length !== 6) return `the look button does not offer the six choices: ${JSON.stringify(items)}`;
-	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items[0].title));
-	if (await page.evaluate(() => window.gridOpts.zoomGrid?.groupLook) !== "frames") return "choosing Groups with their outline was not kept";
-	await page.evaluate(() => document.querySelector(".opc-toc-look").click());
-	await page.waitForTimeout(100);
-	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items.filter((i) => !i.sep).at(-1).title));
-	if (await page.evaluate(() => window.gridOpts.zoomGrid?.actualSize) !== false) return "choosing cards as wide as set was not kept";
+	const line = await page.evaluate(() => {
+		const c = getComputedStyle(document.querySelector('.opc-toc-cell[data-id="C"]'));
+		return [c.borderTopWidth, c.borderTopStyle, !!document.querySelector(".opc-zg-panel")];
+	});
+	if (line.join() !== "5px,dashed,true") return `the border's thickness and style did not change with the panel open: ${line.join()}`;
+	const fits = await page.evaluate(() => {
+		const p = document.querySelector(".opc-zg-panel").getBoundingClientRect();
+		const v = window.grid.el.getBoundingClientRect();
+		return p.top >= v.top && p.bottom <= v.bottom && p.left >= v.left && p.right <= v.right;
+	});
+	if (!fits) return "the options panel runs out of the view";
+	await page.screenshot({ path: "/tmp/zg-panel.png" });
 	return "";
 }

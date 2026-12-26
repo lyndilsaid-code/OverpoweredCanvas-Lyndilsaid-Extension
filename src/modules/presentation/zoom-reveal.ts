@@ -18,6 +18,9 @@ export const HIDE_AT = 0.32;
 export const ENTER_AT = 0.85;
 /** The view goes back up once the grid worked on is under this share of the view, both ways. */
 export const LEAVE_AT = 0.55;
+/** While the fingers still move the view, going in or up waits longer: only once it cannot be put off. */
+export const ENTER_MOVING = 2.4;
+export const LEAVE_MOVING = 0.28;
 
 const share = (view: ScreenRect, r: ScreenRect) => Math.max(r.width / Math.max(1, view.width), r.height / Math.max(1, view.height));
 
@@ -32,16 +35,22 @@ export function showsSubGrid(view: ScreenRect, card: ScreenRect, shown: boolean)
 }
 
 /** A shown sub-grid that fills the view (its middle in it): the view goes into it. */
-export function entersSubGrid(view: ScreenRect, sub: ScreenRect): boolean {
+export function entersSubGrid(view: ScreenRect, sub: ScreenRect, moving = false): boolean {
 	const cx = sub.left + sub.width / 2;
 	const cy = sub.top + sub.height / 2;
 	const middleIn = cx > view.left && cx < view.left + view.width && cy > view.top && cy < view.top + view.height;
-	return middleIn && share(view, sub) >= ENTER_AT;
+	return middleIn && share(view, sub) >= (moving ? ENTER_MOVING : ENTER_AT);
 }
 
 /** The grid worked on has become small in the view: the view goes back to the level above. */
-export function leavesGrid(view: ScreenRect, grid: ScreenRect): boolean {
-	return grid.width < view.width * LEAVE_AT && grid.height < view.height * LEAVE_AT;
+export function leavesGrid(view: ScreenRect, grid: ScreenRect, moving = false): boolean {
+	const at = moving ? LEAVE_MOVING : LEAVE_AT;
+	return grid.width < view.width * at && grid.height < view.height * at;
+}
+
+/** One zoom for every card (26 Dec): past it their sub-grids show; a little under it they still do (no flicker). */
+export function zoomPasses(zoom: number, threshold: number, shown: boolean): boolean {
+	return zoom >= threshold * (shown ? 0.9 : 1);
 }
 
 /** A sub-grid is never shown bigger than this share of its own size (a lone small card stays small). */

@@ -1749,6 +1749,15 @@ export const columnsDown: TutorialDefinition = {
 // ---------- 26. The table of contents ----------
 
 export const tocEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-toc");
+/** Presses a choice of the zoom grid's options panel, then closes the panel. */
+const zoomGridOption = async (rt: TutorialRuntime, choice: string) => {
+	const button = () => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-options");
+	if (!tocEl(rt)?.querySelector(".opc-zg-panel")) button()?.click();
+	await rt.wait(400);
+	tocEl(rt)?.querySelector<HTMLElement>(`.opc-zg-panel [data-choice="${choice}"]`)?.click();
+	await rt.wait(500);
+	if (tocEl(rt)?.querySelector(".opc-zg-panel")) button()?.click();
+};
 export const tocCell = (rt: TutorialRuntime, id: string) => tocEl(rt)?.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${id}"]`) ?? null;
 /** The stored arrangement of a level, as text (to see that it changed). */
 export const tocStored = (rt: TutorialRuntime, parent: string) => JSON.stringify((rt.now()[SCHEMA_KEY] as { tocLayouts?: Record<string, unknown> } | undefined)?.tocLayouts?.[parent] ?? null);
@@ -2078,7 +2087,7 @@ export const toc: TutorialDefinition = {
 			body: "tut.toc.zoom.body",
 			task: "tut.toc.zoom.task",
 			touch: "tut.toc.zoom.touch",
-			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-look") ?? rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-zoom-grid-control"),
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-options") ?? rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-zoom-grid-control"),
 			check: (rt) => !!tocEl(rt)?.hasClass("is-zoom-grid") && rt.setting("presentation", "zoomGridLook") === "colors",
 			demo: async (rt) => {
 				if (!tocEl(rt)?.hasClass("is-zoom-grid")) {
@@ -2088,9 +2097,7 @@ export const toc: TutorialDefinition = {
 					rt.command("presentation:zoom-grid");
 					await rt.wait(900);
 				}
-				tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-look")?.click();
-				await rt.wait(300);
-				activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item")[1]?.click();
+				await zoomGridOption(rt, "fill");
 				await rt.wait(500);
 			},
 		},
@@ -2126,7 +2133,7 @@ export const toc: TutorialDefinition = {
 			body: "tut.toc.zoomModes.body",
 			task: "tut.toc.zoomModes.task",
 			touch: "tut.toc.zoomModes.touch",
-			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-mode") ?? null,
+			target: (rt) => tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-options") ?? null,
 			check: (rt) => !!tocEl(rt)?.hasClass("is-zoom-grid") && !!tocEl(rt)?.querySelector(".opc-zg-unpin"),
 			demo: async (rt) => {
 				if (!tocEl(rt)?.hasClass("is-zoom-grid")) {
@@ -2137,10 +2144,7 @@ export const toc: TutorialDefinition = {
 					await rt.wait(900);
 				}
 				if (!tocEl(rt)?.querySelector(".opc-zg-pin")) {
-					tocEl(rt)?.querySelector<HTMLElement>(".opc-toc-zg-mode")?.click();
-					await rt.wait(300);
-					// Second item: "With a button on the card".
-					activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item")[1]?.click();
+					await zoomGridOption(rt, "reveal-icon");
 					await rt.wait(500);
 				}
 				tocEl(rt)?.querySelector<HTMLElement>(".opc-zg-pin")?.click();

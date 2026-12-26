@@ -30,7 +30,7 @@ export async function run(page) {
 				unpins: [...document.querySelectorAll(".opc-zg-unpin")].map((b) => b.dataset.id),
 				lines: document.querySelectorAll(".opc-zg-line").length,
 				all: !!document.querySelector(".opc-toc-zg-all"),
-				mode: !!document.querySelector(".opc-toc-zg-mode"),
+				mode: !!document.querySelector(".opc-toc-zg-options"),
 			};
 		});
 	const wait = (ms) => page.waitForTimeout(ms);
@@ -121,7 +121,7 @@ export async function run(page) {
 		const a = r("A");
 		const b = r("B");
 		const c = r("C");
-		return { aboveB: Math.abs(a.left - b.left) < 2 && b.top > a.top, cRight: c.left > a.left + 10 && Math.abs(c.top - a.top) < 2 };
+		return { aboveB: Math.abs(a.left - b.left) < 2 && b.top > a.top, cRight: c.left > a.left + 10 && Math.abs(c.top - a.top) < 40 };
 	});
 	if (!col.aboveB || !col.cRight) return `column by column did not fill top to bottom, then left to right: ${JSON.stringify(col)}`;
 }

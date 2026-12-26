@@ -95,7 +95,7 @@ a grid go into it.
 board's side bar, or the command **Zoom grid (new)**, opens the same grid drawn as a table: the same
 cards, groups, names, drops, lasso, menus and drawer drops, with a line between all cards and a colored
 outline for each group level inside it. Cards show at their real size by default (setting **Zoom grid:
-cards at their real size**). Its palette button (or the settings **Zoom grid: groups** and **Zoom grid:
+cards at their real size**). Its options button (sliders icon; or the settings **Zoom grid: groups** and **Zoom grid:
 color on**) shows groups with their outline, or by the color of their cards with no outline and no margin,
 the color on the cards' background or on their text; a group's name stays as a card of its color. The
 classic grid is unchanged.
@@ -104,13 +104,18 @@ part of the screen it shows its sub-grid in its place, inside its outline (its s
 growing downward to hold it while its text keeps its size; zoom on and the view goes into that sub-grid,
 which is edited like any grid, with the level above still drawn around it; zoom out and the level above
 is worked on again, the sub-grid shown in its card, then a card again. Each level keeps its arrangement.
-The palette button also chooses **Cards at their real size** (default) or **Cards as wide as set**.
-The sub-grid button on the zoom grid's bar chooses how sub-grids show: **when zoomed in** (above), **with a
+The options button also chooses **Cards at their real size** (default) or **Cards as wide as set**.
+The same options button chooses how sub-grids show: **when zoomed in** (above), **with a
 button on each card with children** (the sub-grid shows in the card's place whatever the zoom; a button on it,
 or in the bar once inside, makes it a card again; one bar button shows every sub-grid at once and puts them all
 back; an option lets a single tap on the card do it, a double tap still edits), or **small under the card's
 text** past a thin line. Levels never arranged by hand can fill row by row or column by column (cards per
-column), in Settings → Presentations.
+column). The options panel stays open while you try things and also has: **when cards open** (each card when it
+is big on screen, or all cards past one zoom, which can be taken from the zoom of now), the **size of the cards
+inside** (fitted in their card, or real size: the card grows to hold them), and the **borders**: thickness, solid,
+dashed or dotted, color, and the thickness of group outlines. Going into a sub-grid or back up changes nothing on
+screen, only which grid can be edited, and waits for the fingers to stop. All of it is also in Settings →
+Presentations.
 
 **Flash cards** (Lyndilsaid Extension) — **Study as flash cards** (card menu or command palette) studies
 the card's branch, or the whole map with nothing selected. Decks by mother (her children, named after her;
@@ -1022,7 +1027,7 @@ Adding a child or a sibling without keys: the "+" beside a selected card. Moving
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
 button in the grid's bottom bar. The zoom grid has no key: its button on the board's side bar or the
-command, and the palette button in its bottom bar; going into a card's sub-grid is a pinch (or Ctrl/Cmd + wheel). Its sub-grid modes have no key: the sub-grid button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
+command, and the options button (sliders) in its bottom bar; going into a card's sub-grid is a pinch (or Ctrl/Cmd + wheel). Its sub-grid modes have no key: the options button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
 drag on the line between panes (the infinite map's panes: the panes button in its bar; the column view's panes: the panes button with its tools, bottom left). The reader's reading mode
 without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.
