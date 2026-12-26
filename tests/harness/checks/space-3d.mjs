@@ -1,5 +1,5 @@
 export const id = "space-3d";
-export const bug = "3D view (23 Dec, session 15): every card in space with the first card on top; nothing is drawn while idle; a drag turns the map; a tap flies to a card (it comes to the middle, its branch stays bright, the others dim, the path shows on the bar) and Up goes back one level; zoomed far out the cards become colored chips; the sphere puts the first card in the middle; the auto spin runs only while on; a second tap shows the card on the board; Esc closes";
+export const bug = "3D view (23 Dec, session 15; blocks and tree, 26 Dec): every card a block in space, drawn by the graphics card; the tree grows up from the first card; nothing is drawn while idle; a drag turns the map, by the speed chosen; a tap flies to a card (middle, its branch bright, the others dim, path on the bar, the whole card in a panel) and Up goes back one level; texts only on blocks near enough; options from an icon on the bar; one child per face when chosen; cone and sphere stay; the auto spin runs only while on; 2,000 long cards open and turn quickly; a second tap shows the card on the board; Esc closes";
 const card = (id, text, x, y) => ({ id, text, x, y, width: 200, height: 60 });
 export async function run(page) {
 	const wait = (ms = 300) => page.waitForTimeout(ms);
@@ -16,19 +16,27 @@ export async function run(page) {
 	});
 	await page.evaluate(([s, e]) => window.openSpace(s, e), [spec, edges]);
 	await wait(700);
-	const box = (id) =>
-		page.evaluate((id) => {
-			const el = document.querySelector(`.opc-3d-card[data-id="${id}"]`);
-			if (!el || el.style.display === "none") return null;
-			const r = el.getBoundingClientRect();
-			return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, far: el.classList.contains("is-far"), dim: el.classList.contains("is-dim") };
-		}, id);
-	const n = await page.evaluate(() => document.querySelectorAll(".opc-3d-card").length);
+	const box = (id) => page.evaluate((id) => window.space.screenOf(id), id);
+	const n = await page.evaluate(() => document.querySelectorAll(".opc-3d-spot").length);
 	if (n !== spec.length) return `${n} cards in space for ${spec.length} on the board`;
+	// Something is painted where a card is.
+	const inked = await page.evaluate(() => {
+		window.space.draw();
+		const c = document.querySelector(".opc-3d-canvas");
+		const r = c.getBoundingClientRect();
+		const p = window.space.screenOf("R");
+		const o = document.createElement("canvas");
+		[o.width, o.height] = [c.width, c.height];
+		const g = o.getContext("2d");
+		g.drawImage(c, 0, 0);
+		return g.getImageData(((p.x - r.left) / r.width) * c.width, ((p.y - r.top) / r.height) * c.height, 1, 1).data[3];
+	});
+	if (inked !== 255) return `nothing painted where the first card is (${inked})`;
 	const r0 = await box("R");
 	const k0 = await box("k0");
 	const leaf = await box("k0-0");
-	if (!r0 || !k0 || !leaf || !(r0.y < k0.y && k0.y < leaf.y)) return `the first card should be on top, then its children, then theirs: ${JSON.stringify({ r0, k0, leaf })}`;
+	if (!r0 || !k0 || !leaf || !(r0.y > k0.y && r0.y > leaf.y)) return `the tree should grow up from the first card: ${JSON.stringify({ r0, k0, leaf })}`;
+	if (!r0.text || !k0.text) return `blocks near the eye should show their text: ${JSON.stringify({ r0, k0, has: await page.evaluate(() => [...window.space.blocks.values()].map((b) => [b.id, !!b.pic, b.pic?.used]).join(" ") + " " + window.space.draws) })}`;
 	// Idle: nothing drawn.
 	let d0 = await page.evaluate(() => window.space.draws);
 	await wait(1000);
@@ -45,6 +53,16 @@ export async function run(page) {
 	await wait();
 	const after = await box("k1");
 	const yaw1 = await page.evaluate(() => window.space.cam.yaw);
+	// Twice the speed: twice the turn.
+	await page.evaluate(() => (window.spaceOpts.turnSpeed = 200));
+	await page.mouse.move(stage.x + 150, stage.y);
+	await page.mouse.down();
+	await page.mouse.move(stage.x, stage.y, { steps: 8 });
+	await page.mouse.up();
+	await wait(100);
+	const yaw2 = await page.evaluate(() => window.space.cam.yaw);
+	if (Math.abs((yaw2 - yaw1) / (yaw1 - yaw0) + 2) > 0.1) return `the turning speed is not kept: ${yaw0} ${yaw1} ${yaw2}`;
+	await page.evaluate(() => (window.spaceOpts.turnSpeed = 100));
 	if (Math.abs(yaw1 - yaw0) < 0.3 || !after || Math.abs(after.x - before.x) < 10) return `a drag did not turn the map: yaw ${yaw0} -> ${yaw1}`;
 	if ((await page.evaluate(() => window.space.focus)) !== null) return "a drag should not pick a card";
 	// A tap flies to a card.
@@ -56,26 +74,41 @@ export async function run(page) {
 	if (!f.path.includes("Heart") || !f.path.includes("Vessels")) return `the bar does not show the path: ${f.path}`;
 	const k2b = await box("k2");
 	if (!k2b || Math.abs(k2b.x - f.mid.x) > f.mid.w * 0.15) return `the tapped card is not in the middle: ${JSON.stringify(k2b)} vs ${JSON.stringify(f.mid)}`;
+	if (!(await page.evaluate(() => document.querySelector(".opc-3d-read")?.textContent.includes("Vessels")))) return "the card flown to should show whole in the panel";
 	const kid = await box("k2-1");
 	const other = await box("k0");
-	if (!kid || kid.dim) return "the tapped card's branch should stay bright";
+	if (kid?.dim) return "the tapped card's branch should stay bright";
 	if (other && !other.dim) return "other branches should be dimmed";
-	// Its children's circle in front of the others (largest scale among siblings: the first child faces us).
 	await page.click(".opc-3d-up");
 	await wait(900);
 	if ((await page.evaluate(() => window.space.focus)) !== "R") return "Up did not go to the mother";
-	// Zoomed far out: chips.
-	await page.evaluate(() => { for (let i = 0; i < 12; i++) document.querySelector(".opc-3d-zoom-out").click(); });
+	// Zoomed far out: no texts to make.
+	await page.evaluate(() => { for (let i = 0; i < 14; i++) document.querySelector(".opc-3d-zoom-out").click(); });
 	await wait();
-	const chips = await page.evaluate(() => [...document.querySelectorAll(".opc-3d-card")].filter((c) => c.style.display !== "none" && c.classList.contains("is-far")).length);
-	if (chips < spec.length - 2) return `zoomed far out, cards should be chips: ${chips}`;
-	// Sphere: the first card in the middle of the others.
-	await page.evaluate(() => { window.spaceOpts.layout = "sphere"; window.space.home(false); });
-	await wait();
+	if ((await box("R"))?.text) return "far away, blocks should be plain";
+	// Options from the bar: one child per face, cone, sphere.
+	await page.click(".opc-3d-home");
+	await wait(800);
+	await page.click(".opc-3d-options");
+	await page.click('[data-choice="faces-kids"]');
+	await wait(900);
+	const faces = await page.evaluate(() => { const b = window.space.blocks.get("R"); return { on: window.spaceOpts.faces, cells: b.cells.map((c) => c.cell.face), high: b.half.y === b.half.x }; });
+	if (!faces.on || new Set(faces.cells).size !== 4 || !faces.high) return `one child per face: four children on four faces of a cube: ${JSON.stringify(faces)}`;
+	await page.click('[data-choice="layout-cone"]');
+	await wait(900);
+	const c0 = await box("R");
+	const c1 = await box("k0");
+	if (await page.evaluate(() => window.spaceOpts.faces)) return "the cone has the same text on every face";
+	if (!c0 || !c1 || !(c0.y < c1.y)) return `the cone hangs from the first card: ${JSON.stringify({ c0, c1 })}`;
+	await page.click('[data-choice="layout-sphere"]');
+	await wait(900);
 	const sr = await box("R");
 	const sides = await Promise.all(["k0", "k1", "k2", "k3"].map(box));
 	const xs = sides.filter(Boolean).map((b) => b.x);
 	if (!sr || !(Math.min(...xs) < sr.x && sr.x < Math.max(...xs))) return `on the sphere the first card should be in the middle: ${JSON.stringify({ sr, xs })}`;
+	await page.click('[data-choice="layout-tree"]');
+	await page.click(".opc-3d-options");
+	await wait(900);
 	// Auto spin: runs while on, stops when off.
 	await page.click(".opc-3d-spin");
 	d0 = await page.evaluate(() => window.space.draws);
@@ -104,4 +137,23 @@ export async function run(page) {
 	await page.keyboard.press("Escape");
 	await wait(200);
 	if (await page.evaluate(() => !!document.querySelector(".opc-3d"))) return "Esc did not close the 3D view";
+	// A big map of long cards opens at once, and a frame costs little.
+	const big = await page.evaluate(() => {
+		const cards = [{ id: "R", text: "Big", x: 0, y: 0, width: 200, height: 60 }];
+		const links = [];
+		for (let i = 0; cards.length < 2000; i++) {
+			cards.push({ id: `n${i}`, text: `Card ${i} ` + "long text of a card ".repeat(40), x: 0, y: i, width: 200, height: 900 });
+			links.push({ id: `e${i}`, fromNode: i < 6 ? "R" : `n${Math.floor(i / 6) - 1}`, toNode: `n${i}` });
+		}
+		const t = performance.now();
+		window.openSpace(cards, links);
+		const open = performance.now() - t;
+		const t1 = performance.now();
+		for (let i = 0; i < 20; i++) {
+			window.space.cam.yaw += 0.03;
+			window.space.draw();
+		}
+		return { open, frame: (performance.now() - t1) / 20, dom: document.querySelectorAll(".opc-3d *").length };
+	});
+	if (big.open > 2500 || big.frame > 12 || big.dom > 200) return `2,000 long cards are slow in space: ${JSON.stringify(big)}`;
 }

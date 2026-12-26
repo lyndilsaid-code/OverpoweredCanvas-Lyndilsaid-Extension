@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { axes, eye, mix, pan, project, type Camera } from "./camera";
+import { cellDirection, faceCells, hitBox } from "./boxes";
+import { parseColor } from "./colors";
+import { SPACE_DEFAULTS, readSpace } from "./options";
+import { plainLines, wrapText } from "./text";
 import { branchOf, layoutSpace, pathTo, type SpaceTree } from "./layout";
 
 const tree = (edges: Record<string, string[]>, tops = ["R"]): SpaceTree => ({ tops, kids: (id) => edges[id] ?? [] });
@@ -94,5 +98,70 @@ describe("camera", () => {
 		expect(project({ x: 0, y: 0, z: 0 }, moved, 400, 300, 1000)!.x).toBeCloseTo(500);
 		const m = mix({ ...c, yaw: 3 }, { ...c, yaw: -3 }, 0.5);
 		expect(Math.abs(Math.cos(m.yaw) + 1)).toBeLessThan(0.02);
+	});
+});
+
+const spaced = (p: ReturnType<typeof layoutSpace>, min: number) => {
+	const pts = [...p.pos.values()];
+	for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) expect(Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y, pts[i]!.z - pts[j]!.z)).toBeGreaterThanOrEqual(min - 1e-6);
+};
+
+describe("tree", () => {
+	it("grows up from the first card, its children in directions of their own", () => {
+		const p = layoutSpace(T, "tree", O);
+		for (const k of ["A", "B", "C"]) expect(p.pos.get(k)!.y).toBeLessThan(p.pos.get("R")!.y);
+		expect(p.grow!.get("A")).not.toEqual(p.grow!.get("B"));
+	});
+	it("no card enters another's room, however uneven the map", () => {
+		const uneven: Record<string, string[]> = { R: ["a", "b", "c"], a: Array.from({ length: 14 }, (_, i) => `a${i}`), a3: ["x", "y"], x: ["z"], z: ["w1", "w2", "w3", "w4", "w5", "w6"], b: ["b1"] };
+		spaced(layoutSpace(tree(uneven), "tree", O), O.cardRoom);
+		const dirs = (g: { x: number; y: number; z: number }, n: number) => faceCells(n, g).map(cellDirection);
+		spaced(layoutSpace(tree(uneven), "tree", { ...O, directions: dirs }), O.cardRoom);
+		spaced(layoutSpace(tree(uneven, ["R", "S", "Q", "V"]), "tree", O), O.cardRoom);
+	});
+});
+
+describe("blocks", () => {
+	const up = { x: 0, y: -1, z: 0 };
+	it("one child per face; the side its own branch comes in by is the last one used", () => {
+		const five = faceCells(5, up);
+		expect(new Set(five.map((c) => c.face)).size).toBe(5);
+		expect(five.map((c) => c.face)).not.toContain(5);
+		expect(five[0]!.face).toBe(4);
+		expect(new Set(faceCells(6, up).map((c) => c.face)).size).toBe(6);
+	});
+	it("more than six children: faces cut into cells, every child a place of its own", () => {
+		const c = faceCells(15, up);
+		expect(new Set(c.map((k) => `${k.face} ${k.col} ${k.row}`)).size).toBe(15);
+		expect(c.every((k) => k.col < k.cols && k.row < k.rows)).toBe(true);
+	});
+	it("a ray meets the block it goes to, not one beside or behind", () => {
+		const half = { x: 10, y: 5, z: 10 };
+		const o = { x: 0, y: 0, z: 100 };
+		expect(hitBox(o, { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 0 }, half)).toBeCloseTo(90);
+		expect(hitBox(o, { x: 0, y: 0, z: -1 }, { x: 30, y: 0, z: 0 }, half)).toBeNull();
+		expect(hitBox(o, { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: 0 }, half)).toBeNull();
+	});
+});
+
+describe("texts and options", () => {
+	const m = (s: string) => s.length;
+	it("wraps words, cuts long ones and marks what is left out", () => {
+		expect(wrapText(["one two three"], 7, 5, m)).toEqual(["one two", "three"]);
+		expect(wrapText(["abcdefghij"], 4, 5, m)).toEqual(["abcd", "efgh", "ij"]);
+		expect(wrapText(["one two three four"], 7, 2, m)).toEqual(["one two", "three…"]);
+		expect(wrapText(["one", "two"], 7, 1, m)).toEqual(["one…"]);
+		expect(plainLines("# Title\n\n- [[Note|a link]] and **bold**\n---")).toEqual(["Title", "a link and bold"]);
+	});
+	it("reads colors as the browser gives them", () => {
+		expect(parseColor("rgb(255, 0, 51)")).toEqual([1, 0, 0.2]);
+		expect(parseColor("color(srgb 0.5 0.25 1)")).toEqual([0.5, 0.25, 1]);
+		expect(parseColor("rgba(0, 0, 0, 0)")).toBeNull();
+	});
+	it("options from before the tree get it once; wrong ones their defaults", () => {
+		expect(readSpace({ layout: "cone", mode: "rooms", cardWidth: 300 })).toMatchObject({ layout: "tree", mode: "rooms", cardWidth: 300 });
+		expect(readSpace({ layout: "cone", texts: "near" }).layout).toBe("cone");
+		expect(readSpace({ layout: "sphere", texts: "all", faces: true }).layout).toBe("tree");
+		expect(readSpace({ turnSpeed: 9000, texts: 3 })).toEqual(SPACE_DEFAULTS);
 	});
 });

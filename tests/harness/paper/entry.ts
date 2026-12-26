@@ -269,7 +269,7 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 };
 
 // 3D view (session 15): the map's cards in space.
-import { SpaceView, type SpaceOptions } from "../../../src/modules/space-3d/view";
+import { SpaceView } from "../../../src/modules/space-3d/view";
 (window as any).openSpace = (spec: any[], edges: any[], start: string | null = null, patch: Partial<SpaceOptions> = {}) => {
 	const c = (window as any).setup(spec);
 	for (const ed of edges) {
@@ -280,7 +280,7 @@ import { SpaceView, type SpaceOptions } from "../../../src/modules/space-3d/view
 	c.zoomToSelection = () => ((window as any).zoomedTo = [...c.selection][0]?.id);
 	document.body.addClass("opc-mod-presentation", "opc-mod-space-3d");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: SpaceOptions = { mode: "map", layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260, ...patch };
+	const opts: SpaceOptions = { ...SPACE_DEFAULTS, ...patch };
 	(window as any).spaceOpts = opts;
 	const view = new SpaceView(ctx.app, ctx, c, () => opts, (p) => Object.assign(opts, p), () => ((window as any).spaceClosed = true), start);
 	(window as any).space = view;
@@ -288,6 +288,7 @@ import { SpaceView, type SpaceOptions } from "../../../src/modules/space-3d/view
 };
 
 // Rooms (session 16): the 3D view's second way.
+import { SPACE_DEFAULTS, type SpaceOptions } from "../../../src/modules/space-3d/options";
 import { RoomsView } from "../../../src/modules/space-3d/rooms-view";
 (window as any).openRooms = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null) => {
 	const c = (window as any).setup(spec);
@@ -300,7 +301,7 @@ import { RoomsView } from "../../../src/modules/space-3d/rooms-view";
 	c.zoomToSelection = () => ((window as any).zoomedTo = [...c.selection][0]?.id);
 	document.body.addClass("opc-mod-presentation", "opc-mod-space-3d");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: SpaceOptions = { mode: "rooms", layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260 };
+	const opts: SpaceOptions = { ...SPACE_DEFAULTS, mode: "rooms" };
 	const view = new RoomsView(ctx.app, ctx, c, () => opts, () => ((window as any).roomsClosed = true), (f) => ((window as any).toMap = f ?? "none"), start);
 	(window as any).rooms = view;
 	return view;

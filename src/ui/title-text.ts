@@ -30,6 +30,11 @@ const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"'
 
 /** A card's title as plain text: no Markdown marks, no HTML tags, links as their text. */
 export function plainTitle(text: string): string {
+	return plainLine(text).slice(0, 80);
+}
+
+/** The first line as plain text, whole. */
+export function plainLine(text: string): string {
 	return titleMarkdown(text)
 		.replace(/\[\[([^\]|]*)\|([^\]]*)\]\]/g, "$2")
 		.replace(/\[\[([^\]]*)\]\]/g, (_, target: string) => target.split("/").pop()!.replace(/#.*$/, ""))
@@ -44,6 +49,5 @@ export function plainTitle(text: string): string {
 		})
 		.replace(/[*_~`=]+/g, "")
 		.replace(/\s+/g, " ")
-		.trim()
-		.slice(0, 80);
+		.trim();
 }

@@ -1085,6 +1085,7 @@ const space3d: TutorialDefinition = {
 		{ module: "space-3d", key: "mode" },
 		{ module: "space-3d", key: "layout" },
 		{ module: "space-3d", key: "autoSpin" },
+		{ module: "space-3d", key: "faces" },
 	],
 	board: (t) => ({
 		nodes: [
@@ -1122,11 +1123,11 @@ const space3d: TutorialDefinition = {
 			body: "tut.sp.fly.body",
 			task: "tut.sp.fly.task",
 			touch: "tut.sp.fly.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>('.opc-3d-card[data-id="sp-b"]') ?? null,
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>('.opc-3d-spot[data-id="sp-b"]') ?? null,
 			check: (rt) => !!spEl(rt)?.querySelector('.opc-3d-crumb[data-id="sp-b"]'),
 			demo: async (rt) => {
 				await openSp(rt);
-				const el = spEl(rt)?.querySelector<HTMLElement>('.opc-3d-card[data-id="sp-b"]');
+				const el = spEl(rt)?.querySelector<HTMLElement>('.opc-3d-spot[data-id="sp-b"]');
 				const stage = spEl(rt)?.querySelector<HTMLElement>(".opc-3d-stage");
 				if (!el || !stage) return;
 				const r = el.getBoundingClientRect();
@@ -1134,6 +1135,21 @@ const space3d: TutorialDefinition = {
 				stage.dispatchEvent(new PointerEvent("pointerdown", at));
 				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
 				await rt.wait(800);
+			},
+		},
+		{
+			title: "tut.sp.opt.title",
+			body: "tut.sp.opt.body",
+			task: "tut.sp.opt.task",
+			touch: "tut.sp.opt.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>('.opc-3d-panel [data-choice="faces-kids"]') ?? spEl(rt)?.querySelector<HTMLElement>(".opc-3d-options") ?? null,
+			check: (rt) => !!spEl(rt)?.querySelector('.opc-3d-panel [data-choice="faces-kids"].is-active'),
+			demo: async (rt) => {
+				await openSp(rt);
+				if (!spEl(rt)?.querySelector(".opc-3d-panel")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-options")?.click();
+				await rt.wait(400);
+				spEl(rt)?.querySelector<HTMLElement>('.opc-3d-panel [data-choice="faces-kids"]')?.click();
+				await rt.wait(900);
 			},
 		},
 		{
