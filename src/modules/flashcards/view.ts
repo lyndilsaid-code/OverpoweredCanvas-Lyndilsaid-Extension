@@ -31,6 +31,9 @@ export interface FlashOptions {
 	cover: "auto" | "marks" | "words";
 	onlyDue: boolean;
 	together: boolean;
+	/** The small map (26 Dec): shown or not, the whole of it or close to the deck. */
+	map: boolean;
+	mapNear: boolean;
 }
 
 /** One border color per mother in a deck (they stay readable on the card's own color). */
@@ -55,7 +58,6 @@ export class FlashView {
 	private revealed = false;
 	/** This round's answers, per card. */
 	private answers = new Map<string, Grade>();
-	private mapOn = false;
 	private zoom = 1;
 	private pinch: { d: number; z: number } | null = null;
 	private touches = new Map<number, { x: number; y: number }>();
@@ -250,7 +252,7 @@ export class FlashView {
 		} else if (o.layout === "columns") this.renderColumns(d, o);
 		else this.renderStack(d);
 		this.mapEl = null;
-		if (this.mapOn) this.renderMap(d);
+		if (o.map) this.renderMap(d);
 	}
 
 	private renderBar(o: FlashOptions): void {
@@ -290,10 +292,7 @@ export class FlashView {
 		);
 		this.button(tools, "layout", o.layout === "stack" ? "layout-grid" : "copy", this.t(o.layout === "stack" ? "flash.layout.columns" : "flash.layout.stack"), () => this.set({ layout: o.layout === "stack" ? "columns" : "stack" }));
 		this.button(tools, "colors", "palette", this.t("flash.colors"), () => this.set({ keepColors: !o.keepColors }), o.keepColors);
-		this.button(tools, "map", "network", this.t("flash.map"), () => {
-			this.mapOn = !this.mapOn;
-			this.render();
-		}, this.mapOn);
+		this.button(tools, "map", "network", this.t("flash.map"), () => this.set({ map: !o.map }), o.map);
 		this.button(tools, "repeat", "rotate-ccw", this.t("flash.repeat"), () => this.restart());
 		this.button(tools, "close", "x", this.t("flash.close"), () => this.close());
 	}
@@ -413,41 +412,70 @@ export class FlashView {
 		if (inner) inner.style.transform = `scale(${this.zoom})`;
 	}
 
-	/** A small picture of the map: every card a box, this deck's cards in their mother's color, the current one outlined. */
+	/**
+	 * A small picture of the map, no texts: every card a box, joined as on the map; this deck's cards
+	 * in their mother's color with the way to them from the top, the current one marked. The whole
+	 * map (the deck's part framed), or close to the deck.
+	 */
 	private renderMap(d: Deck | undefined): void {
-		const { nodes } = mapModel(this.ctx, this.canvas);
-		const list = [...nodes.values()];
-		if (!list.length) return;
-		const minX = Math.min(...list.map((n) => n.x));
-		const minY = Math.min(...list.map((n) => n.y));
-		const w = Math.max(1, Math.max(...list.map((n) => n.x + n.width)) - minX);
-		const h = Math.max(1, Math.max(...list.map((n) => n.y + n.height)) - minY);
-		const W = 220;
-		const H = Math.max(60, Math.min(220, (W * h) / w));
-		const k = Math.min(W / w, H / h);
-		const panel = (this.mapEl = this.el.createDiv({ cls: "opc-fc-map" }));
-		const NS = "http://www.w3.org/2000/svg";
-		const svg = this.el.ownerDocument.createElementNS(NS, "svg");
-		svg.setAttribute("width", String(W));
-		svg.setAttribute("height", String(H));
+		const { nodes, edges } = mapModel(this.ctx, this.canvas);
+		if (!nodes.size) return;
+		const o = this.options();
 		const inDeck = new Map((d?.cards ?? []).map((c) => [c.id, c]));
-		const current = this.options().layout === "stack" ? this.queue[this.pos]?.id : undefined;
-		for (const n of list) {
-			const r = this.el.ownerDocument.createElementNS(NS, "rect");
-			r.setAttribute("x", String((n.x - minX) * k));
-			r.setAttribute("y", String((n.y - minY) * k));
-			r.setAttribute("width", String(Math.max(2, n.width * k)));
-			r.setAttribute("height", String(Math.max(2, n.height * k)));
-			r.setAttribute("rx", "1.5");
-			const c = inDeck.get(n.id);
-			r.setAttribute("class", `opc-fc-map-card${c ? " is-in" : ""}${n.id === current ? " is-current" : ""}`);
-			if (c && d) r.style.fill = this.colorOf(d, c.mother);
-			r.dataset.id = n.id;
-			svg.appendChild(r);
+		const current = o.layout === "stack" ? this.queue[this.pos]?.id : undefined;
+		const motherOf = new Map(edges.map((e) => [e.to, e.from]));
+		const way = new Set<string>();
+		for (const start of current ? [current] : inDeck.keys())
+			for (let id: string | undefined = start; id && !way.has(id); id = motherOf.get(id)) way.add(id);
+		const bounds = (ids: Iterable<string>) => {
+			const list = [...ids].map((id) => nodes.get(id)).filter((n): n is NonNullable<typeof n> => !!n);
+			// Reduced, not spread: a map may have more cards than a call takes arguments.
+			const [x1, y1, x2, y2] = list.reduce((b, n) => [Math.min(b[0]!, n.x), Math.min(b[1]!, n.y), Math.max(b[2]!, n.x + n.width), Math.max(b[3]!, n.y + n.height)], [Infinity, Infinity, -Infinity, -Infinity]) as [number, number, number, number];
+			return { x: x1, y: y1, w: Math.max(1, x2 - x1), h: Math.max(1, y2 - y1) };
+		};
+		const part = inDeck.size ? bounds([...inDeck.keys(), ...(d?.mothers ?? [])]) : null;
+		const near = o.mapNear && !!part;
+		const box = near ? part : bounds(nodes.keys());
+		const pad = Math.max(box.w, box.h) * (near ? 0.12 : 0.03);
+		const panel = (this.mapEl = this.el.createDiv({ cls: "opc-fc-minimap" }));
+		const NS = "http://www.w3.org/2000/svg";
+		const make = (tag: string, attrs: Record<string, string | number>, cls: string) => {
+			const e = this.el.ownerDocument.createElementNS(NS, tag);
+			for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+			e.setAttribute("class", cls);
+			return e;
+		};
+		const svg = make("svg", { viewBox: `${box.x - pad} ${box.y - pad} ${box.w + pad * 2} ${box.h + pad * 2}`, role: "img", "aria-label": this.t("flash.map") }, "opc-fc-map-svg");
+		const mid = (n: { x: number; y: number; width: number; height: number }) => [n.x + n.width / 2, n.y + n.height / 2] as const;
+		let lines = "";
+		let wayLines = "";
+		for (const e of edges) {
+			const [a, b] = [nodes.get(e.from), nodes.get(e.to)];
+			if (!a || !b) continue;
+			const path = `M${mid(a).join(" ")}L${mid(b).join(" ")}`;
+			if (way.has(e.from) && way.has(e.to)) wayLines += path;
+			else lines += path;
 		}
+		svg.append(make("path", { d: lines }, "opc-fc-map-line"), make("path", { d: wayLines }, "opc-fc-map-line is-way"));
+		const top: Element[] = [];
+		for (const n of nodes.values()) {
+			const c = inDeck.get(n.id);
+			const r = make("rect", { x: n.x, y: n.y, width: n.width, height: n.height, "data-id": n.id }, `opc-fc-map-card${c ? " is-in" : ""}${way.has(n.id) ? " is-way" : ""}${n.id === current ? " is-current" : ""}`) as SVGRectElement;
+			if (c && d) r.style.setProperty("--opc-fc-mother", this.colorOf(d, c.mother));
+			if (c || n.id === current) top.push(r);
+			else svg.appendChild(r);
+		}
+		svg.append(...top);
+		if (!near && part) svg.appendChild(make("rect", { x: part.x - pad / 2, y: part.y - pad / 2, width: part.w + pad, height: part.h + pad }, "opc-fc-map-part"));
+		// The current card small on a big map: a ring of a set size on screen shows it anyway.
+		const cur = current ? nodes.get(current) : undefined;
+		if (cur) svg.appendChild(make("path", { d: `M${mid(cur).join(" ")}h0` }, "opc-fc-map-here"));
 		panel.appendChild(svg);
-		const go = panel.createEl("button", { cls: "opc-fc-map-go", text: this.t("flash.showOnMap") });
+		const row = panel.createDiv({ cls: "opc-fc-map-row" });
+		this.button(row, "map-near", near ? "maximize-2" : "scan-search", this.t(near ? "flash.mapWhole" : "flash.mapNear"), () => this.set({ mapNear: !o.mapNear }));
+		const go = row.createEl("button", { cls: "opc-fc-map-go", text: this.t("flash.showOnMap") });
 		go.addEventListener("click", () => this.showOnMap(current ?? d?.cards[0]?.id));
+		this.button(row, "map-hide", "x", this.t("flash.mapHide"), () => this.set({ map: false }));
 	}
 
 	/** Closes the cards and shows this one on the board. */

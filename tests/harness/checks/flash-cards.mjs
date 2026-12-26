@@ -104,11 +104,39 @@ export async function run(page) {
 	await page.click('.opc-fc-cell:has(.opc-fc-card[data-id="A4"]) .opc-fc-known');
 	await wait(300);
 	if (!(await page.evaluate(() => document.querySelector('.opc-fc-card[data-id="A4"]').classList.contains("is-known")))) return "the check on a card in columns did not mark it known";
-	// 5. The small map, and from a card: only its branch.
-	await page.click(".opc-fc-map");
+	// 5. The small map (26 Dec): its button in the bar, no texts, the map's lines, the deck and the way to the current card marked.
+	const map = () =>
+		page.evaluate(() => {
+			const b = document.querySelector("button.opc-fc-map").getBoundingClientRect();
+			const bar = document.querySelector(".opc-fc-bar").getBoundingClientRect();
+			const p = document.querySelector(".opc-fc-minimap");
+			const ids = (sel) => [...(p?.querySelectorAll(sel) ?? [])].map((r) => r.dataset.id).sort().join();
+			return {
+				inBar: b.top >= bar.top && b.bottom <= bar.bottom + 1,
+				cards: p?.querySelectorAll("rect.opc-fc-map-card").length ?? 0,
+				deck: ids(".is-in"), way: ids(".opc-fc-map-card.is-way"), current: ids(".is-current"),
+				lines: (p?.querySelector(".opc-fc-map-line")?.getAttribute("d").match(/M/g) ?? []).length + (p?.querySelector(".opc-fc-map-line.is-way")?.getAttribute("d").match(/M/g) ?? []).length,
+				words: p?.querySelectorAll("text").length ?? 0,
+				box: p?.querySelector("svg").getAttribute("viewBox") ?? "",
+			};
+		});
+	await page.evaluate(() => window.flash.set({ layout: "stack" }));
 	await wait(250);
-	const map = await page.evaluate(() => ({ cards: document.querySelectorAll(".opc-fc-map rect").length, inDeck: document.querySelectorAll(".opc-fc-map rect.is-in").length }));
-	if (map.cards !== spec.length || map.inDeck !== 5) return `the small map does not show the map with this deck's cards: ${JSON.stringify(map)}`;
+	let m = await map();
+	if (!m.inBar) return "the small map's button is not in the bar";
+	if (m.cards !== spec.length || m.lines !== edges.length || m.words) return `the small map does not show the map's shape: ${JSON.stringify(m)}`;
+	const cur = (await st()).current;
+	if (m.deck !== "A1,A2,A3,A4,A5" || m.current !== cur || m.way !== ["A", cur, "R"].sort().join()) return `the small map does not mark the deck and the way to the current card: ${JSON.stringify(m)}`;
+	await page.screenshot({ path: "/tmp/fc-map.png" });
+	const whole = m.box.split(" ").map(Number);
+	await page.click(".opc-fc-map-near");
+	await wait(200);
+	m = await map();
+	if (!(Number(m.box.split(" ")[3]) < whole[3])) return "close to the deck, the small map still shows the whole map";
+	await page.click("button.opc-fc-map");
+	await wait(200);
+	if ((await map()).cards || (await page.evaluate(() => window.flashOpts.map)) !== false) return "the button did not hide the small map (and keep it so)";
+	await page.click("button.opc-fc-map");
 	await open({}, "B");
 	await wait(300);
 	s = await st();

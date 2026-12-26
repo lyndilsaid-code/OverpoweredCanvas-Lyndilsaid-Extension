@@ -213,7 +213,8 @@ body.opc-mod-flashcards .opc-fc-zoom {
 	background: var(--background-primary);
 }
 /* The small map: every card a box, the deck's in their mother's color. */
-body.opc-mod-flashcards .opc-fc-map {
+/* The button is .opc-fc-map: the panel needs a name of its own (it once took the button off the bar). */
+body.opc-mod-flashcards .opc-fc-minimap {
 	position: absolute;
 	right: var(--size-4-3);
 	bottom: var(--size-4-3);
@@ -221,16 +222,63 @@ body.opc-mod-flashcards .opc-fc-map {
 	display: flex;
 	flex-direction: column;
 	gap: var(--size-4-1);
+	box-sizing: border-box;
+	width: min(280px, 45%);
 	padding: var(--size-4-2);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 	background: var(--background-primary);
 	box-shadow: var(--shadow-s);
 }
-body.opc-mod-flashcards .opc-fc-map-card {
-	fill: var(--background-modifier-border);
+body.opc-mod-flashcards .opc-fc-map-svg {
+	width: 100%;
+	height: min(200px, 28vh);
 }
-body.opc-mod-flashcards .opc-fc-map-card.is-current {
-	stroke: var(--text-normal);
+body.opc-mod-flashcards .opc-fc-map-svg * {
+	vector-effect: non-scaling-stroke;
+}
+body.opc-mod-flashcards .opc-fc-map-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+body.opc-mod-flashcards .opc-fc-map-go {
+	flex: 1;
+}
+body.opc-mod-flashcards .opc-fc-map-line {
+	fill: none;
+	stroke: var(--background-modifier-border-hover, #bbb);
+	stroke-width: 1;
+}
+body.opc-mod-flashcards .opc-fc-map-line.is-way {
+	stroke: var(--interactive-accent);
 	stroke-width: 2;
+}
+body.opc-mod-flashcards .opc-fc-map-card {
+	fill: var(--background-modifier-border-hover, #bbb);
+	stroke: var(--background-modifier-border-hover, #bbb);
+	stroke-width: 1;
+}
+body.opc-mod-flashcards .opc-fc-map-card.is-way {
+	fill: var(--interactive-accent);
+	stroke: var(--interactive-accent);
+}
+/* A stroke of its color: a card is never thinner than that, however big the map. */
+body.opc-mod-flashcards .opc-fc-map-card.is-in {
+	fill: var(--opc-fc-mother);
+	stroke: var(--opc-fc-mother);
+	stroke-width: 3;
+}
+body.opc-mod-flashcards .opc-fc-map-part {
+	fill: none;
+	stroke: var(--text-muted);
+	stroke-width: 1;
+	stroke-dasharray: 4 3;
+}
+body.opc-mod-flashcards .opc-fc-map-here {
+	fill: none;
+	stroke: var(--text-normal);
+	stroke-width: 14;
+	stroke-linecap: round;
+	opacity: 0.55;
 }

@@ -128,7 +128,8 @@ back) schedule it by spaced repetition, kept on the card; *again* comes back in 
 time on its deck (the next ones' outlines under it, its mother's name above) or **all the cards in columns**
 (top to bottom, then left to right, cards per column settable) with a check and a cross each, zoomable;
 outline or random order (shuffle again), previous / next deck and the list of decks, keep or drop the
-cards' own colors, a small map of where the deck's cards are (**Show on the map**), repeat the deck.
+cards' own colors, a small map without texts in a corner, shown or hidden by its button: the deck's cards in color, the way to the current card and
+where it is, the whole map or close to the deck (**Show on the map** goes there), repeat the deck.
 
 **Grid pages** (Lyndilsaid Extension) — **Lay out as grids on pages** (card menu or command palette) lays a
 map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid: the card is its
