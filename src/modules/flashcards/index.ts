@@ -7,7 +7,7 @@ import { FlashView, type FlashOptions } from "./view";
 
 type FlashSettings = FlashOptions;
 
-const DEFAULTS: FlashSettings = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false };
+const DEFAULTS: FlashSettings = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, map: true, mapNear: false };
 
 /**
  * Flash cards (23 Dec spec, session 13): a map's cards studied in decks, with spaced repetition.
@@ -34,6 +34,8 @@ export const flashcardsModule = defineModule<FlashSettings>({
 			cover: s.cover === "marks" || s.cover === "words" ? s.cover : "auto",
 			onlyDue: typeof s.onlyDue === "boolean" ? s.onlyDue : defaults.onlyDue,
 			together: typeof s.together === "boolean" ? s.together : defaults.together,
+			map: typeof s.map === "boolean" ? s.map : defaults.map,
+			mapNear: typeof s.mapNear === "boolean" ? s.mapNear : defaults.mapNear,
 		};
 	},
 
@@ -95,6 +97,7 @@ export const flashcardsModule = defineModule<FlashSettings>({
 				.onChange((v) => void ctx.updateSettings({ cover: v as FlashSettings["cover"] })),
 		);
 		new Setting(el).setName(ctx.t("flash.colors")).addToggle((t) => t.setValue(ctx.settings.keepColors).onChange((v) => void ctx.updateSettings({ keepColors: v })));
+		new Setting(el).setName(ctx.t("flash.map")).addToggle((t) => t.setValue(ctx.settings.map).onChange((v) => void ctx.updateSettings({ map: v })));
 		new Setting(el).setName(ctx.t("flash.perColumn")).addSlider((s) => s.setLimits(1, 12, 1).setDynamicTooltip().setValue(ctx.settings.perColumn).onChange((v) => void ctx.updateSettings({ perColumn: v })));
 		new Setting(el).setName(ctx.t("flash.onlyDue")).addToggle((t) => t.setValue(ctx.settings.onlyDue).onChange((v) => void ctx.updateSettings({ onlyDue: v })));
 	},
