@@ -498,7 +498,7 @@ shows **Before**, **Sibling** or **Child**. **To another page, with all that is 
 a page of its own at the note's end (view only) or into a new note, with a link after the line and a link back.
 **Text across blocks**: hold a word and drag over the other lines (or drag with the mouse): two handles change the
 selection letter by letter, and a bar copies, cuts, replaces, deletes, makes bold or highlights exactly those words;
-from an open block, **Go on into other lines** turns its selection into this one. The **Select lines** tool draws a lasso to act on many lines at once.
+from an open block, dragging an end of the chosen words (or **Go on into other lines**) turns them into this selection. The **Select lines** tool draws a lasso to act on many lines at once.
 Converted parts: a heading's section, an item with its sub-items, chosen lines, or a start mark to an end line can be
 shown as a **mind map**, **radial map**, **fishbone**, **tree**, **diagram** (boxes and arrows, our own, not Mermaid),
 **table by levels**, **table with a column per branch**, **grid of boxes** or **zoom grid**; the note's text does not change (kept
