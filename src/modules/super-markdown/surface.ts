@@ -254,6 +254,8 @@ const MIN_ZOOM = 0.05;
 const TAP_SLOP = 8;
 /** Holding a block this long (ms) without moving picks it up to move it. */
 const HOLD_MS = 450;
+/** How long a selection dragged in an open block stays still before it can go on into other blocks. */
+const SETTLE_MS = 350;
 /** Item indent per level and the room for its bullet (em). */
 const ITEM_INDENT = 1.6;
 /** Pictures that can be drawn on (embedded in a line). */
@@ -1695,9 +1697,46 @@ export class MdSurface {
 			box.setAttr("aria-label", this.host.t("superMd.editor"));
 			ta.onInput(() => this.growEditor());
 			// Session 8: the words chosen in the editor are kept a moment (the Annotate button takes them after the editor closes).
+			// 26 Dec: the tablet's own handles cannot leave the editor. Words just chosen stay in it (to type
+			// over them); once their ends are dragged, the selection goes on with handles that reach other blocks.
+			let byTouch = false;
+			let down = false;
+			let first = "";
+			let settle = 0;
+			const stay = () => window.clearTimeout(settle);
+			const follow = () => {
+				const now = ta.selectionEnd > ta.selectionStart ? `${ta.selectionStart}-${ta.selectionEnd}` : "";
+				if (!now || !first) {
+					stay();
+					first = now;
+					return;
+				}
+				if (now === first || !byTouch) return;
+				first = now;
+				stay();
+				const go = () => {
+					if (this.editor?.ta !== ta || this.flowing) return;
+					if (down) settle = window.setTimeout(go, SETTLE_MS);
+					else void this.selFromEditor();
+				};
+				settle = window.setTimeout(go, SETTLE_MS);
+			};
+			box.addEventListener("pointerdown", (e) => {
+				byTouch = e.pointerType !== "mouse";
+				down = true;
+			}, true);
+			for (const type of ["pointerup", "pointercancel"] as const) box.addEventListener(type, () => (down = false), true);
+			box.addEventListener("keydown", () => {
+				byTouch = false;
+				stay();
+			}, true);
+			ta.onInput(stay);
 			const keepSel = () => {
 				const ed = this.editor;
-				if (ed?.ta === ta) this.renderSelBar();
+				if (ed?.ta === ta) {
+					this.renderSelBar();
+					follow();
+				}
 				if (!ed || ed.ta !== ta || typeof ed.index !== "number" || ed.last !== undefined || ta.selectionStart >= ta.selectionEnd) return;
 				this.editSel = { index: ed.index, start: ta.selectionStart, end: ta.selectionEnd, text: ta.value, at: Date.now() };
 			};
@@ -3244,6 +3283,7 @@ export class MdSurface {
 		const { selectionStart: a, selectionEnd: z, value } = ed.ta;
 		const i = ed.index;
 		await this.commitEdit();
+		this.el.ownerDocument.getSelection()?.removeAllRanges();
 		const b = this.blocks[i];
 		const shown = this.shownOf(i);
 		if (!b || shown === null || !value.startsWith(b.text.trimEnd())) return;

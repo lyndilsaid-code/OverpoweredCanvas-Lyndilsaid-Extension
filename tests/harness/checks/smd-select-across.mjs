@@ -65,6 +65,39 @@ export async function run(page) {
 	await hand.tap(await at("Last"));
 	await wait();
 	if (await page.evaluate(() => !!window.smd.textSel)) return "a tap elsewhere did not clear the selection";
+	// 4b. From inside an open block: words chosen in the editor can be typed over; once an end is
+	// dragged, the selection goes on into the other blocks by its handles, with no button.
+	const inside = async () => {
+		await open();
+		await hand.tap(await at("Second"));
+		await wait();
+		await hand.tap(await at("Second"));
+		await wait();
+		const box = await page.evaluate(() => { const r = document.querySelector(".opc-smd-editor")?.getBoundingClientRect(); return r ? { x: r.left + 30, y: r.top + 12 } : null; });
+		if (!box) return false;
+		await wait(600);
+		await hand.tap(box);
+		await wait(100);
+		await page.evaluate(() => { const ta = document.querySelector(".opc-smd-editor"); ta.setSelectionRange(2, 8); });
+		await wait(700);
+		return true;
+	};
+	if (!(await inside())) return "a second tap did not open the block";
+	if (await page.evaluate(() => !document.querySelector(".opc-smd-editor"))) return "choosing a word in an open block closed its editor";
+	await page.keyboard.type("Other");
+	await page.keyboard.press("Escape");
+	await wait();
+	if ((await file()) !== note.replace("Second", "Other")) return `typing over a word chosen in an open block is wrong: ${JSON.stringify(await file())}`;
+	await inside();
+	await page.evaluate(() => document.querySelector(".opc-smd-editor").setSelectionRange(2, 13));
+	await wait(900);
+	const end = await page.evaluate(() => { const h = document.querySelector(".opc-smd-selhandle.is-end.is-shown"); const r = h?.getBoundingClientRect(); return r ? { x: r.left, y: r.top + r.height / 2 } : null; });
+	if (!end) return "words dragged longer in an open block did not go on as a selection that reaches other blocks";
+	await hand.drag(end, await at("paragraph", 1));
+	await wait();
+	await click(".opc-smd-sel-copy");
+	copied = await page.evaluate(() => window.md.copied);
+	if (copied !== "- Second item\n\t- Child **item** deep\n\nA paragraph" || (await file()) !== note) return `from an open block into the next ones, the selection is wrong: ${JSON.stringify([copied, await file()])}`;
 	// 5. A mouse drags over words, no hold; Delete removes them.
 	await open();
 	const a = await at("Second", 0), z = await at("Child", 1);
