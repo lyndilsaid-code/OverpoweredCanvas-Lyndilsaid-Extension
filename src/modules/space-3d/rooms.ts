@@ -62,6 +62,8 @@ export interface RoomExtras {
 	back?: { id: string; w: number; h: number };
 	/** Cards that are doors (they have children of their own). */
 	isDoor?: (id: string) => boolean;
+	/** A card's own width (default: the view's card width). */
+	wide?: (id: string) => number;
 }
 
 /**
@@ -105,10 +107,10 @@ export function doorSize(cardWidth: number): { w: number; h: number } {
  * to the floor. The boards of a wall stand side by side in the cards' order.
  */
 export function layoutRoom(walls: string[][], height: (id: string) => number, o: RoomSizes, extras: RoomExtras = {}): Room {
-	const cw = o.cardWidth;
-	const door = doorSize(cw);
+	const wide1 = extras.wide ?? (() => o.cardWidth);
+	const door = doorSize(o.cardWidth);
 	const apart = o.gap * 1.5;
-	type Panel = { w: number; h: number; rows?: string[][]; heights?: number[]; box?: string; sign?: boolean };
+	type Panel = { w: number; h: number; rows?: string[][]; heights?: number[]; cols?: number[]; box?: string; sign?: boolean };
 	const boxed = (id: string, h: number, w: number): Panel => ({ w: Math.max(w, door.w) + 2 * BOARD_PAD, h: BOARD_PAD + h + CELL_GAP + door.h, box: id });
 	const panels = walls.map((wall, k) => {
 		const out: Panel[] = [];
@@ -120,14 +122,16 @@ export function layoutRoom(walls: string[][], height: (id: string) => number, o:
 			for (let i = 0; i < run.length; i += cols) rows.push(run.slice(i, i + cols));
 			const heights = rows.map((r) => Math.max(...r.map(height)));
 			const sum = heights.reduce((a, b) => a + b + CELL_GAP, -CELL_GAP);
-			out.push({ w: Math.min(cols, run.length) * (cw + CELL_GAP) - CELL_GAP + 2 * BOARD_PAD, h: sum + 2 * BOARD_PAD, rows, heights });
+			// Every column as wide as its widest card.
+			const across = rows[0]!.map((_, j) => Math.max(...rows.map((r) => (r[j] === undefined ? 0 : wide1(r[j]!)))));
+			out.push({ w: across.reduce((a, b) => a + b + CELL_GAP, -CELL_GAP) + 2 * BOARD_PAD, h: sum + 2 * BOARD_PAD, rows, heights, cols: across });
 			run = [];
 		};
 		for (const id of wall) {
 			if (!extras.isDoor?.(id)) run.push(id);
 			else {
 				flush();
-				out.push(boxed(id, height(id), cw));
+				out.push(boxed(id, height(id), wide1(id)));
 			}
 		}
 		flush();
@@ -148,7 +152,7 @@ export function layoutRoom(walls: string[][], height: (id: string) => number, o:
 			top = Math.min(top, v);
 			room.boards.push({ wall: k, u, v, w: p.w, h: p.h, ...(p.box && !p.sign ? { id: p.box } : {}) });
 			if (p.box) {
-				const w = p.sign ? extras.back!.w : cw;
+				const w = p.sign ? extras.back!.w : wide1(p.box);
 				const slot: Slot = { id: p.box, wall: k, u: u + (p.w - w) / 2, v: v + BOARD_PAD, w, h: p.h - BOARD_PAD - CELL_GAP - door.h };
 				if (p.sign) room.back = slot;
 				else room.slots.push(slot);
@@ -156,7 +160,11 @@ export function layoutRoom(walls: string[][], height: (id: string) => number, o:
 			} else {
 				let y = v + BOARD_PAD;
 				p.rows!.forEach((r, i) => {
-					r.forEach((id, j) => room.slots.push({ id, wall: k, u: u + BOARD_PAD + j * (cw + CELL_GAP), v: y, w: cw, h: p.heights![i]! }));
+					let x = u + BOARD_PAD;
+					r.forEach((id, j) => {
+						room.slots.push({ id, wall: k, u: x, v: y, w: p.cols![j]!, h: p.heights![i]! });
+						x += p.cols![j]! + CELL_GAP;
+					});
 					y += p.heights![i]! + CELL_GAP;
 				});
 			}

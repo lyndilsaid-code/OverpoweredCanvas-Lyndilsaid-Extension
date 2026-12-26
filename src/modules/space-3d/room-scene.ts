@@ -10,6 +10,7 @@ import type { CardFaces } from "../presentation/card-face";
 import type { Rgb } from "./boxes";
 import { NEAR, axes, project, type Camera } from "./camera";
 import { cssOf, type BlockPaint } from "./colors";
+import type { FaceSize } from "./face-size";
 import type { Vec3 } from "./layout";
 import { HALL, WALLS, fromWall, layoutRoom, quadMatrix, wallCorners, wallPoint, wallsOf, type Room, type Slot } from "./rooms";
 
@@ -18,8 +19,6 @@ const MARGIN = 110;
 /** How far a board, and the cards on it, stand off the wall. */
 const BOARD_OFF = 16;
 const CARD_OFF = 30;
-/** Longest text shown in a box's head (its room shows the whole card). */
-const HEAD_MAX = 300;
 const MINI_MAX = 6;
 /** Cards filled per frame, and the longest a door waits for its room. */
 const FILL = 8;
@@ -32,9 +31,13 @@ export interface SceneHost {
 	readonly faces: CardFaces;
 	readonly paint: BlockPaint;
 	cardWidth(): number;
+	/** How wide a card is on the board, and here as a share of the card width. */
+	sizeOf(id: string): FaceSize;
 	kidsOf(id: string): string[];
 	above(id: string): string | null;
 	titleOf(id: string): string;
+	/** Its first line, whole. */
+	nameOf(id: string): string;
 	stored(): Record<string, string[][]>;
 	node(id: string): CanvasNodeLike | undefined;
 	t(key: I18nKey, vars?: Record<string, string>): string;
@@ -54,8 +57,10 @@ export interface Look {
 
 interface Face {
 	el: HTMLElement;
-	mini?: HTMLElement;
+	/** Its height on the wall. */
 	h: number;
+	/** How much smaller it hangs than it is laid out (as on the board). */
+	k: number;
 	last: string;
 	shown: boolean;
 	edge: string;
@@ -87,6 +92,9 @@ export function trace(g: CanvasRenderingContext2D, pts: readonly Pt[]): boolean 
 	return true;
 }
 
+/** What measures a card again. */
+const measures = new WeakMap<HTMLElement, () => void>();
+
 export class RoomScene {
 	readonly el: HTMLElement;
 	readonly cards = new Map<string, Face>();
@@ -105,6 +113,9 @@ export class RoomScene {
 	private frame = 0;
 	private timer = 0;
 	private readonly limit: number;
+	private readonly grown = new ResizeObserver((all) => {
+		for (const e of all) if (e.contentRect.width) measures.get((e.target as HTMLElement).closest<HTMLElement>(".opc-room-card")!)?.();
+	});
 	private colors: { wall: string[]; floor: string; ceiling: string; line: string; tile: string; board: string; side: string; frame: string };
 
 	constructor(
@@ -142,8 +153,9 @@ export class RoomScene {
 		const up = host.above(id);
 		if (up !== null) {
 			const el = this.el.createDiv({ cls: "opc-room-card opc-room-back", attr: { "data-id": BACK_ID } });
-			el.createDiv({ cls: "opc-room-back-text", text: host.t("space.backTo", { name: up === HALL ? host.t("space.hall") : host.titleOf(up) }) });
-			this.cards.set(BACK_ID, { el, h: 64, last: "", shown: true, edge: this.colors.frame });
+			el.createDiv({ cls: "opc-room-back-text", text: host.t("space.backTo", { name: up === HALL ? host.t("space.hall") : host.nameOf(up) }) });
+			el.style.width = `${host.cardWidth()}px`;
+			this.cards.set(BACK_ID, { el, h: Math.max(64, el.scrollHeight + 6), k: 1, last: "", shown: true, edge: this.colors.frame });
 			this.leaf(BACK_ID, "", "log-out");
 		}
 		this.limit = window.setTimeout(() => (this.ready = true), READY_MS);
@@ -156,6 +168,7 @@ export class RoomScene {
 		cancelAnimationFrame(this.frame);
 		window.clearTimeout(this.timer);
 		window.clearTimeout(this.limit);
+		this.grown.disconnect();
 		this.owner.unload();
 		this.el.remove();
 		for (const l of this.leaves.values()) l.el.remove();
@@ -180,7 +193,7 @@ export class RoomScene {
 		setIcon(sign.createSpan(), icon);
 		if (count) sign.createSpan({ text: count });
 		el.createDiv({ cls: "opc-room-leaf-knob" });
-		this.leaves.set(id, { el, h: 0, last: "", shown: true, edge: "" });
+		this.leaves.set(id, { el, h: 0, k: 1, last: "", shown: true, edge: "" });
 	}
 
 	private make(id: string, cls: string): void {
@@ -189,20 +202,26 @@ export class RoomScene {
 		if (!n) return;
 		const kids = cls ? [] : host.kidsOf(id);
 		const el = this.el.createDiv({ cls: `opc-columns-card opc-room-card ${cls}`, attr: { dir: "auto", "data-id": id } });
-		el.style.width = `${cls ? this.titleWidth() : host.cardWidth()}px`;
-		const face: Face = { el, h: 80, last: "", shown: true, edge: cssOf(blend(host.paint.of(n).edge, [0, 0, 0], 0.25)) };
+		// Laid out as wide as on the board, then hung smaller as a whole: the text breaks as it does there.
+		const natural = host.sizeOf(id).natural;
+		const k = (cls ? this.titleWidth() : this.wide(id)) / natural;
+		el.style.width = `${natural}px`;
+		el.style.fontSize = `${host.faces.canvasFontSize()}px`;
+		const face: Face = { el, h: 80, k, last: "", shown: true, edge: cssOf(blend(host.paint.of(n).edge, [0, 0, 0], 0.25)) };
 		this.cards.set(id, face);
+		let mini: HTMLElement | null = null;
 		if (kids.length) {
 			// A box: what its room holds, small, as the grid shows a card's own grid.
 			el.addClass("is-door");
-			face.mini = el.createDiv({ cls: "opc-room-mini" });
+			mini = createDiv({ cls: "opc-room-mini" });
 			for (const k of kids.slice(0, MINI_MAX)) {
 				const c = host.node(k);
-				const cell = face.mini.createDiv({ cls: "opc-room-mini-cell", text: host.titleOf(k), attr: { dir: "auto" } });
+				const cell = mini.createDiv({ cls: "opc-room-mini-cell", text: host.nameOf(k), attr: { dir: "auto" } });
+				cell.toggleClass("is-long", (cell.textContent ?? "").length > 48);
 				const look = c && host.paint.of(c);
 				if (look?.own) cell.style.borderColor = cssOf(look.edge);
 			}
-			if (kids.length > MINI_MAX) face.mini.createDiv({ cls: "opc-room-mini-more", text: `+${kids.length - MINI_MAX}` });
+			if (kids.length > MINI_MAX) mini.createDiv({ cls: "opc-room-mini-more", text: `+${kids.length - MINI_MAX}` });
 			this.leaf(id, String(kids.length), "door-open");
 		}
 		this.waiting++;
@@ -210,18 +229,31 @@ export class RoomScene {
 			const font = host.faces.canvasFontSize();
 			const pending = host.faces.fill(el, n, { actual: false, font, canvasFont: font }, this.owner);
 			host.faces.tintBackground(el);
+			// Under the text, so a longer name moves it down.
+			if (mini) el.append(mini);
 			const measure = () => {
 				if (this.gone) return;
-				el.style.height = "";
-				const mini = face.mini?.offsetHeight ?? 0;
-				el.style.paddingBottom = mini ? `${mini + 8}px` : "";
-				const h = Math.max(48, el.scrollHeight || 80);
-				face.h = mini ? Math.min(h, HEAD_MAX + mini) : h;
-				this.waiting--;
+				// A wall behind you is not drawn: its cards are shown for the time it takes to measure them.
+				const { height: was, display } = el.style;
+				el.style.height = el.style.display = "";
+				const h = Math.max(24, (el.scrollHeight || 80) * face.k);
+				el.style.height = was;
+				el.style.display = display;
+				if (Math.abs(h - face.h) < 1) return;
+				face.h = h;
 				this.soon();
 			};
-			if (pending) void pending.then(() => requestAnimationFrame(measure), () => requestAnimationFrame(measure));
-			else requestAnimationFrame(measure);
+			const first = () => {
+				if (this.gone) return;
+				measure();
+				this.waiting--;
+				this.soon();
+				// A picture or a font that comes later makes the text longer: hung again, never over what is under it.
+				this.grown.observe(el.querySelector(".opc-columns-body") ?? el);
+				measures.set(el, measure);
+			};
+			if (pending) void pending.then(() => requestAnimationFrame(first), () => requestAnimationFrame(first));
+			else requestAnimationFrame(first);
 		});
 	}
 
@@ -233,6 +265,10 @@ export class RoomScene {
 	}
 
 	// ---------- where they hang ----------
+
+	private wide(id: string): number {
+		return Math.round(this.host.cardWidth() * this.host.sizeOf(id).wide);
+	}
 
 	private titleWidth(): number {
 		return Math.round(this.host.cardWidth() * 1.8);
@@ -246,11 +282,12 @@ export class RoomScene {
 			title: title && { id: this.id, w: this.titleWidth(), h: title.h },
 			back: back && { id: BACK_ID, w: cardWidth, h: back.h },
 			isDoor: (c) => this.leaves.has(c),
+			wide: (c) => this.wide(c),
 		});
 		const size = (f: Face | undefined, s: Slot) => {
 			if (!f) return;
-			f.el.style.width = `${s.w}px`;
-			f.el.style.height = `${s.h}px`;
+			f.el.style.width = `${s.w / f.k}px`;
+			f.el.style.height = `${s.h / f.k}px`;
 			f.last = "";
 		};
 		for (const s of [...room.slots, room.title, room.back]) if (s) size(this.cards.get(s.id), s);
@@ -377,7 +414,7 @@ function map(f: Face, w: number, h: number, corners: Vec3[] | null, k: Look): vo
 		f.el.style.display = off ? "none" : "";
 	}
 	if (off) return;
-	const tf = quadMatrix(w, h, pr as Pt[]);
+	const tf = quadMatrix(w / f.k, h / f.k, pr as Pt[]);
 	if (tf === f.last) return;
 	f.last = tf;
 	f.el.style.transform = tf;

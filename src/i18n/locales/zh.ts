@@ -500,6 +500,8 @@ export const zh: Record<I18nKey, string> = {
 	"flash.count": "第 {i} / {n} 张 · 第 {k} / {d} 组",
 	"flash.prevDeck": "上一组",
 	"flash.nextDeck": "下一组",
+	"flash.prevCard": "上一张卡片",
+	"flash.nextCard": "下一张卡片",
 	"flash.decks": "卡组",
 	"flash.together": "所有卡组一起",
 	"flash.grouping": "卡片分组",

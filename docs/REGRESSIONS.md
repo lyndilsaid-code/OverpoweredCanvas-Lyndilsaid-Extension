@@ -128,3 +128,4 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | smd-packed-outline | Enhanced Markdown (26 Dec): a note with its first level as plain lines (from a map) shows each of them as a line of its own at the first level |
 | smd-marks-elsewhere | Enhanced Markdown (26 Dec): a note's word marks on its cards, in reading view and on flash cards: the right words, no word moved, in proportion to the font |
 | `src/core/settings-now.test.ts` | A setting changed by a tap is in force at once, before it is written (24 and 26 Dec: icons and view one step apart in every module) |
+| space-card-text | 3D view (26 Dec): cards keep their board shape, line breaks and formatting on blocks and in rooms, long texts are whole (no …), a door sign's name never lies over the small cards; flash cards: arrows back and forward in the deck |

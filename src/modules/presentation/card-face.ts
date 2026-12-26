@@ -111,6 +111,12 @@ export class CardFaces {
 		return pending;
 	}
 
+	/** What a card's text looks like (font, size, alignment), as one text: the same as long as nothing of it changed. */
+	looksOf(node: CanvasNodeLike): string {
+		const { align, fontFamily, font, fontWeight, fontSize } = this.ctx.data.node(node).get();
+		return JSON.stringify([align, fontFamily, font, fontWeight, fontSize]);
+	}
+
 	/** Text size of the canvas's cards, so a view reads like the board (its CSS classes too). */
 	canvasFontSize(): number {
 		const shown = [...this.canvas.nodes.values()].find((n) => n.nodeEl.isConnected && nodeType(n) === "text" && !n.nodeEl.hasAttribute("data-opc-font-size") && n.contentEl?.querySelector(".markdown-preview-view")?.isConnected);

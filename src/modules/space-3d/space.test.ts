@@ -3,7 +3,7 @@ import { axes, eye, mix, pan, project, type Camera } from "./camera";
 import { cellDirection, faceCells, hitBox } from "./boxes";
 import { parseColor } from "./colors";
 import { SPACE_DEFAULTS, readSpace } from "./options";
-import { plainLines, wrapText } from "./text";
+import { faceSizes } from "./face-size";
 import { branchOf, layoutSpace, pathTo, type SpaceTree } from "./layout";
 
 const tree = (edges: Record<string, string[]>, tops = ["R"]): SpaceTree => ({ tops, kids: (id) => edges[id] ?? [] });
@@ -146,12 +146,12 @@ describe("blocks", () => {
 
 describe("texts and options", () => {
 	const m = (s: string) => s.length;
-	it("wraps words, cuts long ones and marks what is left out", () => {
-		expect(wrapText(["one two three"], 7, 5, m)).toEqual(["one two", "three"]);
-		expect(wrapText(["abcdefghij"], 4, 5, m)).toEqual(["abcd", "efgh", "ij"]);
-		expect(wrapText(["one two three four"], 7, 2, m)).toEqual(["one two", "three…"]);
-		expect(wrapText(["one", "two"], 7, 1, m)).toEqual(["one…"]);
-		expect(plainLines("# Title\n\n- [[Note|a link]] and **bold**\n---")).toEqual(["Title", "a link and bold"]);
+	it("gives each card its shape on the board, and room for all of its text", () => {
+		const s = faceSizes([["a", { w: 300, h: 100 }], ["b", { w: 600, h: 200 }], ["c", { w: 300, h: 3000 }], ["d", { w: 100, h: 20 }]]);
+		expect(s.get("a")).toEqual({ natural: 300, wide: 1, high: 100 / 300 });
+		expect(s.get("b")!.wide).toBe(1.4);
+		expect(s.get("c")!.high).toBe(1.25);
+		expect(s.get("d")).toMatchObject({ natural: 120, wide: 0.7 });
 	});
 	it("reads colors as the browser gives them", () => {
 		expect(parseColor("rgb(255, 0, 51)")).toEqual([1, 0, 0.2]);

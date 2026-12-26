@@ -311,3 +311,7 @@ import { RoomsView } from "../../../src/modules/space-3d/rooms-view";
 import { dressMarks, placeMarks } from "../../../src/modules/super-markdown/word-marks";
 import { cover } from "../../../src/modules/flashcards/cloze";
 Object.assign(window as any, { wordMarks: { dressMarks, placeMarks, cover } });
+
+// How a card is read and painted for the 3D blocks.
+import { paintSheet, readSheet } from "../../../src/modules/space-3d/sheet";
+Object.assign(window as any, { sheets: { readSheet, paintSheet } });

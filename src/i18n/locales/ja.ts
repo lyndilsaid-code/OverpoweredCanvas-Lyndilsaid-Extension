@@ -500,6 +500,8 @@ export const ja: Record<I18nKey, string> = {
 	"flash.count": "カード {i} / {n} · デッキ {k} / {d}",
 	"flash.prevDeck": "前のデッキ",
 	"flash.nextDeck": "次のデッキ",
+	"flash.prevCard": "前のカード",
+	"flash.nextCard": "次のカード",
 	"flash.decks": "デッキ",
 	"flash.together": "すべてのデッキをまとめて",
 	"flash.grouping": "カードのまとめ方",

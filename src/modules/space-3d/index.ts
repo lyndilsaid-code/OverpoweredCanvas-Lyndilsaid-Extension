@@ -1,4 +1,5 @@
 import { Setting } from "obsidian";
+import { sideButton } from "../../ui/side-button";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
@@ -74,9 +75,13 @@ export const space3dModule = defineModule<SpaceSettings>({
 		ctx.on("edge-added", (e) => soon(e.canvas));
 		ctx.on("edge-removed", (e) => soon(e.canvas));
 		ctx.on("history-apply", (c) => soon(c));
-		ctx.onCanvas((canvas) => () => {
-			open.get(canvas)?.destroy();
-			open.delete(canvas);
+		ctx.onCanvas((canvas) => {
+			const remove = sideButton(canvas, { cls: "opc-3d-control", icon: "box", label: ctx.t("space.command"), run: () => show(canvas, selected(canvas)?.id ?? null) });
+			return () => {
+				remove();
+				open.get(canvas)?.destroy();
+				open.delete(canvas);
+			};
 		});
 		ctx.register(() => {
 			for (const v of open.values()) v.destroy();

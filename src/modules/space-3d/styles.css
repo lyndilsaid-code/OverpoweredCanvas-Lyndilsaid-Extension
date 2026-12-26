@@ -110,6 +110,24 @@ body.opc-mod-space-3d .opc-3d-canvas {
 	width: 100%;
 	height: 100%;
 }
+/* Cards rendered out of sight, to be painted on the blocks (see sheet.ts). */
+body.opc-mod-space-3d .opc-3d-sheets {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d .opc-3d-sheet.opc-columns-card {
+	position: absolute;
+	margin: 0;
+	border-color: transparent;
+	opacity: 1;
+	overflow-wrap: break-word;
+}
 /* Where a card of a small map shows (nothing to see: for screen readers and tutorials). */
 body.opc-mod-space-3d .opc-3d-spot {
 	position: absolute;
@@ -215,9 +233,9 @@ body.opc-mod-space-3d .opc-3d-stage.is-moving :is(.opc-room-card, .opc-room-leaf
 body.opc-mod-space-3d .opc-3d .opc-room-card {
 	background: var(--background-primary);
 	border-radius: 4px;
+	overflow-wrap: break-word;
 }
 body.opc-mod-space-3d .opc-3d .opc-room-card.is-title {
-	font-size: 1.4em;
 	font-weight: var(--font-semibold);
 	text-align: center;
 	cursor: default;
@@ -227,29 +245,28 @@ body.opc-mod-space-3d .opc-3d .opc-room-card.is-door {
 	font-weight: var(--font-semibold);
 }
 body.opc-mod-space-3d .opc-room-mini {
-	position: absolute;
-	left: 0;
-	right: 0;
-	bottom: 0;
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 4px;
-	padding: 6px;
-	background: inherit;
+	gap: 0.4em;
+	margin-top: 0.6em;
+	padding-top: 0.6em;
 	border-top: 1px solid var(--background-modifier-border);
-	font-size: 10px;
+	font-size: 0.6em;
 	font-weight: var(--font-normal);
 	line-height: 1.25;
 }
 body.opc-mod-space-3d .opc-room-mini-cell {
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-	padding: 3px 5px;
+	overflow-wrap: break-word;
+	padding: 0.3em 0.5em;
 	border: 1px solid var(--background-modifier-border-hover);
 	border-radius: 3px;
 	background: var(--background-primary);
 	color: var(--text-normal);
+}
+/* A long name: both columns, smaller, never cut. */
+body.opc-mod-space-3d .opc-room-mini-cell.is-long {
+	grid-column: 1 / -1;
+	font-size: 0.75em;
 }
 body.opc-mod-space-3d .opc-room-mini-more {
 	grid-column: 1 / -1;

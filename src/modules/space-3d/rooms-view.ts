@@ -15,8 +15,9 @@ import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
-import { plainTitle } from "../../ui/title-text";
+import { plainLine, plainTitle } from "../../ui/title-text";
 import { canvasDirection, mutate } from "../shared";
+import { USUAL, boardSizes, type FaceSize } from "./face-size";
 import { CardFaces } from "../presentation/card-face";
 import { mapModel } from "../presentation/map-model";
 import { orderedChildren } from "../presentation/walk";
@@ -100,6 +101,7 @@ export class RoomsView {
 	lifted: string | null = null;
 	private lastTap = { id: "", t: 0 };
 	private destroyed = false;
+	private sizes = new Map<string, FaceSize>();
 	/** Frames drawn (for checks: nothing is drawn while idle). */
 	draws = 0;
 
@@ -127,9 +129,14 @@ export class RoomsView {
 			faces: this.faces,
 			paint: new BlockPaint(ctx, this.faces, this.el),
 			cardWidth: () => this.options().cardWidth,
+			sizeOf: (id) => this.sizes.get(id) ?? USUAL,
 			kidsOf: (id) => this.kidsOf(id),
 			above: (id) => this.above(id),
 			titleOf: (id) => this.titleOf(id),
+			nameOf: (id) => {
+				const n = this.node(id);
+				return n ? plainLine(nodeText(n.getData())) : "";
+			},
 			stored: () => this.stored(),
 			node: (id) => this.node(id),
 			t: (key, vars) => this.t(key, vars),
@@ -204,6 +211,7 @@ export class RoomsView {
 		const rtl = canvasDirection(this.canvas) === "rtl";
 		const kids = (id: string) => orderedChildren(nodes, edges, id, rtl, order).map((n) => n.id);
 		this.tops = [...nodes.values()].filter((n) => !edges.some((e) => e.to === n.id)).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
+		this.sizes = boardSizes(this.ctx, [...nodes.keys()].flatMap((id) => this.node(id) ?? []));
 		// One walk of the tree (no loops): who is whose mother.
 		const placed = layoutSpace({ tops: this.tops, kids }, "cone", { cardRoom: 1, levelGap: 1 });
 		this.parent = placed.parent;

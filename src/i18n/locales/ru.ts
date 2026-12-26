@@ -500,6 +500,8 @@ export const ru: Record<I18nKey, string> = {
 	"flash.count": "Карточка {i} из {n} · колода {k} из {d}",
 	"flash.prevDeck": "Предыдущая колода",
 	"flash.nextDeck": "Следующая колода",
+	"flash.prevCard": "Предыдущая карточка",
+	"flash.nextCard": "Следующая карточка",
 	"flash.decks": "Колоды",
 	"flash.together": "Все колоды вместе",
 	"flash.grouping": "Группировать карточки",

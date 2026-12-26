@@ -502,6 +502,8 @@ export const en = {
 	"flash.count": "Card {i} of {n} · deck {k} of {d}",
 	"flash.prevDeck": "Previous deck",
 	"flash.nextDeck": "Next deck",
+	"flash.prevCard": "Previous card",
+	"flash.nextCard": "Next card",
 	"flash.decks": "Decks",
 	"flash.together": "All decks together",
 	"flash.grouping": "Group the cards",
