@@ -3,8 +3,8 @@
  * words of a block is read as a mark tied to those words, drawn neatly and kept with them when the
  * text changes or wraps:
  * - a closed loop round words: a box (square-ish loop) or an ellipse (round loop);
- * - a line just under words: an underline, as in a word processor, from the first to the last;
- * - a line through the middle of words, or a scribble over them: a highlight;
+ * - a line under words, or through them: an underline, as in a word processor, from the first to
+ *   the last (26 Dec: the pen never highlights, that is the highlighter's work);
  * - a vertical stroke (a zig-zag or a straight one) across a line of text: a divider between two words;
  * - an open bracket over words (up, across above them, down: ⊓): a half box (session 9).
  * Anything else stays a free stroke.
@@ -28,12 +28,13 @@ export interface Recognized {
 	/** Characters of the block's text the mark covers (a divider: from = to = the place between two words). */
 	from: number;
 	to: number;
+	/** An underline: how far the stroke is from the foot of its words (the nearest line wins among blocks). */
+	d?: number;
 }
 
 export interface SmartKinds {
 	box: boolean;
 	underline: boolean;
-	highlight: boolean;
 	divider: boolean;
 }
 
@@ -125,20 +126,22 @@ export function recognize(pts: readonly Pt[], words: readonly WordBox[], em: num
 			if (inside.length) return { kind: "halfbox", ...span(inside) };
 		}
 	}
-	const rx = reversals(pts, "x", em * 0.3);
-	const ry = reversals(pts, "y", em * 0.3);
-	// Mostly sideways: under the words (underline) or through them (highlight); a scribble highlights.
-	if (b.w > em * 0.8 && b.h < em * 1.6 && b.w > b.h) {
+	// Mostly sideways, under words or through them: an underline of the line whose foot is nearest.
+	// A long stroke may slope a little (26 Dec), and big words (a heading's) leave more room under them.
+	const scribble = reversals(pts, "x", em * 0.3) >= 3 || reversals(pts, "y", em * 0.3) >= 3;
+	if (kinds.underline && !scribble && b.w > em * 0.8 && b.w > b.h) {
 		const my = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-		const scribble = rx >= 2 || ry >= 3;
+		let best: Recognized | null = null;
 		for (const line of lines(words)) {
 			const top = Math.min(...line.map((w) => w.y));
 			const h = Math.max(...line.map((w) => w.h));
+			if (b.h > Math.max(em * 1.6, h * 1.2, b.w * 0.12)) continue;
 			const covered = line.filter((w) => Math.min(w.x + w.w, b.maxX) - Math.max(w.x, b.minX) > Math.min(w.w, em) * 0.4);
-			if (!covered.length) continue;
-			if (kinds.highlight && (scribble ? my > top && my < top + h : my > top + h * 0.28 && my < top + h * 0.78)) return { kind: "highlight", ...span(covered) };
-			if (kinds.underline && !scribble && my >= top + h * 0.78 && my < top + h + em * 0.6) return { kind: "underline", ...span(covered) };
+			if (!covered.length || my < top + h * 0.2 || my > top + h + Math.max(em * 0.8, h * 0.45)) continue;
+			const d = Math.abs(my - (top + h));
+			if (!best || d < best.d!) best = { kind: "underline", ...span(covered), d };
 		}
+		if (best) return best;
 	}
 	// Mostly up and down across a line of text: a divider between two words.
 	if (kinds.divider && b.h > em * 0.7 && b.w < b.h * 0.9) {

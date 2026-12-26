@@ -561,9 +561,14 @@ beside each line that links elsewhere, the page number for a heading of this not
 back) or ↗ for another note; a link to a heading of the note goes there in the view. Portals are off by default; on,
 links to books (PDF, EPUB) in the lines are hidden, the portal holding them.
 Pen on the text: with the pen, a loop round words becomes a box or a circle round them, a line under words an
-underline (single, double or wavy), a line through words or a scribble a highlight, a zig-zag across a line a divider
-between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
+underline (single, double or wavy; a line through words too: the pen never highlights, the highlighter does), a zig-zag
+across a line a divider between two words; these marks are tied to the words and follow them when the text changes or wraps; other strokes
 follow the word nearest them and grow or shrink with its text size (each kind, the line width and the following can be turned off in the settings).
+The marks show wherever the note's text does: in reading view and, for a note made from a map, on its cards on the board,
+in the grid, in the rooms and on the flash cards (which cover the marked words). While the pen, the highlighter or the
+word marker is on, all their colors are on show under the bar; **+** adds one and keeps it.
+**Font** (on the bar): the font of the note, of its headings, of every note, or, from a line's tools, of the selected
+lines (with their own size); only the view changes. Selected text can be made bold, italic, struck through, highlighted.
 **Word marker** (a tool on the bar): drawn across words with the pen, a finger or the mouse, it gives them an underline,
 box, half box (open below), circle or highlight from the first word to the last, like a text selection; a tap marks one
 word. Borders (rounded, square corners, dashed, double, thick), an optional background (highlighter yellow or the line's
@@ -987,6 +992,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
+| (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **This line alone** in a line's tools |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |

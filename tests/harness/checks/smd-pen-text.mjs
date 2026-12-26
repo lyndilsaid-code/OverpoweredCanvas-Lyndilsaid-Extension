@@ -58,12 +58,12 @@ export async function run(page) {
 	m = await marks();
 	const loop = m.find((x) => x.q === "fox");
 	if (!loop || !["box", "ellipse"].includes(loop.kind)) return `a loop round a word did not make a box or circle: ${JSON.stringify(m.map((x) => [x.kind, x.q]))}`;
-	// 3. A line through "lazy dog": a highlight.
+	// 3. A line through "lazy dog": an underline too (26 Dec: the pen never highlights).
 	const l = (await word("lazy"))[0];
 	const d = (await word("dog"))[0];
 	await stroke(line(l.left + 1, d.right - 1, (l.top + l.bottom) / 2 + 1));
 	m = await marks();
-	if (!m.some((x) => x.kind === "highlight" && x.q === "lazy dog")) return `a line through words did not highlight them: ${JSON.stringify(m.map((x) => [x.kind, x.q]))}`;
+	if (!m.some((x) => x.kind === "underline" && x.q === "lazy dog")) return `a line through words did not underline them: ${JSON.stringify(m.map((x) => [x.kind, x.q]))}`;
 	// 4. A zig-zag between "over" and "the": a divider after "over".
 	const o = (await word("over"))[0];
 	const gx = o.right + 3;
@@ -115,13 +115,13 @@ export async function run(page) {
 		window.smd.refresh();
 		await new Promise((res) => setTimeout(res, 200));
 	});
-	// 8. The eraser over the highlight takes it away; undo brings it back.
-	const hl = (await marks()).find((x) => x.kind === "highlight").rects[0];
+	// 8. The eraser over the circle takes it away; undo brings it back.
+	const hl = (await marks()).find((x) => x.q === "fox").rects[0];
 	await page.evaluate(() => (window.smdSettings.tool = "eraser"));
 	await stroke([{ x: base.left + hl.x + hl.w / 2, y: base.top + hl.y + hl.h / 2 }, { x: base.left + hl.x + hl.w / 2 + 2, y: base.top + hl.y + hl.h / 2 }]);
-	if ((await marks()).some((x) => x.kind === "highlight")) return "the eraser did not take the highlight away";
+	if ((await marks()).some((x) => x.q === "fox")) return "the eraser did not take the circle away";
 	await page.evaluate(() => window.smd.undo());
-	if (!(await marks()).some((x) => x.kind === "highlight")) return "undo did not bring the highlight back";
+	if (!(await marks()).some((x) => x.q === "fox")) return "undo did not bring the circle back";
 	if (await page.evaluate(() => window.md.writes.length)) return "marks changed the note's text";
 	return null;
 }

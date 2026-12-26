@@ -22,6 +22,12 @@ const DEFAULTS: TextAlignSettings = { newCards: "off", fontsFolder: "" };
 /** The fonts folder of the running module (the settings tab lists and imports through it). */
 let library: FontLibrary | null = null;
 
+/** The imported fonts for a font picker, and the way to import more (null while the module is off). */
+export const importedFonts = (t: ModuleContext<TextAlignSettings>["t"]): { families: () => string[]; add: () => void } | null => {
+	const fonts = library;
+	return fonts && { families: () => fonts.families().map((f) => f.family), add: () => fonts.pick(activeDocument, t) };
+};
+
 /** A sample of a weight for the picker: "Aa" drawn at that weight. */
 function weightSvg(weight: number): SVGSVGElement {
 	const svg = createSvg("svg", { attr: { viewBox: "0 0 28 20", width: "28", height: "20" } });
@@ -213,7 +219,7 @@ export const textAlignModule = defineModule<TextAlignSettings>({
 					mutate(ctx, canvas, () => {
 						for (const node of nodes) ctx.data.node(node).set({ fontFamily, font: undefined });
 					}),
-				{ families: () => fonts.families().map((f) => f.family), add: () => fonts.pick(activeDocument, ctx.t) },
+				importedFonts(ctx.t),
 			).open();
 		/** Gives these cards a weight (undefined or 400: the font's regular). */
 		const setWeight = (canvas: CanvasLike, nodes: CanvasNodeLike[], weight: number | undefined) =>

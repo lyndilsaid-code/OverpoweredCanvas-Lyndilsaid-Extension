@@ -3,7 +3,16 @@
  * it at run time needs these. The base classes exist because modules subclass them on import;
  * tests never run code that really needs Obsidian.
  */
-export class Component {}
+export class Component {
+	private readonly ends: (() => unknown)[] = [];
+	load(): void {}
+	unload(): void {
+		for (const end of this.ends.splice(0)) end();
+	}
+	register(end: () => unknown): void {
+		this.ends.push(end);
+	}
+}
 export class Plugin extends Component {}
 export class Modal {}
 export class SuggestModal extends Modal {}

@@ -5,6 +5,7 @@
  * and the block moves, the stroke moves with it. A stroke drawn where there is no block sticks to
  * its sheet.
  */
+import { FONT_FAMILY } from "../../data/schema";
 import type { Stroke } from "../../data/schema";
 import type { MdBlock } from "./blocks";
 import { readLayout, type NoteLayout } from "./pages";
@@ -62,6 +63,30 @@ export interface InkFile {
 	 * of its own thickness (px at the text size) and color. Only the view: the note's text is untouched.
 	 */
 	breaks?: UserBreak[];
+	/** Lines with a font or a size of their own (26 Dec). Only the view: the note's text is untouched. */
+	fonts?: LineFont[];
+}
+
+export interface LineFont {
+	a: InkAnchor;
+	font?: string;
+	/** Times the size the line has. */
+	size?: number;
+}
+
+/** Line fonts read back; anything unreadable is left out. */
+export function readLineFonts(raw: unknown): LineFont[] {
+	if (!Array.isArray(raw)) return [];
+	const out: LineFont[] = [];
+	for (const r of raw as Partial<LineFont>[]) {
+		const a = r?.a as Partial<{ b: string; n: number; line: number }> | undefined;
+		if (!r || !a || typeof a.b !== "string") continue;
+		const font = typeof r.font === "string" && FONT_FAMILY.test(r.font) ? r.font : undefined;
+		const size = typeof r.size === "number" && r.size >= 0.3 && r.size <= 5 ? r.size : undefined;
+		if (!font && !size) continue;
+		out.push({ a: { b: a.b, n: typeof a.n === "number" ? a.n : 0, line: typeof a.line === "number" ? a.line : 0 }, ...(font ? { font } : {}), ...(size ? { size } : {}) });
+	}
+	return out;
 }
 
 export interface UserBreak {
@@ -122,6 +147,8 @@ export function readInk(raw: unknown): InkFile {
 	if (notes.length) out.notes = notes;
 	const breaks = raw && typeof raw === "object" ? readBreaks((raw as { breaks?: unknown }).breaks) : [];
 	if (breaks.length) out.breaks = breaks;
+	const fonts = raw && typeof raw === "object" ? readLineFonts((raw as { fonts?: unknown }).fonts) : [];
+	if (fonts.length) out.fonts = fonts;
 	const list = raw && typeof raw === "object" ? (raw as { strokes?: unknown }).strokes : null;
 	if (!Array.isArray(list)) return out;
 	for (const s of list) {
@@ -323,13 +350,15 @@ function nearest(blocks: readonly MdBlock[], list: number[], line: number): numb
 	return best;
 }
 
-/** The block a point on a sheet belongs to: the one it is on (by height), else the nearest on that sheet; -1 when the sheet has none. */
-export function blockAt(places: readonly ({ sheet: number; y: number; h: number } | null)[], sheet: number, y: number): number {
+/** The block a point on a sheet belongs to: the one it is on (by height, and by column with `x`), else the nearest on that sheet; -1 when the sheet has none. */
+export function blockAt(places: readonly ({ sheet: number; y: number; h: number; x?: number; w?: number } | null)[], sheet: number, y: number, x?: number): number {
 	let best = -1;
 	let bestD = Infinity;
 	places.forEach((p, i) => {
 		if (!p || p.sheet !== sheet) return;
-		const d = y < p.y ? p.y - y : y > p.y + p.h ? y - p.y - p.h : 0;
+		// With columns: the block of the column the point is in.
+		const side = x === undefined || p.x === undefined || p.w === undefined ? 0 : Math.max(p.x - x, x - p.x - p.w, 0);
+		const d = (y < p.y ? p.y - y : y > p.y + p.h ? y - p.y - p.h : 0) + side * 4;
 		if (d < bestD) {
 			bestD = d;
 			best = i;

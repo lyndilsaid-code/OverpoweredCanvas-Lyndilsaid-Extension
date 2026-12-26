@@ -12,7 +12,18 @@ import { isBlockSection, packedSection } from "./packed";
 
 const PACKED = "opc-md-packed";
 
+/** Whether a note is written packed, for the views that read the note themselves (enhanced Markdown). Null: not known (no canvas data). */
+export const packedHost: { isPacked: ((file: TFile, text: string) => Promise<boolean | null>) | null } = { isPacked: null };
+
+/** The note a canvas is written to (null: none), for what is kept with the note but shown on its cards. */
+export const mirrorHost: { noteOf: ((canvasPath: string) => Promise<TFile | null>) | null } = { noteOf: null };
+
 export function enablePackedReading(app: App, ctx: ModuleContext<object>, loadData: (file: TFile, text: string) => Promise<NoteData | null>): void {
+	packedHost.isPacked = async (file, text) => {
+		const data = await loadData(file, text);
+		return data ? !!(data.plain && data.packed) : null;
+	};
+	ctx.register(() => (packedHost.isPacked = null));
 	/** Whether a note is packed, by path, while its file is unchanged. */
 	const known = new Map<string, { mtime: number; packed: boolean }>();
 	const isPacked = async (path: string): Promise<boolean> => {

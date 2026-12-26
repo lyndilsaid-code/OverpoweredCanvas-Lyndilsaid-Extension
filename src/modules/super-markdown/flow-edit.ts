@@ -42,7 +42,12 @@ export function splitAt(note: string, block: MdBlock, value: string, caret: numb
 	const after = value.slice(caret).replace(/^[ \t]+/, "");
 	const lineList = (s: string) => (s === "" ? [] : s.split(/\r?\n/));
 	if (block.kind === "item") {
-		const prefix = itemPrefix(value) ?? "- ";
+		const prefix = itemPrefix(value) ?? (block.marker === "" ? "" : "- ");
+		// A packed note's first-level line: what follows the caret is a line of its own (none yet at its end).
+		if (block.marker === "" && !after) {
+			const next = [...lines.slice(0, block.from), ...lineList(before), ...lines.slice(block.to)];
+			return { text: next.join(eol), line: block.from + lineList(before).length, caret: 0, fresh: true };
+		}
 		const head = headLength(value);
 		// An empty item: Enter leaves the list (one level up when it is nested).
 		if (!value.slice(head).trim()) {
@@ -93,12 +98,12 @@ export function joinUp(note: string, blocks: readonly MdBlock[], i: number, valu
 }
 
 /** Delete at the very end: the next block joins this one. */
-export function joinDown(note: string, blocks: readonly MdBlock[], i: number, value: string): FlowResult | null {
+export function joinDown(note: string, blocks: readonly MdBlock[], i: number, value: string, parse: (text: string) => MdBlock[] = parseBlocks): FlowResult | null {
 	const block = blocks[i];
 	if (!block || !editable(blocks[i + 1])) return null;
 	// The editor's text first, then the block below joins it as Backspace would.
 	const now = replaceLines(note, block.from, block.to, value);
-	const again = parseBlocks(now);
+	const again = parse(now);
 	const j = again.findIndex((b) => b.from === block.from);
 	const below = again[j + 1];
 	if (j < 0 || !below) return null;

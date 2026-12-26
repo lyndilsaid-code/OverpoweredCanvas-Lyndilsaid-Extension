@@ -203,9 +203,13 @@ export class ModuleManager {
 	private applySettings(mod: ActiveModule, next: object): void {
 		const prev = mod.current;
 		mod.current = Object.freeze({ ...next });
+		this.tellSettings(mod, mod.current, prev);
+	}
+
+	private tellSettings(mod: ActiveModule, next: object, prev: object): void {
 		for (const listener of mod.listeners) {
 			try {
-				listener(mod.current, prev);
+				listener(next, prev);
 			} catch (error) {
 				logError(`[overpowered-canvas] settings listener of "${mod.def.id}" threw`, error);
 			}
@@ -264,8 +268,17 @@ export class ModuleManager {
 			updateSettings: async (patch) => {
 				const next = this.resolveSettings(def, { ...mod.current, ...patch });
 				this.state(def).settings = { ...next };
-				await host.saveSettings();
-				this.applySettings(mod, next);
+				// In force at once: what is drawn right after a tap (icons, colors) reads the new value,
+				// and a second change before the file is written starts from the first (26 Dec: icons and
+				// view were one step apart). The listeners still hear of it once it is saved.
+				const prev = mod.current;
+				mod.current = Object.freeze({ ...next });
+				const now = mod.current;
+				try {
+					await host.saveSettings();
+				} finally {
+					this.tellSettings(mod, now, prev);
+				}
 			},
 			onSettingsChange: (cb) => {
 				const listener = cb;

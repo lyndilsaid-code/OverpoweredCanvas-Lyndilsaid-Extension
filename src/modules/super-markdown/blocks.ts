@@ -19,8 +19,10 @@ export interface MdBlock {
 	level?: number;
 	/** List items: nesting from 0 (top level). */
 	depth?: number;
-	/** List items: the marker as written ("-", "*", "+", "1.", "3)"). */
+	/** List items: the marker as written ("-", "*", "+", "1.", "3)"); "" for a first-level line of a packed note. */
 	marker?: string;
+	/** Packed notes: how many levels its bullet is indented in the text (-1: a first-level line, without a bullet). */
+	raw?: number;
 	/** List items with a checkbox: the character inside it (" ", "x", …). */
 	task?: string;
 	/** What the block shows: a heading without its #, a list item without its indent and marker. */
@@ -101,15 +103,46 @@ function itemBody(lines: string[], from: number, to: number): { body: string; ma
 	return task === undefined ? { body, marker } : { body, marker, task };
 }
 
+export interface ParseBlocks {
+	/**
+	 * A packed note (canvas-markdown, "first level as plain lines"): under each heading every line
+	 * at the edge is an outline line of its own, first level, and the bullets below it are its
+	 * children. As plain Markdown those lines run on from the bullet above them (26 Dec).
+	 */
+	packed?: boolean;
+}
+
+/**
+ * Whether a note reads as packed though nothing says so (its canvas data is gone): lines at the
+ * edge right after a bullet, at least two, all starting as a line does (a link, a capital, a
+ * number, a mark), never as a wrapped sentence goes on.
+ */
+export function looksPacked(text: string): boolean {
+	const { lines } = splitLines(text);
+	let n = 0;
+	let fence = false;
+	for (let i = 1; i < lines.length; i++) {
+		const l = lines[i]!;
+		if (FENCE.test(l)) fence = !fence;
+		if (fence || !l.trim() || /^\s/.test(l) || !ITEM.test(lines[i - 1]!) || startsBlock(lines, i)) continue;
+		if (/^\p{Ll}/u.test(l)) return false;
+		n++;
+	}
+	return n >= 2;
+}
+
 /**
  * The note's blocks, top to bottom. Blank lines between blocks belong to none; the front matter is
  * a block of its own (not shown, never rewritten).
  */
-export function parseBlocks(text: string): MdBlock[] {
+export function parseBlocks(text: string, opts: ParseBlocks = {}): MdBlock[] {
+	const packed = !!opts.packed;
 	const { lines } = splitLines(text);
 	const out: MdBlock[] = [];
 	/** Indents of the open list items, outermost first. */
 	let listIndents: number[] = [];
+	/** Packed: a first-level line is open, the bullets below it are its children. */
+	let base = 0;
 	const push = (kind: BlockKind, from: number, to: number, extra: Partial<MdBlock> = {}) => {
 		const src = lines.slice(from, to).join("\n");
 		out.push({ kind, from, to, text: src, body: extra.body ?? src, key: textKey(`${kind}:${src}`), ...extra });
@@ -169,6 +202,7 @@ export function parseBlocks(text: string): MdBlock[] {
 		const heading = HEADING.exec(line);
 		if (heading) {
 			listIndents = [];
+			base = 0;
 			push("heading", i, i + 1, { level: heading[1]!.length, body: (heading[2] ?? "").replace(/[ \t]+#+[ \t]*$/, "") });
 			i++;
 			continue;
@@ -201,6 +235,7 @@ export function parseBlocks(text: string): MdBlock[] {
 					break;
 				}
 				if (ITEM.test(l)) break;
+				if (packed && !/^\s/.test(l)) break;
 				if (indentOf(l) > indent) {
 					j++;
 					continue;
@@ -209,7 +244,7 @@ export function parseBlocks(text: string): MdBlock[] {
 				if (startsBlock(lines, j)) break;
 				j++;
 			}
-			push("item", i, j, { depth, ...itemBody(lines, i, j) });
+			push("item", i, j, { depth: depth + base, ...(packed ? { raw: depth } : {}), ...itemBody(lines, i, j) });
 			i = j;
 			continue;
 		}
@@ -225,6 +260,15 @@ export function parseBlocks(text: string): MdBlock[] {
 			let j = i + 2;
 			while (j < lines.length && !blank(lines[j]) && lines[j]!.includes("|")) j++;
 			push("table", i, j);
+			i = j;
+			continue;
+		}
+		if (packed && !/^\s/.test(line)) {
+			base = 1;
+			// Lines indented under it go on it (a note edited by hand).
+			let j = i + 1;
+			while (j < lines.length && !blank(lines[j]) && /^\s/.test(lines[j]!) && !startsBlock(lines, j)) j++;
+			push("item", i, j, { depth: 0, raw: -1, marker: "", body: lines.slice(i, j).join("\n").trimEnd() });
 			i = j;
 			continue;
 		}

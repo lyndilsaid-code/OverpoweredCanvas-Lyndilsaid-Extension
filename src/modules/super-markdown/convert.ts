@@ -784,6 +784,8 @@ export function boxMarkdown(b: MdBlock): string {
 /** The start of an item's first line (marker and checkbox), kept so it comes back the same. */
 export function itemPrefix(b: MdBlock): string | undefined {
 	if (b.kind !== "item") return undefined;
+	// A packed note's first-level line has no bullet (blocks.ts).
+	if (b.marker === "") return "";
 	const m = /^\s*((?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[.\])?[ \t]*)/.exec(b.text);
 	return m ? m[1] : undefined;
 }
@@ -803,7 +805,7 @@ export function convCanvas(blocks: readonly MdBlock[], drawing: ConvDrawing, tre
 		const origin: CardOrigin = { k: b.kind };
 		if (b.level) origin.l = b.level;
 		const p = itemPrefix(b);
-		if (p) origin.p = p;
+		if (p !== undefined) origin.p = p;
 		cards[id] = origin;
 		nodes.push({ id, type: "text", text: boxMarkdown(b), x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.w + pad * 2), height: Math.round(box.h + pad * 2) });
 	}
@@ -843,11 +845,14 @@ export function canvasToLines(canvas: CanvasFileData, cards: Record<string, Card
 	const blank = () => {
 		if (out.length && out[out.length - 1] !== "") out.push("");
 	};
+	// A part of a packed note: its first level goes back as lines without a bullet, all others with one.
+	const packed = Object.values(cards).some((c) => c.p === "");
 	const bullet = (item: OutlineItem, depth: number) => {
 		const origin = cards[byAlias.get(item.id ?? "") ?? ""];
-		const prefix = origin?.p ?? "- ";
-		const [first = "", ...rest] = item.text.split("\n");
-		const ind = unit.repeat(depth);
+		const bare = packed && depth === 0;
+		const prefix = bare ? "" : origin?.p || "- ";
+		const [first = "", ...rest] = (bare ? item.text.split("\n").join("<br>") : item.text).split("\n");
+		const ind = unit.repeat(packed ? Math.max(0, depth - 1) : depth);
 		out.push(`${ind}${prefix}${first}`);
 		for (const l of rest) out.push(l.trim() ? `${ind}${" ".repeat(prefix.length)}${l}` : "");
 		for (const c of item.children) bullet(c, depth + 1);
