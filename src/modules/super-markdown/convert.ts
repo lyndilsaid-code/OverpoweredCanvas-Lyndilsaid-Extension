@@ -69,6 +69,8 @@ export interface ConvStyle {
 	perRow: number;
 	/** The sign after a box whose sub-outline goes on outside the part (a tap goes there). */
 	linkMark: string;
+	/** A page of its own (26 Dec): the way back after its title's words ("" = in words). */
+	backMark: string;
 	/** Session 8: lines shown as headings outside a part go on one level under the section's heading, or start again from the first level. */
 	heads: "next" | "top";
 	/** 23 Dec (session 12b), zoom grid: a box's sub-grid shows once zoomed in on it, by its button, or small under its text. */
@@ -86,11 +88,9 @@ export type ZgReveal = (typeof ZG_REVEALS)[number];
  */
 export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "section"] as const;
 export type RestMode = (typeof REST_MODES)[number];
-/** How a block cut from its place shows: as a part's `rest` says, or on a page of its own (26 Dec). */
-export type ShownRest = RestMode | "page";
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", heads: "next", reveal: "zoom" } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", backMark: "", heads: "next", reveal: "zoom" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -185,7 +185,8 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (pc !== undefined) out.perColumn = Math.round(pc);
 	const pr = num(r.perRow, 1, 20);
 	if (pr !== undefined) out.perRow = Math.round(pr);
-	if (typeof r.linkMark === "string" && r.linkMark.length <= 12) out.linkMark = r.linkMark;
+	if (typeof r.linkMark === "string" && r.linkMark.length <= 40) out.linkMark = r.linkMark;
+	if (typeof r.backMark === "string" && r.backMark.length <= 40) out.backMark = r.backMark;
 	if (r.heads === "next" || r.heads === "top") out.heads = r.heads;
 	if (ZG_REVEALS.includes(r.reveal as ZgReveal)) out.reveal = r.reveal as ZgReveal;
 	return out;
@@ -269,6 +270,7 @@ export function familyColors(tree: ConvNode): Map<number, number> {
 export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], shown: (i: number) => boolean = () => true): ConvRange[] {
 	const found: ConvRange[] = [];
 	for (const conv of convs) {
+		if (isRoom(conv)) continue;
 		const at = resolveAnchor(blocks, conv.a, shown);
 		if (at < 0) continue;
 		let last = resolveAnchor(blocks, conv.z, shown);
@@ -291,6 +293,28 @@ export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], s
 		end = f.to;
 	}
 	return out;
+}
+
+/** What is under a line kept on a page of its own (26 Dec), or in a sub-section of its own (23 Dec): the same thing. */
+export const isRoom = (c: Conv): boolean => c.target === "children" && (c.kind === "page" || c.kind === "section");
+
+/**
+ * The hidden pages of a note: each holds what is under its line, out of the note's own pages, and
+ * is opened from that line. One may hold others. A page whose line went into a converted part (a
+ * map, a table) shows there with the rest of the part.
+ */
+export function roomRanges(blocks: readonly MdBlock[], convs: readonly Conv[], ranges: readonly ConvRange[], shown: (i: number) => boolean = () => true): (ConvRange & { mother: number })[] {
+	const out = new Map<number, ConvRange & { mother: number }>();
+	for (const conv of convs) {
+		if (!isRoom(conv)) continue;
+		const mother = resolveAnchor(blocks, conv.a, shown);
+		if (mother < 0 || out.has(mother)) continue;
+		const to = subtreeEnd(blocks, mother);
+		if (to <= mother + 1) continue;
+		if (ranges.some((r) => !(LOOK_KINDS as readonly string[]).includes(r.conv.kind) && r.from <= mother && mother < r.to)) continue;
+		out.set(mother, { conv, from: mother + 1, to, mother });
+	}
+	return [...out.values()].sort((a, b) => a.mother - b.mother);
 }
 
 /** A part where it is now: blocks [from, to), and the mother line it hangs from (target "children"). */

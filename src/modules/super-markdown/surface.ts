@@ -30,12 +30,12 @@ import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleT
 import { columnHops, columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, followBlocks, followRange, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type UserBreak, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
-import { presetLook, TEXT_PRESETS, type TextPreset } from "./presets";
+import { outlineFacts, presetLook, TEXT_PRESETS, type OutlineFacts, type PresetLook, type TextPreset } from "./presets";
 import { readNotes, removeNote, shownText, writeNote, type NoteAnchor } from "./notes";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
-import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type ShownRest, type ConvRange, type ConvTarget, type LookKind } from "./convert";
+import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, roomRanges, isRoom, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode, type ConvRange, type ConvTarget, type LookKind } from "./convert";
 import { ConvView } from "./convert-view";
 import { showsSubGrid } from "../presentation/zoom-reveal";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
@@ -70,6 +70,9 @@ export interface SurfaceSettings {
 	liveEdit?: boolean;
 	/** The color round the pages (26 Dec), "" = the theme's. */
 	deskColor?: string;
+	/** A new hidden page's link after its line, and its way back ("" = the usual ones): as last chosen. */
+	pageLink?: string;
+	pageBack?: string;
 	/** The form "Where it is in the map" opens in (24 Dec). */
 	peekKind?: ConvKind;
 	/** Phase 4: a tap on a block selects it first (its line tools show; a second tap edits), or edits at once. */
@@ -373,7 +376,7 @@ export class MdSurface {
 	 * it as the part's `rest` says: the box they hang from, its part, how deep they are under it,
 	 * and the heading level they start from (headings mode).
 	 */
-	private restOf = new Map<number, { cut: number; id: string; mode: ShownRest; rel: number; h: number }>();
+	private restOf = new Map<number, { cut: number; id: string; mode: RestMode; rel: number; h: number }>();
 	private convStart: number | null = null;
 	/** Phase 7: where each word mark is now (sheet px, line by line), and how far free strokes moved with their word. */
 	private markGeo = new Map<WordMark, { x: number; y: number; w: number; h: number }[]>();
@@ -427,7 +430,6 @@ export class MdSurface {
 	private readonly selBar: HTMLElement;
 	private selScroll = 0;
 	/** Blocks in the order they are laid out, as the pages flow (branches on a page of their own come last). */
-	private flowInOrder: SectionFlow = { placed: [], sheets: [], pieces: [], fillers: [], rules: [] };
 	/** The window just closed, so that the same one opened again at once stays where it was. */
 	private popWas: { cls: string; top: number; style: string; sized: boolean; at: number } | null = null;
 	/** A move from block to block is writing the note: the editor's blur must not commit meanwhile. */
@@ -622,6 +624,7 @@ export class MdSurface {
 		await Promise.all(waits);
 		if (gen !== this.generation || this.destroyed) return;
 		this.followMarks();
+		this.findRooms();
 		this.decorate();
 		await this.buildConvs();
 		if (gen !== this.generation || this.destroyed) return;
@@ -700,6 +703,7 @@ export class MdSurface {
 			c.z = moved(c.z);
 		}
 		if (this.zoomAnchor) this.zoomAnchor = moved(this.zoomAnchor);
+		if (this.room) this.room = moved(this.room);
 		if (changed) this.saveInkSoon();
 	}
 
@@ -792,7 +796,7 @@ export class MdSurface {
 	 */
 	private zoomShift(): { shift: number; title: boolean; headShift: number } {
 		const z = this.zoomRange();
-		const mode = this.settings.zoomMode;
+		const mode = this.zoomAnchor ? this.settings.zoomMode : "title";
 		if (!z || mode === "hide") return { shift: 0, title: false, headShift: 0 };
 		const zb = zoomBlocks(this.blocks, z.from, z.to);
 		const first = this.blocks[z.from];
@@ -804,11 +808,12 @@ export class MdSurface {
 	decorate(): void {
 		const s = this.settings;
 		const z = this.zoomRange();
-		const alone = !!z && s.zoomMode !== "hide";
+		const alone = !!z && (!this.zoomAnchor || s.zoomMode !== "hide");
 		this.levels = z && alone ? zoomLevels(this.blocks, z.from, z.to, s.colorScope) : levels(this.blocks, s.colorScope);
 		const { shift, title, headShift } = this.zoomShift();
 		const userBreaks = this.breaksByBlock();
 		const colors = s.colors.length ? s.colors : [...LEVEL_COLORS];
+		const facts = this.outline();
 		this.blocks.forEach((b, i) => {
 			const v = this.views[i];
 			if (!v) return;
@@ -827,8 +832,10 @@ export class MdSurface {
 			let lead = v.body.querySelector<HTMLElement>(".opc-smd-lead");
 			const first = (v.body.firstElementChild as HTMLElement | null) ?? v.body;
 			const symbols = s.indentMode === "symbols" && b.kind === "item";
-			const wantCheck = symbols && b.task !== undefined;
-			const wantIndex = s.showIndex && !!info.index;
+			const preset = b.kind === "item" ? this.lookOf(i, Math.max(0, (b.depth ?? 0) - shift), shift) : null;
+			// A preset hides or reuses the bullet's place: the checkbox goes before the words.
+			const wantCheck = b.task !== undefined && (symbols || (!!preset && !["list", "note"].includes(preset.role)));
+			const wantIndex = s.showIndex && !!info.index && !preset?.role.startsWith("num");
 			if (!wantCheck && !wantIndex) lead?.remove();
 			else {
 				if (!lead) lead = v.el.ownerDocument.createElement("span");
@@ -846,20 +853,29 @@ export class MdSurface {
 			const d = Math.max(0, (b.depth ?? 0) - shift);
 			v.el.style.setProperty("--opc-smd-depth", String(d));
 			// Session 8: the text look of this line (the classes are only the view's).
-			const look = b.kind === "item" && s.indentMode !== "off" ? presetLook(s.preset, d, Math.max(0, this.sectionDepth(i) - shift)) : null;
+			const look = b.kind === "item" ? this.lookOf(i, d, shift) : null;
 			if (look) v.el.dataset.look = look.role;
 			else delete v.el.dataset.look;
-			// 24 Dec, deep outlines: a level lying at the edge shows its level symbol.
-			if (look?.role.startsWith("mark") && b.task === undefined) {
-				const w = symbolWidth(d);
-				g.addClass("is-symbol");
-				v.el.style.setProperty("--opc-smd-gutter", `${w + 0.4}em`);
-				const sym = g.createDiv({ cls: `opc-smd-symbol is-${symbolShape(d)}`, text: String(d + 1) });
-				sym.style.width = `${w}em`;
-				sym.style.setProperty("--opc-smd-symbol", colors[d % colors.length]!);
+			// A level lying at the edge shows its level symbol (as in the symbols mode).
+			const marked = !!look?.role.startsWith("mark");
+			// Tiered numbers, as wide as the number is.
+			if (look?.role.startsWith("num")) {
+				const n = facts[i]!.path.slice(shift).join(".");
+				g.addClass("is-number");
+				g.setText(n);
+				v.el.style.setProperty("--opc-smd-gutter", `${(n.length * 0.56 + 0.7).toFixed(2)}em`);
+				// A long number takes room from the first row only.
+				v.el.toggleClass("is-long-number", n.length > 5);
 				return;
 			}
-			if (symbols) {
+			// One thin line per level, in the level's color.
+			if (look?.role.startsWith("line")) {
+				g.addClass("is-lines");
+				for (let k = 0; k <= d; k++) g.createSpan().style.background = colors[k % colors.length]!;
+				v.el.style.setProperty("--opc-smd-gutter", `${(d * 0.42 + 0.85).toFixed(2)}em`);
+				return;
+			}
+			if (marked || symbols) {
 				const w = symbolWidth(d);
 				g.addClass("is-symbol");
 				v.el.style.setProperty("--opc-smd-gutter", `${w + 0.4}em`);
@@ -895,30 +911,24 @@ export class MdSurface {
 		});
 	}
 
-	/** How deep the outline of the section a block is in goes (its deepest list level; 24 Dec). */
-	private sectionDepth(i: number): number {
-		if (this.sectionDepthFor !== this.blocks) {
-			this.sectionDepthFor = this.blocks;
-			this.sectionDepths = new Array(this.blocks.length).fill(0);
-			let start = 0;
-			let deepest = 0;
-			const close = (end: number) => {
-				for (let k = start; k < end; k++) this.sectionDepths[k] = deepest;
-			};
-			this.blocks.forEach((b, k) => {
-				if (b.kind === "heading") {
-					close(k);
-					start = k;
-					deepest = 0;
-				} else if (b.kind === "item") deepest = Math.max(deepest, b.depth ?? 0);
-			});
-			close(this.blocks.length);
+	/** What the text presets need to know of each block (found once per text). */
+	private outline(): OutlineFacts[] {
+		if (this.outlineFor !== this.blocks) {
+			this.outlineFor = this.blocks;
+			this.outlineNow = outlineFacts(this.blocks);
 		}
-		return this.sectionDepths[i] ?? 0;
+		return this.outlineNow;
 	}
 
-	private sectionDepthFor: MdBlock[] | null = null;
-	private sectionDepths: number[] = [];
+	private outlineFor: MdBlock[] | null = null;
+	private outlineNow: OutlineFacts[] = [];
+
+	/** How the chosen text preset shows a list line (`depth` as shown, `shift` levels hidden above it). */
+	private lookOf(i: number, depth: number, shift: number): PresetLook | null {
+		if (this.settings.preset === "none") return null;
+		const f = this.outline()[i]!;
+		return presetLook(this.settings.preset, depth, { ...f, section: Math.max(0, f.section - shift), under: shift ? 1 : f.under });
+	}
 
 	private heightsChanged(): boolean {
 		return this.views.some((v) => v && v.el.offsetHeight !== v.height);
@@ -1000,7 +1010,7 @@ export class MdSurface {
 		this.decorateRest();
 		const items: SectionItem[] = this.blocks.map((b, i) => {
 			const v = this.views[i];
-			const out = !!z && (i < z.from || i >= z.to);
+			const out = !this.seenHere(i);
 			v?.el.toggleClass("is-zoomed-out", out);
 			if (out) return { kind: b.kind, level: b.level, indent: 0, width: 0, height: 0, hidden: true, section: sectionOf(i) };
 			const section = sectionOf(i);
@@ -1014,9 +1024,9 @@ export class MdSurface {
 			let width = text;
 			// Past the edge needs the whole page: with columns, levels are indented.
 			const mode = s.indentMode === "off" && f.columns > 1 ? "normal" : s.indentMode;
-			const look = b.kind === "item" ? presetLook(s.preset, dn, Math.max(0, this.sectionDepth(i) - shift)) : null;
-			if (look && mode !== "off") {
-				// Session 8: a text look sets its own indent.
+			const look = b.kind === "item" ? this.lookOf(i, dn, shift) : null;
+			if (look) {
+				// Session 8: a text preset sets its own indent (26 Dec: also when levels go past the page's edge).
 				indent = Math.min(look.indent * ITEM_INDENT * em, text * 0.6);
 				width = text - indent;
 			} else if (b.kind === "item" && mode === "normal") {
@@ -1034,9 +1044,6 @@ export class MdSurface {
 				if (rest.mode === "headings") {
 					indent = 0;
 					width = text;
-				} else if (rest.mode === "page") {
-					indent = b.kind === "item" ? Math.min((rest.rel - 1) * ITEM_INDENT * em, text * 0.6) : 0;
-					width = text - indent;
 				} else if (rest.mode !== "indent" && rest.mode !== "section") {
 					indent = Math.min(rest.rel * ITEM_INDENT * em, text * 0.6);
 					width = text - indent;
@@ -1061,24 +1068,23 @@ export class MdSurface {
 			const split = TEXT_KINDS.has(b.kind) ? s.splitText : OBJECT_KINDS.has(b.kind) ? s.splitObjects === "split" : false;
 			const starts = b.kind !== "heading" && (b.kind !== "item" || (b.depth ?? 0) === 0);
 			const own = userBreaks.get(i) ?? [];
-			// 26 Dec: a branch on a page of its own, and headings of a level that starts a new column or page
+			// 26 Dec: headings of a level that starts a new column or page
 			// (not right under a higher heading: that one just started it).
 			let above = i - 1;
 			while (above >= 0 && !this.views[above]) above--;
 			const up = this.blocks[above];
 			const head = b.kind === "heading" && !(up?.kind === "heading" && (up.level ?? 1) < (b.level ?? 1)) ? this.inkFile.layout?.headStart?.[(b.level ?? 1) as 1] : undefined;
-			const ownPage = rest?.mode === "page" && (i === 0 || this.restOf.get(i - 1)?.cut !== rest.cut);
-			const breakBefore = ownPage || own.some((x) => x.kind === "page") ? ("page" as const) : own.some((x) => x.kind === "column") ? ("column" as const) : head;
+			const breakBefore = own.some((x) => x.kind === "page") ? ("page" as const) : own.some((x) => x.kind === "column") ? ("column" as const) : head;
 			return { kind: b.kind, level: b.level, indent, width, height: 0, hidden: !v, section, split, breaks: () => this.breaksOf(i), fill: s.fillGaps && b.kind !== "heading", starts, ...(breakBefore ? { breakBefore } : {}) };
 		});
-		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !!z && (i < z.from || i >= z.to));
+		for (const [i, part] of this.convOf) if (part.from === i) this.convViews.get(part.conv.id)?.el.toggleClass("is-zoomed-out", !this.seenHere(i));
 		// Heights at their width (wherever the blocks are, their layout size is the same).
 		this.views.forEach((v, i) => {
 			if (!v || this.convOf.has(i)) return;
 			v.height = v.el.offsetHeight;
 			items[i]!.height = v.height;
 		});
-		const flow = this.flowBlocks(items, formats, em);
+		const flow = flowSections(items, formats, em);
 		// An empty note still has its first page, to write on (23 Dec: an empty annotation showed none).
 		if (!flow.sheets.length && formats[0]) flow.sheets.push({ section: 0, width: formats[0].width, height: formats[0].height });
 		this.flow = flow;
@@ -1128,22 +1134,6 @@ export class MdSurface {
 		this.measureMarks();
 		this.place();
 		this.onLaid?.();
-	}
-
-	/** The pages, with the branches that have a page of their own after everything else (in the note's order). */
-	private flowBlocks(items: SectionItem[], formats: PageFormatSpec[], em: number): SectionFlow {
-		const own = items.map((_, i) => this.restOf.get(i)?.mode === "page");
-		if (!own.includes(true)) return (this.flowInOrder = flowSections(items, formats, em));
-		const order = [...items.keys()].filter((i) => !own[i]);
-		let section = 0;
-		for (const i of order) if (!items[i]!.hidden) section = items[i]!.section;
-		const moved = [...items.keys()].filter((i) => own[i]);
-		const list = [...order, ...moved];
-		const f = flowSections(list.map((i) => (own[i] ? { ...items[i]!, section } : items[i]!)), formats, em);
-		this.flowInOrder = f;
-		const placed: SectionFlow["placed"] = new Array(items.length).fill(null);
-		f.placed.forEach((p, k) => (placed[list[k]!] = p));
-		return { ...f, placed, pieces: f.pieces.map((p) => ({ ...p, index: list[p.index]! })), rules: f.rules.map((q) => (q.group >= 0 ? { ...q, group: list[q.group]! } : q)) };
 	}
 
 	/**
@@ -1954,11 +1944,24 @@ export class MdSurface {
 			}
 			const base = this.textWith(block, value, false);
 			if (base === null) return false;
+			// A line whose branch is on a hidden page: the new line goes after the whole branch.
+			if (kind === "item" && a === value.length && value.trim() && i !== this.roomAt && this.rooms.some((r) => r.mother === i)) {
+				const lead = /^(\s*)([-*+]|\d+[.)])\s+(\[.\]\s+)?/.exec(value);
+				const after = subtreeEnd(this.blocks, i);
+				const line = this.blocks[after - 1]!.to + value.split(/\r?\n/).length - (block.to - block.from);
+				const lines = splitLines(base).lines;
+				const fresh = `${lead?.[1] ?? ""}${lead?.[2] ?? "-"} ${lead?.[3] ? "[ ] " : ""}`;
+				lines.splice(line, 0, fresh);
+				void this.flowTo({ text: lines.join(splitLines(base).eol), line, caret: fresh.length });
+				return true;
+			}
 			void this.flowTo(splitAt(base, { ...block, to: block.from + value.split(/\r?\n/).length, text: value }, value, a));
 			return true;
 		}
 		if (a !== z || !block) return false;
 		if (e.key === "Backspace" && a === 0) {
+			// Never into lines kept on a page not shown now.
+			if (i > 0 && this.views[i - 1] && !this.seenHere(i - 1)) return true;
 			const base = this.textWith(block, value);
 			if (base === null) return false;
 			const blocks = parseBlocks(base);
@@ -1969,6 +1972,7 @@ export class MdSurface {
 			return true;
 		}
 		if (e.key === "Delete" && a === value.length) {
+			if (this.views[i + 1] && !this.seenHere(i + 1)) return true;
 			const base = this.text;
 			if (!stillThere(base, block)) return false;
 			const r = joinDown(base, this.blocks, i, value);
@@ -1979,7 +1983,7 @@ export class MdSurface {
 		const up = (e.key === "ArrowUp" && onFirstLine(value, a)) || (e.key === "ArrowLeft" && a === 0);
 		const down = (e.key === "ArrowDown" && onLastLine(value, a)) || (e.key === "ArrowRight" && a === value.length);
 		if (up || down) {
-			const k = neighbour(this.blocks, i, up ? -1 : 1);
+			const k = neighbour(this.blocks, i, up ? -1 : 1, (n) => this.seenHere(n));
 			if (k < 0) return false;
 			const base = this.textWith(block, value);
 			if (base === null) return false;
@@ -2034,6 +2038,9 @@ export class MdSurface {
 				await this.setText(r.text);
 			}
 			const k = this.blocks.findIndex((b) => b.from === r.line);
+			// Written on a page not shown now (a new line under a heading whose branch is hidden): that page.
+			const on = k >= 0 ? k : this.blocks.reduce((n, b, x) => (b.from < r.line ? x : n), -1);
+			if (on >= 0 && this.views[on] && !this.onThisPage(on)) this.showRoom(this.roomOf.get(on) ?? -1);
 			if (!r.fresh && k >= 0 && editable(this.blocks[k])) this.startEdit(k, { ta: ed.ta, caret: r.caret });
 			else {
 				const total = splitLines(this.text).lines.length;
@@ -2047,6 +2054,16 @@ export class MdSurface {
 
 	private growEditor(): void {
 		this.editor?.ta.grow();
+	}
+
+	/** A new paragraph below the text shown: at the note's end, or at the end of the hidden page. */
+	private writeBelow(): void {
+		const at = this.roomAt;
+		if (at < 0 || this.zoomAnchor) return this.startEdit("end");
+		const last = subtreeEnd(this.blocks, at) - 1;
+		// Under a list line, what comes after a paragraph would no longer be its own: the last line opens.
+		if (this.blocks[at]!.kind === "heading") this.startEdit("end", { insertAt: this.blocks[last]!.to });
+		else if (this.seenHere(last)) this.startEdit(last);
 	}
 
 	/** The blocks from `i` to `last` as one block (their lines, in one piece). */
@@ -2202,10 +2219,92 @@ export class MdSurface {
 
 	/** The blocks shown with a zoom on: the chosen one and its sub-outline (none: the whole note). */
 	zoomRange(): { from: number; to: number } | null {
-		if (!this.zoomAnchor) return null;
-		const i = resolveAnchor(this.blocks, this.zoomAnchor);
+		const i = this.zoomAnchor ? resolveAnchor(this.blocks, this.zoomAnchor) : this.roomAt;
 		if (i < 0) return null;
 		return { from: i, to: subtreeEnd(this.blocks, i) };
+	}
+
+	// ---------- 26 Dec: hidden pages ----------
+	// What is under a line can be kept on a page of its own: not after the note's text, but a page
+	// that shows only when opened from its line, like a chapter apart. The note's lines stay as they are.
+
+	/** The hidden pages, and the page each block is on (the line it hangs from; none: the note's own pages). */
+	private rooms: (ConvRange & { mother: number })[] = [];
+	private roomOf = new Map<number, number>();
+	/** The hidden page shown now, by its line (null, -1: the note's own pages). */
+	private room: InkAnchor | null = null;
+	private roomAt = -1;
+	/** Where the view was when each hidden page was opened. */
+	private readonly roomCams = new Map<string, SmdCamera>();
+
+	private findRooms(): void {
+		const shown = (k: number) => !!this.views[k];
+		const convs = this.inkFile.convs ?? [];
+		this.rooms = convs.some(isRoom) ? roomRanges(this.blocks, convs, convRanges(this.blocks, convs, shown), shown) : [];
+		this.roomOf.clear();
+		// Outer ones first: a page inside another page keeps its own lines.
+		for (const r of this.rooms) for (let i = r.from; i < r.to; i++) this.roomOf.set(i, r.mother);
+		const at = this.room ? resolveAnchor(this.blocks, this.room, shown) : -1;
+		this.roomAt = this.rooms.some((r) => r.mother === at) ? at : -1;
+		if (this.roomAt < 0) this.room = null;
+	}
+
+	/** On the page shown now (the line a hidden page hangs from is its title, and stays in its own place too). */
+	private onThisPage(i: number): boolean {
+		return i === this.roomAt || (this.roomOf.get(i) ?? -1) === this.roomAt;
+	}
+
+	/** Shown now: on this page, and not hidden by the zoom. */
+	private seenHere(i: number): boolean {
+		if (!this.onThisPage(i)) return false;
+		if (!this.zoomAnchor) return true;
+		const z = this.zoomRange();
+		return !z || (i >= z.from && i < z.to);
+	}
+
+	/** Some of the lines between two are on a page not shown now. */
+	private hidesBetween(a: number, z: number): boolean {
+		for (let i = a; i <= z; i++) if (this.views[i] && !this.onThisPage(i)) return true;
+		return false;
+	}
+
+	/** Shows a hidden page (-1: the note's own pages). */
+	private showRoom(at: number): void {
+		if (at === this.roomAt && !this.zoomAnchor) return;
+		if (this.editor && !this.flowing) {
+			const key = at >= 0 ? blockAnchor(this.blocks, at) : null;
+			this.commitEdit();
+			this.findRooms();
+			if (key) at = resolveAnchor(this.blocks, key);
+		}
+		const into = at >= 0 ? this.rooms.find((r) => r.mother === at) : undefined;
+		if (into && this.onThisPage(at)) this.roomCams.set(into.conv.id, { ...this.cam });
+		this.zoomAnchor = null;
+		this.back = null;
+		this.roomAt = into ? at : -1;
+		this.room = into ? blockAnchor(this.blocks, at) : null;
+		this.setTextSel(null);
+		this.select([]);
+		this.decorate();
+		this.layout();
+		this.fitWidth(false);
+		this.renderBar();
+	}
+
+	/** Out of the hidden page, back to its line where it was left. */
+	leaveRoom(): void {
+		const at = this.roomAt;
+		const r = this.rooms.find((x) => x.mother === at);
+		if (!r) return;
+		const cam = this.roomCams.get(r.conv.id);
+		this.showRoom(this.roomOf.get(at) ?? -1);
+		if (cam) {
+			this.cam = { ...cam };
+			this.place();
+		} else this.jumpTo(at);
+		const el = this.views[at]?.el;
+		el?.addClass("is-flash");
+		window.setTimeout(() => el?.removeClass("is-flash"), 1200);
 	}
 
 	/** Shows only a block and its sub-outline (null: the whole note again). */
@@ -2321,7 +2420,7 @@ export class MdSurface {
 		const blockEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-block");
 		// Session 6: a box of a part is held and dragged as its line (to another column, between two entries…).
 		const boxEl = target.closest<HTMLElement>(".opc-smd-sheet .opc-smd-conv-node:not(.is-root-dot):not(.is-cont)");
-		const block = boxEl && !target.closest("a, .opc-smd-conv-link") && this.blocks[Number(boxEl.dataset.index)] ? Number(boxEl.dataset.index) : blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv, .opc-smd-rest-head, .opc-smd-rest-back") ? Number(blockEl.dataset.index) : -1;
+		const block = boxEl && !target.closest("a, .opc-smd-conv-link") && this.blocks[Number(boxEl.dataset.index)] ? Number(boxEl.dataset.index) : blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv, .opc-smd-rest-head, .opc-smd-rest-back, .opc-smd-page-back") ? Number(blockEl.dataset.index) : -1;
 		const id = e.pointerId;
 		const words = this.settings.tool === "text" && blockEl && target.closest(".opc-smd-body") && !target.closest(".opc-smd-check, .internal-embed, .opc-smd-conv-link") ? Number(blockEl.dataset.index) : -1;
 		const textBlock = words >= 0 && !this.selected.has(words) && !this.convOf.has(words) ? words : -1;
@@ -2666,10 +2765,11 @@ export class MdSurface {
 			return;
 		}
 		// Session 6: a box's sign goes to its sub-outline after the part; the sign at its end comes back.
-		const restLink = target?.closest<HTMLElement>(".opc-smd-conv-link, .opc-smd-rest-back");
+		const restLink = target?.closest<HTMLElement>(".opc-smd-conv-link, .opc-smd-rest-back, .opc-smd-page-back");
 		if (restLink && !this.editor) {
 			const k = Number(restLink.dataset.index);
-			if (restLink.hasClass("opc-smd-rest-back")) this.goToBox(k);
+			if (restLink.hasClass("opc-smd-page-back")) this.leaveRoom();
+			else if (restLink.hasClass("opc-smd-rest-back")) this.goToBox(k);
 			else this.goToRest(k);
 			return;
 		}
@@ -2750,7 +2850,7 @@ export class MdSurface {
 		const sh = this.flow.sheets[sheet];
 		const onSheet = !!sh && w.x >= at.x && w.x <= at.x + sh.width && w.y >= top && w.y <= top + sh.height;
 		if (!onSheet) return;
-		if (!last || (sheet === last.sheet && w.y - top > last.y + last.h) || sheet > last.sheet) this.startEdit("end");
+		if (!last || (sheet === last.sheet && w.y - top > last.y + last.h) || sheet > last.sheet) this.writeBelow();
 	}
 
 	/** Moves the view sideways so a block is in sight, its start first (true if it moved). */
@@ -3337,7 +3437,8 @@ export class MdSurface {
 		if (!s || (s.a.i === s.z.i && s.a.at === s.z.at)) return null;
 		const cuts = cutsOf(this.blocks, (i) => this.shownOf(i), s);
 		if (!cuts) this.host.notice(this.host.t("superMd.sel.cannot"));
-		return cuts;
+		// Lines on a page not shown now are not part of what is seen selected.
+		return cuts?.filter((c) => !this.views[c.i] || this.onThisPage(c.i)) ?? null;
 	}
 
 	private selCopy(): boolean {
@@ -3355,9 +3456,17 @@ export class MdSurface {
 	}
 
 	private selRemove(): void {
-		const cuts = this.selCuts();
+		const cuts = this.selHides() ? null : this.selCuts();
 		const r = cuts ? replaceCuts(this.blocks, cuts) : null;
 		if (r) void this.writeNote(replaceLines(this.text, r.from, r.to, r.text));
+	}
+
+	/** The selection goes over a line whose branch is on a hidden page: it cannot be rewritten as one text (nothing unseen is ever deleted). */
+	private selHides(): boolean {
+		const s = this.textSel;
+		if (!s || !this.hidesBetween(s.a.i, s.z.i)) return false;
+		this.host.notice(this.host.t("superMd.toPage.inside"));
+		return true;
 	}
 
 	/** Bold or highlighted words, in every block of the selection (which stays). */
@@ -3377,6 +3486,7 @@ export class MdSurface {
 
 	/** The blocks of the selection open as one text, the same words selected (`put` typed over them). */
 	private selEdit(put?: string): void {
+		if (this.selHides()) return;
 		const cuts = this.selCuts();
 		if (!cuts) return;
 		const a = cuts[0]!;
@@ -3432,14 +3542,16 @@ export class MdSurface {
 		const chosen = roots(this.blocks, [...this.selected]);
 		const { pop, close } = this.popAt(anchor, "opc-smd-topage-pop");
 		this.popTitle(pop, t("superMd.toPage.button"), t("superMd.toPage.info"));
-		const here = this.ranges.find((r) => r.conv.kind === "page" && r.mother !== undefined && chosen.includes(r.mother));
-		if (here)
+		const here = this.rooms.find((r) => chosen.includes(r.mother));
+		if (here) {
 			this.choice(pop, t("superMd.toPage.back"), "opc-smd-topage-back", false, () => {
 				close();
 				this.select([]);
+				if (here.mother === this.roomAt) this.leaveRoom();
 				this.unconvert(here.conv.id);
 			});
-		else
+			this.pageSigns(pop, here);
+		} else
 			this.choice(pop, t("superMd.toPage.here"), "opc-smd-topage-here", false, () => {
 				close();
 				this.convertSelection("page", "children", 0);
@@ -3449,6 +3561,47 @@ export class MdSurface {
 				close();
 				void this.branchToNote(chosen);
 			});
+	}
+
+	/** A hidden page's link after its line and its way back: a sign, or words of one's own (also for the next pages made). */
+	private pageSigns(pop: HTMLElement, r: ConvRange): void {
+		const { t } = this.host;
+		const st = styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv);
+		const group = (title: string, info: string, cls: string, now: string, signs: readonly [string, string][], put: (v: string) => void) => {
+			this.popTitle(pop, title, info);
+			const row = pop.createDiv({ cls: `opc-smd-pop-row ${cls}` });
+			const all: HTMLElement[] = [];
+			const mark = (v: string) => signs.forEach(([k], n) => all[n]!.toggleClass("is-active", k === v));
+			for (const [v, shown] of signs) {
+				const b = row.createEl("button", { cls: "opc-smd-choice", text: shown });
+				all.push(b);
+				navControl(b, () => {
+					own.value = "";
+					put(v);
+					mark(v);
+				});
+			}
+			const own = pop.createEl("input", { cls: "opc-smd-page-own", attr: { type: "text", maxlength: "40", placeholder: t("superMd.toPage.own"), "aria-label": t("superMd.toPage.own") } });
+			if (!signs.some(([k]) => k === now)) own.value = now;
+			own.addEventListener("change", () => {
+				const v = own.value.trim();
+				put(v || signs[0]![0]);
+				mark(v || signs[0]![0]);
+			});
+			mark(now);
+		};
+		const opts = { linkMark: st.linkMark, backMark: st.backMark };
+		const save = () => this.patchConv(r.conv.id, { opts: { ...(this.inkFile.convs?.find((c) => c.id === r.conv.id)?.opts ?? {}), ...opts } });
+		group(t("superMd.toPage.link"), t("superMd.toPage.link.info"), "is-link", st.linkMark, [["↘", "↘"], ["🔗", "🔗"], ["→", "→"], ["»", "»"]], (v) => {
+			opts.linkMark = v;
+			this.host.saveTool({ pageLink: v });
+			save();
+		});
+		group(t("superMd.toPage.return"), t("superMd.toPage.return.info"), "is-return", st.backMark, [["", `↩ ${t("superMd.rest.backLine")}`], ["↩", "↩"], ["↖", "↖"], ["🔗", "🔗"], ["«", "«"]], (v) => {
+			opts.backMark = v;
+			this.host.saveTool({ pageBack: v });
+			save();
+		});
 	}
 
 	/** Each line's branch into a new note beside this one, with links both ways (one undo step for this note). */
@@ -4365,6 +4518,8 @@ export class MdSurface {
 
 	/** Glides to a block of this note (a portal or a link to a heading); a sign back waits at the target. */
 	jumpTo(index: number): void {
+		// On a page not shown now: that page first.
+		if (!this.seenHere(index)) this.showRoom(this.onThisPage(index) ? this.roomAt : (this.roomOf.get(index) ?? -1));
 		const part = this.convOf.get(index);
 		const p = this.flow.placed[part ? part.from : index];
 		if (!p) return;
@@ -4385,7 +4540,7 @@ export class MdSurface {
 		for (const el of Array.from(this.desk.querySelectorAll(".opc-smd-col-hop"))) el.remove();
 		if (this.settings.colArrows === false || this.settings.continuous) return;
 		const { t } = this.host;
-		const hops = columnHops(this.flowInOrder, this.formats().formats, this.across() || this.three());
+		const hops = columnHops(this.flow, this.formats().formats, this.across() || this.three());
 		const go = (sheet: number, x: number, y: number, up: boolean) => {
 			const at = this.pos[sheet] ?? { x: 0, y: 0 };
 			const z = this.cam.z;
@@ -4488,6 +4643,7 @@ export class MdSurface {
 	private async buildConvs(): Promise<void> {
 		const s = this.settings;
 		this.ranges = convRanges(this.blocks, this.inkFile.convs ?? [], (k) => !!this.views[k]);
+		this.findRooms();
 		this.convOf.clear();
 		const isLook = (r: ConvRange) => LOOK_KINDS.includes(r.conv.kind as LookKind);
 		for (const r of this.ranges) if (!isLook(r)) for (let i = r.from; i < r.to; i++) this.convOf.set(i, r);
@@ -4531,7 +4687,7 @@ export class MdSurface {
 		for (const r of this.ranges) {
 			// Session 7: lines only shown otherwise (as headings, or in a section of their own).
 			if (isLook(r)) {
-				const mode: ShownRest = r.conv.kind === "headings" ? "headings" : r.conv.kind === "page" ? "page" : "section";
+				const mode: RestMode = r.conv.kind === "headings" ? "headings" : "section";
 				// Session 8: headings that start again from the first level (the note's look, or this part's).
 				const top0 = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv).heads === "top";
 				const top = r.mother ?? r.from;
@@ -4580,8 +4736,8 @@ export class MdSurface {
 	private decorateRest(): void {
 		for (const v of this.views) {
 			if (!v) continue;
-			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back, .opc-smd-look-link").forEach((x) => x.remove());
-			v.el.removeClass("is-rest", "is-rest-page", ...REST_MODES.map((m) => `is-rest-${m}`));
+			v.el.querySelectorAll(":scope > .opc-smd-rest-head, :scope > .opc-smd-rest-back, .opc-smd-look-link, .opc-smd-page-back").forEach((x) => x.remove());
+			v.el.removeClass("is-rest", ...REST_MODES.map((m) => `is-rest-${m}`));
 			v.el.removeAttribute("data-rest-h");
 			v.el.style.removeProperty("--opc-smd-sym");
 			v.el.style.removeProperty("--opc-smd-rest-color");
@@ -4603,26 +4759,11 @@ export class MdSurface {
 			if (color) v.el.style.setProperty("--opc-smd-rest-color", color);
 		}
 		const { t } = this.host;
+		const s = this.settings;
 		for (const [cut, i] of firsts) {
 			const v = this.views[i];
 			const r = this.restOf.get(i)!;
 			const box = this.convViews.get(r.id)?.nodes.get(cut);
-			if (v && r.mode === "page" && cut >= 0 && this.views[cut]) {
-				// 26 Dec: the page of a branch opens with its line's words as the title, and the way back to it.
-				const title = createDiv({ cls: "opc-smd-rest-head is-rest-page" });
-				title.dataset.index = String(cut);
-				const back = title.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t("superMd.rest.backLine")}` });
-				back.dataset.index = String(cut);
-				const words = title.createDiv({ cls: "opc-smd-rest-title" });
-				const copy = this.views[cut]!.body.cloneNode(true) as HTMLElement;
-				copy.querySelectorAll(".opc-smd-conv-link, .opc-smd-lead, .opc-smd-index").forEach((x) => x.remove());
-				for (const c of [...copy.childNodes]) words.appendChild(c);
-				const item = this.blocks[i]!.kind === "item";
-				if (item) title.style.marginLeft = "calc(-1 * var(--opc-smd-gutter, 1.5em))";
-				v.el.prepend(title);
-				if (v.gutter) v.gutter.style.top = `${title.offsetHeight + parseFloat(getComputedStyle(title).marginBottom || "0")}px`;
-				continue;
-			}
 			if (!v || !box) continue;
 			const head = createDiv({ cls: `opc-smd-rest-head is-rest-${r.mode}` });
 			head.dataset.index = String(cut);
@@ -4638,13 +4779,14 @@ export class MdSurface {
 			// The line's marker stays beside its own text, below the head.
 			if (v.gutter) v.gutter.style.top = `${head.offsetHeight}px`;
 		}
-		// A section of its own made from a line's children: a sign after the line goes there.
-		for (const r of this.ranges) {
-			if ((r.conv.kind !== "section" && r.conv.kind !== "page") || r.mother === undefined) continue;
+		// A hidden page: a sign after its line opens it; on the page itself, the way back stands there.
+		for (const r of this.rooms) {
 			const mv = this.views[r.mother];
 			if (!mv) continue;
-			const at = mv.body.lastElementChild && !/^(UL|OL|TABLE|PRE)$/.test(mv.body.lastElementChild.tagName) ? mv.body.lastElementChild : mv.body;
-			const mark = (at as HTMLElement).createSpan({ cls: "opc-smd-conv-link opc-smd-look-link", text: ` ${styleOf(r.conv, this.settings.convStyles, this.inkFile.layout?.conv).linkMark}` });
+			const at = mv.body.lastElementChild && !/^(UL|OL|TABLE|PRE)$/.test(mv.body.lastElementChild.tagName) ? (mv.body.lastElementChild as HTMLElement) : mv.body;
+			const st = styleOf(r.conv, s.convStyles, this.inkFile.layout?.conv);
+			const here = r.mother === this.roomAt;
+			const mark = at.createSpan({ cls: here ? "opc-smd-page-back" : "opc-smd-conv-link opc-smd-look-link", text: ` ${here ? st.backMark || `↩ ${t("superMd.rest.backLine")}` : st.linkMark}` });
 			mark.dataset.index = String(r.mother);
 		}
 		for (const [cut, i] of lasts) {
@@ -4653,7 +4795,7 @@ export class MdSurface {
 			if (!v || !r || cut < 0) continue;
 			// Lines only shown as headings stay where they are: no way back needed.
 			const box = this.convViews.has(r.id);
-			if (!box && r.mode !== "section" && r.mode !== "page") continue;
+			if (!box && r.mode !== "section") continue;
 			const back = v.el.createDiv({ cls: "opc-smd-rest-back", text: `↩ ${t(box ? "superMd.rest.back" : "superMd.rest.backLine")}` });
 			back.dataset.index = String(cut);
 		}
@@ -4705,15 +4847,30 @@ export class MdSurface {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-toc");
 		this.popTitle(pop, t("superMd.toc.button"), t("superMd.info.toc"));
-		const heads = this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "heading");
-		const list = heads.length ? heads : this.blocks.map((b, i) => ({ b, i })).filter(({ b }) => b.kind === "item" && (b.depth ?? 0) === 0);
+		const every = this.blocks.map((b, i) => ({ b, i }));
+		const heads = every.some(({ b }) => b.kind === "heading");
+		// Lines with a hidden page are listed too: it is a chapter of the note.
+		const opens = new Map(this.rooms.map((r) => [r.mother, r]));
+		const list = every.filter(({ b, i }) => opens.has(i) || (heads ? b.kind === "heading" : b.kind === "item" && (b.depth ?? 0) === 0));
 		if (!list.length) {
 			pop.createDiv({ cls: "opc-smd-pop-empty", text: t("superMd.toc.empty") });
 			return;
 		}
-		const top = Math.min(...list.map(({ b }) => (b.kind === "heading" ? (b.level ?? 1) : 1)));
+		const top = Math.min(...list.map(({ b }) => (b.kind === "heading" ? (b.level ?? 1) : 9)));
+		let under = -1;
+		const chain: number[] = [];
 		for (const { b, i } of list) {
-			const level = b.kind === "heading" ? (b.level ?? 1) - top : 0;
+			// A heading at its own level; a list line one step under its heading, and under the listed lines it hangs from.
+			let level = 0;
+			if (b.kind === "heading") {
+				level = (b.level ?? 1) - top;
+				under = level;
+				chain.length = 0;
+			} else {
+				while (chain.length && subtreeEnd(this.blocks, chain[chain.length - 1]!) <= i) chain.pop();
+				level = under + 1 + chain.length;
+				chain.push(i);
+			}
 			const row = pop.createEl("button", { cls: "opc-smd-toc-row" });
 			row.dataset.index = String(i);
 			row.style.paddingLeft = `${0.6 + level * 1.1}em`;
@@ -4724,11 +4881,12 @@ export class MdSurface {
 			const color = shown ? getComputedStyle(shown).color : "";
 			if (color) name.style.color = color;
 			const placed = this.flow.placed[i];
+			const own = opens.get(i);
+			if (own) row.createSpan({ cls: "opc-smd-toc-hidden", text: "↘", attr: { "aria-label": t("superMd.toPage.here") } });
+			row.toggleClass("is-on-hidden", !this.onThisPage(i));
 			if (placed) row.createSpan({ cls: "opc-smd-toc-page", text: String(placed.sheet + 1) });
 			navControl(row, () => {
 				close();
-				const z = this.zoomRange();
-				if (z && (i < z.from || i >= z.to)) this.zoomTo(null);
 				this.jumpTo(i);
 			});
 		}
@@ -4790,11 +4948,33 @@ export class MdSurface {
 		const { t } = this.host;
 		const { pop, close } = this.popAt(anchor, "opc-smd-preset");
 		this.popTitle(pop, t("superMd.preset.name"), t("superMd.preset.desc"));
-		for (const p of TEXT_PRESETS)
-			this.choice(pop, t(`superMd.preset.${p}`), `opc-smd-preset-${p}`, this.settings.preset === p, () => {
+		const colors = this.settings.colors.length ? this.settings.colors : [...LEVEL_COLORS];
+		for (const p of TEXT_PRESETS) {
+			const row = this.choice(pop, "", `opc-smd-preset-${p}`, this.settings.preset === p, () => {
 				close();
 				this.setLook({ preset: p });
 			});
+			this.presetSample(row, p, colors);
+			const words = row.createDiv({ cls: "opc-smd-preset-words" });
+			words.createDiv({ cls: "opc-smd-preset-name", text: t(`superMd.preset.${p}`) });
+			words.createDiv({ cls: "opc-smd-preset-about", text: t(`superMd.preset.${p}.desc`) });
+		}
+	}
+
+	/** A small picture of a preset: six levels of an outline as it shows them. */
+	private presetSample(row: HTMLElement, p: TextPreset, colors: string[]): void {
+		const pic = row.createDiv({ cls: "opc-smd-preset-pic" });
+		for (let d = 0; d < 6; d++) {
+			const look = presetLook(p, d, { section: 5, head: d < 5, under: 1 });
+			const role = look?.role ?? "list";
+			const line = pic.createDiv({ cls: "opc-smd-preset-line", attr: { "data-look": role } });
+			line.style.marginInlineStart = `${(look ? look.indent : d) * 9}px`;
+			const sign = role.startsWith("num") ? Array.from({ length: d + 1 }, () => "1").join(".") : role === "list" ? "•" : role === "note" ? "–" : "";
+			if (sign) line.createSpan({ cls: "opc-smd-preset-sign", text: sign });
+			if (role.startsWith("mark")) line.createSpan({ cls: "opc-smd-preset-mark" }).style.background = colors[d % colors.length]!;
+			if (role.startsWith("line")) for (let k = 0; k <= d; k++) line.createSpan({ cls: "opc-smd-preset-rule" }).style.background = colors[k % colors.length]!;
+			line.createSpan({ cls: "opc-smd-preset-bar" });
+		}
 	}
 
 	/** The yellow sign after the words of each annotation (a tap opens it). */
@@ -4997,6 +5177,7 @@ export class MdSurface {
 
 	/** Goes from a box to its sub-outline after the part (a section of its own: shown alone). */
 	goToRest(cut: number): void {
+		if (this.rooms.some((r) => r.mother === cut)) return this.showRoom(cut);
 		const first = [...this.restOf].find(([, r]) => r.cut === cut);
 		if (!first) return;
 		if (first[1].mode === "section") {
@@ -5068,16 +5249,20 @@ export class MdSurface {
 	/** Several parts at once (one undo step): each over its blocks, `mother` taking only the line's children. */
 	private convertMany(list: { from: number; to: number; mother?: boolean }[], kind: ConvKind | LookKind, depth: number): void {
 		this.commitEdit();
+		const page = kind === "page" || (kind === "section" && list.every((x) => x.mother));
 		const made: Conv[] = [];
 		for (const x of list) {
 			if (x.from < 0 || x.to <= x.from || !this.blocks[x.to - 1]) continue;
 			const conv: Conv = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${made.length}`, a: blockAnchor(this.blocks, x.from), z: blockAnchor(this.blocks, x.to - 1), kind };
 			if (x.mother) conv.target = "children";
+			if (page && (this.settings.pageLink || this.settings.pageBack)) conv.opts = { ...(this.settings.pageLink ? { linkMark: this.settings.pageLink } : {}), ...(this.settings.pageBack ? { backMark: this.settings.pageBack } : {}) };
 			if (depth > 0 && kind !== "columns" && CONV_KINDS.includes(kind as ConvKind)) conv.opts = { depth };
 			made.push(conv);
 		}
 		const covers = (c: Conv) => this.ranges.some((r) => r.conv.id === c.id && list.some((x) => r.from < x.to && x.from < r.to));
-		const rest = (this.inkFile.convs ?? []).filter((c) => !covers(c));
+		// A hidden page keeps the parts and pages inside it; a part keeps the hidden pages around it.
+		const same = (c: Conv) => this.rooms.some((r) => r.conv.id === c.id && list.some((x) => x.from === r.mother));
+		const rest = (this.inkFile.convs ?? []).filter((c) => (page ? !same(c) : !covers(c)));
 		this.convStart = null;
 		this.select([]);
 		this.saveConvs([...rest, ...made]);
@@ -5587,6 +5772,10 @@ export class MdSurface {
 		this.button(this.bar, "redo-2", t("superMd.redo"), () => this.redo());
 		// Phase 2: how the hierarchy shows.
 		this.bar.createDiv({ cls: "opc-smd-sep" });
+		// 26 Dec: how the outline reads comes first, with a sign of its own (a T was taken for the Text tool).
+		const presetB = this.button(this.bar, "book-open-text", t("superMd.preset.name"), () => this.openPresetPop(presetB));
+		presetB.addClass("opc-smd-preset-button");
+		presetB.toggleClass("is-active", s.preset !== "none");
 		const index = this.button(this.bar, "list-ordered", t("superMd.showIndex.name"), () => this.setLook({ showIndex: !this.settings.showIndex }));
 		index.addClass("opc-smd-index-button");
 		index.toggleClass("is-active", s.showIndex);
@@ -5621,12 +5810,9 @@ export class MdSurface {
 		justB.toggleClass("is-active", s.justify);
 		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
 		breaksB.addClass("opc-smd-breaks-button");
-		// Session 8: the general index (headings with their pages, under one another), and how the outline reads.
+		// Session 8: the general index (headings with their pages, under one another).
 		const indexB = this.button(this.bar, "list-tree", t("superMd.toc.button"), () => this.openIndex(indexB));
 		indexB.addClass("opc-smd-toc-button");
-		const presetB = this.button(this.bar, "type", t("superMd.preset.name"), () => this.openPresetPop(presetB));
-		presetB.addClass("opc-smd-preset-button");
-		presetB.toggleClass("is-active", s.preset !== "none");
 		// Session 8: an annotation on the words chosen in the editor (or on the selected line).
 		const noteB = this.button(this.bar, "message-square-plus", t("superMd.note.add"), () => this.annotate());
 		noteB.addClass("opc-smd-note-button");
@@ -5640,6 +5826,11 @@ export class MdSurface {
 		const zoomB = this.button(this.bar, "scan-search", t("superMd.zoom.tool"), () => this.setZoomTool(!this.zoomTool));
 		zoomB.addClass("opc-smd-zoom-button");
 		zoomB.toggleClass("is-active", this.zoomTool);
+		if (this.roomAt >= 0) {
+			const upB = this.button(this.bar, "corner-left-up", t("superMd.toPage.up"), () => this.leaveRoom());
+			upB.addClass("opc-smd-room-up");
+			upB.addClass("is-active");
+		}
 		if (this.zoomAnchor) {
 			this.button(this.bar, "maximize-2", t("superMd.zoom.all"), () => this.zoomTo(null)).addClass("opc-smd-zoom-all");
 			// How the zoomed line shows (23 Dec): its structure kept, as if alone, or as the note's title.

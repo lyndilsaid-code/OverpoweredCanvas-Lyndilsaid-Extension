@@ -5,7 +5,7 @@
  */
 import type { WordBox } from "./smart-pen";
 
-const SKIP = ".opc-smd-lead, .opc-smd-gutter, .opc-smd-check, .opc-smd-conv-icon";
+const SKIP = ".opc-smd-lead, .opc-smd-gutter, .opc-smd-check, .opc-smd-conv-icon, .opc-smd-look-link, .opc-smd-page-back";
 
 export interface TextIndex {
 	text: string;

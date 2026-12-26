@@ -106,8 +106,8 @@ export function joinDown(note: string, blocks: readonly MdBlock[], i: number, va
 }
 
 /** The block the arrows lead to from block `i` (`dir` -1 up, +1 down), skipping what cannot be written in. */
-export function neighbour(blocks: readonly MdBlock[], i: number, dir: -1 | 1): number {
-	for (let k = i + dir; k >= 0 && k < blocks.length; k += dir) if (editable(blocks[k])) return k;
+export function neighbour(blocks: readonly MdBlock[], i: number, dir: -1 | 1, shown: (k: number) => boolean = () => true): number {
+	for (let k = i + dir; k >= 0 && k < blocks.length; k += dir) if (editable(blocks[k]) && shown(k)) return k;
 	return -1;
 }
 

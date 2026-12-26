@@ -495,7 +495,9 @@ the next line, edit, **add pictures** (from the device into the vault, beside th
 and **add a drawing** (a new infinite paper shown in the line, a tap opens it); a tap on a picture of a selected line
 opens it on an inner infinite paper to draw on, the drawing taking its place in the line. Hold a line's bullet (or a selected line anywhere) and drag it: an indicator
 shows **Before**, **Sibling** or **Child**. **To another page, with all that is under it** takes a line's whole hierarchy to
-a page of its own at the note's end (view only) or into a new note, with a link after the line and a link back.
+a **hidden page inside the note** (like a chapter apart: not among the note's pages, the text unchanged, still in the general
+index at its level, may hold other hidden pages) or into a new note. A link after the line opens it alone; the way back is
+at the end of its title. Both can be a sign or words of your own.
 **Text across blocks**: hold a word and drag over the other lines (or drag with the mouse): two handles change the
 selection letter by letter, and a bar copies, cuts, replaces, deletes, makes bold or highlights exactly those words;
 from an open block, dragging an end of the chosen words (or **Go on into other lines**) turns them into this selection. The **Select lines** tool draws a lasso to act on many lines at once.
@@ -550,8 +552,10 @@ words at the top and room below to write, draw, add pictures and **record** from
 attachments). A small yellow sign at the end of those words opens it again where it was left; it can be deleted. It is
 kept in the same note, in a hidden comment section at its end, so the note's own lines never change.
 **General index**: the note's headings under one another with their page numbers; a tap goes there.
-**Text looks** (off by default, setting and bar button): Headings, Textbook, Essay or Light notes make an outline read like
-a normal text, only on screen; what a line has of its own stays above the look. **Headings of what goes on below** (in
+**Text presets** (off by default, the open book on the bar, each with a small picture): Book (headings, plain paragraphs,
+symbols at the edge, then bullets), Scientific paper, Numbered manual (1.2.3), Colored lines, Textbook, Essay, Light notes
+and Deep outlines make an outline read like a book instead of drifting right, only on screen; what a line has of its own
+stays above the preset. **Headings of what goes on below** (in
 the converted parts' options) chooses whether those headings go on under the section's heading or start again from H1.
 Windows (index, symbols, menus) stay inside the screen and move by their top bar and resize from their corner; the
 index keeps the headings' colors; a **Justify** button on the bar; **This line alone** can also show the line **as a
@@ -567,7 +571,7 @@ A block opens in Obsidian's own editor (live preview: it keeps its look, a link 
 inside them, link suggestions; setting to use a plain text box instead); **Edit these lines together** (several lines
 chosen), Shift+↓ / Shift+↑ at the editor's edge, or a drag past it select and edit across blocks as one text. With **3
 side by side**, a **Pages side by side** button: 2 to 5 pages in a row, the pages' height, a line above every heading.
-Text look **Deep outlines**: a deep section's first levels stay at the edge (no sign, then level symbols), only the
+Text preset **Deep outlines**: a deep section's first levels stay at the edge (no sign, then level symbols), only the
 levels after them are indented. **Where it is in the map** (line tools): the whole note drawn on the spot as a mind
 map, radial map, tree, fishbone or diagram, the line's box in the middle; a tap on a box goes to its line. Tabs of the
 extension (readers, enhanced Markdown notes, home screen…) come back as they were after a restart.
@@ -955,11 +959,11 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
-| (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text look** on the bar; **This line alone** in a line's tools |
+| (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **This line alone** in a line's tools |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |
-| (none: tap) | Enhanced Markdown: **To another page, with all that is under it** in a line's tools; **Color around the pages** on the bar; **i** beside a menu's title |
+| (none: tap) | Enhanced Markdown: **To another page, with all that is under it** in a line's tools (then the link after the line, and the sign at the end of the page's title to go back); **Color around the pages** on the bar; **i** beside a menu's title |
 | (none: tap) | Enhanced Markdown: **Where it is in the map** in a line's tools; **Pages side by side** on the bar (3 side by side) |
 | Esc, wheel, (none: tap / pinch) | Enhanced Markdown: tap a picture to open it alone; pinch, wheel or + / − zoom without limit; double tap fits; ×, Esc or a tap beside it closes |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |

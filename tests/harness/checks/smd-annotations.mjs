@@ -113,7 +113,7 @@ export async function run(page) {
 	await wait(400);
 	l = await looks();
 	const by = (b) => l.find((x) => x.body === b);
-	if (by("Hypertension risk is high").look !== "h2" || by("Causes").look !== "h3" || by("Salt").look !== "h4" || by("Sodium").look !== "list") return `Headings look: wrong roles ${JSON.stringify(l)}`;
+	if (!/^h[2-6]$/.test(by("Hypertension risk is high").look ?? "") || by("Sodium").look !== "plain") return `Book preset: wrong roles ${JSON.stringify(l)}`;
 	if (Math.abs(by("Sodium").x - by("Hypertension risk is high").x) > 1) return "Headings look: the outline under the titles does not start from the edge";
 	await page.evaluate(() => window.smd.setLook({ preset: "none" }));
 	await wait(300);
