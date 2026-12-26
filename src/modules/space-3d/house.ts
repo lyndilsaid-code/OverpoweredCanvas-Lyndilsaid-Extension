@@ -24,7 +24,6 @@ const DIRS: readonly Cell3[] = [
 export interface HouseRoom {
 	/** The card in its middle. */
 	id: string;
-	cell: Cell3;
 	min: Vec3;
 	max: Vec3;
 }
@@ -45,6 +44,8 @@ export interface Turn3 {
 	at: Vec3;
 	way: Vec3;
 	room: string;
+	/** Only a turn inside the room, no window. */
+	bend?: true;
 }
 
 export interface House extends Placed {
@@ -150,7 +151,7 @@ export function lattice(
 	for (const [id, cell] of cells) {
 		const low = (a: 0 | 1 | 2) => from[a]!.get(cell[a])!;
 		const min = { x: low(0), y: low(1), z: low(2) };
-		rooms.set(id, { id, cell, min, max: { x: min.x + wide[0]!.get(cell[0])!, y: min.y + wide[1]!.get(cell[1])!, z: min.z + wide[2]!.get(cell[2])! } });
+		rooms.set(id, { id, min, max: { x: min.x + wide[0]!.get(cell[0])!, y: min.y + wide[1]!.get(cell[1])!, z: min.z + wide[2]!.get(cell[2])! } });
 	}
 	return { rooms, paths, roomAt: (c: Cell3) => rooms.get(taken.get(key(c))!)! };
 }
@@ -241,7 +242,7 @@ export function before(house: House, room: string, e: Vec3): Set<string> {
 	const me = house.rooms.get(room);
 	if (!me) return out;
 	const side = AXES.map((a) => (e[a] > me.max[a] ? 1 : e[a] < me.min[a] ? -1 : 0));
-	for (const r of house.rooms.values()) if (side.some((s, a) => s !== 0 && (r.cell[a]! - me.cell[a]!) * s > 0)) out.add(r.id);
+	for (const r of house.rooms.values()) if (side.some((s, i) => s !== 0 && (s > 0 ? r.min[AXES[i]!] >= me.max[AXES[i]!] - 1 : r.max[AXES[i]!] <= me.min[AXES[i]!] + 1))) out.add(r.id);
 	return out;
 }
 

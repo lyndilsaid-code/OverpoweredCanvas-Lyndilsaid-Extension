@@ -4,11 +4,11 @@ import { setIcon } from "obsidian";
 import { optionsPanel } from "../../ui/options-panel";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
-/** The map in space, its rooms, its branches going through rooms, or a tower of cards in every room. */
-export type SpaceMode = "map" | "rooms" | "house" | "towers";
-export const SPACE_MODES: readonly SpaceMode[] = ["map", "rooms", "house", "towers"];
-const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", rooms: "door-open", house: "git-fork", towers: "building-2" };
-const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers" };
+/** The map in space, its rooms, its branches going through rooms, a tower of cards in every room, or a city of buildings. */
+export type SpaceMode = "map" | "rooms" | "house" | "towers" | "city";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "rooms", "house", "towers", "city"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity" };
 
 export interface SpaceOptions {
 	/** Which way the view opens. */
@@ -61,7 +61,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 
 const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", close: "shrink", cone: "cone", sphere: "orbit" };
 
-/** The four ways on the view's bar, the one shown lit. */
+/** The ways on the view's bar, the one shown lit. */
 export function modeButtons(parent: HTMLElement, now: SpaceMode, t: (key: I18nKey) => string, go: (mode: SpaceMode) => void): void {
 	const box = parent.createDiv({ cls: "opc-3d-modes" });
 	for (const m of SPACE_MODES) {
@@ -118,6 +118,6 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 	slider("turnSpeed", "space.turnSpeed", 10, "%");
 	panel.title(t("space.sizes"));
 	slider("cardWidth", "space.cardWidth", 10);
-	if (o.mode !== "towers") slider("levelGap", "space.levelGap", 10);
+	if (o.mode === "map" || o.mode === "house") slider("levelGap", "space.levelGap", 10);
 	panel.done();
 }

@@ -175,13 +175,19 @@ middle of a room with its children round it, and the branch to a child with chil
 window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
 free. From far away the walls are like glass; tap a card and you look into its room, without the rooms before it.
 **A tower in every room** (the building): a structure of blocks in the middle of each room with a different card on
-each outer face, in order down one side and on to the next; a card with children sends its branch out of its own
-window to the room with its children's tower.
+each outer face, in order down one side and on to the next. The rooms of the children stand right behind the wall
+their card looks at, side by side in the same order, so near cards have near rooms; each room has one opening, and
+branches leave a card at its border, never over a text.
+**The citadel** (the castle): the map as one connected place in the air, made to be remembered. Every card with
+children is a building on an island of its own, its children on the four sides, and bridges lead to the buildings of
+those with children. Each branch has its own color and corner towers, each building another roof (spires, domes,
+pyramids, obelisks, a lighthouse, a windmill…); the looks come from the cards, so they stay when the map is edited and
+nothing more is saved.
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
-for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower is
-shown side by side, then along each branch.
+for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower or
+a building is shown side by side, then along each branch or bridge.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the

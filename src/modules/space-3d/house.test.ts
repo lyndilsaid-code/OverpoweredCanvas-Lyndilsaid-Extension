@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cityShapes, layoutCity, spread } from "./city";
 import { before, cutWall, houseWalls, layoutHouse, seats, type House } from "./house";
 import { layoutSpace, type SpaceTree } from "./layout";
 import { readingWalk, sidesOf } from "./present";
@@ -116,6 +117,11 @@ describe("a tower in every room", () => {
 		expect([...h.ways.keys()].sort()).toEqual(["a", "a1", "h"]);
 		sound(layoutTowers(map(300, 7), o));
 	});
+	it("every room has one opening and stands against its mother's wall", () => {
+		const h = layoutTowers(map(300, 7), o);
+		expect(h.windows.length).toBe(h.rooms.size - 1);
+		for (const w of h.windows) expect(w.rooms).toEqual([h.parent.get(w.id), w.id]);
+	});
 	it("is presented tower by tower: all its cards, then along each branch", () => {
 		expect(layoutTowers(t, o).order).toEqual(["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1", "a2", "x", "h1"]);
 	});
@@ -134,5 +140,49 @@ describe("presenting", () => {
 			{ id: "askew", x: -500, y: 450, kin: true },
 		]);
 		expect(s).toEqual({ down: "mother", right: "child", left: "far" });
+	});
+});
+
+describe("citadel", () => {
+	const o = { card: 220, aisle: 0, high: () => 0.4 };
+	it("sectors: near what they want, in order, none over another", () => {
+		for (const [t, h] of [[[0, 0, 0], [0.3, 0.2, 0.4]], [[0, 1.5, 3, 4.6], [0.2, 0.2, 0.2, 0.2]], [[0, 0.1, 0.2], [1, 1, 1]], [[6, 6.1, 6.2], [1, 1, 1]]] as const) {
+			const a = spread(t, h, 0, Math.PI * 2);
+			for (let i = 1; i < a.length; i++) expect(a[i]! - a[i - 1]!).toBeGreaterThanOrEqual(h[i]! + h[i - 1]! - 1e-6);
+			expect(a[0]! - h[0]!).toBeGreaterThanOrEqual(-1e-6);
+			expect(a.at(-1)! + h.at(-1)!).toBeLessThanOrEqual(Math.PI * 2 + 1e-6);
+		}
+		expect(spread([1, 2, 3], [0.2, 0.2, 0.2], 0, 6)).toEqual([1, 2, 3]);
+	});
+	it("islands apart, joined by bridges that meet no other one", () => {
+		for (const t of [map(80, 6), map(400, 3), map(300, 40), tree({ R: ["a"], a: ["b"], S: ["c"] }, ["R", "S"])]) {
+			const c = layoutCity(t, o);
+			const all = [...c.buildings.values()];
+			for (const a of all) for (const b of all) if (a.id < b.id) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(a.island + b.island);
+			for (const [id, { a, b }] of c.bridges)
+				for (const k of all) {
+					if (k.id === id || k.id === c.parent.get(id)) continue;
+					const [x, z] = [b.x - a.x, b.z - a.z];
+					const u = Math.max(0, Math.min(1, ((k.x - a.x) * x + (k.z - a.z) * z) / (x * x + z * z)));
+					expect(Math.hypot(a.x + x * u - k.x, a.z + z * u - k.z)).toBeGreaterThan(k.half);
+				}
+			expect(c.bridges.size).toBe(all.length - t.tops.length);
+		}
+	});
+	it("a card added elsewhere leaves the other buildings' looks as they were", () => {
+		const edges = { R: ["a", "b", "c"], a: ["a1"], b: ["b1"], c: ["c1"], a1: ["x"], b1: ["y"] };
+		const looks = (e: Record<string, string[]>) => new Map([...layoutCity(tree(e), o).buildings].map(([id, b]) => [id, [b.corner, b.crown, b.quarter]]));
+		const before = looks(edges);
+		const after = looks({ ...edges, a: ["a1", "a2"], a2: ["z"] });
+		for (const [id, l] of before) expect(after.get(id)).toEqual(l);
+	});
+	it("a large map stays light", () => {
+		const c = layoutCity(map(3000, 5), o);
+		const t = performance.now();
+		const { data, parts } = cityShapes(c, 220, { stone: () => [1, 1, 1], roof: () => [1, 0, 0], ground: [1, 1, 1], dark: [0, 0, 0] });
+		expect(performance.now() - t).toBeLessThan(1500);
+		expect(parts.length).toBe(c.buildings.size);
+		expect(data.length * 4).toBeLessThan(60e6);
+		expect(data.some((v) => !Number.isFinite(v))).toBe(false);
 	});
 });
