@@ -34,7 +34,11 @@ export interface FlashOptions {
 	/** The small map (26 Dec): shown or not, the whole of it or close to the deck. */
 	map: boolean;
 	mapNear: boolean;
+	/** After a deck's last card (26 Dec): ask, or start it again by itself, in order or shuffled. */
+	atEnd: "ask" | "outline" | "random";
 }
+
+export const AT_END = ["ask", "outline", "random"] as const;
 
 /** One border color per mother in a deck (they stay readable on the card's own color). */
 export const MOTHER_COLORS = ["#e03131", "#1971c2", "#2f9e44", "#f08c00", "#9c36b5", "#0c8599", "#c2255c", "#5c940d"];
@@ -58,6 +62,11 @@ export class FlashView {
 	private revealed = false;
 	/** This round's answers, per card. */
 	private answers = new Map<string, Grade>();
+	/** This round's cards that were "again" at least once. */
+	private missed = new Set<string>();
+	/** The deck's cards studied, in order: what a new round takes again. */
+	private cards: DeckCard[] = [];
+	private round = 1;
 	private zoom = 1;
 	private pinch: { d: number; z: number } | null = null;
 	private touches = new Map<number, { x: number; y: number }>();
@@ -133,10 +142,23 @@ export class FlashView {
 		const day = today();
 		let cards = d ? [...d.cards] : [];
 		if (o.onlyDue) cards = cards.filter((c) => isDue(this.state(c.id), day));
-		this.queue = o.order === "random" ? shuffled(cards) : cards;
+		this.cards = cards;
+		this.round = 0;
+		this.newRound(cards, o.order);
+	}
+
+	/** The same cards again, as many times as wanted: all of them, or only those missed this round. */
+	private redo(order: FlashOptions["order"], missed = false): void {
+		this.newRound(missed ? this.cards.filter((c) => this.missed.has(c.id)) : this.cards, order);
+	}
+
+	private newRound(cards: DeckCard[], order: FlashOptions["order"]): void {
+		this.queue = order === "random" ? shuffled(cards) : [...cards];
+		this.round++;
 		this.pos = 0;
 		this.revealed = false;
 		this.answers.clear();
+		this.missed.clear();
 		this.render();
 	}
 
@@ -191,6 +213,7 @@ export class FlashView {
 			}
 		}
 		this.answers.set(id, g);
+		if (g === "again") this.missed.add(id);
 		logTrace("flash cards: answer", g, id);
 		if (this.options().layout === "columns") {
 			this.render();
@@ -203,7 +226,9 @@ export class FlashView {
 			if (this.destroyed) return;
 			this.pos++;
 			this.revealed = false;
-			this.render();
+			const { atEnd } = this.options();
+			if (this.pos >= this.queue.length && atEnd !== "ask") this.redo(atEnd);
+			else this.render();
 		};
 		if (!el) return next();
 		el.addClass(g === "again" ? "is-leaving-back" : "is-leaving");
@@ -262,6 +287,7 @@ export class FlashView {
 		info.createSpan({ cls: "opc-fc-deck", text: this.deckName(d) });
 		const shown = o.layout === "stack" ? Math.min(this.pos + 1, this.queue.length) : this.queue.length;
 		info.createSpan({ cls: "opc-fc-count", text: this.t("flash.count", { i: String(shown), n: String(this.queue.length), k: String(this.decks.length ? this.deck + 1 : 0), d: String(this.decks.length) }) });
+		if (this.round > 1) info.createSpan({ cls: "opc-fc-round", text: this.t("flash.round", { n: String(this.round) }) });
 		const tools = bar.createDiv({ cls: "opc-fc-tools" });
 		this.button(tools, "prev-deck", "chevron-left", this.t("flash.prevDeck"), () => this.goDeck(-1));
 		this.button(tools, "next-deck", "chevron-right", this.t("flash.nextDeck"), () => this.goDeck(1));
@@ -293,7 +319,15 @@ export class FlashView {
 		this.button(tools, "layout", o.layout === "stack" ? "layout-grid" : "copy", this.t(o.layout === "stack" ? "flash.layout.columns" : "flash.layout.stack"), () => this.set({ layout: o.layout === "stack" ? "columns" : "stack" }));
 		this.button(tools, "colors", "palette", this.t("flash.colors"), () => this.set({ keepColors: !o.keepColors }), o.keepColors);
 		this.button(tools, "map", "network", this.t("flash.map"), () => this.set({ map: !o.map }), o.map);
-		this.button(tools, "repeat", "rotate-ccw", this.t("flash.repeat"), () => this.restart());
+		this.button(tools, "repeat", "rotate-ccw", this.t("flash.repeat"), (b) =>
+			this.menuAt(b, (m) => {
+				m.addItem((i) => i.setTitle(this.t("flash.redo.outline")).setIcon("list-ordered").onClick(() => this.redo("outline")));
+				m.addItem((i) => i.setTitle(this.t("flash.redo.random")).setIcon("shuffle").onClick(() => this.redo("random")));
+				if (this.missed.size) m.addItem((i) => i.setTitle(this.t("flash.redo.missed", { n: String(this.missed.size) })).setIcon("rotate-ccw").onClick(() => this.redo(this.options().order, true)));
+				m.addSeparator();
+				for (const e of AT_END) m.addItem((i) => i.setTitle(this.t(`flash.atEnd.${e}`)).setChecked(this.options().atEnd === e).onClick(() => this.setOptions({ atEnd: e })));
+			}),
+		);
 		this.button(tools, "close", "x", this.t("flash.close"), () => this.close());
 	}
 
@@ -368,13 +402,21 @@ export class FlashView {
 		this.render();
 	}
 
-	/** The end of a deck: how it went, and on to the next one or again. */
+	/** The end of a deck: how it went; the same cards again (in order, shuffled, only the missed), or the next deck. */
 	private renderDone(wrap: HTMLElement): void {
 		const box = wrap.createDiv({ cls: "opc-fc-done" });
-		const again = [...this.answers.values()].filter((g) => g === "again").length;
+		const again = this.missed.size;
 		box.createDiv({ text: this.t("flash.done", { known: String(this.answers.size - again), again: String(again) }) });
 		const row = box.createDiv({ cls: "opc-fc-answers" });
-		row.createEl("button", { text: this.t("flash.repeat") }).addEventListener("click", () => this.restart());
+		const button = (cls: string, icon: string, text: string, run: () => void) => {
+			const b = row.createEl("button", { cls: `opc-fc-redo ${cls}` });
+			setIcon(b.createSpan(), icon);
+			b.createSpan({ text });
+			b.addEventListener("click", run);
+		};
+		button("is-outline", "list-ordered", this.t("flash.redo.outline"), () => this.redo("outline"));
+		button("is-random", "shuffle", this.t("flash.redo.random"), () => this.redo("random"));
+		if (again) button("is-missed", "rotate-ccw", this.t("flash.redo.missed", { n: String(again) }), () => this.redo(this.options().order, true));
 		if (this.decks.length > 1) row.createEl("button", { cls: "mod-cta", text: this.t("flash.nextDeckGo") }).addEventListener("click", () => this.goDeck(1));
 	}
 
@@ -495,7 +537,14 @@ export class FlashView {
 			this.close();
 			return;
 		}
-		if (this.options().layout !== "stack" || !this.queue[this.pos]) return;
+		if (this.options().layout !== "stack") return;
+		if (!this.queue[this.pos]) {
+			// The end of the deck: again, or on with the arrows.
+			if (e.key === "Enter" && this.cards.length && e.target === this.el) this.redo("outline");
+			else if (e.key === "ArrowRight" || e.key === "PageDown") this.goDeck(1);
+			else if (e.key === "ArrowLeft" || e.key === "PageUp") this.goDeck(-1);
+			return;
+		}
 		if ((e.key === " " || e.key === "Enter") && !this.revealed) {
 			e.preventDefault();
 			this.reveal();

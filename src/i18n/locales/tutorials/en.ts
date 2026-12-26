@@ -1495,7 +1495,7 @@ export const tutorialsEn = {
 	"tut.flash.open.task": "Open the flash cards on Hypertension.",
 	"tut.flash.open.touch": "No keyboard? Long press Hypertension (or its ⋯ button) and tap **Study as flash cards**.",
 	"tut.flash.answer.title": "Show and answer",
-	"tut.flash.answer.body": "Try to remember what is covered, then tap **Show the answer** (or tap the card; a tap on one covered piece shows only that piece). Then say how it went: **Again** (it comes back in this round), **Hard**, **Good** or **Easy**; under each answer you see when the card will come back. The answer is kept on the card.",
+	"tut.flash.answer.body": "Try to remember what is covered, then tap **Show the answer** (or tap the card; a tap on one covered piece shows only that piece). Then say how it went: **Again** (it comes back in this round), **Hard**, **Good** or **Easy**; under each answer you see when the card will come back. The answer is kept on the card. At a deck's end you can do **the same deck again as many times as you like**: in order, shuffled, or only the cards you missed. The round arrow on the bar does it at any time, and can make a finished deck start again by itself. A card you already knew today keeps its day.",
 	"tut.flash.answer.task": "Show the first card and answer it.",
 	"tut.flash.answer.touch": "No keyboard? Everything is a tap. With a keyboard: Space shows the card, 1–4 answer.",
 	"tut.flash.decks.title": "Decks, order and the map",

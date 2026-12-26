@@ -38,6 +38,8 @@ export function fresh(day: number): FlashState {
 /** The card after an answer on `day`. */
 export function schedule(prev: FlashState | undefined, grade: Grade, day: number): FlashState {
 	const s = prev ?? fresh(day);
+	// Known already today and known again (a deck done again): practice, its day stays.
+	if (grade !== "again" && s.ivl > 0 && s.due - s.ivl === day) return s;
 	if (grade === "again") return { due: day, ivl: 0, ease: Math.max(MIN_EASE, s.ease - 0.2), reps: 0, lapses: s.lapses + 1 };
 	let ivl: number;
 	let ease = s.ease;

@@ -3,11 +3,11 @@ import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { GROUPINGS, type Grouping } from "./decks";
-import { FlashView, type FlashOptions } from "./view";
+import { AT_END, FlashView, type FlashOptions } from "./view";
 
 type FlashSettings = FlashOptions;
 
-const DEFAULTS: FlashSettings = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, map: true, mapNear: false };
+const DEFAULTS: FlashSettings = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, map: true, mapNear: false, atEnd: "ask" };
 
 /**
  * Flash cards (23 Dec spec, session 13): a map's cards studied in decks, with spaced repetition.
@@ -35,6 +35,7 @@ export const flashcardsModule = defineModule<FlashSettings>({
 			onlyDue: typeof s.onlyDue === "boolean" ? s.onlyDue : defaults.onlyDue,
 			together: typeof s.together === "boolean" ? s.together : defaults.together,
 			map: typeof s.map === "boolean" ? s.map : defaults.map,
+			atEnd: s.atEnd === "outline" || s.atEnd === "random" ? s.atEnd : "ask",
 			mapNear: typeof s.mapNear === "boolean" ? s.mapNear : defaults.mapNear,
 		};
 	},
@@ -90,6 +91,10 @@ export const flashcardsModule = defineModule<FlashSettings>({
 				.setValue(ctx.settings.order)
 				.onChange((v) => void ctx.updateSettings({ order: v === "random" ? "random" : "outline" })),
 		);
+		new Setting(el).setName(ctx.t("flash.atEnd")).addDropdown((d) => {
+			for (const e of AT_END) d.addOption(e, ctx.t(`flash.atEnd.${e}`));
+			d.setValue(ctx.settings.atEnd).onChange((v) => void ctx.updateSettings({ atEnd: v as FlashSettings["atEnd"] }));
+		});
 		new Setting(el).setName(ctx.t("flash.cover")).addDropdown((d) =>
 			d
 				.addOptions({ auto: ctx.t("flash.cover.auto"), marks: ctx.t("flash.cover.marks"), words: ctx.t("flash.cover.words") })

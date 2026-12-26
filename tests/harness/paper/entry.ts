@@ -240,7 +240,7 @@ import { FlashView, type FlashOptions } from "../../../src/modules/flashcards/vi
 		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
 		c.edges.set(e.id, e);
 	}
-	const opts: FlashOptions = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, map: true, mapNear: false, ...patch };
+	const opts: FlashOptions = { grouping: "family", order: "outline", layout: "stack", keepColors: true, minDeck: 4, perColumn: 4, cover: "auto", onlyDue: false, together: false, map: true, mapNear: false, atEnd: "ask", ...patch };
 	(window as any).flashOpts = opts;
 	document.body.addClass("opc-mod-presentation", "opc-mod-flashcards");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };

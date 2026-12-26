@@ -1,5 +1,5 @@
 export const id = "flash-cards";
-export const bug = "Flash cards (23 Dec, session 13): decks by mother (small families joined under the grandmother, one border color per mother), by branch, by level; highlighted words covered (else some words), a tap shows them; four answers kept on the card with when it comes back, again comes back in the round; outline or random order, previous/next deck; all cards in columns (top to bottom) with checks; small map; from a card only its branch; Esc closes";
+export const bug = "Flash cards (23 Dec, session 13): decks by mother (small families joined under the grandmother, one border color per mother), by branch, by level; highlighted words covered (else some words), a tap shows them; four answers kept on the card with when it comes back, again comes back in the round; outline or random order, previous/next deck; all cards in columns (top to bottom) with checks; the deck done again as often as wanted, in order, shuffled or only the missed cards, by itself when chosen (26 Dec); small map; from a card only its branch; Esc closes";
 const card = (id, text, x, y) => ({ id, text, x, y, width: 200, height: 60 });
 const spec = [
 	card("R", "Hypertension", 0, 0),
@@ -104,6 +104,44 @@ export async function run(page) {
 	await page.click('.opc-fc-cell:has(.opc-fc-card[data-id="A4"]) .opc-fc-known');
 	await wait(300);
 	if (!(await page.evaluate(() => document.querySelector('.opc-fc-card[data-id="A4"]').classList.contains("is-known")))) return "the check on a card in columns did not mark it known";
+	// The deck again before the next one (26 Dec): in order, only the missed, shuffled, by itself.
+	const round = async (miss = []) => {
+		for (let i = 0; i < 12; i++) {
+			const c = (await st()).current;
+			if (!c || (await page.evaluate(() => window.flash.round)) !== at) return;
+			await page.evaluate(([c, g]) => window.flash.answer(c, g), [c, miss.includes(c) ? "again" : "good"]);
+			miss = miss.filter((m) => m !== c);
+			await wait(200);
+		}
+	};
+	let at = 1;
+	await page.evaluate(() => { window.flash.set({ layout: "stack", onlyDue: false }); window.flash.deck = 1; window.flash.restart(); });
+	await wait(200);
+	await round(["A3"]);
+	const kept = await page.evaluate(() => JSON.stringify(window.extra.get("A1")?.flash));
+	await page.click(".opc-fc-redo.is-outline");
+	await wait(200);
+	s = await st();
+	if (s.queue.join() !== "A1,A2,A3,A4,A5" || s.deck !== 1) return `the deck did not start again in order: ${JSON.stringify(s)}`;
+	at = 2;
+	await round(["A2", "A4"]);
+	if ((await page.evaluate(() => JSON.stringify(window.extra.get("A1")?.flash))) !== kept) return "a second round on the same day pushed a known card further away";
+	await page.click(".opc-fc-redo.is-missed");
+	await wait(200);
+	s = await st();
+	if (s.queue.join() !== "A2,A4") return `only the missed cards should come again: ${s.queue}`;
+	at = 3;
+	await round();
+	await page.click(".opc-fc-redo.is-random");
+	await wait(200);
+	s = await st();
+	if ([...s.queue].sort().join() !== "A1,A2,A3,A4,A5") return `shuffled, the whole deck should come again: ${s.queue}`;
+	await page.evaluate(() => window.flash.setOptions({ atEnd: "outline" }));
+	at = 4;
+	await round();
+	s = await st();
+	if (s.current !== "A1" || s.pos !== 0 || s.deck !== 1) return `the deck should start again by itself: ${JSON.stringify(s)}`;
+	await page.evaluate(() => window.flash.setOptions({ atEnd: "ask" }));
 	// 5. The small map (26 Dec): its button in the bar, no texts, the map's lines, the deck and the way to the current card marked.
 	const map = () =>
 		page.evaluate(() => {
