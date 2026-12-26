@@ -473,6 +473,7 @@ export const ru: Record<I18nKey, string> = {
 	"space.reading.off": "Без панели",
 	"space.moving": "Движение",
 	"space.turnSpeed": "Скорость поворота",
+	"space.walkSpeed": "Скорость ходьбы",
 	"space.sizes": "Размеры",
 	"space.noGraphics": "Это устройство сейчас не может рисовать в 3D (графика отключена).",
 	"flash.name": "Флеш-карточки",

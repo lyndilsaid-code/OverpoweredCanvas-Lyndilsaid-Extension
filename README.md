@@ -159,11 +159,14 @@ block stands for a child, whose branch leaves from it; faces are divided past si
 (default) or everywhere they can be read, the card's panel, turning speed, card width and distance between levels.
 Drawn by the device's graphics card, and only while something moves: maps of thousands of long cards stay quick.
 **Rooms** (the door button on the bar; **Map in space** goes back) is its second way: you stand in a room, a
-card with children, whose children hang on its four walls (the room's own card above the front wall). Drag or
-the turn buttons face another wall, pinch / wheel / walk buttons go forward and back, a tap walks up to a card.
-Hold a card a moment, then drag it to another place or wall: the walls keep that order (saved with the map;
-text is not edited here). A card with children of its own is a door: tap it to go into its room; the way back
-is on the back wall (or on the bar) and brings you back facing that door. Several first cards make a hall.
+card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
+the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
+floor. Drag (it glides on after the finger) or the turn buttons look around, pinch / wheel / walk buttons go
+forward and back, a tap walks up to a card. Near a door you look at, it opens and shows the room behind it; go on,
+or tap it, to walk through, and it closes behind you. The way back is a door in the back wall (or on the bar) and
+leaves you facing the door you used. Only your room and the one behind the open door are loaded. Hold a card a
+moment, then drag it to another place or wall: the walls keep that order (saved with the map; text is not edited
+here). Several first cards make a hall. The sliders button sets turning speed, walking speed and card width.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the

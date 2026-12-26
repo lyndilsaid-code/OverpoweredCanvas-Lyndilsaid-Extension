@@ -1,15 +1,16 @@
 /**
- * Rooms, the 3D view's second way (23 Dec spec, session 16): you stand in a room, a card with
- * children, whose children hang on its four walls. Turn to see the walls, walk closer to read,
- * hold a card to move it to another place or wall, and go through a door (a card with children
- * of its own) into its room. The way back is on the back wall.
+ * Rooms, the 3D view's second way (23 Dec spec, session 16; boards, doors and smooth moves asked for
+ * on 26 Dec): you stand in a room, a card with children, whose children hang on its four walls on
+ * boards like the grid's. Turn to see the walls, walk closer to read, hold a card to move it to
+ * another place or wall. A card with children of its own is a box with a door: near it the door
+ * opens and shows its room, and you walk through. The way back is a door in the back wall.
  *
- * Same camera and projection as the map in space (camera.ts); the cards lie flat on the walls
- * (rooms.ts maps each one onto the screen with a matrix3d), the walls, floor and ceiling are SVG
- * polygons clipped at the eye. The walls' order is saved in the board's x-opc `rooms`; text is not
- * edited here. Nothing runs while nothing moves.
+ * Only the room you are in is loaded, and the one behind the door that is open. While you go
+ * through, the two rooms share one space (`Passage` in rooms.ts); past the doorway they change
+ * places. A room draws itself (room-scene.ts). The walls' order is saved in the board's x-opc
+ * `rooms`; text is not edited here. Nothing runs while nothing moves.
  */
-import { Component, setIcon, type App } from "obsidian";
+import { setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -19,56 +20,80 @@ import { canvasDirection, mutate } from "../shared";
 import { CardFaces } from "../presentation/card-face";
 import { mapModel } from "../presentation/map-model";
 import { orderedChildren } from "../presentation/walk";
-import { NEAR, axes, clampPitch, mix, project, type Camera } from "./camera";
+import { axes, clampPitch, type Camera } from "./camera";
+import { BlockPaint } from "./colors";
 import { TOP, layoutSpace, type Vec3 } from "./layout";
-import { HALL, WALLS, dropIndex, hitWall, layoutRoom, moveCard, quadMatrix, wallCorners, wallPoint, wallYaw, wallsOf, type Room, type Slot } from "./rooms";
-import type { SpaceOptions } from "./options";
+import { BACK_ID, RoomScene, outline, rect, trace, type Look, type Pt, type SceneHost } from "./room-scene";
+import { HALL, WALL_T, carry, carryBack, common, dropIndex, fromWall, hitWall, moveCard, passage, wallPoint, wallYaw, type Passage, type Pose, type Room } from "./rooms";
+import { renderSpacePanel, type SpaceOptions } from "./options";
 
 const TAP_PX = 7;
 const HOLD_MS = 450;
-const WALK_MS = 520;
-const GAP = 40;
-const MARGIN = 140;
 /** Closest the eye comes to a wall. */
 const KEEP_OFF = 180;
-const BACK_ID = "\u0000back";
+/** A door you look at opens from this far, and closes again beyond the second. */
+const OPENS = 460;
+const CLOSES = 600;
+const SWING_MS = 420;
+/** The eye passes from room to room this far from the doorway (the opening fills the view there). */
+const CROSS = 45;
+/** Pushing on against a door by this much goes through it. */
+const PUSH = 120;
 
-interface Face {
-	el: HTMLElement;
-	h: number;
-	last: string;
-	shown: boolean;
-	door: boolean;
+/** An open (or opening) door of the room you are in, and the room behind it. */
+interface Opening {
+	scene: RoomScene;
+	/** The door in this room, and the same one in the next. */
+	door: string;
+	other: string;
+	pass: Passage;
+	/** 0 closed, 1 open; and where it is going. */
+	t: number;
+	want: 0 | 1;
 }
+
+const smooth = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+const near = (from: number, to: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export class RoomsView {
 	readonly el: HTMLElement;
 	private stage: HTMLElement;
-	private svg: SVGSVGElement;
-	private layer: HTMLElement;
-	private owner = new Component();
+	private board: HTMLCanvasElement;
+	private behind: HTMLElement;
+	private hinge: HTMLElement;
+	private front: HTMLElement;
 	private faces: CardFaces;
+	private host: SceneHost;
 	private parent = new Map<string, string>();
 	private kids: (id: string) => string[] = () => [];
 	private tops: string[] = [];
-	/** The room you are in: a card id, or HALL. */
-	roomId = "";
-	room: Room = { S: 1600, H: 1000, slots: [], walls: [[], [], [], []] };
-	private cards = new Map<string, Face>();
+	/** The room you are in. */
+	private scene!: RoomScene;
+	private opening: Opening | null = null;
 	/** Where the eye stands, and where it looks. */
 	me: Vec3 = { x: 0, y: 0, z: 0 };
 	yaw = 0;
 	pitch = 0;
 	/** The card last walked to (for "Show on the board"). */
 	near: string | null = null;
-	private anim: { from: Camera; to: Camera; t0: number; ms: number; done?: () => void } | null = null;
+	/** Where the fingers want the eye: it glides there. */
+	private aim: Pose | null = null;
+	private ease = 60;
+	private speed: { t: number; yaw: number; pitch: number }[] = [];
+	private anim: { keys: Pose[]; at: number[]; t0: number; ms: number; done?: () => void } | null = null;
+	/** Going through a door: fingers wait. `go`: what follows once the door is open. */
+	private passing = false;
+	private go: (() => void) | null = null;
+	private push = 0;
 	private frame = 0;
+	private last = 0;
+	private panelEl: HTMLElement | null = null;
+	private resize: ResizeObserver;
 	private pointers = new Map<number, { x: number; y: number; x0: number; y0: number }>();
 	private moved = false;
 	private hold = 0;
 	lifted: string | null = null;
 	private lastTap = { id: "", t: 0 };
-	private polys: SVGPolygonElement[] = [];
 	private destroyed = false;
 	/** Frames drawn (for checks: nothing is drawn while idle). */
 	draws = 0;
@@ -78,20 +103,37 @@ export class RoomsView {
 		private readonly ctx: ModuleContext<object>,
 		readonly canvas: CanvasLike,
 		private readonly options: () => SpaceOptions,
+		private readonly setOptions: (patch: Partial<SpaceOptions>) => void,
 		private readonly onClose: () => void,
 		private readonly toMap: (focus: string | null) => void,
 		start: string | null,
 	) {
 		this.faces = new CardFaces(app, ctx, canvas);
-		this.owner.load();
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-3d is-rooms", attr: { dir: "ltr", tabindex: "-1" } });
 		this.el.addEventListener("keydown", this.onKey);
 		this.el.addEventListener("pointerdown", (e) => e.stopPropagation());
 		this.buildBar();
 		this.stage = this.el.createDiv({ cls: "opc-3d-stage" });
-		this.svg = this.stage.createSvg("svg", { cls: "opc-room-walls" });
-		for (let i = 0; i < WALLS + 2; i++) this.polys.push(this.svg.createSvg("polygon", { cls: ["opc-room-plane", i < WALLS ? "is-wall" : i === WALLS ? "is-floor" : "is-ceiling"] }));
-		this.layer = this.stage.createDiv({ cls: "opc-room-cards" });
+		this.board = this.stage.createEl("canvas", { cls: "opc-room-walls" });
+		this.behind = this.stage.createDiv({ cls: "opc-room-layer is-behind" });
+		this.hinge = this.stage.createDiv({ cls: "opc-room-layer is-hinge" });
+		this.front = this.stage.createDiv({ cls: "opc-room-layer is-front" });
+		this.host = {
+			faces: this.faces,
+			paint: new BlockPaint(ctx, this.faces, this.el),
+			cardWidth: () => this.options().cardWidth,
+			kidsOf: (id) => this.kidsOf(id),
+			above: (id) => this.above(id),
+			titleOf: (id) => this.titleOf(id),
+			stored: () => this.stored(),
+			node: (id) => this.node(id),
+			t: (key, vars) => this.t(key, vars),
+			changed: (scene) => {
+				if (scene === this.scene && !this.passing) this.me = this.inRoom(this.me);
+				this.link();
+				this.draw();
+			},
+		};
 		this.stage.addEventListener("pointerdown", this.onDown);
 		this.stage.addEventListener("wheel", this.onWheel, { passive: false });
 		this.readTree();
@@ -108,7 +150,22 @@ export class RoomsView {
 		}
 		this.enter(room, null);
 		if (face) this.walkTo(face, false);
+		this.resize = new ResizeObserver(() => this.draw());
+		this.resize.observe(this.stage);
 		this.el.focus({ preventScroll: true });
+	}
+
+	get roomId(): string {
+		return this.scene?.id ?? "";
+	}
+
+	get room(): Room {
+		return this.scene.room;
+	}
+
+	/** The rooms loaded right now: the one you are in, and the one behind an open door. */
+	get loaded(): string[] {
+		return this.opening ? [this.roomId, this.opening.scene.id] : [this.roomId];
 	}
 
 	destroy(): void {
@@ -116,7 +173,9 @@ export class RoomsView {
 		this.destroyed = true;
 		cancelAnimationFrame(this.frame);
 		window.clearTimeout(this.hold);
-		this.owner.unload();
+		this.resize.disconnect();
+		this.scene.destroy();
+		this.opening?.scene.destroy();
 		this.el.remove();
 	}
 
@@ -194,6 +253,7 @@ export class RoomsView {
 		this.button(tools, "walk-back", "zoom-out", this.t("space.walkBack"), () => this.walk(-300));
 		this.button(tools, "walk-on", "zoom-in", this.t("space.walkOn"), () => this.walk(300));
 		this.button(tools, "board", "locate", this.t("space.board"), () => this.showOnBoard(this.near ?? (this.roomId === HALL ? null : this.roomId)));
+		this.button(tools, "options", "sliders-horizontal", this.t("space.options"), () => this.togglePanel());
 		this.button(tools, "close", "x", this.t("space.close"), () => this.close());
 	}
 
@@ -213,108 +273,166 @@ export class RoomsView {
 		this.el.querySelector(".opc-3d-back")?.toggleClass("is-disabled", !this.above(this.roomId));
 	}
 
+	private togglePanel(): void {
+		if (this.panelEl) {
+			this.panelEl.remove();
+			this.panelEl = null;
+		} else {
+			this.panelEl = this.el.createDiv({ cls: "opc-zg-panel opc-3d-panel" });
+			this.fillPanel();
+		}
+		this.el.querySelector(".opc-3d-options")?.toggleClass("is-active", !!this.panelEl);
+	}
+
+	private fillPanel(): void {
+		if (!this.panelEl) return;
+		renderSpacePanel(
+			this.panelEl,
+			{
+				t: (k) => this.t(k),
+				options: () => this.options(),
+				set: (patch) => {
+					this.setOptions(patch);
+					this.fillPanel();
+					if (patch.cardWidth !== undefined) this.refresh();
+				},
+				close: () => this.togglePanel(),
+			},
+			true,
+		);
+	}
+
 	// ---------- rooms ----------
 
-	/** Goes into a room; `from`: the room you came out of (you face its door). */
+	/** Goes into a room at once; `from`: the room you came out of (you face its door). */
 	enter(id: string, from: string | null): void {
-		this.roomId = id;
+		this.dropOpening();
+		this.scene?.destroy();
+		this.scene = new RoomScene(this.host, this.front, id);
 		this.near = null;
 		this.lifted = null;
-		for (const c of this.cards.values()) c.el.remove();
-		this.cards.clear();
-		this.layer.empty();
-		const kids = this.kidsOf(id);
-		const walls = wallsOf(kids, this.stored()[id]);
-		const make = (cid: string, cls: string, door: boolean) => {
-			const n = this.node(cid);
-			if (!n) return;
-			const el = this.layer.createDiv({ cls: `opc-columns-card opc-room-card ${cls}`, attr: { dir: "auto", "data-id": cid } });
-			el.style.width = `${cls === "is-title" ? Math.round(this.options().cardWidth * 1.5) : this.options().cardWidth}px`;
-			const font = this.faces.canvasFontSize();
-			const pending = this.faces.fill(el, n, { actual: false, font, canvasFont: font }, this.owner);
-			this.faces.tintBackground(el);
-			if (door) {
-				el.addClass("is-door");
-				const badge = el.createDiv({ cls: "opc-room-door-badge", attr: { "aria-label": this.t("space.door") } });
-				setIcon(badge, "door-open");
-				badge.createSpan({ text: String(this.kidsOf(cid).length) });
-			}
-			const face: Face = { el, h: 80, last: "", shown: true, door };
-			this.cards.set(cid, face);
-			const measure = () => {
-				if (this.destroyed || this.roomId !== id) return;
-				face.h = Math.max(40, el.scrollHeight || 80);
-				el.style.height = `${face.h}px`;
-				this.soon();
-			};
-			if (pending) void pending.then(() => requestAnimationFrame(measure));
-			else requestAnimationFrame(measure);
-		};
-		if (id !== HALL) make(id, "is-title", false);
-		for (const k of kids) make(k, "", this.kidsOf(k).length > 0);
-		const up = this.above(id);
-		if (up !== null) {
-			const el = this.layer.createDiv({ cls: "opc-room-card opc-room-back", attr: { "data-id": BACK_ID } });
-			el.style.width = `${this.options().cardWidth}px`;
-			setIcon(el.createDiv({ cls: "opc-room-back-icon" }), "door-open");
-			el.createDiv({ cls: "opc-room-back-text", text: this.t("space.backTo", { name: up === HALL ? this.t("space.hall") : this.titleOf(up) }) });
-			this.cards.set(BACK_ID, { el, h: 90, last: "", shown: true, door: true });
-		}
-		this.room = this.layoutNow(walls);
-		this.tint();
+		this.anim = null;
+		this.aim = null;
+		this.go = null;
+		this.passing = false;
 		// In the middle of the room, facing the front wall, or the door you came through.
 		this.me = { x: 0, y: 0, z: 0 };
-		const door = from ? this.room.slots.find((s) => s.id === from) : undefined;
+		const door = from ? this.scene.door(from) : undefined;
 		this.yaw = door ? wallYaw(door.wall) : 0;
 		this.pitch = 0;
-		this.anim = null;
 		this.syncBar();
 		this.draw();
 	}
 
-	private layoutNow(walls: string[][]): Room {
-		const h = (cid: string) => this.cards.get(cid)?.h ?? 80;
-		const title = this.roomId !== HALL && this.cards.has(this.roomId) ? { id: this.roomId, w: Math.round(this.options().cardWidth * 1.5), h: h(this.roomId) } : undefined;
-		const back = this.cards.has(BACK_ID) ? { id: BACK_ID, w: this.options().cardWidth, h: h(BACK_ID) } : undefined;
-		return layoutRoom(walls, h, { cardWidth: this.options().cardWidth, gap: GAP, margin: MARGIN }, { title, back });
-	}
-
-	/** Heights known: the room laid out again (a moment later, once). */
-	private soonTimer = 0;
-	private soon(): void {
-		if (this.soonTimer) return;
-		this.soonTimer = window.setTimeout(() => {
-			this.soonTimer = 0;
-			if (this.destroyed) return;
-			this.room = this.layoutNow(this.room.walls);
-			for (const c of this.cards.values()) c.last = "";
-			this.clampMe();
-			this.draw();
-		}, 30);
-	}
-
-	/** The room's color on its walls. */
-	private tint(): void {
-		const n = this.roomId === HALL ? undefined : this.node(this.roomId);
-		const probe = createDiv();
-		if (n) this.faces.colorCard(probe, n);
-		const color = probe.style.getPropertyValue("--opc-card-color");
-		if (color) this.stage.style.setProperty("--opc-room-color", color);
-		else this.stage.style.removeProperty("--opc-room-color");
-	}
-
 	private goBack(): void {
-		const up = this.above(this.roomId);
-		if (up === null) return;
-		const from = this.roomId;
-		this.fade(() => this.enter(up, from));
+		if (this.above(this.roomId) !== null) this.goThrough(BACK_ID);
 	}
 
-	/** Through a door: walk up to it, then into its room. */
+	/** The room behind a door of this one, loaded; the door swings open once it is ready. */
+	private openDoor(id: string): Opening | null {
+		if (this.opening?.door === id) {
+			this.opening.want = 1;
+			return this.opening;
+		}
+		this.dropOpening();
+		const to = id === BACK_ID ? this.above(this.roomId) : id;
+		const here = this.scene.door(id);
+		if (to === null || !here) return null;
+		const scene = new RoomScene(this.host, this.behind, to);
+		const other = id === BACK_ID ? this.roomId : BACK_ID;
+		const there = scene.door(other);
+		if (!there) {
+			scene.destroy();
+			return null;
+		}
+		this.opening = { scene, door: id, other, pass: passage(this.room, here, scene.room, there), t: 0, want: 1 };
+		this.hinge.appendChild(this.scene.leaves.get(id)!.el);
+		return this.opening;
+	}
+
+	private dropOpening(): void {
+		const o = this.opening;
+		if (!o) return;
+		this.opening = null;
+		o.scene.destroy();
+		const leaf = this.scene.leaves.get(o.door);
+		if (leaf) {
+			leaf.last = "";
+			this.scene.el.appendChild(leaf.el);
+		}
+	}
+
+	/** Rooms hung again: where their shared doorway is now. */
+	private link(): void {
+		const o = this.opening;
+		if (!o) return;
+		const here = this.scene.door(o.door);
+		const there = o.scene.door(o.other);
+		if (here && there) o.pass = passage(this.room, here, o.scene.room, there);
+		else this.dropOpening();
+	}
+
+	/** Past the doorway: the next room is the one you are in, the other stays behind its door. */
+	private cross(): void {
+		const o = this.opening!;
+		const old = this.scene;
+		const at = carry(o.pass, { me: this.me, yaw: this.yaw, pitch: this.pitch });
+		this.me = at.me;
+		this.yaw = at.yaw;
+		if (this.anim) this.anim.keys = this.anim.keys.map((k) => carry(o.pass, k));
+		const leaf = old.leaves.get(o.door)!;
+		leaf.last = "";
+		old.el.appendChild(leaf.el);
+		this.scene = o.scene;
+		this.front.appendChild(o.scene.el);
+		o.scene.el.removeClass("is-out");
+		o.scene.el.style.clipPath = "";
+		this.behind.appendChild(old.el);
+		this.opening = { scene: old, door: o.other, other: o.door, pass: o.pass, t: o.t, want: o.want };
+		this.hinge.appendChild(this.scene.leaves.get(o.other)!.el);
+		this.link();
+		this.near = null;
+		this.syncBar();
+	}
+
+	/**
+	 * Through a door on foot: up to it, and once it is open on into its room. Back out of a room you
+	 * step backward if you were facing it (you see it grow smaller and its door close), or walk out
+	 * and turn round to the door.
+	 */
 	private goThrough(id: string): void {
-		const s = this.room.slots.find((x) => x.id === id);
-		if (!s) return this.fade(() => this.enter(id, null));
-		this.walkTo(id, true, () => this.fade(() => this.enter(id, null)));
+		if (this.passing) return;
+		const d = this.scene.door(id);
+		const o = d && this.openDoor(id);
+		if (!d || !o) return this.fade(() => this.enter(id === BACK_ID ? (this.above(this.roomId) ?? this.roomId) : id, id === BACK_ID ? this.roomId : null));
+		this.passing = true;
+		this.near = null;
+		this.aim = null;
+		const yaw = wallYaw(d.wall);
+		const back = id === BACK_ID && Math.cos(this.yaw - yaw) < 0.3;
+		const mid = d.v + d.h / 2;
+		const front: Pose = { me: wallPoint(d.wall, d.u + d.w / 2, mid, this.room.S, this.room.H, back ? 300 : 380), yaw: back ? yaw + Math.PI : yaw, pitch: 0 };
+		this.go = () => {
+			this.scene.still = true;
+			o.scene.still = true;
+			const { room } = o.scene;
+			const there = o.scene.door(o.other)!;
+			const face = wallYaw(there.wall);
+			const pose = (off: number, look: number, v = there.v + there.h / 2): Pose => ({ me: wallPoint(there.wall, there.u + there.w / 2, v, room.S, room.H, off), yaw: look, pitch: 0 });
+			const far = Math.max(CLOSES + 10, Math.min(room.S / 2, 760));
+			const keys = back
+				? [pose(130, face), pose(far, face, Math.max(room.H / 2, there.v))]
+				: id === BACK_ID
+					? [pose(130, face + Math.PI), pose(480, face + Math.PI), pose(far, face, Math.max(room.H / 2, there.v))]
+					: [pose(130, face + Math.PI), { me: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 }];
+			this.walkPath(keys.map((k) => carryBack(o.pass, k)), () => {
+				this.passing = false;
+				if (this.opening) this.opening.want = 0;
+				this.scene.settle();
+				this.opening?.scene.settle();
+			});
+		};
+		this.walkPath([front]);
 	}
 
 	private fade(then: () => void): void {
@@ -326,162 +444,250 @@ export class RoomsView {
 		}, 160);
 	}
 
+	/** Near a door and looking at it, it opens; farther off or turned away, it closes. */
+	private tend(): void {
+		if (this.passing || this.lifted) return;
+		const look = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+		const seen = (id: string) => {
+			const d = this.scene.door(id)!;
+			const p = wallPoint(d.wall, d.u + d.w / 2, d.v, this.room.S, this.room.H);
+			const x = p.x - this.me.x;
+			const z = p.z - this.me.z;
+			const far = Math.hypot(x, z) || 1;
+			return { far, facing: (x * look.x + z * look.z) / far };
+		};
+		const o = this.opening;
+		if (o) {
+			const s = seen(o.door);
+			o.want = s.far < CLOSES && s.facing > 0.5 ? 1 : 0;
+			if (o.want) return;
+		}
+		let best: string | null = null;
+		let far = OPENS;
+		for (const d of this.room.doors) {
+			const s = seen(d.id);
+			if (s.facing > 0.85 && s.far < far) {
+				far = s.far;
+				best = d.id;
+			}
+		}
+		if (best && (!o || o.t === 0 || o.door === best)) this.openDoor(best);
+	}
+
 	// ---------- the eye ----------
 
 	/** The camera for the eye at `me`, looking along yaw / pitch (the orbit target 1 unit ahead). */
-	cam(me = this.me, yaw = this.yaw, pitch = this.pitch): Camera {
-		const cp = Math.cos(pitch);
-		return { yaw, pitch, dist: 1, target: { x: me.x - Math.sin(yaw) * cp, y: me.y + Math.sin(pitch), z: me.z - Math.cos(yaw) * cp } };
+	cam(): Camera {
+		return this.camAt({ me: this.me, yaw: this.yaw, pitch: this.pitch });
 	}
 
-	private eyeOf(c: Camera): Vec3 {
-		const cp = Math.cos(c.pitch);
-		return { x: c.target.x + Math.sin(c.yaw) * cp, y: c.target.y - Math.sin(c.pitch), z: c.target.z + Math.cos(c.yaw) * cp };
+	private camAt(p: Pose): Camera {
+		const cp = Math.cos(p.pitch);
+		return { yaw: p.yaw, pitch: p.pitch, dist: 1, target: { x: p.me.x - Math.sin(p.yaw) * cp, y: p.me.y + Math.sin(p.pitch), z: p.me.z - Math.cos(p.yaw) * cp } };
 	}
 
-	private clampMe(): void {
+	private inRoom(p: Vec3): Vec3 {
 		const h = this.room.S / 2 - KEEP_OFF;
 		const v = this.room.H / 2 - 120;
-		this.me = { x: Math.max(-h, Math.min(h, this.me.x)), y: Math.max(-v, Math.min(v, this.me.y)), z: Math.max(-h, Math.min(h, this.me.z)) };
+		return { x: Math.max(-h, Math.min(h, p.x)), y: Math.max(-v, Math.min(v, p.y)), z: Math.max(-h, Math.min(h, p.z)) };
 	}
 
 	private focal(): number {
 		return Math.max(300, Math.min(this.stage.clientWidth || 800, this.stage.clientHeight || 600)) * 0.9;
 	}
 
-	/** Turns on the spot (radians, left is positive). */
-	private turn(by: number): void {
-		this.animateTo(this.cam(this.me, this.yaw + by, 0));
+	private pose(): Pose {
+		return { me: { ...this.me }, yaw: this.yaw, pitch: this.pitch };
 	}
 
-	/** Walks forward (negative: back), staying inside the room. */
-	private walk(by: number): void {
-		const f = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
-		const before = this.me;
-		this.me = { x: this.me.x + f.x * by, y: this.me.y, z: this.me.z + f.z * by };
-		this.clampMe();
-		const to = this.me;
-		this.me = before;
-		this.animateTo(this.cam(to, this.yaw, this.pitch));
+	/** Turns on the spot (radians, left is positive). */
+	private turn(by: number): void {
+		if (this.passing) return;
+		// Pressed again while turning: on from where it was going.
+		const from = this.anim?.keys.at(-1) ?? this.pose();
+		this.walkPath([{ me: from.me, yaw: from.yaw + by, pitch: 0 }]);
+	}
+
+	/** Walks forward (negative: back), staying inside the room; on against an open door, through it. */
+	private walk(by: number, glide = false): void {
+		if (this.passing) return;
+		const from = glide ? (this.aim ?? this.pose()) : (this.anim?.keys.at(-1) ?? this.pose());
+		const to = { x: from.me.x - Math.sin(from.yaw) * by, y: from.me.y, z: from.me.z - Math.cos(from.yaw) * by };
+		const me = this.inRoom(to);
+		const stopped = Math.hypot(to.x - me.x, to.z - me.z);
+		this.push = by > 0 && stopped > 0.5 ? this.push + Math.min(by, stopped) : 0;
+		const o = this.opening;
+		if (o?.want && this.push > PUSH) {
+			const d = this.scene.door(o.door)!;
+			if (Math.cos(this.yaw - wallYaw(d.wall)) > 0.6 && fromWall(d.wall, this.me, this.room.S) < KEEP_OFF + 60) {
+				this.push = 0;
+				return this.goThrough(o.door);
+			}
+		}
+		const next: Pose = { me, yaw: from.yaw, pitch: from.pitch };
+		if (!glide) return this.walkPath([next]);
+		this.anim = null;
+		this.aim = next;
+		this.ease = 60;
+		this.loop();
 	}
 
 	/** Walks up to a card, facing its wall, close enough to read it. */
-	walkTo(id: string, animate = true, done?: () => void): void {
-		const s = id === this.roomId ? this.room.title : id === BACK_ID ? this.room.back : this.room.slots.find((x) => x.id === id);
+	walkTo(id: string, animate = true): void {
+		const s = this.scene.slot(id);
 		if (!s) return;
 		this.near = id === BACK_ID ? null : id;
+		const { S, H } = this.room;
 		const w = this.stage.clientWidth || 800;
-		const d = Math.max(KEEP_OFF + 40, Math.min(this.room.S / 2, (s.w * this.focal()) / (0.62 * w)));
-		const mid = wallPoint(s.wall, s.u + s.w / 2, s.v + s.h / 2, this.room.S, this.room.H, d);
-		const to = this.cam({ x: mid.x, y: Math.max(-this.room.H / 2 + 120, Math.min(this.room.H / 2 - 120, mid.y)), z: mid.z }, wallYaw(s.wall), 0);
+		const d = Math.max(KEEP_OFF + 40, Math.min(S / 2, (s.w * this.focal()) / (0.62 * w)));
+		const mid = wallPoint(s.wall, s.u + s.w / 2, s.v + s.h / 2, S, H, d);
+		const me = { x: mid.x, y: Math.max(-H / 2 + 120, Math.min(H / 2 - 120, mid.y)), z: mid.z };
 		// Looking up or down a little when the card is higher or lower than the eye can go.
-		const e = this.eyeOf(to);
-		const pitch = clampPitch(Math.atan2(mid.y - e.y, d));
-		const target = this.cam(e, wallYaw(s.wall), pitch);
-		if (!animate) {
-			this.me = e;
-			this.yaw = target.yaw;
-			this.pitch = target.pitch;
-			this.draw();
-			done?.();
-			return;
-		}
-		this.animateTo(target, done);
+		const to: Pose = { me, yaw: wallYaw(s.wall), pitch: clampPitch(Math.atan2(mid.y - me.y, d)) };
+		if (animate) return this.walkPath([to]);
+		Object.assign(this, to);
+		this.draw();
 	}
 
-	private animateTo(to: Camera, done?: () => void): void {
-		this.anim = { from: this.cam(), to, t0: performance.now(), ms: WALK_MS, done };
+	/** Glides along poses, at one speed however long the way (turning counts as walking). */
+	private walkPath(keys: Pose[], done?: () => void): void {
+		const all = [this.pose(), ...keys];
+		for (let i = 1; i < all.length; i++) all[i] = { ...all[i]!, yaw: near(all[i - 1]!.yaw, all[i]!.yaw) };
+		const at = [0];
+		for (let i = 1; i < all.length; i++) {
+			const a = all[i - 1]!;
+			const b = all[i]!;
+			at.push(at[i - 1]! + Math.max(1, Math.hypot(b.me.x - a.me.x, b.me.y - a.me.y, b.me.z - a.me.z) / this.options().walkSpeed, (Math.abs(b.yaw - a.yaw) * 380) / this.options().turnSpeed));
+		}
+		const way = at.at(-1)!;
+		this.aim = null;
+		// Speeds are percents: 100 walks 800 units, or turns by a quarter and a half, in about half a second.
+		this.anim = { keys: all, at: at.map((x) => x / way), t0: performance.now(), ms: Math.max(140, Math.min(1500, 160 + way * 60)), done };
 		this.loop();
 	}
 
 	private loop(): void {
 		if (this.frame || this.destroyed) return;
-		const step = (now: number) => {
-			this.frame = 0;
-			if (this.destroyed || !this.anim) return;
-			const a = this.anim;
-			const t = Math.min(1, (now - a.t0) / a.ms);
-			const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-			const c = mix(a.from, a.to, e);
-			this.me = this.eyeOf(c);
-			this.yaw = c.yaw;
-			this.pitch = c.pitch;
-			this.draw();
-			if (t < 1) this.frame = requestAnimationFrame(step);
-			else {
-				this.anim = null;
-				a.done?.();
-			}
-		};
-		this.frame = requestAnimationFrame(step);
+		this.last = 0;
+		// Moving: the browser keeps the cards as pictures; at rest they are drawn sharp again.
+		this.stage.addClass("is-moving");
+		this.frame = requestAnimationFrame(this.step);
 	}
+
+	private readonly step = (now: number): void => {
+		this.frame = 0;
+		if (this.destroyed) return;
+		const dt = this.last ? Math.min(50, Math.max(1, now - this.last)) : 16;
+		this.last = now;
+		let done: (() => void) | undefined;
+		if (this.anim) {
+			const a = this.anim;
+			const t = Math.max(0, Math.min(1, (now - a.t0) / a.ms));
+			const e = smooth(t);
+			let i = 1;
+			while (i < a.at.length - 1 && a.at[i]! < e) i++;
+			const k = Math.min(1, (e - a.at[i - 1]!) / (a.at[i]! - a.at[i - 1]! || 1));
+			const p = a.keys[i - 1]!;
+			const q = a.keys[i]!;
+			const l = (x: number, y: number) => x + (y - x) * k;
+			this.me = { x: l(p.me.x, q.me.x), y: l(p.me.y, q.me.y), z: l(p.me.z, q.me.z) };
+			this.yaw = l(p.yaw, q.yaw);
+			this.pitch = l(p.pitch, q.pitch);
+			if (t >= 1) {
+				this.anim = null;
+				done = a.done;
+			}
+		} else if (this.aim) {
+			const k = 1 - Math.exp(-dt / this.ease);
+			const a = this.aim;
+			const d = { x: a.me.x - this.me.x, y: a.me.y - this.me.y, z: a.me.z - this.me.z, yaw: a.yaw - this.yaw, pitch: a.pitch - this.pitch };
+			const there = Math.abs(d.yaw) + Math.abs(d.pitch) < 0.0006 && Math.hypot(d.x, d.y, d.z) < 0.4;
+			const by = there ? 1 : k;
+			this.me = { x: this.me.x + d.x * by, y: this.me.y + d.y * by, z: this.me.z + d.z * by };
+			this.yaw += d.yaw * by;
+			this.pitch += d.pitch * by;
+			if (there) this.aim = null;
+		}
+		let o = this.opening;
+		if (o) {
+			const speed = (dt / SWING_MS) * Math.sqrt(this.options().walkSpeed / 100);
+			if (!o.want) o.t = Math.max(0, o.t - speed);
+			else if (o.scene.ready) o.t = Math.min(1, o.t + speed);
+			if (this.passing && this.anim) {
+				const d = this.scene.door(o.door)!;
+				const far = fromWall(d.wall, this.me, this.room.S);
+				if (Math.cos(this.yaw - wallYaw(d.wall)) > 0 ? far < CROSS : far < -(CROSS + WALL_T)) this.cross();
+			}
+		}
+		done?.();
+		if (this.go && !this.anim && (o?.t ?? 1) > 0.8) {
+			const go = this.go;
+			this.go = null;
+			go();
+		}
+		this.tend();
+		o = this.opening;
+		if (o && !o.want && o.t === 0) {
+			this.dropOpening();
+			o = null;
+		}
+		this.draw();
+		if (this.anim || this.aim || this.go || (o && o.t !== o.want)) this.frame = requestAnimationFrame(this.step);
+		else this.stage.removeClass("is-moving");
+	};
 
 	// ---------- drawing ----------
 
+	private look(p: Pose): Look {
+		const cam = this.camAt(p);
+		return { cam, ax: axes(cam), e: p.me, w: this.stage.clientWidth || 800, h: this.stage.clientHeight || 600, focal: this.focal() };
+	}
+
 	draw(): void {
-		if (this.destroyed) return;
+		if (this.destroyed || !this.scene) return;
 		this.draws++;
-		const w = this.stage.clientWidth || 800;
-		const h = this.stage.clientHeight || 600;
-		const cx = w / 2;
-		const cy = h / 2;
-		const focal = this.focal();
-		const cam = this.cam();
-		const ax = axes(cam);
-		const e = this.me;
-		const { S, H } = this.room;
-		// Walls, floor, ceiling: clipped at the eye, then on the screen.
-		const planes: Vec3[][] = [0, 1, 2, 3].map((k) => wallCorners(k, S, H));
-		planes.push([
-			{ x: -S / 2, y: H / 2, z: -S / 2 },
-			{ x: S / 2, y: H / 2, z: -S / 2 },
-			{ x: S / 2, y: H / 2, z: S / 2 },
-			{ x: -S / 2, y: H / 2, z: S / 2 },
-		]);
-		planes.push([
-			{ x: -S / 2, y: -H / 2, z: -S / 2 },
-			{ x: S / 2, y: -H / 2, z: -S / 2 },
-			{ x: S / 2, y: -H / 2, z: S / 2 },
-			{ x: -S / 2, y: -H / 2, z: S / 2 },
-		]);
-		planes.forEach((pts, i) => {
-			const local = pts.map((p) => {
-				const d = { x: p.x - e.x, y: p.y - e.y, z: p.z - e.z };
-				return { x: d.x * ax.r.x + d.y * ax.r.y + d.z * ax.r.z, y: d.x * ax.d.x + d.y * ax.d.y + d.z * ax.d.z, z: d.x * ax.f.x + d.y * ax.f.y + d.z * ax.f.z };
-			});
-			const clipped = clipNear(local, NEAR);
-			const poly = this.polys[i]!;
-			poly.setAttribute("points", clipped.map((p) => `${(cx + (p.x * focal) / p.z).toFixed(1)},${(cy + (p.y * focal) / p.z).toFixed(1)}`).join(" "));
-		});
-		// The cards, flat on their walls.
-		const slots: Slot[] = [...this.room.slots];
-		if (this.room.title) slots.push(this.room.title);
-		if (this.room.back) slots.push(this.room.back);
-		for (const s of slots) {
-			const c = this.cards.get(s.id);
-			if (!c) continue;
-			const corners = [wallPoint(s.wall, s.u, s.v, S, H, 2), wallPoint(s.wall, s.u + s.w, s.v, S, H, 2), wallPoint(s.wall, s.u + s.w, s.v + s.h, S, H, 2), wallPoint(s.wall, s.u, s.v + s.h, S, H, 2)];
-			const pr = corners.map((p) => project(p, cam, cx, cy, focal, ax, e));
-			const off = pr.some((p) => !p) || pr.every((p) => p!.x < 0) || pr.every((p) => p!.x > w) || pr.every((p) => p!.y < 0) || pr.every((p) => p!.y > h);
-			if (off) {
-				if (c.shown) {
-					c.el.style.display = "none";
-					c.shown = false;
-				}
-				continue;
+		const at = this.pose();
+		const k = this.look(at);
+		const dpr = Math.min(2, window.devicePixelRatio || 1);
+		const { board } = this;
+		if (board.width !== Math.round(k.w * dpr) || board.height !== Math.round(k.h * dpr)) {
+			board.width = Math.round(k.w * dpr);
+			board.height = Math.round(k.h * dpr);
+		}
+		const g = board.getContext("2d");
+		if (!g) return;
+		g.setTransform(dpr, 0, 0, dpr, 0, 0);
+		g.clearRect(0, 0, k.w, k.h);
+		const o = this.opening;
+		// The elements first: a card's sides are drawn only where it shows.
+		this.scene.place(k, o?.door);
+		this.scene.paint(g, k);
+		const d = o && this.scene.door(o.door);
+		let hole: Pt[] = [];
+		if (o && d) {
+			hole = fromWall(d.wall, k.e, this.room.S) > 0 ? outline(rect(d, this.room, 0), k) : [];
+			const far = outline(rect(d, this.room, -WALL_T), k);
+			const seen = o.t > 0 && hole.length > 2 && far.length > 2 ? common(far, hole) : [];
+			const show = seen.length > 2;
+			o.scene.el.toggleClass("is-out", !show);
+			if (show) {
+				const there = this.look(carry(o.pass, at));
+				o.scene.place(there);
+				g.save();
+				trace(g, hole);
+				g.clip();
+				// The thickness of the wall, and in it the next room.
+				g.fillStyle = "#0006";
+				g.fillRect(0, 0, k.w, k.h);
+				trace(g, seen);
+				g.clip();
+				g.clearRect(0, 0, k.w, k.h);
+				o.scene.paint(g, there);
+				g.restore();
+				o.scene.el.style.clipPath = shape(seen);
 			}
-			if (!c.shown) {
-				c.el.style.display = "";
-				c.shown = true;
-			}
-			const tf = quadMatrix(s.w, s.h, pr as { x: number; y: number }[]);
-			const depth = pr.reduce((m, p) => m + p!.depth, 0) / 4;
-			const key = `${tf}|${Math.round(depth)}`;
-			if (key !== c.last) {
-				c.last = key;
-				c.el.style.transform = tf;
-				c.el.style.zIndex = String(100000 - Math.round(depth));
-			}
+			this.scene.swing(o.door, smooth(o.t) * 1.54, k);
+			this.hinge.style.clipPath = hole.length > 2 ? shape(hole) : "polygon(0 0)";
 		}
 	}
 
@@ -497,16 +703,17 @@ export class RoomsView {
 
 	/** The map changed: the room drawn again (or the first room, if this one is gone). */
 	refresh(): void {
-		if (this.destroyed || this.lifted) return;
+		if (this.destroyed || this.lifted || this.passing) return;
 		this.readTree();
 		const keep = { me: this.me, yaw: this.yaw, pitch: this.pitch };
 		const id = this.roomId === HALL ? (this.tops.length > 1 ? HALL : (this.tops[0] ?? "")) : this.parent.has(this.roomId) ? this.roomId : this.tops.length > 1 ? HALL : (this.tops[0] ?? "");
+		const same = id === this.roomId;
 		this.enter(id, null);
-		if (id === this.roomId) {
+		if (same) {
 			this.me = keep.me;
 			this.yaw = keep.yaw;
 			this.pitch = keep.pitch;
-			this.clampMe();
+			this.me = this.inRoom(this.me);
 			this.draw();
 		}
 	}
@@ -524,7 +731,7 @@ export class RoomsView {
 
 	private lift(id: string): void {
 		this.lifted = id;
-		this.cards.get(id)?.el.addClass("is-lifted");
+		this.scene.cards.get(id)?.el.addClass("is-lifted");
 	}
 
 	private dragLifted(x: number, y: number): void {
@@ -535,7 +742,8 @@ export class RoomsView {
 		const idx = dropIndex(this.room, hit.wall, hit.u, hit.v, id);
 		const walls = moveCard(this.room.walls, id, hit.wall, idx);
 		if (JSON.stringify(walls) === JSON.stringify(this.room.walls)) return;
-		this.room = this.layoutNow(walls);
+		this.scene.room = this.scene.layoutNow(walls);
+		this.link();
 		this.draw();
 	}
 
@@ -543,7 +751,7 @@ export class RoomsView {
 		const id = this.lifted;
 		if (!id) return;
 		this.lifted = null;
-		this.cards.get(id)?.el.removeClass("is-lifted");
+		this.scene.cards.get(id)?.el.removeClass("is-lifted");
 		const all = this.stored();
 		all[this.roomId] = this.room.walls.map((w) => [...w]);
 		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ rooms: all } as never));
@@ -554,6 +762,7 @@ export class RoomsView {
 	private readonly onDown = (e: PointerEvent): void => {
 		if (e.button > 0) return;
 		e.preventDefault();
+		if (this.passing) return;
 		try {
 			this.stage.setPointerCapture?.(e.pointerId);
 		} catch {
@@ -561,9 +770,11 @@ export class RoomsView {
 		}
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
 		this.moved = this.pointers.size > 1;
-		if (this.anim) {
-			this.anim = null;
-		}
+		// A touch stops the glide.
+		this.anim = null;
+		this.aim = null;
+		this.speed = [];
+		this.push = 0;
 		window.clearTimeout(this.hold);
 		// Held still on a card of a wall: lifted, to move it.
 		const card = (e.target as HTMLElement | null)?.closest<HTMLElement>(".opc-room-card");
@@ -586,6 +797,7 @@ export class RoomsView {
 			win.removeEventListener("pointercancel", up, true);
 			if (this.lifted) return this.drop();
 			if (!this.moved && ev.type === "pointerup") this.tap(p.x0, p.y0);
+			else this.glide();
 		};
 		if (this.pointers.size === 1) {
 			win.addEventListener("pointermove", move, true);
@@ -611,11 +823,13 @@ export class RoomsView {
 			const dy = e.clientY - p.y;
 			p.x = e.clientX;
 			p.y = e.clientY;
-			// The walls follow the finger.
-			const k = 1 / this.focal();
-			this.yaw += dx * k;
-			this.pitch = clampPitch(this.pitch - dy * k);
-			this.draw();
+			// The view glides after the finger, at the chosen speed.
+			const k = (1.7 * this.options().turnSpeed) / 100 / this.focal();
+			const from = this.aim ?? this.pose();
+			this.aim = { me: from.me, yaw: from.yaw + dx * k, pitch: clampPitch(from.pitch - dy * k) };
+			this.ease = 45;
+			this.speed.push({ t: performance.now(), yaw: dx * k, pitch: dy * k });
+			this.loop();
 			return;
 		}
 		// Two fingers: spreading them walks forward, pinching walks back.
@@ -624,19 +838,28 @@ export class RoomsView {
 		p.x = e.clientX;
 		p.y = e.clientY;
 		const after = Math.hypot(a.x - b.x, a.y - b.y);
-		const f = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
-		const step = (after - before) * 2.5;
-		this.me = { x: this.me.x + f.x * step, y: this.me.y, z: this.me.z + f.z * step };
-		this.clampMe();
-		this.draw();
+		this.walk((after - before) * 2.5 * (this.options().walkSpeed / 100), true);
+	}
+
+	/** Let go while turning: it turns on a little and slows down. */
+	private glide(): void {
+		const now = performance.now();
+		const late = this.speed.filter((s) => now - s.t < 80);
+		this.speed = [];
+		if (!this.aim || late.length < 2) return;
+		const ms = Math.max(16, now - late[0]!.t);
+		const sum = (k: "yaw" | "pitch") => late.reduce((a, s) => a + s[k], 0) / ms;
+		this.aim = { ...this.aim, yaw: this.aim.yaw + sum("yaw") * 170, pitch: clampPitch(this.aim.pitch - sum("pitch") * 60) };
+		this.ease = 130;
+		this.loop();
 	}
 
 	private tap(x: number, y: number): void {
-		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card");
+		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card, .opc-room-leaf");
 		const id = hit?.dataset.id;
 		if (!id) return;
 		if (id === BACK_ID) return this.goBack();
-		if (this.cards.get(id)?.door) return this.goThrough(id);
+		if (this.scene.door(id)) return this.goThrough(id);
 		const now = performance.now();
 		const again = this.lastTap.id === id && now - this.lastTap.t < 400;
 		this.lastTap = { id, t: now };
@@ -646,12 +869,7 @@ export class RoomsView {
 
 	private readonly onWheel = (e: WheelEvent): void => {
 		e.preventDefault();
-		if (this.anim) this.anim = null;
-		const f = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
-		const step = -e.deltaY * 1.2;
-		this.me = { x: this.me.x + f.x * step, y: this.me.y, z: this.me.z + f.z * step };
-		this.clampMe();
-		this.draw();
+		this.walk(-e.deltaY * 1.2 * (this.options().walkSpeed / 100), true);
 	};
 
 	private readonly onKey = (e: KeyboardEvent): void => {
@@ -675,7 +893,7 @@ export class RoomsView {
 				this.goBack();
 				break;
 			case "Home":
-				this.animateTo(this.cam({ x: 0, y: 0, z: 0 }, this.yaw, 0));
+				if (!this.passing) this.walkPath([{ me: { x: 0, y: 0, z: 0 }, yaw: this.yaw, pitch: 0 }]);
 				break;
 			case "Enter":
 				this.showOnBoard(this.near);
@@ -688,19 +906,4 @@ export class RoomsView {
 	};
 }
 
-/** A polygon in eye space cut where it goes behind the eye (z < near). */
-export function clipNear(pts: Vec3[], near: number): Vec3[] {
-	const out: Vec3[] = [];
-	for (let i = 0; i < pts.length; i++) {
-		const a = pts[i]!;
-		const b = pts[(i + 1) % pts.length]!;
-		const ain = a.z >= near;
-		const bin = b.z >= near;
-		if (ain) out.push(a);
-		if (ain !== bin) {
-			const t = (near - a.z) / (b.z - a.z);
-			out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: near });
-		}
-	}
-	return out;
-}
+const shape = (pts: readonly Pt[]): string => `polygon(${pts.map((p) => `${p.x.toFixed(1)}px ${p.y.toFixed(1)}px`).join(",")})`;

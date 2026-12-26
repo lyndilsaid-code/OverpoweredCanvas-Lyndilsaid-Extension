@@ -1,6 +1,7 @@
 /**
  * Rooms of the 3D view (23 Dec spec, session 16): a card with children is a room, and its
- * children hang on its four walls. A child that has children of its own is a door into its room.
+ * children hang on its four walls, on boards like the grid's. A child that has children of its own
+ * is a box with a doorway into its room.
  * Pure geometry: which card goes on which wall and where, the walls in space, the projection of a
  * flat card onto the screen (a CSS matrix3d), and where a pointer's ray meets a wall.
  *
@@ -20,6 +21,7 @@ export interface RoomSizes {
 	margin: number;
 }
 
+/** A card on its wall. */
 export interface Slot {
 	id: string;
 	wall: number;
@@ -29,21 +31,37 @@ export interface Slot {
 	h: number;
 }
 
+/** A frame that stands off the wall, like the grid's: a table of cards, or a box with its door. */
+export interface Board {
+	wall: number;
+	u: number;
+	v: number;
+	w: number;
+	h: number;
+	/** The box's card (its color), or none for a table of cards. */
+	id?: string;
+}
+
 export interface Room {
 	/** Side of the square floor and height of the walls. */
 	S: number;
 	H: number;
 	slots: Slot[];
 	walls: string[][];
-	/** The room's own card, above the front wall's cards. */
+	boards: Board[];
+	/** Doorways, down to the floor: one in each box, and the way back in the back wall. */
+	doors: Slot[];
+	/** The room's own card, above the front wall's boards. */
 	title?: Slot;
-	/** The way back to the room above, under the back wall's cards. */
+	/** The sign over the way back to the room above. */
 	back?: Slot;
 }
 
 export interface RoomExtras {
 	title?: { id: string; w: number; h: number };
 	back?: { id: string; w: number; h: number };
+	/** Cards that are doors (they have children of their own). */
+	isDoor?: (id: string) => boolean;
 }
 
 /**
@@ -74,44 +92,143 @@ export function colsFor(n: number): number {
 	return Math.max(1, Math.ceil(Math.sqrt(n * 1.6)));
 }
 
-/** Places the cards on the walls (rows centered on each wall, the rows centered in height). */
+/** Edge of a board around its cards, the gap between its cells, and the size of every doorway. */
+export const BOARD_PAD = 20;
+const CELL_GAP = 12;
+export function doorSize(cardWidth: number): { w: number; h: number } {
+	return { w: Math.max(170, Math.round(cardWidth * 0.85)), h: Math.max(340, Math.round(cardWidth * 1.75)) };
+}
+
+/**
+ * Hangs the cards on the walls as the grid shows them: cards one after another share a board (a
+ * table, its rows level), a card with children is a box of its own with its doorway under it, down
+ * to the floor. The boards of a wall stand side by side in the cards' order.
+ */
 export function layoutRoom(walls: string[][], height: (id: string) => number, o: RoomSizes, extras: RoomExtras = {}): Room {
 	const cw = o.cardWidth;
-	const per = walls.map((w) => colsFor(w.length));
-	const S = Math.max(1600, Math.max(...per.map((c) => c * (cw + o.gap) - o.gap)) + 2 * o.margin);
-	// (rows are centered on W below, which a wide title can make larger than S)
-	const rowsOf = (w: string[], cols: number) => {
-		const rows: string[][] = [];
-		for (let i = 0; i < w.length; i += cols) rows.push(w.slice(i, i + cols));
-		return rows;
-	};
-	const cards = walls.map((w, i) => Math.max(0, rowsOf(w, per[i]!).reduce((s, r) => s + Math.max(...r.map(height)) + o.gap, -o.gap)));
-	const plus = (h: number, n: number) => (h ? h + (n ? o.gap * 1.5 : 0) : 0);
-	const tall = cards.map((c, k) => c + (k === 0 && extras.title ? plus(extras.title.h, walls[0]!.length) : 0) + (k === 2 && extras.back ? plus(extras.back.h, walls[2]!.length) : 0));
-	const W = Math.max(S, extras.title ? extras.title.w + 2 * o.margin : 0);
-	const H = Math.max(1000, Math.max(0, ...tall) + 2 * o.margin);
-	const slots: Slot[] = [];
-	let title: Slot | undefined;
-	let back: Slot | undefined;
-	walls.forEach((w, k) => {
-		const rows = rowsOf(w, per[k]!);
-		let v = (H - tall[k]!) / 2;
-		if (k === 0 && extras.title) {
-			title = { id: extras.title.id, wall: 0, u: (W - extras.title.w) / 2, v, w: extras.title.w, h: extras.title.h };
-			v += plus(extras.title.h, w.length);
-		}
-		for (const r of rows) {
-			const rh = Math.max(...r.map(height));
-			let u = (W - (r.length * (cw + o.gap) - o.gap)) / 2;
-			for (const id of r) {
-				slots.push({ id, wall: k, u, v, w: cw, h: height(id) });
-				u += cw + o.gap;
+	const door = doorSize(cw);
+	const apart = o.gap * 1.5;
+	type Panel = { w: number; h: number; rows?: string[][]; heights?: number[]; box?: string; sign?: boolean };
+	const boxed = (id: string, h: number, w: number): Panel => ({ w: Math.max(w, door.w) + 2 * BOARD_PAD, h: BOARD_PAD + h + CELL_GAP + door.h, box: id });
+	const panels = walls.map((wall, k) => {
+		const out: Panel[] = [];
+		let run: string[] = [];
+		const flush = () => {
+			if (!run.length) return;
+			const cols = colsFor(run.length);
+			const rows: string[][] = [];
+			for (let i = 0; i < run.length; i += cols) rows.push(run.slice(i, i + cols));
+			const heights = rows.map((r) => Math.max(...r.map(height)));
+			const sum = heights.reduce((a, b) => a + b + CELL_GAP, -CELL_GAP);
+			out.push({ w: Math.min(cols, run.length) * (cw + CELL_GAP) - CELL_GAP + 2 * BOARD_PAD, h: sum + 2 * BOARD_PAD, rows, heights });
+			run = [];
+		};
+		for (const id of wall) {
+			if (!extras.isDoor?.(id)) run.push(id);
+			else {
+				flush();
+				out.push(boxed(id, height(id), cw));
 			}
-			v += rh + o.gap;
 		}
-		if (k === 2 && extras.back) back = { id: extras.back.id, wall: 2, u: (W - extras.back.w) / 2, v: (H + tall[2]!) / 2 - extras.back.h, w: extras.back.w, h: extras.back.h };
+		flush();
+		if (k === 2 && extras.back) out.splice(Math.ceil(out.length / 2), 0, { ...boxed(extras.back.id, extras.back.h, extras.back.w), sign: true });
+		return out;
 	});
-	return { S: W, H, slots, walls, title, back };
+	const wide = panels.map((ps) => ps.reduce((a, p) => a + p.w + apart, -apart));
+	const S = Math.max(1240, Math.max(...wide, extras.title?.w ?? 0) + 2 * o.margin);
+	const above = (k: number) => (k === 0 && extras.title ? extras.title.h + apart : 0);
+	const H = Math.max(820, ...panels.map((ps, k) => above(k) + o.margin + Math.max(0, ...ps.map((p) => p.h + (p.box ? 0 : o.margin)))));
+	const room: Room = { S, H, slots: [], walls, boards: [], doors: [] };
+	panels.forEach((ps, k) => {
+		let u = (S - wide[k]!) / 2;
+		let top = ps.length ? H : (H + above(k)) / 2;
+		for (const p of ps) {
+			// A box stands on the floor; a table of cards hangs in the middle of what the title leaves.
+			const v = p.box ? H - p.h : above(k) + (H - above(k) - p.h) / 2;
+			top = Math.min(top, v);
+			room.boards.push({ wall: k, u, v, w: p.w, h: p.h, ...(p.box && !p.sign ? { id: p.box } : {}) });
+			if (p.box) {
+				const w = p.sign ? extras.back!.w : cw;
+				const slot: Slot = { id: p.box, wall: k, u: u + (p.w - w) / 2, v: v + BOARD_PAD, w, h: p.h - BOARD_PAD - CELL_GAP - door.h };
+				if (p.sign) room.back = slot;
+				else room.slots.push(slot);
+				room.doors.push({ id: p.box, wall: k, u: u + (p.w - door.w) / 2, v: H - door.h, w: door.w, h: door.h });
+			} else {
+				let y = v + BOARD_PAD;
+				p.rows!.forEach((r, i) => {
+					r.forEach((id, j) => room.slots.push({ id, wall: k, u: u + BOARD_PAD + j * (cw + CELL_GAP), v: y, w: cw, h: p.heights![i]! }));
+					y += p.heights![i]! + CELL_GAP;
+				});
+			}
+			u += p.w + apart;
+		}
+		if (k === 0 && extras.title) room.title = { id: extras.title.id, wall: 0, u: (S - extras.title.w) / 2, v: top - apart - extras.title.h, w: extras.title.w, h: extras.title.h };
+	});
+	return room;
+}
+
+/** Thickness of the wall between two rooms. */
+export const WALL_T = 40;
+
+export interface Pose {
+	me: Vec3;
+	yaw: number;
+	pitch: number;
+}
+
+/** From one room's space into the next one's, through a doorway they share. */
+export interface Passage {
+	turn: number;
+	from: Vec3;
+	to: Vec3;
+}
+
+export function passage(a: Room, da: Slot, b: Room, db: Slot): Passage {
+	return { turn: wallYaw(da.wall) - wallYaw(db.wall) - Math.PI, from: wallPoint(da.wall, da.u + da.w / 2, a.H, a.S, a.H), to: wallPoint(db.wall, db.u + db.w / 2, b.H, b.S, b.H, -WALL_T) };
+}
+
+export function carry(p: Passage, at: Pose): Pose {
+	const c = Math.cos(p.turn);
+	const s = Math.sin(p.turn);
+	const x = at.me.x - p.from.x;
+	const z = at.me.z - p.from.z;
+	return { me: { x: p.to.x + x * c - z * s, y: p.to.y + at.me.y - p.from.y, z: p.to.z + x * s + z * c }, yaw: at.yaw - p.turn, pitch: at.pitch };
+}
+
+/** The same the other way. */
+export function carryBack(p: Passage, at: Pose): Pose {
+	return carry({ turn: -p.turn, from: p.to, to: p.from }, at);
+}
+
+/** How far a point is from a wall, inside the room (negative: past the wall). */
+export function fromWall(k: number, p: Vec3, S: number): number {
+	return S / 2 + [p.z, -p.x, -p.z, p.x][k & 3]!;
+}
+
+/** The part two convex polygons share. */
+export function common(a: readonly { x: number; y: number }[], b: readonly { x: number; y: number }[]): { x: number; y: number }[] {
+	let out = [...a];
+	let area = 0;
+	b.forEach((p, i) => {
+		const q = b[(i + 1) % b.length]!;
+		area += p.x * q.y - q.x * p.y;
+	});
+	const sign = area < 0 ? -1 : 1;
+	for (let i = 0; i < b.length && out.length; i++) {
+		const p = b[i]!;
+		const q = b[(i + 1) % b.length]!;
+		const side = (r: { x: number; y: number }) => sign * ((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+		const next: { x: number; y: number }[] = [];
+		out.forEach((r, j) => {
+			const n = out[(j + 1) % out.length]!;
+			const sr = side(r);
+			const sn = side(n);
+			if (sr >= 0) next.push(r);
+			if (sr >= 0 !== sn >= 0) next.push({ x: r.x + ((n.x - r.x) * sr) / (sr - sn), y: r.y + ((n.y - r.y) * sr) / (sr - sn) });
+		});
+		out = next;
+	}
+	return out;
 }
 
 /** Yaw of the eye looking straight at wall `k`. */

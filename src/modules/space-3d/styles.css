@@ -114,43 +114,34 @@ body.opc-mod-space-3d .opc-3d-empty {
 	pointer-events: none;
 }
 
-/* Rooms (session 16): walls, floor and ceiling under the cards that hang on them. */
+/* Rooms (session 16; boards and doors, 26 Dec): walls and boards on a canvas; over it the room
+   behind an open door, that door's leaf, and the cards of the room you are in. */
 body.opc-mod-space-3d .opc-3d.is-rooms .opc-3d-stage {
-	--opc-room-color: var(--interactive-accent);
 	transition: opacity 0.16s;
 }
 body.opc-mod-space-3d .opc-3d-stage.is-fading {
 	opacity: 0;
 }
-body.opc-mod-space-3d .opc-room-walls {
+body.opc-mod-space-3d :is(.opc-room-walls, .opc-room-layer, .opc-room-cards) {
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
 	pointer-events: none;
-	z-index: 0;
 }
-body.opc-mod-space-3d .opc-room-plane {
-	stroke: color-mix(in srgb, var(--opc-room-color) 45%, var(--text-faint));
-	stroke-width: 1.5;
-	stroke-linejoin: round;
-}
-body.opc-mod-space-3d .opc-room-plane.is-wall {
-	fill: color-mix(in srgb, var(--opc-room-color) 9%, var(--background-primary));
-}
-body.opc-mod-space-3d .opc-room-plane.is-floor {
-	fill: color-mix(in srgb, var(--opc-room-color) 16%, var(--background-secondary));
-}
-body.opc-mod-space-3d .opc-room-plane.is-ceiling {
-	fill: color-mix(in srgb, var(--opc-room-color) 4%, var(--background-primary));
-}
-body.opc-mod-space-3d .opc-room-cards {
-	position: absolute;
-	inset: 0;
+body.opc-mod-space-3d .opc-room-layer.is-behind {
 	z-index: 1;
-	pointer-events: none;
 }
-body.opc-mod-space-3d .opc-3d .opc-room-card {
+body.opc-mod-space-3d .opc-room-layer.is-hinge {
+	z-index: 2;
+}
+body.opc-mod-space-3d .opc-room-layer.is-front {
+	z-index: 3;
+}
+body.opc-mod-space-3d .opc-room-cards.is-out {
+	visibility: hidden;
+}
+body.opc-mod-space-3d .opc-3d :is(.opc-room-card, .opc-room-leaf) {
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -161,45 +152,114 @@ body.opc-mod-space-3d .opc-3d .opc-room-card {
 	cursor: pointer;
 	box-sizing: border-box;
 	overflow: hidden;
+}
+body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-card,
+body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-leaf {
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d-stage.is-moving :is(.opc-room-card, .opc-room-leaf) {
+	will-change: transform;
+}
+body.opc-mod-space-3d .opc-3d .opc-room-card {
 	background: var(--background-primary);
-	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+	border-radius: 4px;
 }
 body.opc-mod-space-3d .opc-3d .opc-room-card.is-title {
-	font-size: 1.25em;
+	font-size: 1.4em;
 	font-weight: var(--font-semibold);
+	text-align: center;
 	cursor: default;
 }
-/* A door: a card with children of its own (its room is behind it). */
+/* A box: the card, and small under it what its room holds. */
 body.opc-mod-space-3d .opc-3d .opc-room-card.is-door {
-	border-width: 4px;
-	border-style: double;
-	border-radius: 10px 10px 2px 2px;
-	padding-bottom: 1.6em;
+	font-weight: var(--font-semibold);
 }
-body.opc-mod-space-3d .opc-room-door-badge {
+body.opc-mod-space-3d .opc-room-mini {
 	position: absolute;
-	right: 6px;
-	bottom: 4px;
-	display: flex;
-	align-items: center;
-	gap: 3px;
-	font-size: var(--font-ui-smaller);
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 4px;
+	padding: 6px;
+	background: inherit;
+	border-top: 1px solid var(--background-modifier-border);
+	font-size: 10px;
+	font-weight: var(--font-normal);
+	line-height: 1.25;
+}
+body.opc-mod-space-3d .opc-room-mini-cell {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	padding: 3px 5px;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: 3px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+}
+body.opc-mod-space-3d .opc-room-mini-more {
+	grid-column: 1 / -1;
+	text-align: center;
 	color: var(--text-muted);
 }
-body.opc-mod-space-3d .opc-room-door-badge svg {
-	width: 14px;
-	height: 14px;
+/* A door's leaf: two panels, a sign with how many cards are behind it, a knob. */
+body.opc-mod-space-3d .opc-3d .opc-room-leaf {
+	--opc-room-door-color: var(--opc-room-door, var(--interactive-accent));
+	background: color-mix(in srgb, var(--opc-room-door-color) 38%, var(--background-secondary));
+	border: 6px solid color-mix(in srgb, var(--opc-room-door-color) 70%, var(--text-normal));
+	border-bottom-width: 0;
+	border-radius: 6px 6px 0 0;
+}
+body.opc-mod-space-3d .opc-room-leaf::before,
+body.opc-mod-space-3d .opc-room-leaf::after {
+	content: "";
+	position: absolute;
+	inset-inline: 12%;
+	border: 2px solid color-mix(in srgb, var(--opc-room-door-color) 60%, transparent);
+	border-radius: 4px;
+}
+body.opc-mod-space-3d .opc-room-leaf::before {
+	top: 6%;
+	height: 38%;
+}
+body.opc-mod-space-3d .opc-room-leaf::after {
+	bottom: 6%;
+	height: 38%;
+}
+body.opc-mod-space-3d .opc-room-leaf-sign {
+	position: absolute;
+	left: 50%;
+	top: 25%;
+	transform: translate(-50%, -50%);
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 22px;
+	font-weight: var(--font-semibold);
+	color: var(--text-normal);
+}
+body.opc-mod-space-3d .opc-room-leaf-sign svg {
+	width: 26px;
+	height: 26px;
+}
+body.opc-mod-space-3d .opc-room-leaf-knob {
+	position: absolute;
+	right: 5%;
+	top: 50%;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--text-normal);
 }
 body.opc-mod-space-3d .opc-3d .opc-room-back {
 	display: flex;
-	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 4px;
-	padding: 10px;
-	border: 3px dashed var(--text-muted);
-	border-radius: 10px 10px 2px 2px;
-	color: var(--text-muted);
+	padding: 8px;
+	border: 2px solid var(--text-muted);
+	font-weight: var(--font-semibold);
 	text-align: center;
 }
 body.opc-mod-space-3d .opc-3d .opc-room-card.is-lifted {

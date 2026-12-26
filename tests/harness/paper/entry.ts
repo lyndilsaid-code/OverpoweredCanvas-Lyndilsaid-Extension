@@ -302,7 +302,7 @@ import { RoomsView } from "../../../src/modules/space-3d/rooms-view";
 	document.body.addClass("opc-mod-presentation", "opc-mod-space-3d");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
 	const opts: SpaceOptions = { ...SPACE_DEFAULTS, mode: "rooms" };
-	const view = new RoomsView(ctx.app, ctx, c, () => opts, () => ((window as any).roomsClosed = true), (f) => ((window as any).toMap = f ?? "none"), start);
+	const view = (((window as any).roomsOpts = opts), new RoomsView(ctx.app, ctx, c, () => opts, (p: any) => Object.assign(opts, p), () => ((window as any).roomsClosed = true), (f) => ((window as any).toMap = f ?? "none"), start));
 	(window as any).rooms = view;
 	return view;
 };

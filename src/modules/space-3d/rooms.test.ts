@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyQuad, dropIndex, hitWall, layoutRoom, moveCard, wallPoint, wallYaw, wallsOf } from "./rooms";
+import { applyQuad, carry, carryBack, common, dropIndex, fromWall, hitWall, layoutRoom, moveCard, passage, wallPoint, wallYaw, wallsOf } from "./rooms";
 import { axes, project } from "./camera";
 
 describe("walls", () => {
@@ -33,18 +33,34 @@ describe("room layout", () => {
 			expect(overlap).toBe(false);
 		}
 	});
-	it("the room's own card above the front wall's cards, the way back under the back wall's", () => {
-		const room = layoutRoom([["a", "b"], [], ["c"], []], () => 100, o, { title: { id: "T", w: 300, h: 80 }, back: { id: "B", w: 200, h: 60 } });
+	it("the room's own card above the front wall's boards; the way back a door in the back wall", () => {
+		const room = layoutRoom([["a", "b"], [], ["c", "d"], []], () => 100, o, { title: { id: "T", w: 300, h: 80 }, back: { id: "B", w: 200, h: 60 } });
 		const a = room.slots.find((s) => s.id === "a")!;
-		const c = room.slots.find((s) => s.id === "c")!;
+		expect(room.title!.v).toBeGreaterThan(0);
 		expect(room.title!.v + room.title!.h).toBeLessThan(a.v);
-		expect(room.back!.v).toBeGreaterThan(c.v + c.h);
-		expect(room.back!.v + room.back!.h).toBeLessThanOrEqual(room.H);
+		const way = room.doors.find((d) => d.id === "B")!;
+		expect(way.wall).toBe(2);
+		expect(way.v + way.h).toBe(room.H);
+		expect(room.back!.v + room.back!.h).toBeLessThan(way.v);
+	});
+	it("like the grid: cards in a row share a board and a height, a card with children is a box with its doorway", () => {
+		const room = layoutRoom([["a", "b", "k", "c"], [], [], []], (id) => (id === "b" ? 180 : 100), o, { isDoor: (id) => id === "k" });
+		expect(room.boards.map((b) => b.id)).toEqual([undefined, "k", undefined]);
+		const [a, b, k, c] = ["a", "b", "k", "c"].map((id) => room.slots.find((s) => s.id === id)!) as [never, never, never, never] as { u: number; v: number; w: number; h: number }[];
+		expect(a!.h).toBe(180);
+		expect(b!.h).toBe(180);
+		expect(a!.u < b!.u && b!.u < k!.u && k!.u < c!.u).toBe(true);
+		expect(room.doors.map((d) => d.id)).toEqual(["k"]);
+		const box = room.boards[1]!;
+		const d = room.doors[0]!;
+		expect(box.v + box.h).toBe(room.H);
+		expect(d.u > box.u && d.u + d.w < box.u + box.w && d.v >= k!.v + k!.h).toBe(true);
+		for (let i = 1; i < 3; i++) expect(room.boards[i]!.u).toBeGreaterThan(room.boards[i - 1]!.u + room.boards[i - 1]!.w);
 	});
 	it("a crowded wall makes the room bigger", () => {
 		const many = Array.from({ length: 40 }, (_, i) => `k${i}`);
 		const room = layoutRoom([many, [], [], []], () => 100, o);
-		expect(room.S).toBeGreaterThan(1600);
+		expect(room.S).toBeGreaterThan(1240);
 	});
 	it("a drop goes before or after the nearest card", () => {
 		const room = layoutRoom([["a", "b", "c"], [], [], []], () => 100, o);
@@ -52,6 +68,35 @@ describe("room layout", () => {
 		expect(dropIndex(room, 0, b.u + 10, b.v + 50, "x")).toBe(1);
 		expect(dropIndex(room, 0, b.u + b.w - 10, b.v + 50, "x")).toBe(2);
 		expect(dropIndex(room, 2, 0, 0, "x")).toBe(0);
+	});
+});
+
+describe("through a doorway", () => {
+	const o = { cardWidth: 200, gap: 40, margin: 120 };
+	const near = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-6;
+	it("walking straight in from any wall, you come out of the next room's back wall facing its front, and back again", () => {
+		for (let k = 0; k < 4; k++) {
+			const a = layoutRoom([0, 1, 2, 3].map((i) => (i === k ? ["x", "d"] : [])), () => 100, o, { isDoor: (id) => id === "d" });
+			const b = layoutRoom([["y"], [], [], []], () => 700, o, { back: { id: "B", w: 200, h: 60 } });
+			const da = a.doors[0]!;
+			const db = b.doors[0]!;
+			const p = passage(a, da, b, db);
+			const at = { me: wallPoint(k, da.u + da.w / 2, a.H - 100, a.S, a.H, 45), yaw: wallYaw(k), pitch: 0.1 };
+			expect(fromWall(k, at.me, a.S)).toBeCloseTo(45);
+			const into = carry(p, at);
+			expect(Math.cos(into.yaw)).toBeCloseTo(1);
+			expect(fromWall(2, into.me, b.S)).toBeCloseTo(-85);
+			expect(into.me.y).toBeCloseTo(b.H / 2 - 100);
+			expect(near(carryBack(p, into).me, at.me)).toBe(true);
+			expect(near(carry(passage(b, db, a, da), into).me, at.me)).toBe(true);
+		}
+	});
+	it("the opening seen is what two outlines share", () => {
+		const sq = (x: number, y: number, s: number) => [{ x, y }, { x: x + s, y }, { x: x + s, y: y + s }, { x, y: y + s }];
+		const c = common(sq(0, 0, 10), sq(5, 5, 10).reverse());
+		expect(Math.min(...c.map((p) => p.x))).toBe(5);
+		expect(Math.max(...c.map((p) => p.x))).toBe(10);
+		expect(common(sq(0, 0, 10), sq(20, 0, 5))).toEqual([]);
 	});
 });
 
