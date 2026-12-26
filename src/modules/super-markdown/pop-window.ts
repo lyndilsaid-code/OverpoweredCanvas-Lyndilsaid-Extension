@@ -6,6 +6,8 @@
  */
 
 const EDGE = 8;
+/** The height of the view's bar. */
+const BAR = 46;
 
 /** Keeps a box of size (w, h) at (x, y) inside an area of (aw, ah), with a margin. */
 export function clampBox(x: number, y: number, w: number, h: number, aw: number, ah: number, edge = EDGE): { x: number; y: number; w: number; h: number } {
@@ -26,7 +28,8 @@ export function fitWindow(pop: HTMLElement, area: HTMLElement): void {
 	const y = pop.offsetTop;
 	// Never taller or wider than the view: what does not fit scrolls inside the window.
 	pop.style.maxWidth = `${Math.max(120, Math.min(400, aw - EDGE * 2))}px`;
-	pop.style.maxHeight = `${Math.max(120, ah - EDGE * 2)}px`;
+	// Room is left for the bar at the top.
+	pop.style.maxHeight = `${Math.max(120, ah - EDGE * 2 - BAR)}px`;
 	const b = clampBox(x, y, pop.offsetWidth, pop.offsetHeight, aw, ah);
 	if (b.x !== x) pop.style.left = `${b.x}px`;
 	if (b.y !== y) pop.style.top = `${b.y}px`;
@@ -82,8 +85,14 @@ function addHandles(pop: HTMLElement, area: HTMLElement): void {
 /** Watches a view: each window added to it (directly) is fitted, and fitted again when it changes size. */
 export function watchWindows(area: HTMLElement, selector = ".opc-smd-pop"): () => void {
 	const win = area.ownerDocument.defaultView ?? window;
+	// Fitted in the next frame: changing the size inside the observer's own call made it report again and again.
 	const sizes = new win.ResizeObserver((list) => {
-		for (const r of list) if (!(r.target as HTMLElement).hasClass("is-sized")) fitWindow(r.target as HTMLElement, area);
+		win.requestAnimationFrame(() => {
+			for (const r of list) {
+				const pop = r.target as HTMLElement;
+				if (pop.isConnected && !pop.hasClass("is-sized")) fitWindow(pop, area);
+			}
+		});
 	});
 	const seen = new WeakSet<HTMLElement>();
 	const mo = new win.MutationObserver((list) => {

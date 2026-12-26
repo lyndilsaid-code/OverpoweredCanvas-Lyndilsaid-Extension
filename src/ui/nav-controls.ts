@@ -11,7 +11,11 @@
  *   control whose box holds the point, unless a menu, dialog, drawer or popover is on top of it;
  * - at release, looked up again by position, so a control drawn again in between (the bar is
  *   redrawn when the note changes) still answers;
- * - its action is read when it runs, so it acts on the page shown at that moment.
+ * - its action is read when it runs, so it acts on the page shown at that moment;
+ * - a finger or pen that moves is not a tap: inside something that scrolls (a menu, a bar) it scrolls
+ *   it, and a release away from the control runs nothing (26 Dec: scrolling a menu chose options and
+ *   turned bar buttons on, as the browser names the pressed element again at release);
+ * - a control scrolled out of its menu or bar is not there: a press at its place is not for it.
  * A touch or pen press runs on release over the control and makes no mouse events and no click
  * (its late click would land on whatever the press opened, such as the drawer's backdrop); any
  * click still made right after is swallowed. The press never reaches the pane below (no panning,
@@ -26,9 +30,10 @@ const CONTROL = "opc-nav-control";
 /**
  * Layers that really cover a control: a press there is theirs. Notices are not among them: they
  * show at the top corner, over the bar's buttons (debug mode shows one for every press), and a
- * press on a control under one is meant for the control.
+ * press on a control under one is meant for the control. Our own small windows are: a press on a
+ * menu's title or edge ran the bar's button hidden below it (26 Dec).
  */
-const COVERING = ".modal-container, .menu, .popover, .prompt, .suggestion-container, .workspace-drawer, .workspace-drawer-backdrop";
+const COVERING = ".modal-container, .menu, .popover, .prompt, .suggestion-container, .workspace-drawer, .workspace-drawer-backdrop, .opc-smd-pop, .opc-smd-linebar, .opc-ink-pop";
 /** How far a finger may drift off the control before release (px). */
 const SLOP = 10;
 /** How long after a touch press its late click is swallowed (ms). */
@@ -58,6 +63,30 @@ function isElement(target: EventTarget | null): target is Element {
 	return !!target && typeof (target as Element).closest === "function";
 }
 
+/** The nearest thing round `el` that scrolls (its content is longer than it is). */
+function scrollerOf(el: HTMLElement): HTMLElement | null {
+	const win = el.ownerDocument.defaultView ?? window;
+	for (let p = el.parentElement; p; p = p.parentElement) {
+		const over = p.scrollHeight > p.clientHeight + 1 || p.scrollWidth > p.clientWidth + 1;
+		if (!over) continue;
+		const s = win.getComputedStyle(p);
+		if ((p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(s.overflowY)) || (p.scrollWidth > p.clientWidth + 1 && /auto|scroll/.test(s.overflowX))) return p;
+	}
+	return null;
+}
+
+/** Whether the point of a control is in sight (not scrolled out of its menu or bar, not hidden). */
+function inSight(el: HTMLElement, x: number, y: number): boolean {
+	const win = el.ownerDocument.defaultView ?? window;
+	if (win.getComputedStyle(el).visibility === "hidden") return false;
+	for (let p = el.parentElement; p; p = p.parentElement) {
+		if (win.getComputedStyle(p).overflow === "visible") continue;
+		const r = p.getBoundingClientRect();
+		if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+	}
+	return true;
+}
+
 interface Hit {
 	el: HTMLElement;
 	/** What received the event when it is not the control itself. */
@@ -69,6 +98,10 @@ interface Press {
 	pointer: number | null;
 	touch: number | null;
 	ran: boolean;
+	/** Where it began, and what it scrolls when it moves. */
+	x: number;
+	y: number;
+	scroller: HTMLElement | null;
 }
 
 function install(win: Window): void {
@@ -85,9 +118,10 @@ function install(win: Window): void {
 		for (const el of Array.from(doc.querySelectorAll<HTMLElement>(`.${CONTROL}`))) {
 			if (!actions.has(el)) continue;
 			const r = el.getBoundingClientRect();
-			if (r.width === 0 || r.height === 0 || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+			if (r.width === 0 || r.height === 0 || x < r.left || x > r.right || y < r.top || y > r.bottom || !inSight(el, x, y)) continue;
 			const covering = top?.closest(COVERING);
-			if (covering && !covering.contains(el)) return null;
+			// Another window is on top, or another part of the same one (its corner over an entry).
+			if (covering && !top!.contains(el)) return null;
 			return { el, cover: top ?? (isElement(target) ? target : null) };
 		}
 		return null;
@@ -115,12 +149,12 @@ function install(win: Window): void {
 	};
 
 	/** The press ends at (x, y): run it if it ends on its control (or the same control drawn again). */
-	const release = (x: number, y: number, target: EventTarget | null) => {
+	const release = (x: number, y: number) => {
 		const p = press;
 		press = null;
 		if (!p || p.ran) return;
 		p.ran = true;
-		let hit: Hit | null = p.el.isConnected && near(p.el, x, y) ? { el: p.el, cover: null } : find(target, x, y);
+		let hit: Hit | null = p.el.isConnected && near(p.el, x, y) ? { el: p.el, cover: null } : find(doc.elementFromPoint(x, y), x, y);
 		// Drawn again during the press: the new control at the same place, with the same label.
 		if (hit && hit.el !== p.el && (p.el.isConnected || labelOf(hit.el) !== labelOf(p.el))) hit = null;
 		if (!hit) {
@@ -130,6 +164,15 @@ function install(win: Window): void {
 		touchRanAt = Date.now();
 		swallowClick();
 		run(hit, "touch");
+	};
+
+	/** The press moved: inside something that scrolls it is a scroll, not a tap. */
+	const moved = (x: number, y: number) => {
+		if (!press || press.ran || !press.scroller || Math.hypot(x - press.x, y - press.y) <= SLOP) return;
+		debugNotice("debug.nav.left", { control: labelOf(press.el) });
+		press = null;
+		// A click still made after the scroll is not for the control.
+		touchRanAt = Date.now();
 	};
 
 	const swallowClick = () => {
@@ -157,12 +200,20 @@ function install(win: Window): void {
 			return;
 		}
 		if (press && press.touch !== null && press.el === hit.el) press.pointer = evt.pointerId;
-		else press = { el: hit.el, pointer: evt.pointerId, touch: null, ran: false };
+		else press = { el: hit.el, pointer: evt.pointerId, touch: null, ran: false, x: evt.clientX, y: evt.clientY, scroller: scrollerOf(hit.el) };
+	};
+	const onPointerMove = (evt: PointerEvent) => {
+		if (press && evt.pointerType !== "mouse" && press.pointer === evt.pointerId) moved(evt.clientX, evt.clientY);
+	};
+	const onTouchMove = (evt: TouchEvent) => {
+		if (!press || press.touch === null) return;
+		const t = Array.from(evt.changedTouches).find((c) => c.identifier === press!.touch);
+		if (t) moved(t.clientX, t.clientY);
 	};
 	const onPointerUp = (evt: PointerEvent) => {
 		if (evt.pointerType === "mouse" || !press || press.pointer !== evt.pointerId) return;
 		evt.stopPropagation();
-		release(evt.clientX, evt.clientY, evt.target);
+		release(evt.clientX, evt.clientY);
 	};
 	const onPointerCancel = (evt: PointerEvent) => {
 		// Touch events may still finish the press (below); otherwise it is dropped there.
@@ -174,10 +225,12 @@ function install(win: Window): void {
 		const hit = find(evt.target, t.clientX, t.clientY);
 		if (!hit) return;
 		evt.stopPropagation();
-		// No mouse events, no click, no scrolling and no focus change come from this touch.
-		if (evt.cancelable) evt.preventDefault();
+		const scroller = press && press.el === hit.el ? press.scroller : scrollerOf(hit.el);
+		// No mouse events, no click and no focus change come from this touch (in a menu that scrolls,
+		// the finger may scroll it: its late mouse events are stopped below).
+		if (evt.cancelable && !scroller) evt.preventDefault();
 		if (press && !press.ran && press.el === hit.el) press.touch = t.identifier;
-		else press = { el: hit.el, pointer: null, touch: t.identifier, ran: false };
+		else press = { el: hit.el, pointer: null, touch: t.identifier, ran: false, x: t.clientX, y: t.clientY, scroller };
 	};
 	const onTouchEnd = (evt: TouchEvent) => {
 		if (!press || press.touch === null) return;
@@ -189,7 +242,7 @@ function install(win: Window): void {
 			return;
 		}
 		if (evt.cancelable) evt.preventDefault();
-		release(t.clientX, t.clientY, evt.target);
+		release(t.clientX, t.clientY);
 	};
 	const onMouseDown = (evt: MouseEvent) => {
 		if (!find(evt.target, evt.clientX, evt.clientY)) return;
@@ -208,6 +261,8 @@ function install(win: Window): void {
 
 	const opts = { capture: true, passive: false } as const;
 	win.addEventListener("pointerdown", onPointerDown, true);
+	win.addEventListener("pointermove", onPointerMove, true);
+	win.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
 	win.addEventListener("pointerup", onPointerUp, true);
 	win.addEventListener("pointercancel", onPointerCancel, true);
 	win.addEventListener("touchstart", onTouchStart, opts);
@@ -217,6 +272,8 @@ function install(win: Window): void {
 	win.addEventListener("click", onClick, true);
 	windows.set(win, () => {
 		win.removeEventListener("pointerdown", onPointerDown, true);
+		win.removeEventListener("pointermove", onPointerMove, true);
+		win.removeEventListener("touchmove", onTouchMove, true);
 		win.removeEventListener("pointerup", onPointerUp, true);
 		win.removeEventListener("pointercancel", onPointerCancel, true);
 		win.removeEventListener("touchstart", onTouchStart, opts);

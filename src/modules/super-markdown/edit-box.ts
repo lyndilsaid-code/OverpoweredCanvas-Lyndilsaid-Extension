@@ -93,6 +93,7 @@ export function liveBox(app: App, file: () => TFile | null): EditBox | null {
 	el.addClass("opc-smd-live");
 	const inputs: (() => void)[] = [];
 	let editor: InstanceType<NonNullable<typeof EditorClass>>;
+	const owner: Record<string, unknown> = { app, containerEl: el, contentEl: el, onMarkdownScroll: () => {}, getMode: () => "source", getSelection: () => (owner.editor as { getSelection?(): string } | undefined)?.getSelection?.() ?? "" };
 	try {
 		const Live = class extends (Base as any) {
 			onUpdate(update: { docChanged?: boolean }, changed: boolean) {
@@ -104,7 +105,6 @@ export function liveBox(app: App, file: () => TFile | null): EditBox | null {
 				return file();
 			}
 		};
-		const owner: Record<string, unknown> = { app, onMarkdownScroll: () => {}, getMode: () => "source" };
 		Object.defineProperty(owner, "file", { get: file });
 		editor = new (Live as any)(app, el, owner);
 		owner.editMode = editor;
@@ -117,10 +117,23 @@ export function liveBox(app: App, file: () => TFile | null): EditBox | null {
 	const cm = editor.cm;
 	if (!cm?.state) return null;
 	// The keyboard's own commands (bold, link…) and the mobile toolbar act on this editor while it has the focus.
-	el.addEventListener("focusin", () => {
-		const ws = app.workspace as unknown as { activeEditor: unknown };
+	// It must be the whole owner (26 Dec: an object without getMode made Obsidian's toolbar fail, in every
+	// note opened afterwards), and it is given back as soon as this editor is left.
+	const ws = app.workspace as unknown as { activeEditor: unknown };
+	let before: unknown = null;
+	const release = () => {
 		try {
-			ws.activeEditor = { editor: editor.editor, file: file(), app };
+			if (ws.activeEditor === owner) ws.activeEditor = before;
+		} catch {
+			/* read-only in some versions */
+		}
+		before = null;
+	};
+	el.addEventListener("focusin", () => {
+		try {
+			if (ws.activeEditor === owner) return;
+			before = ws.activeEditor;
+			ws.activeEditor = owner;
 		} catch {
 			/* read-only in some versions */
 		}
@@ -149,6 +162,7 @@ export function liveBox(app: App, file: () => TFile | null): EditBox | null {
 		grow: () => {},
 		onInput: (cb) => inputs.push(cb),
 		destroy: () => {
+			release();
 			try {
 				editor.destroy?.();
 				editor.unload?.();

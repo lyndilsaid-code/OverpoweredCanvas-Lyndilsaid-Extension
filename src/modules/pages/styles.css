@@ -27,8 +27,10 @@ body.opc-mod-pages .opc-pages-bar {
 	font-size: var(--font-ui-small);
 }
 /* Page-navigation controls (ui/nav-controls.ts): a finger on them never pans or scrolls. */
+/* A finger on a control may scroll the menu or bar it is in (26 Dec: with "none" no menu could be
+   scrolled from its entries). On a board or a sheet the layer around it still forbids it. */
 .opc-nav-control {
-	touch-action: none;
+	touch-action: pan-x pan-y;
 	user-select: none;
 }
 body.opc-mod-pages .opc-pages-crumb {

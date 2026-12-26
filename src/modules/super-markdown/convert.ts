@@ -24,7 +24,7 @@ export type ConvKind = (typeof CONV_KINDS)[number];
  * as headings one level under the section's, or moved to a section of their own (shown alone
  * through a link on the line above).
  */
-export const LOOK_KINDS = ["headings", "section"] as const;
+export const LOOK_KINDS = ["headings", "section", "page"] as const;
 export type LookKind = (typeof LOOK_KINDS)[number];
 /** What a conversion takes: the line's children (the line stays as it is), its sisters' children too, or the line itself. */
 export type ConvTarget = "children" | "sisters" | "self";
@@ -86,6 +86,8 @@ export type ZgReveal = (typeof ZG_REVEALS)[number];
  */
 export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "section"] as const;
 export type RestMode = (typeof REST_MODES)[number];
+/** How a block cut from its place shows: as a part's `rest` says, or on a page of its own (26 Dec). */
+export type ShownRest = RestMode | "page";
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
 const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", heads: "next", reveal: "zoom" } as const;
