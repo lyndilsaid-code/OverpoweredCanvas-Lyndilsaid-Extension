@@ -4,6 +4,7 @@
  * the button, or a tap on the grid.
  */
 import { setIcon } from "obsidian";
+import { optionsPanel } from "../../ui/options-panel";
 import type { ModuleContext } from "../../core/module";
 import type { ColorChoice } from "./card-menu";
 import type { ZoomGridOptions } from "./toc";
@@ -70,47 +71,14 @@ export interface ZoomPanelHost {
 export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 	const { t } = host;
 	const z = host.options();
-	const top = el.scrollTop;
-	el.empty();
-	const press = (b: HTMLElement, run: () => void) => {
-		b.addEventListener("click", (e) => {
-			e.preventDefault();
-			e.stopPropagation();
-			run();
-		});
-	};
-	const head = el.createDiv({ cls: "opc-zg-panel-head" });
-	head.createSpan({ text: t("presentation.zoomGrid.options") });
-	const x = head.createEl("button", { cls: "clickable-icon", attr: { "aria-label": t("presentation.zoomGrid.close") } });
-	setIcon(x, "x");
-	press(x, () => host.close());
-
-	const title = (key: Key, info?: Key) => {
-		el.createDiv({ cls: "opc-zg-panel-title", text: t(key) });
-		if (info) el.createDiv({ cls: "opc-zg-panel-info", text: t(info) });
-	};
 	const change = (patch: Partial<ZoomGridOptions>) => host.set(patch);
-	/** Choices one under another, each with its icon. */
-	const choices = (items: { id: string; icon: string; key: Key; on: boolean; patch: Partial<ZoomGridOptions> }[]) => {
-		const box = el.createDiv({ cls: "opc-zg-panel-choices" });
-		for (const it of items) {
-			const b = box.createEl("button", { cls: "opc-zg-choice", attr: { "data-choice": it.id, "aria-pressed": String(it.on) } });
-			b.toggleClass("is-active", it.on);
-			setIcon(b.createSpan({ cls: "opc-zg-choice-icon" }), it.icon);
-			b.createSpan({ text: t(it.key) });
-			press(b, () => change(it.patch));
-		}
-	};
+	const panel = optionsPanel(el, { title: t("presentation.zoomGrid.options"), closeLabel: t("presentation.zoomGrid.close"), close: () => host.close() });
+	const { press } = panel;
+	const title = (key: Key, info?: Key) => panel.title(t(key), info && t(info));
+	const choices = (items: { id: string; icon: string; key: Key; on: boolean; patch: Partial<ZoomGridOptions> }[]) => panel.choices(items.map((it) => ({ id: it.id, icon: it.icon, label: t(it.key), on: it.on, run: () => change(it.patch) })));
 	const slider = (id: "line" | "groupLine" | "per" | "threshold", key: Key, step: number, show: (v: number) => string) => {
 		const [min, max] = ZG_LIMITS[id];
-		const row = el.createDiv({ cls: "opc-zg-panel-slider" });
-		const name = row.createDiv({ cls: "opc-zg-panel-label" });
-		name.createSpan({ text: t(key) });
-		const val = name.createSpan({ cls: "opc-zg-panel-value", text: show(z[id]) });
-		const input = row.createEl("input", { type: "range", attr: { "data-choice": id, min: String(min), max: String(max), step: String(step), "aria-label": t(key) } });
-		input.value = String(z[id]);
-		input.addEventListener("input", () => val.setText(show(Number(input.value))));
-		input.addEventListener("change", () => change({ [id]: Number(input.value) }));
+		panel.slider({ id, label: t(key), min, max, step, value: z[id], show, change: (v) => change({ [id]: v }) });
 	};
 
 	title("presentation.zoomGrid.mode", "presentation.zoomGrid.mode.info");
@@ -188,5 +156,5 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 		{ id: "columns", icon: "columns-3", key: "presentation.zoomGrid.order.columns", on: z.order === "columns", patch: { order: "columns" } },
 	]);
 	if (z.order === "columns") slider("per", "presentation.zoomGrid.perColumn", 1, String);
-	el.scrollTop = top;
+	panel.done();
 }

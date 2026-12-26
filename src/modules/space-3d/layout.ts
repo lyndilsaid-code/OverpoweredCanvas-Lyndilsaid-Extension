@@ -2,6 +2,8 @@
  * 3D map layouts (23 Dec spec, session 15): where each card of a tree sits in space.
  * Pure math, no DOM. World units are pixels at scale 1; y points down, as on the board.
  *
+ * - "tree" (26 Dec): grows up like a tree. Each card's children leave in directions of their own
+ *   round the way its branch grows, and every branch keeps to a ball of space no other enters.
  * - "cone": a cone tree (Robertson et al., 1991). A card's children sit on a circle one level
  *   below it; the circle is wide enough for the children's own circles. Each circle can be spun
  *   (`spins`), which is how a tapped card is brought to the front.
@@ -11,8 +13,8 @@
  */
 
 export type Vec3 = { x: number; y: number; z: number };
-export type SpaceLayout = "cone" | "sphere";
-export const SPACE_LAYOUTS: readonly SpaceLayout[] = ["cone", "sphere"];
+export type SpaceLayout = "tree" | "cone" | "sphere";
+export const SPACE_LAYOUTS: readonly SpaceLayout[] = ["tree", "cone", "sphere"];
 
 export interface SpaceTree {
 	/** The cards at the top (one, or several roots side by side). */
@@ -27,6 +29,8 @@ export interface LayoutOptions {
 	levelGap: number;
 	/** Spin of each card's circle of children, in radians. */
 	spins?: ReadonlyMap<string, number>;
+	/** Tree: the directions a card's children leave in (default: round the way it grows). */
+	directions?: (grow: Vec3, n: number, top: boolean) => Vec3[];
 }
 
 /** The virtual top of several roots. */
@@ -38,6 +42,8 @@ export interface Placed {
 	depth: Map<string, number>;
 	/** Angle of each card on its parent's circle (cone layout), before the spin. */
 	angle: Map<string, number>;
+	/** The way each branch grows (tree layout). */
+	grow?: Map<string, Vec3>;
 }
 
 /** Children of a card, or the tops for the virtual top; each card visited once (no loops). */
@@ -71,7 +77,102 @@ function walk(tree: SpaceTree): { kids: Map<string, string[]>; parent: Map<strin
 }
 
 export function layoutSpace(tree: SpaceTree, kind: SpaceLayout, o: LayoutOptions): Placed {
-	return kind === "sphere" ? sphere(tree, o) : cone(tree, o);
+	return kind === "tree" ? growing(tree, o) : kind === "sphere" ? sphere(tree, o) : cone(tree, o);
+}
+
+const unit = (v: Vec3): Vec3 => {
+	const l = Math.hypot(v.x, v.y, v.z) || 1;
+	return { x: v.x / l, y: v.y / l, z: v.z / l };
+};
+const cross = (a: Vec3, b: Vec3): Vec3 => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const UP: Vec3 = { x: 0, y: -1, z: 0 };
+
+/** Directions round `grow`: one goes on nearly straight, a few make a ring, many a dome. */
+export function spread(grow: Vec3, n: number, top: boolean): Vec3[] {
+	const side = unit(cross(grow, Math.abs(grow.y) > 0.9 ? { x: 1, y: 0, z: 0 } : UP));
+	const other = cross(side, grow);
+	const at = (theta: number, phi: number): Vec3 => {
+		const [c, s] = [Math.cos(theta), Math.sin(theta)];
+		const [a, b] = [Math.cos(phi) * s, Math.sin(phi) * s];
+		return unit({ x: grow.x * c + side.x * a + other.x * b, y: grow.y * c + side.y * a + other.y * b, z: grow.z * c + side.z * a + other.z * b });
+	};
+	if (n === 1) return [at(top ? 0 : 0.2, 0)];
+	const wide = top ? 1.25 : 0.95;
+	if (n <= 5) return Array.from({ length: n }, (_, i) => at(wide * 0.8, (i / n) * 2 * Math.PI + Math.PI / 2));
+	const cap = 1 - Math.cos(wide * 1.15);
+	return Array.from({ length: n }, (_, i) => at(Math.acos(1 - ((i + 0.5) / n) * cap), i * 2.399963 + Math.PI / 2));
+}
+
+function growing(tree: SpaceTree, o: LayoutOptions): Placed {
+	const { kids, parent, depth, order } = walk(tree);
+	const directions = o.directions ?? spread;
+	// Down the tree: which way each branch grows.
+	const grow = new Map<string, Vec3>([[TOP, UP]]);
+	const all = [TOP, ...order];
+	const alone = (kids.get(TOP) ?? []).length === 1;
+	for (const id of all) {
+		const ks = kids.get(id) ?? [];
+		if (id === TOP) {
+			for (const k of ks) grow.set(k, UP);
+			continue;
+		}
+		directions(grow.get(id)!, ks.length, depth.get(id) === 0).forEach((d, i) => grow.set(ks[i]!, d));
+	}
+	// Up the tree: the ball each branch needs (its middle lies `off` along the way it grows), and
+	// how far its children's balls sit so that none touches another.
+	const card = o.cardRoom / 2;
+	const ball = new Map<string, { r: number; off: number }>();
+	const far = new Map<string, number>();
+	for (const id of [...order].reverse()) {
+		const ks = kids.get(id) ?? [];
+		if (!ks.length) {
+			ball.set(id, { r: card, off: 0 });
+			continue;
+		}
+		let D = 0;
+		for (let i = 0; i < ks.length; i++) {
+			const a = ball.get(ks[i]!)!;
+			const da = grow.get(ks[i]!)!;
+			D = Math.max(D, card + a.r, o.levelGap + a.off);
+			for (let j = i + 1; j < ks.length; j++) {
+				const db = grow.get(ks[j]!)!;
+				const gap = Math.hypot(da.x - db.x, da.y - db.y, da.z - db.z);
+				if (gap > 1e-3) D = Math.max(D, (a.r + ball.get(ks[j]!)!.r) / gap);
+			}
+		}
+		far.set(id, D);
+		const g = grow.get(id)!;
+		const along = (k: string) => {
+			const d = grow.get(k)!;
+			return (d.x * g.x + d.y * g.y + d.z * g.z) * D;
+		};
+		const off = Math.max(0, (Math.max(...ks.map((k) => along(k) + ball.get(k)!.r)) - card) / 2);
+		let r = off + card;
+		for (const k of ks) {
+			const d = grow.get(k)!;
+			r = Math.max(r, Math.hypot(d.x * D - g.x * off, d.y * D - g.y * off, d.z * D - g.z * off) + ball.get(k)!.r);
+		}
+		ball.set(id, { r, off });
+	}
+	const pos = new Map<string, Vec3>();
+	// Several first cards: trees side by side, on a ring when they are many.
+	const tops = kids.get(TOP) ?? [];
+	const widest = Math.max(card, ...tops.map((k) => ball.get(k)!.r));
+	const ring = alone ? 0 : tops.length <= 2 ? widest : widest / Math.sin(Math.PI / tops.length);
+	tops.forEach((k, i) => {
+		const a = Math.PI + (i / tops.length) * 2 * Math.PI;
+		pos.set(k, { x: ring * Math.cos(a), y: 0, z: tops.length <= 2 ? 0 : -ring * Math.sin(a) });
+	});
+	for (const id of order) {
+		const p = pos.get(id)!;
+		for (const k of kids.get(id) ?? []) {
+			const d = grow.get(k)!;
+			// The ball's middle at D, the card at the ball's near end.
+			const at = far.get(id)! - ball.get(k)!.off;
+			pos.set(k, { x: p.x + d.x * at, y: p.y + d.y * at, z: p.z + d.z * at });
+		}
+	}
+	return { pos, parent, depth, angle: new Map(), grow };
 }
 
 function cone(tree: SpaceTree, o: LayoutOptions): Placed {

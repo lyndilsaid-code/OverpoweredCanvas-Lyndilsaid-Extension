@@ -129,7 +129,9 @@ time on its deck (the next ones' outlines under it, its mother's name above) or 
 (top to bottom, then left to right, cards per column settable) with a check and a cross each, zoomable;
 outline or random order (shuffle again), previous / next deck and the list of decks, keep or drop the
 cards' own colors, a small map without texts in a corner, shown or hidden by its button: the deck's cards in color, the way to the current card and
-where it is, the whole map or close to the deck (**Show on the map** goes there), repeat the deck.
+where it is, the whole map or close to the deck (**Show on the map** goes there). The same deck
+again as many times as wanted, at its end or from the round arrow: in order, shuffled, or only the cards missed; a
+finished deck can also start again by itself. A card already known today keeps its day.
 
 **Grid pages** (Lyndilsaid Extension) — **Lay out as grids on pages** (card menu or command palette) lays a
 map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid: the card is its
@@ -144,22 +146,25 @@ size and border unless given its own (**Text size and border**); defaults in Set
 are saved with the map.
 
 **3D view** (Lyndilsaid Extension) — **Open the 3D view** (command palette), or **Show in 3D** on a card's
-menu to fly straight to it, shows the map's cards in space, with their colors and text, always turned toward
-you. Two layouts: a **cone tree** (each card's children on a circle one level below it) and a **sphere** (the
-first card in the middle, each level a larger sphere around it). Drag turns the map, pinch / wheel / buttons
-zoom, two fingers or Shift + wheel move it. A tap on a card flies to it: its circle turns so it comes to the
-front, its branch stays bright and the other branches fade; the bar shows the path (tap a name to go there),
-**Up a level** and **Whole map**. A second tap on a card, or **Show on the board**, closes the view on that
-card. **Turn by itself** spins the map slowly. Far cards become small colored dots and nothing is drawn while
-nothing moves, so big maps stay quick.
+menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
+every face, joined by thin round branches in the cards' colors. Three layouts: a **tree** (the first card at the
+foot; each card's children grow in directions of their own and no branch enters another's space), a **cone tree**
+(children on a circle one level below) and a **sphere** (the first card in the middle). Drag turns the map, pinch /
+wheel / buttons zoom, two fingers or Shift + wheel move it. A tap on a card flies to it, on the side where the
+least stands before it: its branch stays bright, the other branches fade, and a panel shows the card itself, with
+its links and pictures; the bar shows the path (tap a name to go there), **Up a level** and **Whole map**. A
+second tap on a card, or **Show on the board**, closes the view on that card. **Turn by itself** spins the map
+slowly. The sliders button opens the **options**: layout, **One child per face** (off by default: each face of a
+block stands for a child, whose branch leaves from it; faces are divided past six children), texts only around you
+(default) or everywhere they can be read, the card's panel, turning speed, card width and distance between levels.
+Drawn by the device's graphics card, and only while something moves: maps of thousands of long cards stay quick.
 **Rooms** (the door button on the bar; **Map in space** goes back) is its second way: you stand in a room, a
 card with children, whose children hang on its four walls (the room's own card above the front wall). Drag or
 the turn buttons face another wall, pinch / wheel / walk buttons go forward and back, a tap walks up to a card.
 Hold a card a moment, then drag it to another place or wall: the walls keep that order (saved with the map;
 text is not edited here). A card with children of its own is a door: tap it to go into its room; the way back
 is on the back wall (or on the bar) and brings you back facing that door. Several first cards make a hall.
-The view opens the way used last. Settings → 3D view: how it opens, layout, turning by itself, card width,
-distance between levels.
+The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
 Infinite paper on) — keep zooming in over a card past the view's limit (pinch or wheel): the card
@@ -957,7 +962,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
-| Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer, answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
+| Space / Enter, 1–4, ← / →, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons on the bar) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |

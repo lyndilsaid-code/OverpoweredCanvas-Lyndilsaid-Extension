@@ -1,14 +1,12 @@
 import { Setting } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
-import { mergeWithDefaults } from "../../settings/settings";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 import { RoomsView } from "./rooms-view";
-import { SpaceView, type SpaceOptions } from "./view";
+import { SPACE_DEFAULTS, SPACE_LIMITS, readSpace, type SpaceOptions } from "./options";
+import { SpaceView } from "./view";
 
 type SpaceSettings = SpaceOptions;
-
-const DEFAULTS: SpaceSettings = { mode: "map", layout: "cone", autoSpin: false, cardWidth: 220, levelGap: 260 };
 
 /**
  * 3D view (23 Dec spec, session 15): the map's cards in space, turned, zoomed and flown
@@ -20,19 +18,9 @@ export const space3dModule = defineModule<SpaceSettings>({
 	description: "space.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: DEFAULTS,
+	defaultSettings: SPACE_DEFAULTS,
 	dependsOn: ["presentation"],
-	sanitizeSettings: (raw, defaults) => {
-		const s = mergeWithDefaults(raw, defaults);
-		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
-		return {
-			mode: s.mode === "rooms" ? "rooms" : "map",
-			layout: SPACE_LAYOUTS.includes(s.layout as SpaceLayout) ? s.layout : defaults.layout,
-			autoSpin: typeof s.autoSpin === "boolean" ? s.autoSpin : defaults.autoSpin,
-			cardWidth: num(s.cardWidth, 120, 480, defaults.cardWidth),
-			levelGap: num(s.levelGap, 120, 800, defaults.levelGap),
-		};
-	},
+	sanitizeSettings: (raw) => readSpace(raw),
 
 	enable(ctx) {
 		const open = new Map<CanvasLike, SpaceView | RoomsView>();
@@ -103,10 +91,17 @@ export const space3dModule = defineModule<SpaceSettings>({
 		});
 		new Setting(el).setName(ctx.t("space.layout")).addDropdown((d) => {
 			for (const l of SPACE_LAYOUTS) d.addOption(l, ctx.t(`space.layout.${l}`));
-			d.setValue(ctx.settings.layout).onChange((v) => void ctx.updateSettings({ layout: v as SpaceLayout }));
+			d.setValue(ctx.settings.layout).onChange((v) => void ctx.updateSettings({ layout: v as SpaceLayout, ...(v === "tree" ? {} : { faces: false }) }));
 		});
+		new Setting(el).setName(ctx.t("space.faces.kids")).addToggle((t) => t.setValue(ctx.settings.faces).onChange((v) => void ctx.updateSettings({ faces: v, ...(v ? { layout: "tree" as const } : {}) })));
+		new Setting(el).setName(ctx.t("space.texts")).setDesc(ctx.t("space.texts.info")).addDropdown((d) => {
+			d.addOption("near", ctx.t("space.texts.near")).addOption("all", ctx.t("space.texts.all"));
+			d.setValue(ctx.settings.texts).onChange((v) => void ctx.updateSettings({ texts: v === "all" ? "all" : "near" }));
+		});
+		new Setting(el).setName(ctx.t("space.reading.on")).addToggle((t) => t.setValue(ctx.settings.reading).onChange((v) => void ctx.updateSettings({ reading: v })));
+		new Setting(el).setName(ctx.t("space.turnSpeed")).addSlider((s) => s.setLimits(...SPACE_LIMITS.turnSpeed, 10).setValue(ctx.settings.turnSpeed).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ turnSpeed: v })));
 		new Setting(el).setName(ctx.t("space.spin")).addToggle((t) => t.setValue(ctx.settings.autoSpin).onChange((v) => void ctx.updateSettings({ autoSpin: v })));
-		new Setting(el).setName(ctx.t("space.cardWidth")).addSlider((s) => s.setLimits(120, 480, 10).setValue(ctx.settings.cardWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ cardWidth: v })));
-		new Setting(el).setName(ctx.t("space.levelGap")).addSlider((s) => s.setLimits(120, 800, 10).setValue(ctx.settings.levelGap).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ levelGap: v })));
+		new Setting(el).setName(ctx.t("space.cardWidth")).addSlider((s) => s.setLimits(...SPACE_LIMITS.cardWidth, 10).setValue(ctx.settings.cardWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ cardWidth: v })));
+		new Setting(el).setName(ctx.t("space.levelGap")).addSlider((s) => s.setLimits(...SPACE_LIMITS.levelGap, 10).setValue(ctx.settings.levelGap).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ levelGap: v })));
 	},
 });

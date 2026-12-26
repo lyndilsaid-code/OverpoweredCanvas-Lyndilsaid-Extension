@@ -52,61 +52,61 @@ body.opc-mod-space-3d .opc-3d-stage {
 	user-select: none;
 	cursor: grab;
 }
-body.opc-mod-space-3d .opc-3d-lines {
+body.opc-mod-space-3d .opc-3d-canvas {
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
-	pointer-events: none;
-	z-index: 0;
 }
-body.opc-mod-space-3d .opc-3d-line {
-	stroke: var(--text-muted);
-	stroke-linecap: round;
-}
-body.opc-mod-space-3d .opc-3d-line.is-dim {
-	stroke: var(--text-faint);
-	stroke-dasharray: 2 6;
-}
-body.opc-mod-space-3d .opc-3d-cards {
+/* Where a card of a small map shows (nothing to see: for screen readers and tutorials). */
+body.opc-mod-space-3d .opc-3d-spot {
 	position: absolute;
-	inset: 0;
-	z-index: 1;
+	left: -40px;
+	top: -20px;
+	width: 80px;
+	height: 40px;
 	pointer-events: none;
 }
-/* A card in space: its face, always turned toward the eye (placed by our projection). */
-body.opc-mod-space-3d .opc-3d .opc-3d-card.opc-columns-card {
+body.opc-mod-space-3d .opc-3d-probe {
 	position: absolute;
-	left: 0;
+	visibility: hidden;
+	pointer-events: none;
+}
+/* The card flown to, whole. */
+body.opc-mod-space-3d .opc-3d-read {
+	position: absolute;
+	z-index: 3;
+	left: var(--size-4-3);
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	box-sizing: border-box;
+	width: min(320px, 42%);
+	max-height: 45%;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-space-3d .opc-3d-read .opc-3d-read-close {
+	position: sticky;
 	top: 0;
-	transform-origin: 0 0;
-	margin: 0;
-	opacity: 1;
-	pointer-events: auto;
-	cursor: pointer;
-	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
-	will-change: transform;
+	float: right;
+	z-index: 1;
+	min-width: 36px;
+	min-height: 36px;
 	background: var(--background-primary);
 }
-body.opc-mod-space-3d .opc-3d .opc-3d-card.is-dim {
-	filter: grayscale(0.7);
+body.opc-mod-space-3d .opc-3d-read .opc-3d-read-card.opc-columns-card {
+	position: static;
+	width: auto;
+	margin: 0;
+	opacity: 1;
 }
-body.opc-mod-space-3d .opc-3d .opc-3d-card.is-dim > * {
-	opacity: 0.35;
-}
-/* Far away: a small chip in the card's color, no text. */
-body.opc-mod-space-3d .opc-3d .opc-3d-card.opc-columns-card.is-far {
-	width: 24px !important;
-	height: 24px;
-	min-width: 0;
-	padding: 0;
-	border-radius: 50%;
-	overflow: hidden;
-	background: var(--opc-card-color, var(--text-muted)) !important;
-	box-shadow: none;
-}
-body.opc-mod-space-3d .opc-3d .opc-3d-card.is-far > * {
-	display: none;
+/* The options, beside the bar they open from. */
+body.opc-mod-space-3d .opc-3d .opc-3d-panel {
+	top: 52px;
+	bottom: auto;
+	max-height: calc(100% - 70px);
 }
 body.opc-mod-space-3d .opc-3d-empty {
 	padding: var(--size-4-8);

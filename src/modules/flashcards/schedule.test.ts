@@ -21,6 +21,12 @@ describe("flash card schedule", () => {
 		expect(hard).toBeLessThan(good);
 		expect(good).toBeLessThan(easy);
 	});
+	it("a deck done again the same day does not push its cards away; forgetting still counts", () => {
+		const s = schedule(undefined, "good", 10);
+		expect(schedule(schedule(s, "good", 10), "easy", 10)).toEqual(s);
+		expect(schedule(s, "again", 10)).toMatchObject({ due: 10, lapses: 1 });
+		expect(schedule(s, "good", 11).ivl).toBe(3);
+	});
 	it("never lets the ease fall under its floor", () => {
 		let s = fresh(0);
 		for (let i = 0; i < 20; i++) s = schedule(s, "again", i);

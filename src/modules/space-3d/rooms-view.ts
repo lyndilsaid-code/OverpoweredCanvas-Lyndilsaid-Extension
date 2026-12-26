@@ -22,7 +22,7 @@ import { orderedChildren } from "../presentation/walk";
 import { NEAR, axes, clampPitch, mix, project, type Camera } from "./camera";
 import { TOP, layoutSpace, type Vec3 } from "./layout";
 import { HALL, WALLS, dropIndex, hitWall, layoutRoom, moveCard, quadMatrix, wallCorners, wallPoint, wallYaw, wallsOf, type Room, type Slot } from "./rooms";
-import type { SpaceOptions } from "./view";
+import type { SpaceOptions } from "./options";
 
 const TAP_PX = 7;
 const HOLD_MS = 450;
