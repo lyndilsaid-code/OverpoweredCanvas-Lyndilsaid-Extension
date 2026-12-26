@@ -130,7 +130,12 @@ export class ConvView {
 			// Mermaid draws after the render: wait a moment for its picture to take its size.
 			await new Promise((r) => window.setTimeout(r, 60));
 			this.inner.style.width = `${Math.max(avail * 0.5, Math.min(avail * 2, holder.scrollWidth || avail))}px`;
-		} else if (BOX_KINDS.includes(kind)) {
+			// The chart is the whole part: no form of boxes after it.
+			this.width = Math.ceil(Math.max(this.inner.scrollWidth, this.inner.offsetWidth));
+			this.height = Math.ceil(this.inner.offsetHeight);
+			return;
+		}
+		if (BOX_KINDS.includes(kind)) {
 			const maxW = style.boxWidth * size;
 			const els = new Map<number, HTMLElement>();
 			for (const n of allNodes(tree)) {
