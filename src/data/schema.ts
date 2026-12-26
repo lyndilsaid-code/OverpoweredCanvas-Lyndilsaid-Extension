@@ -261,6 +261,8 @@ export interface OpcRoot {
 	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
 	/** Rooms of the 3D view: for each room (a card with children, "*" = the hall of several first cards), its 4 walls' cards in order. */
 	rooms?: Record<string, string[][]>;
+	/** Furnished rooms of the 3D view: which object, furniture and kind of room each card has, 9 letters a card (space-3d/loci.ts). */
+	loci?: string;
 	/** Infinite paper: frames and groups made bigger by hand (room added right and below, in their cards' units). */
 	paperBoxGrow?: Record<string, { w: number; h: number }>;
 	/** Infinite paper: lines dividing a frame or group (its id), drawn in its border's look; ends as fractions of its box. */

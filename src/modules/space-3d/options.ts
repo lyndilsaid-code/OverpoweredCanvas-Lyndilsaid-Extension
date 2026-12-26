@@ -4,11 +4,11 @@ import { setIcon } from "obsidian";
 import { optionsPanel } from "../../ui/options-panel";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
-/** The map in space, its rooms, its branches going through rooms, a tower of cards in every room, or a city of buildings. */
-export type SpaceMode = "map" | "rooms" | "house" | "towers" | "city";
-export const SPACE_MODES: readonly SpaceMode[] = ["map", "rooms", "house", "towers", "city"];
-const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle" };
-const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity" };
+/** The map in space, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
+export type SpaceMode = "map" | "rooms" | "house" | "towers" | "city" | "furnished";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "rooms", "house", "towers", "city", "furnished"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
 
 export interface SpaceOptions {
 	/** Which way the view opens. */

@@ -183,11 +183,15 @@ children is a building on an island of its own, its children on the four sides, 
 those with children. Each branch has its own color and corner towers, each building another roof (spires, domes,
 pyramids, obelisks, a lighthouse, a windmill…); the looks come from the cards, so they stay when the map is edited and
 nothing more is saved.
+**Furnished rooms** (the armchair): to learn a map by heart. Every card with children is a room of its own kind (16:
+library, kitchen, laboratory, greenhouse, ship…), its children on the walls, each over an object of its own (80 objects
+in 10 colors) on a piece of furniture shared with its neighbors in the outline (36 pieces). The objects are saved with
+the map, nine letters a card, so adding, moving or deleting cards changes none of the others. Bridges join the rooms.
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
-for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower or
-a building is shown side by side, then along each branch or bridge.
+for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower,
+a building or a furnished room is shown side by side, then along each branch or bridge.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the

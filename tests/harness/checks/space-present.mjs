@@ -1,5 +1,5 @@
 export const id = "space-present";
-export const bug = "3D (26 Dec evening): the ways on the bar; cards close together as another layout; branches that go through rooms by windows; a tower in every room with a different card on each face; the citadel; a presentation in each of them (on, back, arrows by side, from another side, along the branch into the next room, zoom kept); the board does not show through the view";
+export const bug = "3D (26 Dec evening): the ways on the bar; cards close together as another layout; branches that go through rooms by windows; a tower in every room with a different card on each face; the citadel; furnished rooms, whose objects stay with their cards; a presentation in each of them (on, back, arrows by side, from another side, along the branch into the next room, zoom kept); the board does not show through the view";
 const card = (id, text, x, y) => ({ id, text, x, y, width: 200, height: 60 });
 export async function run(page) {
 	const wait = (ms = 300) => page.waitForTimeout(ms);
@@ -40,22 +40,24 @@ export async function run(page) {
 	if (through) return `${through} parts of the board show behind the 3D view`;
 	const tree = await link();
 	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], house: ["R", "a", "a1", "a2", "a3", "b"], towers: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
-	orders.city = orders.towers;
-	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["towers", { mode: "towers" }]]) {
+	orders.city = orders.furnished = orders.towers;
+	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished" }], ["towers", { mode: "towers" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
 		if (name === "close" && (await link()) > tree * 0.6) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
-		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 5) return "the bar should have the five ways";
-		if (["house", "towers", "city"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
+		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 6) return "the bar should have the six ways";
+		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
 		let s = await settled();
 		for (const [i, want] of orders[name].entries()) {
 			if (i) s = await press("next");
 			if (s.focus !== want) return `${name}: card ${i + 1} should be ${want}, not ${s.focus}`;
 			if (s.count !== `${i + 1} / ${spec.length}`) return `${name}: the count says ${s.count}`;
-			if (Math.abs(s.x - 0.5) > 0.05 || Math.abs(s.y - 0.5) > 0.06 || s.w < 300 || !s.text) return `${name}: ${want} is not shown near enough to read: ${JSON.stringify(s)}`;
+			// In a furnished room the object below the card shows too.
+			const under = name === "furnished" && want !== "R";
+			if (Math.abs(s.x - 0.5) > 0.05 || (under ? s.y < 0.12 || s.y > 0.5 : Math.abs(s.y - 0.5) > 0.06) || s.w < 300 || !s.text) return `${name}: ${want} is not shown near enough to read: ${JSON.stringify(s)}`;
 			// Nothing in front of it.
-			const top = await page.evaluate(() => { const v = window.space; const r = document.querySelector(".opc-3d-stage").getBoundingClientRect(); return v.at(r.left + r.width / 2, r.top + r.height / 2); });
+			const top = await page.evaluate(([x, y]) => { const v = window.space; const r = document.querySelector(".opc-3d-stage").getBoundingClientRect(); return v.at(r.left + r.width * x, r.top + r.height * y); }, [s.x, s.y]);
 			if (top !== want) return `${name}: ${top} stands in front of ${want}`;
 		}
 		s = await press("prev");
@@ -76,6 +78,17 @@ export async function run(page) {
 		await page.keyboard.press("Escape");
 		if (await page.evaluate(() => !!document.querySelector(".opc-3d-present-bar") || !document.querySelector(".opc-3d"))) return `${name}: Esc should end the presentation and leave the view open`;
 	}
+	// The objects of the furnished rooms are saved with the map, and a new card changes none of them.
+	const things = () => page.evaluate(() => Object.fromEntries([...window.space.furnished.loci].map(([id, l]) => [id, JSON.stringify(l)])));
+	await open({ reading: false, mode: "furnished" });
+	const had = await things();
+	const kept = await page.evaluate(() => window.rootData.loci);
+	if (kept.length !== spec.length * 9) return `the objects take ${kept.length} letters for ${spec.length} cards`;
+	await page.evaluate(([s, e]) => { window.space.destroy(); window.openSpace([...s, { id: "new", text: "New", x: 300, y: 1, width: 200, height: 60 }], [{ id: "enew", fromNode: "R", toNode: "new" }, ...e], null, { reading: false, mode: "furnished" }); }, [spec, edges]);
+	const has = await things();
+	const changed = Object.keys(had).find((id) => had[id] !== has[id]);
+	if (changed || !has.new) return `after adding a card, ${changed ?? "new"} has another object: ${had[changed]} then ${has[changed]}`;
+	await open({ reading: false, mode: "towers" });
 	// A tower: the arrow down goes to the card below on the same side, right to the next side.
 	await page.evaluate(() => window.space.focusOn("a", false));
 	await page.click(".opc-3d-present");
@@ -132,7 +145,7 @@ export async function run(page) {
 			cards.push({ id: `n${i}`, text: `Card ${i} ` + "long text ".repeat(20), x: 0, y: i, width: 200, height: 900 });
 			links.push({ id: `e${i}`, fromNode: i < 5 ? "R" : `n${Math.floor(i / 5) - 1}`, toNode: `n${i}` });
 		}
-		return ["house", "towers", "city"].map((mode) => {
+		return ["house", "towers", "city", "furnished"].map((mode) => {
 			const t = performance.now();
 			window.openSpace(cards, links, null, { mode, reading: false });
 			const open = performance.now() - t;

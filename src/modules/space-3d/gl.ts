@@ -115,12 +115,15 @@ export class SpaceGL {
 	}
 
 	/** The walls of the rooms branches go through (none: an empty list). */
-	setWalls(data: Float32Array): void {
+	/** `loose`: corners of the things that stand in the rooms, left out where `cut` says. */
+	setWalls(data: Float32Array, loose: readonly { first: number; count: number }[] = []): void {
 		this.walls = this.mesh(this.walls, data, data.length / TUBE_STRIDE);
 		const gl = this.gl;
 		if (!gl || !this.walls) return;
 		gl.bindBuffer(gl.ARRAY_BUFFER, this.walls.dim);
-		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.walls.count), gl.STATIC_DRAW);
+		const dims = new Float32Array(this.walls.count);
+		for (const l of loose) dims.fill(CUT, l.first, l.first + l.count);
+		gl.bufferData(gl.ARRAY_BUFFER, dims, gl.STATIC_DRAW);
 	}
 
 	/** How faded each block and each branch is (0 as it is, 1 faded, 2 not drawn), one number each. Branches from CUT on end where `cut` says. */

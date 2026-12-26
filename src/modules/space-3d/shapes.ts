@@ -17,6 +17,9 @@ export class Kit {
 	private s = 0;
 	private k = 1;
 
+	/** `tone`: every color as the view's theme shows it. */
+	constructor(private readonly tone: (c: Rgb) => Rgb = (c) => c) {}
+
 	/** Corners written so far. */
 	get count(): number {
 		return this.len / TUBE_STRIDE;
@@ -54,10 +57,17 @@ export class Kit {
 			more.set(this.out);
 			this.out = more;
 		}
+		const [red, green, blue] = this.tone(color);
 		for (const p of away < 0 ? [u, w, v] : [u, v, w]) {
-			this.out.set([p[0], p[1], p[2], n[0]!, n[1]!, n[2]!, color[0], color[1], color[2]], this.len);
+			this.out.set([p[0], p[1], p[2], n[0]!, n[1]!, n[2]!, red, green, blue], this.len);
 			this.len += TUBE_STRIDE;
 		}
+	}
+
+	/** A flat piece seen from one side only: the one away from `behind`. */
+	sheet(a: P, b: P, c: P, d: P, behind: P, color: Rgb): void {
+		this.tri(a, b, c, behind, color);
+		this.tri(a, c, d, behind, color);
 	}
 
 	/** Two outlines, one over the other (same number of corners), closed below and above. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cityShapes, layoutCity, spread } from "./city";
+import { cityShapes, layoutCity } from "./city";
+import { spread } from "./isles";
 import { before, cutWall, houseWalls, layoutHouse, seats, type House } from "./house";
 import { layoutSpace, type SpaceTree } from "./layout";
 import { readingWalk, sidesOf } from "./present";
