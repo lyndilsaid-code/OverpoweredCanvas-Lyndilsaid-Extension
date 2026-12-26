@@ -313,6 +313,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 		{ required: ["grids"] },
 	),
 	rooms: recordOf((raw) => arrayOf(arrayOf(nonEmptyStr))(raw)?.slice(0, 4)),
+	loci: str,
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
 	schema: arrayOf(schemaShape),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),

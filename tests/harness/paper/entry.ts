@@ -46,7 +46,7 @@ const t = (k: string, vars?: Record<string, unknown>) => String((en as any)[k] ?
 const noop = () => () => {};
 const ctx: any = new Proxy({
 	t, settings: { ...DRAWING_DEFAULTS, edgeAsk: true, schemaPens: true, schemaAutoDots: true, schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })) }, moduleId: "drawing", app: { vault: { getName: () => "v" }, workspace: { on: noop } },
-	data: { edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id)); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
+	data: { isWritable: () => true, edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id)); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
 	history: { transaction: (_c: any, f: any) => f(), batch: (f: any) => f() },
 	events: { emit() {} },
 	on: (name: string, f: any) => { listeners.set(name, [...(listeners.get(name) ?? []), f]); },

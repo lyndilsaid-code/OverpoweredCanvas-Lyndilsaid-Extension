@@ -7,6 +7,7 @@
 import type { Rgb } from "./boxes";
 import type { HouseRoom, Turn3 } from "./house";
 import { TOP, type SpaceTree, type Vec3 } from "./layout";
+import { drawBridge, drawIsland, islands, type Bridge } from "./isles";
 import { hashOf, Kit, looksFor } from "./shapes";
 import { inOrder, SLAB, towerPlans, type TowerOptions, type Towers } from "./towers";
 
@@ -35,67 +36,14 @@ export interface Building {
 export interface City extends Towers {
 	buildings: Map<string, Building>;
 	/** The bridge to each building but the first ones: from its mother's island to its own. */
-	bridges: Map<string, { a: Vec3; b: Vec3 }>;
+	bridges: Map<string, Bridge>;
 }
-
-interface Disc {
-	/** Its radius with all that hangs on it, and its own island's place in there. */
-	r: number;
-	x: number;
-	z: number;
-	kids: { id: string; x: number; z: number }[];
-	/** The direction in which its mother's bridge was taken to come. */
-	from: number;
-}
-
-/** The smallest circle round circles (near enough). */
-export function around(discs: readonly { x: number; z: number; r: number }[]): { x: number; z: number; r: number } {
-	const c = { x: 0, z: 0 };
-	const far = () => discs.reduce((a, d) => (Math.hypot(d.x - c.x, d.z - c.z) + d.r > Math.hypot(a.x - c.x, a.z - c.z) + a.r ? d : a));
-	for (let i = 1; i <= 60; i++) {
-		const d = far();
-		c.x += (d.x - c.x) / (i + 1);
-		c.z += (d.z - c.z) / (i + 1);
-	}
-	const d = far();
-	return { ...c, r: Math.hypot(d.x - c.x, d.z - c.z) + d.r };
-}
-
-/**
- * Directions for sectors of half-angles `h`, each as near as it can be to the one it wants (`t`, rising),
- * none over another, in the same order, all between `lo` and `hi` (which hold them).
- */
-export function spread(t: readonly number[], h: readonly number[], lo: number, hi: number): number[] {
-	const n = t.length;
-	if (!n) return [];
-	// Without the room each takes, the wish is a rising row: neighbors that clash share their mean.
-	const at: number[] = [0];
-	for (let i = 1; i < n; i++) at.push(at[i - 1]! + h[i - 1]! + h[i]!);
-	const runs: { sum: number; n: number }[] = [];
-	for (let i = 0; i < n; i++) {
-		runs.push({ sum: t[i]! - at[i]!, n: 1 });
-		while (runs.length > 1 && runs.at(-2)!.sum / runs.at(-2)!.n > runs.at(-1)!.sum / runs.at(-1)!.n) {
-			const b = runs.pop()!;
-			const a = runs.at(-1)!;
-			a.sum += b.sum;
-			a.n += b.n;
-		}
-	}
-	const [least, most] = [lo + h[0]!, hi - h[n - 1]! - at[n - 1]!];
-	return runs.flatMap((r) => Array.from({ length: r.n }, () => Math.max(least, Math.min(most, r.sum / r.n)))).map((v, i) => v + at[i]!);
-}
-
-const turned = (p: { x: number; z: number }, by: number) => ({ x: p.x * Math.cos(by) + p.z * Math.sin(by), z: p.z * Math.cos(by) - p.x * Math.sin(by) });
 
 export function layoutCity(tree: SpaceTree, o: TowerOptions): City {
 	const all = towerPlans(tree, o);
 	const { plan, ofRoom, roomed, parent, depth, side } = all;
-	const gap = o.card * 1.1;
-	/** Each level lies lower than the one before it, down from the first card. */
-	const step = o.card * 0.7;
 	const half = (id: string) => plan.get(id)!.wide / 2 + SLAB;
 	const island = (id: string) => half(id) * Math.SQRT2 + o.card * 0.42;
-	const discs = new Map<string, Disc>();
 	const list = [...plan.keys()];
 	/** The direction from its mother's building that a card's side looks at. */
 	const facing = new Map<string, number>();
@@ -103,103 +51,33 @@ export function layoutCity(tree: SpaceTree, o: TowerOptions): City {
 		const per = plan.get(id)!.per;
 		ofRoom(id).forEach((k, i) => facing.set(k, (((i % per) + 0.5) / per - 0.5 + side.get(k)!) * (Math.PI / 2)));
 	}
-	for (const id of [...list].reverse()) {
-		const own = island(id);
-		const kids = ofRoom(id).filter(roomed);
-		if (!kids.length) {
-			discs.set(id, { r: own, x: 0, z: 0, kids: [], from: facing.get(id) ?? 0 });
-			continue;
-		}
-		const rs = kids.map((k) => discs.get(k)!.r + gap / 2);
-		const near = rs.map((r) => own + gap / 2 + r);
-		const angles = (d: number) => rs.map((r, i) => Math.asin(Math.min(1, r / Math.max(d, near[i]!))));
-		// The nearest ring on which all of them have a sector of their own, so no bridge meets another building.
-		let [lo, hi] = [0, Math.max(...near)];
-		// Free: the way its own mother's bridge comes in.
-		const from = facing.get(id);
-		const free = from === undefined ? 0 : Math.asin(Math.min(1, (o.card * 0.6) / own));
-		const start = from === undefined ? -Math.PI / 4 : from + Math.PI;
-		const fits = (d: number) => angles(d).reduce((a, b) => a + b, 0) <= Math.PI - free;
-		while (!fits(hi)) hi *= 1.5;
-		if (fits(lo)) hi = lo;
-		for (let i = 0; i < 30 && hi - lo > 1; i++) fits((lo + hi) / 2) ? (hi = (lo + hi) / 2) : (lo = (lo + hi) / 2);
-		// Each before the side of the building its card is on.
-		const round = (a: number) => (((a - start) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-		const want = kids.map((k) => round(facing.get(k)!));
-		const row = kids.map((_, i) => i).sort((a, b) => want[a]! - want[b]!);
-		const hs = angles(hi);
-		const dirs: number[] = [];
-		spread(row.map((i) => want[i]!), row.map((i) => hs[i]!), free, Math.PI * 2 - free).forEach((v, i) => (dirs[row[i]!] = v + start));
-		const at = kids.map((k, i) => {
-			const d = Math.max(hi, near[i]!);
-			return { id: k, x: Math.sin(dirs[i]!) * d, z: Math.cos(dirs[i]!) * d };
-		});
-		const c = around([{ x: 0, z: 0, r: own }, ...at.map((k) => ({ x: k.x, z: k.z, r: discs.get(k.id)!.r }))]);
-		discs.set(id, { r: c.r, x: -c.x, z: -c.z, kids: at, from: from ?? 0 });
-	}
-
+	const { at: spots, bridges } = islands({ list, tops: ofRoom(TOP), kids: (id) => ofRoom(id).filter(roomed), radius: island, facing, card: o.card, level: (id) => depth.get(id) ?? 0 });
 	const buildings = new Map<string, Building>();
-	const bridges = new Map<string, { a: Vec3; b: Vec3 }>();
 	const rooms = new Map<string, HouseRoom>();
 	const ways = new Map<string, Turn3[]>();
 	const tops = ofRoom(TOP);
-	// Several first cards: their groups side by side.
-	let x = 0;
-	const todo = tops.map((id, i) => {
-		const d = discs.get(id)!;
-		if (i) x += d.r + gap;
-		const at = { id, x: x + d.x, z: d.z, quarter: i, corner: 0, crown: 0, turn: 0 };
-		x += d.r;
-		return at;
-	});
+	const todo = tops.map((id, i) => ({ id, quarter: i, corner: 0, crown: 0 }));
 	const crown = looksFor(tops, CROWNS);
 	for (const t of todo) [t.corner, t.crown] = [hashOf(t.id) % CORNERS, crown.get(t.id)!];
 	while (todo.length) {
 		const t = todo.pop()!;
 		const p = plan.get(t.id)!;
-		const d = discs.get(t.id)!;
-		const level = depth.get(t.id) ?? 0;
-		const floor = level * step;
-		const b: Building = { id: t.id, x: t.x, z: t.z, quarter: t.quarter, corner: t.corner, crown: t.crown, floor, half: half(t.id), tall: p.tall, island: island(t.id) };
+		const { x, z, y: floor } = spots.get(t.id)!;
+		const b: Building = { id: t.id, x, z, quarter: t.quarter, corner: t.corner, crown: t.crown, floor, half: half(t.id), tall: p.tall, island: island(t.id) };
 		buildings.set(t.id, b);
-		const kids = d.kids.map((k) => k.id);
+		const kids = ofRoom(t.id).filter(roomed);
 		const crowns = looksFor(kids, CROWNS);
 		// The first card's children start the branches, each with corner towers and a color of its own.
 		const starts = parent.get(t.id) === TOP;
 		const corners = starts ? looksFor(kids, CORNERS, "corner") : null;
 		const colors = starts ? looksFor(kids, HUES.length, "hue") : null;
-		for (const k of d.kids) {
-			// `k` is the middle of the child's circle; its own island may stand beside it. All that hangs
-			// on the child turns until its free side looks along the bridge.
-			const kd = discs.get(k.id)!;
-			const mid = turned(k, t.turn);
-			const spot = (turn: number) => {
-				const off = turned(kd, turn);
-				return { x: mid.x + off.x, z: mid.z + off.z };
-			};
-			const base = Math.atan2(mid.x, mid.z);
-			const reach = Math.asin(Math.min(1, Math.hypot(kd.x, kd.z) / Math.hypot(mid.x, mid.z)));
-			const near = Math.round((base - kd.from) / (Math.PI * 2)) * Math.PI * 2;
-			let [lo, hi] = [base - kd.from - near - reach - 0.01, base - kd.from - near + reach + 0.01];
-			const off = (turn: number) => {
-				const p = spot(turn);
-				const a = Math.atan2(p.x, p.z) - base;
-				return turn - (base - kd.from - near + Math.atan2(Math.sin(a), Math.cos(a)));
-			};
-			for (let i = 0; i < 30; i++) off((lo + hi) / 2) < 0 ? (lo = (lo + hi) / 2) : (hi = (lo + hi) / 2);
-			const p = spot(lo);
-			todo.push({ id: k.id, x: t.x + p.x, z: t.z + p.z, turn: lo, quarter: colors?.get(k.id) ?? t.quarter, corner: corners?.get(k.id) ?? t.corner, crown: crowns.get(k.id)! });
-		}
-		all.stand(t.id, { x: t.x, z: t.z }, floor);
-		rooms.set(t.id, { id: t.id, min: { x: t.x - b.half, y: floor - p.tall, z: t.z - b.half }, max: { x: t.x + b.half, y: floor, z: t.z + b.half } });
+		for (const k of kids) todo.push({ id: k, quarter: colors?.get(k) ?? t.quarter, corner: corners?.get(k) ?? t.corner, crown: crowns.get(k)! });
+		all.stand(t.id, { x, z }, floor);
+		rooms.set(t.id, { id: t.id, min: { x: x - b.half, y: floor - p.tall, z: z - b.half }, max: { x: x + b.half, y: floor, z: z + b.half } });
 		const mother = parent.get(t.id)!;
 		const m = buildings.get(mother);
 		if (!m) continue;
-		const l = Math.hypot(b.x - m.x, b.z - m.z);
-		const way = { x: (b.x - m.x) / l, y: 0, z: (b.z - m.z) / l };
-		const a = { x: m.x + way.x * m.island * 0.94, y: m.floor, z: m.z + way.z * m.island * 0.94 };
-		const end = { x: b.x - way.x * b.island * 0.94, y: b.floor, z: b.z - way.z * b.island * 0.94 };
-		bridges.set(t.id, { a, b: end });
+		const { a, b: end, way, down } = bridges.get(t.id)!;
 		// Down the corner of the building nearest its card, then along the bridge.
 		const foot = (p: Vec3, lift: number) => ({ x: p.x, y: p.y - lift, z: p.z });
 		const s = side.get(t.id)!;
@@ -209,9 +87,6 @@ export function layoutCity(tree: SpaceTree, o: TowerOptions): City {
 		const v = way.x * across.x + way.z * across.z;
 		const e = (Math.abs(u) > 1 ? u : v) < 0 ? -1 : 1;
 		const reach = m.half + o.card * 0.24;
-		// Along the deck, which slopes down to the next level.
-		const long = Math.hypot(end.x - a.x, end.y - a.y, end.z - a.z) || 1;
-		const down = { x: (end.x - a.x) / long, y: (end.y - a.y) / long, z: (end.z - a.z) / long };
 		const corner = { x: m.x + (out.x + across.x * e) * reach, y: m.floor - o.card * 0.1, z: m.z + (out.z + across.z * e) * reach };
 		const k = Math.hypot(a.x - corner.x, a.z - corner.z) || 1;
 		ways.set(t.id, [
@@ -247,27 +122,14 @@ export function cityShapes(city: City, card: number, colors: { stone(b: Building
 		const first = kit.count;
 		const [stone, roof] = [colors.stone(b), colors.roof(b)];
 		kit.place({ x: b.x, y: b.floor, z: b.z });
-		// The island, its rock below.
-		kit.drum(0, -card * 0.1, 0, b.island * 0.97, b.island, card * 0.1, stone, n * 2, colors.ground);
-		kit.drum(0, -card * 0.1 - b.island * 0.9, 0, b.island * 0.2, b.island * 0.93, b.island * 0.9, colors.dark, n);
+		drawIsland(kit, b.island, card, stone, colors.ground, colors.dark, n);
 		corners(kit, b, card, stone, roof, n);
 		kit.place({ x: b.x, y: b.floor - b.tall, z: b.z });
 		crown(kit, b.crown, card, stone, roof, colors.dark, n);
 		const way = city.bridges.get(b.id);
 		if (way) {
 			kit.place({ x: 0, y: 0, z: 0 });
-			const [p, q] = [[way.a.x, -way.a.y + 1, way.a.z] as const, [way.b.x, -way.b.y + 1, way.b.z] as const];
-			kit.beam(p, q, card * 0.36, card * 0.07, stone);
-			const l = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1;
-			const [u, v] = [((q[2] - p[2]) / l) * card * 0.18, (-(q[0] - p[0]) / l) * card * 0.18];
-			for (const s of [-1, 1]) kit.beam([p[0] + u * s, p[1] + card * 0.08, p[2] + v * s], [q[0] + u * s, q[1] + card * 0.08, q[2] + v * s], card * 0.035, card * 0.12, roof);
-			// Piers under a long one.
-			const piers = Math.floor(l / (card * 2.4));
-			for (let i = 1; i <= piers; i++) {
-				const t = i / (piers + 1);
-				const [px, py, pz] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
-				kit.drum(px, py - card * 1.6, pz, card * 0.03, card * 0.15, card * 1.54, colors.dark, 6);
-			}
+			drawBridge(kit, way, card, stone, roof, colors.dark);
 		}
 		parts.push({ room: b.id, first, count: kit.count - first });
 	}
