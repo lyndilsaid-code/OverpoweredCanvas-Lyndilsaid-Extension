@@ -40,7 +40,8 @@ describe("automatic header rules", () => {
 	});
 
 	it("by number of children: a card with at least N children becomes a heading", () => {
-		expect(md(board, { rule: "children", n: 3 })).toBe("# Root\n- B\n\t- b1\n\t\t- b11\n\t\t\t- b111\n\n## A\n- a1\n- a2\n- a3\n");
+		expect(md(board, { rule: "children", n: 3 })).toBe("# Root\n\n## A\n- a1\n- a2\n- a3\n\n## B\n- b1\n\t- b11\n\t\t- b111\n");
+		// (26 Dec) B comes after the header A: a header too, or it would have to go before her.
 		// N = 1: every card with a child; levels follow the nearest heading above (up to H6).
 		expect(md(board, { rule: "children", n: 1 })).toBe("# Root\n\n## A\n- a1\n- a2\n- a3\n\n## B\n\n### b1\n\n#### b11\n- b111\n");
 	});
@@ -58,11 +59,11 @@ describe("automatic header rules", () => {
 	});
 
 	it("follows the plain-first format: no blank line between a heading and its lines", () => {
-		expect(md(board, { rule: "children", n: 3 }, true)).toBe("# Root\nB\n- b1\n\t- b11\n\t\t- b111\n\n## A\na1\na2\na3\n");
+		expect(md(board, { rule: "children", n: 3 }, true)).toBe("# Root\n\n## A\na1\na2\na3\n\n## B\nb1\n- b11\n\t- b111\n");
 	});
 
 	it("headings the rules make come back as plain cards (nothing stored on them)", async () => {
-		const rules: AutoHeaders = { rule: "depth", n: 2 };
+		for (const rules of [{ rule: "depth", n: 2 }, { rule: "children", n: 3 }] as AutoHeaders[]) {
 		const opts = { canvasPath: "m.canvas", rtl: false, freeLabel: "Free cards", indent: "\t", autoHeaders: rules } as never;
 		const note = exportNote(board, opts);
 		const { items, data } = splitNote(note);
@@ -70,6 +71,7 @@ describe("automatic header rules", () => {
 		for (const n of back.data.nodes!) expect((n["x-opc"] as { header?: number } | undefined)?.header).toBeUndefined();
 		expect(back.updated).toBe(0);
 		expect(exportNote(back.data, opts)).toBe(note);
+		}
 	});
 
 	it("a heading the rules make, written as a plain line in the note, becomes never a header", async () => {
@@ -107,8 +109,8 @@ describe("automatic header rules", () => {
 		expect(exportNote(back.data, opts)).toBe(note);
 	});
 
-	it("a header lifted out from under a plain line keeps its depth on the way back (nothing marked by mistake)", async () => {
-		// Root → A ("never a header") → B → C → D: by depth 4, B and C are headings lifted out from under A, D a plain line.
+	it("the rules never take a card out from under a plain line (26 Dec), and nothing is marked on the way back", async () => {
+		// Root → A ("never a header") → B → C → D: by depth 4, all stay under A.
 		const chain: CanvasFileData = {
 			nodes: [card("r", "Root", 0, 0), card("a", "A", 300, 0, { header: -1 }), card("b", "B", 600, 0), card("c", "C", 900, 0), card("d", "D", 1200, 0)],
 			edges: [edge("r", "a"), edge("a", "b"), edge("b", "c"), edge("c", "d")],
@@ -117,7 +119,7 @@ describe("automatic header rules", () => {
 		for (const plain of [false, true]) {
 			const opts = { canvasPath: "m.canvas", rtl: false, freeLabel: "Free cards", indent: "\t", plain, autoHeaders: rules } as never;
 			const note = exportNote(chain, opts);
-			expect(note).toContain("\n## B");
+			expect(note).not.toContain("\n## B");
 			const { items, data } = splitNote(note, plain);
 			const back = await applyNote(items, data, chain, elk, options(rules));
 			const header = (id: string) => (back.data.nodes!.find((n) => n.id === id)!["x-opc"] as { header?: number } | undefined)?.header;

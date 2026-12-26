@@ -31,7 +31,7 @@ export function pickWords(words: readonly string[], key: string, share = 0.3): n
 }
 
 /** Marks the card shows (what the highlighter and underlines leave in the rendered text). */
-export const MARKED = "mark, u, .opc-underline, [data-opc-highlight]";
+export const MARKED = "mark, u, .opc-underline, [data-opc-highlight], .opc-wm:not(.is-divider)";
 
 /**
  * Covers the front of a rendered card: its marked stretches, or else some of its words. Each

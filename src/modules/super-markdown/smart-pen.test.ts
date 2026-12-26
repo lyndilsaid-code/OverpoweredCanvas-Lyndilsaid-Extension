@@ -5,7 +5,7 @@ import { findQuote, occurrenceAt, recognize, type WordBox } from "./smart-pen";
 const text = "The quick brown fox jumps over";
 const at = (word: string, x: number, y: number, w: number): WordBox => ({ start: text.indexOf(word), end: text.indexOf(word) + word.length, x, y, w, h: 20 });
 const words = [at("The", 0, 0, 30), at("quick", 38, 0, 45), at("brown", 91, 0, 50), at("fox", 149, 0, 28), at("jumps", 0, 24, 50), at("over", 58, 24, 40)];
-const all = { box: true, underline: true, highlight: true, divider: true };
+const all = { box: true, underline: true, divider: true };
 const loop = (cx: number, cy: number, rx: number, ry: number, square = false) =>
 	Array.from({ length: 41 }, (_, i) => {
 		const a = (i / 40) * Math.PI * 2;
@@ -26,16 +26,26 @@ describe("pen on the text", () => {
 		const r = recognize(loop(118, 10, 32, 14, true), words, 16, all);
 		expect(r && [r.kind, text.slice(r.from, r.to)]).toEqual(["box", "brown"]);
 	});
-	it("a line under words underlines them; through them highlights them", () => {
+	it("a line under words underlines them, through them too (26 Dec: the pen never highlights)", () => {
 		const u = recognize(line(40, 140, 21), words, 16, all);
 		expect(u && [u.kind, text.slice(u.from, u.to)]).toEqual(["underline", "quick brown"]);
 		const h = recognize(line(40, 140, 10), words, 16, all);
-		expect(h && [h.kind, text.slice(h.from, h.to)]).toEqual(["highlight", "quick brown"]);
+		expect(h && [h.kind, text.slice(h.from, h.to)]).toEqual(["underline", "quick brown"]);
 	});
-	it("a scribble over words highlights them", () => {
+	it("a long line may slope, and lie well under big words", () => {
+		const slope = Array.from({ length: 20 }, (_, i) => ({ x: 2 + (170 * i) / 19, y: 12 + (20 * i) / 19 }));
+		expect(recognize(slope, words.slice(0, 4), 16, all)?.kind).toBe("underline");
+		const big = [{ start: 0, end: 3, x: 0, y: 0, w: 90, h: 50 }];
+		expect(recognize(line(0, 90, 70), big, 16, all)?.kind).toBe("underline");
+	});
+	it("between two lines, the words above are the ones underlined", () => {
+		const r = recognize(line(0, 100, 23), words, 16, all);
+		expect(r && text.slice(r.from, r.to)).toBe("The quick brown");
+	});
+	it("a scribble over words stays a free stroke", () => {
 		const pts = Array.from({ length: 30 }, (_, i) => ({ x: 2 + (i % 2 ? 90 : 0) + i, y: 28 + (i % 3) * 4 }));
 		const r = recognize(pts, words, 16, all);
-		expect(r && [r.kind, text.slice(r.from, r.to)]).toEqual(["highlight", "jumps over"]);
+		expect(r).toBeNull();
 	});
 	it("a zig-zag down across a line is a divider between two words", () => {
 		const pts = Array.from({ length: 12 }, (_, i) => ({ x: 87 + (i % 2) * 5, y: -6 + i * 3 }));

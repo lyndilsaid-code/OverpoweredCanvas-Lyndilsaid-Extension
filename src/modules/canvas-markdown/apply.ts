@@ -8,7 +8,7 @@
  * the export) and drawings are left alone.
  */
 import { pruneOrder } from "../mindmap/order";
-import { autoHeader, headingMarks, NOT_HEADER, type AutoHeaders } from "./headers";
+import { autoHeader, headerSetting, headingMarks, NOT_HEADER, type AutoHeaders } from "./headers";
 import type { CanvasEdgeData, CanvasFileData, CanvasNodeData, EdgeSide } from "../../data/json-canvas";
 import { SCHEMA_KEY, SCHEMA_VERSION } from "../../data/schema";
 import { computeLayout, type ElkLike, type LayoutDirection, type LayoutOptions } from "../auto-layout/layout";
@@ -298,8 +298,16 @@ export async function applyNote(items: OutlineItem[], note: NoteData | null, bas
 		}
 		return depth;
 	};
+	/** The headings after a header sister of the rules are the rules' own too (headers.ts, evenHeaders). */
+	const opened = new Set<string>();
 	for (const { id, item, parent, parentLevel, pageRoot, existing } of pending) {
-		const header = headerFor(item, parent, parentLevel, pageRoot, depthOf(id), childCount.get(id) ?? 0);
+		let header = headerFor(item, parent, parentLevel, pageRoot, depthOf(id), childCount.get(id) ?? 0);
+		// Still a plain line: "never a header" stays set, also while the rules are off or say nothing of it.
+		if (header === null && item.heading === undefined && existing && headerSetting(existing) === "never") header = undefined;
+		if (opts.autoHeaders && parent && item.heading !== undefined) {
+			if (header === 0 && opened.has(parent) && !(existing && headerSetting(existing) !== undefined)) header = null;
+			opened.add(parent);
+		}
 		if (!existing) {
 			if (header || header === 0) nodes.set(id, markHeader(nodes.get(id)!, header));
 			continue;

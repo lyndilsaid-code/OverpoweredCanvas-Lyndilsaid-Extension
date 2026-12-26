@@ -16,7 +16,7 @@ import { exportClean, exportNote, readOptions, rootMapLayouts, splitNote, type S
 import { countItems, isOutline, parseOutline, stripFrontmatter, writeOutline } from "./outline";
 import { DataStore } from "./store";
 import { PagedNotes } from "./paged-view";
-import { enablePackedReading } from "./packed-view";
+import { enablePackedReading, mirrorHost } from "./packed-view";
 import { enableHeaderCards } from "./header-ui";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { pagesHost } from "../pages/api";
@@ -587,6 +587,12 @@ export const canvasMarkdownModule = defineModule<CanvasMarkdownSettings>({
 			if (other && splitNote(await readNote(other)).data?.canvas === canvasFile.path) return other;
 			return null;
 		};
+
+		mirrorHost.noteOf = async (path) => {
+			const file = app.vault.getAbstractFileByPath(path);
+			return file instanceof TFile ? noteOf(file) : null;
+		};
+		ctx.register(() => (mirrorHost.noteOf = null));
 
 		const activeNote = (): TFile | null => {
 			const view = app.workspace.getActiveViewOfType(MarkdownView);

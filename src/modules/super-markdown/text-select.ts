@@ -259,8 +259,11 @@ export function replaceCuts(blocks: readonly MdBlock[], cuts: readonly BlockCut[
 
 /** The selected words of each block wrapped in `sign` ("**", "==…"), or freed of it when they all have it already. */
 export function toggleSign(blocks: readonly MdBlock[], cuts: readonly BlockCut[], sign: string): Map<number, string> | null {
+	// A single star (italic) is told apart from the two of bold.
+	const textOf = (i: number) => (sign === "*" ? blocks[i]!.text.replace(/\*\*/g, "\u0001\u0001") : blocks[i]!.text);
+	const real = (t: string) => t.replace(/\u0001/g, "*");
 	const parts = cuts.flatMap((c) => {
-		const b = blocks[c.i]!;
+		const b = { kind: blocks[c.i]!.kind, text: textOf(c.i) };
 		if (b.kind !== "heading" && b.kind !== "item" && b.kind !== "para") return [];
 		let from = c.whole ? (HEAD.exec(b.text)?.[0].length ?? 0) : c.from;
 		let to = c.to;
@@ -278,14 +281,14 @@ export function toggleSign(blocks: readonly MdBlock[], cuts: readonly BlockCut[]
 	const out = new Map<number, string>();
 	const n = sign.length;
 	for (const p of parts) {
-		const t = blocks[p.i]!.text;
+		const t = textOf(p.i);
 		const inside = t.slice(p.from, p.to);
-		if (off) out.set(p.i, p.outer ? t.slice(0, p.from - n) + inside + t.slice(p.to + n) : t.slice(0, p.from) + inside.slice(n, -n) + t.slice(p.to));
+		if (off) out.set(p.i, real(p.outer ? t.slice(0, p.from - n) + inside + t.slice(p.to + n) : t.slice(0, p.from) + inside.slice(n, -n) + t.slice(p.to)));
 		else if (p.outer || p.inner) continue;
 		else {
 			// Signs of the same kind whose partner is outside would close each other: refused.
 			if ((inside.split(sign).length - 1) % 2) return null;
-			out.set(p.i, t.slice(0, p.from) + sign + inside.split(sign).join("") + sign + t.slice(p.to));
+			out.set(p.i, real(t.slice(0, p.from) + sign + inside.split(sign).join("") + sign + t.slice(p.to)));
 		}
 	}
 	return out;

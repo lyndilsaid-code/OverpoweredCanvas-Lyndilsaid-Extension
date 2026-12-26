@@ -7,6 +7,10 @@ import { liveBox } from "./edit-box";
 import { Component, FileView, MarkdownRenderer, Notice, TFile, normalizePath, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
+import { packedHost } from "../canvas-markdown/packed-view";
+import { looksPacked } from "./blocks";
+import { FontPickerModal } from "../text-align/fonts";
+import { importedFonts } from "../text-align";
 import { inkPath, readInk, type InkFile } from "./ink";
 import { MdSurface, type SmdCamera, type SurfaceSettings } from "./surface";
 import type { LinkName } from "./autolinks";
@@ -119,6 +123,7 @@ export class SuperMdView extends FileView {
 		this.surface = surface;
 		try {
 			const text = await this.app.vault.read(file);
+			surface.packed = await this.isPacked(file, text);
 			await surface.setText(text);
 			surface.setInk(await this.readInk(file));
 		} catch (error) {
@@ -144,7 +149,19 @@ export class SuperMdView extends FileView {
 			window.setTimeout(() => void this.reload(), 800);
 			return;
 		}
+		surface.packed = await this.isPacked(file, text);
 		await surface.setText(text);
+	}
+
+	/** A note made from a canvas with its first level as plain lines is read as the outline it is. */
+	private async isPacked(file: TFile, text: string): Promise<boolean> {
+		try {
+			const known = await packedHost.isPacked?.(file, text);
+			if (typeof known === "boolean") return known;
+		} catch (error) {
+			logError("[overpowered-canvas] enhanced Markdown: could not read the note's canvas data", error);
+		}
+		return looksPacked(text);
 	}
 
 	private partTimers = new Map<string, number>();
@@ -209,7 +226,7 @@ export class SuperMdView extends FileView {
 	private async writeInk(file: TFile, ink: InkFile): Promise<void> {
 		const path = inkPath(inkFolderOf(this.ctx), file.path);
 		const existing = this.app.vault.getAbstractFileByPath(path);
-		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !ink.marks?.length && !ink.breaks?.length && !ink.notes?.length && !existing) return;
+		if (!ink.strokes.length && !ink.layout && !ink.convs?.length && !ink.marks?.length && !ink.breaks?.length && !ink.notes?.length && !ink.fonts?.length && !existing) return;
 		const json = JSON.stringify(ink);
 		try {
 			if (existing instanceof TFile) await this.app.vault.modify(existing, json);
@@ -228,6 +245,7 @@ export class SuperMdView extends FileView {
 			t: ctx.t,
 			settings: () => ctx.settings,
 			saveTool: (patch) => void ctx.updateSettings(patch),
+			pickFont: (current, choose) => new FontPickerModal(this.app, ctx.t, current || undefined, choose, importedFonts(ctx.t)).open(),
 			makeEditBox: () => liveBox(this.app, () => this.file),
 			render: (markdown, el, owner) => MarkdownRenderer.render(this.app, markdown, el, this.file?.path ?? "", owner),
 			component: () => new Component(),

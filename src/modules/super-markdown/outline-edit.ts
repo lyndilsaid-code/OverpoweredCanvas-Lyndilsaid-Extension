@@ -64,6 +64,26 @@ function shiftLine(line: string, delta: number, unit: string): string {
 	return line.slice(cut);
 }
 
+/** The levels a block's bullet is indented in the text (packed notes: -1 for a line without a bullet). */
+const rawOf = (b: MdBlock): number => b.raw ?? b.depth ?? 0;
+
+/**
+ * The lines [from, to) of an item and what is under it, `delta` levels deeper (or shallower). In a
+ * packed note a first-level line has no bullet: it gets one on its way in and loses it on its way out.
+ */
+function shiftItem(lines: readonly string[], b: MdBlock, to: number, delta: number, unit: string): string[] {
+	const part = lines.slice(b.from, to);
+	if (delta === 0) return part;
+	const raw = rawOf(b);
+	const next = raw + delta;
+	if (raw >= 0 && next >= 0) return part.map((l) => shiftLine(l, delta, unit));
+	const own = part.slice(0, b.to - b.from);
+	const rest = part.slice(b.to - b.from).map((l) => shiftLine(l, delta, unit));
+	// The bullet comes or goes; lines that go on the item are kept with it on its one line.
+	const words = own.map((l, k) => (k ? l.trim() : raw < 0 ? l : l.replace(/^\s*(?:[-*+]|\d{1,9}[.)])[ \t]*/, ""))).join("<br>");
+	return [next < 0 ? words : `${unit.repeat(next)}- ${words}`, ...rest];
+}
+
 /** Lines of a heading with its level moved by `delta` (1 to 6). */
 function shiftHeading(line: string, delta: number): string {
 	return line.replace(/^(\s{0,3})(#{1,6})/, (_m, sp: string, h: string) => sp + "#".repeat(Math.max(1, Math.min(6, h.length + delta))));
@@ -95,7 +115,11 @@ export function changeLevel(note: string, blocks: readonly MdBlock[], selected: 
 			if (!prev || prev.kind !== "item" || d + delta > (prev.depth ?? 0) + 1) continue;
 		} else if (d + delta < 0) continue;
 		const end = subtreeEnd(blocks, r);
-		for (let k = b.from; k < blocks[end - 1]!.to; k++) lines[k] = shiftLine(lines[k]!, delta, unit);
+		const to = blocks[end - 1]!.to;
+		const next = shiftItem(lines, b, to, delta, unit);
+		// (Only a packed line written over several lines gets shorter: blank ones keep the count.)
+		while (next.length < to - b.from) next.push("");
+		lines.splice(b.from, to - b.from, ...next);
 		changed = true;
 	}
 	return changed ? lines.join(eol) : null;
@@ -131,6 +155,8 @@ export function moveBlocks(note: string, blocks: readonly MdBlock[], selected: r
 	else if (where === "child" && t.kind === "heading") at = blocks[selected[0]!]?.kind === "heading" ? blocks[tEnd - 1]!.to : t.to;
 	else at = blocks[tEnd - 1]!.to;
 	const depthThere = where === "child" ? (t.kind === "item" ? (t.depth ?? 0) + 1 : 0) : t.kind === "item" ? (t.depth ?? 0) : 0;
+	const packed = blocks.some((b) => b.raw !== undefined);
+	const rawThere = where === "child" ? (t.kind === "item" ? rawOf(t) + 1 : -1) : t.kind === "item" ? rawOf(t) : -1;
 	const levelThere = where === "child" ? Math.min(6, (t.level ?? 1) + 1) : (t.level ?? 1);
 	const moved: string[] = [];
 	const removed: [number, number][] = [];
@@ -140,8 +166,7 @@ export function moveBlocks(note: string, blocks: readonly MdBlock[], selected: r
 		const to = blocks[c.end - 1]!.to;
 		let part = lines.slice(from, to);
 		if (b.kind === "item") {
-			const delta = depthThere - (b.depth ?? 0);
-			part = part.map((l) => shiftLine(l, delta, unit));
+			part = shiftItem(lines, b, to, packed ? rawThere - rawOf(b) : depthThere - (b.depth ?? 0), unit);
 		} else if (b.kind === "heading") {
 			const delta = levelThere - (b.level ?? 1);
 			// The section's headings all move by the same amount.
@@ -172,8 +197,11 @@ export function moveBlocks(note: string, blocks: readonly MdBlock[], selected: r
 	const after = out[at];
 	const head: string[] = [];
 	const tail: string[] = [];
-	if (!blank(before) && !(startsList && listy(before)) && !(startsList && /^\s{0,3}#/.test(before ?? ""))) head.push("");
-	if (!blank(after) && !(endsList && listy(after))) tail.push("");
+	// (A packed outline has no blank lines between its own lines.)
+	const run = packed && blocks[chunks[0]?.root ?? 0]?.kind === "item";
+	const outline = (l: string | undefined) => run && !blank(l) && !/^\s{0,3}#/.test(l!);
+	if (!blank(before) && !outline(before) && !(startsList && listy(before)) && !(startsList && /^\s{0,3}#/.test(before ?? ""))) head.push("");
+	if (!blank(after) && !outline(after) && !(endsList && listy(after))) tail.push("");
 	out.splice(at, 0, ...head, ...moved, ...tail);
 	const next = out.join(eol);
 	return next === note ? null : next;

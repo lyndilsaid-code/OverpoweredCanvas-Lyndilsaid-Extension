@@ -10,7 +10,7 @@ import type { CanvasFileData, CanvasNodeData } from "../../data/json-canvas";
 import { followStored, type ChildOrder } from "../mindmap/order";
 import type { TNode } from "../mindmap/tree";
 import type { OutlineItem } from "./outline";
-import { extractHeaders, headerWith, type AutoHeaders } from "./headers";
+import { evenHeaders, extractHeaders, headerWith, type AutoHeaders } from "./headers";
 import { inlinePageLinks, pageLinkTargets } from "./page-links";
 
 /** Node kinds that are drawings, not text: kept only in the data block. */
@@ -279,12 +279,17 @@ export function buildStructure(data: CanvasFileData, opts: StructureOptions): St
 	const rootExtra = data["x-opc"];
 	const layouts = isPlainObject(rootExtra) && isPlainObject(rootExtra.mapLayouts) ? (rootExtra.mapLayouts as Record<string, string>) : {};
 	// `layout`: the map's recorded layout, read from its root down; `depth`: 1 for the map's root
-	// (and for a page's root).
-	const bullet = (id: string, layout = layouts[id], isRoot = true, depth = 1): OutlineItem => {
+	// (and for a page's root); `heads`: its mother is shown as a heading (so it can be
+	// one too); `sister`: it is one because of a sister.
+	const bullet = (id: string, layout = layouts[id], isRoot = true, depth = 1, heads = true, sister = false): OutlineItem => {
 		const node = byId.get(id)!;
 		const kids = orderChildren(node, (children.get(id) ?? []).map((c) => byId.get(c)!), opts.rtl, stored[id], axisOf(layout, isRoot));
-		const header = headerWith(node, opts.autoHeaders, kids.length, depth);
-		const items = kids.map((k) => ({ id: k.id, item: bullet(k.id, layout, false, pageRootIds.has(k.id) ? 1 : depth + 1) }));
+		const header = headerWith(node, heads ? opts.autoHeaders : null, kids.length, depth) ?? (sister ? 0 : undefined);
+		const plan = evenHeaders(kids.map((k) => ({ node: k, children: children.get(k.id)?.length ?? 0 })), isRoot || header !== undefined ? opts.autoHeaders : null, depth + 1);
+		const items = kids.map((k, i) => {
+			const own = pageRootIds.has(k.id);
+			return { id: k.id, item: bullet(k.id, layout, false, own ? 1 : depth + 1, own || isRoot || header !== undefined, !own && plan[i]) };
+		});
 		return { kind: "node", text: inlinePageLinks(nodeText(node), linkTargets), id: alias.get(id), ...(header !== undefined ? { header } : {}), children: inMapGroups(id, items) };
 	};
 

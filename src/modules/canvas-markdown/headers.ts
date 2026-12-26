@@ -13,6 +13,9 @@
  * - Automatic header rules (a setting) make more cards headers at the automatic level: those with
  *   at least N children, or those down to depth N of their map (its first card is depth 1). A
  *   card's own setting wins: a level, "automatic", or "never a header" (`header: -1`).
+ * - The automatic rules never change the hierarchy (26 Dec): a card under a plain line stays in the
+ *   outline with it, and the plain sisters after a header sister are headers too (as plain lines
+ *   they would be read as part of her section, or have to go before her).
  */
 import type { CanvasNodeData } from "../../data/json-canvas";
 import type { OutlineItem } from "./outline";
@@ -77,6 +80,22 @@ export function headerWith(node: CanvasNodeData, rules: AutoHeaders | null | und
 	if (own === "never") return undefined;
 	if (own !== undefined) return own;
 	return autoHeader(rules, children, depth) ? 0 : undefined;
+}
+
+/**
+ * Which of a heading's children (in order) the automatic rules make headers because of a sister:
+ * those after the first header sister, unless they are "never a header".
+ */
+export function evenHeaders(sisters: readonly { node: CanvasNodeData; children: number }[], rules: AutoHeaders | null | undefined, depth: number): boolean[] {
+	if (!rules) return sisters.map(() => false);
+	let open = false;
+	return sisters.map(({ node, children }) => {
+		if (headerWith(node, rules, children, depth) !== undefined) {
+			open = true;
+			return false;
+		}
+		return open && headerSetting(node) !== "never";
+	});
 }
 
 /** The heading level a header card takes under a heading of `parentLevel` (null: stays in the outline). */

@@ -11,11 +11,16 @@ import { superMdHost } from "./api";
 import { BOX_STYLES, MARKER_KINDS, MdSurface } from "./surface";
 import { defineModule } from "../../core/module";
 import { PAPER_FORMATS } from "../paper/layout";
-import { inkPath } from "./ink";
+import { mirrorHost, packedHost } from "../canvas-markdown/packed-view";
+import { logError } from "../../core/log";
+import { looksPacked } from "./blocks";
+import { inkPath, readInk } from "./ink";
+import { dressMarks, placeMarks, type PlacedMark } from "./word-marks";
 import { ensureFolder, inkFolderOf, SMD_VIEW, SuperMdView, type SmdCtx, type SuperMdSettings } from "./view";
 import type { IndentMode, PageFormat, SmdTool } from "./surface";
 import { LEVEL_COLORS, readColors } from "./hierarchy";
 import { TEXT_PRESETS, readPreset } from "./presets";
+import { FONT_FAMILY } from "../../data/schema";
 import { CONV_KINDS, DEFAULT_STYLES, REST_MODES, readStyles, type BoxShape, type ConvKind, type ConvStyle, type LineStyle, type RestMode } from "./convert";
 
 const BUTTON_CLASS = "opc-smd-switch";
@@ -24,7 +29,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps", "colArrows", "colAnim"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps", "colArrows", "colAnim", "font"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -78,7 +83,10 @@ const DEFAULTS: SuperMdSettings = {
 	smartPen: true,
 	smartBox: true,
 	smartUnderline: true,
-	smartHighlight: true,
+	penSaved: [],
+	hlSaved: [],
+	font: "",
+	fontsUsed: [],
 	smartDivider: true,
 	markWidth: 1.5,
 	underlineStyle: "single",
@@ -100,6 +108,7 @@ const DEFAULTS: SuperMdSettings = {
 	fillGaps: true,
 };
 
+const savedColors = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c): c is string => typeof c === "string" && COLOR.test(c)).slice(-24) : []);
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
 
 export const superMarkdownModule = defineModule<SuperMdSettings>({
@@ -165,7 +174,10 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			smartPen: typeof s.smartPen === "boolean" ? s.smartPen : d.smartPen,
 			smartBox: typeof s.smartBox === "boolean" ? s.smartBox : d.smartBox,
 			smartUnderline: typeof s.smartUnderline === "boolean" ? s.smartUnderline : d.smartUnderline,
-			smartHighlight: typeof s.smartHighlight === "boolean" ? s.smartHighlight : d.smartHighlight,
+			penSaved: savedColors(s.penSaved),
+			hlSaved: savedColors(s.hlSaved),
+			font: typeof s.font === "string" && FONT_FAMILY.test(s.font) ? s.font : "",
+			fontsUsed: Array.isArray(s.fontsUsed) ? s.fontsUsed.filter((f): f is string => typeof f === "string" && FONT_FAMILY.test(f)).slice(0, 12) : [],
 			smartDivider: typeof s.smartDivider === "boolean" ? s.smartDivider : d.smartDivider,
 			markWidth: num(s.markWidth, 0.5, 8, d.markWidth),
 			underlineStyle: s.underlineStyle === "double" || s.underlineStyle === "wavy" ? s.underlineStyle : "single",
@@ -308,6 +320,36 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 				}
 			}),
 		);
+
+		// 26 Dec: the marks drawn on a note's words show wherever its text does: in reading view and on
+		// the cards of its canvas (board, grid, columns, rooms, flash cards all render through here).
+		const placed = new Map<string, { at: number; marks: Promise<PlacedMark[]> }>();
+		const readMarks = async (path: string): Promise<PlacedMark[]> => {
+			const file = path.endsWith(".canvas") ? await mirrorHost.noteOf?.(path) : app.vault.getAbstractFileByPath(path);
+			if (!(file instanceof TFile) || file.extension !== "md") return [];
+			const ink = inkPath(inkFolderOf(ctx), file.path);
+			if (!(await app.vault.adapter.exists(ink))) return [];
+			const { marks } = readInk(JSON.parse(await app.vault.adapter.read(ink)));
+			if (!marks?.length) return [];
+			const text = await app.vault.cachedRead(file);
+			return placeMarks(text, marks, (await packedHost.isPacked?.(file, text)) ?? looksPacked(text));
+		};
+		const marksOf = (path: string): Promise<PlacedMark[]> => {
+			const known = placed.get(path);
+			if (known && Date.now() - known.at < 5000) return known.marks;
+			const marks = readMarks(path).catch((error) => {
+				logError("[overpowered-canvas] could not read a note's marks", error);
+				return [];
+			});
+			placed.set(path, { at: Date.now(), marks });
+			return marks;
+		};
+		for (const ev of ["modify", "create"] as const) ctx.registerEvent(app.vault.on(ev as "modify", (f) => void (f.path.endsWith(".md.json") && placed.clear())));
+		ctx.registerMarkdownPostProcessor(async (el, info) => {
+			if (!info.sourcePath) return;
+			const marks = await marksOf(info.sourcePath);
+			if (marks.length) dressMarks(el, marks, activeDocument.body.hasClass("theme-dark"));
+		});
 
 		ctx.onSettingsChange((next, prev) => {
 			if (LAYOUT_KEYS.some((k) => JSON.stringify(next[k]) !== JSON.stringify(prev[k]))) for (const v of views()) v.refresh();
@@ -681,7 +723,6 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 		for (const [key, name] of [
 			["smartBox", "superMd.smartBox.name"],
 			["smartUnderline", "superMd.smartUnderline.name"],
-			["smartHighlight", "superMd.smartHighlight.name"],
 			["smartDivider", "superMd.smartDivider.name"],
 		] as const)
 			new Setting(el).setName(t(name)).addToggle((tg) => tg.setValue(ctx.settings[key]).onChange((v) => void ctx.updateSettings({ [key]: v })));

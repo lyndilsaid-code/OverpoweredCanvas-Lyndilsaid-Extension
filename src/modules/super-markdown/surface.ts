@@ -21,6 +21,7 @@ import type { Translate } from "../../i18n";
 import { strokeOutline, unpack, hitsStroke, type InkPoint, pack } from "../../geometry/ink";
 import { inkBucket, inkColor, strokeGeom, strokeOpacity } from "../infinite-paper/render";
 import { PAPER_FORMATS, PX_PER_MM } from "../paper/layout";
+import { familyCss, hasFont } from "../text-align/fonts";
 import { navControl } from "../../ui/nav-controls";
 import { copyText, cutsOf, ordered, replaceCuts, shownAt, toggleSign, type BlockCut, type TextPoint, type TextRange } from "./text-select";
 import { branchOut } from "./branch-note";
@@ -28,7 +29,7 @@ import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnHops, columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
-import { blockAnchor, blockAt, followBlocks, followRange, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type UserBreak, type WordMark } from "./ink";
+import { blockAnchor, blockAt, followBlocks, followRange, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type LineFont, type UserBreak, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
 import { outlineFacts, presetLook, TEXT_PRESETS, type OutlineFacts, type PresetLook, type TextPreset } from "./presets";
 import { readNotes, removeNote, shownText, writeNote, type NoteAnchor } from "./notes";
@@ -127,7 +128,6 @@ export interface SurfaceSettings {
 	smartPen: boolean;
 	smartBox: boolean;
 	smartUnderline: boolean;
-	smartHighlight: boolean;
 	smartDivider: boolean;
 	markWidth: number;
 	underlineStyle: "single" | "double" | "wavy";
@@ -162,6 +162,12 @@ export interface SurfaceSettings {
 	splitObjects: "split" | "move";
 	/** The room a block moved whole leaves at a page's foot is filled with a frame. */
 	fillGaps: boolean;
+	/** 26 Dec: colors kept by hand for the pen and the highlighter, beside the ready ones. */
+	penSaved: string[];
+	hlSaved: string[];
+	/** The font of every note without its own ("" = the theme's), and the last ones used. */
+	font: string;
+	fontsUsed: string[];
 }
 
 export interface SurfaceHost {
@@ -200,6 +206,8 @@ export interface SurfaceHost {
 	/** Something to show briefly (a Notice). */
 	notice(text: string): void;
 	isDark(): boolean;
+	/** Every font there is (the system's and the imported ones), to choose one. */
+	pickFont?(current: string, choose: (family: string) => void): void;
 }
 
 export interface SmdCamera {
@@ -250,7 +258,7 @@ interface TapGesture {
 	side?: number;
 }
 
-type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] } | { kind: "breaks"; before: UserBreak[]; after: UserBreak[] };
+type Step = { kind: "text"; before: string; after: string } | { kind: "ink"; before: InkStroke[]; after: InkStroke[]; mb?: WordMark[]; ma?: WordMark[] } | { kind: "convs"; before: Conv[]; after: Conv[] } | { kind: "breaks"; before: UserBreak[]; after: UserBreak[] } | { kind: "fonts"; before: LineFont[]; after: LineFont[] };
 
 const MIN_ZOOM = 0.05;
 /** A press that moves less than this (px) is a tap. */
@@ -266,6 +274,11 @@ const PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
 const ITEM_GUTTER = 1.5;
 const BULLETS = ["•", "◦", "▪"];
 const SIZES = [1, 2, 4, 8, 16];
+/** The ready colors of the pen and of the highlighter. */
+const PEN_COLORS = ["#1e1e1e", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"] as const;
+const HL_COLORS = ["#ffd43b", "#69db7c", "#74c0fc", "#f783ac", "#ffa94d", "#b197fc"] as const;
+/** Common text fonts offered at once, where the device has them (the whole list is one tap further). */
+const FONT_CHOICES = ["Avenir Next", "Georgia", "Palatino", "Baskerville", "Charter", "Iowan Old Style", "Helvetica Neue", "Arial", "Verdana", "Trebuchet MS", "Times New Roman", "Cambria", "Calibri", "Gill Sans", "Optima", "Noteworthy", "Courier New", "Noto Serif", "Roboto"];
 
 const paths = new WeakMap<object, Path2D>();
 
@@ -428,6 +441,8 @@ export class MdSurface {
 	private readonly textFull = new Map<number, { x: number; y: number; w: number; h: number }[]>();
 	private readonly selHandles: [HTMLElement, HTMLElement];
 	private readonly selBar: HTMLElement;
+	/** 26 Dec: the pen's colors, always at hand while it writes. */
+	private readonly colorBar: HTMLElement;
 	private selScroll = 0;
 	/** Blocks in the order they are laid out, as the pages flow (branches on a page of their own come last). */
 	/** The window just closed, so that the same one opened again at once stays where it was. */
@@ -479,6 +494,7 @@ export class MdSurface {
 		this.ink = this.el.createEl("canvas", { cls: "opc-smd-ink" });
 		this.measure = this.el.createDiv({ cls: "opc-smd-sheet opc-smd-measure markdown-rendered" });
 		this.bar = this.el.createDiv({ cls: "opc-smd-bar" });
+		this.colorBar = this.el.createDiv({ cls: "opc-smd-bar opc-smd-colorbar" });
 		this.nav = this.el.createDiv({ cls: "opc-smd-nav" });
 		this.pageLabel = this.nav.createDiv({ cls: "opc-smd-page" });
 		this.lineBar = this.el.createDiv({ cls: "opc-smd-linebar" });
@@ -582,6 +598,13 @@ export class MdSurface {
 		return { width: Math.round(w * PX_PER_MM), height: Math.round(h * PX_PER_MM), margin: Math.round(this.settings.margin * PX_PER_MM) };
 	}
 
+	/** The note is written packed (see blocks.ts): set by the view before the text. */
+	packed = false;
+
+	private parse(text: string): MdBlock[] {
+		return parseBlocks(text, { packed: this.packed });
+	}
+
 	/** Shows a note's text (again): blocks that did not change keep what they drew. */
 	async setText(text: string): Promise<void> {
 		this.setTextSel(null);
@@ -589,7 +612,7 @@ export class MdSurface {
 		this.noteMarkPlaces();
 		const before = this.blocks;
 		this.text = text;
-		this.blocks = parseBlocks(text);
+		this.blocks = this.parse(text);
 		if (before.length) this.followText(before);
 		this.convStart = null;
 		const gen = ++this.generation;
@@ -661,6 +684,11 @@ export class MdSurface {
 	setInk(ink: InkFile): void {
 		this.inkFile = ink;
 		this.anchorInk();
+		// The note's own layout, fonts and lines came with its ink: the page and the icons show them at once.
+		if (!this.blocks.length) return;
+		this.renderBar();
+		this.decorate();
+		this.layout();
 	}
 
 	/** Where the marks' words were just before a change of the text (kept until the new text is drawn). */
@@ -697,7 +725,7 @@ export class MdSurface {
 			return next;
 		};
 		const f = this.inkFile;
-		for (const x of [...f.strokes, ...(f.marks ?? []), ...(f.notes ?? []), ...(f.breaks ?? []), ...(f.layout?.pages ?? [])]) x.a = moved(x.a);
+		for (const x of [...f.strokes, ...(f.marks ?? []), ...(f.notes ?? []), ...(f.breaks ?? []), ...(f.fonts ?? []), ...(f.layout?.pages ?? [])]) x.a = moved(x.a);
 		for (const c of f.convs ?? []) {
 			c.a = moved(c.a);
 			c.z = moved(c.z);
@@ -807,6 +835,8 @@ export class MdSurface {
 	/** Section index, level colors and the bullet or symbol of every block (phase 2). */
 	decorate(): void {
 		const s = this.settings;
+		this.paintFonts();
+		const lineFonts = this.fontsByBlock();
 		const z = this.zoomRange();
 		const alone = !!z && (!this.zoomAnchor || s.zoomMode !== "hide");
 		this.levels = z && alone ? zoomLevels(this.blocks, z.from, z.to, s.colorScope) : levels(this.blocks, s.colorScope);
@@ -824,6 +854,11 @@ export class MdSurface {
 			else delete v.el.dataset.zoomH;
 			const info = this.levels[i]!;
 			const color = s.levelColors && info.color >= 0 ? colors[info.color % colors.length]! : "";
+			const own = lineFonts.get(i);
+			v.el.toggleClass("has-font", !!own?.font);
+			if (own?.font) v.el.style.setProperty("--opc-smd-line-font", familyCss(own.font));
+			else v.el.style.removeProperty("--opc-smd-line-font");
+			v.body.style.fontSize = own?.size ? `${own.size}em` : "";
 			v.el.toggleClass("is-colored", !!color);
 			v.el.toggleClass("is-colored-text", !!color && s.colorTarget === "text");
 			if (color) v.el.style.setProperty("--opc-smd-color", color);
@@ -868,6 +903,7 @@ export class MdSurface {
 				v.el.toggleClass("is-long-number", n.length > 5);
 				return;
 			}
+			v.el.toggleClass("is-bare", b.marker === "" && !look && !symbols);
 			// One thin line per level, in the level's color.
 			if (look?.role.startsWith("line")) {
 				g.addClass("is-lines");
@@ -887,8 +923,120 @@ export class MdSurface {
 			v.el.style.removeProperty("--opc-smd-gutter");
 			if (b.task !== undefined) g.createDiv({ cls: `opc-smd-check${b.task !== " " ? " is-checked" : ""}` });
 			else if (/\d/.test(b.marker ?? "")) g.setText(b.marker!);
-			else g.setText(BULLETS[d % BULLETS.length]!);
+			else if (b.marker !== "") g.setText(BULLETS[Math.max(0, d - (this.packed && b.raw !== undefined && b.raw < (b.depth ?? 0) ? 1 : 0)) % BULLETS.length]!);
 		});
+	}
+
+	/** The note's font and its headings': the note's own, else the settings' ("" = the theme's). */
+	private paintFonts(): void {
+		const lay = this.inkFile.layout ?? {};
+		const text = lay.font ?? this.settings.font;
+		const head = lay.headFont || text;
+		for (const [name, font] of [["--opc-smd-font", text], ["--opc-smd-head-font", head]] as const)
+			if (font) this.el.style.setProperty(name, familyCss(font));
+			else this.el.style.removeProperty(name);
+		this.el.toggleClass("has-head-font", !!head);
+	}
+
+	private fontsByBlock(): Map<number, LineFont> {
+		const out = new Map<number, LineFont>();
+		for (const f of this.inkFile.fonts ?? []) {
+			const i = resolveAnchor(this.blocks, f.a, (k) => !!this.views[k]);
+			if (i >= 0) out.set(i, f);
+		}
+		return out;
+	}
+
+	/** The chosen lines get a font or a size of their own ("" / 1: back to the note's). */
+	setLineFont(lines: readonly number[], patch: { font?: string; size?: number }): void {
+		const now = this.fontsByBlock();
+		const before = [...(this.inkFile.fonts ?? [])];
+		const mine = new Set(lines.map((i) => now.get(i)).filter((f) => !!f));
+		const after = before.filter((f) => !mine.has(f));
+		for (const i of lines) {
+			if (!this.blocks[i]) continue;
+			const next = { ...(now.get(i) ?? {}), ...patch };
+			const font = next.font || undefined;
+			const size = next.size && Math.abs(next.size - 1) > 0.01 ? next.size : undefined;
+			if (font || size) after.push({ a: blockAnchor(this.blocks, i), ...(font ? { font } : {}), ...(size ? { size } : {}) });
+		}
+		this.pushStep({ kind: "fonts", before, after });
+		this.putFonts(after);
+	}
+
+	private putFonts(list: LineFont[]): void {
+		this.inkFile.fonts = list.length ? [...list] : undefined;
+		this.saveInkSoon();
+		this.decorate();
+		this.layout();
+	}
+
+	/** Which text the font menu changes. */
+	private fontFor: "lines" | "note" | "heads" | "all" = "note";
+
+	/** 26 Dec: the font, as in a text editor: of the selected lines, of this note, of its headings, or of every note. */
+	private openFontPop(anchor: HTMLElement, lines: readonly number[] = []): void {
+		const { t } = this.host;
+		const { pop, close } = this.popAt(anchor, "opc-smd-font-pop");
+		const draw = () => {
+			pop.empty();
+			const s = this.settings;
+			const lay = this.inkFile.layout ?? {};
+			if (this.fontFor === "lines" && !lines.length) this.fontFor = "note";
+			this.popTitle(pop, t("superMd.font.name"), t("superMd.font.desc"));
+			const row = pop.createDiv({ cls: "opc-smd-pop-row" });
+			for (const k of lines.length ? (["lines", "note", "heads", "all"] as const) : (["note", "heads", "all"] as const))
+				this.choice(row, t(`superMd.font.${k}`), `opc-smd-font-for-${k}`, this.fontFor === k, () => {
+					this.fontFor = k;
+					draw();
+				});
+			const own = lines.length ? this.fontsByBlock().get(lines[0]!) : undefined;
+			const now = this.fontFor === "lines" ? (own?.font ?? "") : this.fontFor === "heads" ? (lay.headFont ?? "") : this.fontFor === "all" ? s.font : (lay.font ?? s.font);
+			const set = (font: string) => {
+				if (font) this.host.saveTool({ fontsUsed: [font, ...this.settings.fontsUsed.filter((f) => f !== font)].slice(0, 12) });
+				if (this.fontFor === "lines") this.setLineFont(lines, { font });
+				else if (this.fontFor === "all") {
+					// This note follows too: its own font would hide the choice.
+					if (this.inkFile.layout?.font !== undefined) {
+						this.inkFile.layout = { ...this.inkFile.layout };
+						delete this.inkFile.layout.font;
+						this.saveInkSoon();
+					}
+					this.setLook({ font });
+				} else {
+					this.setLayout(this.fontFor === "heads" ? { headFont: font } : { font });
+				}
+				if (pop.isConnected) draw();
+			};
+			const list = pop.createDiv({ cls: "opc-smd-font-list" });
+			this.choice(list, t(this.fontFor === "lines" || this.fontFor === "heads" ? "superMd.font.asNote" : "superMd.font.theme"), "opc-smd-font-none", !now, () => set(""));
+			const doc = this.el.ownerDocument;
+			const ready = FONT_CHOICES.filter((f) => hasFont(doc, f));
+			for (const f of [...new Set([...(now ? [now] : []), ...s.fontsUsed, ...ready])].slice(0, 16)) {
+				const b = this.choice(list, f, "opc-smd-font-one", f === now, () => set(f));
+				b.style.fontFamily = familyCss(f);
+			}
+			if (this.host.pickFont)
+				this.choice(pop, t("superMd.font.more"), "opc-smd-font-more", false, () => {
+					const target = this.fontFor;
+					close();
+					this.host.pickFont?.(now, (f) => {
+						this.fontFor = target;
+						set(f);
+					});
+				});
+			if (this.fontFor === "lines") {
+				const size = own?.size ?? 1;
+				const r = pop.createDiv({ cls: "opc-smd-pop-row opc-smd-font-size" });
+				r.createSpan({ cls: "opc-smd-opt-label", text: `${t("superMd.font.size")}: ${Math.round(size * 100)} %` });
+				for (const [icon, d] of [["minus", -0.1], ["plus", 0.1]] as const)
+					this.button(r, icon, `${t("superMd.font.size")} ${d > 0 ? "+" : "−"}`, () => {
+						this.setLineFont(lines, { size: Math.round(Math.min(4, Math.max(0.4, size + d)) * 10) / 10 });
+						draw();
+					}).addClass(d > 0 ? "is-plus" : "is-minus");
+			}
+		};
+		draw();
 	}
 
 	/** The whole note as a map, this line's box in the middle (24 Dec). */
@@ -1680,14 +1828,15 @@ export class MdSurface {
 		}
 		const at = this.pos[sheet] ?? { x: 0, y: 0 };
 		const top = at.y;
-		const index = blockAt(this.flow.placed, sheet, (minY + maxY) / 2 - top);
+		const midX = pts.reduce((a, p) => a + p.x, 0) / pts.length;
+		const index = blockAt(this.flow.placed, sheet, (minY + maxY) / 2 - top, midX - at.x);
 		const blocks = this.blocks;
 		const anchor = index >= 0 ? blockAnchor(blocks, index) : { s: sheet };
 		const place = index >= 0 ? this.flow.placed[index]! : null;
 		const ox = at.x + (place ? place.x : 0);
 		const oy = top + (place ? place.y : 0);
 		// The pen over words: a mark tied to them (a box, an underline, a highlight, a divider).
-		if (tool === "pen" && index >= 0 && this.settings.smartPen && this.markFrom(pts, index)) return;
+		if (tool === "pen" && index >= 0 && this.settings.smartPen && this.markFrom(pts, index, sheet)) return;
 		const local = pts.map((p) => ({ ...p, x: (p.x - ox) / k, y: (p.y - oy) / k }));
 		const size = (tool === "highlighter" ? this.settings.hlSize : this.settings.penSize) / z / k;
 		const stroke: InkStroke = {
@@ -1759,6 +1908,7 @@ export class MdSurface {
 	}
 
 	private applyStep(step: Step, back: boolean): void {
+		if (step.kind === "fonts") return this.putFonts(back ? step.before : step.after);
 		if (step.kind === "breaks") {
 			const list = back ? step.before : step.after;
 			this.inkFile.breaks = list.length ? [...list] : undefined;
@@ -1964,7 +2114,7 @@ export class MdSurface {
 			if (i > 0 && this.views[i - 1] && !this.seenHere(i - 1)) return true;
 			const base = this.textWith(block, value);
 			if (base === null) return false;
-			const blocks = parseBlocks(base);
+			const blocks = this.parse(base);
 			const j = blocks.findIndex((b) => b.from === block.from);
 			const r = j > 0 ? joinUp(base, blocks, j, trimEnd(value)) : null;
 			if (!r) return false;
@@ -1975,7 +2125,7 @@ export class MdSurface {
 			if (this.views[i + 1] && !this.seenHere(i + 1)) return true;
 			const base = this.text;
 			if (!stillThere(base, block)) return false;
-			const r = joinDown(base, this.blocks, i, value);
+			const r = joinDown(base, this.blocks, i, value, (x) => this.parse(x));
 			if (!r) return false;
 			void this.flowTo(r);
 			return true;
@@ -1996,7 +2146,7 @@ export class MdSurface {
 		if (e.key === "Tab" && kind === "item") {
 			const base = this.textWith(block, value);
 			if (base === null) return true;
-			const blocks = parseBlocks(base);
+			const blocks = this.parse(base);
 			const j = blocks.findIndex((b) => b.from === block.from);
 			const next = j >= 0 ? changeLevel(base, blocks, [j], e.shiftKey ? -1 : 1) : null;
 			if (!next) return true;
@@ -2021,7 +2171,7 @@ export class MdSurface {
 		const ed = this.editor;
 		if (!ed) return null;
 		const text = ed.insertAt !== undefined ? insertParagraph(this.text, ed.insertAt, value) : appendBlock(this.text, value);
-		return { text, blocks: parseBlocks(text) };
+		return { text, blocks: this.parse(text) };
 	}
 
 	/** Writes the note and goes on editing at `line` (the same editor, so the keyboard stays up). */
@@ -3175,6 +3325,11 @@ export class MdSurface {
 			});
 			brk.addClass("opc-smd-line-break");
 		}
+		const fontB = this.button(bar, "type-outline", t("superMd.font.lines.button"), () => {
+			this.fontFor = "lines";
+			this.openFontPop(fontB, [...this.selected]);
+		});
+		fontB.addClass("opc-smd-line-font");
 		const part = this.convOf.get(r[0]!);
 		// Session 6: boxes of a part: their own color (several at once, e.g. after the lasso), and a box's branch on its own.
 		const boxes = [...this.selected].filter((i) => this.nodeOf(i));
@@ -3420,6 +3575,8 @@ export class MdSurface {
 				add("pencil", t("superMd.sel.edit"), "edit", () => this.selEdit());
 				add("trash-2", t("superMd.sel.remove"), "remove", () => this.selRemove());
 				add("bold", t("superMd.sel.bold"), "bold", () => this.selSign("**"));
+				add("italic", t("superMd.sel.italic"), "italic", () => this.selSign("*"));
+				add("strikethrough", t("superMd.sel.strike"), "strike", () => this.selSign("~~"));
 				add("highlighter", t("superMd.sel.highlight"), "highlight", () => this.selSign("=="));
 				add("rows-3", t("superMd.sel.lines"), "lines", () => {
 					const s = this.textSel;
@@ -3981,14 +4138,33 @@ export class MdSurface {
 	}
 
 	/** A pen stroke over words made into a mark tied to them (false: it stays a free stroke). */
-	private markFrom(pts: InkPoint[], index: number): boolean {
+	private markFrom(pts: InkPoint[], at: number, sheet: number): boolean {
 		const s = this.settings;
-		const found = this.wordsOf(index);
-		if (!found) return false;
 		const em = this.em();
+		let index = at;
+		let found = this.wordsOf(index);
+		const kinds = { box: s.smartBox, underline: s.smartUnderline, divider: s.smartDivider };
+		let r = found ? recognize(pts, found.words, em, kinds) : null;
+		// 26 Dec: a line drawn just under a block's last words is nearer to the next block (or in the
+		// room between the two): the blocks round it are asked too, and the nearest words win.
+		if (!r || r.kind === "underline") {
+			const o = this.pos[sheet] ?? { x: 0, y: 0 };
+			const ys = pts.map((p) => p.y - o.y);
+			const xs = pts.map((p) => p.x - o.x);
+			const [y0, y1, x0, x1] = [Math.min(...ys), Math.max(...ys), Math.min(...xs), Math.max(...xs)];
+			for (const [i, p] of this.flow.placed.entries()) {
+				if (i === at || !p || p.sheet !== sheet || y1 < p.y || y0 > p.y + p.h + em * 1.5 || x1 < p.x || x0 > p.x + p.w) continue;
+				const words = this.wordsOf(i);
+				const q = words ? recognize(pts, words.words, em, { box: false, underline: s.smartUnderline, divider: false }) : null;
+				if (!q || !words || (r && (r.d ?? 0) <= (q.d ?? 0))) continue;
+				r = q;
+				found = words;
+				index = i;
+			}
+		}
+		if (!found) return false;
 		// Session 9: a stroke up and down inside a box (or a half box, a circle) splits its words between syllables.
 		if (s.smartDivider && this.cutMark(pts, index)) return true;
-		const r = recognize(pts, found.words, em, { box: s.smartBox, underline: s.smartUnderline, highlight: s.smartHighlight, divider: s.smartDivider });
 		if (!r) return false;
 		const text = found.ti.text;
 		let q = text.slice(r.from, r.to);
@@ -4012,7 +4188,7 @@ export class MdSurface {
 			q,
 			n: occurrenceAt(text, q, start),
 			...(edge ? { edge } : {}),
-			color: r.kind === "highlight" ? s.hlColor : s.penColor,
+			color: s.penColor,
 			// As thick as the stroke drawn (23 Dec), in the marks' unit (sixteenths of the text size).
 			size: Math.round(Math.min(8, Math.max(0.5, ((s.penSize / this.cam.z) * 16) / this.em())) * 2) / 2,
 			...(r.kind === "underline" ? { style: s.underlineStyle } : {}),
@@ -5423,7 +5599,7 @@ export class MdSurface {
 		const start = this.blocks[r.from]!.from;
 		const text = replaceLines(this.text, start, this.blocks[r.to - 1]!.to, next);
 		// The part keeps covering the same lines: its anchors from the new blocks.
-		const blocks = parseBlocks(text);
+		const blocks = this.parse(text);
 		const end = start + next.split("\n").length;
 		const first = blocks.findIndex((b) => b.from >= start);
 		let last = first;
@@ -5755,8 +5931,9 @@ export class MdSurface {
 			b.addClass(`opc-smd-tool-${tool}`);
 			b.toggleClass("is-active", s.tool === tool);
 		}
-		const hl = s.tool === "highlighter";
+		const hl = this.hlInk();
 		const color = hl ? s.hlColor : s.penColor;
+		this.renderColors();
 		const swatch = this.button(this.bar, "palette", t("superMd.color"), () => this.openPop("color", swatch));
 		swatch.addClass("opc-smd-swatch");
 		swatch.style.setProperty("--opc-smd-swatch", color);
@@ -5787,6 +5964,8 @@ export class MdSurface {
 		mode.addClass("opc-smd-indent-button");
 		const scale = this.button(this.bar, "a-large-small", `${t("superMd.scale.name")}: ×${s.scale}`, () => this.openPop("scale", scale));
 		scale.addClass("opc-smd-scale-button");
+		const fontB = this.button(this.bar, "type-outline", `${t("superMd.font.name")}: ${(this.inkFile.layout?.font ?? s.font) || t("superMd.font.theme")}`, () => this.openFontPop(fontB));
+		fontB.addClass("opc-smd-font-button");
 		// Phase 3: pages.
 		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
 		pageB.addClass("opc-smd-page-button");
@@ -5848,6 +6027,79 @@ export class MdSurface {
 		}
 	}
 
+	/** The color in use is the highlighter's (the word marker too, when it highlights). */
+	private hlInk(): boolean {
+		const s = this.settings;
+		return s.tool === "highlighter" || (s.tool === "marker" && s.markKind === "highlight");
+	}
+
+	private setInkColor(c: string): void {
+		const s = this.settings;
+		this.host.saveTool(this.hlInk() ? { hlColor: c } : { penColor: c, ...(s.tool === "text" || s.tool === "eraser" ? { tool: "pen" as const } : {}) });
+		this.renderBar();
+	}
+
+	/** Keeps a color beside the ready ones (or lets it go). */
+	private keepColor(c: string, keep: boolean): void {
+		const key = this.hlInk() ? "hlSaved" : "penSaved";
+		const list = this.settings[key].filter((x) => x.toLowerCase() !== c.toLowerCase());
+		const ready: readonly string[] = this.hlInk() ? HL_COLORS : PEN_COLORS;
+		this.host.saveTool({ [key]: keep && !ready.includes(c.toLowerCase()) ? [...list, c].slice(-24) : list });
+		if (keep) this.setInkColor(c);
+		else this.renderBar();
+	}
+
+	/** The ready colors and the kept ones, a tap each (`+`: another one, kept at once; the bin: lets go of the one in use). */
+	private colorDots(at: HTMLElement, done: () => void = () => {}): void {
+		const { t } = this.host;
+		const s = this.settings;
+		const hl = this.hlInk();
+		const now = (hl ? s.hlColor : s.penColor).toLowerCase();
+		const saved = hl ? s.hlSaved : s.penSaved;
+		const ready = hl ? HL_COLORS : PEN_COLORS;
+		const dot = (c: string, cls: string) => {
+			const b = at.createEl("button", { cls: `opc-smd-dot ${cls}`, attr: { "aria-label": c } });
+			b.style.setProperty("--opc-smd-swatch", c);
+			b.toggleClass("is-active", c.toLowerCase() === now);
+			navControl(b, () => {
+				done();
+				this.setInkColor(c);
+			});
+		};
+		for (const c of ready) dot(c, "is-ready");
+		if (saved.length) at.createDiv({ cls: "opc-smd-sep" });
+		for (const c of saved) dot(c, "is-saved");
+		const known = [...ready, ...saved].some((c) => c.toLowerCase() === now);
+		// A color in use that is not kept yet: shown, a tap on the bookmark keeps it.
+		if (!known) {
+			dot(now, "is-loose");
+			this.button(at, "bookmark-plus", t("superMd.color.keep"), () => {
+				done();
+				this.keepColor(now, true);
+			}).addClass("opc-smd-color-keep");
+		}
+		const add = at.createEl("label", { cls: "clickable-icon opc-smd-color-add", attr: { "aria-label": t("superMd.color.add") } });
+		setIcon(add, "plus");
+		const input = add.createEl("input", { attr: { type: "color", "aria-label": t("superMd.color.add") } });
+		input.value = /^#[0-9a-f]{6}$/i.test(now) ? now : "#1e1e1e";
+		input.addEventListener("change", () => {
+			done();
+			this.keepColor(input.value, true);
+		});
+		if (saved.some((c) => c.toLowerCase() === now))
+			this.button(at, "trash-2", t("superMd.color.forget"), () => {
+				done();
+				this.keepColor(now, false);
+			}).addClass("opc-smd-color-forget");
+	}
+
+	private renderColors(): void {
+		const on = ["pen", "highlighter", "marker"].includes(this.settings.tool);
+		this.colorBar.empty();
+		this.colorBar.toggleClass("is-hidden", !on);
+		if (on) this.colorDots(this.colorBar);
+	}
+
 	/** A look setting changed from the bar: kept, and the sheets laid out again. */
 	setLook(patch: Partial<SurfaceSettings>): void {
 		this.commitEdit();
@@ -5863,6 +6115,7 @@ export class MdSurface {
 		this.commitEdit();
 		this.inkFile.layout = { ...(this.inkFile.layout ?? {}), ...patch };
 		this.saveInkSoon();
+		this.paintFonts();
 		this.layout();
 		this.rowButton?.toggleClass("is-hidden", !this.three());
 	}
@@ -6138,24 +6391,7 @@ export class MdSurface {
 			return;
 		}
 		if (kind === "color") {
-			const colors = hl ? ["#ffd43b", "#69db7c", "#74c0fc", "#f783ac", "#ffa94d", "#b197fc"] : ["#1e1e1e", "#e03131", "#f08c00", "#2f9e44", "#1971c2", "#7048e8", "#868e96", "#ffffff"];
-			for (const c of colors) {
-				const dot = pop.createEl("button", { cls: "opc-smd-dot", attr: { "aria-label": c } });
-				dot.style.setProperty("--opc-smd-swatch", c);
-				if (c === (hl ? s.hlColor : s.penColor)) dot.addClass("is-active");
-				navControl(dot, () => {
-					this.host.saveTool(hl ? { hlColor: c } : { penColor: c, ...(s.tool === "text" || s.tool === "eraser" ? { tool: "pen" as const } : {}) });
-					close();
-					this.renderBar();
-				});
-			}
-			const any = pop.createEl("input", { attr: { type: "color", "aria-label": this.host.t("superMd.color.any") } });
-			any.value = hl ? s.hlColor : s.penColor;
-			any.addEventListener("change", () => {
-				this.host.saveTool(hl ? { hlColor: any.value } : { penColor: any.value });
-				close();
-				this.renderBar();
-			});
+			this.colorDots(pop, close);
 		} else {
 			for (const n of hl ? [8, 12, 16, 24, 32] : SIZES) {
 				const dot = pop.createEl("button", { cls: "opc-smd-sizedot", attr: { "aria-label": String(n) } });
@@ -6185,6 +6421,7 @@ export class MdSurface {
 		this.linkIndex = null;
 		this.linkVersion++;
 		this.renderBar();
+		this.decorate();
 		this.layout();
 		this.refreshConvs();
 	}
