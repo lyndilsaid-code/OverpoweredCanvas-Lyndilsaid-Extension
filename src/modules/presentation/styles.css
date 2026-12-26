@@ -1616,21 +1616,61 @@ body.opc-mod-presentation .opc-toc.is-zoom-grid :is(.opc-toc-row, .opc-toc-split
 body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-cell {
 	display: flex;
 	padding: var(--size-4-2);
-	border: 1px solid var(--text-normal);
-	margin: 0 -1px -1px 0;
+	border: var(--opc-zg-line, 2px) var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
 	background-color: var(--background-primary);
+}
+/* The cells of a row are as tall as the row, as in a table. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-row > .opc-toc-block:not(.is-group, .is-sep-block) {
+	display: flex;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-row > .opc-toc-block:not(.is-group, .is-sep-block) > .opc-toc-cell {
+	flex: 1 0 auto;
+	align-items: flex-start;
+}
+/* A group's outline stays whole where its neighbors' lines overlap it. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) {
+	z-index: 1;
+}
+/* 26 Dec: a strip above the text for the arrow into the card and the sub-grid button: the text or the
+   sub-grid shown there covered the arrow, and the arrow the text's first words. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-cell.has-children {
+	padding-top: calc(var(--opc-toc-open-size, 28px) + 6px);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-cell.has-children > .opc-toc-card:not(.is-actual) {
+	padding-inline-start: var(--size-4-3);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-open {
+	top: 3px;
+	left: 3px;
+	box-shadow: none;
+}
+/* The same height with and without the buttons of the grid worked on, so going in or up moves nothing. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-head {
+	min-height: 52px;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-head > .opc-toc-back {
+	display: none;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-head > .opc-zg-tocard {
+	position: absolute;
+	right: 8px;
+	top: 8px;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-sheet {
+	position: relative;
 }
 body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-toc-card {
 	border-color: transparent;
 	border-radius: var(--radius-s);
 }
-/* Groups with their outline: a colored line inside the table's black one, one more for each level. */
+/* Groups with their outline: a colored line inside the table's own, one more for each level. */
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) {
 	padding: 0;
 	padding-top: 12px;
-	margin: 0 -1px -1px 0;
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
 	border-radius: 0;
-	box-shadow: inset 0 0 0 1px var(--text-normal);
+	box-shadow: inset 0 0 0 1px var(--opc-zg-line-color, var(--text-normal));
 }
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) > :is(.opc-toc-split, .opc-toc-cell, .opc-toc-group-head ~ .opc-toc-split) {
 	margin: 0;
@@ -1663,8 +1703,8 @@ body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors.is-paint-text :is
 /* A real group's name: a card of the same color, its text brought out. */
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors .opc-toc-group-head {
 	padding: var(--size-4-1) var(--size-4-2);
-	border: 1px solid var(--text-normal);
-	margin: 0 -1px -1px 0;
+	border: var(--opc-zg-line, 2px) var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
 	font-weight: var(--font-bold);
 	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) 45%, var(--background-primary));
 }
@@ -1719,7 +1759,7 @@ body.opc-mod-presentation .opc-toc-card.is-zg-holder > * {
 /* Zoom grid with the button (session 12): a card's sub-grid button, and the way back to a card. */
 body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-zg-pin {
 	position: absolute;
-	top: 4px;
+	top: 3px;
 	right: 4px;
 	z-index: 3;
 	width: 26px;
@@ -1738,6 +1778,120 @@ body.opc-mod-presentation .opc-zg-unpin {
 	background: var(--background-primary);
 	box-shadow: var(--shadow-s);
 	pointer-events: auto;
+}
+/* The arrows into the cards of the sub-grids shown and of the level around work too. */
+body.opc-mod-presentation :is(.opc-zg-sub, .opc-zg-context) .opc-toc-open {
+	pointer-events: auto;
+}
+/* 26 Dec: the panel with every option. */
+body.opc-mod-presentation .opc-zg-panel {
+	position: absolute;
+	z-index: 6;
+	right: var(--size-4-4);
+	bottom: calc(var(--size-4-4) + 60px);
+	box-sizing: border-box;
+	width: min(320px, calc(100% - 24px));
+	max-height: calc(100% - 140px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	touch-action: pan-y;
+	padding: 0 12px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-presentation .opc-zg-panel-head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 0 6px;
+	background: var(--background-primary);
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-presentation .opc-zg-panel-title {
+	margin: 14px 0 4px;
+	color: var(--text-accent);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-presentation .opc-zg-panel-info {
+	margin-bottom: 6px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+body.opc-mod-presentation .opc-zg-panel-choices {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+body.opc-mod-presentation .opc-zg-panel button.opc-zg-choice {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 8px;
+	min-height: 36px;
+	height: auto;
+	padding: 6px 10px;
+	text-align: start;
+	white-space: normal;
+}
+body.opc-mod-presentation .opc-zg-panel button.opc-zg-choice.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-zg-choice-icon {
+	display: inline-flex;
+	flex: none;
+}
+body.opc-mod-presentation .opc-zg-panel-slider {
+	margin: 6px 0;
+}
+body.opc-mod-presentation .opc-zg-panel-slider input {
+	width: 100%;
+	min-height: 28px;
+}
+body.opc-mod-presentation .opc-zg-panel-label {
+	display: flex;
+	justify-content: space-between;
+}
+body.opc-mod-presentation .opc-zg-panel-value {
+	color: var(--text-muted);
+}
+body.opc-mod-presentation .opc-zg-panel-styles {
+	display: flex;
+	gap: 6px;
+}
+body.opc-mod-presentation .opc-zg-panel-styles button {
+	flex: 1;
+}
+body.opc-mod-presentation .opc-zg-line-sample {
+	flex: 1;
+	border-top: 3px solid currentColor;
+}
+body.opc-mod-presentation .opc-zg-panel-colors {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+body.opc-mod-presentation .opc-zg-panel button.opc-zg-swatch {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 50%;
+}
+body.opc-mod-presentation .opc-zg-panel button.opc-zg-swatch.is-active {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 2px;
 }
 /* Small under its text (third way): the thin line between the card's text and its sub-grid. */
 body.opc-mod-presentation .opc-zg-line {
