@@ -149,6 +149,12 @@ export async function run(page) {
 	await wait(500);
 	const mer = await page.evaluate(() => document.querySelector(".opc-smd-sheet .opc-smd-conv-mermaid")?.textContent ?? "");
 	if (!/flowchart/.test(mer) || !/Causes/.test(mer)) return `no Mermaid chart of the children: ${mer.slice(0, 80)}`;
+	// Its lines are in the chart and nowhere else (26 Dec, second report: a grid of boxes with the same lines followed it).
+	const twice = await page.evaluate(() => {
+		const part = document.querySelector(".opc-smd-sheet .opc-smd-conv.is-mermaid");
+		return { boxes: part.querySelectorAll(".opc-smd-conv-node, .opc-smd-conv-grid").length, inner: part.querySelector(".opc-smd-conv-inner").children.length };
+	});
+	if (twice.boxes || twice.inner !== 1) return `the lines show again under the Mermaid chart: ${JSON.stringify(twice)}`;
 	await page.evaluate(() => window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id));
 	await wait(300);
 	// 8. The line itself (the old way).
