@@ -473,6 +473,7 @@ export const hi: Record<I18nKey, string> = {
 	"space.reading.off": "पैनल नहीं",
 	"space.moving": "हिलना-डुलना",
 	"space.turnSpeed": "घूमने की गति",
+	"space.walkSpeed": "चलने की गति",
 	"space.sizes": "आकार",
 	"space.noGraphics": "यह उपकरण अभी 3D नहीं बना सकता (इसका ग्राफ़िक्स बंद है)।",
 	"flash.name": "फ़्लैश कार्ड",

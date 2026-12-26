@@ -473,6 +473,7 @@ export const zh: Record<I18nKey, string> = {
 	"space.reading.off": "不显示面板",
 	"space.moving": "移动",
 	"space.turnSpeed": "转动速度",
+	"space.walkSpeed": "行走速度",
 	"space.sizes": "尺寸",
 	"space.noGraphics": "此设备目前无法绘制 3D（图形功能已关闭）。",
 	"flash.name": "闪卡",

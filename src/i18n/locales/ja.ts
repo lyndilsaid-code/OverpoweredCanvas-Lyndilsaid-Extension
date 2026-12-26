@@ -473,6 +473,7 @@ export const ja: Record<I18nKey, string> = {
 	"space.reading.off": "パネルなし",
 	"space.moving": "動き",
 	"space.turnSpeed": "回転の速さ",
+	"space.walkSpeed": "歩く速さ",
 	"space.sizes": "サイズ",
 	"space.noGraphics": "このデバイスでは現在 3D を描画できません（グラフィックスが無効です）。",
 	"flash.name": "フラッシュカード",

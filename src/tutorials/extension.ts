@@ -1182,7 +1182,7 @@ const space3d: TutorialDefinition = {
 				// Back in the first room if needed, then through the door of Plants.
 				if (!rooms()?.querySelector('.opc-room-card[data-id="sp-a"]')) {
 					rooms()?.querySelector<HTMLElement>(".opc-3d-back")?.click();
-					await rt.wait(500);
+					await rt.wait(2600);
 				}
 				const el = rooms()?.querySelector<HTMLElement>('.opc-room-card[data-id="sp-a"]');
 				const stage = rooms()?.querySelector<HTMLElement>(".opc-3d-stage");
@@ -1191,7 +1191,7 @@ const space3d: TutorialDefinition = {
 				const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, pointerId: 8, isPrimary: true };
 				el.dispatchEvent(new PointerEvent("pointerdown", at));
 				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
-				await rt.wait(1100);
+				await rt.wait(2600);
 			},
 		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },

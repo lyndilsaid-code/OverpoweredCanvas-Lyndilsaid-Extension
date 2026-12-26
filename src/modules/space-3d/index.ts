@@ -33,7 +33,7 @@ export const space3dModule = defineModule<SpaceSettings>({
 			const closed = () => open.delete(canvas);
 			const view =
 				mode === "rooms"
-					? new RoomsView(ctx.app, c, canvas, () => ctx.settings, closed, (focus) => show(canvas, focus, "map"), start)
+					? new RoomsView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, (focus) => show(canvas, focus, "map"), start)
 					: new SpaceView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, start, (focus) => show(canvas, focus, "rooms"));
 			open.set(canvas, view);
 		};
@@ -100,6 +100,7 @@ export const space3dModule = defineModule<SpaceSettings>({
 		});
 		new Setting(el).setName(ctx.t("space.reading.on")).addToggle((t) => t.setValue(ctx.settings.reading).onChange((v) => void ctx.updateSettings({ reading: v })));
 		new Setting(el).setName(ctx.t("space.turnSpeed")).addSlider((s) => s.setLimits(...SPACE_LIMITS.turnSpeed, 10).setValue(ctx.settings.turnSpeed).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ turnSpeed: v })));
+		new Setting(el).setName(ctx.t("space.walkSpeed")).addSlider((s) => s.setLimits(...SPACE_LIMITS.walkSpeed, 10).setValue(ctx.settings.walkSpeed).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ walkSpeed: v })));
 		new Setting(el).setName(ctx.t("space.spin")).addToggle((t) => t.setValue(ctx.settings.autoSpin).onChange((v) => void ctx.updateSettings({ autoSpin: v })));
 		new Setting(el).setName(ctx.t("space.cardWidth")).addSlider((s) => s.setLimits(...SPACE_LIMITS.cardWidth, 10).setValue(ctx.settings.cardWidth).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ cardWidth: v })));
 		new Setting(el).setName(ctx.t("space.levelGap")).addSlider((s) => s.setLimits(...SPACE_LIMITS.levelGap, 10).setValue(ctx.settings.levelGap).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ levelGap: v })));

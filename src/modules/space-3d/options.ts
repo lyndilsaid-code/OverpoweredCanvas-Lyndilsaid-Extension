@@ -19,10 +19,12 @@ export interface SpaceOptions {
 	reading: boolean;
 	/** How much a drag turns, in percent. */
 	turnSpeed: number;
+	/** Rooms: how fast you walk and go through doors, in percent. */
+	walkSpeed: number;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100 };
-export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300] } as const;
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100 };
+export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
 export function readSpace(raw: unknown): SpaceOptions {
@@ -46,12 +48,13 @@ export function readSpace(raw: unknown): SpaceOptions {
 		faces,
 		reading: flag("reading"),
 		turnSpeed: num("turnSpeed"),
+		walkSpeed: num("walkSpeed"),
 	};
 }
 
 const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", cone: "cone", sphere: "orbit" };
 
-export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): string; options(): SpaceOptions; set(patch: Partial<SpaceOptions>): void; close(): void }): void {
+export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): string; options(): SpaceOptions; set(patch: Partial<SpaceOptions>): void; close(): void }, rooms = false): void {
 	const { t } = host;
 	const o = host.options();
 	const panel = optionsPanel(el, { title: t("space.options"), closeLabel: t("space.close"), close: () => host.close() });
@@ -59,6 +62,16 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		const [min, max] = SPACE_LIMITS[id];
 		panel.slider({ id, label: t(key), min, max, step, value: o[id], show: (v) => `${v}${unit}`, change: (v) => host.set({ [id]: v }) });
 	};
+	if (rooms) {
+		// The rooms have no layouts nor blocks: how you move, and how large the cards hang.
+		panel.title(t("space.moving"));
+		slider("turnSpeed", "space.turnSpeed", 10, "%");
+		slider("walkSpeed", "space.walkSpeed", 10, "%");
+		panel.title(t("space.sizes"));
+		slider("cardWidth", "space.cardWidth", 10);
+		panel.done();
+		return;
+	}
 	panel.title(t("space.layout"));
 	// One child per face needs the tree: its branches leave where the faces look.
 	panel.choices(SPACE_LAYOUTS.map((l) => ({ id: `layout-${l}`, icon: LAYOUT_ICONS[l], label: t(`space.layout.${l}`), on: o.layout === l, run: () => host.set({ layout: l, ...(l === "tree" ? {} : { faces: false }) }) })));

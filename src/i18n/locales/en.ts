@@ -475,6 +475,7 @@ export const en = {
 	"space.reading.off": "No panel",
 	"space.moving": "Moving",
 	"space.turnSpeed": "Turning speed",
+	"space.walkSpeed": "Walking speed",
 	"space.sizes": "Sizes",
 	"space.noGraphics": "This device cannot draw in 3D right now (its graphics are turned off).",
 	"flash.name": "Flash cards",
