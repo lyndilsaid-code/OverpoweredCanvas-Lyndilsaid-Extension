@@ -162,6 +162,7 @@ describe("texts and options", () => {
 		expect(readSpace({ layout: "cone", mode: "rooms", cardWidth: 300 })).toMatchObject({ layout: "tree", mode: "rooms", cardWidth: 300 });
 		expect(readSpace({ layout: "cone", texts: "near" }).layout).toBe("cone");
 		expect(readSpace({ layout: "sphere", texts: "all", faces: true }).layout).toBe("tree");
+		expect(["house", "towers", "cellar"].map((mode) => readSpace({ mode }).mode)).toEqual(["house", "towers", "map"]);
 		expect(readSpace({ turnSpeed: 9000, texts: 3 })).toEqual(SPACE_DEFAULTS);
 	});
 });

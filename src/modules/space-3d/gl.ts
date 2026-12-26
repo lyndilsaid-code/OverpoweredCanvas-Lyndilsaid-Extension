@@ -19,13 +19,13 @@ void main() {
 }`;
 const FRAG = `
 precision mediump float;
-uniform sampler2D uTex; uniform float uText; uniform vec3 uBg; uniform float uPixel; uniform float uRound; uniform float uCut;
+uniform sampler2D uTex; uniform float uText; uniform vec3 uBg; uniform float uPixel; uniform float uRound; uniform float uCut; uniform float uAlpha;
 varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld;
 void main() {
-	if (vDim > 0.5 && vWorld < uCut) discard;
+	if (vDim > 1.5 || (vDim > 0.005 && vWorld < uCut)) discard;
 	float hide = max(vFade, vDim * 0.78);
 	if (uText > 0.5) { gl_FragColor = texture2D(uTex, vTex) * (1.0 - hide); return; }
-	if (uRound > 0.5) { gl_FragColor = vec4(mix(vFill * (vLight * 1.15 - 0.15), uBg, hide), 1.0); return; }
+	if (uRound > 0.5) { gl_FragColor = vec4(mix(vFill * (vLight * 1.15 - 0.15), uBg, hide), 1.0) * uAlpha; return; }
 	vec2 d = min(vUv, 1.0 - vUv) * vSize;
 	float soft = max(0.4, vWorld * uPixel);
 	float edge = 1.0 - smoothstep(4.0 - soft, 4.0 + soft, min(d.x, d.y));
@@ -36,6 +36,9 @@ const ATTRS = ["aPos", "aNor", "aUv", "aSize", "aFill", "aEdge", "aTex", "aDim"]
 /** Where each number of a vertex is, for blocks and for branches (count, offset). */
 const BOX_AT: Partial<Record<(typeof ATTRS)[number], [number, number]>> = { aPos: [3, 0], aNor: [3, 3], aUv: [2, 6], aSize: [2, 8], aFill: [3, 10], aEdge: [3, 13], aTex: [2, 16] };
 const TUBE_AT: typeof BOX_AT = { aPos: [3, 0], aNor: [3, 3], aFill: [3, 6] };
+
+/** The least fading that lets a branch be cut before the card looked at. */
+export const CUT = 0.01;
 
 interface Mesh {
 	data: WebGLBuffer;
@@ -51,6 +54,7 @@ export class SpaceGL {
 	private uni = new Map<string, WebGLUniformLocation | null>();
 	private boxes: Mesh | null = null;
 	private tubes: Mesh | null = null;
+	private walls: Mesh | null = null;
 
 	/** `restored`: the graphics card dropped everything (the app was away): to be sent again. */
 	constructor(parent: HTMLElement, restored: () => void) {
@@ -58,7 +62,7 @@ export class SpaceGL {
 		this.el.addEventListener("webglcontextlost", (e) => {
 			e.preventDefault();
 			this.program = null;
-			this.boxes = this.tubes = null;
+			this.boxes = this.tubes = this.walls = null;
 		});
 		this.el.addEventListener("webglcontextrestored", () => {
 			this.start();
@@ -89,7 +93,7 @@ export class SpaceGL {
 		if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return;
 		this.program = p;
 		for (const a of ATTRS) this.at.set(a, gl.getAttribLocation(p, a));
-		for (const u of ["uView", "uFog", "uTex", "uText", "uBg", "uPixel", "uRound", "uCut"]) this.uni.set(u, gl.getUniformLocation(p, u));
+		for (const u of ["uView", "uFog", "uTex", "uText", "uBg", "uPixel", "uRound", "uCut", "uAlpha"]) this.uni.set(u, gl.getUniformLocation(p, u));
 	}
 
 	private mesh(old: Mesh | null, data: Float32Array, count: number): Mesh | null {
@@ -110,8 +114,17 @@ export class SpaceGL {
 		this.tubes = this.mesh(this.tubes, data, data.length / TUBE_STRIDE);
 	}
 
-	/** How faded each block and each branch is (0 to 1), one number each. */
-	setDims(boxes: readonly number[], tubes: readonly number[], tubeSize: number): void {
+	/** The walls of the rooms branches go through (none: an empty list). */
+	setWalls(data: Float32Array): void {
+		this.walls = this.mesh(this.walls, data, data.length / TUBE_STRIDE);
+		const gl = this.gl;
+		if (!gl || !this.walls) return;
+		gl.bindBuffer(gl.ARRAY_BUFFER, this.walls.dim);
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.walls.count), gl.STATIC_DRAW);
+	}
+
+	/** How faded each block and each branch is (0 as it is, 1 faded, 2 not drawn), one number each. Branches from CUT on end where `cut` says. */
+	setDims(boxes: readonly number[], tubes: readonly number[] | null, tubeSize = 0): void {
 		const gl = this.gl;
 		if (!gl || !this.program) return;
 		const send = (m: Mesh | null, dims: readonly number[], each: number) => {
@@ -122,7 +135,7 @@ export class SpaceGL {
 			gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
 		};
 		send(this.boxes, boxes, BOX_VERTS);
-		send(this.tubes, tubes, tubeSize);
+		if (tubes) send(this.tubes, tubes, tubeSize);
 	}
 
 	/** A picture (sides powers of two) for the faces of a card. */
@@ -171,8 +184,9 @@ export class SpaceGL {
 	/**
 	 * One picture. `w` × `h`: the view in CSS pixels; `focal` as in camera.ts, so what is drawn
 	 * lies where project() says. `texts`: the blocks (by number) with their pictures.
+	 * `walls`: which parts of the walls show, and how solid they are.
 	 */
-	draw(cam: Camera, view: { w: number; h: number; focal: number; ratio: number; reach: number; fog: [number, number]; bg: Rgb; cut: number }, texts: Iterable<{ index: number; tex: WebGLTexture }>): void {
+	draw(cam: Camera, view: { w: number; h: number; focal: number; ratio: number; reach: number; fog: [number, number]; bg: Rgb; cut: number }, texts: Iterable<{ index: number; tex: WebGLTexture }>, walls?: { alpha: number; parts: readonly { first: number; count: number }[] }): void {
 		const gl = this.gl;
 		if (!gl || !this.program) return;
 		const { w, h, focal } = view;
@@ -206,12 +220,15 @@ export class SpaceGL {
 		const flag = (name: string, on: boolean) => gl.uniform1f(this.uni.get(name)!, on ? 1 : 0);
 		gl.disable(gl.BLEND);
 		flag("uText", false);
+		gl.uniform1f(this.uni.get("uAlpha")!, 1);
 		if (this.tubes?.count) {
 			flag("uRound", true);
 			this.bind(this.tubes, TUBE_AT, TUBE_STRIDE);
 			gl.drawArrays(gl.TRIANGLES, 0, this.tubes.count);
 		}
+		if (walls?.alpha === 1) this.drawWalls(walls);
 		flag("uRound", false);
+		gl.uniform1f(this.uni.get("uCut")!, 0);
 		if (!this.boxes?.count) return;
 		this.bind(this.boxes, BOX_AT, BOX_STRIDE);
 		gl.drawArrays(gl.TRIANGLES, 0, this.boxes.count);
@@ -225,6 +242,26 @@ export class SpaceGL {
 			gl.bindTexture(gl.TEXTURE_2D, x.tex);
 			gl.drawArrays(gl.TRIANGLES, x.index * BOX_VERTS, BOX_VERTS);
 		}
+		if (walls && walls.alpha < 1) {
+			// Walls like glass, over what is behind them.
+			flag("uText", false);
+			flag("uRound", true);
+			gl.uniform1f(this.uni.get("uAlpha")!, walls.alpha);
+			gl.depthMask(false);
+			this.drawWalls(walls);
+			gl.depthMask(true);
+		}
+	}
+
+	/** Each wall only from inside its room, so a room is looked into from any side. */
+	private drawWalls(walls: { parts: readonly { first: number; count: number }[] }): void {
+		const gl = this.gl!;
+		if (!this.walls?.count) return;
+		this.bind(this.walls, TUBE_AT, TUBE_STRIDE);
+		gl.enable(gl.CULL_FACE);
+		gl.cullFace(gl.FRONT);
+		for (const p of walls.parts) gl.drawArrays(gl.TRIANGLES, p.first, p.count);
+		gl.disable(gl.CULL_FACE);
 	}
 
 	destroy(): void {
