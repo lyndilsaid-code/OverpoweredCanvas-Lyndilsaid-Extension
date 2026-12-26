@@ -28,10 +28,10 @@ import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleTask, type MdBlock } from "./blocks";
 import { columnHops, columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
-import { blockAnchor, blockAt, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type UserBreak, type WordMark } from "./ink";
+import { blockAnchor, blockAt, followBlocks, followRange, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type UserBreak, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
 import { presetLook, TEXT_PRESETS, type TextPreset } from "./presets";
-import { readNotes, removeNote, shownText, writeNote } from "./notes";
+import { readNotes, removeNote, shownText, writeNote, type NoteAnchor } from "./notes";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
@@ -486,6 +486,8 @@ export class MdSurface {
 		this.dropLine = this.el.createDiv({ cls: "opc-smd-dropline" });
 		this.ghost = this.el.createDiv({ cls: "opc-smd-ghost" });
 		this.unwatchWindows = watchWindows(this.el);
+		this.desk.addEventListener("scroll", this.onOwnScroll);
+		this.el.addEventListener("scroll", this.onOwnScroll);
 		if (start && typeof start.z === "number" && start.z > 0) {
 			this.cam = { x: start.x ?? 0, y: start.y ?? 0, z: start.z };
 			this.fitted = true;
@@ -518,6 +520,26 @@ export class MdSurface {
 	}
 
 	private unwatchWindows: () => void;
+
+	/**
+	 * The page moves by the camera only. But a box that hides what is outside it can still be
+	 * scrolled by the browser itself, to show the text cursor above the keyboard: the text then went
+	 * up while the marks and the selection stayed (26 Dec: about 255 px off). That scroll becomes a
+	 * move of the camera, so everything goes together.
+	 */
+	private readonly onOwnScroll = (e?: Event): void => {
+		if (e && e.target !== this.desk && e.target !== this.el) return;
+		const x = this.desk.scrollLeft + this.el.scrollLeft;
+		const y = this.desk.scrollTop + this.el.scrollTop;
+		if (!x && !y) return;
+		for (const box of [this.desk, this.el]) {
+			box.scrollLeft = 0;
+			box.scrollTop = 0;
+		}
+		this.cam.x += x / this.cam.z;
+		this.cam.y += y / this.cam.z;
+		this.place();
+	};
 	private readonly under: HTMLCanvasElement;
 
 	destroy(): void {
@@ -562,8 +584,11 @@ export class MdSurface {
 	async setText(text: string): Promise<void> {
 		this.setTextSel(null);
 		if (text === this.text && this.views.length) return;
+		this.noteMarkPlaces();
+		const before = this.blocks;
 		this.text = text;
 		this.blocks = parseBlocks(text);
+		if (before.length) this.followText(before);
 		this.convStart = null;
 		const gen = ++this.generation;
 		const old = new Map<string, BlockView[]>();
@@ -596,6 +621,7 @@ export class MdSurface {
 		});
 		await Promise.all(waits);
 		if (gen !== this.generation || this.destroyed) return;
+		this.followMarks();
 		this.decorate();
 		await this.buildConvs();
 		if (gen !== this.generation || this.destroyed) return;
@@ -633,6 +659,113 @@ export class MdSurface {
 		this.inkFile = ink;
 		this.anchorInk();
 	}
+
+	/** Where the marks' words were just before a change of the text (kept until the new text is drawn). */
+	private readonly markWas = new Map<{ a: InkAnchor; q: string; n: number }, { text: string; at: number }>();
+
+	/** Before the text changes: each mark's words in the text as shown now. */
+	private noteMarkPlaces(): void {
+		const all = [...(this.inkFile.marks ?? []), ...(this.inkFile.notes ?? [])];
+		const texts = new Map<number, string>();
+		for (const m of all) {
+			if (!m.q || this.markWas.has(m)) continue;
+			const i = resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]);
+			const body = this.views[i]?.body;
+			if (!body) continue;
+			if (!texts.has(i)) texts.set(i, textIndex(body).text);
+			const text = texts.get(i)!;
+			const at = findQuote(text, m.q, m.n);
+			if (at >= 0) this.markWas.set(m, { text, at });
+		}
+	}
+
+	/** The text changed: everything tied to a block goes with that block, wherever it is now. */
+	private followText(before: readonly MdBlock[]): void {
+		const to = followBlocks(before, this.blocks);
+		const shown = (i: number) => before[i]!.kind !== "front" && before[i]!.kind !== "comment";
+		let changed = false;
+		const moved = (a: InkAnchor): InkAnchor => {
+			const i = resolveAnchor(before, a, shown);
+			const j = i >= 0 ? to[i]! : -1;
+			if (j < 0) return a;
+			const next = blockAnchor(this.blocks, j);
+			if (sameAnchor(a, next)) return a;
+			changed = true;
+			return next;
+		};
+		const f = this.inkFile;
+		for (const x of [...f.strokes, ...(f.marks ?? []), ...(f.notes ?? []), ...(f.breaks ?? []), ...(f.layout?.pages ?? [])]) x.a = moved(x.a);
+		for (const c of f.convs ?? []) {
+			c.a = moved(c.a);
+			c.z = moved(c.z);
+		}
+		if (this.zoomAnchor) this.zoomAnchor = moved(this.zoomAnchor);
+		if (changed) this.saveInkSoon();
+	}
+
+	/**
+	 * The new text is drawn: a mark's words that were changed themselves (a letter put right, a word
+	 * added inside) are read again, so the mark stays on them; words that went to another block (a
+	 * line split or joined) are found there. Words that are nowhere keep their mark, not shown, and
+	 * it is back as soon as they are (undo).
+	 */
+	private followMarks(): void {
+		const texts = new Map<number, string>();
+		const textOf = (i: number) => {
+			if (!texts.has(i)) texts.set(i, this.views[i] ? textIndex(this.views[i]!.body).text : "");
+			return texts.get(i)!;
+		};
+		let changed = false;
+		for (const m of [...(this.inkFile.marks ?? []), ...(this.inkFile.notes ?? [])] as (WordMark | NoteAnchor)[]) {
+			if (!m.q) continue;
+			const i = resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]);
+			if (i < 0) continue;
+			const was = this.markWas.get(m);
+			const now = textOf(i);
+			if (was && was.text === now) continue;
+			const r = was ? followRange(was.text, now, was.at, was.at + m.q.length) : null;
+			const words = r ? now.slice(r[0], r[1]) : "";
+			// The same words, where the change put them.
+			if (r && words === m.q) {
+				const n = occurrenceAt(now, m.q, r[0]);
+				if (n !== m.n) {
+					m.n = n;
+					changed = true;
+				}
+				continue;
+			}
+			if (now.includes(m.q)) continue;
+			// Whole again in another block near by (a line split in two, joined to the one before, moved).
+			const j = this.nearWith(i, m.q);
+			if (j >= 0) {
+				m.a = blockAnchor(this.blocks, j);
+				m.n = 0;
+				changed = true;
+				continue;
+			}
+			if (!r || !words.trim()) continue;
+			if ("cuts" in m && m.cuts?.length) {
+				const cuts = m.cuts.map((c) => followRange(m.q, words, 0, c)?.[1] ?? 0).filter((c, k, all) => c > 0 && c < words.length && all.indexOf(c) === k);
+				if (cuts.length !== m.cuts.length) delete m.segs;
+				m.cuts = cuts;
+			}
+			m.q = words;
+			m.n = occurrenceAt(now, words, r[0]);
+			changed = true;
+		}
+		this.markWas.clear();
+		if (changed) this.saveInkSoon();
+	}
+
+	/** The block nearest to one (not itself) that shows these words (-1: none). Short words are everywhere: only right beside. */
+	private nearWith(i: number, words: string): number {
+		const reach = words.trim().length < 4 ? 2 : this.blocks.length;
+		for (let d = 1; d <= reach; d++) for (const k of [i + d, i - d]) if (this.views[k] && this.wordsShown(k).includes(words)) return k;
+		return -1;
+	}
+
+	/** Marks whose words are nowhere in the text as it is now (looked for once per text). */
+	private readonly markLost = new WeakMap<WordMark, number>();
 
 	/** Finds each stroke's block again; anchors that moved to another key are saved. */
 	private anchorInk(): void {
@@ -3591,6 +3724,12 @@ export class MdSurface {
 		return Object.assign(f, { scale });
 	}
 
+	/** A block's words as shown (nothing measured). */
+	private wordsShown(i: number): string {
+		const body = this.views[i]?.body;
+		return body ? textIndex(body).text : "";
+	}
+
 	/** Where every word mark is now, and how far each free stroke's word moved. */
 	measureMarks(): void {
 		this.textWords.clear();
@@ -3611,7 +3750,18 @@ export class MdSurface {
 			return texts.get(i) ?? null;
 		};
 		for (const m of marks) {
-			const i = resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]);
+			let i = resolveAnchor(this.blocks, m.a, (k) => !!this.views[k]);
+			// The text was changed elsewhere while this view was closed: the words are looked for near by.
+			if (i >= 0 && !("s" in m.a) && this.blocks[i]!.key !== m.a.b && this.markLost.get(m) !== this.generation && findQuote(this.wordsShown(i), m.q, 0) < 0) {
+				const j = this.nearWith(i, m.q);
+				if (j < 0) this.markLost.set(m, this.generation);
+				if (j >= 0) {
+					i = j;
+					m.a = blockAnchor(this.blocks, j);
+					m.n = 0;
+					this.saveInkSoon();
+				}
+			}
 			const ti = i >= 0 ? indexOf(i) : null;
 			const map = ti ? this.frameMap(i) : null;
 			if (!ti || !map) continue;
