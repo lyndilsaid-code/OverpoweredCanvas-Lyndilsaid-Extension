@@ -55,7 +55,7 @@ export async function run(page) {
 	const texts = await page.evaluate(() => (window.md.canvases.at(-1)?.canvas.nodes ?? []).map((n) => n.text));
 	if (!texts.some((x) => /Salt/.test(x)) || texts.some((x) => /^Hypertension/.test(x))) return `the Infinite paper does not get exactly the part's lines (a line could be lost on the way back): ${texts}`;
 	// 3. Sisters' children too: one part per sister.
-	await page.evaluate(() => window.smd.unconvert(window.smd.ranges[0].conv.id));
+	await page.evaluate(() => window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id));
 	await wait(300);
 	err = await openPop(hyper);
 	if (err) return err;
@@ -83,7 +83,7 @@ export async function run(page) {
 	p = await parts();
 	if (p[0]?.depth !== 2 || p[0].boxes.includes("Salt")) return `the menu's depth did not apply: ${JSON.stringify(p)}`;
 	await page.evaluate(() => {
-		window.smd.unconvert(window.smd.ranges[0].conv.id);
+		window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id);
 		window.smdSettings.convDepth = 0;
 	});
 	await wait(300);
@@ -101,7 +101,7 @@ export async function run(page) {
 	});
 	if (!look.cls.includes("is-rest-headings") || look.h !== "3" || look.hs !== "4") return `headings: Causes should look like an H3 and Salt like an H4 (${JSON.stringify(look)})`;
 	if (look.writes) return "headings changed the note's text";
-	await page.evaluate(() => window.smd.unconvert(window.smd.ranges[0].conv.id));
+	await page.evaluate(() => window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id));
 	await wait(300);
 	// 6. A sub-section of its own: hidden, a sign after the line shows it alone, a way back.
 	err = await openPop(hyper);
@@ -128,18 +128,18 @@ export async function run(page) {
 		const s = window.smd;
 		const z = s.zoomRange();
 		const pl = s.flow.placed[s.blocks.findIndex((x) => x.body === "Causes")];
-		return { z: z && s.blocks[z.from].body, shown: !!pl && !pl.hidden && pl.h > 0, back: document.querySelector(".opc-smd-sheet .opc-smd-rest-back")?.textContent };
+		return { z: z && s.blocks[z.from].body, shown: !!pl && !pl.hidden && pl.h > 0, back: document.querySelector(".opc-smd-sheet .opc-smd-page-back")?.textContent };
 	});
 	if (look.z !== "Hypertension" || !look.shown) return `sub-section: the sign did not show it alone (${JSON.stringify(look)})`;
 	if (!look.back) return "sub-section: no way back";
 	const bk = await page.evaluate(() => {
-		const r = document.querySelector(".opc-smd-sheet .opc-smd-rest-back").getBoundingClientRect();
+		const r = document.querySelector(".opc-smd-sheet .opc-smd-page-back").getBoundingClientRect();
 		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 	});
 	await page.mouse.click(bk.x, bk.y);
 	await wait(500);
 	if (await page.evaluate(() => !!window.smd.zoomRange())) return "sub-section: the way back did not show the whole note";
-	await page.evaluate(() => window.smd.unconvert(window.smd.ranges[0].conv.id));
+	await page.evaluate(() => window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id));
 	await wait(300);
 	// 7. Mermaid chart.
 	err = await openPop(hyper);
@@ -149,7 +149,7 @@ export async function run(page) {
 	await wait(500);
 	const mer = await page.evaluate(() => document.querySelector(".opc-smd-sheet .opc-smd-conv-mermaid")?.textContent ?? "");
 	if (!/flowchart/.test(mer) || !/Causes/.test(mer)) return `no Mermaid chart of the children: ${mer.slice(0, 80)}`;
-	await page.evaluate(() => window.smd.unconvert(window.smd.ranges[0].conv.id));
+	await page.evaluate(() => window.smd.unconvert((window.smd.rooms[0] ?? window.smd.ranges[0]).conv.id));
 	await wait(300);
 	// 8. The line itself (the old way).
 	await page.evaluate(() => Object.assign(window.smdSettings, { convTarget: "self" }));

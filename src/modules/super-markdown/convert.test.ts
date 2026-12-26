@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
 import { blockAnchor } from "./ink";
-import { allNodes, canvasToLines, cellKey, motherTree, convCanvas, convRanges, convTree, familyColors, pruneTree, layoutConv, mermaidOf, rangeFor, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
+import { allNodes, canvasToLines, cellKey, motherTree, convCanvas, convRanges, convTree, familyColors, pruneTree, layoutConv, mermaidOf, rangeFor, roomRanges, readConvs, readStyle, readStyles, shrinkAt, styleOf, tableRows, boxMarkdown, CONV_KINDS, DEFAULT_STYLES, type ConvBox } from "./convert";
 
 const note = ["# Heart", "", "Intro text.", "", "## Chambers", "", "- Atria", "\t- Right", "\t- Left", "- [ ] Ventricles", "", "## Valves", "", "- Mitral", "", "# Next", "", "Other."].join("\n");
 const blocks = parseBlocks(note);
@@ -176,5 +176,20 @@ describe("convert: a line's children (23 Dec, session 7)", () => {
 	it("reads look kinds and the target back", () => {
 		const [c] = readConvs([{ id: "x", a: blockAnchor(blocks, 0), z: blockAnchor(blocks, 1), kind: "section", target: "children" }]);
 		expect([c!.kind, c!.target]).toEqual(["section", "children"]);
+	});
+});
+
+describe("convert: hidden pages (26 Dec)", () => {
+	const blocks = parseBlocks("- a\n\t- a1\n\t\t- a2\n- b\n\t- b1\n");
+	const at = (body: string) => blocks.findIndex((b) => b.body === body);
+	const room = (id: string, body: string) => readConvs([{ id, kind: "page", target: "children", a: blockAnchor(blocks, at(body)), z: blockAnchor(blocks, at(body)) }])[0]!;
+	it("are never converted parts, and may lie inside one another", () => {
+		const convs = [room("r1", "a"), room("r2", "a1")];
+		expect(convRanges(blocks, convs)).toEqual([]);
+		const r = roomRanges(blocks, convs, [], () => true);
+		expect(r.map((x) => [x.conv.id, x.from, x.to])).toEqual([["r1", at("a1"), at("b")], ["r2", at("a2"), at("b")]]);
+	});
+	it("leave out a line that holds nothing", () => {
+		expect(roomRanges(blocks, [room("r3", "b1")], [], () => true)).toEqual([]);
 	});
 });

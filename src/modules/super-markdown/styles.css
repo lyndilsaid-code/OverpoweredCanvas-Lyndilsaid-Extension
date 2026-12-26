@@ -489,20 +489,31 @@ body.opc-mod-super-markdown .opc-smd-selhandle.is-start::after {
 body.opc-mod-super-markdown .opc-smd-selhandle {
 	box-shadow: 0 0 0 1px #3390ff;
 }
-/* The page of a branch: its line's words as a title, and the way back. */
-body.opc-mod-super-markdown .opc-smd-rest-head.is-rest-page {
-	margin-bottom: 0.7em;
-	padding-bottom: 0.35em;
-	border-bottom: 2px solid var(--interactive-accent);
-	cursor: default;
+/* A hidden page: the way back after its title's words; its choices in the menu. */
+body.opc-mod-super-markdown .opc-smd-page-back {
+	font-size: max(0.6em, var(--opc-smd-text, 16px));
+	font-weight: 500;
+	color: var(--text-accent, var(--interactive-accent));
+	cursor: pointer;
+	user-select: none;
+	-webkit-user-select: none;
 }
-body.opc-mod-super-markdown .opc-smd-rest-title {
-	font-size: 1.35em;
-	line-height: 1.35;
+body.opc-mod-super-markdown .opc-smd-page-own {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 36px;
+	margin: 2px 0 6px;
 }
-body.opc-mod-super-markdown .opc-smd-rest-title > :is(h1, h2, h3, h4, h5, h6) {
-	margin: 0;
-	font-size: inherit;
+body.opc-mod-super-markdown .opc-smd-block.is-flash {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 3px;
+	border-radius: 4px;
+}
+body.opc-mod-super-markdown .opc-smd-toc-hidden {
+	color: var(--text-accent, var(--interactive-accent));
+}
+body.opc-mod-super-markdown .opc-smd-toc-row.is-on-hidden .opc-smd-toc-name {
+	font-style: italic;
 }
 body.opc-mod-super-markdown .opc-smd-pop-row .opc-smd-choice {
 	flex: 1;
@@ -1130,17 +1141,17 @@ body.opc-mod-super-markdown .opc-smd-pop-hint {
 }
 
 /* Session 8: text looks. Only the view; what a line has of its own (inline styles, marks) stays above. */
-body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"]) {
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"], [data-look^="num"], [data-look^="line"]) {
 	padding-left: 0;
 }
-body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"]) > .opc-smd-gutter {
+body.opc-mod-super-markdown .opc-smd-block[data-look]:not([data-look="list"], [data-look="note"], [data-look^="mark"], [data-look^="num"], [data-look^="line"]) > .opc-smd-gutter {
 	display: none;
 }
 /* 24 Dec, deep outlines: the first level at the edge without a sign, in bold. */
 body.opc-mod-super-markdown .opc-smd-block[data-look="flat"] {
 	font-weight: 600;
 }
-body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"], [data-look="h4"], [data-look="title"]) {
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"], [data-look="h4"], [data-look="h5"], [data-look="h6"], [data-look="title"]) {
 	font-weight: var(--h2-weight, 700);
 	color: var(--h2-color, inherit);
 	line-height: 1.3;
@@ -1148,6 +1159,103 @@ body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"]
 body.opc-mod-super-markdown .opc-smd-block[data-look="h2"] { font-size: var(--h2-size, 1.6em); }
 body.opc-mod-super-markdown .opc-smd-block[data-look="h3"] { font-size: var(--h3-size, 1.37em); }
 body.opc-mod-super-markdown .opc-smd-block[data-look="h4"] { font-size: var(--h4-size, 1.25em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="h5"] { font-size: var(--h5-size, 1.12em); }
+body.opc-mod-super-markdown .opc-smd-block[data-look="h6"] { font-size: var(--h6-size, 1.05em); }
+/* 26 Dec: a book's text has air above its titles, and paragraphs that are apart without a sign. */
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="h2"], [data-look="h3"], [data-look="p1"], [data-look="p2"], [data-look="numhead"], [data-look="linehead"]) { padding-top: 0.45em; }
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="h4"], [data-look="h5"], [data-look="h6"], [data-look="p3"], [data-look="p4"], [data-look="p5"]) { padding-top: 0.3em; }
+body.opc-mod-super-markdown .opc-smd-block[data-look="plain"] { padding-block: 0.12em; }
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="p1"], [data-look="p2"], [data-look="p3"], [data-look="p4"], [data-look="p5"], [data-look="numhead"], [data-look="linehead"]) { font-weight: 700; }
+body.opc-mod-super-markdown .opc-smd-block[data-look="p1"] {
+	font-size: 1.15em;
+	text-align: center;
+}
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="p3"], [data-look="p5"], [data-look="inset5"]) { font-style: italic; }
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="p4"], [data-look="p5"], [data-look="inset4"], [data-look="inset5"]) { text-indent: 1.5em; }
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="numhead"], [data-look="linehead"]) { font-size: 1.12em; }
+body.opc-mod-super-markdown .opc-smd-block:is([data-look="numhead"], [data-look="linehead"]) > .opc-smd-gutter { top: 0.45em; }
+body.opc-mod-super-markdown .opc-smd-gutter.is-number {
+	width: auto;
+	text-align: start;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look^="num"].is-long-number {
+	padding-left: 0;
+	text-indent: var(--opc-smd-gutter);
+}
+body.opc-mod-super-markdown .opc-smd-block[data-look^="num"].is-long-number > .opc-smd-gutter { text-indent: 0; }
+body.opc-mod-super-markdown .opc-smd-gutter.is-lines {
+	display: flex;
+	gap: 0.25em;
+	width: auto;
+	bottom: 0;
+	padding-block: 0.12em;
+}
+body.opc-mod-super-markdown .opc-smd-gutter.is-lines > span {
+	width: 0.17em;
+	border-radius: 1em;
+	opacity: 0.75;
+}
+/* The presets' menu: a small picture, the name, what it does. */
+body.opc-mod-super-markdown .opc-smd-pop.opc-smd-preset { width: 380px; }
+body.opc-mod-super-markdown .opc-smd-preset .opc-smd-choice {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	height: auto;
+	padding: 8px 10px;
+	text-align: start;
+	white-space: normal;
+}
+body.opc-mod-super-markdown .opc-smd-preset-pic {
+	flex: none;
+	box-sizing: border-box;
+	width: 92px;
+	padding: 6px;
+	border-radius: 4px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	overflow: hidden;
+}
+body.opc-mod-super-markdown .opc-smd-preset-line {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	height: 9px;
+	font-size: 7px;
+	line-height: 9px;
+}
+body.opc-mod-super-markdown .opc-smd-preset-bar {
+	flex: 1;
+	height: 2px;
+	border-radius: 2px;
+	background: currentColor;
+	opacity: 0.45;
+}
+body.opc-mod-super-markdown .opc-smd-preset-line:is([data-look^="h"], [data-look^="p"]:not([data-look="plain"], [data-look="para"]), [data-look="title"], [data-look="flat"], [data-look$="head"]) > .opc-smd-preset-bar {
+	flex: 0 1 60%;
+	height: 4px;
+	opacity: 0.9;
+}
+body.opc-mod-super-markdown .opc-smd-preset-line[data-look="h2"] > .opc-smd-preset-bar { height: 6px; }
+body.opc-mod-super-markdown .opc-smd-preset-line[data-look="p1"] { justify-content: center; }
+body.opc-mod-super-markdown .opc-smd-preset-line:is([data-look="p4"], [data-look="p5"], [data-look="para"], [data-look="lead"]) { padding-inline-start: 8px; }
+body.opc-mod-super-markdown .opc-smd-preset-mark {
+	width: 9px;
+	height: 6px;
+	border-radius: 3px;
+}
+body.opc-mod-super-markdown .opc-smd-preset-rule {
+	width: 2px;
+	height: 8px;
+}
+body.opc-mod-super-markdown .opc-smd-preset-name { font-weight: 600; }
+body.opc-mod-super-markdown .opc-smd-preset-about {
+	font-size: 0.85em;
+	opacity: 0.8;
+}
 body.opc-mod-super-markdown .opc-smd-block[data-look="title"] { font-size: var(--h3-size, 1.37em); }
 body.opc-mod-super-markdown .opc-smd-block[data-look="para"],
 body.opc-mod-super-markdown .opc-smd-block[data-look="lead"] {

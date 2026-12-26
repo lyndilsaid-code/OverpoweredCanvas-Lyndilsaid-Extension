@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
 import { readInk } from "./ink";
 import { readNoteAnchors, readNotes, removeNote, shownText, writeNote } from "./notes";
-import { presetLook, readPreset } from "./presets";
+import { outlineFacts, presetLook, readPreset } from "./presets";
 
 describe("annotations (session 8)", () => {
 	const note = "# Title\n\n- one [[Page|alias]] two\n- three\n";
@@ -58,11 +58,37 @@ describe("text looks (session 8)", () => {
 		expect(readPreset("fancy")).toBe("none");
 		expect(presetLook("none", 0)).toBeNull();
 	});
-	it("headings: first three levels as titles, then the outline from the edge", () => {
-		expect(presetLook("headings", 0)).toEqual({ role: "h2", indent: 0 });
-		expect(presetLook("headings", 2)).toEqual({ role: "h4", indent: 0 });
-		expect(presetLook("headings", 3)).toEqual({ role: "list", indent: 0 });
-		expect(presetLook("headings", 5)).toEqual({ role: "list", indent: 2 });
+	it("book: titles for what holds others, plain text, symbols at the edge, then bullets", () => {
+		const head = { head: true };
+		expect(presetLook("headings", 0, head)).toEqual({ role: "h2", indent: 0 });
+		expect(presetLook("headings", 2, head)).toEqual({ role: "h4", indent: 0 });
+		// Never as big as the heading of its own section, never past level 6.
+		expect(presetLook("headings", 0, { ...head, under: 3 })?.role).toBe("h4");
+		expect(presetLook("headings", 2, { ...head, under: 5 })?.role).toBe("h6");
+		// A sentence is not a title; lines that hold nothing are text.
+		expect(presetLook("headings", 1, { ...head, long: true })?.role).toBe("flat");
+		expect(presetLook("headings", 1)).toEqual({ role: "plain", indent: 0 });
+		expect([3, 4, 5, 6, 7].map((d) => presetLook("headings", d, head))).toEqual([
+			{ role: "plain", indent: 0 },
+			{ role: "mark1", indent: 0 },
+			{ role: "mark2", indent: 0 },
+			{ role: "list", indent: 0 },
+			{ role: "list", indent: 1 },
+		]);
+	});
+	it("paper, numbered and lines never move right", () => {
+		for (const p of ["paper", "numbered", "lines"] as const) for (let d = 0; d < 5; d++) expect(presetLook(p, d, { head: true })?.indent).toBe(0);
+		expect(presetLook("paper", 1, { head: true })?.role).toBe("p2");
+		expect(presetLook("paper", 1)?.role).toBe("plain");
+		expect(presetLook("numbered", 4)?.role).toBe("num");
+	});
+	it("reads the outline once: who holds others, section depth, tiered numbers", () => {
+		const blocks = parseBlocks("## S\n\n- a\n\t- a1\n\t- a2\n\t\t- x\n- b\n\t- b1\n\n# T\n\n- c\n- d\n");
+		const f = outlineFacts(blocks);
+		const of = (body: string) => f[blocks.findIndex((b) => b.body === body)]!;
+		expect(["a", "a1", "a2", "x", "b", "b1", "c"].map((k) => of(k).head)).toEqual([true, true, true, false, true, false, false]);
+		expect(["a", "a2", "x", "b1", "d"].map((k) => of(k).path.join("."))).toEqual(["1", "1.2", "1.2.1", "2.1", "2"]);
+		expect([of("a").section, of("c").section, of("a").under, of("c").under]).toEqual([2, 0, 2, 1]);
 	});
 	it("textbook, essay and notes", () => {
 		expect(presetLook("textbook", 0)?.role).toBe("title");
@@ -76,19 +102,19 @@ describe("text looks (session 8)", () => {
 
 describe("deep outlines look (24 Dec)", () => {
 	it("leaves a shallow section as written", () => {
-		expect(presetLook("deep", 1, 2)).toBeNull();
+		expect(presetLook("deep", 1, { section: 2 })).toBeNull();
 	});
 	it("lays the first levels at the edge, the rest as a real outline from the edge", () => {
 		// 7 levels: three lie flat, four are an outline.
-		expect(presetLook("deep", 0, 6)).toEqual({ role: "flat", indent: 0 });
-		expect(presetLook("deep", 1, 6)).toEqual({ role: "mark1", indent: 0 });
-		expect(presetLook("deep", 2, 6)).toEqual({ role: "mark2", indent: 0 });
-		expect(presetLook("deep", 3, 6)).toEqual({ role: "list", indent: 0 });
-		expect(presetLook("deep", 6, 6)).toEqual({ role: "list", indent: 3 });
+		expect(presetLook("deep", 0, { section: 6 })).toEqual({ role: "flat", indent: 0 });
+		expect(presetLook("deep", 1, { section: 6 })).toEqual({ role: "mark1", indent: 0 });
+		expect(presetLook("deep", 2, { section: 6 })).toEqual({ role: "mark2", indent: 0 });
+		expect(presetLook("deep", 3, { section: 6 })).toEqual({ role: "list", indent: 0 });
+		expect(presetLook("deep", 6, { section: 6 })).toEqual({ role: "list", indent: 3 });
 		// 4 levels: only the first lies flat.
-		expect(presetLook("deep", 0, 3)?.role).toBe("flat");
-		expect(presetLook("deep", 1, 3)).toEqual({ role: "list", indent: 0 });
+		expect(presetLook("deep", 0, { section: 3 })?.role).toBe("flat");
+		expect(presetLook("deep", 1, { section: 3 })).toEqual({ role: "list", indent: 0 });
 		// Very deep: past three steps, half steps.
-		expect(presetLook("deep", 10, 12)).toEqual({ role: "list", indent: 5 });
+		expect(presetLook("deep", 10, { section: 12 })).toEqual({ role: "list", indent: 5 });
 	});
 });
