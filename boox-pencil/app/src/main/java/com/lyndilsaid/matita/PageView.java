@@ -63,8 +63,8 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	volatile float maxPressure;
 	volatile int points;
 	volatile int strokesFromBoox;
-	private final long[] times = new long[256];
-	private int timeCount;
+	private final long[][] times = new long[4][256];
+	private final int[] timeCount = new int[4];
 
 	PageView(Context context, boolean boox) {
 		super(context);
@@ -181,17 +181,20 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		});
 	}
 
-	/** Middle time from a pen report to the finished drawing, in ms; the panel comes on top. */
-	synchronized long drawTime() {
-		int n = Math.min(timeCount, times.length);
+	/**
+	 * Middle times in ms: 0 = the pen report reaches the app, 1 = it waits for its turn, 2 = drawing,
+	 * 3 = handing the page to the screen. The panel comes on top.
+	 */
+	synchronized long time(int part) {
+		int n = Math.min(timeCount[part], times[part].length);
 		if (n == 0) return -1;
-		long[] sorted = Arrays.copyOf(times, n);
+		long[] sorted = Arrays.copyOf(times[part], n);
 		Arrays.sort(sorted);
 		return sorted[n / 2];
 	}
 
-	private synchronized void noteTime(long ms) {
-		times[timeCount++ % times.length] = ms;
+	private synchronized void note(int part, long ms) {
+		times[part][timeCount[part]++ % times[part].length] = ms;
 	}
 
 	void release() {
@@ -314,6 +317,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			waiting.clear();
 		}
 		if (engine == null || batch.isEmpty()) return;
+		long start = SystemClock.uptimeMillis();
 		Area dirty = new Area();
 		boolean show = false;
 		for (float[] q : batch) {
@@ -333,7 +337,12 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				boolean moved = n == 0 || Math.hypot(q[1] - current.get(n - 1, 0), q[2] - current.get(n - 1, 1)) >= 0.4;
 				if (moved) {
 					current.add(q[1], q[2], q[3], q[4], q[5]);
-					if (!current.onyx) dirty.add(engine.add(q[1], q[2], q[3], q[4], q[5]));
+					if (!current.onyx) {
+						// Piece by piece: one box around a long slanted line would be mostly empty paper.
+						Area piece = engine.add(q[1], q[2], q[3], q[4], q[5]);
+						paint(piece);
+						dirty.add(piece);
+					}
 				}
 			} else {
 				finish(dirty);
@@ -341,14 +350,16 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			}
 		}
 		if (dirty.isEmpty()) return;
-		if (!onlyOnyx(dirty)) paint(dirty.left, dirty.top, dirty.right, dirty.bottom);
+		long drawn = SystemClock.uptimeMillis();
 		// With the firmware's ink on top, ours waits underneath until the panel shows the page.
 		if (currentLive || show) show(new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom));
-		if (currentLive) noteTime(SystemClock.uptimeMillis() - queued + (long) batch.get(0)[6]);
-	}
-
-	private boolean onlyOnyx(Area a) {
-		return current != null && current.onyx;
+		if (currentLive) {
+			long end = SystemClock.uptimeMillis();
+			note(0, (long) batch.get(0)[6]);
+			note(1, start - queued);
+			note(2, drawn - start);
+			note(3, end - drawn);
+		}
 	}
 
 	private void finish(Area dirty) {
@@ -356,7 +367,9 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			onyx.drawCharcoal(charcoalCanvas, current, Math.max(1.5f, current.settings.sizeMm * pxPerMm));
 			dirty.add(0, 0, engine.width, engine.height);
 		} else {
-			dirty.add(engine.end());
+			Area last = engine.end();
+			paint(last);
+			dirty.add(last);
 		}
 		if (current.size() > 0) strokes.add(current);
 		current = null;
@@ -370,6 +383,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			else engine.draw(s);
 		}
 		paint(0, 0, engine.width, engine.height);
+	}
+
+	private void paint(Area a) {
+		if (!a.isEmpty()) paint(a.left, a.top, a.right, a.bottom);
 	}
 
 	/** Copies an area of the pencil's page into its picture. */

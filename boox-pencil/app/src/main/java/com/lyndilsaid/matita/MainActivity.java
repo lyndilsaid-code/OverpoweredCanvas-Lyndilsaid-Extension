@@ -257,8 +257,9 @@ public final class MainActivity extends Activity {
 		b.append("Punti ricevuti dalla penna: ").append(page.points).append('\n');
 		b.append("Pressione massima sentita: ").append(Math.round(page.maxPressure * 100)).append("%\n");
 		b.append("Inclinazione massima sentita: ").append(Math.round(Math.toDegrees(page.maxTilt))).append("°\n");
-		long ms = page.drawTime();
-		b.append("Tempo di disegno dell'app: ").append(ms < 0 ? "-" : ms + " ms").append(" (schermo escluso)\n");
+		b.append("Tempi dell'app in ms (penna, attesa, disegno, invio): ");
+		for (int i = 0; i < 4; i++) b.append(i == 0 ? "" : ", ").append(page.time(i) < 0 ? "-" : page.time(i));
+		b.append('\n');
 		if (page.isBoox()) {
 			b.append("Tratti letti dal Boox: ").append(page.strokesFromBoox).append('\n');
 			String error = page.onyx().error();

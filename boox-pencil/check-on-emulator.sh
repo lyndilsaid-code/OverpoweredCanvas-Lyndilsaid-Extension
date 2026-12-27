@@ -58,7 +58,9 @@ sleep 2
 tap Info
 shot 8-boox-info
 says Android
+says .
+adb shell pidof $APP
 adb logcat -d > shots/log.txt
-grep -E " W Matita" shots/log.txt
+grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
 grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
 exit 0
