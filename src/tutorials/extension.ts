@@ -1189,6 +1189,24 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.sp.columns.title",
+			body: "tut.sp.columns.body",
+			task: "tut.sp.columns.task",
+			touch: "tut.sp.columns.touch",
+			target: (rt) => spMode(rt, "columns"),
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-columns.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-columns")?.click();
+				await rt.wait(1200);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(1300);
+				}
+			},
+		},
+		{
 			title: "tut.sp.rooms.title",
 			body: "tut.sp.rooms.body",
 			task: "tut.sp.rooms.task",

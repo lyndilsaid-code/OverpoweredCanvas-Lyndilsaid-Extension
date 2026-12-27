@@ -45,7 +45,7 @@ export async function run(page) {
 		await open({ reading: false, ...o });
 		await wait();
 		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
-		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 6) return "the bar should have the six ways";
+		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 7) return "the bar should have the seven ways";
 		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
 		let s = await settled();
