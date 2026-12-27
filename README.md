@@ -207,10 +207,13 @@ library, kitchen, laboratory, greenhouse, ship…), its children on the walls, e
 in 10 colors) on a piece of furniture shared with its neighbors in the outline (36 pieces). The objects are saved with
 the map, nine letters a card, so adding, moving or deleting cards changes none of the others. You are
 **inside** the rooms: drag to look around, tap the floor to walk, tap a card to stand before it, tap a door (or walk up
-to it) and it opens and lets you through. Beside the mode are three ways to join the rooms: **straight behind their
-doors** (simple; such rooms would not fit in a real house), **a real building** with short corridors, stairs and floors,
+to it) and it opens and lets you through. Beside the mode are four ways to join the rooms: **straight behind their
+doors** (simple; such rooms would not fit in a real house), a **library** (a room with much in it grows upward: galleries,
+doors and furniture on every level, stairs between them that a tap climbs, and the room's name on a lantern in the middle),
+**a real building** with short corridors, stairs and floors,
 and a lift where a corridor would be long, or the **islands seen from above**. **Condensed** puts all the children of a
 card together on one shelf, like a grid, and gives a card whose children have none of their own a shelf in the same room.
+Doors and furniture are shared out evenly over the walls, and the colors are quiet (full ones are in the options).
 The options hold the **style**: mixed, medieval, science fiction, magic, gardens and kiosks; it changes only the looks.
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and

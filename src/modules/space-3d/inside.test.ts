@@ -32,9 +32,9 @@ const wayBoxes = (w: Way): Box[] => {
 	const path = [...w.path];
 	path[0] = inside(path[0]!, path[1]!);
 	path[path.length - 1] = inside(path.at(-1)!, path.at(-2)!);
-	for (let i = 1; i < path.length; i++) for (let k = 0; k < 8; k++) {
+	for (let i = 1; i < path.length; i++) for (let k = 0; k < 40; k++) {
 		const at = (t: number): Vec3 => ({ x: path[i - 1]!.x + (path[i]!.x - path[i - 1]!.x) * t, y: path[i - 1]!.y + (path[i]!.y - path[i - 1]!.y) * t, z: path[i - 1]!.z + (path[i]!.z - path[i - 1]!.z) * t });
-		push(at(k / 8), at((k + 1) / 8));
+		push(at(k / 40), at((k + 1) / 40));
 	}
 	return out;
 };
