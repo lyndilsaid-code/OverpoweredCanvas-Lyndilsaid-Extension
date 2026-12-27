@@ -34,10 +34,11 @@ import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3
 import { CardArrows, NavPad, Trail, type NavAct } from "./nav";
 import { ModePicker, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, sidesOf, type Side } from "./present";
-import { DOOR, EYE, HALL, doorLeaves, eyeAt, insideShapes, isIn, keepIn, layoutInside, lookFrom, roomsBetween, standIn, throughDoor, type Inside } from "./inside";
+import { DOOR, HALL, doorLeaves, eyeAt, eyeOver, feetOf, insideShapes, isIn, keepIn, layoutInside, levelsOf, lookFrom, onFoot, toEye, toRoom, roomsBetween, standIn, throughDoor, type Inside } from "./inside";
 import { furnishedShapes, layoutFurnished, needsNear, type Furnished } from "./furnished";
 import { logError } from "../../core/log";
 import { packLoci } from "./loci";
+import { calm, floorSeen, levelOf, settle, walk } from "./library";
 import { CAP, CORE, layoutTowers, type Towers } from "./towers";
 import { TextMaker, faceUv, pictureRatio } from "./text";
 import { SheetMaker } from "./sheet";
@@ -330,7 +331,7 @@ export class SpaceView {
 	private applyOptions(patch: Partial<SpaceOptions>): void {
 		if ("reading" in patch) this.showReading();
 		if ("nav" in patch) this.syncPad();
-		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "modelAbove", "furnishedAs", "condensed", "theme"].some((k) => k in patch)) {
+		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "modelAbove", "furnishedAs", "condensed", "theme", "tones"].some((k) => k in patch)) {
 			const from = new Map(this.pos);
 			this.spins.clear();
 			if ("furnishedAs" in patch || "condensed" in patch) {
@@ -574,7 +575,7 @@ export class SpaceView {
 			this.placed = this.house = this.towers = this.city = layoutCity(this.tree, { card: o.cardWidth, aisle: 0, high });
 		} else if (o.mode === "furnished" && o.furnishedAs !== "islands") {
 			const saved = this.ctx.data.root(this.canvas).get().loci;
-			this.placed = this.house = this.towers = this.inside = layoutInside(this.tree, { card: o.cardWidth, high: (id) => this.sizeOf(id).high, saved, real: o.furnishedAs === "building", condensed: o.condensed, theme: o.theme });
+			this.placed = this.house = this.towers = this.inside = layoutInside(this.tree, { card: o.cardWidth, high: (id) => this.sizeOf(id).high, saved, real: o.furnishedAs === "building", library: o.furnishedAs === "library", condensed: o.condensed, theme: o.theme });
 			this.keepLoci(this.inside, saved);
 		} else if (o.mode === "furnished") {
 			const high = (id: string) => this.sizeOf(id).high;
@@ -1094,13 +1095,21 @@ export class SpaceView {
 			return;
 		}
 		const keys: Camera[] = [{ ...this.cam }];
+		/** In a room with galleries: round them and over the stairs. */
+		const brisk = new Set<number>();
+		const foot = (id: string, end: Camera) => {
+			for (const k of onFoot(s, s.sites.get(id)!, eyeAt(keys.at(-1)!), eyeAt(end))) brisk.add(keys.push(k) - 1);
+		};
 		const doors: { id: string; key: number }[] = [];
 		for (let i = 1; i < between.length; i++) {
 			const back = s.doorways.get(between[i - 1]!)?.mother === between[i];
 			const id = back ? between[i - 1]! : between[i]!;
+			const pass = throughDoor(s, id, back);
+			foot(between[i - 1]!, pass[0]!);
 			doors.push({ id, key: keys.length });
-			keys.push(...throughDoor(s, id, back));
+			keys.push(...pass);
 		}
+		foot(room, to);
 		keys.push(to);
 		// At one speed, however long the way; turning takes time too.
 		const o = this.options();
@@ -1111,7 +1120,9 @@ export class SpaceView {
 			// Straight up or down is a lift: faster than on foot, and never long.
 			const far = flat < 0.01 * o.cardWidth ? Math.min(8, (Math.abs(b.y - a.y) / o.cardWidth) * 0.5) : Math.hypot(flat, b.y - a.y) / o.cardWidth;
 			const turn = Math.abs(Math.atan2(Math.sin(keys[i]!.yaw - keys[i - 1]!.yaw), Math.cos(keys[i]!.yaw - keys[i - 1]!.yaw)));
-			at.push(at[i - 1]! + Math.max(1, far * (26000 / o.walkSpeed), turn * (32000 / o.turnSpeed), i === doors[0]?.key ? SWING_MS : 0));
+			// Round a gallery and over its stairs at a brisk pace: the way is long.
+			const pace = brisk.has(i) ? 0.55 : 1;
+			at.push(at[i - 1]! + Math.max(1, pace * far * (26000 / o.walkSpeed), pace * turn * (32000 / o.turnSpeed), i === doors[0]?.key ? SWING_MS : 0));
 		}
 		const ms = Math.max(FLY_MS, at.at(-1)!);
 		this.way = doors;
@@ -1130,9 +1141,14 @@ export class SpaceView {
 		const c = this.options().cardWidth;
 		const from = (glide && this.fly?.keys.at(-1)) || this.cam;
 		const e = eyeAt(from);
-		const to = { x: e.x - Math.sin(from.yaw) * by, y: site.floor - Math.min(EYE * c, site.high * 0.6), z: e.z - Math.cos(from.yaw) * by };
-		const q = keepIn(site, to, 0.35 * c);
-		if (by > 0 && Math.hypot(q.x - to.x, q.z - to.z) > 0.25 * by) {
+		const lv = levelsOf(s, site);
+		const feet = settle(lv, feetOf(s, site, e));
+		const to = { x: e.x - Math.sin(from.yaw) * by, y: toEye(s, site, feet).y, z: e.z - Math.cos(from.yaw) * by };
+		const kept = keepIn(site, to, 0.35 * c);
+		const end = toRoom(site, kept);
+		// On a level of its own: along the gallery, over the stairs, never off the edge.
+		const q = lv.ups.length > 1 ? toEye(s, site, walk(lv, feet, end.x / c, end.z / c)) : kept;
+		if (by > 0 && Math.hypot(kept.x - to.x, kept.z - to.z) > 0.25 * by) {
 			const door = this.doorAhead(e, from.yaw, 0.8);
 			if (door) return door === this.here ? this.leave() : this.enterRoom(door);
 		}
@@ -1169,6 +1185,8 @@ export class SpaceView {
 		for (const id of [...site.doors.map((d) => d.id), ...(s.doorways.has(this.here) ? [this.here] : [])]) {
 			const p = this.doorOf(id);
 			const [x, z] = [p.x - e.x, p.z - e.z];
+			// One on another level is not before one.
+			if (Math.abs(p.y - eyeOver(s, site) * c - e.y) > 0.6 * c) continue;
 			const far = Math.hypot(x, z);
 			if (far < near && (-Math.sin(yaw) * x - Math.cos(yaw) * z) / (far || 1) > 0.86) [near, best] = [far, id];
 		}
@@ -1184,15 +1202,37 @@ export class SpaceView {
 		const { e, dir } = this.ray(x, y);
 		const door = this.doorHit(e, dir);
 		if (door) return door === this.here ? this.leave() : this.enterRoom(door);
+		if (site.ups.length > 1) return this.climbOver(e, dir);
 		if (dir.y <= 0) return;
 		const t = (site.floor - e.y) / dir.y;
-		const at = { x: e.x + dir.x * t, y: site.floor - Math.min(EYE * c, site.high * 0.6), z: e.z + dir.z * t };
+		const at = { x: e.x + dir.x * t, y: site.floor - eyeOver(s, site) * c, z: e.z + dir.z * t };
 		if (!isIn(site, { ...at, y: site.floor })) return;
 		const p = keepIn(site, at, 0.35 * c);
 		const f = this.focus && this.pos.get(this.focus);
 		const far = f ? Math.hypot(p.x - f.x, p.z - f.z) : 0;
 		// Still looking at the card before one.
 		this.walkTo(f && far > 1 ? lookFrom(p, Math.atan2(p.x - f.x, p.z - f.z), Math.atan2(f.y - p.y, far), c) : lookFrom(p, this.cam.yaw, 0, c));
+	}
+
+	/** A tap in a room with galleries: on a floor, there on foot; on the stairs, up or down them. */
+	private climbOver(e: Vec3, dir: Vec3): void {
+		const s = this.inside!;
+		const site = s.sites.get(this.here)!;
+		const c = this.options().cardWidth;
+		const lv = levelsOf(s, site);
+		const [a, b] = [toRoom(site, e), toRoom(site, { x: e.x + dir.x * c, y: e.y + dir.y * c, z: e.z + dir.z * c })];
+		const at = floorSeen(lv, { x: a.x / c, z: a.z / c, up: a.y / c }, { x: (b.x - a.x) / c, z: (b.z - a.z) / c, up: (b.y - a.y) / c });
+		if (!at) return;
+		let to = at;
+		const near = lv.ups.find((u) => Math.abs(u - at.up) < 0.02);
+		if (near === undefined) {
+			// A step: to the end of that flight one is not at.
+			const k = lv.ups.filter((u) => u < at.up).length - 1;
+			const up = levelOf(lv, settle(lv, feetOf(s, site, e))) <= k;
+			to = { x: at.x, z: (up ? -1 : 1) * (lv.run + 0.4), up: lv.ups[up ? k + 1 : k]! };
+		}
+		const p = keepIn(site, toEye(s, site, to), 0.35 * c);
+		this.walkTo(lookFrom(p, near === undefined ? ((site.turn + 3) * Math.PI) / 2 : this.cam.yaw, 0, c));
 	}
 
 	/** The doorway of this room a line of sight goes to. */
@@ -1278,7 +1318,8 @@ export class SpaceView {
 	private insideColors() {
 		const [bg, text] = [this.background, this.paint.read("var(--text-normal)", [0.2, 0.2, 0.2])];
 		const mixed = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-		return { tone: (c: Rgb) => mixed(c, bg, 0.1), of: this.branchColors(), dark: mixed(bg, text, 0.42) };
+		const quiet = this.options().tones === "calm";
+		return { tone: (c: Rgb) => mixed(quiet ? calm(c) : c, bg, 0.1), of: this.branchColors(), dark: mixed(bg, text, 0.42) };
 	}
 
 	/** Turns the view: round what it looks at, or, inside a room, on the spot. */

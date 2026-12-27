@@ -5,6 +5,8 @@
  *   only the one you are in and what an open door shows are drawn, so nothing of it is ever seen.
  * - "building": a real building. Behind each door a short corridor goes straight, left, right, or by
  *   stairs up or down, to wherever there is room; nothing overlaps.
+ * - "library": as "doors", but a room with much in it grows upward: galleries with doors and furniture
+ *   of their own, stairs between them (library.ts), and its name hangs in the middle, over one's head.
  * And two ways to arrange a room: each card over its object along the walls, or all children of a card
  * together on one piece, in rows as in a grid. Then a card whose children have no children needs no
  * room: they stand in its mother's room, on a piece of their own.
@@ -14,13 +16,14 @@ import type { Half, Rgb } from "./boxes";
 import type { Camera } from "./camera";
 import { HUES } from "./city";
 import { FURNITURE } from "./furniture";
-import { HANG, TALL, FOOT, WALL_ORDER, drawFloor, onWall, wallsOfPieces } from "./furnished";
+import { HANG, TALL, FOOT, WALL_ORDER, drawFloor, onWall } from "./furnished";
 import type { HouseRoom } from "./house";
 import { TOP, walkTree, type SpaceTree, type Vec3 } from "./layout";
 import { lociOf, type Locus } from "./loci";
 import { OBJECTS } from "./objects";
 import { Kit } from "./shapes";
 import { lookOf, pieceOf, type Look, type SpaceTheme } from "./themes";
+import { bookSeed, bookWall, drawLevels, GALLERY, levelsFor, settle, share, wayTo, type Levels, type Spot } from "./library";
 import { CAP, inOrder, type TowerBlock, type Towers } from "./towers";
 
 /** The hall that holds several first cards. */
@@ -41,6 +44,8 @@ export const THICK = 0.14;
 const HALLWAY = { w: 0.8, h: 1.35, least: 0.9 };
 /** Shelves: under the first row, an object's height, between the rows, columns. */
 const SHELF = { foot: 0.3, thing: 0.3, gap: 0.09, pitch: 1.06, most: 16 };
+/** The foot of the name in the middle of a room: over one's head, in sight on coming in. */
+const SIGN = 1.4;
 /** Height of the eye. */
 export const EYE = 0.95;
 
@@ -65,12 +70,19 @@ export interface InsideRoom {
 	wide: number;
 	deep: number;
 	high: number;
-	pieces: { side: number; u: number; n: number; piece: number }[];
+	/** The height of each level's floor in widths of a card (one: a plain room), and half the length of the stairs. */
+	ups: number[];
+	run: number;
+	pieces: { side: number; u: number; up: number; n: number; piece: number }[];
 	/** One piece with rows of shelves: its size and the height of each shelf. */
-	shelves: { side: number; u: number; wide: number; tall: number; rows: number[] }[];
+	shelves: { side: number; u: number; up: number; wide: number; tall: number; rows: number[] }[];
 	things: Thing[];
 	/** The doors to the rooms of its cards. */
-	doors: { id: string; side: number; u: number }[];
+	doors: { id: string; side: number; u: number; up: number }[];
+	/** Cases of books on walls with nothing else. */
+	books: { side: number; wide: number }[];
+	/** The lantern with the room's name: its foot, height and width, in widths of a card. */
+	sign: { up: number; high: number; wide: number } | null;
 	/** Where one comes in, along the wall across from the front one (null: the first room). */
 	wayIn: number | null;
 }
@@ -137,7 +149,7 @@ export function lookFrom(e: Vec3, yaw: number, pitch: number, dist: number): Cam
 }
 
 type Item = { w: number } & ({ kind: "piece"; ids: string[]; piece: number } | { kind: "door"; id: string } | { kind: "in" } | { kind: "shelf"; of: string | null; ids: string[] });
-type Plan = Omit<InsideRoom, "turn" | "x" | "z" | "floor" | "look"> & { put: { block: string; of: string; side: number; u: number; up: number; h: number; under: number }[] };
+type Plan = Omit<InsideRoom, "turn" | "x" | "z" | "floor" | "look"> & { put: { block: string; of: string; side: number; u: number; up: number; h: number; under: number; size?: number }[] };
 
 /** In how many columns the cards of one piece stand. */
 export const shelfCols = (n: number): number => Math.min(n, Math.max(2, Math.ceil(Math.sqrt(n * 1.4)), Math.ceil(n / 4)));
@@ -148,6 +160,8 @@ export interface InsideOptions {
 	saved?: string;
 	/** Rooms right behind their doors, or a building with corridors. */
 	real: boolean;
+	/** Rooms on several levels, their names in the middle. */
+	library?: boolean;
 	condensed: boolean;
 	theme: SpaceTheme;
 }
@@ -167,112 +181,126 @@ export function layoutInside(tree: SpaceTree, o: InsideOptions): Inside {
 	const out: Inside = { pos: new Map(), parent, depth, angle: new Map(), rooms: new Map(), windows: [], ways: new Map(), roomOf: new Map(), blocks, side: new Map(), order: inOrder({ ofRoom: (id) => ofRoom(id === TOP ? HALL : id), roomed: (id) => ofRoom(id).length > 0 }), sites: new Map(), doorways: new Map(), loci, under: new Map(), card: c, theme: o.theme };
 	if (first === undefined) return out;
 
-	const wallsOf = (id: string): Item[][] => {
+	/** What stands along the walls: for each level, the four walls in the order they are read. */
+	const wallsOf = (id: string): Item[][][] => {
 		const ks = ofRoom(id);
-		const walls: Item[][] = [[], [], [], []];
+		let row: Item[] = [];
 		if (!o.condensed) {
-			wallsOfPieces(ks, loci).forEach((w, i) => {
-				for (const run of w) for (const k of run) {
-					const last = walls[i]!.at(-1);
-					if (roomed(k)) walls[i]!.push({ kind: "door", id: k, w: PITCH });
-					else if (last?.kind === "piece" && run.includes(last.ids[0]!)) {
-						last.ids.push(k);
-						last.w += PITCH;
-					} else walls[i]!.push({ kind: "piece", ids: [k], piece: loci.get(k)!.piece, w: PITCH });
-				}
+			ks.forEach((k, i) => {
+				const last = row.at(-1);
+				if (roomed(k)) row.push({ kind: "door", id: k, w: PITCH });
+				else if (i && last?.kind === "piece" && loci.get(k)!.piece === loci.get(ks[i - 1]!)!.piece) {
+					last.ids.push(k);
+					last.w += PITCH;
+				} else row.push({ kind: "piece", ids: [k], piece: loci.get(k)!.piece, w: PITCH });
 			});
 		} else if (ks.length) {
 			const shelf = (of: string | null, ids: string[]): Item => ({ kind: "shelf", of, ids, w: shelfCols(ids.length) * SHELF.pitch + 0.3 });
-			walls[0]!.push(shelf(null, ks));
-			const rest = ks.filter((k) => ofRoom(k).length).map((k): Item => (roomed(k) ? { kind: "door", id: k, w: PITCH } : shelf(k, ofRoom(k))));
-			for (let most = Math.max(walls[0]![0]!.w * 0.6, rest.reduce((a, r) => a + r.w, 0) / 3); ; most *= 1.15) {
-				const at: Item[][] = [[]];
-				let n = 0;
-				for (const r of rest) {
-					if (n && n + r.w > most) {
-						at.push([]);
-						n = 0;
-					}
-					at.at(-1)!.push(r);
-					n += r.w;
-				}
-				if (at.length > 3) continue;
-				at.forEach((w, i) => (walls[i + 1] = w));
-				break;
-			}
+			row = [shelf(null, ks), ...ks.filter((k) => ofRoom(k).length).map((k): Item => (roomed(k) ? { kind: "door", id: k, w: PITCH } : shelf(k, ofRoom(k))))];
 		}
+		const long = (r: Item) => r.w;
+		const n = o.library ? levelsFor(row.reduce((a, r) => a + r.w, 0) / PITCH) : 1;
+		// Shared out evenly, so that no wall is crowded while others are bare; the stairs have a wall of their own.
+		const each = n > 1 ? 3 : 4;
+		const groups = o.condensed && row.length > 1 ? [[row[0]!], ...share(row.slice(1), each * n - 1, long)] : share(row, each * n, long);
+		const levels = Array.from({ length: Math.max(1, Math.min(n, Math.ceil(groups.length / each))) }, (_, k) => [0, 1, 2, 3].map((w) => (w < each ? (groups[k * each + w] ?? []) : [])));
 		// The way in is in the wall across from the front one, near its middle.
 		if (id !== first) {
-			const back = walls[2]!;
+			const back = levels[0]![2]!;
 			const all = back.reduce((a, r) => a + r.w, 0);
 			let at = 0;
 			for (let n = 0; at < back.length && n + back[at]!.w / 2 < all / 2; at++) n += back[at]!.w;
 			back.splice(at, 0, { kind: "in", w: WAY_IN });
 		}
-		return walls;
+		return levels;
 	};
 
 	const plan = (id: string): Plan => {
-		const walls = wallsOf(id);
+		const levels = wallsOf(id);
+		const tall = levels.length > 1;
 		const long = [0, 0, 0, 0];
-		walls.forEach((w, i) => (long[WALL_ORDER[i]!] = w.reduce((n, r) => n + r.w, 0) * c));
-		const wide = Math.max(LEAST * c, Math.max(long[0]!, long[2]!) + 2 * CORNER * c);
-		const deep = Math.max(LEAST * c, Math.max(long[1]!, long[3]!) + 2 * CORNER * c);
-		const p: Plan = { id, wide, deep, high: 1.6 * c, pieces: [], shelves: [], things: [], doors: [], wayIn: null, put: [] };
+		for (const walls of levels) walls.forEach((w, i) => (long[WALL_ORDER[i]!] = Math.max(long[WALL_ORDER[i]!]!, w.reduce((n, r) => n + r.w, 0) * c)));
+		const corner = tall ? GALLERY * 0.8 : CORNER;
+		const wide = Math.max(LEAST * c, Math.max(long[0]!, long[2]!) + 2 * corner * c);
+		const p: Plan = { id, wide, deep: 0, high: 1.6 * c, ups: [], run: 0, pieces: [], shelves: [], things: [], doors: [], books: [], sign: null, wayIn: null, put: [] };
 		let front = HANG;
 		let high = 1.6;
-		walls.forEach((w, i) => {
-			const side = WALL_ORDER[i]!;
-			let u = -long[side]! / 2;
-			for (const r of w) {
-				const mid = u + (r.w * c) / 2;
-				let top = 0;
-				if (r.kind === "in") p.wayIn = mid;
-				else if (r.kind === "door") {
-					p.doors.push({ id: r.id, side, u: mid + AT_DOOR * c });
-					if (!o.condensed) p.things.push({ id: r.id, side, u: mid + 0.3 * c, up: FOOT, out: 0.2, size: 0.8 * TALL });
-					p.put.push({ block: o.condensed ? PLATE + r.id : r.id, of: r.id, side, u: mid, up: HANG, h: o.high(r.id), under: HANG });
-					top = HANG + o.high(r.id);
-				} else if (r.kind === "piece") {
-					p.pieces.push({ side, u: mid, n: r.ids.length, piece: r.piece });
-					r.ids.forEach((k, j) => {
-						const at = u + (j + 0.5) * PITCH * c;
-						p.things.push({ id: k, side, u: at, up: FOOT, out: 0.24, size: TALL });
-						p.put.push({ block: k, of: k, side, u: at, up: HANG, h: o.high(k), under: HANG });
-						top = Math.max(top, HANG + o.high(k));
-					});
-				} else {
-					const cols = shelfCols(r.ids.length);
-					const rows = Math.ceil(r.ids.length / cols);
-					const tops: number[] = [];
-					let up: number = SHELF.foot;
-					// The first row is the highest one.
-					for (let row = rows - 1; row >= 0; row--) {
-						const ks = r.ids.slice(row * cols, (row + 1) * cols);
-						tops.push(up);
-						ks.forEach((k, j) => {
-							const at = mid + (j - (cols - 1) / 2) * SHELF.pitch * c;
-							p.things.push({ id: k, side, u: at, up, out: 0.2, size: SHELF.thing * 0.9 });
-							p.put.push({ block: k, of: k, side, u: at, up: up + SHELF.thing, h: o.high(k), under: SHELF.thing });
+		let floor = 0;
+		levels.forEach((walls, level) => {
+			p.ups.push(floor);
+			let most = 1.45;
+			walls.forEach((w, i) => {
+				const side = WALL_ORDER[i]!;
+				const row = w.reduce((n, r) => n + r.w, 0) * c;
+				if (o.library && !tall && !w.length && ofRoom(id).length) p.books.push({ side, wide: 1.65 });
+				let u = -row / 2;
+				for (const r of w) {
+					const mid = u + (r.w * c) / 2;
+					let top = 0;
+					if (r.kind === "in") p.wayIn = mid;
+					else if (r.kind === "door") {
+						p.doors.push({ id: r.id, side, u: mid + AT_DOOR * c, up: floor });
+						if (!o.condensed) p.things.push({ id: r.id, side, u: mid + 0.3 * c, up: floor + FOOT, out: 0.2, size: 0.8 * TALL });
+						p.put.push({ block: o.condensed ? PLATE + r.id : r.id, of: r.id, side, u: mid, up: floor + HANG, h: o.high(r.id), under: HANG });
+						top = HANG + o.high(r.id);
+					} else if (r.kind === "piece") {
+						p.pieces.push({ side, u: mid, up: floor, n: r.ids.length, piece: r.piece });
+						r.ids.forEach((k, j) => {
+							const at = u + (j + 0.5) * PITCH * c;
+							p.things.push({ id: k, side, u: at, up: floor + FOOT, out: 0.24, size: TALL });
+							p.put.push({ block: k, of: k, side, u: at, up: floor + HANG, h: o.high(k), under: HANG });
+							top = Math.max(top, HANG + o.high(k));
 						});
-						up += SHELF.thing + Math.max(...ks.map(o.high)) + SHELF.gap;
+					} else {
+						const cols = shelfCols(r.ids.length);
+						const rows = Math.ceil(r.ids.length / cols);
+						const tops: number[] = [];
+						let up: number = SHELF.foot;
+						// The first row is the highest one.
+						for (let row = rows - 1; row >= 0; row--) {
+							const ks = r.ids.slice(row * cols, (row + 1) * cols);
+							tops.push(up);
+							ks.forEach((k, j) => {
+								const at = mid + (j - (cols - 1) / 2) * SHELF.pitch * c;
+								p.things.push({ id: k, side, u: at, up: floor + up, out: 0.2, size: SHELF.thing * 0.9 });
+								p.put.push({ block: k, of: k, side, u: at, up: floor + up + SHELF.thing, h: o.high(k), under: SHELF.thing });
+							});
+							up += SHELF.thing + Math.max(...ks.map(o.high)) + SHELF.gap;
+						}
+						p.shelves.push({ side, u: mid, up: floor, wide: r.w - 0.14, tall: up, rows: tops });
+						top = up;
+						if (r.of) {
+							p.put.push({ block: PLATE + r.of, of: r.of, side, u: mid, up: floor + up + 0.08, h: o.high(r.of), under: 0 });
+							top += 0.08 + o.high(r.of);
+						}
 					}
-					p.shelves.push({ side, u: mid, wide: r.w - 0.14, tall: up, rows: tops });
-					top = up;
-					if (r.of) {
-						p.put.push({ block: PLATE + r.of, of: r.of, side, u: mid, up: up + 0.08, h: o.high(r.of), under: 0 });
-						top += 0.08 + o.high(r.of);
-					}
+					if (side === 0) front = Math.max(front, floor + top);
+					most = Math.max(most, top);
+					u += r.w * c;
 				}
-				if (side === 0) front = Math.max(front, top);
-				high = Math.max(high, top);
-				u += r.w * c;
-			}
+			});
+			high = Math.max(high, floor + most);
+			// The next gallery, over all that hangs on this level.
+			floor += most + 0.22;
 		});
-		// The room's own name, over all that hangs on the front wall.
+		if (tall) p.run = Math.max(0.8, Math.max(...p.ups.slice(1).map((u, k) => u - p.ups[k]!)) * 0.55);
+		// Deep enough to see the name on coming in.
+		p.deep = Math.max((o.library ? 4.4 : LEAST) * c, Math.max(long[1]!, long[3]!) + 2 * corner * c, tall ? 2 * (p.run + GALLERY) * c : 0);
+		if (tall) p.wide = Math.max(p.wide, (2 * GALLERY + 1.9) * c);
 		if (id !== HALL) {
-			p.put.push({ block: parent.get(id) === TOP && first === id ? id : CAP + id, of: id, side: 0, u: 0, up: front + 0.1, h: o.high(id), under: 0 });
-			high = Math.max(high, front + 0.1 + o.high(id));
+			const own = parent.get(id) === TOP && first === id ? id : CAP + id;
+			if (o.library) {
+				// The room's own name on a lantern in the middle, over one's head: read from every side, over no door.
+				const size = Math.min(0.8, 0.95 / o.high(id));
+				const up = SIGN;
+				p.sign = { up, high: size * o.high(id), wide: size };
+				for (const side of [0, 1, 2, 3]) p.put.push({ block: side ? `${CAP}${side} ${id}` : own, of: id, side, u: 0, up, h: o.high(id), under: 0, size });
+				high = Math.max(high, up + size * o.high(id) + 0.12);
+			} else {
+				// Over all that hangs on the front wall.
+				p.put.push({ block: own, of: id, side: 0, u: 0, up: front + 0.1, h: o.high(id), under: 0 });
+				high = Math.max(high, front + 0.1 + o.high(id));
+			}
 		}
 		p.high = (high + 0.12) * c;
 		return p;
@@ -291,11 +319,14 @@ export function layoutInside(tree: SpaceTree, o: InsideOptions): Inside {
 		const [w, d] = r.turn % 2 ? [r.deep, r.wide] : [r.wide, r.deep];
 		out.rooms.set(id, { id, min: { x: r.x - w / 2, y: r.floor - r.high, z: r.z - d / 2 }, max: { x: r.x + w / 2, y: r.floor, z: r.z + d / 2 } } satisfies HouseRoom);
 		for (const b of plans.get(id)!.put) {
-			const at = onWall(b.side, r, b.u, (SLIM / 2 + 0.02) * c);
+			const k = b.size ?? 1;
+			// A side of the lantern looks the way a card on that wall does.
+			const lamp = (b.size ?? 0) / 2;
+			const at = b.size ? { x: [0, 1, 0, -1][b.side]! * lamp * c, z: [1, 0, -1, 0][b.side]! * lamp * c } : onWall(b.side, r, b.u, (SLIM / 2 + 0.02) * c);
 			const side = (b.side + r.turn) & 3;
 			const flat = side % 2 === 0;
-			const h = (b.h * c) / 2;
-			const half: Half = { x: flat ? c / 2 : (SLIM / 2) * c, y: h, z: flat ? (SLIM / 2) * c : c / 2 };
+			const h = (b.h * k * c) / 2;
+			const half: Half = { x: flat ? (k * c) / 2 : (SLIM / 2) * c, y: h, z: flat ? (SLIM / 2) * c : (k * c) / 2 };
 			out.pos.set(b.block, toWorld(r, at.x, b.up * c + h, at.z));
 			blocks.set(b.block, { of: b.of, half, face: side });
 			out.roomOf.set(b.block, id);
@@ -401,7 +432,7 @@ function place(out: Inside, plans: Map<string, Plan>, list: string[], o: InsideO
 	};
 	const cabin = (start: Vec3, dir: number): Vec3 => step(start, dir, (THICK / 2 + HALLWAY.w / 2) * c);
 	const shaft = (cab: Vec3, low: number, top: number): Area => {
-		const q = half - 0.2 * c;
+		const q = half - 0.12 * c;
 		return { x0: cab.x - q, x1: cab.x + q, z0: cab.z - q, z1: cab.z + q, low, top };
 	};
 	/**
@@ -433,7 +464,7 @@ function place(out: Inside, plans: Map<string, Plan>, list: string[], o: InsideO
 		for (const d of [...m.doors].sort((a, b) => outer(a) - outer(b))) {
 			const p = plans.get(d.id)!;
 			const at = onWall(d.side, m, d.u, 0);
-			const start = toWorld(m, at.x, 0, at.z);
+			const start = toWorld(m, at.x, d.up * c, at.z);
 			const out0 = (d.side + m.turn + 2) & 3;
 			/** The room whose way in is at `end`, come upon going `dir`. */
 			const behind = (end: Vec3, dir: number, l: number): InsideRoom => {
@@ -482,7 +513,7 @@ function place(out: Inside, plans: Map<string, Plan>, list: string[], o: InsideO
 			if (!done) {
 				// Right behind the door (in a building: nowhere was there room for a corridor).
 				const end = step(start, out0, THICK * c);
-				const r = behind(end, out0, level);
+				const r = o.real ? behind(end, out0, level) : { ...behind(end, out0, 0), floor: end.y };
 				done = { r, l: level, areas: o.real ? [area(r, level)] : [], way: { id: d.id, mother, path: [start, end], dirs: [out0], corridor: false } };
 			}
 			for (const b of done.areas) ground.take(b);
@@ -555,19 +586,22 @@ function drawRoom(kit: Kit, s: Inside, r: InsideRoom, colors: InsideColors): voi
 	}
 	for (const side of [0, 1, 2, 3]) {
 		const long = side % 2 ? d : w;
-		const holes = r.doors.filter((x) => x.side === side).map((x) => ({ id: x.id, u: x.u, ...gate }));
-		if (side === 2 && r.wayIn !== null) holes.push({ id: r.id, u: r.wayIn, ...gate });
+		const holes = r.doors.filter((x) => x.side === side).map((x) => ({ id: x.id, u: x.u, up: x.up * c, w: gate.w, h: x.up * c + gate.h }));
+		if (side === 2 && r.wayIn !== null) holes.push({ id: r.id, u: r.wayIn, up: 0, ...gate });
 		const on = (out: number) => (u: number, up: number): P => {
 			const p = onWall(side, r, u, out);
 			return [p.x, up, p.z];
 		};
 		const far = on(-1000)(0, h / 2);
-		wallWith(kit, long, 0, h, holes, on(0), far, look.wall);
-		wallWith(kit, long, 0, 0.12 * c, holes, on(0.012 * c), far, look.other);
+		r.ups.forEach((up, k) => {
+			const mine = holes.filter((x) => Math.abs(x.up - up * c) < 1);
+			wallWith(kit, long, up * c, k + 1 < r.ups.length ? r.ups[k + 1]! * c : h, mine, on(0), far, look.wall);
+			wallWith(kit, long, up * c, (up + 0.12) * c, mine, on(0.012 * c), far, look.other);
+		});
 		wallWith(kit, long, h - 0.06 * c, h, [], on(0.012 * c), far, look.other);
 		for (const x of holes) {
 			const p = onWall(side, r, x.u, 0.03 * c);
-			kit.place(toWorld(r, p.x, 0, p.z), yaw + (side * Math.PI) / 2, c);
+			kit.place(toWorld(r, p.x, x.up, p.z), yaw + (side * Math.PI) / 2, c);
 			const edge = colors.of(x.id);
 			for (const e of [-1, 1]) kit.box(e * (DOOR.w / 2 + 0.035), 0, 0, 0.07, DOOR.h, 0.06, edge);
 			kit.box(0, DOOR.h - 0.02, 0, DOOR.w + 0.14, 0.05, 0.07, edge);
@@ -579,12 +613,12 @@ function drawRoom(kit: Kit, s: Inside, r: InsideRoom, colors: InsideColors): voi
 		kit.place(toWorld(r, p.x, up * c, p.z), yaw + (side * Math.PI) / 2, scale * c);
 	};
 	for (const p of r.pieces) {
-		turned(p.side, p.u, 0.01, 0, 1);
+		turned(p.side, p.u, 0.01, p.up, 1);
 		const piece = pieceOf(s.theme, look, p.piece);
 		FURNITURE[piece]![1](kit, p.n * 1.04, HUES[(p.piece * 7 + look.name.length * 3) % HUES.length]!);
 	}
 	for (const p of r.shelves) {
-		turned(p.side, p.u, 0, 0, 1);
+		turned(p.side, p.u, 0, p.up, 1);
 		const wood = look.other;
 		const back: Rgb = [wood[0] * 0.55 + pale[0] * 0.45, wood[1] * 0.55 + pale[1] * 0.45, wood[2] * 0.55 + pale[2] * 0.45];
 		kit.box(0, 0, 0.008, p.wide, p.tall, 0.016, back);
@@ -596,7 +630,7 @@ function drawRoom(kit: Kit, s: Inside, r: InsideRoom, colors: InsideColors): voi
 		const l = s.loci.get(t.id)!;
 		if (r.doors.some((x) => x.id === t.id && x.side === t.side)) {
 			// Beside a door: on a stand of its own.
-			turned(t.side, t.u, t.out, 0, 1);
+			turned(t.side, t.u, t.out, t.up - FOOT, 1);
 			kit.box(0, 0, 0, 0.3, 0.05, 0.3, look.other);
 			kit.drum(0, 0.05, 0, 0.09, 0.07, FOOT - 0.09, look.other, 8);
 			kit.box(0, FOOT - 0.04, 0, 0.32, 0.04, 0.32, look.other);
@@ -604,7 +638,30 @@ function drawRoom(kit: Kit, s: Inside, r: InsideRoom, colors: InsideColors): voi
 		turned(t.side, t.u, t.out, t.up, t.size);
 		OBJECTS[l.object]![1](kit, HUES[l.color]!);
 	}
+	for (const b of r.books) {
+		turned(b.side, 0, 0, 0, 1);
+		bookWall(kit, b.wide, () => 0, 1.45, look.other, bookSeed(r.id) + b.side);
+	}
+	if (r.sign) {
+		kit.place(here, yaw, c);
+		const top = r.sign.up + r.sign.high;
+		kit.box(0, top, 0, r.sign.wide + SLIM + 0.06, 0.04, r.sign.wide + SLIM + 0.06, look.other);
+		if (h / c > top + 0.05) kit.drum(0, top + 0.04, 0, 0.012, 0.012, h / c - top - 0.04, look.other, 5);
+	}
+	const lv = levelsOf(s, r);
+	if (r.ups.length > 1) {
+		kit.place(here, yaw, c);
+		drawLevels(kit, lv, look);
+		// Books along the stairs, as high as each flight leaves room.
+		r.ups.slice(1).forEach((up, k) => {
+			turned(1, 0, 0, 0, 1);
+			const from = r.ups[k]!;
+			bookWall(kit, 2 * r.run, (u) => from + ((u + r.run) / (2 * r.run) + 0.12) * (up - from) + 0.15, (r.ups[k + 2] ?? h / c) - 0.25, look.other, bookSeed(r.id) + k);
+		});
+	}
 	for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+		// Where one goes round to the stairs the corners stay free.
+		if (r.ups.length > 1) break;
 		kit.place(toWorld(r, sx * (w / 2 - 0.27 * c), 0, sz * (d / 2 - 0.27 * c)), yaw, c);
 		look.corner(kit, Math.min(1.5, (h / c) * 0.75));
 	}
@@ -747,11 +804,36 @@ export function doorLeaves(s: Inside, doors: Iterable<{ id: string; open: number
 
 // ---------- walking ----------
 
+/** The room's levels in widths of a card, as library.ts knows them. */
+export const levelsOf = (s: Inside, r: InsideRoom): Levels => ({ wide: r.wide / s.card, deep: r.deep / s.card, ups: r.ups, run: r.run });
+
+/** Where the feet are of an eye at `e`: on a floor, a step, or floating at that height (`toEye`: back). */
+export const feetOf = (s: Inside, r: InsideRoom, e: Vec3): Spot => {
+	const q = toRoom(r, e);
+	return { x: q.x / s.card, z: q.z / s.card, up: q.y / s.card - eyeOver(s, r) };
+};
+export const eyeOver = (s: Inside, r: InsideRoom): number => (r.ups.length > 1 ? EYE : Math.min(EYE, (r.high * 0.6) / s.card));
+export const toEye = (s: Inside, r: InsideRoom, p: Spot): Vec3 => toWorld(r, p.x * s.card, (p.up + eyeOver(s, r)) * s.card, p.z * s.card);
+
+/** The eye's way on foot between two places of a room with galleries: along them, up and down the stairs. */
+export function onFoot(s: Inside, r: InsideRoom, a: Vec3, b: Vec3): Camera[] {
+	const lv = levelsOf(s, r);
+	const pts = wayTo(lv, settle(lv, feetOf(s, r, a)), settle(lv, feetOf(s, r, b))).map((p) => toEye(s, r, p));
+	return pts.map((p, i) => {
+		// Looking where one goes; at the end, as before.
+		const [m, n] = i + 1 < pts.length ? [p, pts[i + 1]!] : [pts[i - 1] ?? a, p];
+		const flat = Math.hypot(n.x - m.x, n.z - m.z);
+		if (flat < 1) return lookFrom(p, Math.atan2(p.x - b.x, p.z - b.z), 0, s.card);
+		return lookFrom(p, Math.atan2(m.x - n.x, m.z - n.z), Math.atan2(n.y - m.y, flat) * 0.6, s.card);
+	});
+}
+
 /** Where one stands to take in a room, having come in. */
 export function standIn(s: Inside, id: string): Camera {
 	const r = s.sites.get(id)!;
 	const e = toWorld(r, 0, Math.min(EYE * s.card, r.high * 0.6), r.deep / 2 - 0.4 * s.card);
-	return lookFrom(e, (r.turn * Math.PI) / 2, 0, s.card);
+	// A little upward where the name hangs in the middle.
+	return lookFrom(e, (r.turn * Math.PI) / 2, r.sign ? -0.16 : 0, s.card);
 }
 
 /** The rooms gone through from one to another, both included. */

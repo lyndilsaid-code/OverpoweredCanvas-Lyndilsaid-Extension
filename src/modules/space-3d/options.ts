@@ -36,7 +36,9 @@ export interface SpaceOptions {
 	/** Rooms: the cards on all four walls, or as one grid on the front wall with the doors under it. */
 	roomWalls: "four" | "one";
 	/** Furnished rooms: walked from inside, right behind their doors or in a building with corridors; or islands seen from above. */
-	furnishedAs: "doors" | "building" | "islands";
+	furnishedAs: "doors" | "library" | "building" | "islands";
+	/** Furnished rooms from inside: quiet colors, or full ones. */
+	tones: "calm" | "vivid";
 	/** Furnished rooms from inside: all children of a card together on one piece, in rows. */
 	condensed: boolean;
 	theme: SpaceTheme;
@@ -44,7 +46,7 @@ export interface SpaceOptions {
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, modelAbove: false, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", condensed: false, theme: "mixed", nav: true };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, modelAbove: false, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", tones: "calm", condensed: false, theme: "mixed", nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -73,7 +75,8 @@ export function readSpace(raw: unknown): SpaceOptions {
 		turnSpeed: num("turnSpeed"),
 		walkSpeed: num("walkSpeed"),
 		roomWalls: r.roomWalls === "one" ? "one" : "four",
-		furnishedAs: r.furnishedAs === "building" || r.furnishedAs === "islands" ? r.furnishedAs : "doors",
+		furnishedAs: r.furnishedAs === "library" || r.furnishedAs === "building" || r.furnishedAs === "islands" ? r.furnishedAs : "doors",
+		tones: r.tones === "vivid" ? "vivid" : "calm",
 		condensed: flag("condensed"),
 		theme: SPACE_THEMES.includes(r.theme as SpaceTheme) ? (r.theme as SpaceTheme) : "mixed",
 		nav: flag("nav"),
@@ -89,6 +92,7 @@ const ROOM_WALLS = [
 
 const FURNISHED = [
 	{ id: "doors", icon: "door-closed", label: "space.furnished.doors" },
+	{ id: "library", icon: "book-open", label: "space.furnished.library" },
 	{ id: "building", icon: "hotel", label: "space.furnished.building" },
 	{ id: "islands", icon: "land-plot", label: "space.furnished.islands" },
 ] as const;
@@ -234,6 +238,11 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		panel.choices([
 			{ id: "condensed-off", icon: "armchair", label: t("space.condensed.off"), on: !o.condensed, run: () => host.set({ condensed: false }) },
 			{ id: "condensed-on", icon: "library", label: t("space.condensed.on"), on: o.condensed, run: () => host.set({ condensed: true }) },
+		]);
+		panel.title(t("space.tones"));
+		panel.choices([
+			{ id: "tones-calm", icon: "cloud", label: t("space.tones.calm"), on: o.tones === "calm", run: () => host.set({ tones: "calm" }) },
+			{ id: "tones-vivid", icon: "palette", label: t("space.tones.vivid"), on: o.tones === "vivid", run: () => host.set({ tones: "vivid" }) },
 		]);
 		panel.title(t("space.theme"));
 		panel.choices(SPACE_THEMES.map((x) => ({ id: `theme-${x}`, icon: THEME_ICONS[x], label: t(`space.theme.${x}`), on: o.theme === x, run: () => host.set({ theme: x }) })));

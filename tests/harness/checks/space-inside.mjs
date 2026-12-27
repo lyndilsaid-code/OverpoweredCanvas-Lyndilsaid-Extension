@@ -39,7 +39,7 @@ export async function run(page) {
 	};
 	const loci = () => page.evaluate(() => JSON.stringify([...window.space.inside.loci]));
 	let things = null;
-	for (const o of [{ furnishedAs: "doors" }, { furnishedAs: "building" }, { furnishedAs: "building", condensed: true, theme: "medieval" }, { furnishedAs: "doors", condensed: true, theme: "future" }]) {
+	for (const o of [{ furnishedAs: "doors" }, { furnishedAs: "library" }, { furnishedAs: "library", condensed: true }, { furnishedAs: "building" }, { furnishedAs: "building", condensed: true, theme: "medieval" }, { furnishedAs: "doors", condensed: true, theme: "future" }]) {
 		const name = JSON.stringify(o);
 		await open(o);
 		await rest();
