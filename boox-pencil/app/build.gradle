@@ -27,6 +27,11 @@ android {
     lint { abortOnError false }
 }
 
+configurations.configureEach {
+    // Gone from the public repositories, and only used by the SDK's own permission dialogs.
+    exclude group: "pub.devrel", module: "easypermissions"
+}
+
 dependencies {
     implementation("com.onyx.android.sdk:onyxsdk-pen:1.5.9") {
         exclude group: "com.android.support"
