@@ -28,11 +28,13 @@ export interface SpaceOptions {
 	turnSpeed: number;
 	/** Rooms: how fast you walk and go through doors, in percent. */
 	walkSpeed: number;
+	/** Rooms: the cards on all four walls, or as one grid on the front wall with the doors under it. */
+	roomWalls: "four" | "one";
 	/** The pad of buttons for finding your way. */
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, nav: true };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -58,14 +60,21 @@ export function readSpace(raw: unknown): SpaceOptions {
 		reading: flag("reading"),
 		turnSpeed: num("turnSpeed"),
 		walkSpeed: num("walkSpeed"),
+		roomWalls: r.roomWalls === "one" ? "one" : "four",
 		nav: flag("nav"),
 	};
 }
 
 const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", close: "shrink", cone: "cone", sphere: "orbit" };
 
+const ROOM_WALLS = [
+	{ id: "four", icon: "square", label: "space.walls.four" },
+	{ id: "one", icon: "layout-grid", label: "space.walls.one" },
+] as const;
+
 /** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
 function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; on: boolean; patch: Partial<SpaceOptions> }[] {
+	if (o.mode === "rooms") return ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: w.label, on: o.roomWalls === w.id, patch: { roomWalls: w.id } }));
 	if (o.mode !== "map") return [];
 	return [
 		...SPACE_LAYOUTS.map((l) => ({ id: l, icon: LAYOUT_ICONS[l], label: `space.layout.${l}` as I18nKey, on: o.layout === l, patch: { layout: l, ...(l === "tree" ? {} : { faces: false }) } })),
@@ -122,6 +131,8 @@ export class ModePicker {
 	}
 
 	sync(): void {
+		// The button just pressed is made anew: the keys go on working in the view.
+		if (this.side.contains(this.side.ownerDocument.activeElement)) this.side.closest<HTMLElement>(".opc-3d")?.focus({ preventScroll: true });
 		this.side.empty();
 		for (const v of variants({ ...this.host.options(), mode: this.now })) {
 			const label = this.host.t(v.label);
@@ -145,7 +156,9 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		panel.slider({ id, label: t(key), min, max, step, value: o[id], show: (v) => `${v}${unit}`, change: (v) => host.set({ [id]: v }) });
 	};
 	if (rooms) {
-		// The rooms have no layouts nor blocks: how you move, and how large the cards hang.
+		// The rooms have no blocks: where the cards hang, how you move, and how large they are.
+		panel.title(t("space.walls"));
+		panel.choices(ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: t(w.label), on: o.roomWalls === w.id, run: () => host.set({ roomWalls: w.id }) })));
 		panel.title(t("space.moving"));
 		slider("turnSpeed", "space.turnSpeed", 10, "%");
 		slider("walkSpeed", "space.walkSpeed", 10, "%");

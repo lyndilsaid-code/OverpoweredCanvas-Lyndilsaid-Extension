@@ -98,6 +98,8 @@ export class RoomsView {
 	private trail = new Trail<{ room: string; pose: Pose; near: string | null }>();
 	/** On the way to a place been to: arriving there adds none. */
 	private retracing = false;
+	/** Just come in, not moved yet: while the cards take their sizes you stay where the room is seen best. */
+	private fresh = false;
 	private frame = 0;
 	private last = 0;
 	private panelEl: HTMLElement | null = null;
@@ -144,11 +146,12 @@ export class RoomsView {
 				const n = this.node(id);
 				return n ? plainLine(nodeText(n.getData())) : "";
 			},
-			stored: () => this.stored(),
+			wallsFor: (id) => this.wallsFor(id),
+			oneWall: () => this.oneWall,
 			node: (id) => this.node(id),
 			t: (key, vars) => this.t(key, vars),
 			changed: (scene) => {
-				if (scene === this.scene && !this.passing) this.me = this.inRoom(this.me);
+				if (scene === this.scene && !this.passing) this.me = this.fresh ? this.middle(this.room) : this.inRoom(this.me);
 				this.link();
 				this.draw();
 			},
@@ -234,8 +237,23 @@ export class RoomsView {
 		return this.kids(id).filter((k) => this.parent.get(k) === id);
 	}
 
+	private get oneWall(): boolean {
+		return this.options().roomWalls === "one";
+	}
+
+	/** Where the cards were hung by hand: each arrangement keeps its own. */
 	private stored(): Record<string, string[][]> {
-		return { ...((this.ctx.data.root(this.canvas).get() as { rooms?: Record<string, string[][]> }).rooms ?? {}) };
+		const root = this.ctx.data.root(this.canvas).get() as { rooms?: Record<string, string[][]>; roomsOneWall?: Record<string, string[][]> };
+		return { ...((this.oneWall ? root.roomsOneWall : root.rooms) ?? {}) };
+	}
+
+	/** A room's cards, wall by wall. */
+	private wallsFor(id: string): string[][] {
+		const kids = this.kidsOf(id);
+		const stored = this.stored()[id];
+		if (!this.oneWall) return wallsOf(kids, stored);
+		const order = (stored?.[0] ?? []).filter((k) => kids.includes(k));
+		return [[...order, ...kids.filter((k) => !order.includes(k))], [], [], []];
 	}
 
 	private titleOf(id: string): string {
@@ -325,6 +343,16 @@ export class RoomsView {
 		this.picker.sync();
 		if ("nav" in patch) this.syncPad();
 		if (patch.cardWidth !== undefined) this.refresh();
+		if (patch.roomWalls) {
+			// The same room hung the other way, seen from its middle; the presentation goes on from its card.
+			this.trail = new Trail();
+			this.enter(this.roomId, null);
+			if (this.present) {
+				this.present.order = this.readingOrder();
+				this.present.bar.sync();
+				this.travel();
+			}
+		}
 	}
 
 	// ---------- finding your way ----------
@@ -364,7 +392,7 @@ export class RoomsView {
 		if (this.passing) return;
 		const mother = this.roomId;
 		if (this.above(mother)) this.goThrough(BACK_ID, () => this.walkTo(mother));
-		else this.walkPath([{ me: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 }]);
+		else this.walkPath([{ me: this.middle(this.room), yaw: 0, pitch: 0 }]);
 	}
 
 	/** To its first child: into its room, up to the card. */
@@ -473,7 +501,7 @@ export class RoomsView {
 
 	/** A room's cards as they hang: wall after wall. */
 	private hung(id: string): string[] {
-		return wallsOf(this.kidsOf(id), this.stored()[id]).flat();
+		return this.wallsFor(id).flat();
 	}
 
 	private readingOrder(): string[] {
@@ -540,11 +568,12 @@ export class RoomsView {
 		this.aim = null;
 		this.go = null;
 		this.passing = false;
-		// In the middle of the room, facing the front wall, or the door you came through.
-		this.me = { x: 0, y: 0, z: 0 };
+		// Facing the front wall, or the door you came through.
+		this.me = from ? { x: 0, y: 0, z: 0 } : this.middle(this.room);
 		const door = from ? this.scene.door(from) : undefined;
 		this.yaw = door ? wallYaw(door.wall) : 0;
 		this.pitch = 0;
+		this.fresh = !from;
 		this.syncBar();
 		this.draw();
 		if (stop) this.mark();
@@ -654,7 +683,7 @@ export class RoomsView {
 				? [pose(130, face), pose(far, face, Math.max(room.H / 2, there.v))]
 				: id === BACK_ID
 					? [pose(130, face + Math.PI), pose(480, face + Math.PI), pose(far, face, Math.max(room.H / 2, there.v))]
-					: [pose(130, face + Math.PI), { me: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 }];
+					: [pose(130, face + Math.PI), { me: this.middle(room), yaw: 0, pitch: 0 }];
 			this.walkPath(keys.map((k) => carryBack(o.pass, k)), () => {
 				this.passing = false;
 				if (this.opening) this.opening.want = 0;
@@ -723,6 +752,15 @@ export class RoomsView {
 		return { x: Math.max(-h, Math.min(h, p.x)), y: Math.max(-v, Math.min(v, p.y)), z: Math.max(-h, Math.min(h, p.z)) };
 	}
 
+	/** Where you stand to take a room in: its middle, or far enough back to see the one wall that has everything. */
+	private middle(room: Room): Vec3 {
+		if (!this.oneWall) return { x: 0, y: 0, z: 0 };
+		const on = room.boards.filter((b) => b.wall === 0);
+		const wide = Math.max(0, ...on.map((b) => Math.abs(b.u - room.S / 2)), ...on.map((b) => Math.abs(b.u + b.w - room.S / 2))) * 2 + 120;
+		const far = Math.max((room.H * this.focal()) / (this.stage.clientHeight || 600), (wide * this.focal()) / (this.stage.clientWidth || 800));
+		return { x: 0, y: 0, z: Math.max(0, Math.min(room.S / 2 - KEEP_OFF, far - room.S / 2)) };
+	}
+
 	private focal(): number {
 		return Math.max(300, Math.min(this.stage.clientWidth || 800, this.stage.clientHeight || 600)) * 0.9;
 	}
@@ -784,6 +822,7 @@ export class RoomsView {
 		const to: Pose = { me, yaw: wallYaw(s.wall), pitch: clampPitch(Math.atan2(mid.y - me.y, d)) };
 		if (animate) return this.walkPath([to]);
 		Object.assign(this, to);
+		this.fresh = false;
 		this.draw();
 	}
 
@@ -805,6 +844,7 @@ export class RoomsView {
 	}
 
 	private loop(): void {
+		this.fresh = false;
 		if (this.frame || this.destroyed) return;
 		this.last = 0;
 		// Moving: the browser keeps the cards as pictures; at rest they are drawn sharp again.
@@ -956,6 +996,7 @@ export class RoomsView {
 			this.yaw = keep.yaw;
 			this.pitch = keep.pitch;
 			this.me = this.inRoom(this.me);
+			this.fresh = false;
 			this.draw();
 		}
 		if (this.present) {
@@ -985,7 +1026,7 @@ export class RoomsView {
 		const id = this.lifted;
 		if (!id) return;
 		const hit = hitWall(this.me, this.rayAt(x, y), this.room.S, this.room.H);
-		if (!hit) return;
+		if (!hit || (this.oneWall && hit.wall)) return;
 		const idx = dropIndex(this.room, hit.wall, hit.u, hit.v, id);
 		const walls = moveCard(this.room.walls, id, hit.wall, idx);
 		if (JSON.stringify(walls) === JSON.stringify(this.room.walls)) return;
@@ -1001,7 +1042,7 @@ export class RoomsView {
 		this.scene.cards.get(id)?.el.removeClass("is-lifted");
 		const all = this.stored();
 		all[this.roomId] = this.room.walls.map((w) => [...w]);
-		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ rooms: all } as never));
+		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ [this.oneWall ? "roomsOneWall" : "rooms"]: all } as never));
 	}
 
 	// ---------- fingers, mouse, keys ----------
@@ -1102,11 +1143,12 @@ export class RoomsView {
 	}
 
 	private tap(x: number, y: number): void {
-		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card, .opc-room-leaf");
+		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card, .opc-room-leaf, .opc-room-plate");
 		const id = hit?.dataset.id;
 		if (!id) return this.stepTo(x, y);
 		if (id === BACK_ID) return this.goBack();
-		if (this.scene.door(id)) return this.goThrough(id);
+		// On one wall a card with children is read like any other: its door is the one under the grid.
+		if (this.scene.door(id) && !(this.oneWall && hit.hasClass("opc-room-card"))) return this.goThrough(id);
 		const now = performance.now();
 		const again = this.lastTap.id === id && now - this.lastTap.t < 400;
 		this.lastTap = { id, t: now };
@@ -1141,7 +1183,7 @@ export class RoomsView {
 				this.goBack();
 				break;
 			case "Home":
-				if (!this.passing) this.walkPath([{ me: { x: 0, y: 0, z: 0 }, yaw: this.yaw, pitch: 0 }]);
+				if (!this.passing) this.walkPath([{ me: this.middle(this.room), yaw: this.yaw, pitch: 0 }]);
 				break;
 			case "Enter":
 				this.showOnBoard(this.near);

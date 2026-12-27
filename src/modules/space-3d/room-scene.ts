@@ -12,7 +12,7 @@ import { NEAR, axes, project, type Camera } from "./camera";
 import { cssOf, type BlockPaint } from "./colors";
 import type { FaceSize } from "./face-size";
 import type { Vec3 } from "./layout";
-import { HALL, WALLS, fromWall, layoutRoom, quadMatrix, wallCorners, wallPoint, wallsOf, type Room, type Slot } from "./rooms";
+import { HALL, WALLS, fromWall, layoutOneWall, layoutRoom, quadMatrix, wallCorners, wallPoint, type Room, type Slot } from "./rooms";
 
 const GAP = 40;
 const MARGIN = 110;
@@ -38,7 +38,10 @@ export interface SceneHost {
 	titleOf(id: string): string;
 	/** Its first line, whole. */
 	nameOf(id: string): string;
-	stored(): Record<string, string[][]>;
+	/** A room's cards, wall by wall. */
+	wallsFor(id: string): string[][];
+	/** All cards on the front wall, the doors in a row under them. */
+	oneWall(): boolean;
 	node(id: string): CanvasNodeLike | undefined;
 	t(key: I18nKey, vars?: Record<string, string>): string;
 	/** The room's sizes changed: draw again. */
@@ -100,6 +103,8 @@ export class RoomScene {
 	readonly cards = new Map<string, Face>();
 	/** The door leaves, by the card they lead to. */
 	readonly leaves = new Map<string, Face>();
+	/** The name plates over the doors (all cards on one wall). */
+	private plates = new Map<string, Face>();
 	room: Room;
 	/** Every card filled and measured: its door may open. */
 	ready = false;
@@ -113,6 +118,7 @@ export class RoomScene {
 	private frame = 0;
 	private timer = 0;
 	private readonly limit: number;
+	private readonly one: boolean;
 	private readonly grown = new ResizeObserver((all) => {
 		for (const e of all) if (e.contentRect.width) measures.get((e.target as HTMLElement).closest<HTMLElement>(".opc-room-card")!)?.();
 	});
@@ -125,6 +131,7 @@ export class RoomScene {
 	) {
 		this.owner.load();
 		this.el = parent.createDiv({ cls: "opc-room-cards" });
+		this.one = host.oneWall();
 		const { paint } = host;
 		const base = paint.read("var(--background-primary)", [1, 1, 1]);
 		const second = paint.read("var(--background-secondary)", [0.95, 0.95, 0.95]);
@@ -145,8 +152,7 @@ export class RoomScene {
 			side: cssOf(blend(blend(faint, color, 0.3), [0, 0, 0], 0.2)),
 			frame: cssOf(blend(faint, color, 0.75)),
 		};
-		const kids = host.kidsOf(id);
-		const walls = wallsOf(kids, host.stored()[id]);
+		const walls = host.wallsFor(id);
 		if (id !== HALL) this.make(id, "is-title");
 		// The front wall first: the one you see coming in.
 		for (const k of [0, 1, 3, 2]) for (const c of walls[k]!) this.make(c, "");
@@ -185,7 +191,7 @@ export class RoomScene {
 	// ---------- the elements ----------
 
 	private leaf(id: string, count: string, icon: string): void {
-		const el = this.el.createDiv({ cls: "opc-room-leaf", attr: { "data-id": id, "aria-label": this.host.t(id === BACK_ID ? "space.back" : "space.door") } });
+		const el = this.el.createDiv({ cls: `opc-room-leaf${this.one ? " is-arched" : ""}`, attr: { "data-id": id, "aria-label": this.host.t(id === BACK_ID ? "space.back" : "space.door") } });
 		const n = this.host.node(id);
 		const look = n && this.host.paint.of(n);
 		if (look?.own) el.style.setProperty("--opc-room-door", cssOf(look.edge));
@@ -212,16 +218,22 @@ export class RoomScene {
 		let mini: HTMLElement | null = null;
 		if (kids.length) {
 			// A box: what its room holds, small, as the grid shows a card's own grid.
-			el.addClass("is-door");
-			mini = createDiv({ cls: "opc-room-mini" });
-			for (const k of kids.slice(0, MINI_MAX)) {
-				const c = host.node(k);
-				const cell = mini.createDiv({ cls: "opc-room-mini-cell", text: host.nameOf(k), attr: { dir: "auto" } });
-				cell.toggleClass("is-long", (cell.textContent ?? "").length > 48);
-				const look = c && host.paint.of(c);
-				if (look?.own) cell.style.borderColor = cssOf(look.edge);
+			if (this.one) {
+				// Its door is under the grid, with its name over it.
+				const plate = this.el.createDiv({ cls: "opc-room-plate", text: host.nameOf(id), attr: { dir: "auto", "data-id": id } });
+				this.plates.set(id, { el: plate, h: 0, k: 1, last: "", shown: true, edge: "" });
+			} else {
+				el.addClass("is-door");
+				mini = createDiv({ cls: "opc-room-mini" });
+				for (const k of kids.slice(0, MINI_MAX)) {
+					const c = host.node(k);
+					const cell = mini.createDiv({ cls: "opc-room-mini-cell", text: host.nameOf(k), attr: { dir: "auto" } });
+					cell.toggleClass("is-long", (cell.textContent ?? "").length > 48);
+					const look = c && host.paint.of(c);
+					if (look?.own) cell.style.borderColor = cssOf(look.edge);
+				}
+				if (kids.length > MINI_MAX) mini.createDiv({ cls: "opc-room-mini-more", text: `+${kids.length - MINI_MAX}` });
 			}
-			if (kids.length > MINI_MAX) mini.createDiv({ cls: "opc-room-mini-more", text: `+${kids.length - MINI_MAX}` });
 			this.leaf(id, String(kids.length), "door-open");
 		}
 		this.waiting++;
@@ -278,12 +290,15 @@ export class RoomScene {
 		const cardWidth = this.host.cardWidth();
 		const title = this.cards.get(this.id);
 		const back = this.cards.get(BACK_ID);
-		const room = layoutRoom(walls, (c) => this.cards.get(c)?.h ?? 80, { cardWidth, gap: GAP, margin: MARGIN }, {
+		const heightOf = (c: string) => this.cards.get(c)?.h ?? 80;
+		const sizes = { cardWidth, gap: GAP, margin: MARGIN };
+		const extras = {
 			title: title && { id: this.id, w: this.titleWidth(), h: title.h },
 			back: back && { id: BACK_ID, w: cardWidth, h: back.h },
-			isDoor: (c) => this.leaves.has(c),
-			wide: (c) => this.wide(c),
-		});
+			isDoor: (c: string) => this.leaves.has(c),
+			wide: (c: string) => this.wide(c),
+		};
+		const room = this.one ? layoutOneWall(walls.flat(), heightOf, sizes, extras) : layoutRoom(walls, heightOf, sizes, extras);
 		const size = (f: Face | undefined, s: Slot) => {
 			if (!f) return;
 			f.el.style.width = `${s.w / f.k}px`;
@@ -292,6 +307,7 @@ export class RoomScene {
 		};
 		for (const s of [...room.slots, room.title, room.back]) if (s) size(this.cards.get(s.id), s);
 		for (const d of room.doors) size(this.leaves.get(d.id), d);
+		for (const p of room.plates ?? []) size(this.plates.get(p.id), p);
 		return room;
 	}
 
@@ -390,6 +406,7 @@ export class RoomScene {
 		for (const s of this.room.slots) put(this.cards.get(s.id), s, CARD_OFF);
 		put(this.cards.get(this.id), this.room.title, CARD_OFF);
 		put(this.cards.get(BACK_ID), this.room.back, CARD_OFF);
+		for (const p of this.room.plates ?? []) put(this.plates.get(p.id), p, BOARD_OFF + 3);
 		for (const d of this.room.doors) if (d.id !== skip) put(this.leaves.get(d.id), d, BOARD_OFF + 3);
 	}
 

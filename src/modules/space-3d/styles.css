@@ -204,7 +204,7 @@ body.opc-mod-space-3d .opc-room-layer.is-front {
 body.opc-mod-space-3d .opc-room-cards.is-out {
 	visibility: hidden;
 }
-body.opc-mod-space-3d .opc-3d :is(.opc-room-card, .opc-room-leaf) {
+body.opc-mod-space-3d .opc-3d :is(.opc-room-card, .opc-room-leaf, .opc-room-plate) {
 	position: absolute;
 	left: 0;
 	top: 0;
@@ -217,10 +217,11 @@ body.opc-mod-space-3d .opc-3d :is(.opc-room-card, .opc-room-leaf) {
 	overflow: hidden;
 }
 body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-card,
-body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-leaf {
+body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-leaf,
+body.opc-mod-space-3d .opc-room-layer.is-behind .opc-room-plate {
 	pointer-events: none;
 }
-body.opc-mod-space-3d .opc-3d-stage.is-moving :is(.opc-room-card, .opc-room-leaf) {
+body.opc-mod-space-3d .opc-3d-stage.is-moving :is(.opc-room-card, .opc-room-leaf, .opc-room-plate) {
 	will-change: transform;
 }
 body.opc-mod-space-3d .opc-3d .opc-room-card {
@@ -289,6 +290,32 @@ body.opc-mod-space-3d .opc-room-leaf::before {
 body.opc-mod-space-3d .opc-room-leaf::after {
 	bottom: 6%;
 	height: 38%;
+}
+/* All cards on one wall: its doors are arched, with one round window, and carry a name plate. */
+body.opc-mod-space-3d .opc-3d .opc-room-leaf.is-arched {
+	border-radius: 999px 999px 0 0;
+}
+body.opc-mod-space-3d .opc-room-leaf.is-arched::before {
+	inset-inline: 22%;
+	top: 9%;
+	height: auto;
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--background-primary) 70%, transparent);
+}
+body.opc-mod-space-3d .opc-3d .opc-room-plate {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 8px;
+	font-size: 17px;
+	line-height: 19px;
+	font-weight: var(--font-semibold);
+	text-align: center;
+	color: var(--text-normal);
+	background: var(--background-primary);
+	border: 2px solid var(--text-faint);
+	border-radius: 4px;
 }
 body.opc-mod-space-3d .opc-room-leaf-sign {
 	position: absolute;
