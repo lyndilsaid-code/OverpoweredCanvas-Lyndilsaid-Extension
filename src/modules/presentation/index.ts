@@ -73,6 +73,7 @@ interface PresentationSettings {
 	zoomGridLineColor: string;
 	zoomGridLineStyle: "solid" | "dashed" | "dotted";
 	zoomGridGroupLine: number;
+	zoomGridClear: boolean;
 	/** Table of contents: a lasso that picked cards opens their menu at once. */
 	tocLassoMenu: boolean;
 	/** Table of contents: outline thickness of groups and sub-groups (px), unless a group has its own. */
@@ -147,6 +148,7 @@ const ZG_KEYS = [
 	["zoomGridLineColor", "lineColor"],
 	["zoomGridLineStyle", "lineStyle"],
 	["zoomGridGroupLine", "groupLine"],
+	["zoomGridClear", "clear"],
 ] as const satisfies readonly (readonly [keyof PresentationSettings, keyof ZoomGridOptions])[];
 type ZoomGridSettings = Pick<PresentationSettings, (typeof ZG_KEYS)[number][0]>;
 const fromZoomGridSettings = (s: Readonly<ZoomGridSettings>): Required<ZoomGridOptions> => readZoomGrid(Object.fromEntries(ZG_KEYS.map(([key, name]) => [name, s[key]])));
@@ -185,7 +187,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, zoomGridClear: true, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);

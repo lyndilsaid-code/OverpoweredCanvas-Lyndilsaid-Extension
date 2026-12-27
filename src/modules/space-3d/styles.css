@@ -48,13 +48,6 @@ body.opc-mod-space-3d .opc-3d-tools .is-active {
 	color: var(--text-on-accent);
 	background: var(--interactive-accent);
 }
-body.opc-mod-space-3d .opc-3d-modes {
-	display: flex;
-	gap: 2px;
-	padding-inline-end: var(--size-4-1);
-	margin-inline-end: var(--size-4-1);
-	border-inline-end: 1px solid var(--background-modifier-border);
-}
 /* Presenting: the bar at the foot, wide enough for a finger. */
 body.opc-mod-space-3d .opc-3d-present-bar {
 	position: absolute;
@@ -334,4 +327,118 @@ body.opc-mod-space-3d .opc-3d .opc-room-back {
 body.opc-mod-space-3d .opc-3d .opc-room-card.is-lifted {
 	outline: 3px solid var(--interactive-accent);
 	box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* The mode: one button, its list, and the variants of the mode beside it. */
+body.opc-mod-space-3d .opc-3d-picker {
+	position: relative;
+}
+body.opc-mod-space-3d .opc-3d-tools .opc-3d-mode {
+	gap: 2px;
+	width: auto;
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+body.opc-mod-space-3d .opc-3d-mode > span {
+	display: flex;
+}
+body.opc-mod-space-3d .opc-3d-mode-open {
+	--icon-size: 12px;
+}
+body.opc-mod-space-3d .opc-3d-modes {
+	display: none;
+	position: absolute;
+	z-index: 6;
+	top: calc(100% + 6px);
+	right: 0;
+	width: max-content;
+	max-width: min(420px, 90vw);
+	max-height: 70vh;
+	overflow-y: auto;
+	flex-direction: column;
+	gap: 2px;
+	padding: var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 12px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-space-3d .opc-3d-modes.is-open {
+	display: flex;
+}
+body.opc-mod-space-3d .opc-3d-modes button {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	height: auto;
+	min-height: 40px;
+	padding: var(--size-4-1) var(--size-4-3);
+	text-align: start;
+	white-space: normal;
+	border: none;
+	box-shadow: none;
+	background: transparent;
+}
+body.opc-mod-space-3d .opc-3d-modes button > span:first-child {
+	display: flex;
+}
+body.opc-mod-space-3d .opc-3d-modes button.is-active {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+body.opc-mod-space-3d .opc-3d-variants {
+	display: flex;
+	gap: 2px;
+	padding-inline-end: var(--size-4-1);
+	margin-inline-end: var(--size-4-1);
+	border-inline-end: 1px solid var(--background-modifier-border);
+}
+/* Finding your way: a pad at the lower right, for a finger or a pen. */
+body.opc-mod-space-3d .opc-3d-nav {
+	position: absolute;
+	z-index: 4;
+	right: var(--size-4-3);
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	display: grid;
+	grid-template-columns: repeat(4, 40px);
+	padding: var(--size-4-1);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 14px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-space-3d .opc-3d-nav .clickable-icon {
+	height: 40px;
+	justify-content: center;
+}
+body.opc-mod-space-3d .opc-3d-nav .clickable-icon:disabled {
+	opacity: 0.3;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d.is-presenting .opc-3d-nav {
+	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+/* The arrows under the card looked at. */
+body.opc-mod-space-3d .opc-3d-arrows {
+	position: absolute;
+	z-index: 4;
+	left: 0;
+	top: 0;
+	display: flex;
+	justify-content: space-between;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d-arrows .clickable-icon {
+	min-width: 40px;
+	min-height: 40px;
+	justify-content: center;
+	pointer-events: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 50%;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-space-3d .opc-3d-arrows .opc-3d-arrow-child {
+	margin-inline-start: auto;
 }

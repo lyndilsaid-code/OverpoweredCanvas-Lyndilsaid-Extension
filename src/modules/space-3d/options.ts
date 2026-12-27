@@ -28,9 +28,11 @@ export interface SpaceOptions {
 	turnSpeed: number;
 	/** Rooms: how fast you walk and go through doors, in percent. */
 	walkSpeed: number;
+	/** The pad of buttons for finding your way. */
+	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100 };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -42,7 +44,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		const [min, max] = SPACE_LIMITS[k];
 		return typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d[k];
 	};
-	const flag = (k: "autoSpin" | "faces" | "reading") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
+	const flag = (k: "autoSpin" | "faces" | "reading" | "nav") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
@@ -56,23 +58,81 @@ export function readSpace(raw: unknown): SpaceOptions {
 		reading: flag("reading"),
 		turnSpeed: num("turnSpeed"),
 		walkSpeed: num("walkSpeed"),
+		nav: flag("nav"),
 	};
 }
 
 const LAYOUT_ICONS: Record<SpaceLayout, string> = { tree: "trees", close: "shrink", cone: "cone", sphere: "orbit" };
 
-/** The ways on the view's bar, the one shown lit. */
-export function modeButtons(parent: HTMLElement, now: SpaceMode, t: (key: I18nKey) => string, go: (mode: SpaceMode) => void): void {
-	const box = parent.createDiv({ cls: "opc-3d-modes" });
-	for (const m of SPACE_MODES) {
-		const label = t(MODE_LABELS[m]);
-		const b = box.createEl("button", { cls: `clickable-icon opc-3d-to-${m}`, attr: { "aria-label": label, title: label, "aria-pressed": String(m === now) } });
-		b.toggleClass("is-active", m === now);
-		setIcon(b, MODE_ICONS[m]);
-		b.addEventListener("click", (e) => {
+/** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
+function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; on: boolean; patch: Partial<SpaceOptions> }[] {
+	if (o.mode !== "map") return [];
+	return [
+		...SPACE_LAYOUTS.map((l) => ({ id: l, icon: LAYOUT_ICONS[l], label: `space.layout.${l}` as I18nKey, on: o.layout === l, patch: { layout: l, ...(l === "tree" ? {} : { faces: false }) } })),
+		{ id: "faces", icon: "boxes", label: "space.faces.kids", on: o.faces, patch: { faces: !o.faces, ...(o.faces ? {} : { layout: "tree" as const }) } },
+	];
+}
+
+/** The mode on the view's bar: one button that opens the list of all of them, and beside it the variants of this one. */
+export class ModePicker {
+	private button: HTMLButtonElement;
+	private list: HTMLElement;
+	private side: HTMLElement;
+
+	constructor(
+		parent: HTMLElement,
+		private readonly now: SpaceMode,
+		private readonly host: { t(key: I18nKey): string; options(): SpaceOptions; set(patch: Partial<SpaceOptions>): void; go(mode: SpaceMode): void },
+	) {
+		const { t } = host;
+		const box = parent.createDiv({ cls: "opc-3d-picker" });
+		const label = `${t("space.modes")}: ${t(MODE_LABELS[now])}`;
+		this.button = box.createEl("button", { cls: "clickable-icon opc-3d-mode", attr: { "aria-label": label, title: label, "aria-expanded": "false" } });
+		setIcon(this.button.createSpan(), MODE_ICONS[now]);
+		setIcon(this.button.createSpan({ cls: "opc-3d-mode-open" }), "chevron-down");
+		this.button.addEventListener("click", (e) => {
 			e.stopPropagation();
-			if (m !== now) go(m);
+			this.open(!this.isOpen);
 		});
+		this.list = box.createDiv({ cls: "opc-3d-modes", attr: { role: "menu" } });
+		for (const m of SPACE_MODES) {
+			const b = this.list.createEl("button", { cls: `opc-3d-to-${m}`, attr: { role: "menuitemradio", "aria-checked": String(m === now) } });
+			b.toggleClass("is-active", m === now);
+			setIcon(b.createSpan(), MODE_ICONS[m]);
+			b.createSpan({ text: t(MODE_LABELS[m]) });
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				this.open(false);
+				if (m !== now) host.go(m);
+			});
+		}
+		// A tap anywhere else closes the list.
+		parent.closest(".opc-3d")?.addEventListener("pointerdown", (e) => !box.contains(e.target as Node) && this.open(false), true);
+		this.side = parent.createDiv({ cls: "opc-3d-variants" });
+		this.sync();
+	}
+
+	get isOpen(): boolean {
+		return this.list.hasClass("is-open");
+	}
+
+	open(on: boolean): void {
+		this.list.toggleClass("is-open", on);
+		this.button.setAttribute("aria-expanded", String(on));
+	}
+
+	sync(): void {
+		this.side.empty();
+		for (const v of variants({ ...this.host.options(), mode: this.now })) {
+			const label = this.host.t(v.label);
+			const b = this.side.createEl("button", { cls: `clickable-icon opc-3d-variant-${v.id}`, attr: { "aria-label": label, title: label, "aria-pressed": String(v.on) } });
+			b.toggleClass("is-active", v.on);
+			setIcon(b, v.icon);
+			b.addEventListener("click", (e) => {
+				e.stopPropagation();
+				this.host.set(v.patch);
+			});
+		}
 	}
 }
 
