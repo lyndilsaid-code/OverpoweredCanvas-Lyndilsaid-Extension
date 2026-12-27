@@ -27,7 +27,8 @@ import { CUT, SpaceGL } from "./gl";
 import { TOP, branchOf, layoutSpace, pathTo, type Placed, type Vec3 } from "./layout";
 import { cityShapes, HUES, layoutCity, type Building, type City } from "./city";
 import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3 } from "./house";
-import { modeButtons, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
+import { CardArrows, NavPad, Trail, type NavAct } from "./nav";
+import { ModePicker, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, sidesOf, type Side } from "./present";
 import { furnishedShapes, layoutFurnished, needsNear, type Furnished } from "./furnished";
 import { logError } from "../../core/log";
@@ -103,6 +104,12 @@ export class SpaceView {
 	private present: { bar: PresentBar; order: string[]; dist: number; turns: number } | null = null;
 	/** How far a card is shown from while presenting, before the zoom. */
 	private near = 0;
+	private picker!: ModePicker;
+	private pad: NavPad | null = null;
+	private arrows: CardArrows;
+	private trail = new Trail<{ cam: Camera; focus: string | null }>();
+	/** Where the next flight ends, instead of where it would (a place been to, a spot on the floor). */
+	private arrival: Camera | null = null;
 	private spots = new Map<string, HTMLElement>();
 	private background: Rgb = [1, 1, 1];
 	private size = 0;
@@ -153,6 +160,7 @@ export class SpaceView {
 			this.stale = true;
 			this.later();
 		});
+		this.arrows = new CardArrows(this.el, (k, v) => this.t(k, v), () => this.up(), () => this.down());
 		if (!this.gl.ok) this.stage.createDiv({ cls: "opc-3d-empty", text: this.t("space.noGraphics") });
 		this.paint = new BlockPaint(ctx, this.faces, this.el);
 		this.background = this.paint.read("var(--background-primary)", [1, 1, 1]);
@@ -164,6 +172,7 @@ export class SpaceView {
 		this.rebuild();
 		this.home(false);
 		if (this.start && this.placed.pos.has(this.start)) this.focusOn(this.start, false);
+		this.syncPad();
 		if (this.options().autoSpin) this.spinLoop();
 		this.el.focus({ preventScroll: true });
 		let first = true;
@@ -215,15 +224,13 @@ export class SpaceView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
-		modeButtons(tools, this.options().mode, (k) => this.t(k), (m) => this.go(m, this.focus));
+		this.picker = new ModePicker(tools, this.options().mode, { t: (k) => this.t(k), options: () => this.options(), set: (patch) => this.change(patch), go: (m) => this.go(m, this.focus) });
+		this.button(tools, "nav-toggle", "compass", this.t("space.nav.toggle"), () => this.change({ nav: !this.options().nav }));
 		this.button(tools, "present", "presentation", this.t("space.present"), () => this.togglePresent());
 		this.button(tools, "options", "sliders-horizontal", this.t("space.options"), () => this.togglePanel());
 		this.button(tools, "spin", "rotate-3d", this.t("space.spin"), () => this.toggleSpin());
-		this.button(tools, "up", "corner-left-up", this.t("space.up"), () => this.up());
 		this.button(tools, "home", "maximize", this.t("space.home"), () => this.home(true));
 		this.button(tools, "board", "locate", this.t("space.board"), () => this.showOnBoard(this.focus));
-		this.button(tools, "zoom-out", "zoom-out", this.t("space.zoomOut"), () => this.zoomBy(1.35));
-		this.button(tools, "zoom-in", "zoom-in", this.t("space.zoomIn"), () => this.zoomBy(1 / 1.35));
 		this.button(tools, "close", "x", this.t("space.close"), () => this.close());
 		this.syncBar();
 	}
@@ -231,6 +238,7 @@ export class SpaceView {
 	private syncBar(): void {
 		this.el.querySelector(".opc-3d-spin")?.toggleClass("is-active", this.options().autoSpin);
 		this.present?.bar.sync();
+		this.pad?.sync();
 		const path = this.el.querySelector<HTMLElement>(".opc-3d-path");
 		if (!path) return;
 		path.empty();
@@ -266,17 +274,21 @@ export class SpaceView {
 		renderSpacePanel(this.panelEl, {
 			t: (k) => this.t(k),
 			options: () => this.options(),
-			set: (patch) => {
-				this.setOptions(patch);
-				this.fillPanel();
-				this.applyOptions(patch);
-			},
+			set: (patch) => this.change(patch),
 			close: () => this.togglePanel(),
 		});
 	}
 
+	private change(patch: Partial<SpaceOptions>): void {
+		this.setOptions(patch);
+		this.fillPanel();
+		this.picker.sync();
+		this.applyOptions(patch);
+	}
+
 	private applyOptions(patch: Partial<SpaceOptions>): void {
 		if ("reading" in patch) this.showReading();
+		if ("nav" in patch) this.syncPad();
 		if ("layout" in patch || "faces" in patch || "cardWidth" in patch || "levelGap" in patch) {
 			const from = new Map(this.pos);
 			this.spins.clear();
@@ -285,6 +297,131 @@ export class SpaceView {
 			if (this.focus) this.focusOn(this.focus, true);
 			else this.home(true);
 		} else this.later();
+	}
+
+	// ---------- finding your way ----------
+
+	private syncPad(): void {
+		const on = this.options().nav;
+		this.el.querySelector(".opc-3d-nav-toggle")?.toggleClass("is-active", on);
+		if (on) this.pad ??= new NavPad(this.el, (k) => this.t(k), (act) => this.find(act), (act) => this.canFind(act));
+		else {
+			this.pad?.destroy();
+			this.pad = null;
+		}
+	}
+
+	private canFind(act: NavAct): boolean {
+		if (act === "back" || act === "on") return this.trail.can(act === "back" ? -1 : 1);
+		if (act === "mother") return !!this.focus;
+		return act !== "child" || !!this.firstChild();
+	}
+
+	private find(act: NavAct): void {
+		const to = this.fly?.keys.at(-1) ?? this.cam;
+		if (act === "back" || act === "on") this.retrace(act === "back" ? -1 : 1);
+		else if (act === "mother") this.up();
+		else if (act === "child") this.down();
+		else if (act === "left" || act === "right") this.flyTo({ ...to, yaw: to.yaw + (act === "left" ? 1 : -1) * (Math.PI / 4) }, this.pos, true);
+		else this.flyTo({ ...to, dist: Math.max(150, Math.min(200000, to.dist * (act === "nearer" ? 1 / 1.35 : 1.35))) }, this.pos, true);
+	}
+
+	/** Back the way you came, or on along it again. */
+	private retrace(by: 1 | -1): void {
+		const place = this.trail.go(by);
+		if (!place) return;
+		this.arrival = place.cam;
+		if (place.focus && this.placed.pos.has(place.focus)) this.focusOn(place.focus, true);
+		else this.home(true);
+	}
+
+	/** Where the view stands now is the last place of the way walked. */
+	private mark(cam: Camera): void {
+		const width = this.options().cardWidth;
+		this.trail.add({ cam: { ...cam }, focus: this.focus }, (a, b) => a.focus === b.focus && Math.hypot(a.cam.target.x - b.cam.target.x, a.cam.target.y - b.cam.target.y, a.cam.target.z - b.cam.target.z) < width && (!this.house || Math.hypot(eye(a.cam).x - eye(b.cam).x, eye(a.cam).z - eye(b.cam).z) < width * 1.5));
+		this.pad?.sync();
+	}
+
+	private firstChild(): string | undefined {
+		return this.focus ? this.tree.kids(this.focus).find((k) => this.placed.parent.get(k) === this.focus) : this.tree.tops[0];
+	}
+
+	private down(): void {
+		const k = this.firstChild();
+		if (k) this.focusOn(k, true);
+	}
+
+	/** Where a card shows, in pixels of the stage: its corners' bounds. */
+	private boxOf(id: string): { l: number; t: number; r: number; b: number } | null {
+		const p = this.pos.get(id);
+		const h = this.blocks.get(id)?.half;
+		if (!p || !h) return null;
+		const [w, high] = [this.stage.clientWidth || 800, this.stage.clientHeight || 600];
+		const ax = axes(this.cam);
+		const e = eye(this.cam);
+		const out = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+		for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+			const q = project({ x: p.x + x * h.x, y: p.y + y * h.y, z: p.z + z * h.z }, this.cam, w / 2, high / 2, this.focal(), ax, e);
+			if (!q) return null;
+			out.l = Math.min(out.l, q.x);
+			out.r = Math.max(out.r, q.x);
+			out.t = Math.min(out.t, q.y);
+			out.b = Math.max(out.b, q.y);
+		}
+		return out;
+	}
+
+	private placeArrows(): void {
+		const box = this.focus && !this.fly ? this.boxOf(this.focus) : null;
+		const [w, h] = [this.stage.clientWidth || 800, this.stage.clientHeight || 600];
+		if (!box || box.r < 0 || box.l > w || box.b < 0 || box.t > h) return this.arrows.hide();
+		const p = this.placed.parent.get(this.focus!);
+		const k = this.firstChild();
+		const top = this.stage.offsetTop;
+		this.arrows.show({ l: box.l, r: box.r, b: box.b + top }, { w, h: h + top }, p && p !== TOP ? this.titleOf(p) : null, k ? this.titleOf(k) : null);
+	}
+
+	/**
+	 * A tap on the floor of a room: the eye goes to stand there and looks at the card it was looking at;
+	 * gone round a tower, at the card nearest to it on the side you then see.
+	 */
+	private stepTo(x: number, y: number): void {
+		if (!this.house || !this.focus) return;
+		const { e, dir } = this.ray(x, y);
+		if (dir.y <= 0) return;
+		let hit: { room: string; at: Vec3; t: number } | null = null;
+		for (const r of this.house.rooms.values()) {
+			if (this.gone.has(r.id)) continue;
+			const t = (r.max.y - e.y) / dir.y;
+			const at = { x: e.x + dir.x * t, y: r.max.y, z: e.z + dir.z * t };
+			if (t <= 0 || (hit && t >= hit.t) || at.x < r.min.x || at.x > r.max.x || at.z < r.min.z || at.z > r.max.z) continue;
+			hit = { room: r.id, at, t };
+		}
+		if (!hit) return;
+		const { at, room } = hit;
+		let id: string = this.focus;
+		if (this.towers) {
+			// The cards whose side is seen from there.
+			const y0 = this.pos.get(id)!.y;
+			const seen = [...this.blocks.values()].filter((b) => {
+				if (b.id !== b.of || b.face === null || b.face < 0 || this.house!.roomOf.get(b.id) !== room) return false;
+				const p = this.pos.get(b.id)!;
+				const n = FACES[b.face]!.n;
+				return (at.x - p.x) * n.x + (at.z - p.z) * n.z > Math.hypot(at.x - p.x, at.z - p.z) * 0.35;
+			});
+			if (!seen.length) return;
+			if (!seen.some((b) => b.id === id)) {
+				const far = (b: Block) => {
+					const p = this.pos.get(b.id)!;
+					return Math.hypot(p.x - at.x, p.y - y0, p.z - at.z);
+				};
+				id = seen.reduce((a, b) => (far(b) < far(a) ? b : a)).id;
+			}
+		}
+		const p = this.pos.get(id)!;
+		const [dx, dz] = [at.x - p.x, at.z - p.z];
+		this.arrival = { yaw: Math.atan2(dx, dz), pitch: 0.08, dist: Math.max(this.options().cardWidth * 1.1, Math.hypot(dx, dz)), target: { ...p } };
+		this.focusOn(id, true);
 	}
 
 	private toggleSpin(): void {
@@ -673,6 +810,9 @@ export class SpaceView {
 	}
 
 	private flyTo(to: Camera, fromPos: Map<string, Vec3>, animate: boolean, left: string | null = null): void {
+		if (this.arrival) to = this.arrival;
+		this.arrival = null;
+		this.mark(to);
 		if (!animate) {
 			this.cam = to;
 			this.pos = new Map(this.placed.pos);
@@ -730,6 +870,7 @@ export class SpaceView {
 				}
 				if (t >= 1) {
 					this.fly = null;
+					again = true; // once more at rest: sharp texts, and the arrows
 					this.syncBar();
 				} else again = true;
 			}
@@ -955,7 +1096,7 @@ export class SpaceView {
 			const late = performance.now() - fly.t0 > FLY_MS;
 			room = fly.rooms.find(inside) ?? (late ? room : fly.rooms[0]);
 		}
-		const gone = this.city ? this.hiding(this.city.buildings, e) : this.furnished ? this.hiding(this.furnished.sites, e) : room ? before(house, room, e) : new Set<string>();
+		const gone = this.city ? this.hiding(this.city.buildings, e) : this.furnished ? this.hiding(this.furnished.sites, e) : room ? before(house, room, e, (this.focus && house.roomOf.get(this.focus) === room && this.pos.get(this.focus)) || undefined) : new Set<string>();
 		if (gone.size === this.gone.size && [...gone].every((r) => this.gone.has(r))) return;
 		this.gone = gone;
 		this.setDims();
@@ -1061,7 +1202,14 @@ export class SpaceView {
 		}
 		const shown = near.flatMap(({ b }) => (b.pic ? [{ index: b.index, tex: b.pic.tex }] : []));
 		const span = Math.max(this.cam.dist, 1);
-		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut: cutAt }, shown, this.house ? { alpha: this.focus || this.city || this.furnished ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : undefined);
+		// What stands before the card is left out where it would cover it, and stays beside it.
+		// (Its own branches leave from its middle: they are kept up to its front.)
+		const half = this.focus ? this.blocks.get(this.focus)?.half : undefined;
+		const cut = this.furnished || !half ? cutAt : Math.min(cutAt, this.cam.dist - Math.min(half.x, half.z) * 0.8);
+		const box = cutAt ? this.boxOf(this.focus!) : null;
+		const hole = box ? ([box.l - 6, box.t - 6, box.r + 6, box.b + 6] as const) : null;
+		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut, hole: this.furnished ? null : hole }, shown, this.house ? { alpha: this.focus || this.city || this.furnished ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : undefined);
+		this.placeArrows();
 		if (more) this.later();
 	}
 
@@ -1086,13 +1234,19 @@ export class SpaceView {
 		return { x: r.left + pr.x, y: r.top + pr.y, w: 2 * Math.max(b.half.x, b.half.z) * pr.scale, dim: b.dim, text: !!b.pic && b.pic.used === this.draws };
 	}
 
-	/** The card under a point of the page. */
-	private at(x: number, y: number): string | null {
+	/** The line of sight through a point of the page. */
+	private ray(x: number, y: number): { e: Vec3; dir: Vec3 } {
 		const r = this.stage.getBoundingClientRect();
 		const { f, r: right, d } = axes(this.cam);
 		const [a, b, k] = [x - r.left - r.width / 2, y - r.top - r.height / 2, this.focal()];
-		const dir = { x: f.x * k + right.x * a + d.x * b, y: f.y * k + right.y * a + d.y * b, z: f.z * k + right.z * a + d.z * b };
-		const e = eye(this.cam);
+		return { e: eye(this.cam), dir: { x: f.x * k + right.x * a + d.x * b, y: f.y * k + right.y * a + d.y * b, z: f.z * k + right.z * a + d.z * b } };
+	}
+
+	/** The card under a point of the page. */
+	private at(x: number, y: number): string | null {
+		const { f } = axes(this.cam);
+		const k = this.focal();
+		const { e, dir } = this.ray(x, y);
 		let best: string | null = null;
 		let near = Infinity;
 		for (const c of this.blocks.values()) {
@@ -1159,6 +1313,7 @@ export class SpaceView {
 				win.removeEventListener("pointerup", up, true);
 				win.removeEventListener("pointercancel", up, true);
 				if (!this.moved && ev.type === "pointerup") this.tap(p.x0, p.y0);
+				else this.mark(this.cam);
 				if (this.options().autoSpin) this.spinLoop();
 				this.present?.bar.sync();
 			}
@@ -1203,7 +1358,7 @@ export class SpaceView {
 		// Twice in the same place: the same card, although the view has begun to fly to it.
 		const again = !!last.id && now - last.t < 400 && Math.hypot(x - last.x, y - last.y) < 30;
 		const id = again ? last.id : this.at(x, y);
-		if (!id) return;
+		if (!id) return this.stepTo(x, y);
 		this.lastTap = { id, t: now, x, y };
 		if (again || (this.focus === id && !this.fly)) {
 			if (again) this.showOnBoard(id);

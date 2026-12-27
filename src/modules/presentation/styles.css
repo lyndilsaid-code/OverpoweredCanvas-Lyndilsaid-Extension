@@ -1756,6 +1756,24 @@ body.opc-mod-presentation .opc-zg-context .opc-toc-frames {
 body.opc-mod-presentation .opc-toc-card.is-zg-holder > * {
 	visibility: hidden;
 }
+/* 27 Dec: each opened box has its color (edge, name plate, a hint of it in its cells) and what is
+   around the box worked on is faded. Nothing here changes a size, so going in or up moves nothing. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-clear .opc-toc-sheet.is-tinted {
+	background-color: color-mix(in srgb, var(--opc-zg-tint) 14%, var(--background-primary));
+	box-shadow: 0 0 0 3px var(--opc-zg-tint), 0 6px 22px rgba(0, 0, 0, 0.22);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-clear .is-tinted > .opc-toc-head > .opc-toc-title {
+	padding: 2px 12px;
+	border-radius: 999px;
+	color: #fff;
+	background: color-mix(in srgb, var(--opc-zg-tint) 82%, #000);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-clear .is-tinted .opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-zg-tint) 6%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-clear .opc-zg-context {
+	opacity: 0.4;
+}
 /* Zoom grid with the button (session 12): a card's sub-grid button, and the way back to a card. */
 body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-zg-pin {
 	position: absolute;

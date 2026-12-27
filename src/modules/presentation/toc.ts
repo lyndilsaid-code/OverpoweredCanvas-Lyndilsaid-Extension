@@ -64,6 +64,8 @@ export interface ZoomGridOptions {
 	line?: number;
 	lineColor?: string;
 	lineStyle?: "solid" | "dashed" | "dotted";
+	/** 27 Dec: a box of its own color and name for each card opened, and what is around it faded. */
+	clear?: boolean;
 	groupLine?: number;
 }
 
@@ -142,6 +144,8 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 /** Zoom grid, small under the text: the line's gap and the share of the card's width the sub-grid takes. */
 const ZG_LINE_GAP = 6;
+/** Zoom grid: the colors of opened boxes, neighbors in the list well apart. */
+const ZG_TINTS = ["#228be6", "#f08c00", "#2f9e44", "#ae3ec9", "#e03131", "#0c8599", "#e8590c", "#6741d9"] as const;
 const ZG_INLINE_W = 0.92;
 /** The zoom grid zooms further: a card fills the view before its sub-grid is gone into. */
 const MAX_ZOOM_ZG = 12;
@@ -762,6 +766,7 @@ export class TocView {
 			this.el.setCssProps({ "--opc-zg-line": `${z.line}px`, "--opc-zg-line-color": z.lineColor || "var(--text-normal)", "--opc-zg-line-style": z.lineStyle });
 			this.el.toggleClass("is-look-frames", z.groupLook === "frames");
 			this.el.toggleClass("is-look-colors", z.groupLook === "colors");
+			this.el.toggleClass("is-clear", z.clear);
 			this.el.toggleClass("is-paint-fill", z.paint === "fill");
 			this.el.toggleClass("is-paint-text", z.paint === "text");
 		}
@@ -894,6 +899,11 @@ export class TocView {
 		};
 		for (const { frame, rows } of shown) {
 			const sheetEl = lineEl(frameLine(frame)).createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
+			const tint = this.kind === "zoom" && this.zgOpts().clear ? this.zgTint(level) : null;
+			if (tint) {
+				sheetEl.addClass("is-tinted");
+				sheetEl.setCssProps({ "--opc-zg-tint": tint });
+			}
 			const head = sheetEl.createDiv({ cls: "opc-toc-head" });
 			// Every frame of the level is named after its card; the others show they are linked to the first.
 			if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
@@ -1689,6 +1699,22 @@ export class TocView {
 				});
 			}
 		}
+	}
+
+	/**
+	 * The color of an opened card's box: the card's own, else one that differs from its sisters' and
+	 * from the box around it. The first level has none.
+	 */
+	private zgTint(level: Level): string | null {
+		const step = level.parent ? this.levelBefore(level) : null;
+		if (!step) return null;
+		const own = this.colorOf(this.canvas.nodes.get(step.opened)?.getData().color);
+		if (own) return own;
+		let depth = 0;
+		for (let up = this.levelBefore(step.level); up && depth < 32; up = this.levelBefore(up.level)) depth++;
+		const model = this.model(step.level.page);
+		const at = Math.max(0, (step.level.parent ? model.kids(step.level.parent) : model.roots()).indexOf(step.opened));
+		return ZG_TINTS[(depth * 3 + at) % ZG_TINTS.length]!;
 	}
 
 	/** Opens or closes the panel with every option of this grid. */

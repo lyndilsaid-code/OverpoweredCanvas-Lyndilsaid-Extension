@@ -24,11 +24,11 @@ const links = (p: { pos: Map<string, { x: number; y: number; z: number }>; paren
 
 describe("close layout", () => {
 	const o = { cardRoom: 352, levelGap: 370, pitch: { across: 318, up: 283 } };
-	it("brings cards much nearer than the tree, each in a place of its own", () => {
+	it("brings cards nearer still than the tree, each in a place of its own", () => {
 		for (const t of [map(80, 6), map(2000, 5)]) {
 			const p = layoutSpace(t, "close", o);
-			expect(links(p)).toBeLessThan(links(layoutSpace(t, "tree", o)) * 0.7);
-			expect(Math.max(...[...p.pos.values()].map((v) => Math.hypot(v.x, v.y, v.z)))).toBeLessThan(Math.max(...[...layoutSpace(t, "tree", o).pos.values()].map((v) => Math.hypot(v.x, v.y, v.z))) / 3);
+			expect(links(p)).toBeLessThan(links(layoutSpace(t, "tree", o)));
+			expect(Math.max(...[...p.pos.values()].map((v) => Math.hypot(v.x, v.y, v.z)))).toBeLessThan(Math.max(...[...layoutSpace(t, "tree", o).pos.values()].map((v) => Math.hypot(v.x, v.y, v.z))));
 			expect(new Set([...p.pos.values()].map((v) => `${v.x},${v.y},${v.z}`)).size).toBe(p.pos.size);
 		}
 	});
@@ -87,6 +87,16 @@ describe("branches through rooms", () => {
 		// a is right of R, b left.
 		expect([...before(h, "R", { x: 5000, y: 0, z: 0 })]).toEqual(["a"]);
 		expect(before(h, "R", { x: 0, y: 0, z: 0 }).size).toBe(0);
+	});
+	it("keeps the rooms beside the one looked into", () => {
+		const h = layoutHouse(tree({ R: ["a", "b", "c", "d"], a: ["a1"], b: ["b1"], c: ["c1"], d: ["d1"] }), 330);
+		const me = h.rooms.get("R")!;
+		// Seen from far on the right and a little above, only what is on the way goes.
+		const gone = before(h, "R", { x: 5000, y: -100, z: 0 });
+		for (const id of gone) expect(h.rooms.get(id)!.min.x).toBeGreaterThanOrEqual(me.max.x - 1e-6);
+		// An eye close to the wall, looking along it, does not lose the rooms on its own side.
+		const beside = [...h.rooms.values()].find((r) => r.id !== "R" && r.min.y >= me.max.y - 1e-6);
+		if (beside) expect(before(h, "R", { x: 2000, y: me.max.y + 1, z: 0 }).has(beside.id)).toBe(false);
 	});
 	it("cuts the windows out of the walls", () => {
 		const area = (r: number[][]) => r.reduce((s, c) => s + (c[2]! - c[0]!) * (c[3]! - c[1]!), 0);

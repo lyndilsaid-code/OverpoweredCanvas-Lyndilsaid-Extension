@@ -28,6 +28,7 @@ export const ZG_DEFAULTS: Required<ZoomGridOptions> = {
 	lineColor: "",
 	lineStyle: "solid",
 	groupLine: 3,
+	clear: true,
 };
 export const ZG_LIMITS = { line: [1, 12], groupLine: [1, 12], per: [1, 12], threshold: [0.4, 4] } as const;
 
@@ -53,6 +54,7 @@ export function readZoomGrid(raw: Partial<Record<keyof ZoomGridOptions, unknown>
 		lineColor: typeof r.lineColor === "string" && /^(#[0-9a-f]{6}|)$/i.test(r.lineColor) ? r.lineColor : d.lineColor,
 		lineStyle: one(r.lineStyle, ZG_LINE_STYLES, d.lineStyle),
 		groupLine: num(r.groupLine, ZG_LIMITS.groupLine, d.groupLine),
+		clear: yes(r.clear, d.clear),
 	};
 }
 
@@ -104,6 +106,11 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 	choices([
 		{ id: "sub-fit", icon: "minimize-2", key: "presentation.zoomGrid.subSize.fit", on: z.subSize === "fit", patch: { subSize: "fit" } },
 		{ id: "sub-real", icon: "scan", key: "presentation.zoomGrid.subSize.real", on: z.subSize === "real", patch: { subSize: "real" } },
+	]);
+	title("presentation.zoomGrid.clear", "presentation.zoomGrid.clear.info");
+	choices([
+		{ id: "clear", icon: "focus", key: "presentation.zoomGrid.clear.on", on: z.clear, patch: { clear: true } },
+		{ id: "clear-off", icon: "square", key: "presentation.zoomGrid.clear.off", on: !z.clear, patch: { clear: false } },
 	]);
 	title("presentation.zoomGrid.cards");
 	choices([

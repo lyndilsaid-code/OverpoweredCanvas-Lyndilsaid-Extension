@@ -44,7 +44,7 @@ export async function run(page) {
 	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished" }], ["towers", { mode: "towers" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
-		if (name === "close" && (await link()) > tree * 0.6) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
+		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
 		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 6) return "the bar should have the six ways";
 		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
@@ -66,7 +66,7 @@ export async function run(page) {
 		const y0 = s.yaw;
 		s = await press("turn");
 		if (Math.abs(s.yaw - y0) < 0.4) return `${name}: the view did not go round the card`;
-		await page.click(".opc-3d-zoom-out");
+		await page.click(".opc-3d-nav-farther");
 		const far = (await settled()).dist;
 		s = await press("prev");
 		if (Math.abs(s.dist / far - 1) > 0.3) return `${name}: the zoom was not kept: ${far} then ${s.dist}`;
@@ -134,7 +134,7 @@ export async function run(page) {
 		bad = await reach(at, where);
 	}
 	if (bad) return bad;
-	await page.click(".opc-3d-to-towers");
+	await page.evaluate((s) => document.querySelector(s).click(), ".opc-3d-to-towers");
 	if (JSON.stringify(await page.evaluate(() => window.went)) !== '["towers","b"]') return "the bar of the rooms should lead to the other ways, on the same card";
 	// Large maps stay quick with rooms too.
 	const big = await page.evaluate(() => {

@@ -161,7 +161,8 @@ function growing(tree: SpaceTree, o: LayoutOptions): Placed {
 	const pos = new Map<string, Vec3>();
 	// Several first cards: trees side by side, on a ring when they are many.
 	const tops = kids.get(TOP) ?? [];
-	const widest = Math.max(card, ...tops.map((k) => ball.get(k)!.r));
+	const { near, reach } = pullIn(order, kids, grow, (id, k) => far.get(id)! - ball.get(k)!.off, o);
+	const widest = Math.max(card, ...tops.map((k) => reach.get(k)! + o.cardRoom / 2));
 	const ring = alone ? 0 : tops.length <= 2 ? widest : widest / Math.sin(Math.PI / tops.length);
 	tops.forEach((k, i) => {
 		const a = Math.PI + (i / tops.length) * 2 * Math.PI;
@@ -171,12 +172,61 @@ function growing(tree: SpaceTree, o: LayoutOptions): Placed {
 		const p = pos.get(id)!;
 		for (const k of kids.get(id) ?? []) {
 			const d = grow.get(k)!;
-			// The ball's middle at D, the card at the ball's near end.
-			const at = far.get(id)! - ball.get(k)!.off;
+			const at = near.get(k)!;
 			pos.set(k, { x: p.x + d.x * at, y: p.y + d.y * at, z: p.z + d.z * at });
 		}
 	}
 	return { pos, parent, depth, angle: new Map(), grow };
+}
+
+/**
+ * How far each card stands from its mother: branches keep their directions and come as near as their
+ * cards allow (27 Dec: the balls, most of them empty, left cards "infinitely far"). `reach`: how far a
+ * whole branch goes from its first card.
+ */
+function pullIn(order: readonly string[], kids: ReadonlyMap<string, string[]>, grow: ReadonlyMap<string, Vec3>, most: (mother: string, kid: string) => number, o: LayoutOptions): { near: Map<string, number>; reach: Map<string, number> } {
+	const out = new Map<string, number>();
+	const reach = new Map<string, number>();
+	const room = o.cardRoom;
+	const step = room * 0.25;
+	/** Every card of a branch, as seen from its first one. */
+	const cards = new Map<string, Vec3[]>();
+	for (const id of [...order].reverse()) {
+		const mine: Vec3[] = [{ x: 0, y: 0, z: 0 }];
+		const cells = new Map<string, Vec3[]>();
+		const cell = (v: number) => Math.floor(v / room);
+		const put = (p: Vec3) => {
+			const key = `${cell(p.x)},${cell(p.y)},${cell(p.z)}`;
+			const there = cells.get(key);
+			if (there) there.push(p);
+			else cells.set(key, [p]);
+		};
+		const free = (p: Vec3): boolean => {
+			const [x, y, z] = [cell(p.x), cell(p.y), cell(p.z)];
+			for (let i = x - 1; i <= x + 1; i++) for (let j = y - 1; j <= y + 1; j++) for (let k = z - 1; k <= z + 1; k++)
+				for (const q of cells.get(`${i},${j},${k}`) ?? []) if (Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < room) return false;
+			return true;
+		};
+		put(mine[0]!);
+		// The smallest branches first: they stay nearest.
+		const ks = [...(kids.get(id) ?? [])].sort((a, b) => cards.get(a)!.length - cards.get(b)!.length);
+		for (const k of ks) {
+			const d = grow.get(k)!;
+			const all = cards.get(k)!;
+			let at = Math.min(most(id, k), Math.max(room, o.levelGap));
+			while (!all.every((p) => free({ x: p.x + d.x * at, y: p.y + d.y * at, z: p.z + d.z * at }))) at += step;
+			out.set(k, at);
+			for (const p of all) {
+				const q = { x: p.x + d.x * at, y: p.y + d.y * at, z: p.z + d.z * at };
+				mine.push(q);
+				put(q);
+			}
+			cards.delete(k);
+		}
+		cards.set(id, mine);
+		reach.set(id, Math.max(...mine.map((p) => Math.hypot(p.x, p.y, p.z))));
+	}
+	return { near: out, reach };
 }
 
 /** Places round a card, the nearest first. */

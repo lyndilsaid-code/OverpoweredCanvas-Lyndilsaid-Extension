@@ -236,13 +236,36 @@ export function layoutHouse(tree: SpaceTree, unit: number): House {
 	return { pos, parent, depth, angle: new Map(), rooms: all.rooms, windows, ways, roomOf };
 }
 
-/** The rooms that stand between the eye and the room looked into. */
-export function before(house: House, room: string, e: Vec3): Set<string> {
+/**
+ * The rooms that stand between the eye and the room looked into: a line from the eye to its middle, to
+ * the card (`at`) or toward one of its corners goes through them. Rooms beside it stay.
+ */
+export function before(house: House, room: string, e: Vec3, at?: Vec3): Set<string> {
 	const out = new Set<string>();
 	const me = house.rooms.get(room);
-	if (!me) return out;
-	const side = AXES.map((a) => (e[a] > me.max[a] ? 1 : e[a] < me.min[a] ? -1 : 0));
-	for (const r of house.rooms.values()) if (side.some((s, i) => s !== 0 && (s > 0 ? r.min[AXES[i]!] >= me.max[AXES[i]!] - 1 : r.max[AXES[i]!] <= me.min[AXES[i]!] + 1))) out.add(r.id);
+	if (!me || AXES.every((a) => e[a] >= me.min[a] && e[a] <= me.max[a])) return out;
+	const mid = AXES.map((a) => (me.min[a] + me.max[a]) / 2);
+	const half = AXES.map((a) => (me.max[a] - me.min[a]) / 2);
+	const points: number[][] = [mid, ...(at ? [AXES.map((a) => at[a])] : [])];
+	for (const x of [-0.7, 0.7]) for (const y of [-0.7, 0.7]) for (const z of [-0.7, 0.7]) points.push([mid[0]! + x * half[0]!, mid[1]! + y * half[1]!, mid[2]! + z * half[2]!]);
+	for (const r of house.rooms.values()) {
+		if (r.id === room) continue;
+		const cuts = points.some((p) => {
+			let [t0, t1] = [0, 1];
+			for (const [i, a] of AXES.entries()) {
+				const v = p[i]! - e[a];
+				if (Math.abs(v) < 1e-9) {
+					if (e[a] <= r.min[a] || e[a] >= r.max[a]) return false;
+					continue;
+				}
+				const [u0, u1] = [(r.min[a] - e[a]) / v, (r.max[a] - e[a]) / v];
+				t0 = Math.max(t0, Math.min(u0, u1));
+				t1 = Math.min(t1, Math.max(u0, u1));
+			}
+			return t1 - t0 > 1e-6;
+		});
+		if (cuts) out.add(r.id);
+	}
 	return out;
 }
 

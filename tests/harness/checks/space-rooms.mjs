@@ -28,8 +28,8 @@ export async function run(page) {
 	await wait(1000);
 	if ((await page.evaluate(() => window.rooms.draws)) !== d0) return "the rooms draw while idle";
 	// Turn round with the buttons: the back wall.
-	await page.click(".opc-3d-turn-left");
-	await page.click(".opc-3d-turn-left");
+	await page.click(".opc-3d-nav-left");
+	await page.click(".opc-3d-nav-left");
 	await wait(1300);
 	on = await shown();
 	if (!on.includes("k4") || !on.includes("k5") || on.includes("k0")) return `turned round, the back wall should show: ${on}`;
@@ -148,7 +148,7 @@ export async function run(page) {
 	s = await st();
 	if (s.room !== "R" || Math.abs(Math.cos(s.yaw) - 1) > 0.01) return `the door in the back wall should bring you back, turned to the door you used: ${s.room} ${s.yaw}`;
 	// To the map in space.
-	await page.click(".opc-3d-to-map");
+	await page.evaluate((s) => document.querySelector(s).click(), ".opc-3d-to-map");
 	if ((await page.evaluate(() => window.toMap)) !== "R") return "the map button should switch to the map in space on this room";
 	// A second tap shows the card on the board.
 	b = await box("k1");
