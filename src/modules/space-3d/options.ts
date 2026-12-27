@@ -2,6 +2,7 @@
 import type { I18nKey } from "../../i18n";
 import { setIcon } from "obsidian";
 import { optionsPanel } from "../../ui/options-panel";
+import { SPACE_THEMES, type SpaceTheme } from "./themes";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
 /** The map in space, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
@@ -30,11 +31,16 @@ export interface SpaceOptions {
 	walkSpeed: number;
 	/** Rooms: the cards on all four walls, or as one grid on the front wall with the doors under it. */
 	roomWalls: "four" | "one";
+	/** Furnished rooms: walked from inside, right behind their doors or in a building with corridors; or islands seen from above. */
+	furnishedAs: "doors" | "building" | "islands";
+	/** Furnished rooms from inside: all children of a card together on one piece, in rows. */
+	condensed: boolean;
+	theme: SpaceTheme;
 	/** The pad of buttons for finding your way. */
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", nav: true };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", condensed: false, theme: "mixed", nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -46,7 +52,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		const [min, max] = SPACE_LIMITS[k];
 		return typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d[k];
 	};
-	const flag = (k: "autoSpin" | "faces" | "reading" | "nav") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
+	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
@@ -61,6 +67,9 @@ export function readSpace(raw: unknown): SpaceOptions {
 		turnSpeed: num("turnSpeed"),
 		walkSpeed: num("walkSpeed"),
 		roomWalls: r.roomWalls === "one" ? "one" : "four",
+		furnishedAs: r.furnishedAs === "building" || r.furnishedAs === "islands" ? r.furnishedAs : "doors",
+		condensed: flag("condensed"),
+		theme: SPACE_THEMES.includes(r.theme as SpaceTheme) ? (r.theme as SpaceTheme) : "mixed",
 		nav: flag("nav"),
 	};
 }
@@ -72,9 +81,21 @@ const ROOM_WALLS = [
 	{ id: "one", icon: "layout-grid", label: "space.walls.one" },
 ] as const;
 
+const FURNISHED = [
+	{ id: "doors", icon: "door-closed", label: "space.furnished.doors" },
+	{ id: "building", icon: "hotel", label: "space.furnished.building" },
+	{ id: "islands", icon: "land-plot", label: "space.furnished.islands" },
+] as const;
+const THEME_ICONS: Record<SpaceTheme, string> = { mixed: "shapes", medieval: "swords", future: "rocket", magic: "wand-sparkles", gardens: "flower-2" };
+
 /** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
 function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; on: boolean; patch: Partial<SpaceOptions> }[] {
 	if (o.mode === "rooms") return ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: w.label, on: o.roomWalls === w.id, patch: { roomWalls: w.id } }));
+	if (o.mode === "furnished")
+		return [
+			...FURNISHED.map((f) => ({ id: f.id, icon: f.icon, label: f.label, on: o.furnishedAs === f.id, patch: { furnishedAs: f.id } })),
+			...(o.furnishedAs === "islands" ? [] : [{ id: "condensed", icon: "library", label: "space.condensed.on" as const, on: o.condensed, patch: { condensed: !o.condensed } }]),
+		];
 	if (o.mode !== "map") return [];
 	return [
 		...SPACE_LAYOUTS.map((l) => ({ id: l, icon: LAYOUT_ICONS[l], label: `space.layout.${l}` as I18nKey, on: o.layout === l, patch: { layout: l, ...(l === "tree" ? {} : { faces: false }) } })),
@@ -177,6 +198,20 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 			{ id: "faces-kids", icon: "boxes", label: t("space.faces.kids"), on: o.faces, run: () => host.set({ faces: true, layout: "tree" }) },
 		]);
 	}
+	const inside = o.mode === "furnished" && o.furnishedAs !== "islands";
+	if (o.mode === "furnished") {
+		panel.title(t("space.furnished"));
+		panel.choices(FURNISHED.map((f) => ({ id: `furnished-${f.id}`, icon: f.icon, label: t(f.label), on: o.furnishedAs === f.id, run: () => host.set({ furnishedAs: f.id }) })));
+	}
+	if (inside) {
+		panel.title(t("space.condensed"));
+		panel.choices([
+			{ id: "condensed-off", icon: "armchair", label: t("space.condensed.off"), on: !o.condensed, run: () => host.set({ condensed: false }) },
+			{ id: "condensed-on", icon: "library", label: t("space.condensed.on"), on: o.condensed, run: () => host.set({ condensed: true }) },
+		]);
+		panel.title(t("space.theme"));
+		panel.choices(SPACE_THEMES.map((x) => ({ id: `theme-${x}`, icon: THEME_ICONS[x], label: t(`space.theme.${x}`), on: o.theme === x, run: () => host.set({ theme: x }) })));
+	}
 	panel.title(t("space.texts"), t("space.texts.info"));
 	panel.choices([
 		{ id: "texts-near", icon: "scan-text", label: t("space.texts.near"), on: o.texts === "near", run: () => host.set({ texts: "near" }) },
@@ -189,6 +224,7 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 	]);
 	panel.title(t("space.moving"));
 	slider("turnSpeed", "space.turnSpeed", 10, "%");
+	if (inside) slider("walkSpeed", "space.walkSpeed", 10, "%");
 	panel.title(t("space.sizes"));
 	slider("cardWidth", "space.cardWidth", 10);
 	if (o.mode === "map" || o.mode === "house") slider("levelGap", "space.levelGap", 10);

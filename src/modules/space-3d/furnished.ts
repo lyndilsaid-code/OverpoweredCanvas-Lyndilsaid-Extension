@@ -6,7 +6,7 @@
  */
 import type { Half, Rgb } from "./boxes";
 import { HUES } from "./city";
-import { FURNITURE, ROOMS } from "./furniture";
+import { FURNITURE, ROOMS, type RoomKind } from "./furniture";
 import type { HouseRoom, Turn3 } from "./house";
 import { drawBridge, drawIsland, islands, type Bridge } from "./isles";
 import { TOP, walkTree, type SpaceTree, type Vec3 } from "./layout";
@@ -20,9 +20,9 @@ export const WALL_ORDER = [0, 3, 2, 1] as const;
 /** All in widths of a card: a place on a wall, the corners, the foot and the height of an object, the cards' lower edge. */
 const PITCH = 1.12;
 const CORNER = 0.78;
-const FOOT = 0.5;
-const TALL = 0.46;
-const HANG = FOOT + TALL + 0.07;
+export const FOOT = 0.5;
+export const TALL = 0.46;
+export const HANG = FOOT + TALL + 0.07;
 const SLIM = 0.09;
 const LEAST = 2.5;
 /** More cards than this: only the rooms near the one looked into have all their detail. */
@@ -71,7 +71,7 @@ export function wallsOfPieces(kids: readonly string[], loci: ReadonlyMap<string,
 }
 
 /** Where a place on a wall is: `u` along it, `out` from the wall into the room. */
-const onWall = (side: number, r: { wide: number; deep: number }, u: number, out: number): { x: number; z: number } => {
+export const onWall = (side: number, r: { wide: number; deep: number }, u: number, out: number): { x: number; z: number } => {
 	const [dx, dz] = ([[0, 1], [1, 0], [0, -1], [-1, 0]] as const)[side]!;
 	const back = (dx ? r.wide : r.deep) / 2 - out;
 	return { x: -dx * back + dz * u, z: -dz * back - dx * u };
@@ -260,16 +260,7 @@ function shell(kit: Kit, r: FurnishedRoom, card: number, all: boolean): void {
 	const kind = ROOMS[r.kind]!;
 	const [w, d] = [r.wide, r.deep];
 	kit.box(0, 0, 0, w + 0.12 * card, 0.03 * card, d + 0.12 * card, kind.floor);
-	const y = 0.031 * card;
-	const tile = (x: number, z: number, a: number, b: number) => kit.sheet([x - a / 2, y, z - b / 2], [x + a / 2, y, z - b / 2], [x + a / 2, y, z + b / 2], [x - a / 2, y, z + b / 2], [x, -1000, z], kind.other);
-	if (!all || kind.pattern === "rug") tile(0, 0, w * 0.55, d * 0.5);
-	else if (kind.pattern === "planks" || kind.pattern === "strips") {
-		const n = Math.min(24, Math.round(d / (card * (kind.pattern === "planks" ? 0.22 : 0.5))));
-		for (let i = 0; i < n; i += 2) tile(0, -d / 2 + ((i + 0.5) * d) / n, w, (d / n) * (kind.pattern === "planks" ? 0.94 : 0.6));
-	} else if (kind.pattern === "checks") {
-		const [a, b] = [Math.min(16, Math.round(w / (card * 0.42))), Math.min(16, Math.round(d / (card * 0.42)))];
-		for (let i = 0; i < a; i++) for (let j = i % 2; j < b; j += 2) tile(-w / 2 + ((i + 0.5) * w) / a, -d / 2 + ((j + 0.5) * d) / b, w / a, d / b);
-	}
+	drawFloor(kit, kind, w, d, card, 0.031 * card, all);
 	const h = r.high;
 	for (const s of [0, 1, 2, 3]) {
 		const long = (s % 2 ? d : w) / 2;
@@ -283,5 +274,18 @@ function shell(kit: Kit, r: FurnishedRoom, card: number, all: boolean): void {
 			flat(0, 0.12 * card, 0.012 * card, kind.other);
 			flat(h - 0.06 * card, h, 0.012 * card, kind.other);
 		}
+	}
+}
+
+/** The pattern of a floor, `y` over it (`all`: with every tile). */
+export function drawFloor(kit: Kit, kind: RoomKind, w: number, d: number, card: number, y: number, all: boolean): void {
+	const tile = (x: number, z: number, a: number, b: number) => kit.sheet([x - a / 2, y, z - b / 2], [x + a / 2, y, z - b / 2], [x + a / 2, y, z + b / 2], [x - a / 2, y, z + b / 2], [x, -1000, z], kind.other);
+	if (!all || kind.pattern === "rug") tile(0, 0, w * 0.55, d * 0.5);
+	else if (kind.pattern === "planks" || kind.pattern === "strips") {
+		const n = Math.min(24, Math.round(d / (card * (kind.pattern === "planks" ? 0.22 : 0.5))));
+		for (let i = 0; i < n; i += 2) tile(0, -d / 2 + ((i + 0.5) * d) / n, w, (d / n) * (kind.pattern === "planks" ? 0.94 : 0.6));
+	} else if (kind.pattern === "checks") {
+		const [a, b] = [Math.min(16, Math.round(w / (card * 0.42))), Math.min(16, Math.round(d / (card * 0.42)))];
+		for (let i = 0; i < a; i++) for (let j = i % 2; j < b; j += 2) tile(-w / 2 + ((i + 0.5) * w) / a, -d / 2 + ((j + 0.5) * d) / b, w / a, d / b);
 	}
 }

@@ -110,8 +110,10 @@ export class SpaceGL {
 		this.boxes = this.mesh(this.boxes, data, data.length / BOX_STRIDE);
 	}
 
-	setTubes(data: Float32Array): void {
+	/** `whole`: none of it is ever faded (doors that swing: sent for every frame). */
+	setTubes(data: Float32Array, whole = false): void {
 		this.tubes = this.mesh(this.tubes, data, data.length / TUBE_STRIDE);
+		if (whole && this.tubes) this.setDims([], new Array<number>(this.tubes.count).fill(0), 1, false);
 	}
 
 	/** The walls of the rooms branches go through (none: an empty list). */
@@ -127,7 +129,7 @@ export class SpaceGL {
 	}
 
 	/** How faded each block and each branch is (0 as it is, 1 faded, 2 not drawn), one number each. Branches from CUT on end where `cut` says. */
-	setDims(boxes: readonly number[], tubes: readonly number[] | null, tubeSize = 0): void {
+	setDims(boxes: readonly number[], tubes: readonly number[] | null, tubeSize = 0, blocks = true): void {
 		const gl = this.gl;
 		if (!gl || !this.program) return;
 		const send = (m: Mesh | null, dims: readonly number[], each: number) => {
@@ -137,7 +139,7 @@ export class SpaceGL {
 			gl.bindBuffer(gl.ARRAY_BUFFER, m.dim);
 			gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
 		};
-		send(this.boxes, boxes, BOX_VERTS);
+		if (blocks) send(this.boxes, boxes, BOX_VERTS);
 		if (tubes) send(this.tubes, tubes, tubeSize);
 	}
 

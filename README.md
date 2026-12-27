@@ -177,7 +177,8 @@ forward and back, a tap walks up to a card. Near a door you look at, it opens an
 or tap it, to walk through, and it closes behind you. The way back is a door in the back wall (or on the bar) and
 leaves you facing the door you used. Only your room and the one behind the open door are loaded. Hold a card a
 moment, then drag it to another place or wall: the walls keep that order (saved with the map; text is not edited
-here). Several first cards make a hall. The sliders button sets turning speed, walking speed and card width.
+here). Several first cards make a hall. **One grid on the front wall** (beside the mode) hangs all the cards on one
+wall, with the doors under them, each with a name plate; it keeps an order of its own. The sliders button sets turning speed, walking speed and card width.
 **Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
 middle of a room with its children round it, and the branch to a child with children of its own leaves through a
 window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
@@ -194,7 +195,13 @@ nothing more is saved.
 **Furnished rooms** (the armchair): to learn a map by heart. Every card with children is a room of its own kind (16:
 library, kitchen, laboratory, greenhouse, ship…), its children on the walls, each over an object of its own (80 objects
 in 10 colors) on a piece of furniture shared with its neighbors in the outline (36 pieces). The objects are saved with
-the map, nine letters a card, so adding, moving or deleting cards changes none of the others. Bridges join the rooms.
+the map, nine letters a card, so adding, moving or deleting cards changes none of the others. You are
+**inside** the rooms: drag to look around, tap the floor to walk, tap a card to stand before it, tap a door (or walk up
+to it) and it opens and lets you through. Beside the mode are three ways to join the rooms: **straight behind their
+doors** (simple; such rooms would not fit in a real house), **a real building** with short corridors, stairs and floors,
+and a lift where a corridor would be long, or the **islands seen from above**. **Condensed** puts all the children of a
+card together on one shelf, like a grid, and gives a card whose children have none of their own a shelf in the same room.
+The options hold the **style**: mixed, medieval, science fiction, magic, gardens and kiosks; it changes only the looks.
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
