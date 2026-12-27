@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
 
 		LinearLayout bar = new LinearLayout(this);
 		bar.setBackgroundColor(Color.WHITE);
+		bar.setBaselineAligned(false);
 		modeButton = button(Texts.MODES[0], () -> {
 			page.setMode((page.mode() + 1) % Texts.MODES.length, screen);
 			names();

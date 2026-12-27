@@ -32,7 +32,7 @@ jobs:
           name: boox-pencil-apk
           path: boox-pencil/app/build/outputs/apk/debug/*.apk
 
-  # Draws in the app on an ordinary Android 11 with the Note Air 2's screen size, and keeps pictures.
+  # Draws in the app on an ordinary Android 11 (a small screen) and keeps pictures.
   screen:
     needs: apk
     runs-on: ubuntu-latest
