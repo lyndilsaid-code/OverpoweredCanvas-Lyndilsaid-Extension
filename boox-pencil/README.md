@@ -1,0 +1,21 @@
+# Pencil test app for Boox
+
+A small Android app with one page and one pencil. It answers one question: on a Boox, can a grainy
+pencil follow the pen without a visible delay and without changing when the pen lifts? It is not
+part of the plugin and shares no code or files with it. Written for a Note Air 2 (Android 11, black
+and white); the minimum is Android 9.
+
+- **Mode 1, ours:** the app draws the live stroke, black points only. The stroke under the pen is the
+  final one, by construction (`PencilEngineTest`). "Schermo A-D" picks how the panel refreshes it.
+- **Mode 2, Boox:** the firmware draws the live stroke, Onyx's own charcoal the saved one.
+- **Mode 3, mixed:** the firmware draws the live stroke, our pencil the saved one.
+
+In modes 2 and 3 the firmware's ink stays until a button or panel shows the page. Other Android
+devices only have mode 1.
+
+The pencil works like those of Procreate ("Texturized" grain) and Krita ("Height" texture): the grain
+belongs to the paper and stays still, pressure decides how deep the graphite goes into it.
+`PencilEngine`, `Paper`, `Stroke` and `PencilSettings` have no Android in them.
+
+Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `boox-pencil-apk`. Onyx's code only
+runs on a real Boox. The app keeps nothing: closing it loses the drawing.

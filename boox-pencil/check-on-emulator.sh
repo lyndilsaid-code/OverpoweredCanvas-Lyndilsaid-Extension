@@ -14,6 +14,11 @@ tap() {
 	[ $# -eq 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 	sleep 2
 }
+# Writes every text on screen and where it is.
+where() {
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]\+"[^>]*' | sed 's/text="\([^"]*\)".*bounds="\([^"]*\)".*/PLACE: \2 \1/'
+}
 # Writes the texts on screen that contain this.
 says() {
 	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
@@ -38,6 +43,7 @@ says Ridisegnato
 tap Annulla
 tap Matita
 shot 4-pencil
+where
 tap Chiudi
 tap Info
 shot 5-info
@@ -48,18 +54,8 @@ sleep 4
 pen 200 500 1200 600 600
 sleep 1
 shot 6-boox-mode1
-tap Modo
-sleep 2
-pen 200 900 1200 1000 600
-sleep 1
-shot 7-boox-mode2
-tap Modo
-sleep 2
-tap Info
-shot 8-boox-info
-says Android
-says .
-adb shell pidof $APP
+where
+# Modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
 adb logcat -d > shots/log.txt
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
 grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
