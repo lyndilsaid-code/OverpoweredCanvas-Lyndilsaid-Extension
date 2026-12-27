@@ -26,7 +26,7 @@ import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
-import { carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
+import { CARRIER_PAD, carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
 import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, scaleBetween, SPAN } from "../../geometry/frames";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
@@ -3103,13 +3103,21 @@ export class InfinitePaper {
 		}
 		const ax = by.ax ?? 0;
 		const ay = by.ay ?? 0;
-		const x = by.f === 1 ? n.x + by.dx : ax + (n.x - ax) * by.f;
-		const y = by.f === 1 ? n.y + by.dy : ay + (n.y - ay) * by.f;
-		n.moveAndResize({ x, y, width: n.width * by.f, height: n.height * by.f });
-		if (by.f !== 1) {
-			const off = extra.inkOffset ?? [0, 0];
-			this.ctx.data.node(n).set({ inkOffset: [off[0] * by.f, off[1] * by.f], inkScale: (extra.inkScale ?? 1) * by.f });
+		// Cards sit at whole board units, which are hundreds of pixels deep in the zoom: the exact place
+		// goes in the offset, or the drawing jumps back to the nearest unit (27 Dec).
+		const was = carrierFrame(n, extra);
+		const to = (v: number, d: number, a: number) => (by.f === 1 ? v + d : a + (v - a) * by.f);
+		const at = { x: to(was.x, by.dx, ax), y: to(was.y, by.dy, ay), s: (was.s ?? 1) * by.f };
+		if (at.s === 1 && !extra.inkOffset && this.cam.z <= 2) {
+			n.moveAndResize({ x: at.x, y: at.y, width: n.width, height: n.height });
+			return;
 		}
+		const ink = inkBox(extra.strokes ?? [], at);
+		const pad = CARRIER_PAD * Math.min(1, at.s);
+		const x = Math.floor(ink.x - pad);
+		const y = Math.floor(ink.y - pad);
+		n.moveAndResize({ x, y, width: Math.max(1, Math.ceil(ink.x + ink.width + pad) - x), height: Math.max(1, Math.ceil(ink.y + ink.height + pad) - y) });
+		this.ctx.data.node(n).set({ inkOffset: [at.x - n.x, at.y - n.y], inkScale: at.s });
 	}
 
 	// ---------- frames and groups (the grid's), and where a dropped card goes ----------
@@ -4903,8 +4911,11 @@ export class InfinitePaper {
 		let maxY = -Infinity;
 		for (const c of this.carriers) {
 			if (!this.selInk.has(c.id)) continue;
-			const [a] = this.toScreen([{ x: c.box.x, y: c.box.y }]);
-			const [b] = this.toScreen([{ x: c.box.x + c.box.width, y: c.box.y + c.box.height }]);
+			// Round the strokes themselves: the card that holds them is at least one board unit big,
+			// hundreds of pixels deep in the zoom (27 Dec).
+			const s = inkBox(c.strokes, c.frame);
+			const [a] = this.toScreen([{ x: s.x, y: s.y }]);
+			const [b] = this.toScreen([{ x: s.x + s.width, y: s.y + s.height }]);
 			minX = Math.min(minX, a!.x);
 			minY = Math.min(minY, a!.y);
 			maxX = Math.max(maxX, b!.x);

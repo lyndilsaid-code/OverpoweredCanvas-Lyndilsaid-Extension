@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bounds, eraseFrom, hitsStroke, inPolygon, lassoed, pack, recognize, simplifyPath, strokePath, transform, unpack, type InkPoint } from "./ink";
+import { bounds, eraseFrom, hitsStroke, inPolygon, lassoed, pack, recognize, simplifyPath, strokePath, transform, unpack, type InkPoint, sampleGrid, strokeOutline, withoutRepeats, withoutSteps } from "./ink";
 
 const line = (n: number, fn: (t: number) => { x: number; y: number }): { x: number; y: number }[] => Array.from({ length: n }, (_, i) => fn(i / (n - 1)));
 const ink = (pts: { x: number; y: number }[]): InkPoint[] => pts.map((p) => ({ ...p, p: 0.5 }));
@@ -101,5 +101,74 @@ describe("shape recognition", () => {
 
 	it("simplifies paths", () => {
 		expect(simplifyPath(line(10, (t) => ({ x: t * 10, y: 0 })), 1)).toHaveLength(2);
+	});
+});
+
+describe("strokes as the iPad sends them (27 Dec)", () => {
+	// A slow curve in whole pixels, some stretches handed over twice.
+	const curve = Array.from({ length: 160 }, (_, i) => ({ x: i * 1.3, y: 40 * Math.sin(i / 30) }));
+	const grid = curve.map((c) => ({ x: Math.round(c.x), y: Math.round(c.y), p: 0.3 }));
+	const twice = [...grid.slice(0, 60), ...grid.slice(48, 100), ...grid.slice(92)];
+	const away = (p: { x: number; y: number }) => Math.min(...curve.map((c, i) => (i ? segment(p, curve[i - 1]!, c) : Infinity)));
+	const segment = (p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) => {
+		const [dx, dy] = [b.x - a.x, b.y - a.y];
+		const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+		return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+	};
+	const turning = (pts: { x: number; y: number }[]) => {
+		let sum = 0;
+		for (let i = 2; i < pts.length; i++) {
+			const [a, b, c] = [pts[i - 2]!, pts[i - 1]!, pts[i]!];
+			sum += Math.abs(Math.atan2((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x), (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)));
+		}
+		return sum;
+	};
+
+	it("a stretch traced twice is drawn once", () => {
+		expect(withoutRepeats(twice)).toEqual(grid);
+		expect(withoutRepeats(grid)).toBe(grid);
+	});
+
+	it("the pixels' staircase goes, the line stays where it was drawn", () => {
+		expect(sampleGrid(grid, 3)).toBe(1);
+		const even = withoutSteps(grid, 3);
+		for (const p of even) expect(away(p)).toBeLessThan(0.9);
+		expect(turning(even)).toBeLessThan(turning(grid) / 8);
+		expect(even[0]).toMatchObject({ x: grid[0]!.x, y: grid[0]!.y });
+		expect(even.at(-1)).toMatchObject({ x: grid.at(-1)!.x, y: grid.at(-1)!.y });
+	});
+
+	it("a corner stays a corner", () => {
+		const corner = [...Array.from({ length: 40 }, (_, i) => ({ x: i * 2, y: 0, p: 0.5 })), ...Array.from({ length: 40 }, (_, i) => ({ x: 78, y: (i + 1) * 2, p: 0.5 }))];
+		const near = Math.min(...withoutSteps(corner, 3).map((p) => Math.hypot(p.x - 78, p.y)));
+		expect(near).toBeLessThan(2);
+	});
+
+	it("positions finer than a pixel, and shapes drawn point by point, are left alone", () => {
+		const fine = curve.map((c) => ({ ...c, y: c.y + Math.sin(c.x * 7) * 0.05, p: 0.3 }));
+		expect(withoutSteps(fine, 3)).toBe(fine);
+		const far = Array.from({ length: 12 }, (_, i) => ({ x: i * 30, y: i % 2 ? 30 : 0, p: 0.5 }));
+		expect(withoutSteps(far, 3)).toBe(far);
+	});
+
+	it("with smoothing 0 the outline has no gaps along the line", () => {
+		const o = strokeOutline(twice, "pen", 2.5, 0);
+		const inside = (x: number, y: number) => {
+			let w = 0;
+			o.forEach((a, i) => {
+				const b = o[(i + 1) % o.length]!;
+				const c = (b[0]! - a[0]!) * (y - a[1]!) - (x - a[0]!) * (b[1]! - a[1]!);
+				if (a[1]! <= y) w += b[1]! > y && c > 0 ? 1 : 0;
+				else w -= b[1]! <= y && c < 0 ? 1 : 0;
+			});
+			return w !== 0;
+		};
+		const line = withoutSteps(grid, 2.5);
+		for (let i = 3; i < line.length - 1; i++) expect(inside(line[i]!.x, line[i]!.y), `point ${i}`).toBe(true);
+		// Its two edges run along the line once, without going back or up and down the pixels.
+		const long = (pts: { x: number; y: number }[]) => pts.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - pts[i - 1]!.x, p.y - pts[i - 1]!.y) : 0), 0);
+		const edge = o.map(([x, y]) => ({ x: x!, y: y! }));
+		expect(long(edge) / long(curve)).toBeLessThan(2.15);
+		expect(turning(edge)).toBeLessThan(40); // 208 before the fix
 	});
 });

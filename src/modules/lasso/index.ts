@@ -1,4 +1,5 @@
 import { Setting } from "obsidian";
+import { penSamples } from "../../core/pen-samples";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { Stroke } from "../../data/schema";
 import { lassoed } from "../../geometry/ink";
@@ -331,8 +332,7 @@ class LassoSession {
 	private onMove = (e: PointerEvent) => {
 		if (e.pointerId !== this.pointerId) return;
 		e.preventDefault();
-		const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-		for (const ev of events.length ? events : [e]) {
+		for (const ev of penSamples(e)) {
 			this.points.push(this.canvas.posFromEvt(ev));
 			this.screen.push(this.local(ev));
 		}

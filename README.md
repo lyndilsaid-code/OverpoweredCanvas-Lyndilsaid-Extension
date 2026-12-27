@@ -374,7 +374,7 @@ selects it (label, delete, and the board's connector buttons). A selected connec
 connector moves there), onto the empty paper (a new card) or past the sheet's edge (a link to a new page), also for
 connectors drawn from a frame's border. Free lines and infinite lines are drawn as lines in the paper too. The paper's **lasso** (bar) selects cards and strokes
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
-all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
+all (each drawing exactly: it stays where it is let go at any depth, and the frame fits the strokes closely) and the square outside its corner scales it all (cards' text and border
 too). A card dragged onto another shows two choices: **Child** and **Sibling** (they follow the way the map grows: Child on the
 growing side). Dropped on a connector a card becomes a sibling of the card the connector leads to, in the order of where it
 was dropped (on a right-angled piece, **Hang here**: the branch hangs from that point, across the piece, as in the map);
@@ -801,7 +801,7 @@ highlight / select connected edges, draggable bend points and labels.
 (an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
 palm rejection (a resting palm never draws or moves the board under the pen, also with
 Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke is exactly what the pen drew), a size slider with an exact
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke follows the pen itself, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 The drawing bar is compact: one **pen button** (tap it again for the pen type: pen, fountain pen,

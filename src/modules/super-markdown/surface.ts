@@ -11,6 +11,7 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { penSamples } from "../../core/pen-samples";
 import { openMapPeek } from "./map-peek";
 import { textareaBox, type EditBox } from "./edit-box";
 import { openImageView } from "./image-view";
@@ -2616,8 +2617,7 @@ export class MdSurface {
 		p.y = at.y;
 		const g = this.gesture;
 		if (g.kind === "draw" && g.id === e.pointerId) {
-			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
-			for (const c of events.length ? events : [e]) {
+			for (const c of penSamples(e)) {
 				const q = this.viewPoint(c);
 				const w = this.toWorld(q.x, q.y);
 				g.pts.push({ x: w.x, y: w.y, p: c.pressure || 0.5 });
