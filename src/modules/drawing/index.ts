@@ -23,6 +23,7 @@ import { enableEmbed } from "./embed";
 import { blurTextFields, PalmGuard } from "../../ui/palm-guard";
 import { showPicker } from "../../ui/picker";
 import { isNode } from "../../core/canvas-ui";
+import { penSamples } from "../../core/pen-samples";
 
 type Ctx = ModuleContext<DrawingSettings>;
 
@@ -394,21 +395,21 @@ class InkSession {
 			cur.lastHold = { x: evt.clientX, y: evt.clientY };
 			return;
 		}
-		const events = typeof evt.getCoalescedEvents === "function" ? evt.getCoalescedEvents() : [evt];
+		const events = penSamples(evt);
 		if (cur.mode === "erase") {
-			for (const e of events.length ? events : [evt]) this.eraseAt(this.pos(e));
+			for (const e of events) this.eraseAt(this.pos(e));
 			return;
 		}
 		if (cur.mode === "move" || cur.mode === "scale") return this.applyTransform(p);
 		if (cur.mode === "line") {
 			// The whole trail: its corners become the line's bend points (Shift: straight).
-			for (const e of events.length ? events : [evt]) cur.points.push({ ...this.pos(e), p: 0.5 });
+			for (const e of events) cur.points.push({ ...this.pos(e), p: 0.5 });
 			cur.straight = evt.shiftKey;
 			this.drawPreview();
 			return;
 		}
-		if (cur.mode === "lasso") for (const e of events.length ? events : [evt]) cur.points.push({ ...this.pos(e), p: 0.5 });
-		else for (const e of events.length ? events : [evt]) addPoint(cur.points, this.point(e), cur.merge ?? 0);
+		if (cur.mode === "lasso") for (const e of events) cur.points.push({ ...this.pos(e), p: 0.5 });
+		else for (const e of events) addPoint(cur.points, this.point(e), cur.merge ?? 0);
 		if (cur.mode === "draw" && Math.hypot(evt.clientX - cur.lastHold.x, evt.clientY - cur.lastHold.y) > 4) {
 			cur.recognized = null;
 			this.armHold(evt);

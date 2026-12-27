@@ -90,6 +90,86 @@ function pressure(p: InkPoint, brush: BrushPreset): number {
 	return Math.min(1, Math.max(0.05, p.p * (1 + t * brush.tiltWidth)));
 }
 
+/**
+ * Without the stretches traced twice: iPads sometimes repeat the last samples of the pen, so the line
+ * jumps back and runs over itself (see core/pen-samples.ts; strokes drawn before still hold them).
+ */
+export function withoutRepeats(points: InkPoint[]): InkPoint[] {
+	const out: InkPoint[] = [];
+	for (let i = 0; i < points.length; ) {
+		const p = points[i]!;
+		let skip = 0;
+		for (let n = Math.min(40, out.length, points.length - i); n >= 2 && !skip; n--) {
+			const from = out.length - n;
+			// Back at an earlier point, and then the very same way again (a pen at rest repeats itself too).
+			if (out[from]!.x !== p.x || out[from]!.y !== p.y) continue;
+			let k = 1;
+			while (k < n && out[from + k]!.x === points[i + k]!.x && out[from + k]!.y === points[i + k]!.y) k++;
+			if (k === n) skip = n;
+		}
+		if (skip) i += skip;
+		else {
+			out.push(p);
+			i++;
+		}
+	}
+	return out.length === points.length ? points : out;
+}
+
+/** The grid a stroke's samples lie on (a pen reported in whole pixels), or 0 when there is none. */
+export function sampleGrid(points: readonly { x: number; y: number }[], size: number): number {
+	const steps: number[] = [];
+	for (let i = 1; i < points.length; i++) {
+		for (const d of [Math.abs(points[i]!.x - points[i - 1]!.x), Math.abs(points[i]!.y - points[i - 1]!.y)]) if (d > 0.05) steps.push(d);
+	}
+	if (steps.length < 6) return 0;
+	steps.sort((a, b) => a - b);
+	const g = steps[Math.floor(steps.length * 0.1)]!;
+	// Far apart, the samples are corners somebody meant, not a hand moving over pixels.
+	if (g > Math.max(1.5, size * 0.6)) return 0;
+	const off = 0.12 * g + 0.06;
+	const on = steps.filter((d) => d > g * 6 || Math.abs(d - Math.round(d / g) * g) <= off).length;
+	return on >= steps.length * 0.85 ? g : 0;
+}
+
+/**
+ * Takes the pixel steps out of a stroke as drawn: tablets report the pen in whole pixels, a staircase
+ * that shows as many small strokes once zoomed into. Each point may move only as far as that rounding
+ * did (about half a pixel), so the line stays the one that was drawn and its corners stay corners.
+ */
+export function withoutSteps(points: InkPoint[], size: number): InkPoint[] {
+	const grid = sampleGrid(points, size);
+	if (!grid) return points;
+	const pts: InkPoint[] = [];
+	for (const p of points) {
+		const last = pts[pts.length - 1];
+		if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) last.p = Math.max(last.p, p.p);
+		else pts.push({ ...p });
+	}
+	const n = pts.length;
+	if (n < 3) return pts;
+	const room = grid * 0.6;
+	const from = pts.map((p) => [p.x, p.y] as const);
+	const keep = (v: number, at: number) => Math.max(at - room, Math.min(at + room, v));
+	for (let pass = 0; pass < 40; pass++) {
+		// There and back, so that nothing is pulled along the line.
+		for (let k = 1; k < n - 1; k++) {
+			const i = pass % 2 ? n - 1 - k : k;
+			const [a, p, b] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+			p.x = keep((a.x + 2 * p.x + b.x) / 4, from[i]![0]);
+			p.y = keep((a.y + 2 * p.y + b.y) / 4, from[i]![1]);
+			if (pass < 6) p.p = (a.p + 2 * p.p + b.p) / 4;
+		}
+	}
+	// Samples a pixel apart may still go back and forth: the outline turned over there, a gap in the line.
+	const out = [pts[0]!];
+	for (let i = 1; i < n - 1; i++) if (Math.hypot(pts[i]!.x - out[out.length - 1]!.x, pts[i]!.y - out[out.length - 1]!.y) >= grid * 1.5) out.push(pts[i]!);
+	const end = pts[n - 1]!;
+	if (out.length > 1 && Math.hypot(end.x - out[out.length - 1]!.x, end.y - out[out.length - 1]!.y) < grid * 1.5) out.pop();
+	out.push(end);
+	return out;
+}
+
 /** SVG path of the filled stroke outline. */
 export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): string {
 	const outline = strokeOutline(points, tool, size, smoothing, uniform);
@@ -107,15 +187,18 @@ export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, s
  * The filled stroke outline as points (the path above joins them with curves through their
  * midpoints). Views that draw ink on a 2D canvas use it directly.
  */
-export function strokeOutline(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
+export function strokeOutline(drawn: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
+	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen, only
+	// the steps of the screen's pixels are taken out.
+	const raw = smoothing === 0;
+	const once = withoutRepeats(drawn);
+	const points = raw ? withoutSteps(once, size) : once;
 	// Without pressure sensitivity the stroke keeps one width.
 	const base = BRUSHES[tool] ?? BRUSHES.pen;
 	// The fountain pen keeps its nib's shape (the direction) even without pressure.
 	const brush = uniform ? { ...base, thinning: tool === "fountain" ? 0.5 : 0, simulatePressure: false, tiltWidth: 0 } : base;
 	const allSame = points.every((p) => p.p === points[0]?.p);
 	const ps = tool === "fountain" ? nibPressure(uniform ? points.map((p) => ({ ...p, p: 0.5 })) : points, brush) : points.map((p) => pressure(p, brush));
-	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen.
-	const raw = smoothing === 0;
 	const outline = getStroke(
 		points.map((p, i) => [p.x, p.y, ps[i]!]),
 		{

@@ -7,6 +7,7 @@
  * the paper is drawn. Symbols are kept in the frame the camera was in when they were drawn and
  * on the page shown then; they are drawn and read in the camera's frame.
  */
+import { penSamples } from "../../core/pen-samples";
 import { Menu } from "obsidian";
 import { convert } from "../../geometry/frames";
 import type { SchemaShape } from "../../data/schema-shapes";
@@ -202,8 +203,7 @@ export class SchemaTool {
 		this.live = [start];
 		const move = (ev: PointerEvent) => {
 			if (ev.pointerId !== id || !this.live) return;
-			const list = typeof ev.getCoalescedEvents === "function" ? ev.getCoalescedEvents() : [];
-			for (const c of list.length ? list : [ev]) this.live.push(this.host.toLocal(c.clientX, c.clientY));
+			for (const c of penSamples(ev)) this.live.push(this.host.toLocal(c.clientX, c.clientY));
 			this.host.redraw();
 		};
 		const end = (ev: PointerEvent) => {

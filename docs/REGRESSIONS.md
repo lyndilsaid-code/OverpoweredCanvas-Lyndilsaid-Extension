@@ -33,6 +33,7 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | R3 (`src/regressions`) | The canvas root keeps schema shapes |
 | paper-opens-clean | The paper opens styled and scaled cards without errors and leaves their look data alone |
 | paper-lasso-handles | The board's lasso over the paper took every press: corners could not resize (15 Dec 19:53) |
+| paper-lasso-deep | Infinite paper, small writing deep in the zoom (27 Dec): the lasso's box was far bigger than the strokes, and what was moved jumped back to the nearest whole board unit |
 | paper-pen-no-pinch | A finger release lost outside the paper made every pen press a pinch: the pen zoomed (15 Dec 20:11) |
 | paper-any-color | "Any color…" opened no picker on iPad; now a visible color square (15 Dec 20:11) |
 | schema-consequence-1900 | Bar + arrow = consequence of all; plain arrow = children of one card |
@@ -140,3 +141,5 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | `src/modules/space-3d/inside.test.ts` | Furnished rooms from inside (27 Dec): in the building no two rooms or corridors share space and every room is reached by a corridor or a lift, every card hangs in the room of its mother (condensed too), the furniture of every style exists, 1,500 cards quick |
 | `src/modules/space-3d/model.test.ts` | 3D model of the grid (27 Dec): every card on ground of its own in its mother's room, groups and courtyards nested, small sisters enlarged, a card the grid leaves out not lost, right to left, 3,000 cards quick |
 | `src/modules/space-3d/columns.test.ts` | 3D columns (27 Dec): no card on another in columns or rows, sisters in outline order, all but the way's columns behind, right to left, 3,000 cards quick |
+| `src/geometry/ink.test.ts` | Pen strokes at smoothing 0 (reported twice, 27 Dec): stretches the iPad sends twice are drawn once and the pixels' staircase is gone, also in saved drawings; corners stay, no gaps along the line |
+| `src/core/pen-samples.test.ts` | The iPad hands over the samples of the event before again (27 Dec): only the new ones are used, going back over a line for real is kept |
