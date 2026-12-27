@@ -232,8 +232,8 @@ export class SpaceGL {
 		gl.disable(gl.BLEND);
 		flag("uText", false);
 		gl.uniform1f(this.uni.get("uAlpha")!, 1);
+		flag("uRound", true);
 		if (this.tubes?.count) {
-			flag("uRound", true);
 			this.bind(this.tubes, TUBE_AT, TUBE_STRIDE);
 			gl.drawArrays(gl.TRIANGLES, 0, this.tubes.count);
 		}

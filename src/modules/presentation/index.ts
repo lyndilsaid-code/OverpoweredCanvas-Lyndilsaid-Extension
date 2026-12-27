@@ -254,7 +254,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 		// The Infinite paper draws frames and groups as the grid does.
 		gridLookHost.look = () => {
 			const s = ctx.settings;
-			return { perRow: s.tocPerRow, levels: s.tocLevels, group: { width: s.tocGroupWidth, line: s.tocGroupLine, radius: s.tocGroupRadius }, frame: { bg: s.tocFrameBg, border: s.tocFrameBorder, width: s.tocFrameBorderWidth, radius: s.tocFrameRadius } };
+			return { simple: s.tocMode === "simple", perRow: s.tocPerRow, levels: s.tocLevels, group: { width: s.tocGroupWidth, line: s.tocGroupLine, radius: s.tocGroupRadius }, frame: { bg: s.tocFrameBg, border: s.tocFrameBorder, width: s.tocFrameBorderWidth, radius: s.tocFrameRadius } };
 		};
 		ctx.register(() => (gridLookHost.look = null));
 		const sessions = new Map<CanvasLike, Session>();

@@ -469,3 +469,8 @@ body.opc-mod-space-3d .opc-3d-arrows .clickable-icon {
 body.opc-mod-space-3d .opc-3d-arrows .opc-3d-arrow-child {
 	margin-inline-start: auto;
 }
+
+/* The model from above never turns by itself. */
+body.opc-mod-space-3d .opc-3d.is-model .opc-3d-spin {
+	display: none;
+}

@@ -5,11 +5,11 @@ import { optionsPanel } from "../../ui/options-panel";
 import { SPACE_THEMES, type SpaceTheme } from "./themes";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
-/** The map in space, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
-export type SpaceMode = "map" | "columns" | "rooms" | "house" | "towers" | "city" | "furnished";
-export const SPACE_MODES: readonly SpaceMode[] = ["map", "columns", "rooms", "house", "towers", "city", "furnished"];
-const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", columns: "columns-3", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
-const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", columns: "space.toColumns", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
+/** The map in space, the column view in space, the grid as a model from above, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
+export type SpaceMode = "map" | "columns" | "model" | "rooms" | "house" | "towers" | "city" | "furnished";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "columns", "model", "rooms", "house", "towers", "city", "furnished"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", columns: "columns-3", model: "map", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", columns: "space.toColumns", model: "space.toModel", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
 
 export interface SpaceOptions {
 	/** Which way the view opens. */
@@ -21,6 +21,8 @@ export interface SpaceOptions {
 	levelGap: number;
 	/** Columns: the levels one below the other instead of side by side. */
 	columnsDown: boolean;
+	/** Model: seen straight from above instead of a little from the front. */
+	modelAbove: boolean;
 	/** Which blocks show their text: those near the eye, or every one large enough to read. */
 	texts: "near" | "all";
 	/** Each face of a block stands for a child (tree layout only). */
@@ -42,7 +44,7 @@ export interface SpaceOptions {
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", condensed: false, theme: "mixed", nav: true };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, modelAbove: false, texts: "near", faces: false, reading: true, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", condensed: false, theme: "mixed", nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -54,7 +56,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		const [min, max] = SPACE_LIMITS[k];
 		return typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d[k];
 	};
-	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "columnsDown") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
+	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "columnsDown" | "modelAbove") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
@@ -64,6 +66,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		cardWidth: num("cardWidth"),
 		levelGap: num("levelGap"),
 		columnsDown: flag("columnsDown"),
+		modelAbove: flag("modelAbove"),
 		texts: r.texts === "all" ? "all" : "near",
 		faces,
 		reading: flag("reading"),
@@ -96,9 +99,15 @@ const COLUMNS = [
 	{ id: "down", icon: "rows-3", label: "space.columns.down", down: true },
 ] as const;
 
+const MODEL = [
+	{ id: "tilted", icon: "box", label: "space.model.tilted", above: false },
+	{ id: "above", icon: "square-dashed", label: "space.model.above", above: true },
+] as const;
+
 /** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
 function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; on: boolean; patch: Partial<SpaceOptions> }[] {
 	if (o.mode === "columns") return COLUMNS.map((c) => ({ id: `columns-${c.id}`, icon: c.icon, label: c.label, on: o.columnsDown === c.down, patch: { columnsDown: c.down } }));
+	if (o.mode === "model") return MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: m.label, on: o.modelAbove === m.above, patch: { modelAbove: m.above } }));
 	if (o.mode === "rooms") return ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: w.label, on: o.roomWalls === w.id, patch: { roomWalls: w.id } }));
 	if (o.mode === "furnished")
 		return [
@@ -210,6 +219,10 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 	if (o.mode === "columns") {
 		panel.title(t("space.columns"));
 		panel.choices(COLUMNS.map((c) => ({ id: `columns-${c.id}`, icon: c.icon, label: t(c.label), on: o.columnsDown === c.down, run: () => host.set({ columnsDown: c.down }) })));
+	}
+	if (o.mode === "model") {
+		panel.title(t("space.model"));
+		panel.choices(MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: t(m.label), on: o.modelAbove === m.above, run: () => host.set({ modelAbove: m.above }) })));
 	}
 	const inside = o.mode === "furnished" && o.furnishedAs !== "islands";
 	if (o.mode === "furnished") {

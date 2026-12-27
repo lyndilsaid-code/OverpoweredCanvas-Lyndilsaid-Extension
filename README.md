@@ -173,6 +173,12 @@ you there, still looking at the card before you.
 at runs straight through the middle, its children stand beside it, centered on it. No card is ever cut and none is left
 out: the children of the other cards have columns of their own, faded, further back beside their mothers; a tap brings
 one to the front. The levels go side by side or one below the other (the two buttons beside the mode).
+**The grid from above** (the map icon) is your grid as a model on a table: a card with children is a room with low walls, laid
+out inside like its grid, and its card is the lid. Zoom in and the lid lifts and lies down at the entrance as a sign, with the
+cards standing in the room; zoom out and it shuts. The taller the block, the more cards are in it. A **group** is a raised
+quarter with a wall in its color and its name at the entrance, a **sub-group** a courtyard in it, with a lower wall. Drag to
+move over it, pinch to zoom where your fingers are and to turn it a little; tap a shut room to go in, or the floor of an open
+one to see it whole. It is seen a little from the front or straight from above.
 **Rooms** is another way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
@@ -1017,6 +1023,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
+| Drag, Shift+drag, wheel | 3D view, grid from above: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, pinch; tap a room to open it) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
