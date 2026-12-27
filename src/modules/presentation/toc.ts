@@ -1,3 +1,4 @@
+import { levelLayout } from "./level-layout";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -23,9 +24,9 @@ import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
-import { columnArrangement, entersSubGrid, fitScale, inView, leavesGrid, showsSubGrid, zoomPasses } from "./zoom-reveal";
+import { entersSubGrid, fitScale, inView, leavesGrid, showsSubGrid, zoomPasses } from "./zoom-reveal";
 import { readZoomGrid, renderZoomPanel } from "./zoom-panel";
-import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, rowFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -868,18 +869,14 @@ export class TocView {
 	/** What a level shows: its cells, how they are arranged, and their frames. */
 	private levelLayout(level: Level, model: ReturnType<TocView["model"]>, opts: TocOptions): { children: string[]; arrangement: TocArrangement; frames: TocFrames } {
 		const kids = level.parent ? model.kids(level.parent) : model.roots();
-		const root = this.ctx.data.root(this.canvas).get();
-		const stored = root.tocLayouts?.[tocKey(level)];
-		// Named groups: the name card is the group's title, its children are the group's cells.
-		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
-		const children = levelCells(kids, named, model.kids);
-		const frames: TocFrames = opts.mode === "simple" ? {} : { ...(root.tocFrames?.[tocKey(level)] ?? {}) };
-		// New cards go to the main frame (frame 0), never into the last row of another frame.
 		// Zoom grid, column by column (session 12): a level never arranged by hand.
 		const zg = this.kind === "zoom" ? opts.zoomGrid : undefined;
-		const base = stored ?? (zg?.order === "columns" ? columnArrangement(children, zg.per ?? 4) : undefined);
-		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(base, children, opts.perRow, (d) => !!opts.levels[d]?.color, (row) => rowFrame(row, frames) === 0), named, model.kids);
-		return { children, arrangement, frames };
+		return levelLayout(this.ctx, this.canvas, tocKey(level), kids, model.kids, {
+			simple: opts.mode === "simple",
+			perRow: opts.perRow,
+			presetColor: (d) => !!opts.levels[d]?.color,
+			columns: zg?.order === "columns" ? (zg.per ?? 4) : null,
+		});
 	}
 
 	/**

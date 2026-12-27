@@ -17,6 +17,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
 import { plainTitle } from "../../ui/title-text";
 import { canvasDirection } from "../shared";
+import { colorAt } from "../node-borders";
 import { CardFaces } from "../presentation/card-face";
 import { mapModel } from "../presentation/map-model";
 import { orderedChildren } from "../presentation/walk";
@@ -25,6 +26,8 @@ import { cellDirection, faceCells, facePoint, faceToward, hitBox, tubeVerts, wri
 import { BlockPaint, cssOf, type BlockColors } from "./colors";
 import { CUT, SpaceGL } from "./gl";
 import { layoutColumns, type Columns } from "./columns";
+import { layoutModel, lifted, lotCorners, modelShapes, roomsOf, stands, type Model, type Place } from "./model";
+import { gridOf } from "./model-grid";
 import { TOP, branchOf, layoutSpace, pathTo, type Placed, type SpaceLayout, type Vec3 } from "./layout";
 import { cityShapes, HUES, layoutCity, type Building, type City } from "./city";
 import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3 } from "./house";
@@ -66,6 +69,11 @@ const UNDER = 1.05;
 /** Columns: how thick a card is (widths of a card), and the sides they are seen from, the usual one first. */
 const SLAB = 0.06;
 const SEEN_FROM = [0.32, -0.5, 0.9] as const;
+/** Model: how far down the eye looks (a little from the front, straight from above), how far it turns, and how long a lid takes. */
+const DOWN = { tilted: 1.02, above: 1.5 } as const;
+const MODEL_TURN = 0.8;
+const MODEL_SEEN = [0, 0.55, -0.55] as const;
+const LIFT_MS = 420;
 /** Towers: how far to the side a card is seen from; the presentation's turn button goes through them. */
 const LEANS = [0.22, 0.85, -0.7] as const;
 
@@ -110,6 +118,14 @@ export class SpaceView {
 	private inside: Inside | null = null;
 	/** The column view in space; its columns move with the card looked at. */
 	private columns: Columns | null = null;
+	/** The grid as a model from above; `lift`: how far each room is open (its card on top 0, at its entrance 1). */
+	private model: Model | null = null;
+	private lift = new Map<string, number>();
+	private lifting = 0;
+	/** The rooms open, or on the way to it. */
+	private opened = new Set<string>();
+	/** The rooms whose inside is seen. */
+	private seen = new Set<string>();
 	private rtl = false;
 	private here = "";
 	/** Doors that are not shut: how far open, and where to. */
@@ -314,7 +330,7 @@ export class SpaceView {
 	private applyOptions(patch: Partial<SpaceOptions>): void {
 		if ("reading" in patch) this.showReading();
 		if ("nav" in patch) this.syncPad();
-		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "furnishedAs", "condensed", "theme"].some((k) => k in patch)) {
+		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "modelAbove", "furnishedAs", "condensed", "theme"].some((k) => k in patch)) {
 			const from = new Map(this.pos);
 			this.spins.clear();
 			if ("furnishedAs" in patch || "condensed" in patch) {
@@ -358,8 +374,8 @@ export class SpaceView {
 		if (act === "back" || act === "on") this.retrace(act === "back" ? -1 : 1);
 		else if (act === "mother") this.up();
 		else if (act === "child") this.down();
-		else if (act === "left" || act === "right") this.flyTo({ ...to, yaw: to.yaw + (act === "left" ? 1 : -1) * (Math.PI / 4) }, this.pos, true);
-		else this.flyTo({ ...to, dist: Math.max(150, Math.min(200000, to.dist * (act === "nearer" ? 1 / 1.35 : 1.35))) }, this.pos, true);
+		else if (act === "left" || act === "right") this.flyTo({ ...to, yaw: this.model ? Math.max(-MODEL_TURN, Math.min(MODEL_TURN, to.yaw + (act === "left" ? 0.4 : -0.4))) : to.yaw + (act === "left" ? 1 : -1) * (Math.PI / 4) }, this.pos, true);
+		else this.flyTo({ ...to, dist: this.far(to.dist * (act === "nearer" ? 1 / 1.35 : 1.35)) }, this.pos, true);
 	}
 
 	/** Back the way you came, or on along it again. */
@@ -416,7 +432,9 @@ export class SpaceView {
 		const p = this.placed.parent.get(this.focus!);
 		const k = this.firstChild();
 		const top = this.stage.offsetTop;
-		this.arrows.show({ l: box.l, r: box.r, b: box.b + top }, { w, h: h + top }, p && p !== TOP ? this.titleOf(p) : null, k ? this.titleOf(k) : null);
+		// Under the sign of an open room or a group stand its cards: there the arrows go over it.
+		const over = !!this.model && k !== null && box.t > 60;
+		this.arrows.show({ l: box.l, r: box.r, b: (over ? box.t - 54 : box.b) + top }, { w, h: h + top }, p && p !== TOP ? this.titleOf(p) : null, k ? this.titleOf(k) : null);
 	}
 
 	/**
@@ -425,6 +443,13 @@ export class SpaceView {
 	 */
 	private stepTo(x: number, y: number): void {
 		if (this.inside) return this.walkOver(x, y);
+		if (this.model) {
+			// The ground of an open room: over that room, whole.
+			const g = this.groundAt(x, y);
+			const on = g && [...this.seen].filter((id) => { const { lot } = this.model!.places.get(id)!; return Math.abs(g.x - lot.x) < lot.w / 2 && Math.abs(g.z - lot.z) < lot.d / 2; }).at(-1);
+			if (on) this.focusOn(on, true);
+			return;
+		}
 		if (!this.house || !this.focus) return;
 		const { e, dir } = this.ray(x, y);
 		if (dir.y <= 0) return;
@@ -491,13 +516,13 @@ export class SpaceView {
 			const mine = cells.get(id) ?? [];
 			const size = this.sizeOf(of);
 			const wide = o.cardWidth * size.wide;
-			const half = tower?.half ?? { x: wide / 2, y: (wide * (mine.length ? 1 : size.high)) / 2, z: this.columns ? o.cardWidth * SLAB : wide / 2 };
-			this.blocks.set(id, { id, of, face: tower ? tower.face : null, flat: !!this.columns, high: half.y / Math.max(half.x, half.z), index: this.blocks.size, half, colors: this.paint.of(n), dim: false, cells: mine, pic: null });
+			const half = tower?.half ?? this.model?.places.get(id)?.lid.half ?? { x: wide / 2, y: (wide * (mine.length ? 1 : size.high)) / 2, z: this.columns ? o.cardWidth * SLAB : wide / 2 };
+			this.blocks.set(id, { id, of, face: tower ? tower.face : this.model ? 4 : null, flat: !!this.columns, high: half.y / Math.max(half.x, half.z), index: this.blocks.size, half, colors: this.paint.of(n), dim: false, cells: mine, pic: null });
 		}
 		this.pieces = [];
 		for (const id of this.blocks.keys()) {
 			const p = this.placed.parent.get(id) ?? "";
-			if (!this.blocks.has(p)) continue;
+			if (this.model || !this.blocks.has(p)) continue;
 			if (!this.house) {
 				this.pieces.push({ id, room: null });
 				continue;
@@ -508,6 +533,7 @@ export class SpaceView {
 			this.pieces.push({ id, room: p }, ...ways.map((w) => ({ id, room: w.room })));
 		}
 		if (this.inside) this.built = "";
+		else if (this.model) this.lifting = 0;
 		else this.buildWalls();
 		this.stale = true;
 		// A small map: a place for each card that a screen reader, or a tutorial, can find.
@@ -515,6 +541,7 @@ export class SpaceView {
 		this.spots.clear();
 		const mine = [...this.blocks.values()].filter((b) => b.id === b.of).map((b) => b.id);
 		if (mine.length <= 40) for (const id of mine) this.spots.set(id, this.stage.createDiv({ cls: "opc-3d-spot", attr: { "data-id": id, role: "img", "aria-label": this.titleOf(id) } }));
+		this.el.toggleClass("is-model", !!this.model);
 		this.stage.querySelector(".opc-3d-none")?.remove();
 		if (!this.placed.pos.size) this.stage.createDiv({ cls: "opc-3d-empty opc-3d-none", text: this.t("space.empty") });
 	}
@@ -535,7 +562,7 @@ export class SpaceView {
 	/** Places the cards again (layout, spins); they glide there with the next `flyTo`. */
 	private relayout(): void {
 		const o = this.options();
-		this.house = this.towers = this.city = this.furnished = this.inside = this.columns = null;
+		this.house = this.towers = this.city = this.furnished = this.inside = this.columns = this.model = null;
 		/** The widest card there is. */
 		const widest = o.cardWidth * Math.max(1, ...[...this.sizes.values()].map((s) => s.wide));
 		if (o.mode === "house") this.placed = this.house = layoutHouse(this.tree, widest * 1.15 + o.levelGap * 0.25);
@@ -560,6 +587,10 @@ export class SpaceView {
 				return { x: (o.cardWidth * s.wide) / 2, y: (o.cardWidth * s.wide * s.high) / 2 };
 			};
 			this.placed = this.columns = layoutColumns(this.tree, { current: this.focus, half, level: o.levelGap * 0.45, gap: o.cardWidth * 0.14, deep: o.cardWidth * 1.1, down: o.columnsDown, rtl: this.rtl });
+		} else if (o.mode === "model") {
+			const color = (c: string) => this.paint.read(colorAt(this.el, c), [0.5, 0.5, 0.5]);
+			this.placed = this.model = layoutModel(this.tree, { card: o.cardWidth, wide: (id) => this.sizeOf(id).wide, high: (id) => this.sizeOf(id).high, grid: gridOf(this.ctx, this.canvas, this.tree.kids, color), rtl: this.rtl });
+			this.lifting = 0;
 		} else this.placed = layoutSpace(this.tree, o.layout, {
 			cardRoom: o.cardWidth * (o.faces ? 1.8 : 1.6),
 			levelGap: o.levelGap + o.cardWidth * 0.5,
@@ -638,6 +669,10 @@ export class SpaceView {
 		this.spins.clear();
 		const fromPos = new Map(this.pos);
 		const from: Camera = { yaw: 0.42, pitch: this.city ? 0.5 : this.furnished ? 0.72 : 0.26, dist: 0, target: { x: 0, y: 0, z: 0 } };
+		if (this.model) {
+			this.flyTo(this.above([...this.model.places.values()].flatMap((p) => (p.room === TOP ? lotCorners(p.lot) : [])), 0), fromPos, animate);
+			return this.syncBar();
+		}
 		if (!this.house) this.relayout();
 		const to = this.house ? this.fitPoints([...this.house.rooms.values()].flatMap(corners), from, 0) : this.fit(this.placed.pos.keys(), from);
 		this.flyTo(to, fromPos, animate);
@@ -650,6 +685,7 @@ export class SpaceView {
 		const left = this.focus;
 		if (this.present) this.keepDistance();
 		this.focus = id;
+		if (this.model) return this.overCard(id, animate, left);
 		const path = pathTo(this.placed, id);
 		this.keep = new Set([...branchOf(this.placed, id), ...path]);
 		this.showReading();
@@ -699,6 +735,125 @@ export class SpaceView {
 		to = { ...to, dist: Math.min(to.dist, near), target: { x: me.x, y: me.y + (to.target.y - me.y) * Math.min(k, (this.options().cardWidth * 0.8) / (Math.abs(to.target.y - me.y) || 1)), z: me.z } };
 		this.flyTo(to, fromPos, animate, left);
 		this.syncBar();
+	}
+
+	/** Model: the camera over a piece of it, from the side it is seen from now. */
+	private above(pts: Vec3[], room: number, yaw = Math.max(-MODEL_TURN, Math.min(MODEL_TURN, this.cam.yaw))): Camera {
+		return this.onGround(this.fitPoints(pts, { ...this.cam, yaw, pitch: this.options().modelAbove ? DOWN.above : DOWN.tilted }, room));
+	}
+
+	/** The same view, looking at the ground: zooming then comes down to it. */
+	private onGround(cam: Camera): Camera {
+		const { f } = axes(cam);
+		if (f.y < 0.2) return cam;
+		const e = eye(cam);
+		const t = -e.y / f.y;
+		return t > 0 ? { ...cam, dist: t, target: { x: e.x + f.x * t, y: 0, z: e.z + f.z * t } } : cam;
+	}
+
+	/** Model: over a card's room (open, its sign at the entrance), or over the card; presenting, near the card itself. */
+	private overCard(id: string, animate: boolean, left: string | null): void {
+		const p = this.model!.places.get(id)!;
+		this.showReading();
+		const yaw = this.present ? MODEL_SEEN[this.present.turns % MODEL_SEEN.length]! : undefined;
+		const { pos, half } = p.sign;
+		const card = lotCorners({ x: pos.x, z: pos.z, w: half.x * 2, d: half.z * 2, up: -pos.y });
+		const whole = !this.present && (p.opens || p.lot.w > half.x * 2);
+		const pts = whole ? lotCorners(p.lot) : card;
+		let to = this.above(pts, 0, yaw);
+		// A card alone: with some of its surroundings, fewer while presenting.
+		if (!whole) this.near = to.dist * (this.present ? 1.35 : 2);
+		if (!whole) to = { ...to, dist: this.near * (this.present?.dist ?? 1) };
+		else to = { ...to, dist: to.dist * 1.06 };
+		this.flyTo(to, this.pos, animate, left);
+		this.syncBar();
+	}
+
+	/** The point of the ground under a point of the page. */
+	private groundAt(x: number, y: number): Vec3 | null {
+		const { e, dir } = this.ray(x, y);
+		const t = -e.y / dir.y;
+		return dir.y > 0 && t > 0 ? { x: e.x + dir.x * t, y: 0, z: e.z + dir.z * t } : null;
+	}
+
+	/** Model: the camera changed so that the ground that was under one point of the page is under another one now. */
+	private hold(from: { x: number; y: number }, to: { x: number; y: number }, patch: Partial<Camera> = {}): void {
+		const a = this.groundAt(from.x, from.y);
+		this.cam = { ...this.cam, ...patch };
+		const b = this.groundAt(to.x, to.y);
+		if (!a || !b) return;
+		// Not out of sight of the model.
+		const far = this.size || Infinity;
+		const keep = (v: number) => Math.max(-far, Math.min(far, v));
+		this.cam.target = { x: keep(this.cam.target.x + a.x - b.x), y: 0, z: keep(this.cam.target.z + a.z - b.z) };
+	}
+
+	/** How near and how far the eye may go. */
+	private far(dist: number): number {
+		return Math.max(150, Math.min(this.model ? Math.max(4000, this.size * 5) : 200000, dist));
+	}
+
+	/** The share of the view a room fills (0: out of sight). */
+	private share(p: Place): number {
+		const [w, h] = [this.stage.clientWidth || 800, this.stage.clientHeight || 600];
+		const [ax, e, focal] = [axes(this.cam), eye(this.cam), this.focal()];
+		const box = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+		for (const c of lotCorners(p.lot)) {
+			const q = project(c, this.cam, w / 2, h / 2, focal, ax, e);
+			// Partly behind the eye: it stands right over it.
+			if (!q) return 1;
+			[box.l, box.r, box.t, box.b] = [Math.min(box.l, q.x), Math.max(box.r, q.x), Math.min(box.t, q.y), Math.max(box.b, q.y)];
+		}
+		if (box.r < 0 || box.l > w || box.b < 0 || box.t > h) return 0;
+		return Math.max((box.r - box.l) / w, (box.b - box.t) / h);
+	}
+
+	/** Model: rooms near enough open, the others shut; their cards on the way up or down. True while one moves. */
+	private lids(): boolean {
+		const m = this.model!;
+		const now = performance.now();
+		// The first time, and on a very large map, at once.
+		const step = this.lifting && this.blocks.size <= MANY ? Math.min(0.1, (now - this.lifting) / LIFT_MS) : 1;
+		const first = !this.lifting;
+		// On the way back to the whole map the rooms shut as if they had never been opened.
+		const home = !!this.fly && !this.focus;
+		const held = new Set(this.focus ? [this.focus, ...roomsOf(m, this.focus)] : []);
+		const seen = new Set<string>();
+		let moving = false;
+		let changed = first;
+		// Mothers come first in the list.
+		for (const id of m.depth.keys()) {
+			const p = m.places.get(id);
+			if (!p?.opens) continue;
+			const was = this.lift.get(id) ?? 0;
+			const inSight = p.room === TOP || seen.has(p.room);
+			const want = inSight && stands(this.share(p), !home && this.opened.has(id), held.has(id)) ? 1 : 0;
+			if (want) this.opened.add(id);
+			else this.opened.delete(id);
+			const t = !inSight ? 0 : want > was ? Math.min(1, was + step) : Math.max(0, was - step);
+			if (t > 0) seen.add(id);
+			if (t !== was) changed = true;
+			if (t !== want) moving = true;
+			this.lift.set(id, t);
+		}
+		if (!changed) {
+			this.lifting = now;
+			return false;
+		}
+		for (const b of this.blocks.values()) {
+			const p = m.places.get(b.id)!;
+			const { pos, half } = p.opens ? lifted(p, smooth(this.lift.get(b.id) ?? 0)) : p.sign;
+			this.pos.set(b.id, pos);
+			b.half = half;
+			b.high = half.z / half.x;
+		}
+		if (first || seen.size !== this.seen.size || [...seen].some((r) => !this.seen.has(r))) {
+			this.seen = seen;
+			this.buildWalls();
+		}
+		this.stale = true;
+		this.lifting = now;
+		return moving;
 	}
 
 	/** Columns: the card near the middle, with its mother on one side and its children on the other. */
@@ -782,7 +937,7 @@ export class SpaceView {
 	private turnRound(): void {
 		if (!this.present || !this.focus) return;
 		this.present.turns++;
-		if (this.towers || this.columns || this.kind === "sphere") return this.focusOn(this.focus, true);
+		if (this.towers || this.columns || this.model || this.kind === "sphere") return this.focusOn(this.focus, true);
 		this.keepDistance();
 		const to = this.fly?.keys.at(-1) ?? this.cam;
 		this.flyTo({ ...to, yaw: to.yaw + Math.PI / 2 }, this.pos, true, this.focus);
@@ -1129,13 +1284,14 @@ export class SpaceView {
 	/** Turns the view: round what it looks at, or, inside a room, on the spot. */
 	private turnView(yaw: number, pitch: number): void {
 		const p = clampPitch(this.cam.pitch + pitch);
-		if (this.inside) this.cam = lookFrom(eyeAt(this.cam), this.cam.yaw - yaw, clampPitch(this.cam.pitch - pitch), this.cam.dist);
+		if (this.model) this.cam = { ...this.cam, yaw: Math.max(-MODEL_TURN, Math.min(MODEL_TURN, this.cam.yaw + yaw)), pitch: Math.max(0.6, Math.min(DOWN.above, this.cam.pitch + pitch)) };
+		else if (this.inside) this.cam = lookFrom(eyeAt(this.cam), this.cam.yaw - yaw, clampPitch(this.cam.pitch - pitch), this.cam.dist);
 		else this.cam = { ...this.cam, yaw: this.cam.yaw + yaw, pitch: p };
 	}
 
 	private zoomBy(k: number): void {
 		if (this.inside) return this.stride(-Math.log(k) * 1.6 * this.options().cardWidth);
-		this.cam = { ...this.cam, dist: Math.max(150, Math.min(200000, this.cam.dist * k)) };
+		this.cam = { ...this.cam, dist: this.far(this.cam.dist * k) };
 		this.later();
 	}
 
@@ -1172,7 +1328,8 @@ export class SpaceView {
 		this.mark(to);
 		if (!animate) {
 			this.cam = to;
-			this.pos = new Map(this.placed.pos);
+			if (this.model) this.lifting = 0;
+			else this.pos = new Map(this.placed.pos);
 			this.fly = null;
 			this.stale = true;
 			this.setDims();
@@ -1180,12 +1337,12 @@ export class SpaceView {
 			return;
 		}
 		// A large map keeps its data: the cards take their new places at once, the eye flies.
-		const same = [...this.placed.pos].every(([id, p]) => {
+		const same = !!this.model || [...this.placed.pos].every(([id, p]) => {
 			const q = fromPos.get(id);
 			return q && Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + Math.abs(q.z - p.z) < 0.5;
 		});
 		if (same || this.blocks.size > MANY) {
-			this.pos = new Map(this.placed.pos);
+			if (!this.model) this.pos = new Map(this.placed.pos);
 			fromPos = this.pos;
 		}
 		this.stale ||= !same;
@@ -1240,7 +1397,7 @@ export class SpaceView {
 					this.syncBar();
 				} else again = true;
 			}
-			if (this.options().autoSpin && !this.pointers.size && !this.present && !this.inside) {
+			if (this.options().autoSpin && !this.pointers.size && !this.present && !this.inside && !this.model) {
 				const dt = this.spinLast ? Math.min(0.1, (now - this.spinLast) / 1000) : 0;
 				if (!this.fly) this.cam = { ...this.cam, yaw: this.cam.yaw + SPIN_SPEED * dt };
 				again = true;
@@ -1260,7 +1417,7 @@ export class SpaceView {
 
 	private dimmed(id: string): boolean {
 		// Round a tower nothing fades: what stands before the eye is another room, and that is left out.
-		return this.focus !== null && !this.towers && !this.keep.has(id);
+		return this.focus !== null && !this.towers && !this.model && !this.keep.has(id);
 	}
 
 	/** Which blocks and branches are faded (not of the branch flown to). */
@@ -1315,7 +1472,7 @@ export class SpaceView {
 		const boxes = new Float32Array(this.blocks.size * BOX_VERTS * BOX_STRIDE);
 		for (const b of this.blocks.values()) {
 			const h = b.high;
-			writeBox(boxes, b.index * BOX_VERTS * BOX_STRIDE, this.pos.get(b.id)!, b.half, b.colors.fill, b.colors.edge, (f) => (b.face === f || (b.face === null && (!b.flat || f === 0 || f === 2)) ? faceUv(f, h, b.cells.length > 0) : [0, 0, 0, 0]));
+			writeBox(boxes, b.index * BOX_VERTS * BOX_STRIDE, this.pos.get(b.id)!, b.half, b.colors.fill, b.colors.edge, (f) => (b.face === f || (b.face === null && (!b.flat || f === 0 || f === 2)) ? faceUv(this.model ? 0 : f, h, b.cells.length > 0) : [0, 0, 0, 0]));
 		}
 		this.gl.setBoxes(boxes);
 		// A branch leaves from the top and comes in from below, or the other way for one that grows
@@ -1359,7 +1516,7 @@ export class SpaceView {
 		this.gl.setTubes(tubes);
 		this.setDims();
 		const all = [...this.pos.values()];
-		this.size = all.length ? reach(all, this.cam.target) : 0;
+		this.size = all.length ? reach(all, this.model ? { x: 0, y: 0, z: 0 } : this.cam.target) * (this.model ? 1.3 : 1) : 0;
 	}
 
 	/** Neither the card nor one above it has a color. */
@@ -1387,6 +1544,24 @@ export class SpaceView {
 			return c;
 		};
 		return of;
+	}
+
+	/** Model: a room's own color (its card's), or one that sets it apart from its sisters and its mother. */
+	private modelHues(): (id: string) => Rgb {
+		const m = this.model!;
+		const at = new Map<string, number>();
+		const sisters = new Map<string, number>();
+		for (const id of m.depth.keys()) {
+			const p = m.places.get(id);
+			if (!p?.opens) continue;
+			const n = sisters.get(p.room) ?? 0;
+			sisters.set(p.room, n + 1);
+			at.set(id, (at.get(p.room) ?? -2) + 2 + n);
+		}
+		return (id) => {
+			const c = this.blocks.get(id)?.colors;
+			return c?.own ? c.edge : HUES[at.get(id)! % HUES.length]!;
+		};
 	}
 
 	/** The branches of the modes with rooms: to each window, on through it, and to the card. */
@@ -1431,7 +1606,7 @@ export class SpaceView {
 
 	private buildWalls(): void {
 		this.walls = [];
-		if (!this.house) return this.gl.setWalls(new Float32Array(0));
+		if (!this.house && !this.model) return this.gl.setWalls(new Float32Array(0));
 		if (this.inside) {
 			const { data, parts } = insideShapes(this.inside, this.shown, this.insideColors());
 			this.gl.setWalls(data);
@@ -1446,6 +1621,13 @@ export class SpaceView {
 			const c = this.blocks.get(id)?.colors;
 			return c?.own ? mixed(plain, c.edge, k) : plain;
 		};
+		if (this.model) {
+			const hue = this.modelHues();
+			const data = modelShapes(this.model, this.seen, { room: hue, pale: (c, k) => mixed(c, bg, k), plain: mixed(bg, text, 0.4) });
+			this.gl.setWalls(data);
+			this.walls = [{ room: "", first: 0, count: data.length / TUBE_STRIDE }];
+			return;
+		}
 		if (this.city) {
 			const own = this.branchColors();
 			const hue = (b: Building): Rgb => own(b.id);
@@ -1461,7 +1643,7 @@ export class SpaceView {
 			this.walls = parts;
 			return;
 		}
-		const { data, parts } = houseWalls(this.house, {
+		const { data, parts } = houseWalls(this.house!, {
 			wall: (id) => tint(id, 0.16),
 			floor: (id) => mixed(tint(id, 0.26), text, 0.1),
 			frame: this.branchColors(),
@@ -1555,6 +1737,8 @@ export class SpaceView {
 		const width = this.options().cardWidth;
 		this.sortRooms(e);
 		this.sortBlocks(ax.f, e);
+		const rising = this.model ? this.lids() : false;
+		if (this.stale) this.send();
 		const cutAt = this.cutAt();
 		// The blocks whose text shows, the largest first.
 		const { texts } = this.options();
@@ -1580,7 +1764,7 @@ export class SpaceView {
 			} else if (this.makePicture(b, this.fly ? Math.min(256, px * ratio) : px * ratio)) made++;
 			if (b.pic) b.pic.used = this.draws;
 		}
-		if (made >= TEXTS_PER_FRAME || (made && this.fly)) more = true;
+		if (made >= TEXTS_PER_FRAME || (made && this.fly) || rising) more = true;
 		if (this.kept > TEXT_BUDGET) {
 			const old = [...this.blocks.values()].filter((b) => b.pic && b.pic.used < this.draws).sort((a, b) => a.pic!.used - b.pic!.used);
 			for (const b of old) {
@@ -1596,19 +1780,23 @@ export class SpaceView {
 		const cut = this.furnished || !half ? cutAt : Math.min(cutAt, this.cam.dist - Math.min(half.x, half.z) * 0.8);
 		const box = cutAt ? this.boxOf(this.focus!) : null;
 		const hole = box ? ([box.l - 6, box.t - 6, box.r + 6, box.b + 6] as const) : null;
-		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut, hole: this.furnished ? null : hole }, shown, this.house ? { alpha: this.focus || this.city || this.furnished || this.inside ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : undefined);
+		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: this.model ? [this.cam.dist * 3, this.cam.dist * 9] : [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut, hole: this.furnished ? null : hole }, shown, this.house ? { alpha: this.focus || this.city || this.furnished || this.inside ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : this.model ? { alpha: 1, parts: this.walls } : undefined);
 		this.placeArrows();
 		if (more) this.later();
 	}
 
 	/** What is nearer than this is left out: it would stand before the card flown to. */
 	private cutAt(): number {
-		if (!this.focus || this.fly || this.inside) return 0;
+		if (!this.focus || this.fly || this.inside || this.model) return 0;
 		if (this.furnished) return Math.max(0, this.cam.dist - this.options().cardWidth * 0.8);
 		return this.towers ? Math.max(0, this.cam.dist - 90) : this.cam.dist * 1.02;
 	}
 
 	private out(b: Block): boolean {
+		if (this.model) {
+			const room = this.model.places.get(b.id)!.room;
+			return room !== TOP && !this.seen.has(room);
+		}
 		return this.before.has(b.id) || this.gone.has(this.house?.roomOf.get(b.id) ?? "");
 	}
 
@@ -1649,6 +1837,12 @@ export class SpaceView {
 			const t = hitBox(e, dir, p, { x: c.half.x + grow, y: c.half.y + grow, z: c.half.z + grow });
 			if (t !== null && t < near) [near, best] = [t, c.of];
 		}
+		// A shut room is its card, wherever it is touched.
+		if (this.model) for (const p of this.model.places.values()) {
+			if (!p.opens || this.seen.has(p.id) || (p.room !== TOP && !this.seen.has(p.room))) continue;
+			const t = hitBox(e, dir, { x: p.lot.x, y: -p.lot.up - p.tall / 2, z: p.lot.z }, { x: p.lot.w / 2, y: p.tall / 2, z: p.lot.d / 2 });
+			if (t !== null && t < near) [near, best] = [t, p.id];
+		}
 		return best;
 	}
 
@@ -1668,6 +1862,10 @@ export class SpaceView {
 		if (this.destroyed) return;
 		this.rebuild();
 		this.pos = new Map(this.placed.pos);
+		if (this.model) {
+			this.present?.bar.sync();
+			for (const id of this.lift.keys()) if (!this.model.places.get(id)?.opens) this.lift.delete(id);
+		}
 		if (this.inside) {
 			// The rooms may lie elsewhere now: before the same card, or in the same room.
 			this.fly = null;
@@ -1733,19 +1931,30 @@ export class SpaceView {
 			const dx = e.clientX - p.x;
 			const dy = e.clientY - p.y;
 			const turn = (this.inside ? 0.000024 : 0.00006) * this.options().turnSpeed;
+			const from = { x: p.x, y: p.y };
 			p.x = e.clientX;
 			p.y = e.clientY;
-			this.turnView(-dx * turn, dy * turn);
+			// Over the model a drag moves it, as in the grid; Shift turns it.
+			if (this.model && !e.shiftKey) this.hold(from, p);
+			else this.turnView(-dx * turn, dy * turn);
 			this.later();
 			return;
 		}
 		// Two fingers: pinch zooms, moving them together moves the map.
 		const [a, b] = [...this.pointers.values()] as [typeof p, typeof p];
+		const turned = Math.atan2(b.y - a.y, b.x - a.x);
 		const before = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
 		p.x = e.clientX;
 		p.y = e.clientY;
 		const after = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
 		if (this.inside) return this.stride((after.d - before.d) * 0.006 * this.options().cardWidth * (this.options().walkSpeed / 100));
+		if (this.model) {
+			// The ground stays under both fingers: nearer, moved and turned with them.
+			const by = Math.atan2(b.y - a.y, b.x - a.x) - turned;
+			const yaw = this.cam.yaw + Math.atan2(Math.sin(by), Math.cos(by));
+			this.hold({ x: before.mx, y: before.my }, { x: after.mx, y: after.my }, { ...(before.d > 10 && after.d > 10 ? { dist: this.far(this.cam.dist * (before.d / after.d)) } : {}), yaw: Math.max(-MODEL_TURN, Math.min(MODEL_TURN, yaw)) });
+			return this.later();
+		}
 		let cam = pan(this.cam, after.mx - before.mx, after.my - before.my, this.focal());
 		if (before.d > 10 && after.d > 10) cam = { ...cam, dist: Math.max(150, Math.min(200000, cam.dist * (before.d / after.d))) };
 		this.cam = cam;
@@ -1770,7 +1979,8 @@ export class SpaceView {
 	private readonly onWheel = (e: WheelEvent): void => {
 		e.preventDefault();
 		if (this.inside) return this.stride(-e.deltaY * 0.004 * this.options().cardWidth * (this.options().walkSpeed / 100));
-		if (e.shiftKey) this.cam = pan(this.cam, -e.deltaX, -e.deltaY, this.focal());
+		if (this.model) this.hold({ x: e.clientX, y: e.clientY }, e.shiftKey ? { x: e.clientX - e.deltaX, y: e.clientY - e.deltaY } : { x: e.clientX, y: e.clientY }, e.shiftKey ? {} : { dist: this.far(this.cam.dist * Math.exp(e.deltaY * 0.0015)) });
+		else if (e.shiftKey) this.cam = pan(this.cam, -e.deltaX, -e.deltaY, this.focal());
 		else this.cam = { ...this.cam, dist: Math.max(150, Math.min(200000, this.cam.dist * Math.exp(e.deltaY * 0.0015))) };
 		this.later();
 	};

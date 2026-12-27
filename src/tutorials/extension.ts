@@ -1207,6 +1207,24 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.sp.model.title",
+			body: "tut.sp.model.body",
+			task: "tut.sp.model.task",
+			touch: "tut.sp.model.touch",
+			target: (rt) => spMode(rt, "model"),
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-model.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-model")?.click();
+				await rt.wait(1400);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(1400);
+				}
+			},
+		},
+		{
 			title: "tut.sp.rooms.title",
 			body: "tut.sp.rooms.body",
 			task: "tut.sp.rooms.task",
