@@ -66,12 +66,12 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private final long[] times = new long[256];
 	private int timeCount;
 
-	PageView(Context context) {
+	PageView(Context context, boolean boox) {
 		super(context);
 		pxPerMm = Math.max(3, getResources().getDisplayMetrics().xdpi / 25.4f);
 		thread.start();
 		page = new Handler(thread.getLooper());
-		onyx = OnyxInk.isBoox() ? new OnyxInk(context, this, this) : null;
+		onyx = boox ? new OnyxInk(context, this, this) : null;
 		getHolder().addCallback(this);
 	}
 

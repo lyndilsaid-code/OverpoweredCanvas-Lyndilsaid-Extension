@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Starts the app, draws with a pen, presses the buttons and keeps a picture of each step.
+set -x
+mkdir -p shots
+APP=com.lyndilsaid.matita
+shot() { adb exec-out screencap -p > "shots/$1.png"; }
+pen() { adb shell input stylus swipe "$@"; }
+# Taps the middle of the view with this text.
+tap() {
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	local b
+	b=$(adb shell cat /sdcard/ui.xml | grep -o "text=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | tr '][,' '   ')
+	set -- $b
+	[ $# -eq 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+	sleep 2
+}
+adb shell wm size 1404x1872
+adb shell wm density 227
+sleep 3
+adb install -r apk/*.apk
+adb logcat -c
+adb shell am start -W -n $APP/.MainActivity
+sleep 4
+shot 1-start
+pen 200 500 1200 600 600
+pen 200 700 1200 1100 900
+pen 300 1300 1100 800 400
+sleep 1
+shot 2-strokes
+tap Ridisegna
+shot 3-redrawn
+tap Annulla
+tap Matita
+shot 4-pencil
+tap Chiudi
+tap Info
+shot 5-info
+adb shell am force-stop $APP
+adb shell am start -W -n $APP/.MainActivity --ez boox true
+sleep 4
+pen 200 500 1200 600 600
+sleep 1
+shot 6-boox-mode1
+tap Modo
+sleep 2
+pen 200 900 1200 1000 600
+sleep 1
+shot 7-boox-mode2
+tap Modo
+sleep 2
+tap Info
+shot 8-boox-info
+adb logcat -d > shots/log.txt
+grep -E "FATAL|AndroidRuntime" shots/log.txt && exit 1
+exit 0

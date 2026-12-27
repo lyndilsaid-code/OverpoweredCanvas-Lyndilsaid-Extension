@@ -35,8 +35,9 @@ public final class MainActivity extends Activity {
 	protected void onCreate(Bundle state) {
 		super.onCreate(state);
 		dp = getResources().getDisplayMetrics().density;
-		mono = OnyxInk.isBoox();
-		page = new PageView(this);
+		// The automatic check starts the Boox part on an emulator too, to see that it fails quietly.
+		mono = OnyxInk.isBoox() || getIntent().getBooleanExtra("boox", false);
+		page = new PageView(this, mono);
 
 		LinearLayout bar = new LinearLayout(this);
 		bar.setBackgroundColor(Color.WHITE);
@@ -179,7 +180,7 @@ public final class MainActivity extends Activity {
 			pencil = new PencilSettings();
 			roughness = 0.5f;
 			grain = 1;
-			mono = OnyxInk.isBoox();
+			mono = page.isBoox();
 			changed.run();
 			closePanel();
 			openPencil();
