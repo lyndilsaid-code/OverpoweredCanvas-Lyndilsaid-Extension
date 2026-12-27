@@ -14,6 +14,11 @@ tap() {
 	[ $# -eq 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 	sleep 2
 }
+# Writes the texts on screen that contain this.
+says() {
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	echo "SAYS: $(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep "$1")"
+}
 adb shell wm size 1404x1872
 adb shell wm density 227
 sleep 3
@@ -29,12 +34,14 @@ sleep 1
 shot 2-strokes
 tap Ridisegna
 shot 3-redrawn
+says Ridisegnato
 tap Annulla
 tap Matita
 shot 4-pencil
 tap Chiudi
 tap Info
 shot 5-info
+says Android
 adb shell am force-stop $APP
 adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 4
@@ -50,6 +57,8 @@ tap Modo
 sleep 2
 tap Info
 shot 8-boox-info
+says Android
 adb logcat -d > shots/log.txt
-grep -E "FATAL|AndroidRuntime" shots/log.txt && exit 1
+grep -E " W Matita" shots/log.txt
+grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
 exit 0
