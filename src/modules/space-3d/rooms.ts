@@ -55,6 +55,8 @@ export interface Room {
 	title?: Slot;
 	/** The sign over the way back to the room above. */
 	back?: Slot;
+	/** All cards on the front wall: the name plates over the doors under them. */
+	plates?: Slot[];
 }
 
 export interface RoomExtras {
@@ -172,6 +174,64 @@ export function layoutRoom(walls: string[][], height: (id: string) => number, o:
 		}
 		if (k === 0 && extras.title) room.title = { id: extras.title.id, wall: 0, u: (S - extras.title.w) / 2, v: top - apart - extras.title.h, w: extras.title.w, h: extras.title.h };
 	});
+	return room;
+}
+
+/** Height of the name plate over a door. */
+const PLATE_H = 46;
+
+/**
+ * All of a room's cards as one grid on the front wall, and under it a row of doors: one for every
+ * card with children of its own, with its name on a small plate. The way back stays in the back wall.
+ */
+export function layoutOneWall(cards: string[], height: (id: string) => number, o: RoomSizes, extras: RoomExtras = {}): Room {
+	const wide1 = extras.wide ?? (() => o.cardWidth);
+	const door = doorSize(o.cardWidth);
+	const apart = o.gap * 1.5;
+	const behind = cards.filter((id) => extras.isDoor?.(id));
+	const frame = { w: door.w + 2 * BOARD_PAD, h: BOARD_PAD + PLATE_H + CELL_GAP + door.h };
+	const row = behind.length * (frame.w + o.gap) - o.gap;
+	// As wide as the doors under it when there are many, but never one long row.
+	const cols = Math.min(cards.length || 1, Math.max(colsFor(cards.length), Math.floor((0.75 * row) / (o.cardWidth + CELL_GAP))));
+	const rows: string[][] = [];
+	for (let i = 0; i < cards.length; i += cols) rows.push(cards.slice(i, i + cols));
+	const heights = rows.map((r) => Math.max(...r.map(height)));
+	const across = (rows[0] ?? []).map((_, j) => Math.max(...rows.map((r) => (r[j] === undefined ? 0 : wide1(r[j]!)))));
+	const total = (all: number[]) => all.reduce((a, b) => a + b + CELL_GAP, -CELL_GAP) + 2 * BOARD_PAD;
+	const grid = cards.length ? { w: total(across), h: total(heights) } : { w: 0, h: 0 };
+	const S = Math.max(1240, Math.max(grid.w, row, extras.title?.w ?? 0) + 2 * o.margin);
+	const title = extras.title ? extras.title.h + apart : 0;
+	const under = behind.length ? frame.h + apart : o.margin;
+	const H = Math.max(820, o.margin + title + grid.h + under, extras.back ? o.margin + BOARD_PAD + extras.back.h + CELL_GAP + door.h : 0);
+	const room: Room = { S, H, slots: [], walls: [cards, [], [], []], boards: [], doors: [], plates: [] };
+	// In the middle of what the title and the doors leave.
+	const top = title + (H - under - title - grid.h) / 2;
+	if (cards.length) room.boards.push({ wall: 0, u: (S - grid.w) / 2, v: top, w: grid.w, h: grid.h });
+	let y = top + BOARD_PAD;
+	rows.forEach((r, i) => {
+		let x = (S - grid.w) / 2 + BOARD_PAD;
+		r.forEach((id, j) => {
+			room.slots.push({ id, wall: 0, u: x, v: y, w: across[j]!, h: heights[i]! });
+			x += across[j]! + CELL_GAP;
+		});
+		y += heights[i]! + CELL_GAP;
+	});
+	behind.forEach((id, i) => {
+		const u = (S - row) / 2 + i * (frame.w + o.gap);
+		const v = H - frame.h;
+		room.boards.push({ wall: 0, u, v, ...frame, id });
+		room.plates!.push({ id, wall: 0, u: u + BOARD_PAD, v: v + BOARD_PAD, w: door.w, h: PLATE_H });
+		room.doors.push({ id, wall: 0, u: u + BOARD_PAD, v: H - door.h, ...door });
+	});
+	if (extras.title) room.title = { id: extras.title.id, wall: 0, u: (S - extras.title.w) / 2, v: top - apart - extras.title.h, w: extras.title.w, h: extras.title.h };
+	if (extras.back) {
+		const b = extras.back;
+		const w = Math.max(b.w, door.w) + 2 * BOARD_PAD;
+		const h = BOARD_PAD + b.h + CELL_GAP + door.h;
+		room.boards.push({ wall: 2, u: (S - w) / 2, v: H - h, w, h });
+		room.back = { id: b.id, wall: 2, u: (S - b.w) / 2, v: H - h + BOARD_PAD, w: b.w, h: b.h };
+		room.doors.push({ id: b.id, wall: 2, u: (S - door.w) / 2, v: H - door.h, ...door });
+	}
 	return room;
 }
 

@@ -41,7 +41,7 @@ export async function run(page) {
 	const tree = await link();
 	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], house: ["R", "a", "a1", "a2", "a3", "b"], towers: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
 	orders.city = orders.furnished = orders.towers;
-	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished" }], ["towers", { mode: "towers" }]]) {
+	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["towers", { mode: "towers" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
 		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
@@ -80,11 +80,11 @@ export async function run(page) {
 	}
 	// The objects of the furnished rooms are saved with the map, and a new card changes none of them.
 	const things = () => page.evaluate(() => Object.fromEntries([...window.space.furnished.loci].map(([id, l]) => [id, JSON.stringify(l)])));
-	await open({ reading: false, mode: "furnished" });
+	await open({ reading: false, mode: "furnished", furnishedAs: "islands" });
 	const had = await things();
 	const kept = await page.evaluate(() => window.rootData.loci);
 	if (kept.length !== spec.length * 9) return `the objects take ${kept.length} letters for ${spec.length} cards`;
-	await page.evaluate(([s, e]) => { window.space.destroy(); window.openSpace([...s, { id: "new", text: "New", x: 300, y: 1, width: 200, height: 60 }], [{ id: "enew", fromNode: "R", toNode: "new" }, ...e], null, { reading: false, mode: "furnished" }); }, [spec, edges]);
+	await page.evaluate(([s, e]) => { window.space.destroy(); window.openSpace([...s, { id: "new", text: "New", x: 300, y: 1, width: 200, height: 60 }], [{ id: "enew", fromNode: "R", toNode: "new" }, ...e], null, { reading: false, mode: "furnished", furnishedAs: "islands" }); }, [spec, edges]);
 	const has = await things();
 	const changed = Object.keys(had).find((id) => had[id] !== has[id]);
 	if (changed || !has.new) return `after adding a card, ${changed ?? "new"} has another object: ${had[changed]} then ${has[changed]}`;

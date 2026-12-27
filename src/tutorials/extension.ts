@@ -1298,6 +1298,27 @@ const space3d: TutorialDefinition = {
 				await rt.wait(2200);
 			},
 		},
+		{
+			title: "tut.sp.inside.title",
+			body: "tut.sp.inside.body",
+			task: "tut.sp.inside.task",
+			touch: "tut.sp.inside.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-variant-building") ?? spMode(rt, "furnished"),
+			// One place further down the path than the first room.
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-furnished.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-furnished")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-variant-building")?.click();
+				await rt.wait(1200);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(2600);
+				}
+			},
+		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },
 	],
 };
