@@ -169,7 +169,11 @@ beside it are the variants of that mode. **Finding your way** (the compass turns
 go **back the way you came** and forward again, to the mother card, to the first child, turn, and go nearer or farther. Under
 the card you look at, two arrows lead to its mother and its first child. In the modes with rooms a tap on the floor takes
 you there, still looking at the card before you.
-**Rooms** is its second way: you stand in a room, a
+**Columns in space** (the columns) follow the rules of the column view: a level is a column, the way to the card you look
+at runs straight through the middle, its children stand beside it, centered on it. No card is ever cut and none is left
+out: the children of the other cards have columns of their own, faded, further back beside their mothers; a tap brings
+one to the front. The levels go side by side or one below the other (the two buttons beside the mode).
+**Rooms** is another way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
 floor. Drag (it glides on after the finger) or the turn buttons look around, pinch / wheel / walk buttons go
