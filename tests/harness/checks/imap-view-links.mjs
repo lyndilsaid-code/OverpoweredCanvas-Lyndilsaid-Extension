@@ -1,8 +1,14 @@
 export const id = "imap-view-links";
-export const bug = "Infinite mind map (17 Dec 22:25): a deeper saved view still showed inside the view above it; it must be only a link there (a pill with its name that opens it), and the whole map links to its top views the same way";
+export const bug = "Infinite mind map (17 Dec 22:25): a deeper saved view still showed inside the view above it; it ends at that view's first card, with a link sign that opens it. 28 Dec: the map was cut so even when not going from view to view, and those cards had lost their look (a pill): now they look as always and the map is whole unless asked";
 
-const shown = (page) => page.evaluate(() => window.imap.debugState().shown.map((s) => s.id).sort().join(","));
-const link = (page, id) => page.evaluate((id) => !!document.querySelector(`.opc-imap-card.opc-imap-view-link[data-id="${id}"]`), id);
+const shown = (page) => page.evaluate(() => [...window.imap.placed.keys()].sort().join(","));
+const signs = (page) => page.evaluate(() => document.querySelectorAll(".opc-imap-stop-dot").length);
+// How a card is drawn: its classes, its own size and its text.
+const look = (page, id) =>
+	page.evaluate((id) => {
+		const c = document.querySelector(`.opc-imap-card[data-id="${id}"]`);
+		return c && `${[...c.classList].filter((x) => !/^(is-|mobile)/.test(x)).join(".")} ${c.offsetWidth}x${c.offsetHeight} ${c.textContent.trim()}`;
+	}, id);
 
 export async function run(page, h) {
 	const cards = [["N", "Malattia"], ["Tipi", "Tipi calcolo"], ["Ca", "Calcio"], ["Cis", "Calcoli di cisteina"], ["Rari", "Sono i calcoli più rari"], ["Dia", "Diagnosi"]];
@@ -15,17 +21,26 @@ export async function run(page, h) {
 			window.imap.setSolo(c);
 			window.imap.saveView();
 		}
+		window.imap.setSolo(null);
+	});
+	await h.wait(300);
+	let s = await shown(page);
+	if (s !== "Ca,Cis,Dia,N,Rari,Tipi") return `not going from view to view, the map should be whole: ${s}`;
+	if (await signs(page)) return "link signs on the whole map";
+	const usual = { Cis: await look(page, "Cis"), Tipi: await look(page, "Tipi") };
+	await page.evaluate(() => {
 		window.imap.openView(window.rootData.imapViews.find((v) => v.card === "Tipi").id);
 		window.imap.refreshAll();
 	});
 	await h.wait(300);
-	let s = await shown(page);
-	if (s !== "Ca,Cis,Tipi") return `the Tipi view should end at the cisteina link: ${s}`;
-	if (!(await link(page, "Cis"))) return "the deeper view is drawn as its card, not as a link";
+	s = await shown(page);
+	if (s !== "Ca,Cis,Tipi") return `the Tipi view should end at the cisteina card: ${s}`;
+	if ((await look(page, "Cis")) !== usual.Cis) return `the card that leads to a view lost its look: ${await look(page, "Cis")}, not ${usual.Cis}`;
+	if ((await signs(page)) !== 1) return `${await signs(page)} link signs beside the cisteina card`;
 	if (process.env.SHOT) await page.screenshot({ path: "/tmp/w/imap/view-link.png" });
-	// A tap on the link opens the deeper view.
+	// A tap on the sign opens the deeper view.
 	const r = await page.evaluate(() => {
-		const b = document.querySelector('.opc-imap-card[data-id="Cis"]').getBoundingClientRect();
+		const b = document.querySelector(".opc-imap-stop-dot circle").getBoundingClientRect();
 		return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 	});
 	await page.evaluate(async ({ x, y }) => {
@@ -37,15 +52,26 @@ export async function run(page, h) {
 		fire("pointerup");
 		await new Promise((res) => setTimeout(res, 400));
 	}, r);
-	if ((await page.evaluate(() => window.imap.solo)) !== "Cis") return `a tap on the link did not open the cisteina view (zoomed on ${await page.evaluate(() => window.imap.solo)})`;
-	if (await link(page, "Cis")) return "in its own view the cisteina card is still a link";
-	// The whole map: the top view is a link too.
+	if ((await page.evaluate(() => window.imap.solo)) !== "Cis") return `a tap on the sign did not open the cisteina view (zoomed on ${await page.evaluate(() => window.imap.solo)})`;
+	if (await signs(page)) return "in its own view the cisteina card still has a sign";
+	// Going from view to view in the whole map: it ends at its top view.
 	await page.evaluate(() => {
 		window.imap.setSolo(null);
 		window.imap.refreshAll();
 	});
 	await h.wait(300);
 	s = await shown(page);
-	if (s !== "Dia,N,Tipi") return `the whole map should end at the Tipi link: ${s}`;
-	if (!(await link(page, "Tipi"))) return "the top view is not a link in the whole map";
+	if (s !== "Dia,N,Tipi") return `going from view to view, the whole map should end at Tipi: ${s}`;
+	if ((await look(page, "Tipi")) !== usual.Tipi) return `the top view's card lost its look: ${await look(page, "Tipi")}`;
+	// The button on the bar turns it off: whole again; a branch zoomed without it shows everything.
+	const button = await page.$('.opc-imap-seg.is-views button[aria-label="Go from view to view"]');
+	if (!button) return "no button to go from view to view";
+	await button.click();
+	await h.wait(300);
+	s = await shown(page);
+	if (s !== "Ca,Cis,Dia,N,Rari,Tipi" || (await signs(page))) return `turned off, the map should be whole: ${s}`;
+	await page.evaluate(() => window.imap.setSolo("Tipi"));
+	await h.wait(300);
+	s = await shown(page);
+	if (s !== "Ca,Cis,Rari,Tipi") return `a branch zoomed without views should show everything: ${s}`;
 }

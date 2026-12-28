@@ -402,7 +402,7 @@ body.opc-mod-infinite-map .opc-imap-stop-dot circle {
 }
 body.opc-mod-infinite-map .opc-imap-stop-dot path {
 	stroke: var(--text-on-accent);
-	stroke-width: 2;
+	stroke-width: 1.5;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 	fill: none;
@@ -477,29 +477,4 @@ body.opc-mod-infinite-map .opc-imap-text-body {
 	position: relative;
 	flex: 1 1 auto;
 	min-height: 0;
-}
-
-/* A deeper saved view inside the view above it: only a link, a pill with its name. */
-body.opc-mod-infinite-map .opc-imap .opc-imap-view-link {
-	display: flex;
-	align-items: center;
-	gap: 0.5em;
-	box-sizing: border-box;
-	padding: 0 1em;
-	border: 3px solid var(--opc-imap-link-color, var(--interactive-accent));
-	border-radius: 999px;
-	background: var(--background-primary);
-	color: var(--text-normal);
-	font-weight: 600;
-	white-space: nowrap;
-	overflow: hidden;
-	cursor: pointer;
-}
-body.opc-mod-infinite-map .opc-imap .opc-imap-view-link-icon {
-	display: flex;
-	color: var(--opc-imap-link-color, var(--interactive-accent));
-}
-body.opc-mod-infinite-map .opc-imap .opc-imap-view-link-name {
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
