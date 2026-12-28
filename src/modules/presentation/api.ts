@@ -38,6 +38,8 @@ export const cardRevealHost: { reveal: ((canvas: CanvasLike, id: string) => bool
 
 /** How the grid draws groups and frames (its settings), for the Infinite paper's frames and groups. */
 export interface GridLook {
+	/** Plain rows, whatever was arranged by hand. */
+	simple: boolean;
 	/** Cells per row of a new grid. */
 	perRow: number;
 	/** Outline presets per depth (0 = groups, 1 = their sub-groups, …). */

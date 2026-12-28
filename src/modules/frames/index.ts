@@ -189,7 +189,8 @@ export const framesModule = defineModule<FramesSettings>({
 
 	enable(ctx) {
 		const sessions = new Map<CanvasLike, FrameSession>();
-		const views = () => ctx.app.workspace.getLeavesOfType(FRAMES_VIEW).map((l) => l.view as FramesView);
+		// (A panel in a tab not opened yet is only a placeholder without our methods.)
+		const views = () => ctx.app.workspace.getLeavesOfType(FRAMES_VIEW).map((l) => l.view).filter((v): v is FramesView => v instanceof FramesView);
 
 		const show = (canvas: CanvasLike, session: FrameSession, counter: HTMLElement) => {
 			const node = canvas.nodes.get(session.order[session.index]!);

@@ -692,6 +692,7 @@ const infiniteMap: TutorialDefinition = {
 		{ title: "tut.imap.edit.title", body: "tut.imap.edit.body", touch: "tut.imap.edit.touch" },
 		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
 		{ title: "tut.imap.layout.title", body: "tut.imap.layout.body", touch: "tut.imap.layout.touch" },
+		{ title: "tut.imap.auto.title", body: "tut.imap.auto.body", touch: "tut.imap.auto.touch" },
 		{ title: "tut.imap.kids.title", body: "tut.imap.kids.body", touch: "tut.imap.kids.touch" },
 		{ title: "tut.imap.solo.title", body: "tut.imap.solo.body", touch: "tut.imap.solo.touch" },
 		{ title: "tut.imap.views.title", body: "tut.imap.views.body", touch: "tut.imap.views.touch" },
@@ -1068,6 +1069,8 @@ const gridPages: TutorialDefinition = {
 // ---------- 3D view (23 Dec, session 15) ----------
 
 const spEl = (rt: TutorialRuntime) => rt.canvas.wrapperEl.querySelector<HTMLElement>(".opc-3d");
+/** A mode of the 3D view: in the open list, or the button that opens it. */
+const spMode = (rt: TutorialRuntime, mode: string) => spEl(rt)?.querySelector<HTMLElement>(`.opc-3d-modes.is-open .opc-3d-to-${mode}`) ?? spEl(rt)?.querySelector<HTMLElement>(".opc-3d-mode") ?? null;
 const openSp = async (rt: TutorialRuntime) => {
 	if (spEl(rt)) return;
 	rt.select([]);
@@ -1138,6 +1141,23 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.sp.nav.title",
+			body: "tut.sp.nav.body",
+			task: "tut.sp.nav.task",
+			touch: "tut.sp.nav.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav") ?? spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle") ?? null,
+			// Back: there is somewhere to go forward to again.
+			check: (rt) => spEl(rt)?.querySelector<HTMLButtonElement>(".opc-3d-nav-on")?.disabled === false,
+			demo: async (rt) => {
+				await openSp(rt);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-back")?.click();
+				await rt.wait(1000);
+			},
+		},
+		{
 			title: "tut.sp.opt.title",
 			body: "tut.sp.opt.body",
 			task: "tut.sp.opt.task",
@@ -1170,11 +1190,47 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.sp.columns.title",
+			body: "tut.sp.columns.body",
+			task: "tut.sp.columns.task",
+			touch: "tut.sp.columns.touch",
+			target: (rt) => spMode(rt, "columns"),
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-columns.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-columns")?.click();
+				await rt.wait(1200);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(1300);
+				}
+			},
+		},
+		{
+			title: "tut.sp.model.title",
+			body: "tut.sp.model.body",
+			task: "tut.sp.model.task",
+			touch: "tut.sp.model.touch",
+			target: (rt) => spMode(rt, "model"),
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-model.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-model")?.click();
+				await rt.wait(1400);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(1400);
+				}
+			},
+		},
+		{
 			title: "tut.sp.rooms.title",
 			body: "tut.sp.rooms.body",
 			task: "tut.sp.rooms.task",
 			touch: "tut.sp.rooms.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-rooms") ?? null,
+			target: (rt) => spMode(rt, "rooms"),
 			check: (rt) => !!rt.canvas.wrapperEl.querySelector(".opc-3d.is-rooms"),
 			demo: async (rt) => {
 				await openSp(rt);
@@ -1216,7 +1272,7 @@ const space3d: TutorialDefinition = {
 			body: "tut.sp.house.body",
 			task: "tut.sp.house.task",
 			touch: "tut.sp.house.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-house") ?? null,
+			target: (rt) => spMode(rt, "house"),
 			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-house.is-active"),
 			demo: async (rt) => {
 				await openSp(rt);
@@ -1233,7 +1289,7 @@ const space3d: TutorialDefinition = {
 			body: "tut.sp.towers.body",
 			task: "tut.sp.towers.task",
 			touch: "tut.sp.towers.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-towers") ?? null,
+			target: (rt) => spMode(rt, "towers"),
 			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-towers.is-active"),
 			demo: async (rt) => {
 				await openSp(rt);
@@ -1250,7 +1306,7 @@ const space3d: TutorialDefinition = {
 			body: "tut.sp.city.body",
 			task: "tut.sp.city.task",
 			touch: "tut.sp.city.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-city") ?? null,
+			target: (rt) => spMode(rt, "city"),
 			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-city.is-active"),
 			demo: async (rt) => {
 				await openSp(rt);
@@ -1267,7 +1323,7 @@ const space3d: TutorialDefinition = {
 			body: "tut.sp.furnished.body",
 			task: "tut.sp.furnished.task",
 			touch: "tut.sp.furnished.touch",
-			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-furnished") ?? null,
+			target: (rt) => spMode(rt, "furnished"),
 			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-furnished.is-active"),
 			demo: async (rt) => {
 				await openSp(rt);
@@ -1277,6 +1333,27 @@ const space3d: TutorialDefinition = {
 				await rt.wait(1200);
 				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
 				await rt.wait(2200);
+			},
+		},
+		{
+			title: "tut.sp.inside.title",
+			body: "tut.sp.inside.body",
+			task: "tut.sp.inside.task",
+			touch: "tut.sp.inside.touch",
+			target: (rt) => spEl(rt)?.querySelector<HTMLElement>(".opc-3d-variant-building") ?? spMode(rt, "furnished"),
+			// One place further down the path than the first room.
+			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-furnished.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
+			demo: async (rt) => {
+				await openSp(rt);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-furnished")?.click();
+				await rt.wait(1200);
+				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-variant-building")?.click();
+				await rt.wait(1200);
+				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
+				for (let i = 0; i < 2; i++) {
+					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
+					await rt.wait(2600);
+				}
 			},
 		},
 		{ title: "tut.sp.end.title", body: "tut.sp.end.body" },

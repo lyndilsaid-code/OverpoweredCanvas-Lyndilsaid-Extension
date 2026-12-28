@@ -16,13 +16,15 @@ import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
 import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
-import { logError } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
 import { enableEmbed } from "./embed";
 import { blurTextFields, PalmGuard } from "../../ui/palm-guard";
 import { showPicker } from "../../ui/picker";
 import { isNode } from "../../core/canvas-ui";
+import { penSamples, samplesIn } from "../../core/pen-samples";
+import { checkLine, checkStroke, SampleCount } from "../../geometry/ink-check";
 
 type Ctx = ModuleContext<DrawingSettings>;
 
@@ -158,6 +160,8 @@ class InkSession {
 		straight?: boolean;
 		/** Pen strokes: board distance under which a new sample replaces the last one. */
 		merge?: number;
+		/** What the tablet handed over for this stroke (for the debug log). */
+		count?: SampleCount;
 	} | null = null;
 	/** Palm rejection (pen contacts claimed from the system, palms refused or cancelled). */
 	private readonly guard: PalmGuard;
@@ -321,7 +325,7 @@ class InkSession {
 			return;
 		}
 		// Samples closer than about half a screen pixel to the last one replace it (see addPoint).
-		this.current = { ...base, mode: "draw", points: [this.point(evt)], merge: this.ctx.settings.smoothing === 0 ? 0 : MERGE_PX / Math.max(1e-6, this.surface.scale()) };
+		this.current = { ...base, mode: "draw", points: [this.point(evt)], count: new SampleCount(evt), merge: this.ctx.settings.smoothing === 0 ? 0 : MERGE_PX / Math.max(1e-6, this.surface.scale()) };
 		this.armHold(evt);
 		this.drawPreview();
 	};
@@ -394,21 +398,22 @@ class InkSession {
 			cur.lastHold = { x: evt.clientX, y: evt.clientY };
 			return;
 		}
-		const events = typeof evt.getCoalescedEvents === "function" ? evt.getCoalescedEvents() : [evt];
+		const events = penSamples(evt);
+		cur.count?.add(evt, samplesIn(evt), events);
 		if (cur.mode === "erase") {
-			for (const e of events.length ? events : [evt]) this.eraseAt(this.pos(e));
+			for (const e of events) this.eraseAt(this.pos(e));
 			return;
 		}
 		if (cur.mode === "move" || cur.mode === "scale") return this.applyTransform(p);
 		if (cur.mode === "line") {
 			// The whole trail: its corners become the line's bend points (Shift: straight).
-			for (const e of events.length ? events : [evt]) cur.points.push({ ...this.pos(e), p: 0.5 });
+			for (const e of events) cur.points.push({ ...this.pos(e), p: 0.5 });
 			cur.straight = evt.shiftKey;
 			this.drawPreview();
 			return;
 		}
-		if (cur.mode === "lasso") for (const e of events.length ? events : [evt]) cur.points.push({ ...this.pos(e), p: 0.5 });
-		else for (const e of events.length ? events : [evt]) addPoint(cur.points, this.point(e), cur.merge ?? 0);
+		if (cur.mode === "lasso") for (const e of events) cur.points.push({ ...this.pos(e), p: 0.5 });
+		else for (const e of events) addPoint(cur.points, this.point(e), cur.merge ?? 0);
 		if (cur.mode === "draw" && Math.hypot(evt.clientX - cur.lastHold.x, evt.clientY - cur.lastHold.y) > 4) {
 			cur.recognized = null;
 			this.armHold(evt);
@@ -427,12 +432,17 @@ class InkSession {
 		if (cur.mode === "draw" && !cur.recognized) this.holdUntilSettled();
 		this.layer.querySelectorAll(".opc-ink-live").forEach((el) => el.remove());
 		try {
-			if (cur.mode === "draw") this.commitStroke(cur.points, cur.recognized);
+			if (cur.mode === "draw") {
+				this.commitStroke(cur.points, cur.recognized);
+				if (cur.count && cur.pointerType === "pen") this.logStroke(cur.points, cur.count);
+			}
 			else if (cur.mode === "line") this.commitLine(cur.points, !!cur.straight);
 			else if (cur.mode === "lasso") this.finishLasso(cur.points);
 			else if ((cur.mode === "erase" || cur.mode === "move" || cur.mode === "scale") && cur.changed) {
-				// One undo step for the whole gesture.
+				// One undo step for the whole gesture, at once: waiting for the core's delay, passes made
+				// quickly one after the other became a single step.
 				this.canvas.requestSave();
+				this.canvas.requestPushHistory.run();
 				if (cur.mode === "erase") this.ctx.events.emit("strokes-erased", this.canvas, 1);
 			}
 		} catch (error) {
@@ -440,6 +450,14 @@ class InkSession {
 		}
 		this.renderSelection();
 	};
+
+	/** 28 Dec: "strokes are still changed": each one's figures go to the debug log. */
+	private logStroke(points: InkPoint[], count: SampleCount): void {
+		const s = this.ctx.settings;
+		const tool = this.tool as PenTool;
+		const c = checkStroke(points, count.raw, tool, this.size(tool), s.smoothing, this.surface.scale());
+		logTrace(`stroke: ${tool} size ${s.sizes[tool]} smoothing ${Math.round(s.smoothing * 100)}, zoom ${Math.round(this.surface.scale() * 100)}%, ${checkLine(c)}`);
+	}
 
 	/**
 	 * Moves the live stroke into a copy of the preview layer that stays where it is until the

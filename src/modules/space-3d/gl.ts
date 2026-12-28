@@ -19,10 +19,10 @@ void main() {
 }`;
 const FRAG = `
 precision mediump float;
-uniform sampler2D uTex; uniform float uText; uniform vec3 uBg; uniform float uPixel; uniform float uRound; uniform float uCut; uniform float uAlpha;
+uniform sampler2D uTex; uniform float uText; uniform vec3 uBg; uniform float uPixel; uniform float uRound; uniform float uCut; uniform vec4 uHole; uniform float uAlpha;
 varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld;
 void main() {
-	if (vDim > 1.5 || (vDim > 0.005 && vWorld < uCut)) discard;
+	if (vDim > 1.5 || (vDim > 0.005 && vWorld < uCut && all(greaterThan(gl_FragCoord.xy, uHole.xy)) && all(lessThan(gl_FragCoord.xy, uHole.zw)))) discard;
 	float hide = max(vFade, vDim * 0.78);
 	if (uText > 0.5) { gl_FragColor = texture2D(uTex, vTex) * (1.0 - hide); return; }
 	if (uRound > 0.5) { gl_FragColor = vec4(mix(vFill * (vLight * 1.15 - 0.15), uBg, hide), 1.0) * uAlpha; return; }
@@ -93,7 +93,7 @@ export class SpaceGL {
 		if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return;
 		this.program = p;
 		for (const a of ATTRS) this.at.set(a, gl.getAttribLocation(p, a));
-		for (const u of ["uView", "uFog", "uTex", "uText", "uBg", "uPixel", "uRound", "uCut", "uAlpha"]) this.uni.set(u, gl.getUniformLocation(p, u));
+		for (const u of ["uView", "uFog", "uTex", "uText", "uBg", "uPixel", "uRound", "uCut", "uHole", "uAlpha"]) this.uni.set(u, gl.getUniformLocation(p, u));
 	}
 
 	private mesh(old: Mesh | null, data: Float32Array, count: number): Mesh | null {
@@ -110,8 +110,10 @@ export class SpaceGL {
 		this.boxes = this.mesh(this.boxes, data, data.length / BOX_STRIDE);
 	}
 
-	setTubes(data: Float32Array): void {
+	/** `whole`: none of it is ever faded (doors that swing: sent for every frame). */
+	setTubes(data: Float32Array, whole = false): void {
 		this.tubes = this.mesh(this.tubes, data, data.length / TUBE_STRIDE);
+		if (whole && this.tubes) this.setDims([], new Array<number>(this.tubes.count).fill(0), 1, false);
 	}
 
 	/** The walls of the rooms branches go through (none: an empty list). */
@@ -127,7 +129,7 @@ export class SpaceGL {
 	}
 
 	/** How faded each block and each branch is (0 as it is, 1 faded, 2 not drawn), one number each. Branches from CUT on end where `cut` says. */
-	setDims(boxes: readonly number[], tubes: readonly number[] | null, tubeSize = 0): void {
+	setDims(boxes: readonly number[], tubes: readonly number[] | null, tubeSize = 0, blocks = true): void {
 		const gl = this.gl;
 		if (!gl || !this.program) return;
 		const send = (m: Mesh | null, dims: readonly number[], each: number) => {
@@ -137,7 +139,7 @@ export class SpaceGL {
 			gl.bindBuffer(gl.ARRAY_BUFFER, m.dim);
 			gl.bufferData(gl.ARRAY_BUFFER, out, gl.STATIC_DRAW);
 		};
-		send(this.boxes, boxes, BOX_VERTS);
+		if (blocks) send(this.boxes, boxes, BOX_VERTS);
 		if (tubes) send(this.tubes, tubes, tubeSize);
 	}
 
@@ -189,7 +191,7 @@ export class SpaceGL {
 	 * lies where project() says. `texts`: the blocks (by number) with their pictures.
 	 * `walls`: which parts of the walls show, and how solid they are.
 	 */
-	draw(cam: Camera, view: { w: number; h: number; focal: number; ratio: number; reach: number; fog: [number, number]; bg: Rgb; cut: number }, texts: Iterable<{ index: number; tex: WebGLTexture }>, walls?: { alpha: number; parts: readonly { first: number; count: number }[] }): void {
+	draw(cam: Camera, view: { w: number; h: number; focal: number; ratio: number; reach: number; fog: [number, number]; bg: Rgb; cut: number; hole?: readonly [number, number, number, number] | null }, texts: Iterable<{ index: number; tex: WebGLTexture }>, walls?: { alpha: number; parts: readonly { first: number; count: number }[] }): void {
 		const gl = this.gl;
 		if (!gl || !this.program) return;
 		const { w, h, focal } = view;
@@ -220,15 +222,23 @@ export class SpaceGL {
 		gl.uniform3f(this.uni.get("uBg")!, ...(view.bg as [number, number, number]));
 		gl.uniform1f(this.uni.get("uPixel")!, 1 / (focal * view.ratio));
 		gl.uniform1f(this.uni.get("uCut")!, view.cut);
+		// Left out only where it would cover the card (its corners on screen, y down); null: everywhere.
+		const hole = (r: readonly [number, number, number, number] | null | undefined) => {
+			const k = view.ratio;
+			gl.uniform4f(this.uni.get("uHole")!, ...(r ? ([r[0] * k, (h - r[3]) * k, r[2] * k, (h - r[1]) * k] as const) : ([-1e6, -1e6, 1e6, 1e6] as const)));
+		};
+		hole(view.hole);
 		const flag = (name: string, on: boolean) => gl.uniform1f(this.uni.get(name)!, on ? 1 : 0);
 		gl.disable(gl.BLEND);
 		flag("uText", false);
 		gl.uniform1f(this.uni.get("uAlpha")!, 1);
+		flag("uRound", true);
 		if (this.tubes?.count) {
-			flag("uRound", true);
 			this.bind(this.tubes, TUBE_AT, TUBE_STRIDE);
 			gl.drawArrays(gl.TRIANGLES, 0, this.tubes.count);
 		}
+		// What stands in a room goes wherever it is nearer, not only over the card.
+		hole(null);
 		if (walls?.alpha === 1) this.drawWalls(walls);
 		flag("uRound", false);
 		gl.uniform1f(this.uni.get("uCut")!, 0);

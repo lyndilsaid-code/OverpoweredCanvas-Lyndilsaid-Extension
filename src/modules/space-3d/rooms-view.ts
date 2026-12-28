@@ -26,7 +26,8 @@ import { BlockPaint } from "./colors";
 import { TOP, layoutSpace, type Vec3 } from "./layout";
 import { BACK_ID, RoomScene, outline, rect, trace, type Look, type Pt, type SceneHost } from "./room-scene";
 import { HALL, WALL_T, carry, carryBack, common, dropIndex, fromWall, hitWall, moveCard, passage, wallPoint, wallYaw, wallsOf, type Passage, type Pose, type Room } from "./rooms";
-import { modeButtons, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
+import { CardArrows, NavPad, Trail, type NavAct } from "./nav";
+import { ModePicker, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, type Side } from "./present";
 
 const TAP_PX = 7;
@@ -91,6 +92,14 @@ export class RoomsView {
 	private push = 0;
 	/** Card by card: which one is shown, all of them in order, and the side they are seen from. */
 	private present: { bar: PresentBar; at: string; order: string[]; side: number } | null = null;
+	private picker!: ModePicker;
+	private pad: NavPad | null = null;
+	private arrows: CardArrows;
+	private trail = new Trail<{ room: string; pose: Pose; near: string | null }>();
+	/** On the way to a place been to: arriving there adds none. */
+	private retracing = false;
+	/** Just come in, not moved yet: while the cards take their sizes you stay where the room is seen best. */
+	private fresh = false;
 	private frame = 0;
 	private last = 0;
 	private panelEl: HTMLElement | null = null;
@@ -137,11 +146,12 @@ export class RoomsView {
 				const n = this.node(id);
 				return n ? plainLine(nodeText(n.getData())) : "";
 			},
-			stored: () => this.stored(),
+			wallsFor: (id) => this.wallsFor(id),
+			oneWall: () => this.oneWall,
 			node: (id) => this.node(id),
 			t: (key, vars) => this.t(key, vars),
 			changed: (scene) => {
-				if (scene === this.scene && !this.passing) this.me = this.inRoom(this.me);
+				if (scene === this.scene && !this.passing) this.me = this.fresh ? this.middle(this.room) : this.inRoom(this.me);
 				this.link();
 				this.draw();
 			},
@@ -160,8 +170,11 @@ export class RoomsView {
 				face = start;
 			}
 		}
-		this.enter(room, null);
+		this.arrows = new CardArrows(this.el, (k, v) => this.t(k, v), () => this.toMother(), () => this.toChild());
+		this.enter(room, null, false);
 		if (face) this.walkTo(face, false);
+		this.mark();
+		this.syncPad();
 		this.resize = new ResizeObserver(() => this.draw());
 		this.resize.observe(this.stage);
 		this.el.focus({ preventScroll: true });
@@ -224,8 +237,23 @@ export class RoomsView {
 		return this.kids(id).filter((k) => this.parent.get(k) === id);
 	}
 
+	private get oneWall(): boolean {
+		return this.options().roomWalls === "one";
+	}
+
+	/** Where the cards were hung by hand: each arrangement keeps its own. */
 	private stored(): Record<string, string[][]> {
-		return { ...((this.ctx.data.root(this.canvas).get() as { rooms?: Record<string, string[][]> }).rooms ?? {}) };
+		const root = this.ctx.data.root(this.canvas).get() as { rooms?: Record<string, string[][]>; roomsOneWall?: Record<string, string[][]> };
+		return { ...((this.oneWall ? root.roomsOneWall : root.rooms) ?? {}) };
+	}
+
+	/** A room's cards, wall by wall. */
+	private wallsFor(id: string): string[][] {
+		const kids = this.kidsOf(id);
+		const stored = this.stored()[id];
+		if (!this.oneWall) return wallsOf(kids, stored);
+		const order = (stored?.[0] ?? []).filter((k) => kids.includes(k));
+		return [[...order, ...kids.filter((k) => !order.includes(k))], [], [], []];
 	}
 
 	private titleOf(id: string): string {
@@ -259,13 +287,10 @@ export class RoomsView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
-		modeButtons(tools, "rooms", (k) => this.t(k), (m) => this.go3d(m, this.present?.at ?? (this.roomId === HALL ? null : this.roomId)));
+		this.picker = new ModePicker(tools, "rooms", { t: (k) => this.t(k), options: () => this.options(), set: (patch) => this.change(patch), go: (m) => this.go3d(m, this.present?.at ?? (this.roomId === HALL ? null : this.roomId)) });
+		this.button(tools, "nav-toggle", "compass", this.t("space.nav.toggle"), () => this.change({ nav: !this.options().nav }));
 		this.button(tools, "present", "presentation", this.t("space.present"), () => this.togglePresent());
 		this.button(tools, "back", "door-open", this.t("space.back"), () => this.goBack());
-		this.button(tools, "turn-left", "rotate-ccw", this.t("space.turnLeft"), () => this.turn(Math.PI / 2));
-		this.button(tools, "turn-right", "rotate-cw", this.t("space.turnRight"), () => this.turn(-Math.PI / 2));
-		this.button(tools, "walk-back", "zoom-out", this.t("space.walkBack"), () => this.walk(-300));
-		this.button(tools, "walk-on", "zoom-in", this.t("space.walkOn"), () => this.walk(300));
 		this.button(tools, "board", "locate", this.t("space.board"), () => this.showOnBoard(this.near ?? (this.roomId === HALL ? null : this.roomId)));
 		this.button(tools, "options", "sliders-horizontal", this.t("space.options"), () => this.togglePanel());
 		this.button(tools, "close", "x", this.t("space.close"), () => this.close());
@@ -305,15 +330,138 @@ export class RoomsView {
 			{
 				t: (k) => this.t(k),
 				options: () => this.options(),
-				set: (patch) => {
-					this.setOptions(patch);
-					this.fillPanel();
-					if (patch.cardWidth !== undefined) this.refresh();
-				},
+				set: (patch) => this.change(patch),
 				close: () => this.togglePanel(),
 			},
 			true,
 		);
+	}
+
+	private change(patch: Partial<SpaceOptions>): void {
+		this.setOptions(patch);
+		this.fillPanel();
+		this.picker.sync();
+		if ("nav" in patch) this.syncPad();
+		if (patch.cardWidth !== undefined) this.refresh();
+		if (patch.roomWalls) {
+			// The same room hung the other way, seen from its middle; the presentation goes on from its card.
+			this.trail = new Trail();
+			this.enter(this.roomId, null);
+			if (this.present) {
+				this.present.order = this.readingOrder();
+				this.present.bar.sync();
+				this.travel();
+			}
+		}
+	}
+
+	// ---------- finding your way ----------
+
+	private syncPad(): void {
+		const on = this.options().nav;
+		this.el.querySelector(".opc-3d-nav-toggle")?.toggleClass("is-active", on);
+		if (on) this.pad ??= new NavPad(this.el, (k) => this.t(k), (act) => this.find(act), (act) => this.canFind(act));
+		else {
+			this.pad?.destroy();
+			this.pad = null;
+		}
+	}
+
+	/** The card the arrows start from: the one walked up to, else the room's own. */
+	private get here(): string {
+		return this.near ?? this.roomId;
+	}
+
+	private canFind(act: NavAct): boolean {
+		if (act === "back" || act === "on") return this.trail.can(act === "back" ? -1 : 1);
+		if (act === "mother") return !!this.near || !!this.above(this.roomId);
+		return act !== "child" || this.kidsOf(this.here).length > 0;
+	}
+
+	private find(act: NavAct): void {
+		if (this.passing) return;
+		if (act === "back" || act === "on") this.retrace(act === "back" ? -1 : 1);
+		else if (act === "mother") this.toMother();
+		else if (act === "child") this.toChild();
+		else if (act === "left" || act === "right") this.turn(((act === "left" ? 1 : -1) * Math.PI) / 2);
+		else this.walk(act === "nearer" ? 300 : -300);
+	}
+
+	/** To the card this one hangs from: out of the room, up to its door. */
+	private toMother(): void {
+		if (this.passing) return;
+		const mother = this.roomId;
+		if (this.above(mother)) this.goThrough(BACK_ID, () => this.walkTo(mother));
+		else this.walkPath([{ me: this.middle(this.room), yaw: 0, pitch: 0 }]);
+	}
+
+	/** To its first child: into its room, up to the card. */
+	private toChild(): void {
+		if (this.passing) return;
+		const first = this.hung(this.here)[0];
+		if (!first) return;
+		if (this.here === this.roomId) this.walkTo(first);
+		else this.goThrough(this.here, () => this.walkTo(first));
+	}
+
+	/** Where you stand now is the last place of the way walked. */
+	private mark(): void {
+		if (this.retracing) this.retracing = false;
+		else
+			this.trail.add({ room: this.roomId, pose: this.pose(), near: this.near }, (a, b) => {
+				const turned = Math.abs(near(a.pose.yaw, b.pose.yaw) - a.pose.yaw);
+				return a.room === b.room && a.near === b.near && turned < 0.4 && Math.hypot(a.pose.me.x - b.pose.me.x, a.pose.me.z - b.pose.me.z) < 200;
+			});
+		this.pad?.sync();
+	}
+
+	/** Back the way you came, or on along it again: on foot where a door leads there. */
+	private retrace(by: 1 | -1): void {
+		const to = this.trail.go(by);
+		if (!to) return;
+		if (to.room !== HALL && !this.parent.has(to.room)) return this.retrace(by);
+		const stand = () => {
+			this.near = to.near;
+			this.retracing = true;
+			this.walkPath([to.pose]);
+		};
+		if (to.room === this.roomId) return stand();
+		if (this.above(this.roomId) === to.room) return this.goThrough(BACK_ID, stand);
+		if (this.above(to.room) === this.roomId) return this.goThrough(to.room, stand);
+		this.fade(() => {
+			this.enter(to.room, null, false);
+			stand();
+		});
+	}
+
+	private placeArrows(k: Look): void {
+		const s = this.near && !this.passing && !this.anim ? this.scene.slot(this.near) : undefined;
+		const pts = s && fromWall(s.wall, k.e, this.room.S) > 0 ? outline(rect(s, this.room, 0), k) : [];
+		const [l, r] = [Math.min(...pts.map((p) => p.x)), Math.max(...pts.map((p) => p.x))];
+		const [t, b] = [Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))];
+		if (pts.length < 3 || r < 0 || l > k.w || b < 0 || t > k.h) return this.arrows.hide();
+		const top = this.stage.offsetTop;
+		const child = this.hung(this.near!)[0];
+		this.arrows.show({ l, r, b: b + top }, { w: k.w, h: k.h + top }, this.roomId === HALL ? null : this.titleOf(this.roomId), child ? this.titleOf(child) : null);
+	}
+
+	/** A tap on the floor: you go to stand there, still looking at the card before you. */
+	private stepTo(x: number, y: number): void {
+		const dir = this.rayAt(x, y);
+		const { S, H } = this.room;
+		if (dir.y <= 0) return;
+		const t = (H / 2 - this.me.y) / dir.y;
+		const p = { x: this.me.x + dir.x * t, z: this.me.z + dir.z * t };
+		if (Math.max(Math.abs(p.x), Math.abs(p.z)) > S / 2) return;
+		const me = this.inRoom({ x: p.x, y: this.me.y, z: p.z });
+		// The card walked up to; else the one in the middle of the view, or that spot of the wall.
+		const r = this.stage.getBoundingClientRect();
+		const mid = hitWall(this.me, this.rayAt(r.left + r.width / 2, r.top + r.height / 2), S, H);
+		const s = (this.near && this.scene.slot(this.near)) || this.room.slots.find((c) => mid && c.wall === mid.wall && mid.u >= c.u && mid.u <= c.u + c.w && mid.v >= c.v && mid.v <= c.v + c.h);
+		const c = s ? wallPoint(s.wall, s.u + s.w / 2, s.v + s.h / 2, S, H) : mid ? wallPoint(mid.wall, mid.u, mid.v, S, H) : null;
+		const far = c ? Math.hypot(me.x - c.x, me.z - c.z) : 0;
+		if (!c || far < 1) return this.walkPath([{ me, yaw: this.yaw, pitch: 0 }]);
+		this.walkPath([{ me, yaw: Math.atan2(me.x - c.x, me.z - c.z), pitch: clampPitch(Math.atan2(c.y - me.y, far)) }]);
 	}
 
 	// ---------- presenting ----------
@@ -353,7 +501,7 @@ export class RoomsView {
 
 	/** A room's cards as they hang: wall after wall. */
 	private hung(id: string): string[] {
-		return wallsOf(this.kidsOf(id), this.stored()[id]).flat();
+		return this.wallsFor(id).flat();
 	}
 
 	private readingOrder(): string[] {
@@ -377,7 +525,7 @@ export class RoomsView {
 		let near = 0;
 		for (let r: string | null = this.roomId; r && near < 3; r = this.above(r), near++) if (this.kidsUnder(r, to)) return this.goThrough(BACK_ID, on);
 		this.fade(() => {
-			this.enter(to, null);
+			this.enter(to, null, false);
 			on();
 		});
 	}
@@ -410,7 +558,7 @@ export class RoomsView {
 	// ---------- rooms ----------
 
 	/** Goes into a room at once; `from`: the room you came out of (you face its door). */
-	enter(id: string, from: string | null): void {
+	enter(id: string, from: string | null, stop = true): void {
 		this.dropOpening();
 		this.scene?.destroy();
 		this.scene = new RoomScene(this.host, this.front, id);
@@ -420,13 +568,15 @@ export class RoomsView {
 		this.aim = null;
 		this.go = null;
 		this.passing = false;
-		// In the middle of the room, facing the front wall, or the door you came through.
-		this.me = { x: 0, y: 0, z: 0 };
+		// Facing the front wall, or the door you came through.
+		this.me = from ? { x: 0, y: 0, z: 0 } : this.middle(this.room);
 		const door = from ? this.scene.door(from) : undefined;
 		this.yaw = door ? wallYaw(door.wall) : 0;
 		this.pitch = 0;
+		this.fresh = !from;
 		this.syncBar();
 		this.draw();
+		if (stop) this.mark();
 	}
 
 	private goBack(): void {
@@ -511,7 +661,7 @@ export class RoomsView {
 		const o = d && this.openDoor(id);
 		if (!d || !o)
 			return this.fade(() => {
-				this.enter(id === BACK_ID ? (this.above(this.roomId) ?? this.roomId) : id, id === BACK_ID ? this.roomId : null);
+				this.enter(id === BACK_ID ? (this.above(this.roomId) ?? this.roomId) : id, id === BACK_ID ? this.roomId : null, !then);
 				then?.();
 			});
 		this.passing = true;
@@ -533,7 +683,7 @@ export class RoomsView {
 				? [pose(130, face), pose(far, face, Math.max(room.H / 2, there.v))]
 				: id === BACK_ID
 					? [pose(130, face + Math.PI), pose(480, face + Math.PI), pose(far, face, Math.max(room.H / 2, there.v))]
-					: [pose(130, face + Math.PI), { me: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0 }];
+					: [pose(130, face + Math.PI), { me: this.middle(room), yaw: 0, pitch: 0 }];
 			this.walkPath(keys.map((k) => carryBack(o.pass, k)), () => {
 				this.passing = false;
 				if (this.opening) this.opening.want = 0;
@@ -602,6 +752,15 @@ export class RoomsView {
 		return { x: Math.max(-h, Math.min(h, p.x)), y: Math.max(-v, Math.min(v, p.y)), z: Math.max(-h, Math.min(h, p.z)) };
 	}
 
+	/** Where you stand to take a room in: its middle, or far enough back to see the one wall that has everything. */
+	private middle(room: Room): Vec3 {
+		if (!this.oneWall) return { x: 0, y: 0, z: 0 };
+		const on = room.boards.filter((b) => b.wall === 0);
+		const wide = Math.max(0, ...on.map((b) => Math.abs(b.u - room.S / 2)), ...on.map((b) => Math.abs(b.u + b.w - room.S / 2))) * 2 + 120;
+		const far = Math.max((room.H * this.focal()) / (this.stage.clientHeight || 600), (wide * this.focal()) / (this.stage.clientWidth || 800));
+		return { x: 0, y: 0, z: Math.max(0, Math.min(room.S / 2 - KEEP_OFF, far - room.S / 2)) };
+	}
+
 	private focal(): number {
 		return Math.max(300, Math.min(this.stage.clientWidth || 800, this.stage.clientHeight || 600)) * 0.9;
 	}
@@ -663,6 +822,7 @@ export class RoomsView {
 		const to: Pose = { me, yaw: wallYaw(s.wall), pitch: clampPitch(Math.atan2(mid.y - me.y, d)) };
 		if (animate) return this.walkPath([to]);
 		Object.assign(this, to);
+		this.fresh = false;
 		this.draw();
 	}
 
@@ -684,6 +844,7 @@ export class RoomsView {
 	}
 
 	private loop(): void {
+		this.fresh = false;
 		if (this.frame || this.destroyed) return;
 		this.last = 0;
 		// Moving: the browser keeps the cards as pictures; at rest they are drawn sharp again.
@@ -750,7 +911,10 @@ export class RoomsView {
 		}
 		this.draw();
 		if (this.anim || this.aim || this.go || (o && o.t !== o.want)) this.frame = requestAnimationFrame(this.step);
-		else this.stage.removeClass("is-moving");
+		else {
+			this.stage.removeClass("is-moving");
+			this.mark();
+		}
 	};
 
 	// ---------- drawing ----------
@@ -806,6 +970,7 @@ export class RoomsView {
 			this.scene.swing(o.door, smooth(o.t) * 1.54, k);
 			this.hinge.style.clipPath = hole.length > 2 ? shape(hole) : "polygon(0 0)";
 		}
+		this.placeArrows(k);
 	}
 
 	// ---------- board ----------
@@ -825,12 +990,13 @@ export class RoomsView {
 		const keep = { me: this.me, yaw: this.yaw, pitch: this.pitch };
 		const id = this.roomId === HALL ? (this.tops.length > 1 ? HALL : (this.tops[0] ?? "")) : this.parent.has(this.roomId) ? this.roomId : this.tops.length > 1 ? HALL : (this.tops[0] ?? "");
 		const same = id === this.roomId;
-		this.enter(id, null);
+		this.enter(id, null, false);
 		if (same) {
 			this.me = keep.me;
 			this.yaw = keep.yaw;
 			this.pitch = keep.pitch;
 			this.me = this.inRoom(this.me);
+			this.fresh = false;
 			this.draw();
 		}
 		if (this.present) {
@@ -860,7 +1026,7 @@ export class RoomsView {
 		const id = this.lifted;
 		if (!id) return;
 		const hit = hitWall(this.me, this.rayAt(x, y), this.room.S, this.room.H);
-		if (!hit) return;
+		if (!hit || (this.oneWall && hit.wall)) return;
 		const idx = dropIndex(this.room, hit.wall, hit.u, hit.v, id);
 		const walls = moveCard(this.room.walls, id, hit.wall, idx);
 		if (JSON.stringify(walls) === JSON.stringify(this.room.walls)) return;
@@ -876,7 +1042,7 @@ export class RoomsView {
 		this.scene.cards.get(id)?.el.removeClass("is-lifted");
 		const all = this.stored();
 		all[this.roomId] = this.room.walls.map((w) => [...w]);
-		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ rooms: all } as never));
+		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ [this.oneWall ? "roomsOneWall" : "rooms"]: all } as never));
 	}
 
 	// ---------- fingers, mouse, keys ----------
@@ -977,11 +1143,12 @@ export class RoomsView {
 	}
 
 	private tap(x: number, y: number): void {
-		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card, .opc-room-leaf");
+		const hit = this.el.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-room-card, .opc-room-leaf, .opc-room-plate");
 		const id = hit?.dataset.id;
-		if (!id) return;
+		if (!id) return this.stepTo(x, y);
 		if (id === BACK_ID) return this.goBack();
-		if (this.scene.door(id)) return this.goThrough(id);
+		// On one wall a card with children is read like any other: its door is the one under the grid.
+		if (this.scene.door(id) && !(this.oneWall && hit.hasClass("opc-room-card"))) return this.goThrough(id);
 		const now = performance.now();
 		const again = this.lastTap.id === id && now - this.lastTap.t < 400;
 		this.lastTap = { id, t: now };
@@ -1016,7 +1183,7 @@ export class RoomsView {
 				this.goBack();
 				break;
 			case "Home":
-				if (!this.passing) this.walkPath([{ me: { x: 0, y: 0, z: 0 }, yaw: this.yaw, pitch: 0 }]);
+				if (!this.passing) this.walkPath([{ me: this.middle(this.room), yaw: this.yaw, pitch: 0 }]);
 				break;
 			case "Enter":
 				this.showOnBoard(this.near);

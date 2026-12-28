@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createCanvasDataApi, ReadOnlyExtraDataError } from "../data/access";
 import type { CanvasFileData, CanvasNodeData } from "../data/json-canvas";
 import type { CanvasLike, CanvasNodeLike } from "../internals/types";
-import { createHistoryApi } from "./history";
+import { createHistoryApi, settleHistory } from "./history";
 
 class FakeNode {
 	x = 0;
@@ -215,5 +215,30 @@ describe("data access", () => {
 		expect(data.isWritable(canvas)).toBe(false);
 		expect(() => data.node(node).set({ locked: true })).toThrow(ReadOnlyExtraDataError);
 		expect(readOnly).toEqual([99]);
+	});
+});
+
+describe("undo right after an action (28 Dec)", () => {
+	const color = (fake: FakeCanvas, c: string) => {
+		const node = fake.nodes.get("a")!;
+		node.unknownData = { mark: c };
+		fake.requestSave();
+	};
+	it("takes back that action only, though its step was still waiting", () => {
+		const { fake, canvas } = setup();
+		color(fake, "1");
+		fake.requestPushHistory.run();
+		color(fake, "2");
+		settleHistory(canvas);
+		fake.undo();
+		expect(fake.nodes.get("a")!.unknownData.mark).toBe("1");
+	});
+	it("a waiting copy of what is there already adds no step", () => {
+		const { fake, canvas } = setup();
+		color(fake, "1");
+		fake.requestPushHistory.run();
+		fake.requestSave();
+		settleHistory(canvas);
+		expect(fake.history.data).toHaveLength(2);
 	});
 });

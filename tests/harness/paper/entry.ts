@@ -20,10 +20,11 @@ let canvas: any;
 const emit = (name: string, ...a: any[]) => (listeners.get(name) ?? []).forEach((f) => f(...a));
 function addNode(s: any) {
 	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
-		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
+		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, ...(s.label === undefined ? {} : { label: s.label }), x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
 		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
 		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, getBBox() { return { minX: n.x, minY: n.y, maxX: n.x + n.width, maxY: n.y + n.height }; }, setColor(c: string) { n.color = c; },
 		setData(d: any) { if (typeof d.text === "string") n.text = d.text; emit("node-set-data", n); } };
+	if (s.type === "group") { n.nodeEl.classList.add("canvas-node-group"); n.label = s.label ?? ""; }
 	nodes.set(n.id, n);
 	if (s["x-opc"]) extra.set(n.id, s["x-opc"]);
 	emit("node-added", n);

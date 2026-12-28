@@ -2,7 +2,7 @@
  * Freehand ink geometry (pure, unit-tested): stroke outlines (perfect-freehand), hit testing,
  * partial erasing, lasso selection, transforms and shape recognition.
  */
-import { getStroke } from "perfect-freehand";
+import { getStroke, getStrokeOutlinePoints, getStrokePoints } from "perfect-freehand";
 import type { StrokeTool } from "../data/schema";
 
 export interface InkPoint {
@@ -90,6 +90,135 @@ function pressure(p: InkPoint, brush: BrushPreset): number {
 	return Math.min(1, Math.max(0.05, p.p * (1 + t * brush.tiltWidth)));
 }
 
+/**
+ * Without the stretches traced twice: iPads sometimes repeat the last samples of the pen, so the line
+ * jumps back and runs over itself (see core/pen-samples.ts; strokes drawn before still hold them).
+ */
+export function withoutRepeats(points: InkPoint[]): InkPoint[] {
+	const out: InkPoint[] = [];
+	for (let i = 0; i < points.length; ) {
+		const p = points[i]!;
+		let skip = 0;
+		for (let n = Math.min(40, out.length, points.length - i); n >= 2 && !skip; n--) {
+			const from = out.length - n;
+			// Back at an earlier point, and then the very same way again (a pen at rest repeats itself too).
+			if (out[from]!.x !== p.x || out[from]!.y !== p.y) continue;
+			let k = 1;
+			while (k < n && out[from + k]!.x === points[i + k]!.x && out[from + k]!.y === points[i + k]!.y) k++;
+			if (k === n) skip = n;
+		}
+		if (skip) i += skip;
+		else {
+			out.push(p);
+			i++;
+		}
+	}
+	return out.length === points.length ? points : out;
+}
+
+/** The grid a stroke's samples lie on (a pen reported in whole pixels), or 0 when there is none. */
+export function sampleGrid(points: readonly { x: number; y: number }[], size: number): number {
+	const steps: number[] = [];
+	for (let i = 1; i < points.length; i++) {
+		for (const d of [Math.abs(points[i]!.x - points[i - 1]!.x), Math.abs(points[i]!.y - points[i - 1]!.y)]) if (d > 0.05) steps.push(d);
+	}
+	if (steps.length < 6) return 0;
+	steps.sort((a, b) => a - b);
+	const g = steps[Math.floor(steps.length * 0.1)]!;
+	// Far apart, the samples are corners somebody meant, not a hand moving over pixels.
+	if (g > Math.max(1.5, size * 0.6)) return 0;
+	const off = 0.12 * g + 0.06;
+	const on = steps.filter((d) => d > g * 6 || Math.abs(d - Math.round(d / g) * g) <= off).length;
+	return on >= steps.length * 0.85 ? g : 0;
+}
+
+/**
+ * Takes the pixel steps out of a stroke as drawn: tablets report the pen in whole pixels, a staircase
+ * that shows as many small strokes once zoomed into. Each point may move only as far as that rounding
+ * did (half a pixel), so the line stays the one that was drawn and its corners stay corners. Where the
+ * pen went fast the samples are far apart and there is no staircase: those stay exactly where they are.
+ */
+export function withoutSteps(points: InkPoint[], size: number): InkPoint[] {
+	const grid = sampleGrid(points, size);
+	if (!grid) return points;
+	const pts: InkPoint[] = [];
+	for (const p of points) {
+		const last = pts[pts.length - 1];
+		if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) last.p = Math.max(last.p, p.p);
+		else pts.push({ ...p });
+	}
+	const n = pts.length;
+	if (n < 3) return pts;
+	const from = pts.map((p) => [p.x, p.y] as const);
+	const apart = (i: number) => Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+	const room = pts.map((_, i) => (i && i < n - 1 && Math.min(apart(i), apart(i + 1)) > grid * 3 ? 0 : grid * 0.5));
+	const keep = (v: number, at: number, room: number) => Math.max(at - room, Math.min(at + room, v));
+	for (let pass = 0; pass < 24; pass++) {
+		// There and back, so that nothing is pulled along the line.
+		for (let k = 1; k < n - 1; k++) {
+			const i = pass % 2 ? n - 1 - k : k;
+			const [a, p, b] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
+			p.x = keep((a.x + 2 * p.x + b.x) / 4, from[i]![0], room[i]!);
+			p.y = keep((a.y + 2 * p.y + b.y) / 4, from[i]![1], room[i]!);
+			if (pass < 2) p.p = (a.p + 2 * p.p + b.p) / 4;
+		}
+	}
+	// Samples a pixel apart may still go back and forth: the outline turned over there, a gap in the line.
+	const out = [pts[0]!];
+	for (let i = 1; i < n - 1; i++) if (Math.hypot(pts[i]!.x - out[out.length - 1]!.x, pts[i]!.y - out[out.length - 1]!.y) >= grid * 1.5) out.push(pts[i]!);
+	const end = pts[n - 1]!;
+	if (out.length > 1 && Math.hypot(end.x - out[out.length - 1]!.x, end.y - out[out.length - 1]!.y) < grid * 1.5) out.pop();
+	out.push(end);
+	return out;
+}
+
+/** A turn sharper than this (radians) is a corner somebody drew: the line goes straight into it. */
+const CORNER = Math.PI / 3;
+
+/**
+ * The line through every sample. Written fast, the samples are many pixels apart; joined at their
+ * middles (as the outline's path does) the line cuts every bend between two of them. This curve goes
+ * through each sample exactly, and straight into corners.
+ */
+export function throughSamples(points: InkPoint[], size: number): InkPoint[] {
+	const n = points.length;
+	if (n < 3) return points;
+	const step = Math.max(size / 3, 1e-6);
+	const len = (a: InkPoint, b: InkPoint) => Math.hypot(b.x - a.x, b.y - a.y);
+	/** The way the line goes at a sample (a unit vector), or null at an end or a corner. */
+	const way = points.map((p, i) => {
+		const [a, b] = [points[i - 1], points[i + 1]];
+		if (!a || !b) return null;
+		const [la, lb] = [len(a, p), len(p, b)];
+		if (!la || !lb) return null;
+		const [ux, uy, vx, vy] = [(p.x - a.x) / la, (p.y - a.y) / la, (b.x - p.x) / lb, (b.y - p.y) / lb];
+		if (Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) > CORNER) return null;
+		// The nearer sample says more about the direction here.
+		const [x, y] = [ux * lb + vx * la, uy * lb + vy * la];
+		const l = Math.hypot(x, y) || 1;
+		return [x / l, y / l] as const;
+	});
+	const out = [points[0]!];
+	for (let i = 1; i < n; i++) {
+		const [a, b] = [points[i - 1]!, points[i]!];
+		const l = len(a, b);
+		const [ta, tb] = [way[i - 1], way[i]];
+		const parts = Math.min(12, Math.ceil(l / step));
+		if (parts > 1 && (ta || tb)) {
+			const [ax, ay] = ta ? [ta[0] * l, ta[1] * l] : [b.x - a.x, b.y - a.y];
+			const [bx, by] = tb ? [tb[0] * l, tb[1] * l] : [b.x - a.x, b.y - a.y];
+			for (let k = 1; k < parts; k++) {
+				const t = k / parts;
+				const [t2, t3] = [t * t, t * t * t];
+				const [h0, h1, h2, h3] = [2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t, 3 * t2 - 2 * t3, t3 - t2];
+				out.push({ ...a, x: h0 * a.x + h1 * ax + h2 * b.x + h3 * bx, y: h0 * a.y + h1 * ay + h2 * b.y + h3 * by, p: a.p + (b.p - a.p) * t });
+			}
+		}
+		out.push(b);
+	}
+	return out;
+}
+
 /** SVG path of the filled stroke outline. */
 export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): string {
 	const outline = strokeOutline(points, tool, size, smoothing, uniform);
@@ -103,33 +232,46 @@ export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, s
 	return `${d} Z`;
 }
 
+/** The middle of the line a stroke is drawn as (to measure how far it passes from the pen's samples). */
+export function strokeCenter(drawn: InkPoint[], tool: StrokeTool, size: number, smoothing?: number): { x: number; y: number }[] {
+	const once = withoutRepeats(drawn);
+	if (smoothing === 0) return throughSamples(withoutSteps(once, size), size);
+	const { streamline } = BRUSHES[tool] ?? BRUSHES.pen;
+	return getStrokePoints(once.map((p) => [p.x, p.y, p.p]), { size, streamline, last: true }).map(({ point: [x = 0, y = 0] }) => ({ x, y }));
+}
+
 /**
  * The filled stroke outline as points (the path above joins them with curves through their
  * midpoints). Views that draw ink on a 2D canvas use it directly.
  */
-export function strokeOutline(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
+export function strokeOutline(drawn: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
+	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen, only
+	// the steps of the screen's pixels are taken out.
+	const raw = smoothing === 0;
+	const once = withoutRepeats(drawn);
+	const points = raw ? throughSamples(withoutSteps(once, size), size) : once;
 	// Without pressure sensitivity the stroke keeps one width.
 	const base = BRUSHES[tool] ?? BRUSHES.pen;
 	// The fountain pen keeps its nib's shape (the direction) even without pressure.
 	const brush = uniform ? { ...base, thinning: tool === "fountain" ? 0.5 : 0, simulatePressure: false, tiltWidth: 0 } : base;
 	const allSame = points.every((p) => p.p === points[0]?.p);
 	const ps = tool === "fountain" ? nibPressure(uniform ? points.map((p) => ({ ...p, p: 0.5 })) : points, brush) : points.map((p) => pressure(p, brush));
-	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen.
-	const raw = smoothing === 0;
-	const outline = getStroke(
-		points.map((p, i) => [p.x, p.y, ps[i]!]),
-		{
-			size,
-			thinning: brush.thinning,
-			smoothing: smoothing ?? brush.smoothing,
-			streamline: raw ? 0 : brush.streamline,
-			// Mice report a constant 0.5: simulate pressure from speed then.
-			// (Not the fountain pen: its nib makes the width, a mouse included.)
-			simulatePressure: brush.simulatePressure || (allSame && brush.thinning > 0 && tool !== "fountain"),
-			last: true,
-		},
-	);
-	return outline;
+	const options = {
+		size,
+		thinning: brush.thinning,
+		smoothing: smoothing ?? brush.smoothing,
+		streamline: raw ? 0 : brush.streamline,
+		// Mice report a constant 0.5: simulate pressure from speed then.
+		// (Not the fountain pen: its nib makes the width, a mouse included.)
+		simulatePressure: brush.simulatePressure || (allSame && brush.thinning > 0 && tool !== "fountain"),
+		last: true,
+	};
+	if (!raw) return getStroke(points.map((p, i) => [p.x, p.y, ps[i]!]), options);
+	// The library leaves out every sample in the first `size` of a stroke and in its last 3 units: in small
+	// writing that is a good part of each letter. Measured with a tiny pen and in big units, none is left out.
+	const big = 1000 / size;
+	const line = getStrokePoints(points.map((p, i) => [p.x * big, p.y * big, ps[i]!]), { ...options, size: 1e-6 });
+	return getStrokeOutlinePoints(line, { ...options, size: 1000 }).map(([x = 0, y = 0]) => [x / big, y / big]);
 }
 
 export interface Bounds {

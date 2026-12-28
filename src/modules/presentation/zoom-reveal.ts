@@ -53,6 +53,14 @@ export function zoomPasses(zoom: number, threshold: number, shown: boolean): boo
 	return zoom >= threshold * (shown ? 0.9 : 1);
 }
 
+/**
+ * How thick a level's lines are in the table look, from the thickness set: the higher the level, the
+ * thicker (the first twice as thick), down to the thickness set for deep ones.
+ */
+export function levelLine(line: number, depth: number): number {
+	return Math.round(line * (1 + 1 / (depth + 1) ** 1.2) * 2) / 2;
+}
+
 /** A sub-grid is never shown bigger than this share of its own size (a lone small card stays small). */
 export const MAX_SUB_SCALE = 0.6;
 

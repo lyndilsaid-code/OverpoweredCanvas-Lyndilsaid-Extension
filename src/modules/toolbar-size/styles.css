@@ -74,8 +74,7 @@ body.opc-mod-toolbar-size.is-phone .canvas-wrapper[data-opc-phone-bar] .canvas-c
 	--icon-stroke: var(--canvas-controls-icon-stroke);
 }
 /* The core hides the card bar while the keyboard toolbar is open; keep doing so. */
-body.opc-mod-toolbar-size.is-phone.mod-toolbar-open .canvas-wrapper[data-opc-phone-bar] .canvas-card-menu,
-body.opc-mod-toolbar-size.is-phone .canvas-wrapper[data-opc-phone-bar].opc-drawing .canvas-card-menu {
+body.opc-mod-toolbar-size.is-phone.mod-toolbar-open .canvas-wrapper[data-opc-phone-bar] .canvas-card-menu {
 	display: none;
 }
 

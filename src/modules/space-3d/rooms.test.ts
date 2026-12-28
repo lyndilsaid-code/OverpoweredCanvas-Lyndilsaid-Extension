@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyQuad, carry, carryBack, common, dropIndex, fromWall, hitWall, layoutRoom, moveCard, passage, wallPoint, wallYaw, wallsOf } from "./rooms";
+import { applyQuad, carry, carryBack, common, dropIndex, fromWall, hitWall, layoutOneWall, layoutRoom, moveCard, passage, wallPoint, wallYaw, wallsOf } from "./rooms";
 import { axes, project } from "./camera";
 
 describe("walls", () => {
@@ -56,6 +56,27 @@ describe("room layout", () => {
 		expect(box.v + box.h).toBe(room.H);
 		expect(d.u > box.u && d.u + d.w < box.u + box.w && d.v >= k!.v + k!.h).toBe(true);
 		for (let i = 1; i < 3; i++) expect(room.boards[i]!.u).toBeGreaterThan(room.boards[i - 1]!.u + room.boards[i - 1]!.w);
+	});
+	it("all on one wall: one grid, and under it a door with a name plate for every card with children", () => {
+		const ids = Array.from({ length: 14 }, (_, i) => `k${i}`);
+		const doors = ids.filter((_, i) => i % 2);
+		const room = layoutOneWall(ids, (id) => (id === "k3" ? 260 : 100), o, { isDoor: (id) => doors.includes(id), title: { id: "T", w: 300, h: 80 }, back: { id: "B", w: 200, h: 60 } });
+		expect(room.slots.map((s) => s.id)).toEqual(ids);
+		expect(room.doors.map((d) => d.id)).toEqual([...doors, "B"]);
+		const front = [...room.slots, ...room.plates!, ...room.doors.filter((d) => d.wall === 0), room.title!];
+		for (const [i, p] of front.entries()) {
+			expect(p.wall).toBe(0);
+			expect(p.u >= 0 && p.v >= 0 && p.u + p.w <= room.S && p.v + p.h <= room.H + 1e-6).toBe(true);
+			for (const q of front.slice(i + 1)) expect(p.u < q.u + q.w && q.u < p.u + p.w && p.v < q.v + q.h && q.v < p.v + p.h, `${p.id} over ${q.id}`).toBe(false);
+		}
+		const low = Math.max(...room.slots.map((s) => s.v + s.h));
+		for (const p of room.plates!) {
+			const d = room.doors.find((x) => x.id === p.id)!;
+			expect(p.v).toBeGreaterThan(low);
+			expect(d.v).toBeGreaterThan(p.v);
+			expect(d.v + d.h).toBeCloseTo(room.H);
+		}
+		expect(room.doors.at(-1)!.wall).toBe(2);
 	});
 	it("a crowded wall makes the room bigger", () => {
 		const many = Array.from({ length: 40 }, (_, i) => `k${i}`);

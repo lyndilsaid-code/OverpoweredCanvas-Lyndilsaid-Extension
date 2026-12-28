@@ -11,6 +11,9 @@ type Clip = { nodes: CanvasNodeData[]; edges: CanvasEdgeData[]; center: Point };
 const MIME = "obsidian/canvas";
 /** A pointer seen over the board this recently (ms) is where a paste goes. */
 const POINTER_FRESH = 30_000;
+/** The last copy outlives a restart (tablets reload the app often), unless it is this long (characters). */
+const KEEP_KEY = "opc-copied";
+const KEEP_MAX = 1_500_000;
 
 /**
  * Cut, copy and paste for selections: Ctrl/Cmd+X cuts in one undo step (cards, the edges
@@ -29,6 +32,17 @@ export const clipboardModule = defineModule({
 	enable(ctx: Ctx) {
 		/** Last copied or cut selection (also for devices whose clipboard can't carry canvas data). */
 		let buffer: Clip | null = null;
+		const saved = ctx.app.loadLocalStorage(KEEP_KEY) as Clip | null;
+		if (saved && Array.isArray(saved.nodes) && Array.isArray(saved.edges) && saved.center) buffer = saved;
+		const keep = (clip: Clip) => {
+			buffer = clip;
+			try {
+				// Too big to keep: nothing is better than an older copy coming back.
+				ctx.app.saveLocalStorage(KEEP_KEY, JSON.stringify(clip).length <= KEEP_MAX ? clip : null);
+			} catch {
+				// No room in the device's storage: the copy lasts until the app closes.
+			}
+		};
 		const pointers = new Map<CanvasLike, { pos: Point; at: number }>();
 
 		/** Removes the selection in one undo step. */
@@ -46,8 +60,9 @@ export const clipboardModule = defineModule({
 		let bufferText: string | null = null;
 		const viaButton = (canvas: CanvasLike, command: "cut" | "copy"): boolean => {
 			if (canvas.selection.size === 0) return false;
-			buffer = canvas.getSelectionData();
-			const text = buffer.nodes.map((n) => (typeof n.text === "string" ? n.text : "")).filter(Boolean).join("\n\n") || " ";
+			const clip = canvas.getSelectionData();
+			keep(clip);
+			const text = clip.nodes.map((n) => (typeof n.text === "string" ? n.text : "")).filter(Boolean).join("\n\n") || " ";
 			bufferText = text;
 			void navigator.clipboard?.writeText(text).catch(() => undefined);
 			if (command === "cut" && !canvas.readonly) remove(canvas);
@@ -104,7 +119,7 @@ export const clipboardModule = defineModule({
 			const onCut = (e: ClipboardEvent) => {
 				if (canvas.readonly || wrapper.doc.activeElement !== wrapper || canvas.selection.size === 0) return;
 				const data = canvas.getSelectionData();
-				buffer = data;
+				keep(data);
 				bufferText = null;
 				e.clipboardData?.setData(MIME, JSON.stringify(data));
 				e.preventDefault();
@@ -114,7 +129,7 @@ export const clipboardModule = defineModule({
 			// Remember native copies too, for the Paste button.
 			const onCopy = () => {
 				if (wrapper.doc.activeElement === wrapper && canvas.selection.size > 0) {
-					buffer = canvas.getSelectionData();
+					keep(canvas.getSelectionData());
 					bufferText = null;
 				}
 			};

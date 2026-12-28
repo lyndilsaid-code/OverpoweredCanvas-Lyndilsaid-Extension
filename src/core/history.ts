@@ -65,6 +65,17 @@ function commit(canvas: CanvasLike): void {
 	canvas.view.requestSave();
 }
 
+/**
+ * Before an undo: what was done less than 250 ms ago is not in the history yet, and undone without it
+ * the step before went too. A pending copy of what is already there is dropped instead.
+ */
+export function settleHistory(canvas: CanvasLike): void {
+	if (!canvas.requestPushHistory) return;
+	const top = canvas.history.data[canvas.history.current];
+	if (top && sameSnapshot(top, canvas.getData())) canvas.requestPushHistory.cancel();
+	else canvas.requestPushHistory.run();
+}
+
 function rollback(canvas: CanvasLike, before: CanvasFileData): void {
 	canvas.requestPushHistory.cancel();
 	canvas.importData(before, true);

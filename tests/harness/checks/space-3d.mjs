@@ -14,7 +14,7 @@ export async function run(page) {
 			edges.push({ id: `e${i}-${j}`, fromNode: `k${i}`, toNode: `k${i}-${j}` });
 		}
 	});
-	await page.evaluate(([s, e]) => window.openSpace(s, e), [spec, edges]);
+	await page.evaluate(([s, e]) => window.openSpace(s, e, null, { reading: true }), [spec, edges]);
 	await wait(700);
 	const box = (id) => page.evaluate((id) => window.space.screenOf(id), id);
 	const n = await page.evaluate(() => document.querySelectorAll(".opc-3d-spot").length);
@@ -79,11 +79,11 @@ export async function run(page) {
 	const other = await box("k0");
 	if (kid?.dim) return "the tapped card's branch should stay bright";
 	if (other && !other.dim) return "other branches should be dimmed";
-	await page.click(".opc-3d-up");
+	await page.click(".opc-3d-nav-mother");
 	await wait(900);
 	if ((await page.evaluate(() => window.space.focus)) !== "R") return "Up did not go to the mother";
 	// Zoomed far out: no texts to make.
-	await page.evaluate(() => { for (let i = 0; i < 14; i++) document.querySelector(".opc-3d-zoom-out").click(); });
+	await page.evaluate(() => { for (let i = 0; i < 14; i++) document.querySelector(".opc-3d-nav-farther").click(); });
 	await wait();
 	if ((await box("R"))?.text) return "far away, blocks should be plain";
 	// Options from the bar: one child per face, cone, sphere.

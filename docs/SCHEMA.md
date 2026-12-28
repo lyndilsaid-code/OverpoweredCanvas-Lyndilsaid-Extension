@@ -50,7 +50,7 @@ interface OpcRoot {                       // file root "x-opc"
   frameOrder?: string[];                  // group ids, Frames panel order
   layers?: { id: string; name: string; hidden?: boolean; locked?: boolean }[];  // bottom to top
   activeLayer?: string;                   // layer id that new items go to
-  imapShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // Infinite mind map: this map's layout (absent = the settings')
+  imapShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // Infinite mind map: this map's layout (absent = the settings')
   imapRatio?: number; // Infinite mind map: each level this much of the level above, for cards without their own mapScale (0.05-1; absent = 1)
   imapViews?: { id: string; card: string; name?: string; looks?: { name?: string; shape?: <imapShape>; mode?: "alone" | "hide" }[]; look?: number }[]; // Infinite mind map: saved views (a card's branch shown alone; `looks` = ways to show it, `look` = the one used last); the index orders them by the map's outline
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,
@@ -99,6 +99,7 @@ interface OpcRoot {                       // file root "x-opc"
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
   gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; font?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own text size / border (absent: the mother grid's)
   rooms?: Record<cardId | "*", cardId[][]>; // 3D view rooms: for each room (a card with children; "*" = the hall holding several first cards) the cards on its 4 walls (front, right, back, left), in order; cards not listed go on the emptiest wall
+  roomsOneWall?: Record<cardId | "*", cardId[][]>; // the same with all cards on the front wall (option roomWalls "one"): only the first list is used
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step
   paperDividers?: Record<string, { x1: number; y1: number; x2: number; y2: number }[]>; // infinite paper: lines dividing a frame or group (box id), ends as fractions of its box
   schema?: SchemaShape[]; // schema mode (src/data/schema-shapes.ts): boxes, bars (arrows, + tags), consequence signs (bar / brace / arrow, preset), dots (bracket: a ⊢—⊣ bar keeping a row together), H marks, connectors card→box or box→box (same: same level, else one level down); each with f (nested frame) and page; look (a preset id, or "auto" = the preset of its level, worked out when drawn), color, width; boxes: fit (automatic mode: the outline follows the cards it holds); H marks: frame "tab" (card = title of box `box`, in a tab on its top border) or "corner" (card = title of the section it sits in, framed in its top-left corner)
@@ -120,7 +121,7 @@ interface OpcNode {
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
-  mapKidsShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // infinite map: this card's children laid out so (over the map's layout)
+  mapKidsShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch
   flash?: { due: number; ivl: number; ease: number; reps: number; lapses: number }; // flash cards: due = local day number, ivl = days, ease ≥ 1.3, reps in a row, lapses (spaced repetition)
   mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)

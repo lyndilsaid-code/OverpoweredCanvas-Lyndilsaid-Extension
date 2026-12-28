@@ -392,7 +392,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 }
 
 /** Layouts that place a card's children in a figure of their own instead of by direction. */
-export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
+export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
 export type MapStyle = (typeof SPECIAL_SHAPES)[number];
 export const isSpecial = (s: string | undefined): s is MapStyle => !!s && (SPECIAL_SHAPES as readonly string[]).includes(s);
 
@@ -408,7 +408,9 @@ function boxIn(p: Placed): Box {
  *   above and below in turn (their side is their direction, up or down);
  * - timeline-h: the same with straight bones; timeline: a spine down, children right and left;
  * - outline: children stacked under the card, indented, on a rail (a file list);
- * - radial: children round the card on a circle, straight connectors.
+ * - radial: children round the card on a circle, straight connectors; fan: the same on the side it
+ *   grows to only;
+ * - shelves: children in rows hung from rails, their own branches as lists under them.
  */
 function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ownF = 1, kidsOf: (p: Placed) => Placed[] = () => []): void {
 	const grow = (b: Box) => {
@@ -643,18 +645,80 @@ function placeSpecial(style: MapStyle, it: MapItem, kids: Placed[], sub: Box, ow
 		});
 		return;
 	}
-	// radial
+	if (style === "shelves") {
+		// Children in rows, hung from rails that leave a trunk down the card's left side.
+		const rx = Math.min(it.w / 2, 24);
+		const x0 = rx + 34;
+		const gx = crossGap(1) * 1.6;
+		const drop = mainGap(1) * 0.35;
+		const wide = kids.map((p) => (p.sub.maxX - p.sub.minX) * p.f);
+		const high = kids.map((p) => (p.sub.maxY - p.sub.minY) * p.f);
+		const rowsOf = (width: number): number[][] => {
+			const rows: number[][] = [];
+			let used = 0;
+			kids.forEach((_, i) => {
+				if (!rows.length || used + gx + wide[i]! > width) {
+					rows.push([i]);
+					used = wide[i]!;
+				} else {
+					rows.at(-1)!.push(i);
+					used += gx + wide[i]!;
+				}
+			});
+			return rows;
+		};
+		// As many rows as make the whole nearest to a screen's shape.
+		let best: number[][] = [];
+		let least = Infinity;
+		let width = 0;
+		for (const w of wide) {
+			width += (width ? gx : 0) + w;
+			const rows = rowsOf(Math.max(width, ...wide));
+			const W = Math.max(...rows.map((r) => r.reduce((a, i) => a + wide[i]! + gx, -gx)));
+			const H = rows.reduce((a, r) => a + Math.max(...r.map((i) => high[i]!)) + drop * 2, 0);
+			const cost = W * H * (1 + 0.3 * Math.abs(Math.log(W / Math.max(1e-9, H) / 1.6)));
+			if (cost < least - 1e-6) [least, best] = [cost, rows];
+		}
+		let y = it.h;
+		for (const row of best) {
+			const rail = y + drop;
+			let x = x0;
+			// The cards of a row side by side, their upper sides in line.
+			const above = Math.max(...row.map((i) => -kids[i]!.sub.minY * kids[i]!.f));
+			let low = rail;
+			for (const i of row) {
+				const p = kids[i]!;
+				p.x = x - p.sub.minX * p.f;
+				p.y = rail + drop + above;
+				const cx = p.x + (p.f * p.w) / 2;
+				p.path = [
+					[rx, it.h],
+					[rx, rail],
+					[cx, rail],
+					[cx, p.y],
+				];
+				x += wide[i]! + gx;
+				low = Math.max(low, p.y + p.sub.maxY * p.f);
+				grow({ ...boxIn(p), minY: rail });
+			}
+			y = low;
+		}
+		grow({ minX: rx, minY: 0, maxX: rx, maxY: it.h });
+		return;
+	}
+	// radial: all round the card; fan: round the side it grows to, the way it came from left free.
 	const n = kids.length;
 	if (!n) return;
+	const turn = style === "fan" ? fanTurn(n) : 2 * Math.PI;
 	const cx = it.w / 2;
 	const cy = it.h / 2;
 	const size = (p: Placed) => Math.hypot((p.sub.maxX - p.sub.minX) * p.f, (p.sub.maxY - p.sub.minY) * p.f);
 	const biggest = Math.max(...kids.map(size));
 	const ring = kids.reduce((a, p) => a + size(p) + crossGap(p.f), 0);
-	let R = Math.max(Math.hypot(it.w, it.h) / 2 + mainGap(1) + biggest / 2, ring / (2 * Math.PI));
+	let R = Math.max(Math.hypot(it.w, it.h) / 2 + mainGap(1) + biggest / 2, ring / turn);
 	const put = () =>
 		kids.map((p, i) => {
-			const a = -Math.PI / 2 + (2 * Math.PI * i) / n;
+			const a = style === "fan" ? fanAngle(i, n, it.dir) : -Math.PI / 2 + (2 * Math.PI * i) / n;
 			const mx = cx + R * Math.cos(a);
 			const my = cy + R * Math.sin(a);
 			p.x = mx - ((p.sub.minX + p.sub.maxX) / 2) * p.f;
@@ -713,17 +777,25 @@ function segInBox(x0: number, y0: number, x1: number, y1: number, b: Box): boole
 	return true;
 }
 
-/** The way a child of a radial layout grows (and faces its parent): by where it sits on the circle. */
-export function radialDir(i: number, n: number): MapDir {
-	const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, n);
+/** How much of a circle a fan of `n` children takes: more with more of them, never the way back to the parent. */
+const fanTurn = (n: number): number => Math.min((5 / 3) * Math.PI, n * (Math.PI / 4));
+/** Where child `i` of a fan sits (clockwise, in the outline's order), round a card that grows toward `dir`. */
+const fanAngle = (i: number, n: number, dir: MapDir): number => {
+	const D = DIR_VEC[dir];
+	return Math.atan2(D.y, D.x) + (n > 1 ? (i / (n - 1) - 0.5) * fanTurn(n) : 0);
+};
+
+/** The way a child of a radial layout (or a fan, `grown` its card's direction) grows and faces its parent: by where it sits on the circle. */
+export function radialDir(i: number, n: number, grown?: MapDir): MapDir {
+	const a = grown ? fanAngle(i, n, grown) : -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, n);
 	const c = Math.cos(a);
 	const sn = Math.sin(a);
 	return Math.abs(c) >= Math.abs(sn) - 1e-9 ? (c > 0 ? "right" : "left") : sn > 0 ? "down" : "up";
 }
 
-/** Branch sizes are kept between 1/1000 and 4 of the level above. */
+/** Branch sizes are kept between 1/1000 and 1000 times the level above (a card left as it was under one made small is far bigger than it). */
 export function clampScale(f: number): number {
-	return Number.isFinite(f) && f > 0 ? Math.min(4, Math.max(0.001, f)) : 1;
+	return Number.isFinite(f) && f > 0 ? Math.min(1000, Math.max(0.001, f)) : 1;
 }
 
 /** A card's units → the anchor's units: p ↦ s·p + (tx, ty). */
@@ -832,16 +904,19 @@ export function afterForDir(siblings: readonly { id: string; dir: MapDir }[], di
  * - both: the first card's branches on both sides (right and left), as few as possible on each;
  * - vertical: the same above and below;
  * - compact (pseudo-radial): branches in every direction, each one wherever the map stays smallest
- *   (not all at the same distance, they may go toward other branches), at every level.
+ *   (not all at the same distance, they may go toward other branches), at every level;
+ * - mix: for every card the small layout that suits its own branches (see mixShapes).
  */
 export const MAP_SHAPES = IMAP_SHAPES;
 export type MapShape = (typeof IMAP_SHAPES)[number];
+/** In the order of the menus: the mix, which picks among the others, first. */
+export const MENU_SHAPES: readonly MapShape[] = ["mix", ...IMAP_SHAPES.filter((s) => s !== "mix")];
 
 /** The way branches grow first in a layout (new branches, folded ones). */
 export function shapeBase(shape: MapShape): MapDir {
 	if (shape === "fishbone-left" || shape === "chain-left") return "left";
 	if (shape === "timeline" || shape === "org" || shape === "chain-down") return "down";
-	if (isSpecial(shape)) return "right";
+	if (isSpecial(shape) || shape === "mix") return "right";
 	return shape === "both" || shape === "compact" ? "right" : shape === "vertical" ? "down" : shape;
 }
 
@@ -857,6 +932,8 @@ export interface ShapeOpts {
 	kidsRuns?: (id: string) => boolean;
 	/** Compact: branches arranged before, kept between layouts (a change only redoes the branches it is in). */
 	cache?: Map<string, { ext: Ext; rel: [string, MapDir][] }>;
+	/** Mix: the layouts chosen before, by what each branch looks like. */
+	mixCache?: Map<string, MapShape | null>;
 }
 
 /** A short hash of a text (FNV-1a, two rounds), for the compact layout's cache keys. */
@@ -988,12 +1065,106 @@ export function runsOf(n: number, base: MapDir, first: boolean): MapDir[] {
 	return Array.from({ length: n }, (_, i) => order[Math.floor(i / RUN) % order.length]!);
 }
 
+/** Larger branches than this are not tried out in every layout. */
+const MIX_MOST = 3000;
+
+/**
+ * Mix: for each card, from the last ones up, the small layout with which its branches take the least
+ * room: a stack, a fan of single cards, a tree list, a timeline, or rows hung from rails. Not only the size
+ * counts: single cards read best in a fan, long lists in a tree list, many large branches in rows. Cards
+ * with a layout of their own keep it. The layouts are the ones that can also be picked card by card.
+ */
+export function mixShapes(items: Map<string, MapItem>, roots: readonly string[], own: (id: string) => MapDir | undefined, o: ShapeOpts): Map<string, MapShape> {
+	const out = new Map<string, MapShape>();
+	const sigs = new Map<string, string>();
+	const count = new Map<string, number>();
+	const seen = new Set<string>();
+	const visit = (id: string, isRoot: boolean, on: boolean) => {
+		if (seen.has(id)) return;
+		seen.add(id);
+		const it = items.get(id);
+		if (!it) return;
+		const mine = o.kidsShape?.(id);
+		// Under a list, a table or an org chart the cards follow it.
+		const active = mine === "mix" || (mine === undefined ? on : on && !["outline", "table", "org", "shelves"].includes(mine));
+		const kids = it.kids.filter((k) => items.has(k) && !seen.has(k));
+		for (const k of kids) visit(k, false, active);
+		const all = kids.reduce((a, k) => a + (count.get(k) ?? 1), 1);
+		count.set(id, all);
+		const sig = hashOf(`${isRoot}|${active}|${mine ?? ""}|${own(id) ?? ""}|${it.w}|${it.h}|${it.f}|${it.hang ? `${it.hang.on}:${it.hang.piece}` : ""}|${kids.map((k) => sigs.get(k) ?? "").join()}`);
+		sigs.set(id, sig);
+		if (!active || (mine && mine !== "mix") || kids.length < 3) return;
+		const known = o.mixCache?.get(sig);
+		if (known !== undefined) {
+			if (known) out.set(id, known);
+			return;
+		}
+		const n = kids.length;
+		const mothers = kids.filter((k) => items.get(k)!.kids.length).length;
+		// Children placed or hung by hand stay so: only the usual stack knows how.
+		const free = !kids.some((k) => own(k) || items.get(k)!.hang) && !o.kidsRuns?.(id);
+		const tries: [MapShape | null, number][] = [[null, 1]];
+		if (free) {
+			if (isRoot) tries.push(["both", 0.95]);
+			// A few cards that are not wide lines make a small cluster, even with some room lost.
+			const wide = kids.reduce((a, k) => a + items.get(k)!.w / items.get(k)!.h, 0) / n;
+			if (!mothers && n <= 9) tries.push([isRoot ? "radial" : "fan", n <= 6 && wide < 2.5 ? 0.35 : 0.65]);
+			else if (n <= 7 && isRoot) tries.push(["radial", 0.8]);
+			if (n >= 4 && mothers * 2 <= n) tries.push(["outline", 1.1]);
+			if (n >= 4 && mothers) tries.push(["timeline", 1.05]);
+			if (n >= 4 && mothers * 2 >= n) tries.push(["shelves", 0.95]);
+		}
+		let best: MapShape | null = null;
+		if (all > MIX_MOST) best = free && n >= 4 && mothers * 2 >= n ? "shelves" : isRoot && free ? "both" : null;
+		else if (tries.length > 1) {
+			const sub = new Map<string, MapItem>();
+			const take = (k: string) => {
+				const x = items.get(k);
+				if (!x || sub.has(k)) return;
+				sub.set(k, x);
+				x.kids.forEach(take);
+			};
+			take(id);
+			// Measured as it will stand: growing out of a mother, unless it is a first card.
+			const top = isRoot ? id : "\u0000mix";
+			if (!isRoot) sub.set(top, { id: top, w: 1, h: 1, f: 1, dir: "right", kids: [id] });
+			let least = Infinity;
+			for (const [shape, taste] of tries) {
+				shapeDirs(sub, [top], own, { ...o, shape: "right", cache: undefined, kidsShape: (k) => (k === id ? (shape ?? undefined) : fixedShape(o, k) ?? out.get(k)) });
+				const p = layoutTree(sub, [top]).get(id);
+				if (!p) continue;
+				const [W, H] = [p.sub.maxX - p.sub.minX, p.sub.maxY - p.sub.minY];
+				const cost = W * H * (1 + 0.3 * Math.abs(Math.log(W / Math.max(1e-9, H) / 1.5))) * taste;
+				if (cost < least - 1e-6) [least, best] = [cost, shape];
+			}
+		}
+		if (best) out.set(id, best);
+		if (o.mixCache) {
+			if (o.mixCache.size > 20000) o.mixCache.clear();
+			o.mixCache.set(sig, best);
+		}
+	};
+	for (const r of roots) visit(r, true, o.shape === "mix");
+	return out;
+}
+
+/** A card's own layout, unless it is the mix (which gives each card one of the others). */
+const fixedShape = (o: ShapeOpts, id: string): MapShape | undefined => {
+	const s = o.kidsShape?.(id);
+	return s === "mix" ? undefined : s;
+};
+
 /**
  * Gives every branch without a direction of its own one, as the layout says (see MapShape). Its
  * branches (and theirs) grow the same way unless they spread. Sizes come from a first layout with
  * every branch as its parent; a branch turned keeps its shape, turned.
  */
 export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[], own: (id: string) => MapDir | undefined, o: ShapeOpts): void {
+	if (o.shape === "mix" || (o.kidsShape && [...items.keys()].some((id) => o.kidsShape!(id) === "mix"))) {
+		const mixed = mixShapes(items, roots, own, o);
+		const plain = { ...o, shape: o.shape === "mix" ? ("right" as const) : o.shape, kidsShape: (id: string) => fixedShape(o, id) ?? mixed.get(id) };
+		return shapeDirs(items, roots, own, plain);
+	}
 	const base = shapeBase(o.shape);
 	// First: each branch as its parent (as before layouts), to measure them.
 	const seen = new Set<string>();
@@ -1124,7 +1295,8 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 	const applySpecials = () => {
 		const seen = new Set<string>();
 		// `deep`: the layout every card under this one takes (a tree list, or the lists under an org chart's row).
-		const walk = (id: string, isRoot: boolean, deep: MapStyle | undefined) => {
+		// `once`: only this card takes it, those under it are laid out the usual way again.
+		const walk = (id: string, isRoot: boolean, deep: MapStyle | undefined, once = false) => {
 			if (seen.has(id)) return;
 			seen.add(id);
 			const it = items.get(id);
@@ -1132,14 +1304,14 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 			const ks = o.kidsShape?.(id);
 			const pick = ks ?? (deep ? undefined : isRoot ? o.shape : undefined);
 			let style: MapStyle | undefined = pick ? (isSpecial(pick) ? pick : undefined) : deep;
-			let next = deep;
+			let next = once ? undefined : deep;
 			let row = false;
 			if (pick === "org") {
 				// An org chart: the children in a row below, everything under them as tree lists.
 				style = undefined;
 				row = true;
 				next = "outline";
-			} else if (pick && isSpecial(pick)) next = pick === "outline" || pick === "table" ? pick : ks ? deep : undefined;
+			} else if (pick && isSpecial(pick)) next = pick === "outline" || pick === "table" ? pick : pick === "shelves" ? "outline" : ks ? next : undefined;
 			it.style = style;
 			const kids = it.kids.filter((k) => items.has(k));
 			if (row)
@@ -1163,10 +1335,10 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 									: "right"
 							: style === "outline" || style === "chain-down" || style === "table"
 								? "right"
-								: style === "chain-right" || style === "chain-left" || style === "snake"
+								: style === "chain-right" || style === "chain-left" || style === "snake" || style === "shelves"
 									? "down"
-								: style === "radial"
-									? radialDir(i, kids.length)
+								: style === "radial" || style === "fan"
+									? radialDir(i, kids.length, style === "fan" ? it.dir : undefined)
 									: mine === "up" || mine === "down"
 										? mine
 										: i % 2
@@ -1186,7 +1358,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 							spin(g, by, new Set([id, k, g]));
 						}
 				});
-			for (const k of kids) walk(k, false, next);
+			for (const k of kids) walk(k, false, next, pick === "shelves");
 		};
 		for (const r of roots) walk(r, true, undefined);
 	};

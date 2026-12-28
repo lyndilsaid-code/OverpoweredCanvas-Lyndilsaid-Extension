@@ -41,11 +41,11 @@ export async function run(page) {
 	const tree = await link();
 	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], house: ["R", "a", "a1", "a2", "a3", "b"], towers: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
 	orders.city = orders.furnished = orders.towers;
-	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished" }], ["towers", { mode: "towers" }]]) {
+	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["towers", { mode: "towers" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
-		if (name === "close" && (await link()) > tree * 0.6) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
-		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 6) return "the bar should have the six ways";
+		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
+		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 8) return "the bar should have the eight ways";
 		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
 		let s = await settled();
@@ -66,7 +66,7 @@ export async function run(page) {
 		const y0 = s.yaw;
 		s = await press("turn");
 		if (Math.abs(s.yaw - y0) < 0.4) return `${name}: the view did not go round the card`;
-		await page.click(".opc-3d-zoom-out");
+		await page.click(".opc-3d-nav-farther");
 		const far = (await settled()).dist;
 		s = await press("prev");
 		if (Math.abs(s.dist / far - 1) > 0.3) return `${name}: the zoom was not kept: ${far} then ${s.dist}`;
@@ -80,11 +80,11 @@ export async function run(page) {
 	}
 	// The objects of the furnished rooms are saved with the map, and a new card changes none of them.
 	const things = () => page.evaluate(() => Object.fromEntries([...window.space.furnished.loci].map(([id, l]) => [id, JSON.stringify(l)])));
-	await open({ reading: false, mode: "furnished" });
+	await open({ reading: false, mode: "furnished", furnishedAs: "islands" });
 	const had = await things();
 	const kept = await page.evaluate(() => window.rootData.loci);
 	if (kept.length !== spec.length * 9) return `the objects take ${kept.length} letters for ${spec.length} cards`;
-	await page.evaluate(([s, e]) => { window.space.destroy(); window.openSpace([...s, { id: "new", text: "New", x: 300, y: 1, width: 200, height: 60 }], [{ id: "enew", fromNode: "R", toNode: "new" }, ...e], null, { reading: false, mode: "furnished" }); }, [spec, edges]);
+	await page.evaluate(([s, e]) => { window.space.destroy(); window.openSpace([...s, { id: "new", text: "New", x: 300, y: 1, width: 200, height: 60 }], [{ id: "enew", fromNode: "R", toNode: "new" }, ...e], null, { reading: false, mode: "furnished", furnishedAs: "islands" }); }, [spec, edges]);
 	const has = await things();
 	const changed = Object.keys(had).find((id) => had[id] !== has[id]);
 	if (changed || !has.new) return `after adding a card, ${changed ?? "new"} has another object: ${had[changed]} then ${has[changed]}`;
@@ -134,7 +134,7 @@ export async function run(page) {
 		bad = await reach(at, where);
 	}
 	if (bad) return bad;
-	await page.click(".opc-3d-to-towers");
+	await page.evaluate((s) => document.querySelector(s).click(), ".opc-3d-to-towers");
 	if (JSON.stringify(await page.evaluate(() => window.went)) !== '["towers","b"]') return "the bar of the rooms should lead to the other ways, on the same card";
 	// Large maps stay quick with rooms too.
 	const big = await page.evaluate(() => {

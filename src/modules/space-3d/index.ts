@@ -1,3 +1,4 @@
+import { COLUMN_SPLITS, type ColumnSplit } from "./columns";
 import { Setting } from "obsidian";
 import { sideButton } from "../../ui/side-button";
 import { defineModule, type ModuleContext } from "../../core/module";
@@ -105,6 +106,12 @@ export const space3dModule = defineModule<SpaceSettings>({
 			d.setValue(ctx.settings.texts).onChange((v) => void ctx.updateSettings({ texts: v === "all" ? "all" : "near" }));
 		});
 		new Setting(el).setName(ctx.t("space.reading.on")).addToggle((t) => t.setValue(ctx.settings.reading).onChange((v) => void ctx.updateSettings({ reading: v })));
+		new Setting(el).setName(ctx.t("space.slide")).addToggle((t) => t.setValue(ctx.settings.slide).onChange((v) => void ctx.updateSettings({ slide: v })));
+		new Setting(el).setName(ctx.t("space.columns.split")).setDesc(ctx.t("space.columns.split.info")).addDropdown((d) => {
+			for (const s of COLUMN_SPLITS) d.addOption(s, ctx.t(`space.columns.split.${s}`));
+			d.setValue(ctx.settings.columnsSplit).onChange((v) => void ctx.updateSettings({ columnsSplit: v as ColumnSplit }));
+		});
+		new Setting(el).setName(ctx.t("space.columns.perRow")).addSlider((s) => s.setLimits(...SPACE_LIMITS.perRow, 1).setValue(ctx.settings.perRow).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ perRow: v })));
 		new Setting(el).setName(ctx.t("space.turnSpeed")).addSlider((s) => s.setLimits(...SPACE_LIMITS.turnSpeed, 10).setValue(ctx.settings.turnSpeed).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ turnSpeed: v })));
 		new Setting(el).setName(ctx.t("space.walkSpeed")).addSlider((s) => s.setLimits(...SPACE_LIMITS.walkSpeed, 10).setValue(ctx.settings.walkSpeed).setDynamicTooltip().onChange((v) => void ctx.updateSettings({ walkSpeed: v })));
 		new Setting(el).setName(ctx.t("space.spin")).addToggle((t) => t.setValue(ctx.settings.autoSpin).onChange((v) => void ctx.updateSettings({ autoSpin: v })));

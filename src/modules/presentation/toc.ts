@@ -1,3 +1,4 @@
+import { levelLayout } from "./level-layout";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -23,9 +24,9 @@ import { copyCardStyle } from "../mindmap/new-card";
 import { createCard } from "./walker";
 import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
-import { columnArrangement, entersSubGrid, fitScale, inView, leavesGrid, showsSubGrid, zoomPasses } from "./zoom-reveal";
+import { entersSubGrid, fitScale, inView, LEAVE_AT, leavesGrid, levelLine, showsSubGrid, zoomPasses, type ScreenRect } from "./zoom-reveal";
 import { readZoomGrid, renderZoomPanel } from "./zoom-panel";
-import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, levelCells, moveIn, namedGroups, normalize, placeNamed, restyle, setGroupName, simpleArrangement, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, rowFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -64,7 +65,13 @@ export interface ZoomGridOptions {
 	line?: number;
 	lineColor?: string;
 	lineStyle?: "solid" | "dashed" | "dotted";
+	/** 27 Dec: a box of its own color and name for each card opened, and what is around it faded. */
+	clear?: boolean;
 	groupLine?: number;
+	/** 28 Dec: one line round each box and between its cells, thicker for higher levels, groups drawn inside their cells. */
+	table?: boolean;
+	/** 28 Dec: a tap on a card with children goes into its sub-grid (when they show by zooming). */
+	tapIn?: boolean;
 }
 
 export interface TocOptions {
@@ -142,12 +149,17 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 /** Zoom grid, small under the text: the line's gap and the share of the card's width the sub-grid takes. */
 const ZG_LINE_GAP = 6;
+/** Zoom grid: the colors of opened boxes, neighbors in the list well apart. */
+const ZG_TINTS = ["#228be6", "#f08c00", "#2f9e44", "#ae3ec9", "#e03131", "#0c8599", "#e8590c", "#6741d9"] as const;
 const ZG_INLINE_W = 0.92;
 /** The zoom grid zooms further: a card fills the view before its sub-grid is gone into. */
 const MAX_ZOOM_ZG = 12;
 /** A press that moves farther than this is a drag, not a tap. */
 const DRAG_START = 8;
 const DOUBLE_TAP_MS = 400;
+/** Zoom grid: a tap goes into a card's sub-grid once no second tap (editing) followed for this long. */
+const TAP_IN_MS = 300;
+const inside = (r: ScreenRect, x: number, y: number) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
 /** Zoom grid with the sub-grid button: the cards showing their sub-grid, per note (kept while Obsidian runs). */
 const zgPins = new Map<string, Set<string>>();
 /** How long a press on a group's name takes it out as a card. */
@@ -183,6 +195,8 @@ interface Press {
 	/** Under a tool's overlay: the cell whose arrow was tapped, or the box's back button. */
 	open?: string | null;
 	up?: boolean;
+	/** Zoom grid: a press on the box's title, for taps. */
+	title?: boolean;
 	/** A named group's name or name icon (group or sub-group id): a tap edits it, a long press takes it out. */
 	name?: string | null;
 	/** The lasso is on: a drag draws it (instead of moving the view). */
@@ -390,6 +404,8 @@ export class TocView {
 	/** What holds the content of the cards shown again (embeds, their listeners), let go at the next full draw. */
 	private zgKept: Component[] = [];
 	private zgWheelAt = 0;
+	/** The frame asked for by a glide going on (see zgGlide). */
+	private zgGliding = 0;
 	private zgPanel: HTMLElement | null = null;
 	private zgTimer = 0;
 	private zgTapTimer = 0;
@@ -762,6 +778,8 @@ export class TocView {
 			this.el.setCssProps({ "--opc-zg-line": `${z.line}px`, "--opc-zg-line-color": z.lineColor || "var(--text-normal)", "--opc-zg-line-style": z.lineStyle });
 			this.el.toggleClass("is-look-frames", z.groupLook === "frames");
 			this.el.toggleClass("is-look-colors", z.groupLook === "colors");
+			this.el.toggleClass("is-clear", z.clear);
+			this.el.toggleClass("is-table", z.table);
 			this.el.toggleClass("is-paint-fill", z.paint === "fill");
 			this.el.toggleClass("is-paint-text", z.paint === "text");
 		}
@@ -863,18 +881,14 @@ export class TocView {
 	/** What a level shows: its cells, how they are arranged, and their frames. */
 	private levelLayout(level: Level, model: ReturnType<TocView["model"]>, opts: TocOptions): { children: string[]; arrangement: TocArrangement; frames: TocFrames } {
 		const kids = level.parent ? model.kids(level.parent) : model.roots();
-		const root = this.ctx.data.root(this.canvas).get();
-		const stored = root.tocLayouts?.[tocKey(level)];
-		// Named groups: the name card is the group's title, its children are the group's cells.
-		const named = opts.mode === "simple" ? new Map<string, string>() : new Map([...namedGroups(stored)].filter(([box]) => nameBox(this.canvas, box)));
-		const children = levelCells(kids, named, model.kids);
-		const frames: TocFrames = opts.mode === "simple" ? {} : { ...(root.tocFrames?.[tocKey(level)] ?? {}) };
-		// New cards go to the main frame (frame 0), never into the last row of another frame.
 		// Zoom grid, column by column (session 12): a level never arranged by hand.
 		const zg = this.kind === "zoom" ? opts.zoomGrid : undefined;
-		const base = stored ?? (zg?.order === "columns" ? columnArrangement(children, zg.per ?? 4) : undefined);
-		const arrangement = opts.mode === "simple" ? simpleArrangement(children, opts.perRow) : placeNamed(normalize(base, children, opts.perRow, (d) => !!opts.levels[d]?.color, (row) => rowFrame(row, frames) === 0), named, model.kids);
-		return { children, arrangement, frames };
+		return levelLayout(this.ctx, this.canvas, tocKey(level), kids, model.kids, {
+			simple: opts.mode === "simple",
+			perRow: opts.perRow,
+			presetColor: (d) => !!opts.levels[d]?.color,
+			columns: zg?.order === "columns" ? (zg.per ?? 4) : null,
+		});
 	}
 
 	/**
@@ -894,6 +908,12 @@ export class TocView {
 		};
 		for (const { frame, rows } of shown) {
 			const sheetEl = lineEl(frameLine(frame)).createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
+			const tint = this.kind === "zoom" && this.zgOpts().clear ? this.zgTint(level) : null;
+			if (this.kind === "zoom" && this.zgOpts().table) sheetEl.setCssProps({ "--opc-zg-line": `${levelLine(this.zgOpts().line, this.zgDepth(level))}px` });
+			if (tint) {
+				sheetEl.addClass("is-tinted");
+				sheetEl.setCssProps({ "--opc-zg-tint": tint });
+			}
 			const head = sheetEl.createDiv({ cls: "opc-toc-head" });
 			// Every frame of the level is named after its card; the others show they are linked to the first.
 			if (frame > 0) setIcon(head.createSpan({ cls: "opc-toc-linked", attr: { "aria-label": this.ctx.t("presentation.toc.frameLinked") } }), "link");
@@ -1270,6 +1290,7 @@ export class TocView {
 		if (this.kind === "zoom") {
 			const zg = this.zgOpts();
 			button("zg-options", "sliders-horizontal", this.ctx.t("presentation.zoomGrid.options"), () => this.zgTogglePanel(), !!this.zgPanel);
+			button("zg-table", "table", this.ctx.t("presentation.zoomGrid.table.on"), () => this.setOptions({ zoomGrid: { ...zg, table: !zg.table } }), zg.table);
 			if (this.zgPanel) this.zgFillPanel();
 			if (zg.reveal === "icon") {
 				const parents = this.zgParents();
@@ -1379,7 +1400,7 @@ export class TocView {
 
 	/** Fingers or the wheel are moving the view: only what cannot wait is drawn, the rest when they stop. */
 	private zgMoving(): boolean {
-		return !!this.pinch || !!this.press?.moved || performance.now() - this.zgWheelAt < 120;
+		return !!this.zgGliding || !!this.pinch || !!this.press?.moved || performance.now() - this.zgWheelAt < 120;
 	}
 
 	/** Runs `change` (cards grow, shrink or are laid out) with the card in the middle of the view staying where it is. */
@@ -1691,6 +1712,128 @@ export class TocView {
 		}
 	}
 
+	/**
+	 * The color of an opened card's box: the card's own, else one that differs from its sisters' and
+	 * from the box around it. The first level has none.
+	 */
+	private zgTint(level: Level): string | null {
+		const step = level.parent ? this.levelBefore(level) : null;
+		if (!step) return null;
+		const own = this.colorOf(this.canvas.nodes.get(step.opened)?.getData().color);
+		if (own) return own;
+		const depth = this.zgDepth(step.level);
+		const model = this.model(step.level.page);
+		const at = Math.max(0, (step.level.parent ? model.kids(step.level.parent) : model.roots()).indexOf(step.opened));
+		return ZG_TINTS[(depth * 3 + at) % ZG_TINTS.length]!;
+	}
+
+	/** How many levels are above this one. */
+	private zgDepth(level: Level): number {
+		let depth = 0;
+		for (let up = level.parent ? this.levelBefore(level) : null; up && depth < 32; up = up.level.parent ? this.levelBefore(up.level) : null) depth++;
+		return depth;
+	}
+
+	/**
+	 * Glides the view until what `at` gives (measured on screen) fills it, in its middle, at most `most`
+	 * times bigger than now. Measured on every frame: cards still being drawn change its size and
+	 * place on the way (a CSS transition ended elsewhere). A press or the wheel stops it.
+	 */
+	private zgGlide(at: () => ScreenRect | null, most = Infinity, done?: () => void): void {
+		this.zgGlideStop();
+		const v = this.el.getBoundingClientRect();
+		const first = at();
+		if (!first?.width || !first.height || !v.width || !v.height) return;
+		const from = this.view.zoom;
+		const start = performance.now();
+		let last = 0;
+		const step = () => {
+			this.zgGliding = 0;
+			const r = this.el.isConnected ? at() : null;
+			if (!r?.width || !r.height) return;
+			const t = Math.min(1, (performance.now() - start) / GLIDE_MS);
+			const eased = 1 - (1 - t) ** 3;
+			// What is left of the way, and the part of it done in this frame.
+			const s = t >= 1 ? 1 : (eased - last) / (1 - last);
+			last = eased;
+			// Room for the bars at the top and at the bottom; never so small that the view would go back up at once.
+			const least = (LEAVE_AT + 0.05) / Math.max(r.width / v.width, r.height / v.height);
+			const cap = Math.max((most * from) / this.view.zoom, least);
+			const f = Math.min((v.width * 0.92) / r.width, Math.max(80, v.height - 150) / r.height, cap);
+			const zoom = Math.min(this.maxZoom(), Math.max(MIN_ZOOM, this.view.zoom * f ** s));
+			const k = zoom / this.view.zoom;
+			const cx = r.left + r.width / 2 - v.left;
+			const cy = r.top + r.height / 2 - v.top;
+			this.view = { zoom, x: cx + (v.width / 2 - cx) * s - (cx - this.view.x) * k, y: cy + (v.height / 2 - cy) * s - (cy - this.view.y) * k };
+			this.applyView();
+			this.el.toggleClass("is-zoomed", Math.abs(zoom - 1) > 0.01);
+			if (t < 1) this.zgGliding = this.el.win.requestAnimationFrame(step);
+			else if (done) done();
+			else this.zgCheck();
+		};
+		this.zgGliding = this.el.win.requestAnimationFrame(step);
+	}
+
+	private zgGlideStop(): void {
+		if (this.zgGliding) this.el.win.cancelAnimationFrame(this.zgGliding);
+		this.zgGliding = 0;
+	}
+
+	/** A tap on a card with children: the view goes in until its sub-grid takes its place, and into it. */
+	private zgTapIn(id: string): void {
+		if (!this.zgCard(id)) return;
+		logTrace("zoom grid: tapped into", id);
+		this.zgStill(() => {
+			this.zgShown.add(id);
+			this.zgLayers();
+		});
+		const box = () => this.zgSubsEl?.querySelector<HTMLElement>(`:scope > .opc-zg-sub[data-id="${CSS.escape(id)}"]`) ?? null;
+		this.zgGlide(
+			() => box()?.getBoundingClientRect() ?? null,
+			this.zgMost(box()),
+			() => {
+				const b = box();
+				if (!b) return;
+				this.zgEnter(id, b.getBoundingClientRect());
+				// Past the most this level's zoom allowed: the rest of the way in the box itself.
+				this.zgGlide(() => this.sheet.getBoundingClientRect(), this.zgMost(this.sheet));
+			},
+		);
+	}
+
+	/** How much bigger a box may get by a tap: its cards up to twice their own size. */
+	private zgMost(box: HTMLElement | null): number {
+		const card = box?.querySelector<HTMLElement>(".opc-toc-card");
+		const now = card?.offsetWidth ? card.getBoundingClientRect().width / card.offsetWidth : 0;
+		return now ? 2 / now : Infinity;
+	}
+
+	/** A tap on a box's title: back to the level above, all of it in sight. */
+	private zgTapUp(): void {
+		if (!this.zgCtx) return this.canGoBack() ? this.back() : undefined;
+		this.zgLeave();
+		this.zgGlide(() => this.sheet.getBoundingClientRect(), this.zgMost(this.sheet));
+	}
+
+	/** A tap on what is around the grid worked on: on a card with children, up and into that one; on the title, up. */
+	private zgTapAround(x: number, y: number): boolean {
+		const at = (sel: string) =>
+			Array.from(this.zgCtxEl?.querySelectorAll<HTMLElement>(sel) ?? []).find((el) => {
+				const r = el.getBoundingClientRect();
+				return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+			});
+		if (!this.zgCtx || inside(this.sheet.getBoundingClientRect(), x, y)) return false;
+		if (at(".opc-toc-head")) {
+			this.zgTapUp();
+			return true;
+		}
+		const id = at(".opc-toc-cell.has-children > .opc-toc-card")?.dataset.id;
+		if (!id || id === this.zgCtx.opened || this.pageOfAnchor(id)) return false;
+		this.zgLeave();
+		this.zgTapIn(id);
+		return true;
+	}
+
 	/** Opens or closes the panel with every option of this grid. */
 	private zgTogglePanel(on = !this.zgPanel): void {
 		if (!on) {
@@ -1728,6 +1871,7 @@ export class TocView {
 	}
 
 	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
+		this.zgGlideStop();
 		if (this.zoomInto.step(this.view.zoom, this.maxZoom(), factor, at, pinch)) return;
 		const r = this.el.getBoundingClientRect();
 		const point = at ? { x: at.x - r.left, y: at.y - r.top } : { x: r.width / 2, y: r.height / 2 };
@@ -1931,6 +2075,7 @@ export class TocView {
 	};
 
 	private onDown = (evt: PointerEvent) => {
+		this.zgGlideStop();
 		evt.stopPropagation();
 		let target = evt.target as HTMLElement;
 		// A finger the tool let through (it moves the view, or taps): what is under the overlay.
@@ -2013,7 +2158,8 @@ export class TocView {
 		const lasso = this.selecting && !many && !open && !up;
 		if (lasso) moving = null;
 		if (many) moving = { kind: "card", card: cell! };
-		this.press = { id: evt.pointerId, type: evt.pointerType, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
+		const title = this.kind === "zoom" && !lasso && !!target.closest(".opc-toc-head") && !target.closest("a, button");
+		this.press = { id: evt.pointerId, type: evt.pointerType, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, title, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
 		this.clearLongPress();
 		// A long press on a card: its menu (cut, copy, paste, look, delete), with the cells picked.
 		if (cell && !isSep(cell) && this.editable() && (free || this.selecting) && evt.pointerType !== "mouse") {
@@ -2104,7 +2250,11 @@ export class TocView {
 		if (press.card && isSep(press.card)) return this.editable() && this.el.hasClass("is-free") ? this.sepMenu(press.card, evt) : undefined;
 		if (press.grip) return this.groupMenu(press.grip, evt);
 		if (press.name) return this.editName(press.name);
-		if (!press.card) return;
+		if (press.title && this.level.parent) return this.zgTapUp();
+		if (!press.card) {
+			if (this.kind === "zoom" && !this.tool && this.zgOpts().tapIn && this.zgOpts().reveal !== "icon") this.zgTapAround(evt.clientX, evt.clientY);
+			return;
+		}
 		const now = Date.now();
 		const twice = this.lastTap.id === press.card && now - this.lastTap.at < DOUBLE_TAP_MS;
 		this.lastTap = { id: press.card, at: now };
@@ -2118,6 +2268,10 @@ export class TocView {
 		const zg = this.kind === "zoom" ? this.zgOpts() : null;
 		const tapped = press.card;
 		if (zg?.reveal === "icon" && zg.tap && this.zgParents().includes(tapped)) this.zgTapTimer = this.el.win.setTimeout(() => this.zgToggle(tapped), DOUBLE_TAP_MS);
+		else if (zg?.tapIn && zg.reveal !== "icon" && !this.tool && !this.selecting && this.zgParents().includes(tapped))
+			this.zgTapTimer = this.el.win.setTimeout(() => {
+				if (this.el.isConnected && !this.press && !this.pinch && !this.drag) this.zgTapIn(tapped);
+			}, TAP_IN_MS);
 	};
 
 	private onCancel = (evt: PointerEvent) => {

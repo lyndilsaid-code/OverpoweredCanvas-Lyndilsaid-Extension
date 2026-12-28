@@ -104,6 +104,12 @@ part of the screen it shows its sub-grid in its place, inside its outline (its s
 growing downward to hold it while its text keeps its size; zoom on and the view goes into that sub-grid,
 which is edited like any grid, with the level above still drawn around it; zoom out and the level above
 is worked on again, the sub-grid shown in its card, then a card again. Each level keeps its arrangement.
+Without pinching: a tap on a card with children goes into its box, a tap on a box's title goes back to the level above (two taps still
+edit a card; **A tap on a card** in the options turns it off). The **table** button on the bar draws **one line round each box**, shared with
+its cells and thicker on higher levels, with each group inside its cells, thinner; off, each grid has a frame of its own round it.
+Each opened box has a color of its own (its card's, or one that differs from its sisters' and from the box around it) on
+its edge, its name plate and faintly in its cells, and what is around the box you are in is faded; card sizes stay the
+same, and **Opened boxes** in the options turns it off.
 The options button also chooses **Cards at their real size** (default) or **Cards as wide as set**.
 The same options button chooses how sub-grids show: **when zoomed in** (above), **with a
 button on each card with children** (the sub-grid shows in the card's place whatever the zoom; a button on it,
@@ -149,19 +155,39 @@ are saved with the map.
 menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
 every face, joined by thin round branches in the cards' colors. Cards keep their proportions, line breaks and
 formatting from the board (highlights, colors, fonts, word marks); a long text is written smaller, never cut. Four layouts: a **tree** (the first card at the
-foot; each card's children grow in directions of their own and no branch enters another's space), **close together**
+foot; each card's children grow in directions of their own, as near as their cards allow), **close together**
 (short branches: each card in the free place nearest its mother; what stands before the card you fly to is left out),
 a **cone tree**
 (children on a circle one level below) and a **sphere** (the first card in the middle). Drag turns the map, pinch /
 wheel / buttons zoom, two fingers or Shift + wheel move it. A tap on a card flies to it, on the side where the
-least stands before it: its branch stays bright, the other branches fade, and a panel shows the card itself, with
-its links and pictures; the bar shows the path (tap a name to go there), **Up a level** and **Whole map**. A
+least stands before it: its branch stays bright, the other branches fade, and the book button at the lower left opens a
+small panel with the card itself, its links and pictures (× folds it away); the bar shows the path (tap a name to go there) and **Whole map**. A
 second tap on a card, or **Show on the board**, closes the view on that card. **Turn by itself** spins the map
 slowly. The sliders button opens the **options**: layout, **One child per face** (off by default: each face of a
 block stands for a child, whose branch leaves from it; faces are divided past six children), texts only around you
 (default) or everywhere they can be read, the card's panel, turning speed, card width and distance between levels.
 Drawn by the device's graphics card, and only while something moves: maps of thousands of long cards stay quick.
-**Rooms** (the door button; the four buttons at the start of the tools change the way, on the same card) is its second way: you stand in a room, a
+**One button** at the start of the tools shows the mode and opens the list of all of them (the card you are on stays), and
+beside it are the variants of that mode. **Finding your way** (the compass turns it on or off, in every mode): large buttons
+go **back the way you came** and forward again, to the mother card, to the first child, turn, go nearer or farther, and look
+more from above or from the front. The **hand** on the bar makes one finger move the view with its tilt kept, instead of
+turning it; a tap then goes to a card with the same tilt. Under
+the card you look at, two arrows lead to its mother and its first child. In the modes with rooms a tap on the floor takes
+you there, still looking at the card before you.
+**Columns in space** (the columns) follow the rules of the column view: a level is a column, the way to the card you look
+at runs straight through the middle, its children stand beside it, centered on it. No card is ever cut and none is left
+out: the children of the other cards have columns of their own, faded, further back beside their mothers; a tap brings
+one to the front. The levels go side by side or one below the other (the two buttons beside the mode). The layers button
+puts the cards of a long column in **several rows, one behind the other**, with numbered buttons over them that bring a
+row to the front: so many cards in each (2 to 8), by card color, or by the groups of the grid (in the options).
+**The grid from above** (the map icon) is your grid as a model on a table: a card with children is a room with low walls, laid
+out inside like its grid, and its card is the lid. Zoom in and the lid lifts and lies down at the entrance as a sign, with the
+cards standing in the room; zoom out and it shuts. The taller the block, the more cards are in it. A **group** is a raised
+quarter with a wall in its color and its name at the entrance, a **sub-group** a courtyard in it, with a lower wall. Drag to
+move over it, pinch to zoom where your fingers are, twist two fingers to turn it, move them up or down side by side to tilt
+it, all the way to straight from above. The floor shows the grid's cells, and each card grows to fill its own; tap a shut room to go in, or the floor of an open
+one to see it whole. It is seen a little from the front or straight from above.
+**Rooms** is another way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
 floor. Drag (it glides on after the finger) or the turn buttons look around, pinch / wheel / walk buttons go
@@ -169,7 +195,8 @@ forward and back, a tap walks up to a card. Near a door you look at, it opens an
 or tap it, to walk through, and it closes behind you. The way back is a door in the back wall (or on the bar) and
 leaves you facing the door you used. Only your room and the one behind the open door are loaded. Hold a card a
 moment, then drag it to another place or wall: the walls keep that order (saved with the map; text is not edited
-here). Several first cards make a hall. The sliders button sets turning speed, walking speed and card width.
+here). Several first cards make a hall. **One grid on the front wall** (beside the mode) hangs all the cards on one
+wall, with the doors under them, each with a name plate; it keeps an order of its own. The sliders button sets turning speed, walking speed and card width.
 **Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
 middle of a room with its children round it, and the branch to a child with children of its own leaves through a
 window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
@@ -186,7 +213,16 @@ nothing more is saved.
 **Furnished rooms** (the armchair): to learn a map by heart. Every card with children is a room of its own kind (16:
 library, kitchen, laboratory, greenhouse, ship…), its children on the walls, each over an object of its own (80 objects
 in 10 colors) on a piece of furniture shared with its neighbors in the outline (36 pieces). The objects are saved with
-the map, nine letters a card, so adding, moving or deleting cards changes none of the others. Bridges join the rooms.
+the map, nine letters a card, so adding, moving or deleting cards changes none of the others. You are
+**inside** the rooms: drag to look around, tap the floor to walk, tap a card to stand before it, tap a door (or walk up
+to it) and it opens and lets you through. Beside the mode are four ways to join the rooms: **straight behind their
+doors** (simple; such rooms would not fit in a real house), a **library** (a room with much in it grows upward: galleries,
+doors and furniture on every level, stairs between them that a tap climbs, and the room's name on a lantern in the middle),
+**a real building** with short corridors, stairs and floors,
+and a lift where a corridor would be long, or the **islands seen from above**. **Condensed** puts all the children of a
+card together on one shelf, like a grid, and gives a card whose children have none of their own a shelf in the same room.
+Doors and furniture are shared out evenly over the walls, and the colors are quiet (full ones are in the options).
+The options hold the **style**: mixed, medieval, science fiction, magic, gardens and kiosks; it changes only the looks.
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
@@ -286,8 +322,13 @@ different directions. Special layouts: fishbone (spine to the right or left, chi
 below), timeline (downward with children right and left, or to the right with them above and below), tree list
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
-columns, each card in a cell as tall as its rows). Branch sizes work with every layout; the **branch sizes** button
-on the bar sets how much smaller each level is, for the whole map or for one card's children.
+columns, each card in a cell as tall as its rows), fan (a small cluster round the side the card grows to) and shelves
+(rows hung from a trunk, lists under them). **Mix of small layouts** picks for each card the one that suits its branches
+and takes the least room; every layout, the mix too, can be given to one card's children only. The **split** button on the
+bar turns the spreading of many children off and on. Branch sizes work with every layout; the **branch sizes** button
+on the bar sets how much smaller each level is, for the whole map or for one card's children, and can **make large
+branches smaller by itself** (a little, medium, a lot; whole map or the selected card's branch): it finds the branches much
+larger than their neighbors, shrinks each as a whole and goes on inside them; one Undo takes it back.
 A tapped card with children shows two round signs over its corner: **table** turns its children into a table at once,
 **grid** into a grid, in a card of their own, the card's child (the children's branches start from it); with a table
 the same place shows a cross that takes it away. Every 3 children in order one column and one branch, at most 3 columns
@@ -324,7 +365,7 @@ hang on the siblings' side, the child **+** goes on with the branch's own way); 
 recorded layout arranges itself again on the board; the
 **−** button on a tapped card's edge, on its children's side (or **Collapse branch** in its menu), folds the whole branch away
 and then shows how many cards are hidden (tap it to expand; the board folds the same branch, `collapsed`); the
-lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
+lasso picks several cards for size, level and direction, and its corner handle resizes them freely (only the picked cards: the ones under them that are not picked stay as big as they were);
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting), and the layout keeps right-angled connectors from crossing each other or running under a card
 (groups of branches that would meet move further out, with their connectors); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
@@ -349,7 +390,7 @@ selects it (label, delete, and the board's connector buttons). A selected connec
 connector moves there), onto the empty paper (a new card) or past the sheet's edge (a link to a new page), also for
 connectors drawn from a frame's border. Free lines and infinite lines are drawn as lines in the paper too. The paper's **lasso** (bar) selects cards and strokes
 together at any depth (strokes far smaller than the view too; a drawing partly inside is split), then a drag moves it
-all (each drawing exactly, in its own nested frame) and the square outside its corner scales it all (cards' text and border
+all (each drawing exactly: it stays where it is let go at any depth, and the frame fits the strokes closely) and the square outside its corner scales it all (cards' text and border
 too). A card dragged onto another shows two choices: **Child** and **Sibling** (they follow the way the map grows: Child on the
 growing side). Dropped on a connector a card becomes a sibling of the card the connector leads to, in the order of where it
 was dropped (on a right-angled piece, **Hang here**: the branch hangs from that point, across the piece, as in the map);
@@ -776,8 +817,8 @@ highlight / select connected edges, draggable bend points and labels.
 (an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
 palm rejection (a resting palm never draws or moves the board under the pen, also with
 Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke is exactly what the pen drew), a size slider with an exact
-number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
+number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 The drawing bar is compact: one **pen button** (tap it again for the pen type: pen, fountain pen,
 ballpoint, pencil, marker), the eraser (tap it again for whole/partial and its size), a **color dot**
@@ -894,7 +935,7 @@ edges, ink strokes) and stays on: press inside the selection to move it, press a
 selected to pick it and move it at once (a loop drawn from empty space still selects), and once a pen has
 been used, fingers move and zoom the board; on touch screens a selection moves right away,
 without a long press; cut in one undo step and paste under the pointer, with Cut / Copy / Paste
-buttons on tablets; coloring several cards colors the edges between them, and a border thickness
+buttons on tablets (what you copied stays ready after you paste it, until you copy something else, also after the app restarts); coloring several cards colors the edges between them, and a border thickness
 given to everything selected goes to the selected edges too; **Resize together** makes several
 selected cards and the room between them bigger or smaller (50%–200% or any size); presentations along edges or through frames
 (click a slide's name to hide or show its frame), presentations by layers (each step reveals a layer, building up or
@@ -920,7 +961,7 @@ tutorial practice boards); Apply moves the files already there. **Debug mode** (
 an on-screen message for every press on a page-navigation control and every page change, for
 checking problems on tablets and phones (its messages always go to the debug log too). **Diagnostics** (on by default, so every report is there without turning anything on) keeps a debug log of
 the plugin's errors and input that you can copy or save to a note on any device (when copying is refused, it is saved to a note; it is also written to the note *Debug log.md* by itself and kept
-across restarts), an optional on-screen touch panel (every pen and finger press, and whether a
+across restarts), a **Pen check** (command *Pen check: measure my strokes*: write in a box and see your last stroke enlarged, with a dot at every position the tablet sent, how many a second, how far apart, and how far the line passes from them, ready to copy; each pen stroke drawn on a board leaves the same figures in the log), an optional on-screen touch panel (every pen and finger press, and whether a
 gesture was taken for a pinch, a pan or a palm), a **Bars check** note (written by itself each time a canvas comes to the front: what could hide its bars; also the command *Check why the canvas bars do not show*), a **Debug log (freeze)** note written by itself when the app stops answering for more than a second and a half, slowness records in the debug log (each stall of the app with the view in front and the plugin's work that was running then, such as arranging a map, choosing connector sides or reading the paper's cards, with how long each took and on how many cards; any such work of 50 ms or more is logged too; the page's element count every 30 s, the paper's frame times per pinch, what the reader's highlighter picked and why, how long the drawer took to draw), and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
 explanation under every setting, and every module and option also shows up in Obsidian's
@@ -997,7 +1038,9 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
-| Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons on the bar) |
+| Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
+| Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
+| Drag, Shift+drag, wheel | 3D view, grid from above: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
@@ -1040,7 +1083,7 @@ checks) picks several; a tap on an entry makes it the insertion point (tap it ag
 The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
 fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
-to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
+to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
@@ -1068,7 +1111,7 @@ Adding a child or a sibling without keys: the "+" beside a selected card. Moving
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
 button in the grid's bottom bar. The zoom grid has no key: its button on the board's side bar or the
-command, and the options button (sliders) in its bottom bar; going into a card's sub-grid is a pinch (or Ctrl/Cmd + wheel). Its sub-grid modes have no key: the options button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
+command, and the options button (sliders) in its bottom bar; going into a card's sub-grid is a tap on the card or a pinch (or Ctrl/Cmd + wheel), back up a tap on the box's title. Its sub-grid modes have no key: the options button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
 drag on the line between panes (the infinite map's panes: the panes button in its bar; the column view's panes: the panes button with its tools, bottom left). The reader's reading mode
 without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.

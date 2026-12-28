@@ -5,7 +5,7 @@
  */
 import { Modal, setIcon, type App } from "obsidian";
 import type { ImapView, ImapViewLook } from "../../data/schema";
-import { MAP_SHAPES, type MapShape } from "./layout";
+import { MENU_SHAPES, type MapShape } from "./layout";
 import type { IndexEntry } from "./views";
 
 /** What the window needs from the map. */
@@ -91,7 +91,7 @@ export class ViewsModal extends Modal {
 				ln.addEventListener("change", () => setLook({ name: ln.value.trim() || undefined }));
 				const shape = lr.createEl("select", { cls: "dropdown opc-imap-look-shape", attr: { "aria-label": t("infiniteMap.shape.name") } });
 				shape.createEl("option", { value: "", text: t("infiniteMap.views.mapLayout") });
-				for (const sh of MAP_SHAPES) shape.createEl("option", { value: sh, text: t(`infiniteMap.shape.${sh}`) });
+				for (const sh of MENU_SHAPES) shape.createEl("option", { value: sh, text: t(`infiniteMap.shape.${sh}`) });
 				shape.value = l.shape ?? "";
 				shape.addEventListener("change", () => setLook({ shape: (shape.value || undefined) as MapShape | undefined }));
 				const mode = lr.createEl("select", { cls: "dropdown opc-imap-look-mode", attr: { "aria-label": t("infiniteMap.solo.name") } });
