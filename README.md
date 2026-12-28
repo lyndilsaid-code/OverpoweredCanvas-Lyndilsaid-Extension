@@ -816,9 +816,9 @@ highlight / select connected edges, draggable bend points and labels.
 
 **Drawing** — pen, fountain pen (the line swells with pressure and direction, like a nib), ballpoint
 (an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
-palm rejection (a resting palm never draws or moves the board under the pen, also with
-Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
+palm rejection (a resting palm never draws or moves the board under the pen, also between two words and with
+Scribble on; a pinch right after writing still zooms), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in

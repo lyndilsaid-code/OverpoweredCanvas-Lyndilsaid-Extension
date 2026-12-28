@@ -205,4 +205,31 @@ describe("strokes as the iPad sends them (27 Dec)", () => {
 		const o = strokeOutline(wave, "ballpoint", 2, 0, true);
 		for (const p of wave) expect(nearest(o, p)).toBeGreaterThan(0.7);
 	});
+
+	// 28 Dec, fourth report: small letters came out smaller, their points rounded off.
+	describe("smoothing 0 keeps small writing as it was written", () => {
+		const loops = (u: number) => ({ x: 100.3 + 4 * Math.cos(u * 6.283) + u * 6.4, y: 300.2 - 4 * Math.sin(u * 6.283) });
+		const points = (u: number) => ({ x: 100.3 + u * 12.6, y: 300.2 - 14 * Math.abs(Math.sin(u * Math.PI)) });
+		const fine = (f: typeof loops, step: number) => Array.from({ length: Math.ceil(6 / step) }, (_, i) => f(i * step));
+		const off = (f: typeof loops, step: number) => {
+			const line = withoutSteps(fine(f, step).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), p: 0.5 })), 2);
+			const all = fine(f, 0.004).slice(3, -20).map((p) => Math.min(...line.map((b, i) => (i ? segment(p, line[i - 1]!, b) : Infinity))));
+			return { mean: all.reduce((a, b) => a + b, 0) / all.length, most: Math.max(...all) };
+		};
+		it("loops of 8 px keep their size", () => expect(off(loops, 0.017).mean).toBeLessThan(0.2)); // 0.45 before
+		it("points stay points", () => expect(off(points, 0.014).most).toBeLessThan(1)); // 1.8 before
+	});
+
+	it("smoothing 0: what is drawn stays while the pen goes on", () => {
+		const whole = withoutSteps(grid, 3);
+		for (let k = 30; k < grid.length; k += 7) {
+			const part = withoutSteps(grid.slice(0, k), 3);
+			for (let i = 0; i < part.length - 12; i++) expect(Math.hypot(part[i]!.x - whole[i]!.x, part[i]!.y - whole[i]!.y)).toBeLessThan(1e-6);
+		}
+	});
+
+	it("smoothing 0: a stroke takes no more path than its samples need (the live stroke is redrawn at every move)", () => {
+		const n = strokeOutline(grid, "pen", 2, 0).length;
+		expect(n).toBeLessThan(grid.length * 3); // more than 5 times before
+	});
 });

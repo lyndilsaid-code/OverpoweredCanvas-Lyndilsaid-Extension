@@ -66,7 +66,8 @@ export async function run(page) {
 		const o = window.smd.origin(window.smd.inkFile.strokes[0]);
 		const p = window.smd.flow.placed[idx];
 		const at = window.smd.pos[p.sheet];
-		// A finger after the pen: moves the view, draws nothing.
+		// A finger after the pen (once it has rested: sooner it may be the writing hand, see paper-pen-palm): moves the view, draws nothing.
+		await new Promise((r) => setTimeout(r, 1050));
 		const cy = window.smd.cam.y;
 		fire("pointerdown", base.left + 300, 11, "touch");
 		for (let i = 1; i <= 6; i++) el.dispatchEvent(new PointerEvent("pointermove", { pointerId: 11, pointerType: "touch", clientX: base.left + 300, clientY: y - i * 15, bubbles: true }));

@@ -67,6 +67,9 @@ function eraserInput(evt: PointerEvent): boolean {
 	return evt.pointerType === "pen" && ((evt.buttons & 32) !== 0 || evt.button === 5 || (evt.buttons & 2) !== 0);
 }
 
+/** The pen has rested this long (ms) before a stroke is measured for the debug log. */
+const LOG_REST_MS = 1500;
+
 /** Pen samples closer than this (screen px) to the previous one replace it instead of adding a point. */
 const MERGE_PX = 0.5;
 
@@ -240,6 +243,7 @@ class InkSession {
 	destroy(): void {
 		this.clearSelection();
 		this.guard.destroy();
+		window.clearTimeout(this.logTimer);
 		this.surface.host.win.removeEventListener("keydown", this.onKey, true);
 		this.overlay.remove();
 		this.preview.remove();
@@ -452,12 +456,32 @@ class InkSession {
 		this.renderSelection();
 	};
 
-	/** 28 Dec: "strokes are still changed": each one's figures go to the debug log. */
+	/** Strokes whose figures wait for the pen to rest. */
+	private toLog: (() => void)[] = [];
+	private logTimer = 0;
+
+	/**
+	 * 28 Dec: "strokes are still changed": each one's figures go to the debug log. Measuring takes as
+	 * long as several frames: done at every pen-up it held back the next stroke, so it waits until the
+	 * pen has rested for a while (and only the last few strokes are measured).
+	 */
 	private logStroke(points: InkPoint[], count: SampleCount): void {
 		const s = this.ctx.settings;
 		const tool = this.tool as PenTool;
-		const c = checkStroke(points, count.raw, tool, this.size(tool), s.smoothing, this.surface.scale());
-		logTrace(`stroke: ${tool} size ${s.sizes[tool]} smoothing ${Math.round(s.smoothing * 100)}, zoom ${Math.round(this.surface.scale() * 100)}%, ${checkLine(c)}`);
+		const [size, set, smoothing, scale] = [this.size(tool), s.sizes[tool], s.smoothing, this.surface.scale()];
+		this.toLog.push(() => logTrace(`stroke: ${tool} size ${set} smoothing ${Math.round(smoothing * 100)}, zoom ${Math.round(scale * 100)}%, ${checkLine(checkStroke(points, count.raw, tool, size, smoothing, scale))}`));
+		if (this.toLog.length > 8) this.toLog.shift();
+		this.logSoon();
+	}
+
+	private logSoon(): void {
+		window.clearTimeout(this.logTimer);
+		this.logTimer = window.setTimeout(() => {
+			// Writing again: later.
+			if (this.current) return this.logSoon();
+			this.toLog.shift()?.();
+			if (this.toLog.length) this.logSoon();
+		}, LOG_REST_MS);
 	}
 
 	/**
