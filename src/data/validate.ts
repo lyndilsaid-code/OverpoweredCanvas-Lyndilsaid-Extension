@@ -308,7 +308,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	gridPages: objectOf<{ mode?: "sheets" | "endless"; grids: Record<string, GridPlace> }>(
 		{
 			mode: oneOf(["sheets", "endless"] as const),
-			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12) }, { required: ["x", "y"] })),
+			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(0.02, 50) }, { required: ["x", "y"] })),
 		},
 		{ required: ["grids"] },
 	),

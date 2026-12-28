@@ -255,7 +255,7 @@ export interface OpcRoot {
 	/**
 	 * Grid pages (23 Dec, session 14): a card's grid (it and its children) placed on sheets or an
 	 * endless page, by the card it is the grid of. `x`/`y`: its top left in page px (sheets stacked
-	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `font`/`border`:
+	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `scale`/`border`:
 	 * its own look (absent: its mother grid's). `mode`: on sheets (default) or one endless page.
 	 */
 	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
@@ -399,8 +399,11 @@ export interface GridPlace {
 	x: number;
 	y: number;
 	inside?: boolean;
+	/** Text size of earlier versions (cards now show at their own size). */
 	font?: number;
 	border?: number;
+	/** How big the grid is drawn (1 = its cards at their size on the board). */
+	scale?: number;
 }
 
 export interface TocArrangement {

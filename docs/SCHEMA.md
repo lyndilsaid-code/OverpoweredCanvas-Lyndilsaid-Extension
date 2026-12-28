@@ -97,7 +97,7 @@ interface OpcRoot {                       // file root "x-opc"
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
-  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; font?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own text size / border (absent: the mother grid's)
+  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; scale?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own scale (absent: as its mother grid, never wider or taller than a sheet) and line thickness (absent: the mother grid's); `font` of older versions is kept but not used
   rooms?: Record<cardId | "*", cardId[][]>; // 3D view rooms: for each room (a card with children; "*" = the hall holding several first cards) the cards on its 4 walls (front, right, back, left), in order; cards not listed go on the emptiest wall
   roomsOneWall?: Record<cardId | "*", cardId[][]>; // the same with all cards on the front wall (option roomWalls "one"): only the first list is used
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step

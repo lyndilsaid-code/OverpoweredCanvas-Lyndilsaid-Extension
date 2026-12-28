@@ -127,6 +127,32 @@ interface Level {
 	parent: string;
 }
 
+/**
+ * A grid shown on another surface (the grid pages' sheets): the surface keeps the zoom, the place
+ * and the gestures on it; everything inside the grid (cells, groups, names, drags, menus) is the grid's own.
+ */
+export interface TocEmbed {
+	parent: HTMLElement;
+	/** Screen px per px of the grid. */
+	scale(): number;
+	/** How deep the grid is on that surface (0 = its first grids): higher grids have thicker lines. */
+	depth(): number;
+	/** Drawn again: its size may have changed. */
+	drawn(): void;
+	pan(dx: number, dy: number): void;
+	/** Pressed: this grid is the one the bar works on. */
+	pressed(evt: PointerEvent): void;
+	/** A press on the title. */
+	grab(evt: PointerEvent): void;
+	/** A press with the lasso on (not on a picked cell). */
+	lasso(evt: PointerEvent): void;
+	/** What the surface adds to a title and to a cell. */
+	head(el: HTMLElement): void;
+	cell(el: HTMLElement, id: string, children: number): void;
+	/** The lasso button. */
+	select(): void;
+}
+
 /** Panes of a canvas's grid: the panes after the first, the layout and the lines between panes. */
 interface PaneSet {
 	layout: PaneLayout;
@@ -464,6 +490,7 @@ export class TocView {
 		private readonly onClose: () => void,
 		start: Level,
 		readonly kind: TocKind = "classic",
+		private readonly embed: TocEmbed | null = null,
 	) {
 		// Session 10: the zoom grid works like the grid (every tool, drop and menu is the grid's own),
 		// with its own look and real size by default.
@@ -479,7 +506,8 @@ export class TocView {
 		} : baseSetOptions;
 		this.level = start;
 		this.faces = new CardFaces(app, ctx, canvas);
-		this.el = canvas.wrapperEl.createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
+		this.el = (embed?.parent ?? canvas.wrapperEl).createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
+		this.el.toggleClass("is-embedded", !!embed);
 		this.el.toggleClass("is-zoom-grid", kind === "zoom");
 		this.zoomInto = new ZoomInto(canvas, this.el, ".opc-toc-card[data-id]");
 		// The frames scroll and zoom inside a clip of their own, so a cell dragged out of a pane can
@@ -511,17 +539,20 @@ export class TocView {
 			e.preventDefault();
 			this.back();
 		});
-		this.leaveLane = joinTopLane(this.el, this.backEl, LANE_RANK.palette);
+		this.leaveLane = embed ? () => undefined : joinTopLane(this.el, this.backEl, LANE_RANK.palette);
 		this.controls = this.el.createDiv({ cls: "opc-toc-controls" });
 		// Two fingers zoom wherever they land: watched on the window, before any button or handle
 		// keeps the press to itself (a finger on a cell's arrow was lost, and the other one panned)
 		// and even on a bar over the grid, once the first finger is in the grid.
 		// (Not on the component: it is unloaded on every redraw.)
 		this.fingerWin = this.el.win;
-		this.fingerWin.addEventListener("pointerdown", this.onFingerDown, true);
-		this.fingerWin.addEventListener("pointermove", this.onFingerMove, true);
-		this.fingerWin.addEventListener("pointerup", this.onFingerUp, true);
-		this.fingerWin.addEventListener("pointercancel", this.onFingerUp, true);
+		// (Embedded: two fingers zoom the surface it is on.)
+		if (!embed) {
+			this.fingerWin.addEventListener("pointerdown", this.onFingerDown, true);
+			this.fingerWin.addEventListener("pointermove", this.onFingerMove, true);
+			this.fingerWin.addEventListener("pointerup", this.onFingerUp, true);
+			this.fingerWin.addEventListener("pointercancel", this.onFingerUp, true);
+		}
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -571,6 +602,95 @@ export class TocView {
 	/** The view's element (a pane's place, focus). */
 	element(): HTMLElement {
 		return this.el;
+	}
+
+	// ---------- embedded in another surface (grid pages) ----------
+
+	/** The grid's own size (px of the grid, without the surface's zoom). */
+	size(): { w: number; h: number } {
+		return { w: this.sheet.offsetWidth, h: this.sheet.offsetHeight };
+	}
+
+	/** The element that grows with the grid (watched for late images and fonts). */
+	sheetElement(): HTMLElement {
+		return this.sheet;
+	}
+
+	/** The surface's zoom changed. */
+	rescale(): void {
+		this.applyView();
+	}
+
+	/**
+	 * Makes room in cells for other grids shown there (`holes`: the card and that grid's size, in px of
+	 * this grid) and says where each goes, from this grid's top left.
+	 */
+	hold(holes: ReadonlyMap<string, { w: number; h: number }>): Map<string, { x: number; y: number }> {
+		const card = (id: string) => this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(id)}"]`);
+		for (const c of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-zg-holder"))) this.zgUnhold(c);
+		for (const [id, s] of holes) {
+			const c = card(id);
+			if (c) this.zgHold(c, s.w, s.h);
+		}
+		const out = new Map<string, { x: number; y: number }>();
+		const at = this.sheet.getBoundingClientRect();
+		const z = this.view.zoom || 1;
+		for (const [id, s] of holes) {
+			const c = card(id);
+			if (!c) continue;
+			const r = c.getBoundingClientRect();
+			const spot = this.zgSpot(c, s.w, s.h);
+			out.set(id, { x: (r.left - at.left) / z + spot.x, y: (r.top - at.top) / z + spot.y });
+		}
+		return out;
+	}
+
+	/** Whatever a press or drag was doing here ends without a trace (a second finger zooms instead). */
+	letGo(): void {
+		this.clearLongPress();
+		this.cancelDrag();
+		this.press = null;
+		this.pointers.clear();
+		this.el.removeClass("is-panning");
+	}
+
+	setSelecting(on: boolean): void {
+		if (this.selecting !== on) this.toggleSelect();
+	}
+
+	/** The cells picked with the lasso. */
+	pickedCells(): string[] {
+		return [...this.picked];
+	}
+
+	/** A tap with the lasso on: the cell there is picked or dropped (beside the cells: none). */
+	pickAt(x: number, y: number): void {
+		const hit = this.el.doc.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-toc-cell");
+		this.pick(hit && this.sheet.contains(hit) ? (hit.dataset.id ?? null) : null);
+	}
+
+	/** Picks the cells whose middle is inside a lasso (screen points); how many are picked now. */
+	pickInside(points: readonly { x: number; y: number }[]): number {
+		this.pickLasso(points);
+		this.render(true);
+		return this.picked.size;
+	}
+
+	clearPicks(): void {
+		if (!this.picked.size) return;
+		this.picked.clear();
+		this.render(true);
+	}
+
+	/** The menu of the picked cells. */
+	pickedMenu(x: number, y: number): void {
+		const first = [...this.picked][0];
+		if (first) this.cardMenu(first, x, y);
+	}
+
+	/** The buttons of this grid, in the surface's bar. */
+	toolsInto(el: HTMLElement): void {
+		this.renderControls(this.options(), el);
 	}
 
 	/** Panes: this view's place on the board (fractions), or the whole board. */
@@ -660,6 +780,7 @@ export class TocView {
 	enter(id: string): void {
 		// Cascade view: the grid it is in stays, the card's grid opens beside it.
 		if (this.options().cascade) this.trail.push({ level: this.level, opened: id });
+		if (this.embed) return;
 		const link = this.pageOfAnchor(id);
 		if (link) this.go({ page: link.page, parent: link.root });
 		else this.go({ page: this.level.page, parent: id });
@@ -729,6 +850,7 @@ export class TocView {
 	}
 
 	private canGoBack(): boolean {
+		if (this.embed) return false;
 		if (this.level.parent) return true;
 		return (this.ctx.data.root(this.canvas).get().pages ?? []).some((p) => p.id === this.level.page);
 	}
@@ -841,7 +963,7 @@ export class TocView {
 			const nextLine = Math.max(...lines.keys()) + 1;
 			if (nextLine < MAX_FRAME_LINES) add(this.sheet, nextLine * FRAME_LINE, true);
 		}
-		this.renderControls(opts);
+		if (!this.embed) this.renderControls(opts);
 		if (this.kind === "zoom") this.wrapLong();
 		this.zgLayers(true);
 		this.zgKeep = null;
@@ -849,7 +971,7 @@ export class TocView {
 		if (this.tool && !keepView) this.clearToolBar();
 		// For the debug log: how the cards were drawn (a grid opened right after the Infinite paper
 		// sometimes showed them plain, without their colors, until it was drawn again).
-		if (!keepView) {
+		if (!keepView && !this.embed) {
 			const cards = Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card"));
 			const nodes = children.map((id) => this.canvas.nodes.get(id)).filter((n): n is CanvasNodeLike => !!n);
 			logTrace(
@@ -870,6 +992,7 @@ export class TocView {
 					this.wrapLong();
 					this.stretchSeps();
 					this.zgLayers();
+					this.embed?.drawn();
 				};
 				if (this.kind === "zoom" && keepView) return this.zgStill(settle);
 				settle();
@@ -877,6 +1000,7 @@ export class TocView {
 			},
 			(e) => logError("[overpowered-canvas] table of contents: render", e),
 		);
+		if (this.embed) return this.embed.drawn();
 		this.ctx.events.emit("toc-shown", this.canvas, this.level.parent);
 	}
 
@@ -911,7 +1035,7 @@ export class TocView {
 		for (const { frame, rows } of shown) {
 			const sheetEl = lineEl(frameLine(frame)).createDiv({ cls: "opc-toc-sheet", attr: { "data-frame": String(frame) } });
 			const tint = this.kind === "zoom" && this.zgOpts().clear ? this.zgTint(level) : null;
-			if (this.kind === "zoom" && this.zgOpts().table) sheetEl.setCssProps({ "--opc-zg-line": `${levelLine(this.zgOpts().line, this.zgDepth(level))}px` });
+			if (this.kind === "zoom" && this.zgOpts().table) sheetEl.setCssProps({ "--opc-zg-line": `${levelLine(this.zgOpts().line, this.embed?.depth() ?? this.zgDepth(level))}px` });
 			if (tint) {
 				sheetEl.addClass("is-tinted");
 				sheetEl.setCssProps({ "--opc-zg-tint": tint });
@@ -938,6 +1062,16 @@ export class TocView {
 					e.preventDefault();
 					this.back();
 				});
+			}
+			if (current && this.embed) {
+				// On a page the title wears its card's own color, like the cells.
+				const mother = level.parent ? this.canvas.nodes.get(level.parent) : undefined;
+				const own = this.colorOf(mother ? this.ctx.data.node(mother).get().background || mother.color : undefined);
+				if (own) {
+					head.addClass("is-colored");
+					head.setCssProps({ "--opc-toc-head-color": own });
+				}
+				if (frame === 0) this.embed.head(head);
 			}
 			const grid = sheetEl.createDiv({ cls: "opc-toc-grid", attr: { "data-frame": String(frame) } });
 			if (current && frame === 0 && !this.children.length) grid.createDiv({ cls: "opc-toc-empty", text: this.ctx.t("presentation.toc.empty") });
@@ -1219,7 +1353,18 @@ export class TocView {
 			if (filled) pending.push(filled);
 		}
 		// At real size, a card can be made bigger or smaller right here (the board card follows).
-		if (env.free && opts.actualSize && !this.forcedActual && !this.selecting && nodeType(node) !== "group") this.addResizer(cell, card, node);
+		// (With the lasso on: on the picked ones, all sized together.)
+		if (env.free && opts.actualSize && !this.forcedActual && (!this.selecting || this.picked.has(tree)) && nodeType(node) !== "group") this.addResizer(cell, card, node);
+		if (this.embed) {
+			// The cell is the card here: its color fills it to the lines, not only behind the text.
+			for (const [cls, prop] of [["has-fill", "--opc-card-fill"], ["has-color", "--opc-card-color"]] as const)
+				if (card.hasClass(cls)) {
+					cell.addClass(cls);
+					cell.setCssProps({ [prop]: card.style.getPropertyValue(prop) });
+				}
+			this.embed.cell(cell, tree, kids(tree).length);
+			return;
+		}
 		if (kids(tree).length || this.pageOfAnchor(tree)) {
 			cell.addClass("has-children");
 			// Zoom grid with the button (session 12): this card's sub-grid in its place (and back).
@@ -1245,10 +1390,10 @@ export class TocView {
 	}
 
 	/** Zoom, the two options and closing, bottom right. */
-	private renderControls(opts: TocOptions): void {
-		this.controls.empty();
+	private renderControls(opts: TocOptions, into = this.controls): void {
+		into.empty();
 		const button = (cls: string, icon: string, label: string, run: (b: HTMLElement) => void, active = false) => {
-			const b = this.controls.createEl("button", { cls: `clickable-icon opc-toc-${cls}`, attr: { "aria-label": label } });
+			const b = into.createEl("button", { cls: `clickable-icon opc-toc-${cls}`, attr: { "aria-label": label } });
 			setIcon(b, icon);
 			b.toggleClass("is-active", active);
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1266,7 +1411,7 @@ export class TocView {
 				button("bar", "separator-horizontal", t("presentation.toc.addBar"), (b) => this.addSepFrom(false, b));
 				button("arrow", "move-right", t("presentation.toc.addArrow"), (b) => this.addSepFrom(true, b));
 			}
-			button("select", "lasso", t("presentation.toc.select"), () => this.toggleSelect(), this.selecting);
+			button("select", "lasso", t("presentation.toc.select"), () => (this.embed ? this.embed.select() : this.toggleSelect()), this.selecting);
 			if (this.picked.size || this.selecting)
 				button("picked", "more-horizontal", t("presentation.toc.pickedMenu"), (b) => {
 					const r = b.getBoundingClientRect();
@@ -1274,6 +1419,11 @@ export class TocView {
 					if (first) this.cardMenu(first, r.left, r.top);
 					else new Notice(t("presentation.toc.pickFirst"));
 				});
+		}
+		if (this.embed) {
+			const locked = this.locked();
+			if (this.editable()) button("lock", locked ? "lock" : "lock-open", this.ctx.t(locked ? "presentation.toc.unlock" : "presentation.toc.lock"), () => this.toggleLock(), locked);
+			return;
 		}
 		// The pen, the highlighter and the text color tool, as in the column view.
 		for (const tool of this.tools()) button(`tool is-${tool}`, TOOL_ICONS[tool], this.ctx.t(TOOL_LABELS[tool]), () => this.useTool(tool), this.tool === tool);
@@ -1375,6 +1525,11 @@ export class TocView {
 	}
 
 	private applyView(center = false): void {
+		if (this.embed) {
+			this.view = { zoom: this.embed.scale(), x: 0, y: 0 };
+			this.zoomEl.style.transform = `scale(${this.view.zoom})`;
+			return;
+		}
 		if (center) {
 			// The sheet's top-left a little in from the view's, at the zoom kept.
 			this.view = { zoom: this.view.zoom, x: 24, y: 64 };
@@ -1583,7 +1738,7 @@ export class TocView {
 		const ctxEl = this.zgCtxEl;
 		const subsEl = this.zgSubsEl;
 		const env = this.zgEnv;
-		if (this.kind !== "zoom" || !ctxEl || !subsEl || !env) return;
+		if (this.kind !== "zoom" || this.embed || !ctxEl || !subsEl || !env) return;
 		if (redraw) {
 			ctxEl.empty();
 			subsEl.empty();
@@ -1890,6 +2045,7 @@ export class TocView {
 	}
 
 	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
+		if (this.embed) return;
 		this.zgGlideStop();
 		this.zgStay = false;
 		if (this.zoomInto.step(this.view.zoom, this.maxZoom(), factor, at, pinch)) return;
@@ -2112,6 +2268,10 @@ export class TocView {
 			if (evt.pointerType !== "mouse") logTrace("grid: press on a text box or the bar, left to it", `${evt.pointerType} #${evt.pointerId}`);
 			return;
 		}
+		if (this.embed) {
+			this.embed.pressed(evt);
+			if (target.closest(".opc-toc-head") && !target.closest("a, button")) return this.embed.grab(evt);
+		}
 		if (evt.pointerType === "pen") this.penLast = Date.now();
 		// A palm resting while the pen works (pressed, or just lifted between two moves): ignored.
 		// Its touch was the first one, so it counted as a new gesture and took the pen's press: the
@@ -2179,6 +2339,7 @@ export class TocView {
 		// A press on a picked cell: a drag moves all the picked cells (where the arrangement can move).
 		const many = this.selecting && free && !!cell && this.picked.has(cell) ? [...this.picked].filter((id) => !isSep(id)) : undefined;
 		const lasso = this.selecting && !many && !open && !up;
+		if (lasso && this.embed) return this.embed.lasso(evt);
 		if (lasso) moving = null;
 		if (many) moving = { kind: "card", card: cell! };
 		const title = this.kind === "zoom" && !lasso && !!target.closest(".opc-toc-head") && !target.closest("a, button");
@@ -2241,6 +2402,7 @@ export class TocView {
 		if (press.lasso) return this.moveLasso(now.x, now.y);
 		if (this.drag) return this.moveDrag(now.x, now.y);
 		const k = navSpeed.k;
+		if (this.embed) return this.embed.pan((now.x - prev.x) * k, (now.y - prev.y) * k);
 		this.view = { ...this.view, x: this.view.x + (now.x - prev.x) * k, y: this.view.y + (now.y - prev.y) * k };
 		this.applyView();
 	};
@@ -2308,6 +2470,7 @@ export class TocView {
 	};
 
 	private onWheel = (evt: WheelEvent) => {
+		if (this.embed) return;
 		this.zgWheelAt = performance.now();
 		evt.preventDefault();
 		evt.stopPropagation();
@@ -2387,6 +2550,7 @@ export class TocView {
 		if (d.other && d.other !== other) d.other.hideGuide();
 		d.other = other;
 		d.cross = null;
+		this.el.toggleClass("is-over-other", !!other);
 		if (other) {
 			this.guide.hide();
 			d.cross = other.crossSpot(x, y, this.draggedCells(d), this.level.page, this.draggedGroup(d));
@@ -2837,6 +3001,7 @@ export class TocView {
 		if (!d) return;
 		this.drag = null;
 		this.el.removeClass("is-dragging-cell");
+		this.el.removeClass("is-over-other");
 		d.ghost.remove();
 		this.guide.hide();
 		this.dropIcons.hide();
@@ -3641,15 +3806,37 @@ export class TocView {
 			cell.removeClass("is-resizing");
 			// Only a real change (a resize to the same size is not free, see CLAUDE.md).
 			if (size.width === node.width && size.height === node.height) return;
-			const ok = mutate(this.ctx, this.canvas, () => {
-				node.moveAndResize({ x: node.x, y: node.y, ...size });
-				// Sized by hand: the card no longer fits itself to its text (as after a resize on the board).
-				this.ctx.data.node(node).set({ autoResize: undefined, autoWidth: undefined, autoFit: undefined, autoWrap: undefined, sizedByHand: true });
-			});
+			const ok = this.sizeCards(node, size, this.picked.has(node.id) ? [...this.picked] : [node.id]);
 			if (!ok) new Notice(this.ctx.t("presentation.columns.saveFailed"));
 		};
 		handle.addEventListener("pointerup", end);
 		handle.addEventListener("pointercancel", end);
+	}
+
+	/** `node` takes `size`; the others in `ids` grow or shrink by the same share. One undo step. */
+	private sizeCards(node: CanvasNodeLike, size: { width: number; height: number }, ids: readonly string[]): boolean {
+		const kw = size.width / node.width;
+		const kh = size.height / node.height;
+		return mutate(this.ctx, this.canvas, () => {
+			for (const id of ids) {
+				const n = this.canvas.nodes.get(id);
+				if (!n || nodeType(n) === "group") continue;
+				const min = MIN_CARD / unscale(this.ctx, n);
+				const to = n === node ? size : { width: Math.max(min, n.width * kw), height: Math.max(min, n.height * kh) };
+				if (to.width === n.width && to.height === n.height) continue;
+				n.moveAndResize({ x: n.x, y: n.y, ...to });
+				// Sized by hand: the card no longer fits itself to its text (as after a resize on the board).
+				this.ctx.data.node(n).set({ autoResize: undefined, autoWidth: undefined, autoFit: undefined, autoWrap: undefined, sizedByHand: true });
+			}
+		});
+	}
+
+	/** The picked cards made bigger or smaller together. */
+	resizePicked(k: number): void {
+		const node = [...this.picked].map((id) => this.canvas.nodes.get(id)).find((n) => !!n && nodeType(n) !== "group");
+		if (!node || !this.editable()) return;
+		const min = MIN_CARD / unscale(this.ctx, node);
+		if (this.sizeCards(node, { width: Math.max(min, Math.round(node.width * k)), height: Math.max(min, Math.round(node.height * k)) }, [...this.picked])) this.render(true);
 	}
 
 	/**
@@ -3738,17 +3925,21 @@ export class TocView {
 		const l = this.lassoPath;
 		this.dropLasso();
 		if (!l || l.points.length < 3) return;
-		for (const cell of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell[data-id]"))) {
-			const id = cell.dataset.id!;
-			if (isSep(id)) continue;
-			const r = cell.getBoundingClientRect();
-			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, l.points)) this.picked.add(id);
-		}
+		this.pickLasso(l.points);
 		this.render(true);
 		// The menu of what was picked, where the lasso ended (setting, on by default).
 		const first = [...this.picked][0];
 		const end = l.points[l.points.length - 1]!;
 		if (first && this.options().lassoMenu !== false) this.cardMenu(first, end.x, end.y);
+	}
+
+	private pickLasso(points: readonly { x: number; y: number }[]): void {
+		for (const cell of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell[data-id]"))) {
+			const id = cell.dataset.id!;
+			if (isSep(id)) continue;
+			const r = cell.getBoundingClientRect();
+			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, [...points])) this.picked.add(id);
+		}
 	}
 
 	private dropLasso(): void {
