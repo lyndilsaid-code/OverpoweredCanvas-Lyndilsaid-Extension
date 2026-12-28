@@ -42,3 +42,7 @@ belongs to the paper and stays still, pressure decides how deep the graphite goe
 
 Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `foglio-infinito.apk`, not zipped. Onyx's code only
 runs on a real Boox. The app keeps nothing: closing it loses the drawing.
+
+Every build is signed with one test key, kept in the workflow's cache (`pencil-debug-key`). GitHub
+drops a cache that nobody used for a week: the build log then says `NEW KEY`, and the app has to be
+uninstalled first, which deletes its sheets. Tell the owner to send them to Obsidian before.
