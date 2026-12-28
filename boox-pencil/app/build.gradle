@@ -51,3 +51,18 @@ dependencies {
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
     testImplementation "junit:junit:4.13.2"
 }
+
+// Lists what the Onyx SDK offers: it has no public reference.
+tasks.register("onyxApi") {
+    def jars = configurations.named("debugCompileClasspath").map { c ->
+        c.incoming.artifactView { attributes { attribute(Attribute.of("artifactType", String), "android-classes-jar") } }.files
+    }
+    doLast {
+        def path = jars.get().files.join(File.pathSeparator)
+        ["com.onyx.android.sdk.api.device.epd.EpdController", "com.onyx.android.sdk.api.device.epd.UpdateMode",
+         "com.onyx.android.sdk.pen.TouchHelper"].each { name ->
+            def p = ["javap", "-cp", path, name].execute()
+            println p.text
+        }
+    }
+}
