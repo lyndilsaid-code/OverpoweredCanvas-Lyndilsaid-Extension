@@ -44,7 +44,8 @@ export async function run(page) {
 	if (classic.zoom || classic.cells.join() !== "A,B,C,D") return `the classic grid did not show the cards: ${JSON.stringify(classic)}`;
 	if (classic.cellBorder !== "0px" || classic.rowGap === "0px") return `the classic grid's look changed: ${JSON.stringify(classic)}`;
 	// 2. The zoom grid: the same cards, as a table, real size, the group's color outline, its own look button, no cascade.
-	await open("zoom");
+	// (With a frame round the grid; one line round each box is zoom-grid-table.)
+	await open("zoom", { zoomGrid: { actualSize: true, groupLook: "frames", paint: "fill", table: false } });
 	await page.waitForTimeout(300);
 	const z = await look();
 	if (!z.zoom || z.cells.join() !== "A,B,C,D") return `the zoom grid did not show the same cards: ${JSON.stringify(z)}`;
@@ -54,7 +55,7 @@ export async function run(page) {
 	if (!z.lookButton || z.cascade) return `the zoom grid's own buttons are wrong: ${JSON.stringify(z)}`;
 	// 3. Groups by color: on the background, then on the text.
 	await page.evaluate(() => {
-		window.gridOpts.zoomGrid = { actualSize: true, groupLook: "colors", paint: "fill" };
+		window.gridOpts.zoomGrid = { actualSize: true, groupLook: "colors", paint: "fill", table: false };
 		window.grid.refresh();
 	});
 	await page.waitForTimeout(300);
@@ -66,7 +67,7 @@ export async function run(page) {
 	const other = await page.evaluate(() => getComputedStyle(document.querySelector('.opc-toc-cell[data-id="C"]')).backgroundColor);
 	if (other === f.fill) return "a card outside the group got the group's color";
 	await page.evaluate(() => {
-		window.gridOpts.zoomGrid = { actualSize: true, groupLook: "colors", paint: "text" };
+		window.gridOpts.zoomGrid = { actualSize: true, groupLook: "colors", paint: "text", table: false };
 		window.grid.refresh();
 	});
 	await page.waitForTimeout(300);

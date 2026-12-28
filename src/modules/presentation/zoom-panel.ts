@@ -29,6 +29,8 @@ export const ZG_DEFAULTS: Required<ZoomGridOptions> = {
 	lineStyle: "solid",
 	groupLine: 3,
 	clear: true,
+	table: true,
+	tapIn: true,
 };
 export const ZG_LIMITS = { line: [1, 12], groupLine: [1, 12], per: [1, 12], threshold: [0.4, 4] } as const;
 
@@ -55,6 +57,8 @@ export function readZoomGrid(raw: Partial<Record<keyof ZoomGridOptions, unknown>
 		lineStyle: one(r.lineStyle, ZG_LINE_STYLES, d.lineStyle),
 		groupLine: num(r.groupLine, ZG_LIMITS.groupLine, d.groupLine),
 		clear: yes(r.clear, d.clear),
+		table: yes(r.table, d.table),
+		tapIn: yes(r.tapIn, d.tapIn),
 	};
 }
 
@@ -91,6 +95,11 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 		{ id: "tap", icon: "pointer", key: "presentation.zoomGrid.tapOn", on: z.tap && z.reveal === "icon", patch: z.tap && z.reveal === "icon" ? { tap: false } : { tap: true, reveal: "icon" } },
 	]);
 	if (z.reveal !== "icon") {
+		title("presentation.zoomGrid.tapIn", "presentation.zoomGrid.tapIn.info");
+		choices([
+			{ id: "tap-in", icon: "pointer", key: "presentation.zoomGrid.tapIn.on", on: z.tapIn, patch: { tapIn: true } },
+			{ id: "tap-in-off", icon: "ban", key: "presentation.zoomGrid.tapIn.off", on: !z.tapIn, patch: { tapIn: false } },
+		]);
 		title("presentation.zoomGrid.when", "presentation.zoomGrid.when.info");
 		choices([
 			{ id: "when-card", icon: "square", key: "presentation.zoomGrid.when.card", on: z.when === "card", patch: { when: "card" } },
@@ -117,7 +126,11 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 		{ id: "actual", icon: "scan", key: "presentation.zoomGrid.real", on: z.actualSize, patch: { actualSize: true } },
 		{ id: "fit", icon: "wrap-text", key: "presentation.zoomGrid.fit", on: !z.actualSize, patch: { actualSize: false } },
 	]);
-	title("presentation.zoomGrid.lines");
+	title("presentation.zoomGrid.lines", "presentation.zoomGrid.table.info");
+	choices([
+		{ id: "table", icon: "table", key: "presentation.zoomGrid.table.on", on: z.table, patch: { table: true } },
+		{ id: "table-off", icon: "square", key: "presentation.zoomGrid.table.off", on: !z.table, patch: { table: false } },
+	]);
 	slider("line", "presentation.zoomGrid.line", 1, (v) => `${v} px`);
 	const styles = el.createDiv({ cls: "opc-zg-panel-styles" });
 	for (const s of ZG_LINE_STYLES) {
@@ -156,7 +169,8 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 		{ id: "fill", icon: "paint-bucket", key: "presentation.zoomGrid.fill", on: z.groupLook === "colors" && z.paint === "fill", patch: { groupLook: "colors", paint: "fill" } },
 		{ id: "text", icon: "baseline", key: "presentation.zoomGrid.text", on: z.groupLook === "colors" && z.paint === "text", patch: { groupLook: "colors", paint: "text" } },
 	]);
-	if (z.groupLook === "frames") slider("groupLine", "presentation.zoomGrid.groupLine", 1, (v) => `${v} px`);
+	// In the table look a group's line always follows the cells' (thinner than it).
+	if (z.groupLook === "frames" && !z.table) slider("groupLine", "presentation.zoomGrid.groupLine", 1, (v) => `${v} px`);
 	title("presentation.zoomGrid.arrange", "presentation.zoomGrid.order.desc");
 	choices([
 		{ id: "rows", icon: "rows-3", key: "presentation.zoomGrid.order.rows", on: z.order === "rows", patch: { order: "rows" } },

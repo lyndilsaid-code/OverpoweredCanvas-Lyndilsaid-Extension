@@ -148,3 +148,4 @@ that fixes it. Write the check first, see it fail on the old code (restore the t
 | `src/core/history.test.ts` | Undo took away more than one action (28 Dec): a step still waiting to be recorded is recorded before an undo, so each undo is one action |
 | `src/regressions/drawing-bar.test.ts` | The bottom bar stays while a drawing tool is on (28 Dec); Layers and Frames panels in tabs not opened yet no longer throw `refresh is not a function` at every stroke, selection and undo |
 | imap-resize-only-picked | Infinite mind map lasso (28 Dec): resizing the selected cards changes only them, not the cards under them nor the other entries of a table card |
+| zoom-grid-table | Zoom grid (28 Dec): one line of one thickness round a box and between its cells, thicker on higher levels, groups inside their cells and thinner; a tap goes into a card's box, a tap on the title back up, two taps edit, both off when turned off |
