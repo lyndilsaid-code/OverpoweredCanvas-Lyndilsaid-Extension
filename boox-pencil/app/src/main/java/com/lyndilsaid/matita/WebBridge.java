@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.3" + ink.about();
+		return "0.3.1" + ink.about();
 	}
 
 	@JavascriptInterface

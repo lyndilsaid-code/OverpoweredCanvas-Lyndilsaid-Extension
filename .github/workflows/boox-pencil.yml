@@ -42,10 +42,17 @@ jobs:
           path: ~/.android/debug.keystore
           key: pencil-debug-key
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+      # The APK as it is, not in a zip: a tablet installs it with one tap (some cannot open the zip).
+      # The file's name becomes the artifact's.
+      - run: |
+          cp app/build/outputs/apk/debug/*.apk foglio-infinito.apk
+          unzip -tq foglio-infinito.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --verbose foglio-infinito.apk
+          sha256sum foglio-infinito.apk
+      - uses: actions/upload-artifact@v7
         with:
-          name: boox-pencil-apk
-          path: boox-pencil/app/build/outputs/apk/debug/*.apk
+          path: boox-pencil/foglio-infinito.apk
+          archive: false
 
   # Draws in the app on an ordinary Android 11 (a small screen) and keeps pictures.
   screen:
@@ -53,9 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          name: boox-pencil-apk
+          name: foglio-infinito.apk
           path: apk
       - name: Allow KVM
         run: |
