@@ -12,13 +12,13 @@ import { mergeWithDefaults } from "../../settings/settings";
 import { mutate, nodeType, selectedEdges, selectedNodes } from "../shared";
 import { nextSlide, slideOrder, type SlideEdge } from "./path";
 import { enableWalk, type WalkKeys } from "./walker";
-import { enableToc, type TocLevelStyle, type TocMode, type ZoomGridOptions } from "./toc";
+import { enableToc, type TocLevelStyle, type TocMode, type TocOptions, type ZoomGridOptions } from "./toc";
 import { readZoomGrid, ZG_LIMITS, ZG_LINE_STYLES } from "./zoom-panel";
 import { logError } from "../../core/log";
 import { ChoiceModal } from "../../ui/choice-modal";
 import { layersHost } from "../layers/api";
 import { pagesHost } from "../pages/api";
-import { cardRevealHost, gridLookHost, gridOpenHost, layerPresentationHost, type SlideRevealer } from "./api";
+import { cardRevealHost, gridLookHost, gridOptionsHost, layerPresentationHost, type SlideRevealer } from "./api";
 import { presentedVisibility, resolveSequence, shownAt, slideSteps, type ResolvedSequence } from "./layer-steps";
 import { cleanSequence, LayerSequenceModal, toggleBaseIn, toggleStepIn } from "./layer-sequence";
 import type { LayerSequence } from "../../data/schema";
@@ -273,53 +273,56 @@ export const presentationModule = defineModule<PresentationSettings>({
 			if (!palette.includes(hex)) void ctx.updateSettings({ tocGroupColors: [...palette, hex].slice(-24) });
 		});
 		// The table of contents and the walk (with the column view) take turns on a board.
+		const tocOptions = (): TocOptions => ({
+			mode: ctx.settings.tocMode,
+			perRow: ctx.settings.tocPerRow,
+			cellWidth: ctx.settings.tocCellWidth,
+			actualSize: ctx.settings.tocActualSize,
+			lassoMenu: ctx.settings.tocLassoMenu,
+			fontSize: ctx.settings.columnFontSize,
+			group: { width: ctx.settings.tocGroupWidth, line: ctx.settings.tocGroupLine, radius: ctx.settings.tocGroupRadius },
+			palette: ctx.settings.tocGroupColors,
+			levels: ctx.settings.tocLevels,
+			frame: {
+				background: ctx.settings.tocFrameBg,
+				border: ctx.settings.tocFrameBorder,
+				borderWidth: ctx.settings.tocFrameBorderWidth,
+				radius: ctx.settings.tocFrameRadius,
+				padding: ctx.settings.tocFramePadding,
+				minWidth: ctx.settings.tocFrameMinWidth,
+			},
+			sepPresets: ctx.settings.tocSepPresets,
+			openSize: ctx.settings.tocOpenSize,
+			rememberView: ctx.settings.tocRememberView,
+			cascade: ctx.settings.tocCascade,
+			cascadeDir: ctx.settings.tocCascadeDir,
+			cascadeAll: ctx.settings.tocCascadeAll,
+			branchDim: ctx.settings.tocBranchDim,
+			branchNumbers: ctx.settings.tocBranchNumbers,
+			zoomGrid: fromZoomGridSettings(ctx.settings),
+		});
+		const setTocOptions = (patch: Partial<TocOptions>) =>
+			void ctx.updateSettings({
+				...(patch.mode ? { tocMode: patch.mode } : {}),
+				...(patch.actualSize !== undefined ? { tocActualSize: patch.actualSize } : {}),
+				...(patch.perRow !== undefined ? { tocPerRow: patch.perRow } : {}),
+				...(patch.palette ? { tocGroupColors: patch.palette } : {}),
+				...(patch.cascade !== undefined ? { tocCascade: patch.cascade } : {}),
+				...(patch.cascadeAll !== undefined ? { tocCascadeAll: patch.cascadeAll } : {}),
+				...(patch.zoomGrid ? toZoomGridSettings(readZoomGrid({ ...fromZoomGridSettings(ctx.settings), ...patch.zoomGrid })) : {}),
+			});
+		gridOptionsHost.get = tocOptions;
+		gridOptionsHost.set = setTocOptions;
+		ctx.register(() => Object.assign(gridOptionsHost, { get: null, set: null }));
 		const toc = enableToc(
 			ctx,
-			() => ({
-				mode: ctx.settings.tocMode,
-				perRow: ctx.settings.tocPerRow,
-				cellWidth: ctx.settings.tocCellWidth,
-				actualSize: ctx.settings.tocActualSize,
-				lassoMenu: ctx.settings.tocLassoMenu,
-				fontSize: ctx.settings.columnFontSize,
-				group: { width: ctx.settings.tocGroupWidth, line: ctx.settings.tocGroupLine, radius: ctx.settings.tocGroupRadius },
-				palette: ctx.settings.tocGroupColors,
-				levels: ctx.settings.tocLevels,
-				frame: {
-					background: ctx.settings.tocFrameBg,
-					border: ctx.settings.tocFrameBorder,
-					borderWidth: ctx.settings.tocFrameBorderWidth,
-					radius: ctx.settings.tocFrameRadius,
-					padding: ctx.settings.tocFramePadding,
-					minWidth: ctx.settings.tocFrameMinWidth,
-				},
-				sepPresets: ctx.settings.tocSepPresets,
-				openSize: ctx.settings.tocOpenSize,
-				rememberView: ctx.settings.tocRememberView,
-				cascade: ctx.settings.tocCascade,
-				cascadeDir: ctx.settings.tocCascadeDir,
-				cascadeAll: ctx.settings.tocCascadeAll,
-				branchDim: ctx.settings.tocBranchDim,
-				branchNumbers: ctx.settings.tocBranchNumbers,
-				zoomGrid: fromZoomGridSettings(ctx.settings),
-			}),
-			(patch) =>
-				void ctx.updateSettings({
-					...(patch.mode ? { tocMode: patch.mode } : {}),
-					...(patch.actualSize !== undefined ? { tocActualSize: patch.actualSize } : {}),
-					...(patch.perRow !== undefined ? { tocPerRow: patch.perRow } : {}),
-					...(patch.palette ? { tocGroupColors: patch.palette } : {}),
-					...(patch.cascade !== undefined ? { tocCascade: patch.cascade } : {}),
-					...(patch.cascadeAll !== undefined ? { tocCascadeAll: patch.cascadeAll } : {}),
-					...(patch.zoomGrid ? toZoomGridSettings(readZoomGrid({ ...fromZoomGridSettings(ctx.settings), ...patch.zoomGrid })) : {}),
-				}),
+			tocOptions,
+			setTocOptions,
 			(canvas) => {
 				if (walker.walking(canvas)) walker.stop(canvas);
 			},
 		);
 		cardRevealHost.reveal = (canvas, id) => toc.reveal(canvas, id);
-		gridOpenHost.open = (canvas, card) => toc.open(canvas, card, "classic");
-		ctx.register(() => (gridOpenHost.open = null));
 		tocPanesHost.setLayout = (canvas, layout) => toc.setLayout(canvas, layout);
 		ctx.register(() => (tocPanesHost.setLayout = null));
 		ctx.register(() => (cardRevealHost.reveal = null));

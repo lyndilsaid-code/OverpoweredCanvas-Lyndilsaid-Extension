@@ -1041,7 +1041,7 @@ const gridPages: TutorialDefinition = {
 			task: "tut.gp.place.task",
 			touch: "tut.gp.place.touch",
 			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]') ?? null,
-			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"]'),
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-toc[data-grid="gp-a"]'),
 			demo: async (rt) => {
 				await openGp(rt);
 				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
@@ -1050,15 +1050,30 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.add.title",
+			body: "tut.gp.add.body",
+			task: "tut.gp.add.task",
+			touch: "tut.gp.add.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-picker-add") ?? gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-plus[data-id="gp-c"]') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-toc[data-grid="gp-c"]'),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-plus[data-id="gp-c"]')?.click();
+				await rt.wait(500);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-picker-add")?.click();
+				await rt.wait(500);
+			},
+		},
+		{
 			title: "tut.gp.move.title",
 			body: "tut.gp.move.body",
 			task: "tut.gp.move.task",
 			touch: "tut.gp.move.touch",
-			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into') ?? null,
-			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-grid.is-nested[data-id="gp-a"]'),
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-into') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-toc.is-inside[data-grid="gp-a"]'),
 			demo: async (rt) => {
 				await openGp(rt);
-				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into')?.click();
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-into')?.click();
 				await rt.wait(400);
 			},
 		},

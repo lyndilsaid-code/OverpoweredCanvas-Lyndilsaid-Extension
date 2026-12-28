@@ -30,12 +30,13 @@ function addNode(s: any) {
 	emit("node-added", n);
 	return n;
 }
+let madeN = 0;
 (window as any).setup = (spec: any[] = []) => {
 	const wrapper = document.getElementById("wrap")!;
 	wrapper.innerHTML = "";
 	nodes.clear(); extra.clear();
 	const canvasEl = wrapper.createDiv({ cls: "canvas" });
-	canvas = { wrapperEl: wrapper, canvasEl, nodes, edges: new Map(), selection: new Set(), readonly: false, x: 0, y: 0, zoom: 0, scale: 1, data: {},
+	canvas = { config: { defaultTextNodeDimensions: { width: 250, height: 60 } }, createTextNode: (o: any) => addNode({ id: `new${++madeN}`, text: o.text ?? "", x: o.pos.x, y: o.pos.y, width: o.size?.width ?? 250, height: o.size?.height ?? 60 }), wrapperEl: wrapper, canvasEl, nodes, edges: new Map(), selection: new Set(), readonly: false, x: 0, y: 0, zoom: 0, scale: 1, data: {},
 		getData: () => ({ nodes: [...nodes.values()].map((n) => n.getData()), edges: [...canvas.edges.values()].map((e: any) => e.getData()) }),
 		getIntersectingNodes(b: any) { return [...nodes.values()].filter((n) => n.x <= b.maxX && n.x + n.width >= b.minX && n.y <= b.maxY && n.y + n.height >= b.minY); },
 		importData(d: any) { const out = new Set(); for (const nd of d.nodes) out.add(addNode(nd)); for (const ed of d.edges ?? []) { const e: any = { id: ed.id, canvas, from: { node: nodes.get(ed.fromNode), side: ed.fromSide, end: "none" }, to: { node: nodes.get(ed.toNode), side: ed.toSide, end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed }; }, setData() {} }; canvas.edges.set(e.id, e); emit("node-moved", e.from.node); } return out; },
@@ -263,7 +264,7 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 	(window as any).rootData = rootData;
 	document.body.addClass("opc-mod-presentation", "opc-mod-grid-pages");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: GridPagesOptions = { font: 14, border: 1, cellWidth: 150, ...patch };
+	const opts: GridPagesOptions = { border: 2, ...patch };
 	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start);
 	(window as any).gp = view;
 	return view;

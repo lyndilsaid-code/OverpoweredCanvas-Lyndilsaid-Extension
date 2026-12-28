@@ -140,16 +140,17 @@ again as many times as wanted, at its end or from the round arrow: in order, shu
 finished deck can also start again by itself. A card already known today keeps its day.
 
 **Grid pages** (Lyndilsaid Extension) — **Lay out as grids on pages** (card menu or command palette) lays a
-map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid: the card is its
-title, its children its cells, in the order, groups and columns of the grid view (**Arrange in the grid** on a
-grid's title opens the grid view on it). You start with the first grid only; a cell whose card has children
-shows an indicator: drag it where that card's grid goes (a tap places it beside its mother, **Place every
-grid** places all the missing ones). Child grids are joined to their cells by connectors. Drag a grid by its
-title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the connector becomes
-a page link at both ends. **Into the mother's grid** shows a grid inside its cell as a subgroup, with
-indicators for its own cells (**Out of the mother's grid** puts it back). A grid takes its mother grid's text
-size and border unless given its own (**Text size and border**); defaults in Settings → Grid pages. Places
-are saved with the map.
+map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid that works as the
+grid view does: cells as big as their cards, with their text and colors, groups and sub-groups, cards and groups
+dragged anywhere, also from one grid to another, or one level up. You start with the first grid only; a cell
+whose card has children shows a round button: drag it where that card's grid goes (a tap places it beside its
+mother, **Place every grid** places all the missing ones). A cell with no children shows a **+** that adds them
+as a grid: 3 × 3 to start with, or any size up to 6 × 6. Child grids are joined to their cells by connectors. Drag
+a grid by its title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the
+connector becomes a page link at both ends. **Into the mother's grid** (or dropping it on its cell) shows a grid
+inside its cell. The lasso around several grids makes them bigger or smaller together, or their lines thicker;
+around cards it sizes the cards. Grids higher up have thicker lines, and groups thinner ones than their grid
+(**Size and lines** on a title; the default is in Settings → Grid pages). Places are saved with the map.
 
 **3D view** (Lyndilsaid Extension) — **Open the 3D view** (the box in the canvas's side bar, or the command palette), or **Show in 3D** on a card's
 menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
@@ -1040,7 +1041,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
-| (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
+| (none: drag / tap) | Grid pages: drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, the lasso picks grids or cards to size together, a grid's corner sizes it, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
 | Drag, Shift+drag, wheel | 3D view, grid from above: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
