@@ -41,13 +41,17 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: pencil-debug-key
+      # Made here, where the cache looks: Android's build tools would put it elsewhere on this machine.
+      - run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || { echo "NEW KEY: this build cannot update an installed app"; keytool -genkeypair -keystore ~/.android/debug.keystore -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10950; }
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
       # The APK as it is, not in a zip: a tablet installs it with one tap (some cannot open the zip).
       # The file's name becomes the artifact's.
       - run: |
           cp app/build/outputs/apk/debug/*.apk foglio-infinito.apk
           unzip -tq foglio-infinito.apk
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --verbose foglio-infinito.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs foglio-infinito.apk
           sha256sum foglio-infinito.apk
       - uses: actions/upload-artifact@v7
         with:
