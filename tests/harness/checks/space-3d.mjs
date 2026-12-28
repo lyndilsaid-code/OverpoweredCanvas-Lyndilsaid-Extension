@@ -14,7 +14,7 @@ export async function run(page) {
 			edges.push({ id: `e${i}-${j}`, fromNode: `k${i}`, toNode: `k${i}-${j}` });
 		}
 	});
-	await page.evaluate(([s, e]) => window.openSpace(s, e), [spec, edges]);
+	await page.evaluate(([s, e]) => window.openSpace(s, e, null, { reading: true }), [spec, edges]);
 	await wait(700);
 	const box = (id) => page.evaluate((id) => window.space.screenOf(id), id);
 	const n = await page.evaluate(() => document.querySelectorAll(".opc-3d-spot").length);

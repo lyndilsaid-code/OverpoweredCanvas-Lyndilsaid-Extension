@@ -25,13 +25,13 @@ import { axes, clampPitch, eye, mix, pan, project, reach, type Camera } from "./
 import { cellDirection, faceCells, facePoint, faceToward, hitBox, tubeVerts, writeBox, writeTube, BOX_STRIDE, BOX_VERTS, FACES, TUBE_STRIDE, type Cell, type Half, type Rgb } from "./boxes";
 import { BlockPaint, cssOf, type BlockColors } from "./colors";
 import { CUT, SpaceGL } from "./gl";
-import { layoutColumns, type Columns } from "./columns";
+import { layoutColumns, splitColumn, type Columns } from "./columns";
 import { layoutModel, lifted, lotCorners, modelShapes, roomsOf, stands, type Model, type Place } from "./model";
-import { gridOf } from "./model-grid";
+import { gridOf, groupOf } from "./model-grid";
 import { TOP, branchOf, layoutSpace, pathTo, type Placed, type SpaceLayout, type Vec3 } from "./layout";
 import { cityShapes, HUES, layoutCity, type Building, type City } from "./city";
 import { before, houseWalls, layoutHouse, type House, type HouseRoom, type Turn3 } from "./house";
-import { CardArrows, NavPad, Trail, type NavAct } from "./nav";
+import { CardArrows, NavPad, RowMarks, Trail, type NavAct } from "./nav";
 import { ModePicker, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
 import { PresentBar, readingWalk, sidesOf, type Side } from "./present";
 import { DOOR, HALL, doorLeaves, eyeAt, eyeOver, feetOf, insideShapes, isIn, keepIn, layoutInside, levelsOf, lookFrom, onFoot, toEye, toRoom, roomsBetween, standIn, throughDoor, type Inside } from "./inside";
@@ -70,9 +70,11 @@ const UNDER = 1.05;
 /** Columns: how thick a card is (widths of a card), and the sides they are seen from, the usual one first. */
 const SLAB = 0.06;
 const SEEN_FROM = [0.32, -0.5, 0.9] as const;
-/** Model: how far down the eye looks (a little from the front, straight from above), how far it turns, and how long a lid takes. */
-const DOWN = { tilted: 1.02, above: 1.5 } as const;
-const MODEL_TURN = 0.8;
+/** Model: how far down the eye looks (a little from the front, straight from above, the least there is), and how long a lid takes. */
+const DOWN = { tilted: 1.02, above: Math.PI / 2, least: 0.45 } as const;
+const modelPitch = (p: number) => Math.max(DOWN.least, Math.min(DOWN.above, p));
+/** How far a finger goes before two of them mean something, in pixels. */
+const PAIR_PX = 12;
 const MODEL_SEEN = [0, 0.55, -0.55] as const;
 const LIFT_MS = 420;
 /** Towers: how far to the side a card is seen from; the presentation's turn button goes through them. */
@@ -148,6 +150,13 @@ export class SpaceView {
 	private picker!: ModePicker;
 	private pad: NavPad | null = null;
 	private arrows: CardArrows;
+	/** Columns in several rows: the row picked to stand in front, by mother, and the buttons for it. */
+	private rowOf = new Map<string, number>();
+	private marks: RowMarks;
+	/** Model: the tilt given by hand, which the next flights keep. */
+	private tilt: number | null = null;
+	/** Two fingers: where they went down, and whether they tilt the model or move it. */
+	private pair: { from: Map<number, { x: number; y: number }>; tilts: boolean | null } | null = null;
 	private trail = new Trail<{ cam: Camera; focus: string | null; here: string }>();
 	/** Where the next flight ends, instead of where it would (a place been to, a spot on the floor). */
 	private arrival: Camera | null = null;
@@ -202,6 +211,7 @@ export class SpaceView {
 			this.later();
 		});
 		this.arrows = new CardArrows(this.el, (k, v) => this.t(k, v), () => this.up(), () => this.down());
+		this.marks = new RowMarks(this.el, (k, v) => this.t(k, v), (m, row) => this.standBefore(m, row));
 		if (!this.gl.ok) this.stage.createDiv({ cls: "opc-3d-empty", text: this.t("space.noGraphics") });
 		this.paint = new BlockPaint(ctx, this.faces, this.el);
 		this.background = this.paint.read("var(--background-primary)", [1, 1, 1]);
@@ -267,6 +277,7 @@ export class SpaceView {
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
 		this.picker = new ModePicker(tools, this.options().mode, { t: (k) => this.t(k), options: () => this.options(), set: (patch) => this.change(patch), go: (m) => this.go(m, this.focus) });
 		this.button(tools, "nav-toggle", "compass", this.t("space.nav.toggle"), () => this.change({ nav: !this.options().nav }));
+		this.button(tools, "slide", "hand", this.t("space.slide"), () => this.change({ slide: !this.options().slide }));
 		this.button(tools, "present", "presentation", this.t("space.present"), () => this.togglePresent());
 		this.button(tools, "options", "sliders-horizontal", this.t("space.options"), () => this.togglePanel());
 		this.button(tools, "spin", "rotate-3d", this.t("space.spin"), () => this.toggleSpin());
@@ -278,6 +289,8 @@ export class SpaceView {
 
 	private syncBar(): void {
 		this.el.querySelector(".opc-3d-spin")?.toggleClass("is-active", this.options().autoSpin);
+		this.el.querySelector(".opc-3d-slide")?.toggleClass("is-active", this.options().slide);
+		this.el.toggleClass("is-inside", !!this.inside);
 		this.present?.bar.sync();
 		this.pad?.sync();
 		const path = this.el.querySelector<HTMLElement>(".opc-3d-path");
@@ -331,7 +344,10 @@ export class SpaceView {
 	private applyOptions(patch: Partial<SpaceOptions>): void {
 		if ("reading" in patch) this.showReading();
 		if ("nav" in patch) this.syncPad();
-		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "modelAbove", "furnishedAs", "condensed", "theme", "tones"].some((k) => k in patch)) {
+		if ("slide" in patch) this.syncBar();
+		if ("modelAbove" in patch) this.tilt = null;
+		if ("columnsSplit" in patch || "perRow" in patch) this.rowOf.clear();
+		if (["layout", "faces", "cardWidth", "levelGap", "columnsDown", "columnsSplit", "perRow", "modelAbove", "furnishedAs", "condensed", "theme", "tones"].some((k) => k in patch)) {
 			const from = new Map(this.pos);
 			this.spins.clear();
 			if ("furnishedAs" in patch || "condensed" in patch) {
@@ -375,7 +391,14 @@ export class SpaceView {
 		if (act === "back" || act === "on") this.retrace(act === "back" ? -1 : 1);
 		else if (act === "mother") this.up();
 		else if (act === "child") this.down();
-		else if (act === "left" || act === "right") this.flyTo({ ...to, yaw: this.model ? Math.max(-MODEL_TURN, Math.min(MODEL_TURN, to.yaw + (act === "left" ? 0.4 : -0.4))) : to.yaw + (act === "left" ? 1 : -1) * (Math.PI / 4) }, this.pos, true);
+		else if (act === "left" || act === "right") this.flyTo({ ...to, yaw: to.yaw + (act === "left" ? 1 : -1) * (Math.PI / 4) }, this.pos, true);
+		else if (act === "higher" || act === "lower") {
+			const by = act === "higher" ? 0.28 : -0.28;
+			if (this.inside) return this.walkTo(lookFrom(eyeAt(to), to.yaw, clampPitch(to.pitch + by), to.dist));
+			const pitch = this.model ? modelPitch(to.pitch + by) : clampPitch(to.pitch + by);
+			if (this.model) this.tilt = pitch;
+			this.flyTo({ ...to, pitch }, this.pos, true);
+		}
 		else this.flyTo({ ...to, dist: this.far(to.dist * (act === "nearer" ? 1 / 1.35 : 1.35)) }, this.pos, true);
 	}
 
@@ -436,6 +459,21 @@ export class SpaceView {
 		// Under the sign of an open room or a group stand its cards: there the arrows go over it.
 		const over = !!this.model && k !== null && box.t > 60;
 		this.arrows.show({ l: box.l, r: box.r, b: (over ? box.t - 54 : box.b) + top }, { w, h: h + top }, p && p !== TOP ? this.titleOf(p) : null, k ? this.titleOf(k) : null);
+	}
+
+	/** Columns in rows: over each column in front that has several, the buttons for its rows. */
+	private placeMarks(): void {
+		const [w, h] = [this.stage.clientWidth || 800, this.stage.clientHeight || 600];
+		const top = this.stage.offsetTop;
+		const all = this.fly || !this.columns ? [] : [...this.columns.rows].flatMap(([mother, { list, at }]) => {
+			const boxes = list[at]!.map((id) => this.boxOf(id)).filter((b) => b !== null);
+			const [l, r, t, b] = [Math.min(...boxes.map((x) => x.l)), Math.max(...boxes.map((x) => x.r)), Math.min(...boxes.map((x) => x.t)), Math.max(...boxes.map((x) => x.b))];
+			// Out of sight, or so small that the buttons would cover the cards.
+			if (!boxes.length || r < 0 || l > w || b < 0 || t > h || r - l < 40) return [];
+			const colors = list.map((ids) => cssOf(this.blocks.get(ids[0]!)?.colors.edge ?? this.background));
+			return [{ mother, at, colors, x: (Math.max(l, 0) + Math.min(r, w)) / 2, y: Math.max(48, t - 6) + top }];
+		});
+		this.marks.show(all, w);
 	}
 
 	/**
@@ -587,7 +625,7 @@ export class SpaceView {
 				const s = this.sizeOf(id);
 				return { x: (o.cardWidth * s.wide) / 2, y: (o.cardWidth * s.wide * s.high) / 2 };
 			};
-			this.placed = this.columns = layoutColumns(this.tree, { current: this.focus, half, level: o.levelGap * 0.45, gap: o.cardWidth * 0.14, deep: o.cardWidth * 1.1, down: o.columnsDown, rtl: this.rtl });
+			this.placed = this.columns = layoutColumns(this.tree, { current: this.focus, half, level: o.levelGap * 0.45, gap: o.cardWidth * 0.14, deep: o.cardWidth * 1.1, down: o.columnsDown, rtl: this.rtl, split: this.splitter(), pick: this.rowOf });
 		} else if (o.mode === "model") {
 			const color = (c: string) => this.paint.read(colorAt(this.el, c), [0.5, 0.5, 0.5]);
 			this.placed = this.model = layoutModel(this.tree, { card: o.cardWidth, wide: (id) => this.sizeOf(id).wide, high: (id) => this.sizeOf(id).high, grid: gridOf(this.ctx, this.canvas, this.tree.kids, color), rtl: this.rtl });
@@ -600,6 +638,42 @@ export class SpaceView {
 			directions: o.faces ? (grow, n) => faceCells(n, grow).map(cellDirection) : undefined,
 		});
 		if (!this.pos.size) this.pos = new Map(this.placed.pos);
+	}
+
+	/** Columns: how the cards of a mother are put in rows. */
+	private splitter(): ((mother: string, kids: readonly string[]) => string[][]) | undefined {
+		const o = this.options();
+		if (o.columnsSplit === "one") return undefined;
+		const grid = o.columnsSplit === "grid" ? gridOf(this.ctx, this.canvas, this.tree.kids, () => null) : null;
+		return (mother, kids) => {
+			const groups = grid && kids.length > 1 ? groupOf(grid(mother, kids)) : null;
+			return splitColumn(kids, o.columnsSplit, o.perRow, (id) => (groups ? (groups.get(id) ?? "") : (this.node(id)?.color ?? "")));
+		};
+	}
+
+	/** Columns in rows: one of a mother's rows to the front, and the eye before it. */
+	private standBefore(mother: string, row: number): void {
+		if (!this.columns) return;
+		if (this.present) this.togglePresent();
+		this.rowOf.set(mother, row);
+		// A card of another row would keep that one in front.
+		const left = this.focus;
+		this.focus = mother === TOP ? null : mother;
+		const fromPos = new Map(this.pos);
+		this.relayout();
+		this.keep = this.focus ? this.columns.front : new Set();
+		this.showReading();
+		const rows = this.columns.rows.get(mother);
+		if (!rows) return;
+		const slide = this.slides;
+		const to = this.fit(rows.list[rows.at]!, { ...this.cam, ...(slide ? {} : { yaw: SEEN_FROM[0] * (this.rtl && !this.options().columnsDown ? -1 : 1), pitch: 0.12 }) });
+		this.flyTo(to, fromPos, true, left);
+		this.syncBar();
+	}
+
+	/** A drag with one finger moves the view, keeping its tilt, instead of turning it. */
+	private get slides(): boolean {
+		return !!this.model || (this.options().slide && !this.inside);
 	}
 
 	/** What each card is tied to stays with the map (no undo step), so a later edit changes none of it. */
@@ -671,6 +745,7 @@ export class SpaceView {
 		const fromPos = new Map(this.pos);
 		const from: Camera = { yaw: 0.42, pitch: this.city ? 0.5 : this.furnished ? 0.72 : 0.26, dist: 0, target: { x: 0, y: 0, z: 0 } };
 		if (this.model) {
+			this.cam = { ...this.cam, yaw: 0 };
 			this.flyTo(this.above([...this.model.places.values()].flatMap((p) => (p.room === TOP ? lotCorners(p.lot) : [])), 0), fromPos, animate);
 			return this.syncBar();
 		}
@@ -718,7 +793,13 @@ export class SpaceView {
 			// As in the flat view: the columns of the way are whole, all the others stand faded behind them.
 			this.keep = this.columns.front;
 			yaw = SEEN_FROM[(this.present?.turns ?? 0) % SEEN_FROM.length]! * (this.rtl && !this.options().columnsDown ? -1 : 1);
-			if (!this.present) return this.beside(id, yaw, fromPos, animate, left);
+			if (!this.present && !this.slides) return this.beside(id, yaw, fromPos, animate, left);
+		}
+		if (this.slides && !this.present) {
+			// To the card, seen as everything is now: only nearer, if it was too far to read.
+			const near = Math.max(600, this.focal() * 1.3) * Math.max(1, this.sizeOf(id).wide);
+			this.flyTo({ ...this.cam, dist: Math.min(this.cam.dist, near), target: { ...me } }, fromPos, animate, left);
+			return this.syncBar();
 		}
 		if (this.present || this.towers) return this.closeUp(id, yaw, fromPos, animate, left);
 		if (this.house && this.house.rooms.has(id)) {
@@ -739,8 +820,8 @@ export class SpaceView {
 	}
 
 	/** Model: the camera over a piece of it, from the side it is seen from now. */
-	private above(pts: Vec3[], room: number, yaw = Math.max(-MODEL_TURN, Math.min(MODEL_TURN, this.cam.yaw))): Camera {
-		return this.onGround(this.fitPoints(pts, { ...this.cam, yaw, pitch: this.options().modelAbove ? DOWN.above : DOWN.tilted }, room));
+	private above(pts: Vec3[], room: number, yaw = this.cam.yaw): Camera {
+		return this.onGround(this.fitPoints(pts, { ...this.cam, yaw, pitch: this.tilt ?? (this.options().modelAbove ? DOWN.above : DOWN.tilted) }, room));
 	}
 
 	/** The same view, looking at the ground: zooming then comes down to it. */
@@ -998,7 +1079,16 @@ export class SpaceView {
 		this.readEl?.remove();
 		this.readEl = null;
 		const n = this.focus ? this.node(this.focus) : undefined;
-		if (!n || !this.options().reading) return;
+		if (!n) return;
+		if (!this.options().reading) {
+			// Folded away: a button brings it back.
+			this.readEl = this.button(this.el, "read-open", "book-open", this.t("space.reading.on"), () => {
+				this.setOptions({ reading: true });
+				this.fillPanel();
+				this.showReading();
+			});
+			return;
+		}
 		const el = (this.readEl = this.el.createDiv({ cls: "opc-3d-read" }));
 		this.button(el, "read-close", "x", this.t("space.reading.off"), () => {
 			this.setOptions({ reading: false });
@@ -1325,7 +1415,7 @@ export class SpaceView {
 	/** Turns the view: round what it looks at, or, inside a room, on the spot. */
 	private turnView(yaw: number, pitch: number): void {
 		const p = clampPitch(this.cam.pitch + pitch);
-		if (this.model) this.cam = { ...this.cam, yaw: Math.max(-MODEL_TURN, Math.min(MODEL_TURN, this.cam.yaw + yaw)), pitch: Math.max(0.6, Math.min(DOWN.above, this.cam.pitch + pitch)) };
+		if (this.model) this.cam = { ...this.cam, yaw: this.cam.yaw + yaw, pitch: (this.tilt = modelPitch(this.cam.pitch + pitch)) };
 		else if (this.inside) this.cam = lookFrom(eyeAt(this.cam), this.cam.yaw - yaw, clampPitch(this.cam.pitch - pitch), this.cam.dist);
 		else this.cam = { ...this.cam, yaw: this.cam.yaw + yaw, pitch: p };
 	}
@@ -1823,6 +1913,7 @@ export class SpaceView {
 		const hole = box ? ([box.l - 6, box.t - 6, box.r + 6, box.b + 6] as const) : null;
 		this.gl.draw(this.cam, { w, h, focal, ratio, reach: this.size + Math.hypot(e.x, e.y, e.z) * 0.1 + width * 4, fog: this.model ? [this.cam.dist * 3, this.cam.dist * 9] : [span * 0.95, span * 0.95 + Math.max(span * 1.6, this.size)], bg: this.background, cut, hole: this.furnished ? null : hole }, shown, this.house ? { alpha: this.focus || this.city || this.furnished || this.inside ? 1 : GLASS, parts: this.walls.filter((p) => !this.gone.has(p.room)) } : this.model ? { alpha: 1, parts: this.walls } : undefined);
 		this.placeArrows();
+		this.placeMarks();
 		if (more) this.later();
 	}
 
@@ -1939,6 +2030,7 @@ export class SpaceView {
 		this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY });
 		if (this.pointers.size === 1) this.moved = false;
 		else this.moved = true; // a second finger: never a tap
+		this.pair = this.pointers.size === 2 ? { from: new Map([...this.pointers].map(([id, q]) => [id, { x: q.x, y: q.y }])), tilts: null } : null;
 		if (this.fly) this.fly = null;
 		const win = this.el.ownerDocument.defaultView!;
 		const move = (ev: PointerEvent) => this.onMove(ev);
@@ -1977,6 +2069,7 @@ export class SpaceView {
 			p.y = e.clientY;
 			// Over the model a drag moves it, as in the grid; Shift turns it.
 			if (this.model && !e.shiftKey) this.hold(from, p);
+			else if (!this.model && this.slides !== e.shiftKey) this.slide(from, p);
 			else this.turnView(-dx * turn, dy * turn);
 			this.later();
 			return;
@@ -1990,16 +2083,49 @@ export class SpaceView {
 		const after = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
 		if (this.inside) return this.stride((after.d - before.d) * 0.006 * this.options().cardWidth * (this.options().walkSpeed / 100));
 		if (this.model) {
+			if (this.tilting()) {
+				this.turnView(0, (after.my - before.my) * 0.006);
+				return this.later();
+			}
+			// Not told apart yet: nothing moves.
+			if (this.pair?.tilts === null) return;
 			// The ground stays under both fingers: nearer, moved and turned with them.
 			const by = Math.atan2(b.y - a.y, b.x - a.x) - turned;
 			const yaw = this.cam.yaw + Math.atan2(Math.sin(by), Math.cos(by));
-			this.hold({ x: before.mx, y: before.my }, { x: after.mx, y: after.my }, { ...(before.d > 10 && after.d > 10 ? { dist: this.far(this.cam.dist * (before.d / after.d)) } : {}), yaw: Math.max(-MODEL_TURN, Math.min(MODEL_TURN, yaw)) });
+			this.hold({ x: before.mx, y: before.my }, { x: after.mx, y: after.my }, { ...(before.d > 10 && after.d > 10 ? { dist: this.far(this.cam.dist * (before.d / after.d)) } : {}), yaw });
 			return this.later();
 		}
 		let cam = pan(this.cam, after.mx - before.mx, after.my - before.my, this.focal());
 		if (before.d > 10 && after.d > 10) cam = { ...cam, dist: Math.max(150, Math.min(200000, cam.dist * (before.d / after.d))) };
 		this.cam = cam;
 		this.later();
+	}
+
+	/** Two fingers going up or down side by side tilt the model; apart, together sideways or round each other they do not. */
+	private tilting(): boolean {
+		const pair = this.pair;
+		if (!pair) return false;
+		if (pair.tilts === null) {
+			const by = [...this.pointers].map(([id, q]) => ({ x: q.x - (pair.from.get(id)?.x ?? q.x), y: q.y - (pair.from.get(id)?.y ?? q.y) }));
+			const far = by.map((d) => Math.hypot(d.x, d.y));
+			// Both have moved, or one so far that the other one is meant to stay.
+			if (Math.min(...far) < PAIR_PX / 2 && Math.max(...far) < PAIR_PX * 2) return false;
+			pair.tilts = by.every((d) => Math.abs(d.y) > Math.abs(d.x) * 1.5 && Math.abs(d.y) >= PAIR_PX / 2) && by[0]!.y * by[1]!.y > 0;
+		}
+		return pair.tilts;
+	}
+
+	/** Moves the view sideways: over the columns their plane stays under the finger, else as seen on the screen. */
+	private slide(from: { x: number; y: number }, to: { x: number; y: number }): void {
+		const z = this.cam.target.z;
+		const on = (p: { x: number; y: number }): Vec3 | null => {
+			const { e, dir } = this.ray(p.x, p.y);
+			const t = (z - e.z) / dir.z;
+			return t > 0 && Math.abs(dir.z) > 0.25 * Math.hypot(dir.x, dir.y, dir.z) ? { x: e.x + dir.x * t, y: e.y + dir.y * t, z } : null;
+		};
+		const [a, b] = this.columns ? [on(from), on(to)] : [null, null];
+		if (a && b) this.cam = { ...this.cam, target: { x: this.cam.target.x + a.x - b.x, y: this.cam.target.y + a.y - b.y, z } };
+		else this.cam = pan(this.cam, to.x - from.x, to.y - from.y, this.focal());
 	}
 
 	private tap(x: number, y: number): void {

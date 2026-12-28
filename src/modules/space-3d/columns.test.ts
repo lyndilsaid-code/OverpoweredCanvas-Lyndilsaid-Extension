@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutColumns, type ColumnsOptions } from "./columns";
+import { layoutColumns, type ColumnsOptions, splitColumn } from "./columns";
 import type { SpaceTree } from "./layout";
 
 const edgesOf = (n: number, wide: number) => {
@@ -55,5 +55,30 @@ describe("columns in space", () => {
 		const t = performance.now();
 		layoutColumns(big, { ...o, current: "n40" });
 		expect(performance.now() - t).toBeLessThan(150);
+	});
+});
+
+describe("a column in several rows", () => {
+	it("so many in each, never one alone at the end", () => {
+		expect(splitColumn(["a", "b", "c", "d", "e"], "count", 3, () => "")).toEqual([["a", "b", "c"], ["d", "e"]]);
+		expect(splitColumn(["a", "b", "c", "d"], "count", 3, () => "")).toEqual([["a", "b"], ["c", "d"]]);
+		expect(splitColumn(["a", "b"], "count", 3, () => "")).toEqual([["a", "b"]]);
+	});
+
+	it("by color, and by number when all are alike", () => {
+		const color = (id: string) => (id < "c" ? "1" : "2");
+		expect(splitColumn(["a", "c", "b", "d"], "color", 3, color)).toEqual([["a", "b"], ["c", "d"]]);
+		expect(splitColumn(["a", "b", "c", "d"], "color", 2, () => "1")).toEqual([["a", "b"], ["c", "d"]]);
+	});
+
+	it("no two cards in one place, whichever row is in front", () => {
+		const kids: Record<string, string[]> = { R: ["a", "b", "c", "d", "e"], a: ["a1", "a2", "a3", "a4"], d: ["d1", "d2", "d3", "d4", "d5"] };
+		for (const at of [0, 1]) for (const current of ["R", "a", "d2"]) {
+			const c = layoutColumns({ tops: ["R"], kids: (id) => kids[id] ?? [] }, { current, half: () => ({ x: 50, y: 20 }), level: 60, gap: 10, deep: 100, down: false, rtl: false, split: (_, k) => splitColumn(k, "count", 3, () => ""), pick: new Map([["R", at]]) });
+			const all = [...c.pos.values()];
+			expect(all.length).toBe(15);
+			all.forEach((p, i) => all.slice(i + 1).forEach((q) => expect(p.z !== q.z || Math.abs(p.x - q.x) >= 100 || Math.abs(p.y - q.y) >= 40).toBe(true)));
+			if (current !== "R") expect(c.pos.get(current)!.z).toBe(0);
+		}
 	});
 });

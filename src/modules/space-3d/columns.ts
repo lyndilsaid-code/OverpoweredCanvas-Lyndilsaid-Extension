@@ -21,17 +21,43 @@ export interface ColumnsOptions {
 	down: boolean;
 	/** Levels go to the left. */
 	rtl: boolean;
+	/** The cards of a column in several rows, one behind the other; one row when left out. */
+	split?(mother: string, kids: readonly string[]): string[][];
+	/** The row of a mother's cards that stands in front (the one with the current card always does). */
+	pick?: ReadonlyMap<string, number>;
+}
+
+/** How the cards of a column are put in rows: all in one, so many in each, by the color of the cards, or by their groups in the grid. */
+export type ColumnSplit = "one" | "count" | "color" | "grid";
+export const COLUMN_SPLITS: readonly ColumnSplit[] = ["one", "count", "color", "grid"];
+
+/** The rows of a column (pure). `key`: the color or the group of a card; without a difference between them, so many in each. */
+export function splitColumn(kids: readonly string[], how: ColumnSplit, per: number, key: (id: string) => string): string[][] {
+	if (how === "one") return [[...kids]];
+	if (how !== "count") {
+		const by = new Map<string, string[]>();
+		for (const k of kids) by.set(key(k), [...(by.get(key(k)) ?? []), k]);
+		if (by.size > 1) return [...by.values()];
+	}
+	const out: string[][] = [];
+	for (let i = 0; i < kids.length; i += per) out.push(kids.slice(i, i + per));
+	// Never a single card in a row of its own where the row before could give it company.
+	const [last, before] = [out.at(-1), out.at(-2)];
+	if (last?.length === 1 && before && before.length > 2) last.unshift(before.pop()!);
+	return out;
 }
 
 export interface Columns extends Placed {
 	/** The cards of the columns in front: the way to the current card with all sisters on it, and its children. */
 	front: Set<string>;
+	/** The rows of the columns in front that have more than one, and which of them stands in front. */
+	rows: Map<string, { list: string[][]; at: number }>;
 }
 
 export function layoutColumns(tree: SpaceTree, o: ColumnsOptions): Columns {
 	const { kids, parent, depth, order } = walkTree(tree);
 	const tops = kids.get(TOP) ?? [];
-	const out: Columns = { pos: new Map(), parent, depth, angle: new Map(), front: new Set() };
+	const out: Columns = { pos: new Map(), parent, depth, angle: new Map(), front: new Set(), rows: new Map() };
 	const current = o.current !== null && parent.has(o.current) ? o.current : tops.length === 1 ? tops[0]! : null;
 	/** The card of the way in each mother's column. */
 	const way = new Map<string, string>();
@@ -53,29 +79,38 @@ export function layoutColumns(tree: SpaceTree, o: ColumnsOptions): Columns {
 		const taken: [number, number][][] = [];
 		const next: { id: string; back: number; off: number }[] = [];
 		for (const m of mothers) {
-			const ks = kids.get(m) ?? [];
+			const all = kids.get(m) ?? [];
+			if (!all.length) continue;
 			const { v, back } = place.get(m)!;
-			const starts: number[] = [];
-			let total = 0;
-			for (const k of ks) {
-				starts.push(total + across(k));
-				total += 2 * across(k) + o.gap;
-			}
-			total -= o.gap;
-			const mid = way.has(m) ? starts[ks.indexOf(way.get(m)!)]! : total / 2;
-			const [low, high] = [v - mid, v - mid + total];
 			// In front only the columns of the flat view; the others in the first free place behind, never before their mother.
 			const front = way.has(m) || m === current || m === TOP;
-			let b = front ? 0 : Math.max(1, back);
-			while (!front && (taken[b] ?? []).some(([l, h]) => low < h + o.gap && l < high + o.gap)) b++;
-			(taken[b] ??= []).push([low, high]);
-			ks.forEach((k, i) => {
-				const c = low + starts[i]!;
-				place.set(k, { v: c, back: b });
-				const x = (o.rtl && !o.down ? -1 : 1) * at[depth.get(k)!]!;
-				out.pos.set(k, o.down ? { x: o.rtl ? -c : c, y: x, z: b ? -b * o.deep : 0 } : { x, y: c, z: b ? -b * o.deep : 0 });
-				if (front) out.front.add(k);
-				if (kids.get(k)?.length) next.push({ id: k, back: b, off: Math.abs(c) });
+			const list = o.split?.(m, all) ?? [all];
+			const at0 = way.has(m) ? list.findIndex((r) => r.includes(way.get(m)!)) : Math.min(o.pick?.get(m) ?? 0, list.length - 1);
+			if (front && list.length > 1) out.rows.set(m, { list, at: at0 });
+			list.forEach((_, j) => {
+				const ks = list[(at0 + j) % list.length]!;
+				const starts: number[] = [];
+				let total = 0;
+				for (const k of ks) {
+					starts.push(total + across(k));
+					total += 2 * across(k) + o.gap;
+				}
+				total -= o.gap;
+				const mid = way.has(m) && !j ? starts[ks.indexOf(way.get(m)!)]! : total / 2;
+				const [low, high] = [v - mid, v - mid + total];
+				// The rows behind stand a little farther along, so that they show past the one before them.
+				const aside = (j / list.length) * o.level * 0.8;
+				let b = front ? j : Math.max(1, back) + j;
+				while (b > 0 && (taken[b] ?? []).some(([l, h]) => low < h + o.gap && l < high + o.gap)) b++;
+				(taken[b] ??= []).push([low, high]);
+				ks.forEach((k, i) => {
+					const c = low + starts[i]!;
+					place.set(k, { v: c, back: b });
+					const x = (o.rtl && !o.down ? -1 : 1) * (at[depth.get(k)!]! + aside);
+					out.pos.set(k, o.down ? { x: o.rtl ? -c : c, y: x, z: b ? -b * o.deep : 0 } : { x, y: c, z: b ? -b * o.deep : 0 });
+					if (front) out.front.add(k);
+					if (kids.get(k)?.length) next.push({ id: k, back: b, off: Math.abs(c) });
+				});
 			});
 		}
 		// Nearest to the way first: they get the places nearest to the front.

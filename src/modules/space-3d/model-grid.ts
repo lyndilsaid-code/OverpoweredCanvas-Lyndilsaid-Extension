@@ -39,3 +39,18 @@ export function gridOf(ctx: ModuleContext<object>, canvas: CanvasLike, kidsOf: (
 		return { dir: "col", items: rows.map((r): ModelSplit => ({ dir: "row", items: r.map(block).filter((i): i is string | ModelSplit => i !== null) })).filter((r) => r.items.length) };
 	};
 }
+
+/** The group each card of a level is in (a sub-group counts as the group around it); cards in none are left out (pure). */
+export function groupOf(level: ModelSplit): Map<string, string> {
+	const out = new Map<string, string>();
+	const walk = (s: ModelSplit, inside: string | null) => {
+		const group = inside ?? s.group?.id ?? null;
+		if (group !== null && s.group?.name) out.set(s.group.name, group);
+		for (const i of s.items) {
+			if (typeof i !== "string") walk(i, group);
+			else if (group !== null) out.set(i, group);
+		}
+	};
+	walk(level, null);
+	return out;
+}

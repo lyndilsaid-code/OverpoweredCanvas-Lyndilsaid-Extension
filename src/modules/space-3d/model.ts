@@ -5,7 +5,9 @@
  * with a lower wall; the streets round groups are wide, those between single cards narrow.
  *
  * Nothing shrinks from level to level: a room is as large as what stands in it, so the deepest card is
- * as sharp as the first. Small sisters are enlarged instead, to be read beside a large one. Pure math
+ * as sharp as the first. Small sisters are enlarged instead, to be read beside a large one. As in the
+ * grid, the cells of a level cover it whole: what is left over in a row or a column goes to its cells,
+ * and each card grows to fill its own, so none stands alone far from the others (28 Dec). Pure math
  * (y grows downward, as in the whole view; heights here are given upward).
  */
 import type { Half, Rgb } from "./boxes";
@@ -67,25 +69,36 @@ export interface Quarter {
 	gateX: number;
 }
 
+/** The cell of a card in its level's grid; `color`: of the group it is in. */
+export interface Tile {
+	room: string;
+	lot: Lot;
+	color: Rgb | null;
+	thick: number;
+}
+
 export interface Model extends Placed {
 	places: Map<string, Place>;
 	quarters: Quarter[];
+	tiles: Tile[];
 }
 
 /** The smallest sister is enlarged to this share of the largest one. */
-const LEAST = 0.3;
+const LEAST = 0.4;
+/** Where there is room for it, a card grows up to this share. */
+const FILL = 0.75;
 
 interface Item {
 	w: number;
 	d: number;
 	group: boolean;
-	/** Puts it with its top left corner at (x, z), everything `s` times as large, standing `up` high. */
-	put(x: number, z: number, s: number, up: number, level: number): void;
+	/** Puts it in a cell of `cw` by `cd` (at least its own size) with its top left corner at (x, z), everything `s` times as large, standing `up` high. */
+	put(x: number, z: number, s: number, up: number, level: number, cw: number, cd: number): void;
 }
 
 export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 	const { kids, parent, depth, order } = walkTree(tree);
-	const out: Model = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [] };
+	const out: Model = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [], tiles: [] };
 	/** Cards under each one, itself not counted. */
 	const under = new Map<string, number>();
 	for (const id of [...order].reverse()) under.set(id, (kids.get(id) ?? []).reduce((a, k) => a + 1 + under.get(k)!, 0));
@@ -103,35 +116,50 @@ export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 		};
 		gather(grid);
 		const sizes = [...items.values()].map((i) => Math.sqrt(i.w * i.d));
-		const most = Math.max(...sizes, 1);
+		const largest = Math.max(...sizes, 1);
 		/** The measure of this level's streets and walls. */
-		const unit = Math.max(most * 0.6, o.card * 0.5);
-		const grow = (i: Item) => Math.max(1, (LEAST * most) / Math.sqrt(i.w * i.d));
+		const unit = Math.max(largest * 0.6, o.card * 0.5);
+		const grow = (i: Item) => Math.max(1, (LEAST * largest) / Math.sqrt(i.w * i.d));
 
-		const lay = (s: ModelSplit, nested: number): Item => {
+		const lay = (s: ModelSplit, nested: number, around: Rgb | null): Item => {
+			const tint = s.group ? s.group.color : around;
 			const parts = s.items.map((i): Item => {
-				if (typeof i !== "string") return lay(i, nested + (s.group ? 1 : 0));
+				if (typeof i !== "string") return lay(i, nested + (s.group ? 1 : 0), tint);
 				const it = items.get(i)!;
 				const k = grow(it);
-				return { w: it.w * k, d: it.d * k, group: false, put: (x, z, by, up, l) => it.put(x, z, by * k, up, l) };
+				const most = Math.max(k, (FILL * largest) / Math.sqrt(it.w * it.d));
+				return {
+					w: it.w * k,
+					d: it.d * k,
+					group: false,
+					put: (x, z, by, up, l, cw, cd) => {
+						out.tiles.push({ room, lot: { x: x + (cw * by) / 2, z: z + (cd * by) / 2, w: cw * by, d: cd * by, up }, color: tint, thick: o.card * 0.006 * by });
+						const g = Math.max(k, Math.min(most, cw / it.w, cd / it.d));
+						it.put(x + ((cw - it.w * g) / 2) * by, z + ((cd - it.d * g) / 2) * by, by * g, up, l, it.w, it.d);
+					},
+				};
 			});
 			const row = s.dir === "row";
 			// Wide streets round groups, narrower between their sub-groups, paths between cards.
 			const gap = (a: Item, b: Item) => unit * (a.group || b.group ? (nested || s.group ? 0.16 : 0.32) : 0.1);
-			const at: number[] = [];
-			let long = 0;
-			parts.forEach((p, i) => {
-				if (i) long += gap(parts[i - 1]!, p);
-				at.push(long);
-				long += row ? p.w : p.d;
-			});
+			const size = (p: Item) => (row ? p.w : p.d);
+			const gaps = parts.map((p, i) => (i ? gap(parts[i - 1]!, p) : 0));
+			const filled = parts.reduce((a, p) => a + size(p), 0);
+			const long = filled + gaps.reduce((a, g) => a + g, 0);
 			const across = Math.max(0, ...parts.map((p) => (row ? p.d : p.w)));
 			const [iw, id] = row ? [long, across] : [across, long];
-			const putAll = (x: number, z: number, by: number, up: number, l: number) =>
+			const putAll = (x: number, z: number, by: number, up: number, l: number, cw: number, cd: number) => {
+				// What is left over goes to the cells, to each in proportion to its size.
+				const more = 1 + Math.max(0, (row ? cw : cd) - long) / (filled || 1);
+				let at = 0;
 				parts.forEach((p, i) => {
-					if (row) p.put(x + (o.rtl ? iw - at[i]! - p.w : at[i]!) * by, z, by, up, l);
-					else p.put(x + (o.rtl ? iw - p.w : 0) * by, z + at[i]! * by, by, up, l);
+					at += gaps[i]!;
+					const own = size(p) * more;
+					if (row) p.put(x + (o.rtl ? cw - at - own : at) * by, z, by, up, l, own, cd);
+					else p.put(x, z + at * by, by, up, l, cw, own);
+					at += own;
 				});
+			};
 			const g = s.group;
 			if (!g) return { w: iw, d: id, group: parts.length === 1 && parts[0]!.group, put: putAll };
 			const pad = unit * 0.12;
@@ -145,7 +173,7 @@ export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 				w,
 				d,
 				group: true,
-				put: (x, z, by, up, l) => {
+				put: (x, z, by, up, l, w, d) => {
 					const lot = { x: x + (w * by) / 2, z: z + (d * by) / 2, w: w * by, d: d * by, up: up + unit * 0.05 * by };
 					out.quarters.push({ room, lot, level: l, color: g.color, wall: wall * by, gate: (name ? sw + pad : 0) * by, gateX: o.rtl ? x + (w - pad - sw / 2) * by : x + (pad + sw / 2) * by });
 					if (name) {
@@ -153,11 +181,11 @@ export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 						out.places.set(name, { id: name, room, lot, opens: false, tall: sign.half.y * 2, lid: sign, sign, wall: 0 });
 						out.pos.set(name, sign.pos);
 					}
-					putAll(x + (o.rtl ? w - pad - iw : pad) * by, z + (sd + pad) * by, by, lot.up, l + 1);
+					putAll(x + pad * by, z + (sd + pad) * by, by, lot.up, l + 1, w - 2 * pad, d - sd - 2 * pad);
 				},
 			};
 		};
-		const all = lay(grid, 0);
+		const all = lay(grid, 0, null);
 		// A name that is no cell of the level still has to be somewhere: cards the grid leaves out stand below it.
 		const left = (kids.get(room) ?? []).filter((k) => !items.has(k) && !names.has(k));
 		if (!left.length) return { ...all, group: false };
@@ -169,10 +197,10 @@ export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 			d,
 			group: false,
 			put: (x, z, by, up, l) => {
-				all.put(x, z, by, up, l);
+				all.put(x, z, by, up, l, w, all.d);
 				let cx = x;
 				for (const r of rest) {
-					r.put(cx, z + (all.d + unit * 0.1) * by, by, up, l);
+					r.put(cx, z + (all.d + unit * 0.1) * by, by, up, l, r.w, r.d);
 					cx += (r.w + unit * 0.1) * by;
 				}
 			},
@@ -218,13 +246,13 @@ export function layoutModel(tree: SpaceTree, o: ModelOptions): Model {
 				const sign = flat(id, sw * by, o.rtl ? x + (w - pad - sw) * by : x + pad * by, z + pad * by, floor, thick);
 				out.places.set(id, { id, room, lot, opens: true, tall: tall * by, lid, sign, wall: wall * by });
 				out.pos.set(id, sign.pos);
-				inner.put(x + (o.rtl ? w - pad - inner.w : pad) * by, z + (sd + 2 * pad) * by, by, floor, 0);
+				inner.put(x + pad * by, z + (sd + 2 * pad) * by, by, floor, 0, w - 2 * pad, inner.d);
 			},
 		};
 	};
 	if (kids.get(TOP)?.length) {
 		const all = level(TOP);
-		all.put(-all.w / 2, -all.d / 2, 1, 0, 0);
+		all.put(-all.w / 2, -all.d / 2, 1, 0, 0, all.w, all.d);
 	}
 	return out;
 }
@@ -294,6 +322,12 @@ export function modelShapes(m: Model, shown: ReadonlySet<string>, c: ModelColors
 		kit.place({ x: l.x, y: -l.up, z: l.z });
 		kit.box(0, 0, 0, l.w, -floor - l.up, l.d, c.pale(color, 0.5), c.pale(color, 0.86));
 		walls(l, p.wall, p.wall * 2.6, c.pale(color, 0.25), c.pale(color, 0.1), p.sign.half.x * 2, p.sign.pos.x);
+	}
+	for (const t of m.tiles) {
+		if (t.room !== TOP && !shown.has(t.room)) continue;
+		const color = c.pale(t.color ?? (t.room === TOP ? c.plain : c.room(t.room)), 0.93);
+		kit.place({ x: t.lot.x, y: -t.lot.up, z: t.lot.z });
+		kit.box(0, 0, 0, t.lot.w, t.thick, t.lot.d, color, color);
 	}
 	for (const q of m.quarters) {
 		if (q.room !== TOP && !shown.has(q.room)) continue;
