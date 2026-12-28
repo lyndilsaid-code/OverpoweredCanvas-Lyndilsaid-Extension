@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bounds, eraseFrom, hitsStroke, inPolygon, lassoed, pack, recognize, simplifyPath, strokePath, transform, unpack, type InkPoint, sampleGrid, strokeOutline, withoutRepeats, withoutSteps } from "./ink";
+import { bounds, eraseFrom, hitsStroke, inPolygon, lassoed, pack, recognize, simplifyPath, strokePath, transform, unpack, type InkPoint, sampleGrid, strokeOutline, withoutRepeats, throughSamples, withoutSteps } from "./ink";
 
 const line = (n: number, fn: (t: number) => { x: number; y: number }): { x: number; y: number }[] => Array.from({ length: n }, (_, i) => fn(i / (n - 1)));
 const ink = (pts: { x: number; y: number }[]): InkPoint[] => pts.map((p) => ({ ...p, p: 0.5 }));
@@ -170,5 +170,39 @@ describe("strokes as the iPad sends them (27 Dec)", () => {
 		const edge = o.map(([x, y]) => ({ x: x!, y: y! }));
 		expect(long(edge) / long(curve)).toBeLessThan(2.15);
 		expect(turning(edge)).toBeLessThan(40); // 208 before the fix
+	});
+
+	// 28 Dec: smoothing 0 still changed the strokes, small and fast writing most.
+	const nearest = (o: number[][], p: { x: number; y: number }) => Math.min(...o.map((a, i) => segment(p, { x: a[0]!, y: a[1]! }, { x: o[(i + 1) % o.length]![0]!, y: o[(i + 1) % o.length]![1]! })));
+	const covers = (o: number[][], x: number, y: number) => {
+		let w = 0;
+		o.forEach((a, i) => {
+			const b = o[(i + 1) % o.length]!;
+			const c = (b[0]! - a[0]!) * (y - a[1]!) - (x - a[0]!) * (b[1]! - a[1]!);
+			if (a[1]! <= y) w += b[1]! > y && c > 0 ? 1 : 0;
+			else w -= b[1]! <= y && c < 0 ? 1 : 0;
+		});
+		return w !== 0;
+	};
+
+	it("smoothing 0: the start of a small letter is not left out", () => {
+		// A pen of 8: 4 px to the right and back, then down. The tip reaches half a pen beyond.
+		const hook = [0, 1, 2, 3, 4, 3, 2, 1].map((x) => ({ x, y: 0, p: 0.5 })).concat(Array.from({ length: 30 }, (_, i) => ({ x: 0, y: i, p: 0.5 })));
+		const o = strokeOutline(hook, "ballpoint", 8, 0, true);
+		expect(covers(o, 7, 0.3)).toBe(true);
+		expect(covers(o, 0, 32)).toBe(true);
+	});
+
+	it("smoothing 0: written fast, the line goes through every sample", () => {
+		const loop = Array.from({ length: 24 }, (_, i) => ({ x: 20 * Math.cos(i * 0.9) + i * 3, y: 20 * Math.sin(i * 0.9), p: 0.5 }));
+		const through = throughSamples(loop, 2);
+		for (const p of loop) expect(through).toContainEqual(expect.objectContaining({ x: p.x, y: p.y }));
+		// Between two samples it follows the bend instead of cutting it.
+		const mid = (i: number) => ({ x: 20 * Math.cos((i + 0.5) * 0.9) + (i + 0.5) * 3, y: 20 * Math.sin((i + 0.5) * 0.9) });
+		for (let i = 2; i < 20; i++) expect(Math.min(...through.map((p) => Math.hypot(p.x - mid(i).x, p.y - mid(i).y)))).toBeLessThan(1.5);
+		// (A wave: the loops above cross themselves.)
+		const wave = Array.from({ length: 24 }, (_, i) => ({ x: i * 12, y: 20 * Math.sin(i * 0.9), p: 0.5 }));
+		const o = strokeOutline(wave, "ballpoint", 2, 0, true);
+		for (const p of wave) expect(nearest(o, p)).toBeGreaterThan(0.7);
 	});
 });

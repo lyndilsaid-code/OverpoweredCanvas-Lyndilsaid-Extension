@@ -333,7 +333,8 @@ export const layersModule = defineModule({
 
 	enable(ctx) {
 		const state = new LayerState(ctx);
-		const views = () => ctx.app.workspace.getLeavesOfType(LAYERS_VIEW).map((l) => l.view as LayersView);
+		// (A panel in a tab not opened yet is only a placeholder without our methods.)
+		const views = () => ctx.app.workspace.getLeavesOfType(LAYERS_VIEW).map((l) => l.view).filter((v): v is LayersView => v instanceof LayersView);
 		const refreshPanel = (canvas: CanvasLike) => views().forEach((v) => v.refresh(canvas));
 
 		// ---------- locked and hidden layers ----------

@@ -13,5 +13,7 @@ export default defineConfig({
 	test: {
 		include: ["src/**/*.test.ts", "scripts/**/*.test.mjs"],
 		environment: "node",
+		// Tests read stylesheets as text (`?raw`); without this they come empty.
+		css: true,
 	},
 });

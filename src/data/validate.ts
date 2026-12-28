@@ -399,7 +399,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	slide: bool,
 	revealLayers: arrayOf(nonEmptyStr, { min: 1 }),
 	smartGroup: nonEmptyStr,
-	mapScale: inRange(0.001, 4),
+	mapScale: inRange(0.001, 1000),
 	mapDir: oneOf(["right", "left", "up", "down"] as const),
 	mapKidsShape: oneOf(IMAP_SHAPES),
 	mapKidsShow: oneOf(IMAP_KIDS_SHOW),

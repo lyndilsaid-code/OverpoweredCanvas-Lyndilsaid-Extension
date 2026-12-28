@@ -28,6 +28,9 @@ const KEEP = 64;
 const PAUSE = 300;
 const tails = new Map<number, { at: number; samples: Sample[] }>();
 
+/** How many samples an event holds, repeated ones included. */
+export const samplesIn = (evt: PointerEvent): number => (typeof evt.getCoalescedEvents === "function" ? evt.getCoalescedEvents().length : 0) || 1;
+
 /** The new samples of a pointermove; may be empty when it brought nothing new. */
 export function penSamples(evt: PointerEvent): PointerEvent[] {
 	const all = typeof evt.getCoalescedEvents === "function" ? evt.getCoalescedEvents() : [];
