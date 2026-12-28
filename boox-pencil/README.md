@@ -1,8 +1,29 @@
-# Pencil test app for Boox
+# Boox app
+
+One APK, two apps:
+
+- **Foglio infinito** (`PaperActivity`): a WebView that runs the plugin's own modules (drawing, Infinite
+  paper, Pages, paper, lasso) on a small stand-in for Obsidian, `web/`. The notes are the same
+  `.canvas` files; what the app does not show is kept and written back. `PaperInk` lets the Boox's
+  firmware draw the live stroke over the page; the page draws and saves the real one. `NoteFiles`
+  keeps the app's notes and reads and writes a note of the vault picked with Android's file chooser.
+  Build the page with `npm ci` here and in `web/`, then `node web/build.mjs`; check it with
+  `node web/check.mjs` (`NOTE=<a real .canvas>` also sends that note there and back).
+- **Matita di prova** (`MainActivity`): the pencil test below.
+
+What each side lacks (tools must stay the same on both):
+
+| | Plugin | App |
+| --- | --- | --- |
+| Pens, papers, page formats, linked pages, infinite zoom | yes | yes, same code |
+| Mind map, grids, 3D, reader, enhanced Markdown | yes | no (kept in the file) |
+| Pictures and PDFs of the vault | yes | no (kept in the file) |
+| Pencil with grain | no | only in the pencil test |
+
+# Pencil test
 
 A small Android app with one page and one pencil. It answers one question: on a Boox, can a grainy
-pencil follow the pen without a visible delay and without changing when the pen lifts? It is not
-part of the plugin and shares no code or files with it. Written for a Note Air 2 (Android 11, black
+pencil follow the pen without a visible delay and without changing when the pen lifts? Written for a Note Air 2 (Android 11, black
 and white); the minimum is Android 9.
 
 - **Mode 1, ours:** the app draws the live stroke, black points only. The stroke under the pen is the

@@ -250,6 +250,9 @@ export class InkToolbar {
 		const r = el.getBoundingClientRect();
 		const over = view ? Math.min(0, view.right - 8 - r.right) || Math.max(0, view.left + 8 - r.left) : 0;
 		if (over) el.style.marginInlineStart = `${over}px`;
+		// It ends above the bar at the bottom, which lies over it in the paper; the rest scrolls.
+		const bar = this.el.closest(".canvas-wrapper")?.querySelector(".canvas-card-menu")?.getBoundingClientRect();
+		if (bar && bar.height > 0 && bar.top - r.top > 200) el.style.maxHeight = `${bar.top - r.top - 8}px`;
 		this.pop = { el, id };
 		this.popOff = this.pressOutside(() => this.closePop());
 	}
