@@ -1,0 +1,504 @@
+/* The plugin's own look comes first (its styles read Obsidian's variables); then the app, in plain
+   black on white: an e-ink screen shows greys, shadows and animations badly. */
+@import "../../../src/styles.css";
+
+:root {
+	--background-primary: #fff;
+	--background-primary-alt: #fff;
+	--background-secondary: #fff;
+	--background-modifier-border: #000;
+	--background-modifier-border-hover: #000;
+	--background-modifier-border-focus: #000;
+	--background-modifier-hover: #e4e4e4;
+	--background-modifier-active-hover: #d8d8d8;
+	--modal-background: #fff;
+	--text-normal: #000;
+	--text-muted: #000;
+	--text-faint: #333;
+	--text-warning: #000;
+	--text-error: #000;
+	--text-accent: #000;
+	--text-on-accent: #fff;
+	--interactive-normal: #fff;
+	--interactive-accent: #000;
+	--interactive-accent-hover: #000;
+	--interactive-accent-hsl: 0, 0%, 0%;
+	--color-accent: #000;
+	--color-red-rgb: 224, 49, 49;
+	--color-red: #e03131;
+	--color-orange: #f08c00;
+	--color-yellow: #ffd43b;
+	--color-green: #2f9e44;
+	--color-cyan: #0c8599;
+	--color-purple: #7048e8;
+	--canvas-color-1: 224, 49, 49;
+	--canvas-color-2: 240, 140, 0;
+	--canvas-color-3: 255, 212, 59;
+	--canvas-color-4: 47, 158, 68;
+	--canvas-color-5: 12, 133, 153;
+	--canvas-color-6: 112, 72, 232;
+	--canvas-background: #fff;
+	--canvas-dot-pattern: #999;
+	--size-2-1: 2px;
+	--size-2-2: 4px;
+	--size-2-3: 6px;
+	--size-4-1: 4px;
+	--size-4-2: 8px;
+	--size-4-3: 12px;
+	--size-4-4: 16px;
+	--size-4-5: 20px;
+	--size-4-6: 24px;
+	--radius-s: 4px;
+	--radius-m: 8px;
+	--radius-l: 12px;
+	--radius-xl: 16px;
+	--shadow-s: none;
+	--shadow-l: none;
+	--icon-xs: 14px;
+	--icon-size: 22px;
+	--icon-stroke: 2px;
+	--font-interface: system-ui, sans-serif;
+	--font-text: system-ui, sans-serif;
+	--font-monospace: monospace;
+	--font-text-size: 16px;
+	--font-ui-smaller: 13px;
+	--font-ui-small: 15px;
+	--font-ui-medium: 17px;
+	--font-normal: 400;
+	--font-semibold: 600;
+	--font-bold: 700;
+	--line-height-normal: 1.5;
+	--line-height-tight: 1.3;
+	--p-spacing: 1rem;
+	--layer-popover: 30;
+	--layer-modal: 50;
+	--layer-notice: 60;
+	--layer-menu: 65;
+	--zoom-multiplier: 1;
+	--touch-size-m: 44px;
+}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	transition: none !important;
+	animation: none !important;
+	box-shadow: none !important;
+}
+html,
+body {
+	height: 100%;
+	margin: 0;
+	overflow: hidden;
+	overscroll-behavior: none;
+	background: #fff;
+	color: #000;
+	font: 16px/1.5 var(--font-interface);
+	-webkit-tap-highlight-color: transparent;
+	-webkit-user-select: none;
+	user-select: none;
+}
+input,
+textarea,
+[contenteditable="true"] {
+	-webkit-user-select: text;
+	user-select: text;
+}
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+.svg-icon {
+	width: var(--icon-size);
+	height: var(--icon-size);
+	stroke-width: var(--icon-stroke);
+	display: block;
+}
+button {
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+	min-height: 40px;
+	padding: 0 14px;
+}
+button.mod-cta,
+button.mod-warning {
+	background: #000;
+	color: #fff;
+}
+button:disabled,
+.is-disabled {
+	opacity: 0.35;
+}
+.clickable-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 40px;
+	min-height: 40px;
+	padding: 6px;
+	border: 0;
+	background: transparent;
+	border-radius: var(--radius-s);
+	color: #000;
+}
+.clickable-icon.is-active,
+.canvas-card-menu-button.is-active,
+.canvas-control-item.is-active {
+	background: #000;
+	color: #fff;
+}
+
+/* A pen keeps its own color when it is the one in use: a frame round it, not black on black. */
+body.opc-mod-drawing .opc-ink-pen.is-active {
+	background: #fff;
+	color: var(--swatch);
+	outline: 3px solid #000;
+	outline-offset: -3px;
+}
+body.opc-mod-drawing .opc-ink-swatch {
+	min-height: 0;
+	width: 32px;
+	height: 32px;
+	border: 1.5px solid #000;
+}
+body.opc-mod-drawing .opc-ink-pop {
+	max-height: calc(100vh - 130px);
+}
+
+/* the list of sheets, the sheet */
+.app-root,
+.app-sheet,
+.app-leaf,
+.workspace-leaf-content,
+.view-content {
+	height: 100%;
+}
+.app-home {
+	height: 100%;
+	overflow: auto;
+	padding: 28px max(24px, calc(50% - 380px));
+}
+.app-home h1 {
+	margin: 0 0 20px;
+	font-size: 28px;
+	line-height: 1.2;
+}
+.app-actions,
+.app-choices {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-bottom: 20px;
+}
+.app-choices {
+	flex-direction: column;
+	margin: 16px 0 0;
+}
+.app-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	min-height: 48px;
+	padding: 8px 18px;
+}
+.app-item {
+	display: flex;
+	align-items: center;
+	border-top: 1.5px solid #000;
+}
+.app-item-main {
+	flex: 1;
+	min-width: 0;
+	padding: 14px 4px;
+}
+.app-item-name {
+	font-size: 18px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.app-item-info,
+.app-empty {
+	font-size: 14px;
+}
+.app-version {
+	margin-top: 32px;
+	font-size: 12px;
+}
+.app-icon {
+	min-width: 48px;
+	min-height: 48px;
+}
+.app-input {
+	width: 100%;
+	min-height: 48px;
+	padding: 0 12px;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+}
+.app-sheet,
+body.is-sheet .app-home {
+	display: none;
+}
+body.is-sheet .app-sheet {
+	display: flex;
+	flex-direction: column;
+}
+.app-bar {
+	display: flex;
+	align-items: center;
+	flex: none;
+	height: 48px;
+	border-bottom: 1.5px solid #000;
+	background: #fff;
+}
+.app-name {
+	flex: 1;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.app-leaf {
+	flex: 1;
+	min-height: 0;
+	height: auto;
+}
+
+/* what Obsidian's own styles do for the board and its bars */
+.canvas-wrapper {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	touch-action: none;
+	background: #fff;
+}
+.canvas-wrapper > .canvas {
+	visibility: hidden;
+	pointer-events: none;
+	position: absolute;
+	top: 0;
+	left: 0;
+}
+.canvas-node {
+	position: absolute;
+}
+.canvas-edges {
+	position: absolute;
+	overflow: visible;
+}
+.canvas-menu-container {
+	display: none;
+}
+.canvas-controls {
+	position: absolute;
+	top: 8px;
+	inset-inline-end: 8px;
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.canvas-control-group {
+	display: flex;
+	flex-direction: column;
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+	overflow: hidden;
+}
+.canvas-control-group:empty {
+	display: none;
+}
+.canvas-control-item,
+.canvas-card-menu-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	min-width: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+.canvas-card-menu {
+	position: absolute;
+	bottom: 10px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 20;
+	display: flex;
+	max-width: calc(100% - 20px);
+	overflow-x: auto;
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+}
+/* closing the paper would leave an empty board: the app is the paper */
+.opc-paper-control {
+	display: none !important;
+}
+
+/* menus, windows, notices, the drawer of the pages index */
+.menu-back,
+.modal-container {
+	position: fixed;
+	inset: 0;
+	z-index: var(--layer-menu);
+}
+.menu {
+	position: absolute;
+	min-width: 220px;
+	max-width: min(420px, calc(100vw - 8px));
+	max-height: calc(100vh - 8px);
+	overflow: auto;
+	padding: 4px;
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+}
+.menu-item {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 44px;
+	padding: 6px 10px;
+}
+.menu-item:active {
+	background: #000;
+	color: #fff;
+}
+.menu-item.is-label {
+	opacity: 1;
+	font-weight: 600;
+	min-height: 32px;
+}
+.menu-item-title {
+	flex: 1;
+}
+.menu-item-icon {
+	width: 22px;
+	min-height: 1px;
+}
+.menu-separator {
+	border-top: 1.5px solid #000;
+	margin: 4px 0;
+}
+.modal-container {
+	z-index: var(--layer-modal);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.modal {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	width: min(620px, calc(100vw - 24px));
+	max-height: calc(100vh - 24px);
+	padding: 20px;
+	background: #fff;
+	border: 2px solid #000;
+	border-radius: var(--radius-l);
+}
+.modal-content {
+	overflow: auto;
+	min-height: 0;
+}
+.modal-title {
+	font-size: 20px;
+	font-weight: 600;
+	padding-inline-end: 44px;
+	margin-bottom: 10px;
+}
+.modal-close-button {
+	position: absolute;
+	top: 8px;
+	inset-inline-end: 8px;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+}
+.app-drawer {
+	position: fixed;
+	inset: 0 auto 0 0;
+	z-index: 40;
+	width: min(380px, 85vw);
+	padding: 52px 8px 8px;
+	overflow: auto;
+	background: #fff;
+	border-inline-end: 2px solid #000;
+}
+.notice-container {
+	position: fixed;
+	top: 56px;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: var(--layer-notice);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: min(460px, calc(100vw - 24px));
+	pointer-events: none;
+}
+.notice {
+	pointer-events: auto;
+	padding: 10px 14px;
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-m);
+}
+.setting-item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 10px 0;
+	border-top: 1px solid #000;
+}
+.setting-item-info {
+	flex: 1 1 200px;
+}
+.setting-item-control {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.setting-item-description {
+	font-size: 13px;
+}
+.setting-item-heading {
+	font-weight: 600;
+}
+.dropdown,
+.setting-item-control input[type="text"],
+.setting-item-control input[type="number"] {
+	min-height: 40px;
+	padding: 0 8px;
+	background: #fff;
+	border: 1.5px solid #000;
+	border-radius: var(--radius-s);
+}
+input[type="checkbox"] {
+	width: 24px;
+	height: 24px;
+	accent-color: #000;
+}
+input[type="range"] {
+	accent-color: #000;
+}
+input[type="color"] {
+	min-width: 40px;
+	height: 36px;
+}

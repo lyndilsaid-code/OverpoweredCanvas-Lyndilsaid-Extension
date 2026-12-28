@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - "boox-pencil/**"
+      - "src/modules/drawing/**"
+      - "src/modules/infinite-paper/**"
       - ".github/workflows/boox-pencil.yml"
 
 permissions:
@@ -26,6 +28,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.14.3
+      # The page: the plugin's own code, built into the app.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: .
+      - run: npm ci && node build.mjs
+        working-directory: boox-pencil/web
       # The same test key each time, or Android refuses to update the app over the older one.
       - uses: actions/cache@v4
         with:

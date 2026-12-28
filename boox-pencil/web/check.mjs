@@ -1,0 +1,242 @@
+/** Opens the built page in Chromium as a tablet would and uses it with a pen. `node check.mjs [folder of screenshots]` */
+import { createRequire } from "node:module";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const { chromium } = createRequire(import.meta.url)("playwright");
+const shots = process.argv[2];
+if (shots) await mkdir(shots, { recursive: true });
+const built = process.env.APP_DIR ?? join(here, "../app/src/main/assets/web");
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 936, height: 702 }, hasTouch: true, locale: "it-IT" });
+const page = await context.newPage();
+page.setDefaultTimeout(4000);
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+// The Android side, as far as the page sees it.
+await page.addInitScript(() => {
+	const store = {};
+	const vault = (window.vault = {});
+	window.inkSaid = [];
+	window.Native = {
+		list: () => JSON.stringify(Object.keys(store)),
+		read: (id) => store[id] ?? "",
+		write: (id, t) => ((store[id] = t), true),
+		remove: (id) => void delete store[id],
+		pick: () => {},
+		saveAs: (name, text) => {
+			vault[`uri:${name}`] = text;
+			setTimeout(() => window.appHost.saved(`uri:${name}`, name), 10);
+		},
+		readLink: (u) => vault[u] ?? "",
+		writeLink: (u, t) => ((vault[u] = t), true),
+		share: () => {},
+		fastInk: () => true,
+		ink: (s) => window.inkSaid.push(JSON.parse(s)),
+		refresh: () => {},
+		version: () => "0.3",
+	};
+});
+await page.goto(`file://${join(built, "index.html")}`);
+await page.waitForFunction(() => window.appReady, null, { timeout: 15000 });
+
+let failed = 0;
+const step = async (name, run) => {
+	let wrong;
+	try {
+		wrong = await run();
+	} catch (e) {
+		wrong = String(e?.message ?? e);
+	}
+	if (!wrong && errors.length) wrong = `errors: ${errors.join(" | ").slice(0, 900)}`;
+	errors.length = 0;
+	if (wrong) failed++;
+	console.log(`${wrong ? "FAIL" : "PASS"}  ${name}${wrong ? `\n      ${wrong}` : ""}`);
+	if (shots) await page.screenshot({ path: join(shots, `${name.replace(/[^a-z0-9]+/gi, "-").slice(0, 40)}.png`) });
+};
+const cdp = await context.newCDPSession(page);
+/** A stroke of the pen through the points. */
+const pen = async (points) => {
+	const at = (type, [x, y], buttons) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1, pointerType: "pen", force: 0.5 });
+	await at("mousePressed", points[0], 1);
+	for (let i = 1; i < points.length; i++)
+		for (let k = 1; k <= 5; k++) await at("mouseMoved", [points[i - 1][0] + ((points[i][0] - points[i - 1][0]) * k) / 5, points[i - 1][1] + ((points[i][1] - points[i - 1][1]) * k) / 5], 1);
+	await at("mouseReleased", points.at(-1), 0);
+	await page.waitForTimeout(250);
+};
+const data = () => page.evaluate(() => window.appTest.view.canvas.getData());
+const strokes = (d) => d.nodes.flatMap((n) => n["x-opc"]?.strokes ?? []).length;
+const press = (label) => page.locator(`[aria-label="${label}"]:visible`).first().click();
+
+await step("home shows", async () => ((await page.locator(".app-home h1").textContent()) === "I miei fogli" ? "" : "no title"));
+await step("new sheet opens in the paper", async () => {
+	await page.getByText("Nuovo foglio").click();
+	await page.waitForTimeout(500);
+	return (await page.locator(".opc-paper").count()) ? "" : "no paper";
+});
+await step("pen draws", async () => {
+	if (!(await page.locator(".opc-ink-toolbar:visible").count())) await page.locator(".opc-card-drawing:visible, [aria-label='Draw']:visible").first().click();
+	await page.waitForTimeout(200);
+	await pen([[250, 300], [350, 350], [300, 420], [420, 450]]);
+	const n = strokes(await data());
+	return n === 1 ? "" : `${n} strokes: ${JSON.stringify(await data()).slice(0, 300)}`;
+});
+await step("fast ink told", async () => {
+	await page.waitForTimeout(200);
+	const last = await page.evaluate(() => window.inkSaid.at(-1));
+	return last?.on && last.width > 0 && last.out.length > 1 ? "" : JSON.stringify(last);
+});
+await step("a tap on the pen in use opens its panel", async () => {
+	await page.locator(".opc-ink-pen.is-active").click();
+	await page.waitForTimeout(150);
+	const parts = await page.locator(".opc-ink-pen-panel .opc-ink-part-title").allTextContents();
+	return parts.length === 5 ? "" : JSON.stringify(parts);
+});
+await step("fast ink off while a panel covers the page", async () => {
+	const last = await page.evaluate(() => window.inkSaid.at(-1));
+	return last && (!last.on || last.out.length > 2) ? "" : JSON.stringify(last);
+});
+await step("pencil, width on the paper", async () => {
+	await page.locator(".opc-ink-type", { hasText: "Pencil" }).click();
+	await page.locator(".opc-ink-choice button").nth(1).click();
+	await page.waitForTimeout(150);
+	return (await page.locator(".opc-ink-choice button.is-active").textContent()) === "Fixed on the paper" ? "" : "not kept";
+});
+await step("more options in parts", async () => {
+	await page.mouse.click(600, 600);
+	await page.locator('[aria-label="More options"]').click();
+	return (await page.locator(".opc-ink-more .opc-ink-part").count()) === 3 ? "" : "parts";
+});
+const differ = (a, b) => {
+	const [p, q] = [JSON.stringify(a) ?? "", JSON.stringify(b) ?? ""];
+	let i = 0;
+	while (i < p.length && p[i] === q[i]) i++;
+	return `${p.slice(Math.max(0, i - 40), i + 60)} → ${q.slice(Math.max(0, i - 40), i + 60)}`;
+};
+const camera = () => page.evaluate(() => window.paperOf().state().cam);
+await page.evaluate(async () => {
+	window.paperOf = () => window.appTest.paper();
+});
+await step("very deep zoom keeps drawing", async () => {
+	await page.mouse.click(600, 600);
+	const before = (await camera()).z;
+	const count = strokes(await data());
+	for (let i = 0; i < 60; i++) await page.evaluate(() => window.paperOf().zoomAt(1.6, 450, 380));
+	await page.waitForTimeout(300);
+	await pen([[300, 300], [500, 340], [420, 480]]);
+	const depth = await page.evaluate(() => window.paperOf().zoomLog10());
+	const now = strokes(await data());
+	return depth > 11 && now === count + 1 ? "" : `10^${depth}, strokes ${count} → ${now}, from ${before}`;
+});
+await step("undo takes the deep stroke back, redo brings it", async () => {
+	const n = strokes(await data());
+	await page.locator(".app-steps .canvas-control-item").first().click();
+	await page.waitForTimeout(200);
+	const u = strokes(await data());
+	await page.locator(".app-steps .canvas-control-item").nth(1).click();
+	await page.waitForTimeout(200);
+	return u === n - 1 && strokes(await data()) === n ? "" : `${n} → ${u}`;
+});
+await step("page format", async () => {
+	await page.evaluate(() => window.paperOf().fitAll());
+	await page.locator('.canvas-card-menu [aria-label="Page format"], .canvas-card-menu .opc-paper-item:has(.lucide-file-text)').first().click();
+	await page.waitForTimeout(300);
+	return (await page.locator(".modal").count()) ? "" : "no window";
+});
+await step("sheet chosen", async () => {
+	const texts = await page.locator(".modal button, .modal select").allTextContents();
+	const cta = page.locator(".modal button.mod-cta").first();
+	if (await cta.count()) await cta.click();
+	else return JSON.stringify(texts);
+	await page.waitForTimeout(500);
+	const d = await data();
+	return d["x-opc"]?.paper ? "" : JSON.stringify(d["x-opc"]);
+});
+await step("a stroke past the sheet's edge asks for a new page", async () => {
+	await page.locator(".modal-close-button").click({ timeout: 300 }).catch(() => {});
+	await page.evaluate(() => window.paperOf().fitAll());
+	await page.waitForTimeout(700);
+	await page.evaluate(() => window.paperOf().zoomAt(0.25, 300, 200));
+	await page.waitForTimeout(200);
+	const box = await page.evaluate(() => {
+		const p = window.paperOf();
+		const s = p.sheets[0];
+		const r = p.el.getBoundingClientRect();
+		const x = (v) => (v - p.cam.cx) * p.cam.z + r.left + r.width / 2;
+		return { left: x(s.x), right: x(s.x + s.width) };
+	});
+	const y = 330;
+	await pen([[box.right - 120, y], [box.right - 40, y + 10], [box.right + 40, y + 15]]);
+	await page.waitForTimeout(600);
+	return (await page.locator(".opc-paper-ask").count()) ? "" : `no question ${JSON.stringify(box)}`;
+});
+await step("the page is made and opened", async () => {
+	await page.locator(".opc-paper-ask button", { hasText: /link|new page/i }).first().click({ timeout: 2000 });
+	await page.waitForTimeout(200);
+	const name = page.locator(".modal input").first();
+	if (await name.count()) {
+		await name.fill("Dettagli");
+		await page.locator(".modal button.mod-cta").first().click();
+	}
+	await page.waitForTimeout(700);
+	const d = await data();
+	return (d["x-opc"]?.pages ?? []).length || d.nodes.some((n) => n["x-opc"]?.page) ? "" : JSON.stringify(d["x-opc"]);
+});
+await step("sent to Obsidian as a new note", async () => {
+	await page.locator(".app-bar button").last().click();
+	await page.locator(".menu-item", { hasText: "Salva come nuova nota" }).click();
+	await page.waitForTimeout(200);
+	const same = await page.evaluate(() => {
+		const { view, files } = window.appTest;
+		return Object.values(window.vault)[0] === files.read(view.file);
+	});
+	return same ? "" : "other text";
+});
+await step("a change in Obsidian too: asks", async () => {
+	await pen([[300, 300], [330, 340]]);
+	await page.evaluate(() => {
+		const k = Object.keys(window.vault)[0];
+		const d = JSON.parse(window.vault[k]);
+		d.nodes.push({ id: "fromvault", type: "text", text: "Vault", x: 0, y: 0, width: 200, height: 60 });
+		window.vault[k] = JSON.stringify(d);
+	});
+	await page.locator(".app-bar button").last().click();
+	await page.locator(".menu-item", { hasText: "Invia a Foglio" }).click();
+	await page.waitForTimeout(150);
+	const n = await page.locator(".modal .app-choices button").count();
+	await page.locator(".modal .app-choices button").nth(1).click();
+	await page.waitForTimeout(400);
+	const d = await data();
+	return n === 4 && d.nodes.some((x) => x.id === "fromvault") ? "" : `${n} choices`;
+});
+if (process.env.NOTE) {
+	const text = await readFile(process.env.NOTE, "utf8");
+	await step("a real note comes back whole", async () => {
+		await page.evaluate((t) => ((window.vault["uri:real"] = t), window.appHost.picked("uri:real", "Real.canvas", t)), text);
+		await page.waitForTimeout(2500);
+		if (!(await page.locator(".opc-ink-toolbar:visible").count())) await page.locator(".opc-card-drawing").click();
+		await page.waitForTimeout(200);
+		await pen([[300, 300], [330, 340], [360, 300]]);
+		await page.waitForTimeout(1200);
+		const back = JSON.parse(await page.evaluate(() => window.appTest.files.read(window.appTest.view.file)));
+		const from = JSON.parse(text);
+		const wrong = [];
+		for (const kind of ["nodes", "edges"]) {
+			const now = new Map(back[kind].map((x) => [x.id, x]));
+			for (const x of from[kind]) {
+				const y = now.get(x.id);
+				if (!y) wrong.push(`${kind} ${x.id} lost`);
+				else for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) if (JSON.stringify(x[k]) !== JSON.stringify(y[k])) wrong.push(`${x.id}.${k}: ${differ(x[k], y[k])}`);
+			}
+		}
+		for (const k of Object.keys(from)) if (k !== "nodes" && k !== "edges" && JSON.stringify(from[k]) !== JSON.stringify(back[k])) wrong.push(`root ${k}`);
+		console.log(`      ${from.nodes.length} cards, ${from.edges.length} connectors, ${back.nodes.length - from.nodes.length} new`);
+		return wrong.length ? `${wrong.length} differences: ${wrong.slice(0, 8).join("; ")}` : "";
+	});
+}
+await browser.close();
+console.log(failed ? `\n${failed} failed` : "\nall passed");
+process.exit(failed ? 1 : 0);

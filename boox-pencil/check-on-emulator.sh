@@ -63,7 +63,26 @@ says Ridisegnato
 tap Info
 says Android
 # Screens F and G and modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
+# The sheets: a new one, a stroke, a zoom with two taps on +, out of the app and back.
+adb shell am start -W -n $APP/.PaperActivity
+sleep 8
+shot 8-sheets
+where
+tap "Nuovo foglio"; tap "New sheet"
+sleep 2
+shot 9-sheet
+pen 60 300 240 330 500
+pen 60 400 240 380 700
+sleep 2
+shot 10-sheet-strokes
+adb shell am force-stop $APP
+adb shell am start -W -n $APP/.PaperActivity
+sleep 6
+shot 11-sheets-again
+where
+adb shell run-as $APP sh -c "'cat files/notes/*.canvas'" | grep -o '"tool":"[a-z]*"' | sort | uniq -c | sed 's/^/KEPT: /'
 adb logcat -d > shots/log.txt
+grep -E " [WE] Fogli| chromium.*(rror|CONSOLE)" shots/log.txt | cut -c1-300 | head -30
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
 grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
 exit 0

@@ -1300,14 +1300,6 @@ export class InfinitePaper {
 			}, this.schemaOn);
 			// Its tools are on the schema bar at the top (15 Dec 21:00: not in the bottom bar).
 		});
-		// The pen's size: the same on screen at every zoom, or kept on the paper (zooming in, it looks bigger).
-		item("penLock", false, () => {
-		const fixed = this.penFixed();
-		button(fixed ? "lock" : "lock-open", t(fixed ? "infinitePaper.penFixed.on" : "infinitePaper.penFixed"), () => {
-			this.setPenFixed(!fixed);
-			new Notice(t(fixed ? "infinitePaper.penFixed.offDone" : "infinitePaper.penFixed.onDone"));
-		}, fixed);
-		});
 		// Sheets of paper: turn them (the last "next" adds one), and the page format.
 		item("sheets", false, () => {
 		this.sheetLabel = null;
@@ -6493,6 +6485,7 @@ export class InfinitePaper {
 			},
 			scale: () => this.cam.z,
 			penScale: () => this.penScale(),
+			widthOnPaper: { get: () => this.penFixed(), set: (on) => this.setPenFixed(on) },
 			inkScale: () => inkBucket(this.cam.z),
 			layerFrame: () => this.preview?.frame ?? { x: this.cam.cx, y: this.cam.cy, s: inkBucket(this.cam.z) },
 			placePreview: (svg, layer, x, y) => {

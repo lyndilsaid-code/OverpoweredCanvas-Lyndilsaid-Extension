@@ -15,7 +15,7 @@ import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
-import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
+import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, upgradeBar, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError, logTrace } from "../../core/log";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
@@ -219,6 +219,7 @@ class InkSession {
 			},
 			close: () => this.onClose(),
 			colorName: (color) => colorName(ctx.t, color),
+			...(surface.widthOnPaper ? { widthOnPaper: surface.widthOnPaper } : {}),
 			hiddenTools: surface.inkOnly ? ["line", "arrow"] : [],
 			// Handwriting → text makes a card on the board: not offered in other views (nor strokes
 			// put into a new card, which the other views would not show).
@@ -921,14 +922,18 @@ export const drawingModule = defineModule<DrawingSettings>({
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
-		return {
+		const out: DrawingSettings = {
 			...s,
 			pressure: typeof s.pressure === "boolean" ? s.pressure : defaults.pressure,
 			pens: sanitizePens((raw as { pens?: unknown } | undefined)?.pens, defaults.pens),
 			penKind: (PEN_KINDS as readonly string[]).includes(s.penKind) ? s.penKind : defaults.penKind,
 			barOrder: strs(s.barOrder) ?? [],
 			barHidden: s.barHidden === null ? null : strs(s.barHidden),
+			penAt: Number.isInteger(s.penAt) ? s.penAt : -1,
 		};
+		// Nothing stored yet: the defaults are already the new bar.
+		const stored = raw as { barVersion?: unknown } | undefined;
+		return stored && Object.keys(stored).length ? upgradeBar(out, stored.barVersion) : out;
 	},
 
 	enable(ctx) {

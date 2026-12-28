@@ -1,0 +1,87 @@
+/**
+ * Tells the Android side what the Boox's own fast ink must do: with which pen, how wide on screen,
+ * in which part of the screen, and when to stop. The page always draws and saves the stroke itself;
+ * the fast ink only covers the wait until it shows.
+ *
+ * It is off whenever it could draw what is not a stroke: another tool, a menu or window open, a bar
+ * under the pen (bars are left out of its area).
+ */
+import { inkHost } from "../../../src/modules/drawing/api";
+import type { DrawingSettings, PenTool } from "../../../src/modules/drawing/toolbar";
+import type { CanvasLike } from "../../../src/internals/types";
+import { over } from "./obsidian";
+
+export interface NativeInk {
+	/** True on a Boox whose fast ink answers. */
+	fastInk(): boolean;
+	/** What to do from now on, as JSON (InkState). */
+	ink(state: string): void;
+	/** The page changed without the pen (undo, a button): the fast ink on screen gives way to it. */
+	refresh(): void;
+}
+export interface InkState {
+	on: boolean;
+	/** Parts of the page in screen pixels: [left, top, right, bottom]. */
+	area?: number[];
+	/** Bars and buttons over the page. */
+	out?: number[][];
+	pen?: string;
+	/** Width on screen, pixels. */
+	width?: number;
+	/** 0–1 of black, for pens that are lighter. */
+	color?: string;
+}
+const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
+/** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
+const WIDEST = 90;
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-paper-sel, .notice";
+
+const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
+
+export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
+	if (!native?.ink) return;
+	let last = "";
+	const state = (): InkState => {
+		const c = canvas();
+		const s = settings();
+		if (!c || !s || over.size > 0 || c.readonly || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit") || !inkHost.api?.active(c) || !PENS.includes(s.tool)) return { on: false };
+		const surface = inkSurfaceOf(c);
+		if (!surface) return { on: false };
+		const px = window.devicePixelRatio || 1;
+		const width = s.sizes[s.tool as PenTool] * surface.scale() * (surface.penScale?.() ?? 1) * px;
+		if (!(width > 0) || width > WIDEST) return { on: false };
+		const box = (el: Element) => {
+			const r = el.getBoundingClientRect();
+			return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));
+		};
+		const out = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
+		return { on: true, area: box(c.wrapperEl), out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color };
+	};
+	const tell = () => {
+		const now = JSON.stringify(state());
+		if (now === last) return;
+		last = now;
+		native.ink!(now);
+	};
+	// Asked often rather than from every place that could change it: a press, a menu, a zoom.
+	window.setInterval(tell, 120);
+	for (const type of ["pointerup", "click"])
+		window.addEventListener(type, (e) => {
+			window.setTimeout(tell, 0);
+			// After what the button does is drawn.
+			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 60);
+		}, true);
+}
+
+/** The surface the pen is on now (the paper's), noted as the drawing module gets it. */
+const surfaces = new WeakMap<object, { scale(): number; penScale?(): number }>();
+export function watchSurfaces(): void {
+	const api = inkHost.api;
+	if (!api) return;
+	const start = api.start.bind(api);
+	api.start = (canvas, surface, onEnd) => {
+		surfaces.set(canvas, surface);
+		start(canvas, surface, onEnd);
+	};
+}
+const inkSurfaceOf = (canvas: CanvasLike) => surfaces.get(canvas);

@@ -1,0 +1,15 @@
+{
+	"name": "boox-paper-web",
+	"private": true,
+	"type": "module",
+	"description": "The plugin's Infinite paper outside Obsidian, for the Boox app.",
+	"scripts": {
+		"build": "node build.mjs",
+		"check": "node check.mjs"
+	},
+	"dependencies": {
+		"dompurify": "^3.2.0",
+		"lucide-static": "^0.460.0",
+		"marked": "^14.1.0"
+	}
+}
