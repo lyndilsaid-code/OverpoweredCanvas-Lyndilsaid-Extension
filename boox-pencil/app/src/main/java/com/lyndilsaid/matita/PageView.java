@@ -8,6 +8,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Process;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
@@ -32,7 +33,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	/** A post needs this long to reach the panel before the firmware may draw again. */
 	private static final long SETTLE_MS = 500;
 
-	private final HandlerThread thread = new HandlerThread("page", Thread.MAX_PRIORITY);
+	private final HandlerThread thread = new HandlerThread("page", Process.THREAD_PRIORITY_URGENT_DISPLAY);
 	private final Handler page;
 	private final Handler main = new Handler();
 	private final OnyxInk onyx;
@@ -44,9 +45,12 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private Bitmap charcoal;
 	private Canvas charcoalCanvas;
 	private int[] pixels = new int[0];
+	private int[] before = new int[0];
 	private final List<Stroke> strokes = new ArrayList<>();
 	private Stroke current;
 	private boolean currentLive;
+	/** What the firmware's layer shows of this stroke and the page does not yet. */
+	private Area onLayer = new Area();
 	private Paper paper = new Paper(0.5f, 1);
 	private boolean mono = true;
 
@@ -55,6 +59,8 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	private volatile PencilSettings pencil = new PencilSettings();
 	private volatile int mode = OURS;
+	private volatile int screen;
+	private int opening;
 	private boolean stylusSeen;
 	private int activePointer = -1;
 
@@ -108,13 +114,19 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	}
 
 	void setMode(int mode, int screen) {
+		if (this.mode != mode || this.screen != screen) forgetTimes();
 		this.mode = mode;
+		this.screen = screen;
 		if (onyx == null) return;
-		onyx.close();
+		pause();
 		onyx.setScreen(mode == OURS ? screen : 0);
-		if (mode != OURS && getWidth() > 0) {
+		if (needsPen() && getWidth() > 0) {
+			int turn = ++opening;
 			showThen(() -> {
-				if (this.mode != OURS && isAttachedToWindow()) onyx.open(liveWidth());
+				// Something else came in between: a pause, or another mode.
+				if (turn != opening || !isAttachedToWindow()) return;
+				if (this.mode == OURS) onyx.setFast(OnyxInk.isFast(this.screen));
+				if (this.mode != OURS || OnyxInk.isDirect(this.screen)) onyx.open(liveWidth(), this.mode != OURS);
 			});
 		} else {
 			page.post(() -> show(null));
@@ -123,11 +135,24 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	/** Buttons and panels need the panel to refresh normally: the firmware lets go of it. */
 	void pause() {
-		if (onyx != null) onyx.close();
+		opening++;
+		if (onyx == null) return;
+		onyx.close();
+		onyx.setFast(false);
 	}
 
 	void resume() {
-		if (onyx != null && mode != OURS && !onyx.isOpen()) setMode(mode, 0);
+		if (onyx != null && needsPen() && !onyx.isOpen()) setMode(mode, screen);
+	}
+
+	/** The mode asks more of the Boox than showing what we draw. */
+	private boolean needsPen() {
+		return mode != OURS || OnyxInk.isFast(screen);
+	}
+
+	/** Our own stroke, with the pen read directly. */
+	private boolean direct() {
+		return onyx != null && mode == OURS && onyx.isOpen();
 	}
 
 	private float liveWidth() {
@@ -193,12 +218,17 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		return sorted[n / 2];
 	}
 
+	/** The times are those of the mode and screen in use. */
+	private synchronized void forgetTimes() {
+		Arrays.fill(timeCount, 0);
+	}
+
 	private synchronized void note(int part, long ms) {
 		times[part][timeCount[part]++ % times[part].length] = ms;
 	}
 
 	void release() {
-		if (onyx != null) onyx.close();
+		pause();
 		thread.quitSafely();
 	}
 
@@ -236,7 +266,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	@Override
 	public void surfaceDestroyed(SurfaceHolder holder) {
-		if (onyx != null) onyx.close();
+		pause();
 	}
 
 	// ---- the pen
@@ -244,7 +274,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	/** Android's pen or finger: every device in mode 1. */
 	@Override
 	public boolean onTouchEvent(MotionEvent e) {
-		if (mode != OURS && onyx != null) return true;
+		if (onyx != null && (mode != OURS || onyx.isOpen())) return true;
 		int action = e.getActionMasked();
 		int index = e.getActionIndex();
 		boolean stylus = e.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS;
@@ -288,7 +318,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		queue(phase, x, y, Math.min(1, p), tilt, azimuth, time);
 	}
 
-	/** The Boox's own pen reader: modes 2 and 3. */
+	/** The Boox's own pen reader: modes 2 and 3, and mode 1 when it reads the pen directly. */
 	@Override
 	public void onPen(int phase, float x, float y, float pressure, float tilt, float azimuth) {
 		if (phase == 0) strokesFromBoox++;
@@ -340,22 +370,27 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 					if (!current.onyx) {
 						// Piece by piece: one box around a long slanted line would be mostly empty paper.
 						Area piece = engine.add(q[1], q[2], q[3], q[4], q[5]);
-						paint(piece);
-						dirty.add(piece);
+						dirty.add(paint(piece));
 					}
 				}
 			} else {
 				finish(dirty);
+				dirty.add(onLayer);
+				onLayer = new Area();
 				show = true;
 			}
 		}
 		if (dirty.isEmpty()) return;
 		long drawn = SystemClock.uptimeMillis();
 		// With the firmware's ink on top, ours waits underneath until the panel shows the page.
-		if (currentLive || show) show(new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom));
+		Rect area = new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom);
+		// On the firmware's layer the page itself is only needed once the pen lifts.
+		boolean layered = !show && currentLive && direct() && OnyxInk.isLayer(screen) && layer(area);
+		if (layered) onLayer.add(dirty);
+		else if (show || currentLive) show(area);
 		if (currentLive) {
 			long end = SystemClock.uptimeMillis();
-			note(0, (long) batch.get(0)[6]);
+			if (!direct()) note(0, (long) batch.get(0)[6]);
 			note(1, start - queued);
 			note(2, drawn - start);
 			note(3, end - drawn);
@@ -385,8 +420,38 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		paint(0, 0, engine.width, engine.height);
 	}
 
-	private void paint(Area a) {
-		if (!a.isEmpty()) paint(a.left, a.top, a.right, a.bottom);
+	/**
+	 * Paints an area and returns the smaller one where a pixel really changed. The panel makes an
+	 * update wait for an earlier one it overlaps, so along a stroke the areas must not overlap.
+	 */
+	private Area paint(Area a) {
+		Area changed = new Area();
+		if (a.isEmpty()) return changed;
+		int w = a.right - a.left;
+		int h = a.bottom - a.top;
+		if (before.length < w * h) before = new int[w * h];
+		ours.getPixels(before, 0, w, a.left, a.top, w, h);
+		paint(a.left, a.top, a.right, a.bottom);
+		int l = w;
+		int r = -1;
+		int t = h;
+		int b = -1;
+		for (int y = 0, i = 0; y < h; y++) {
+			for (int x = 0; x < w; x++, i++) {
+				if (before[i] == pixels[i]) continue;
+				if (x < l) l = x;
+				if (x > r) r = x;
+				if (y < t) t = y;
+				b = y;
+			}
+		}
+		if (r >= 0) changed.add(a.left + l, a.top + t, a.left + r + 1, a.top + b + 1);
+		return changed;
+	}
+
+	/** Gives an area to the firmware's own layer; false when this Boox does not take it. */
+	private boolean layer(Rect area) {
+		return onyx.drawOnLayer(Bitmap.createBitmap(ours, area.left, area.top, area.width(), area.height()), area.left, area.top);
 	}
 
 	/** Copies an area of the pencil's page into its picture. */
@@ -408,6 +473,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			return;
 		}
 		if (c == null) return;
+		if (direct()) onyx.letThrough();
 		try {
 			c.drawBitmap(ours, 0, 0, null);
 			c.drawBitmap(charcoal, 0, 0, null);

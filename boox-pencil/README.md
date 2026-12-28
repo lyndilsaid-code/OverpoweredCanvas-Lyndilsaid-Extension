@@ -6,7 +6,9 @@ part of the plugin and shares no code or files with it. Written for a Note Air 2
 and white); the minimum is Android 9.
 
 - **Mode 1, ours:** the app draws the live stroke, black points only. The stroke under the pen is the
-  final one, by construction (`PencilEngineTest`). "Schermo A-D" picks how the panel refreshes it.
+  final one, by construction (`PencilEngineTest`). "Schermo A-G" picks how it gets to the panel:
+  A-D are refresh modes; E adds the panel's fastest state; F also reads the pen directly, past
+  Android; G also hands the stroke to the firmware's own ink layer. Info says whether G was taken.
 - **Mode 2, Boox:** the firmware draws the live stroke, Onyx's own charcoal the saved one.
 - **Mode 3, mixed:** the firmware draws the live stroke, our pencil the saved one.
 

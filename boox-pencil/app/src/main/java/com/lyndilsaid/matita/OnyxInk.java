@@ -1,10 +1,12 @@
 package com.lyndilsaid.matita;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.Log;
@@ -39,13 +41,24 @@ final class OnyxInk {
 
 	private static final String TAG = "Matita";
 	/** The update modes to compare for our own live drawing; null = the tablet's default. */
-	private static final String[] SCREENS = { "HAND_WRITING_REPAINT_MODE", "DU", "ANIMATION_MONO", null };
+	private static final String[] SCREENS = {
+		"HAND_WRITING_REPAINT_MODE", "DU", "ANIMATION_MONO", null,
+		"ANIMATION_X", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE"
+	};
+	/** From here on: the whole panel in its fastest state while the pen is in use. */
+	private static final int FAST = 4;
+	/** From here on: the pen is read straight from the digitizer, not through Android. */
+	private static final int DIRECT = 5;
+	/** Our stroke is given to the layer where the firmware draws its own ink. */
+	private static final int LAYER = 6;
 
 	private final View view;
 	private final Listener listener;
 	private TouchHelper helper;
 	private float maxPressure = 4096;
-	private boolean open;
+	private volatile boolean open;
+	private boolean fast;
+	private String layer = "";
 	private String error = "";
 
 	static boolean isBoox() {
@@ -67,6 +80,23 @@ final class OnyxInk {
 		return error;
 	}
 
+	static boolean isFast(int screen) {
+		return screen >= FAST;
+	}
+
+	static boolean isDirect(int screen) {
+		return screen >= DIRECT;
+	}
+
+	static boolean isLayer(int screen) {
+		return screen >= LAYER;
+	}
+
+	/** What the firmware answered to our own ink; empty before the first try. */
+	String layer() {
+		return layer;
+	}
+
 	float maxPressure() {
 		return maxPressure;
 	}
@@ -84,8 +114,46 @@ final class OnyxInk {
 		});
 	}
 
-	/** Lets the firmware draw the pen on the page, as charcoal of this width in pixels. */
-	void open(float width) {
+	/**
+	 * The panel's fastest state. It holds for the whole tablet and buttons may stop refreshing, so
+	 * it must end whenever the page is left.
+	 */
+	void setFast(boolean on) {
+		if (fast == on) return;
+		fast = on;
+		guard("scheme " + on, () -> EpdController.setDisplayScheme(on ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
+		guard("turbo " + on, () -> EpdController.setEpdTurbo(on ? 100 : 0));
+		guard("transient " + on, () -> {
+			if (on) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
+			else EpdController.clearTransientUpdate(true);
+		});
+	}
+
+	/** Lets a post through while the pen is read directly: the panel may ignore it otherwise. */
+	void letThrough() {
+		guard("post", () -> {
+			EpdController.enablePost(view, 0);
+			EpdController.enablePost(view, 1);
+		});
+	}
+
+	/** Puts a piece of our stroke where the firmware draws; false when it does not take it. */
+	boolean drawOnLayer(Bitmap piece, int x, int y) {
+		boolean[] done = new boolean[1];
+		guard("layer", () -> {
+			int[] at = new int[2];
+			view.getLocationOnScreen(at);
+			done[0] = EpdController.drawScreenHandWritingBitmap(piece, new Point(at[0] + x, at[1] + y));
+		});
+		layer = done[0] ? "sì" : "no";
+		return done[0];
+	}
+
+	/**
+	 * Reads the pen directly. With render, the firmware also draws it on the page, as charcoal of
+	 * this width in pixels.
+	 */
+	void open(float width, boolean render) {
 		guard("open", () -> {
 			if (helper == null) helper = TouchHelper.create(view, callback);
 			Rect page = new Rect(0, 0, view.getWidth(), view.getHeight());
@@ -100,6 +168,7 @@ final class OnyxInk {
 			helper.setStrokeColor(Color.BLACK);
 			helper.setStrokeWidth(width);
 			helper.setRawDrawingEnabled(true);
+			helper.setRawDrawingRenderEnabled(render);
 			// Nothing is swapped when the pen lifts: the firmware's ink stays until the page is shown.
 			helper.setPenUpRefreshEnabled(false);
 			EpdController.enablePost(view, 1);

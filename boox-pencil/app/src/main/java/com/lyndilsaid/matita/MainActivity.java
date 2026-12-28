@@ -263,6 +263,7 @@ public final class MainActivity extends Activity {
 		b.append('\n');
 		if (page.isBoox()) {
 			b.append("Tratti letti dal Boox: ").append(page.strokesFromBoox).append('\n');
+			if (!page.onyx().layer().isEmpty()) b.append("Disegno sul livello del Boox: ").append(page.onyx().layer()).append('\n');
 			String error = page.onyx().error();
 			b.append("Errori: ").append(error.isEmpty() ? "nessuno" : "\n" + error);
 		}
