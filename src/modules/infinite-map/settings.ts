@@ -9,6 +9,8 @@ export interface InfiniteMapSettings {
 	dir: MapDir;
 	/** The maps' layout (a map can have its own, from the map's bar). */
 	shape: MapShape;
+	/** Whether cards with many children spread them (the button on the map's bar). */
+	split: boolean;
 	/** A card with this many children or more spreads them in groups toward more directions (0 = never). */
 	splitFrom: number;
 	/** Children per group when they spread. */
@@ -39,6 +41,7 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	levelStep: 50,
 	dir: "right",
 	shape: "right",
+	split: true,
 	splitFrom: 6,
 	splitPer: 3,
 	penSize: "card",
@@ -80,6 +83,7 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 			const shape = MAP_SHAPES.includes(s.shape as MapShape) ? (s.shape as MapShape) : dir;
 			return { shape, dir: shapeBase(shape) };
 		})(),
+		split: typeof s.split === "boolean" ? s.split : d.split,
 		splitFrom: Math.round(num(s.splitFrom, 0, 50, d.splitFrom)),
 		splitPer: Math.round(num(s.splitPer, 2, 10, d.splitPer)),
 		penSize: s.penSize === "screen" ? "screen" : "card",

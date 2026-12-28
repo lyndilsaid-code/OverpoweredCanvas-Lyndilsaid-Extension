@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { autoSizes } from "./auto-size";
 import { layoutTree, shapeDirs, runsOf, splitRuns, type MapDir, type MapItem, type MapShape } from "./layout";
 
 const item = (id: string, kids: string[] = [], f = 1, w = 200, h = 60): MapItem => ({ id, w, h, f, dir: "right", kids });
@@ -134,7 +135,7 @@ describe("special layouts", () => {
 			}
 		return out;
 	};
-	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "chain-down", "chain-right", "chain-left", "snake", "table"] as MapShape[])
+	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as MapShape[])
 		it(`${s}: no card covers another, every child has a connector, sizes shrink`, () => {
 			for (const [n, k, f] of [[7, 2, 0.6], [1, 0, 1], [12, 3, 1]] as const) {
 				const items = shape(tree(n, k, f), s);
@@ -205,6 +206,46 @@ describe("special layouts", () => {
 		expect(Math.max(...xs.slice(0, 2))).toBeGreaterThan(0);
 		expect(sn.get("c6")!.y).toBeGreaterThan(sn.get("c0")!.y);
 	});
+	it("fan: round the side the card grows to, the way back to its mother free", () => {
+		const items = tree(3, 6);
+		shapeDirs(items, ["r"], () => undefined, { shape: "right", splitFrom: 0, splitPer: 3, kidsShape: (id) => (id === "c1" ? "fan" : undefined) });
+		const p = layoutTree(items, ["r"]);
+		// Upper sides first, in order; the middle ones straight ahead, none straight behind.
+		expect(p.get("c1-0")!.y).toBeLessThan(p.get("c1-2")!.y);
+		expect(p.get("c1-2")!.x).toBeGreaterThan(200);
+		expect(overlaps(items)).toEqual([]);
+	});
+	it("shelves: rows under the card, each child's own branch as a list under it, then the usual way", () => {
+		const items = shape(tree(8, 3), "shelves");
+		const p = layoutTree(items, ["r"]);
+		expect(new Set(Array.from({ length: 8 }, (_, i) => Math.round(p.get(`c${i}`)!.y))).size).toBeGreaterThan(1);
+		expect(items.get("c0")!.style).toBe("outline");
+		expect(items.get("c0-0")!.style).toBeUndefined();
+		expect(overlaps(items)).toEqual([]);
+	});
+	it("mix: each card the small layout that suits it, smaller than one way, a layout picked by hand kept", () => {
+		const items = tree(6, 5);
+		for (let j = 0; j < 4; j++) items.get("c0-0")!.kids.push(`x${j}`), items.set(`x${j}`, item(`x${j}`));
+		const plain = box(shape(new Map([...items].map(([k, v]) => [k, { ...v }])), "right"));
+		const mixCache = new Map();
+		const run = () => shapeDirs(items, ["r"], () => undefined, { shape: "mix", splitFrom: 6, splitPer: 3, mixCache, kidsShape: (id) => (id === "c5" ? "timeline" : undefined) });
+		run();
+		expect(items.get("c5")!.style).toBe("timeline");
+		expect(new Set([...items.values()].map((i) => i.style)).size).toBeGreaterThan(2);
+		expect(overlaps(items)).toEqual([]);
+		const b = box(items);
+		expect(b.w * b.h).toBeLessThan(plain.w * plain.h);
+		const styles = [...items.values()].map((i) => i.style);
+		run();
+		expect([...items.values()].map((i) => i.style)).toEqual(styles);
+	});
+	it("mix on one branch leaves the rest of the map as it was", () => {
+		const items = tree(4, 5, 0.4);
+		for (const i of items.values()) i.w = i.h = 80;
+		shapeDirs(items, ["r"], () => undefined, { shape: "right", splitFrom: 0, splitPer: 3, kidsShape: (id) => (id === "c1" ? "mix" : undefined) });
+		expect(items.get("c1")!.style).toBe("fan");
+		expect(items.get("c0")!.style).toBeUndefined();
+	});
 	it("table: levels in columns, each card in the middle of its rows, cells as tall as their rows", () => {
 		const items = shape(tree(3, 2), "table");
 		const p = layoutTree(items, ["r"]);
@@ -234,5 +275,38 @@ describe("children shown as a table inside their card: every 3 one branch", () =
 		const m = tree(7, 1);
 		shapeDirs(m, ["r"], () => undefined, { shape: "right", splitFrom: 6, splitPer: 3, kidsRuns: (id) => id === "r" });
 		expect(dirsOf(m, ["c0", "c1", "c2", "c3", "c4", "c5", "c6"])).toEqual(["right", "right", "right", "down", "down", "down", "left"]);
+	});
+});
+
+describe("branch sizes found by themselves", () => {
+	const big = () => {
+		const m = tree(4, 2);
+		const c0 = m.get("c0")!;
+		for (let i = 0; i < 10; i++) {
+			const id = `b${i}`;
+			c0.kids.push(id);
+			m.set(id, item(id, i === 0 ? Array.from({ length: 12 }, (_, j) => `d${j}`) : []));
+		}
+		for (let j = 0; j < 12; j++) m.set(`d${j}`, item(`d${j}`));
+		return shape(m, "right");
+	};
+	it("the branch larger than its sisters shrinks as a whole, then the large one in it; single cards never", () => {
+		const s = autoSizes(big(), ["r"], 1, "medium");
+		expect(s.get("c0")!).toBeLessThan(1);
+		expect(s.get("b0")!).toBeLessThan(1);
+		for (const id of ["c1", "c2", "c3", "b1", "b9", "d0"]) expect(s.get(id)).toBe(1);
+	});
+	it("stronger is smaller, and never below what can be read", () => {
+		const f = (k: "light" | "medium" | "strong") => autoSizes(big(), ["r"], 1, k);
+		expect(f("strong").get("c0")!).toBeLessThan(f("light").get("c0")!);
+		for (const [k, least] of [["light", 0.35], ["medium", 0.16], ["strong", 0.06]] as const) expect(f(k).get("c0")! * f(k).get("b0")!).toBeGreaterThan(least - 0.02);
+	});
+	it("only under the card asked for, and the same again the second time", () => {
+		const m = big();
+		const s = autoSizes(m, ["r"], 1, "medium", "c0");
+		expect(s.has("c0")).toBe(false);
+		expect(s.get("b0")!).toBeLessThan(1);
+		for (const [id, f] of s) m.get(id)!.f = f;
+		expect(autoSizes(m, ["r"], 1, "medium", "c0")).toEqual(s);
 	});
 });

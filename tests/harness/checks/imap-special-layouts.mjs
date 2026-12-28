@@ -19,7 +19,7 @@ export async function run(page, h) {
 	await page.evaluate(() => window.openMap({ gridSizes: true }));
 	await h.wait(200);
 	const near = (a, b, tol = 2) => Math.abs(a - b) <= tol;
-	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "org", "chain-down", "chain-right", "chain-left", "snake", "table"]) {
+	for (const shape of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "org", "chain-down", "chain-right", "chain-left", "snake", "table"]) {
 		const st = await page.evaluate(async (shape) => {
 			window.imapSettings.shape = shape;
 			window.imap.refreshAll();

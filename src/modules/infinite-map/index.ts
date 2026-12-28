@@ -14,7 +14,7 @@ import { relayoutMap } from "../auto-layout/arrange";
 import { viewTargets } from "../note-blocks/api";
 import { InfiniteMap } from "./view";
 import type { Camera } from "./camera";
-import { MAP_SHAPES, shapeBase, type MapShape } from "./layout";
+import { MAP_SHAPES, MENU_SHAPES, shapeBase, type MapShape } from "./layout";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "../presentation/panes";
 
 
@@ -316,12 +316,15 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			.setName(t("infiniteMap.shape.name"))
 			.setDesc(t("infiniteMap.shape.desc"))
 			.addDropdown((d) => {
-				for (const k of MAP_SHAPES) d.addOption(k, t(`infiniteMap.shape.${k}` as never));
+				for (const k of MENU_SHAPES) d.addOption(k, t(`infiniteMap.shape.${k}` as never));
 				d.setValue(ctx.settings.shape).onChange((v) => {
 					const shape = MAP_SHAPES.includes(v as MapShape) ? (v as MapShape) : "right";
 					void ctx.updateSettings({ shape, dir: shapeBase(shape) });
 				});
 			});
+		new Setting(el)
+			.setName(t("infiniteMap.split.button"))
+			.addToggle((x) => x.setValue(ctx.settings.split).onChange((v) => void ctx.updateSettings({ split: v })));
 		new Setting(el)
 			.setName(t("infiniteMap.splitFrom.name"))
 			.setDesc(t("infiniteMap.splitFrom.desc"))

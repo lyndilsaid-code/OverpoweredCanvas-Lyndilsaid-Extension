@@ -322,8 +322,13 @@ different directions. Special layouts: fishbone (spine to the right or left, chi
 below), timeline (downward with children right and left, or to the right with them above and below), tree list
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
-columns, each card in a cell as tall as its rows). Branch sizes work with every layout; the **branch sizes** button
-on the bar sets how much smaller each level is, for the whole map or for one card's children.
+columns, each card in a cell as tall as its rows), fan (a small cluster round the side the card grows to) and shelves
+(rows hung from a trunk, lists under them). **Mix of small layouts** picks for each card the one that suits its branches
+and takes the least room; every layout, the mix too, can be given to one card's children only. The **split** button on the
+bar turns the spreading of many children off and on. Branch sizes work with every layout; the **branch sizes** button
+on the bar sets how much smaller each level is, for the whole map or for one card's children, and can **make large
+branches smaller by itself** (a little, medium, a lot; whole map or the selected card's branch): it finds the branches much
+larger than their neighbors, shrinks each as a whole and goes on inside them; one Undo takes it back.
 A tapped card with children shows two round signs over its corner: **table** turns its children into a table at once,
 **grid** into a grid, in a card of their own, the card's child (the children's branches start from it); with a table
 the same place shows a cross that takes it away. Every 3 children in order one column and one branch, at most 3 columns
@@ -1078,7 +1083,7 @@ checks) picks several; a tap on an entry makes it the insertion point (tap it ag
 The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
 fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
-to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), **Back** in the bar returns to the last place (+ / −, Backspace for Back
+to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
