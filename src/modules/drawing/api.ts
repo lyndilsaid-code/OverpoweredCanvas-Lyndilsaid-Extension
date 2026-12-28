@@ -89,7 +89,13 @@ export interface InkApi {
 	tool?(): string;
 }
 
-export const inkHost: { api: InkApi | null } = { api: null };
+export const inkHost: {
+	api: InkApi | null;
+	/** Asked at each move of the pen: something else already shows the stroke under it (a Boox's own ink), so it is not drawn here too. */
+	shownElsewhere?: () => boolean;
+	/** A stroke became a shape: what shows elsewhere is no longer what is on the page. */
+	onShape?: () => void;
+} = { api: null };
 
 /** See InkSurface.space. */
 export interface InkSpace {

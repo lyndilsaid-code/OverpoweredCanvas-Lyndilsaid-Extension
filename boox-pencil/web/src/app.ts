@@ -29,7 +29,8 @@ import { paperModule } from "../../../src/modules/paper";
 import { sanitizeSettings } from "../../../src/settings/settings";
 import { BoardView } from "./board";
 import { type AppFile, files, native } from "./files";
-import { startInkBridge, watchSurfaces } from "./ink-bridge";
+import { startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
+import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { say } from "./texts";
 
@@ -178,6 +179,8 @@ function drawHome(): void {
 		main.addEventListener("click", () => openSheet(file));
 		button(item, "ellipsis-vertical", say("send"), (el) => exchangeMenu(file, el, true));
 	}
+	const fast = native as unknown as Partial<NativeInk>;
+	if (fast.fastInk?.()) button(homeEl, "gauge", say("check"), () => speedCheck(fast), say("check")).addClass("app-check");
 	homeEl.createEl("p", { cls: "app-version", text: `${native.version()} · WebView ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? "?"}` });
 }
 
@@ -321,6 +324,31 @@ function sendNew(file: AppFile): void {
 	const text = files.read(file);
 	sending = { file, text };
 	native.saveAs(file.name, text);
+}
+
+/** What the Boox measured, and the two ways of the fast ink to compare. */
+function speedCheck(fast: Partial<NativeInk>): void {
+	const m = new Modal(app);
+	m.setTitle(say("check"));
+	const draw = () => {
+		m.contentEl.empty();
+		m.contentEl.createEl("p", { text: say("checkText") });
+		const row = m.contentEl.createDiv({ cls: "app-ways" });
+		row.createSpan({ text: say("inkWay") });
+		for (const [way, key] of [[1, "way1"], [2, "way2"], [0, "way0"]] as const) {
+			const b = row.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.method?.() === way);
+			b.addEventListener("click", () => {
+				fast.setMethod?.(way);
+				window.setTimeout(draw, 150);
+			});
+		}
+		const s = slowScreen;
+		const lines = [say("frames", { n: String(s.frames), ms: String(Math.round(s.total / Math.max(1, s.frames))), max: String(Math.round(s.longest)) }), ...(fast.report?.() ?? "").split("\n")];
+		m.contentEl.createEl("pre", { cls: "app-report", text: lines.join("\n") });
+	};
+	draw();
+	m.open();
 }
 
 /** What the Android side calls back. */

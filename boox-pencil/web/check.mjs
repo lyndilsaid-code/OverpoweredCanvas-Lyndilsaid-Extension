@@ -37,6 +37,10 @@ await page.addInitScript(() => {
 		fastInk: () => true,
 		ink: (s) => window.inkSaid.push(JSON.parse(s)),
 		refresh: () => {},
+		drawing: () => false,
+		report: () => "",
+		method: () => 1,
+		setMethod: () => {},
 		version: () => "0.3",
 	};
 });

@@ -581,6 +581,7 @@ class InkSession {
 			el.setAttribute("stroke", s.color);
 			return;
 		}
+		if (inkHost.shownElsewhere?.()) return;
 		const tool = this.tool as PenTool;
 		const path = this.layer.createSvg("path", { cls: tool === "highlighter" ? ["opc-ink-live", "is-highlighter"] : "opc-ink-live" });
 		const ls = this.layerScale();
@@ -672,6 +673,7 @@ class InkSession {
 			const node = this.canvas.nodes.get(id);
 			if (node) this.ctx.events.emit("shape-created", this.canvas, node);
 		});
+		inkHost.onShape?.();
 	}
 
 	/** The drawn trail as a line: its ends and the corners where it turns. */

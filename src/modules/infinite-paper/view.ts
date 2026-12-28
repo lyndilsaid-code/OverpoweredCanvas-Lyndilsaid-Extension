@@ -21,7 +21,7 @@ import { fasterFactor } from "../nav-speed/gain";
 import { Menu, Notice, setIcon, type App } from "obsidian";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
-import { infinitePaperHost } from "./api";
+import { infinitePaperHost, slowScreen } from "./api";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -852,13 +852,31 @@ export class InfinitePaper {
 
 	// ---------- drawing ----------
 
+	/** On a slow screen: the camera last drawn, when, and the timer that draws sharp once it rests. */
+	private lastCam = "";
+	private lastFrame = 0;
+	private sharpAt = 0;
+	private waiting = 0;
+
 	private request(): void {
-		if (this.frame || this.destroyed) return;
+		if (this.frame || this.waiting || this.destroyed) return;
+		const wait = slowScreen.frameMs ? this.lastFrame + slowScreen.frameMs - performance.now() : 0;
+		if (wait > 4) {
+			this.waiting = this.el.win.setTimeout(() => {
+				this.waiting = 0;
+				this.request();
+			}, wait);
+			return;
+		}
 		this.frame = this.el.win.requestAnimationFrame(() => {
 			this.frame = 0;
 			const t0 = performance.now();
 			this.draw();
 			const ms = performance.now() - t0;
+			this.lastFrame = performance.now();
+			slowScreen.frames++;
+			slowScreen.total += ms;
+			slowScreen.longest = Math.max(slowScreen.longest, ms);
 			// What the paper costs to draw (15 Dec: zooming into cards felt slow): per pinch, and any slow frame.
 			const st = this.drawStats;
 			st.frames++;
@@ -924,7 +942,19 @@ export class InfinitePaper {
 	}
 
 	private drawFrame(box: DOMRect, t0: number): void {
-		const dpr = this.el.win.devicePixelRatio || 1;
+		let dpr = this.el.win.devicePixelRatio || 1;
+		if (slowScreen.movingDpr) {
+			const cam = `${this.cam.f ?? ""}|${this.cam.cx}|${this.cam.cy}|${this.cam.z}`;
+			if (this.lastCam && cam !== this.lastCam) {
+				this.el.win.clearTimeout(this.sharpAt);
+				this.sharpAt = this.el.win.setTimeout(() => {
+					this.sharpAt = 0;
+					this.request();
+				}, 160);
+			}
+			this.lastCam = cam;
+			if (this.sharpAt) dpr = Math.min(dpr, slowScreen.movingDpr);
+		}
 		const w = Math.max(1, Math.round(box.width));
 		const h = Math.max(1, Math.round(box.height));
 		if (w !== this.size.w || h !== this.size.h || dpr !== this.size.dpr) {
@@ -6603,6 +6633,8 @@ export class InfinitePaper {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.el.win.clearTimeout(this.sharpAt);
+		this.el.win.clearTimeout(this.waiting);
 		this.schema.destroy();
 		this.over = null;
 		this.handoff = null;

@@ -9,6 +9,7 @@
 import { inkHost } from "../../../src/modules/drawing/api";
 import type { DrawingSettings, PenTool } from "../../../src/modules/drawing/toolbar";
 import type { CanvasLike } from "../../../src/internals/types";
+import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { over } from "./obsidian";
 
 export interface NativeInk {
@@ -18,6 +19,13 @@ export interface NativeInk {
 	ink(state: string): void;
 	/** The page changed without the pen (undo, a button): the fast ink on screen gives way to it. */
 	refresh(): void;
+	/** The fast ink is drawing now: the page need not draw the stroke under the pen. */
+	drawing(): boolean;
+	/** What was measured since the app started, a line for each thing. */
+	report(): string;
+	/** How the fast ink is done: 0 = off, 1 and 2 = two ways to compare. */
+	method(): number;
+	setMethod(way: number): void;
 }
 export interface InkState {
 	on: boolean;
@@ -40,6 +48,13 @@ const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
 
 export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
 	if (!native?.ink) return;
+	// The Boox's screen takes long to show a change: less to draw while the sheet moves.
+	if (native.fastInk?.()) {
+		slowScreen.movingDpr = 0.75;
+		slowScreen.frameMs = 70;
+		inkHost.shownElsewhere = () => native.drawing?.() ?? false;
+		inkHost.onShape = () => window.setTimeout(() => native.refresh?.(), 60);
+	}
 	let last = "";
 	const state = (): InkState => {
 		const c = canvas();
