@@ -721,9 +721,9 @@ export function radialDir(i: number, n: number): MapDir {
 	return Math.abs(c) >= Math.abs(sn) - 1e-9 ? (c > 0 ? "right" : "left") : sn > 0 ? "down" : "up";
 }
 
-/** Branch sizes are kept between 1/1000 and 4 of the level above. */
+/** Branch sizes are kept between 1/1000 and 1000 times the level above (a card left as it was under one made small is far bigger than it). */
 export function clampScale(f: number): number {
-	return Number.isFinite(f) && f > 0 ? Math.min(4, Math.max(0.001, f)) : 1;
+	return Number.isFinite(f) && f > 0 ? Math.min(1000, Math.max(0.001, f)) : 1;
 }
 
 /** A card's units → the anchor's units: p ↦ s·p + (tx, ty). */

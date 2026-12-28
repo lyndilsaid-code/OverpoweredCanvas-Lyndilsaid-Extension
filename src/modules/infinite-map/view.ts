@@ -1012,14 +1012,14 @@ export class InfiniteMap {
 			const real = it.kids.filter((k) => items.has(k));
 			if (!show || !real.length) continue;
 			const vid = kidsCardId(id);
-			const f = clampScale(items.get(real[0]!)!.f);
+			// The table is as big as the biggest of them; a smaller one keeps its own size under it.
+			const f = Math.max(...real.map((k) => clampScale(items.get(k)!.f)));
 			const kv = this.kidsGeometry(show, real, items);
 			kv.w = kv.tw + 2 * KIDS_BORDER;
 			kv.h = kv.th + 2 * KIDS_BORDER;
 			kidsViews.set(vid, kv);
 			kidsCards.set(vid, id);
-			// The children's size is the table's: under it they keep their own size on screen.
-			for (const k of real) items.get(k)!.f = 1;
+			for (const k of real) items.get(k)!.f = clampScale(items.get(k)!.f) / f;
 			items.set(vid, { id: vid, w: kv.w, h: kv.h, f, dir: it.dir, kids: real });
 			it.kids = [vid];
 		}
@@ -2732,13 +2732,10 @@ export class InfiniteMap {
 		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.grid")).setIcon("layout-grid").setChecked(x?.mapKidsShow === "grid").onClick(() => this.setKids(mothers, { mapKidsShow: "grid" })));
 	}
 
-	/** Free resizing: the picked branches (not roots) on screen, their frame and its corner handle. */
+	/** Free resizing: the picked cards (not roots) on screen, their frame and its corner handle. */
 	private scaleHandle(): { ids: string[]; box: { x: number; y: number; w: number; h: number } } | null {
 		if (!this.picking || !this.picked.size || this.gridMode() || this.canvas.readonly) return null;
-		const ids = this.topPicked().filter((id) => {
-			const p = this.placed.get(id);
-			return p && p.parent !== WORLD;
-		});
+		const ids = this.sizable([...this.picked]);
 		let minX = Infinity;
 		let minY = Infinity;
 		let maxX = -Infinity;
@@ -2755,17 +2752,54 @@ export class InfiniteMap {
 		return { ids, box: { x: minX - 6, y: minY - 6, w: maxX - minX + 12, h: maxY - minY + 12 } };
 	}
 
-	/** Every branch's own size times `factor` (free resizing). */
+	/** The cards of a selection that have a size of their own to change: not first cards; a table stands for its entries. */
+	private sizable(ids: string[]): string[] {
+		const all = ids.flatMap((id) => (this.kidsCards.has(id) ? (this.placed.get(id)?.kids ?? []) : [id]));
+		return [...new Set(all)].filter((id) => {
+			const p = this.placed.get(id);
+			return p && p.parent !== WORLD;
+		});
+	}
+
+	/** A card's own size against its mother's (what `mapScale` keeps), also under a table card. */
+	private ownScale(id: string): number {
+		const n = this.canvas.nodes.get(id);
+		return clampScale((n ? this.ctx.data.node(n).get().mapScale : undefined) ?? this.ctx.data.root(this.canvas).get().imapRatio ?? 1);
+	}
+
+	private writeScale(id: string, f: number): void {
+		const n = this.canvas.nodes.get(id);
+		const v = clampScale(f);
+		// Without a size of its own a card takes the map's, which is not always 100%.
+		const plain = (this.ctx.data.root(this.canvas).get().imapRatio ?? 1) === 1 && Math.abs(v - 1) < 1e-4;
+		if (n) this.ctx.data.node(n).set({ mapScale: plain ? undefined : v });
+	}
+
+	/**
+	 * Selected cards made `factor` times as big, and only they: a card's size is against its
+	 * mother's, so a card under a selected one, not selected itself, is written the other way
+	 * round and stays as big as it was (28 Dec: whole branches shrank with a few selected cards).
+	 */
 	private scaleBy(ids: string[], factor: number): void {
+		const picked = new Set(this.sizable(ids));
+		const next = new Map<string, number>();
+		for (const id of picked) next.set(id, this.ownScale(id) * (picked.has(this.motherOf(id)) ? 1 : factor));
+		for (const id of picked) for (const k of this.tree.kids(id)) if (!picked.has(k)) next.set(k, this.ownScale(k) / factor);
 		mutate(this.ctx, this.canvas, () => {
-			for (const id of ids) {
-				const n = this.canvas.nodes.get(id);
-				if (!n) continue;
-				const v = clampScale((this.items.get(id)?.f ?? 1) * factor);
-				this.ctx.data.node(n).set({ mapScale: Math.abs(v - 1) < 0.005 ? undefined : v });
-			}
+			for (const [id, f] of next) this.writeScale(id, f);
 		});
 		this.boardChanged();
+	}
+
+	/** The card a card is a child of (past the table card it may be shown under). */
+	private motherOf(id: string): string {
+		const p = this.placed.get(id)?.parent ?? WORLD;
+		return this.kidsCards.get(p) ?? p;
+	}
+
+	/** Chosen with the lasso: a size then goes to those cards alone, not to their branches. */
+	private bySelection(ids: string[]): boolean {
+		return this.picking && ids.length > 1 && ids.every((id) => this.picked.has(id));
 	}
 
 	// ---------- the overlay: lasso, drop indicators ----------
@@ -3042,7 +3076,7 @@ export class InfiniteMap {
 			const all = withKids.every((i) => this.folded.has(i));
 			menu.addItem((i) => i.setTitle(t(all ? "branchCollapse.expand" : "branchCollapse.collapse")).setIcon(all ? "list-tree" : "list-collapse").onClick(() => this.toggleFold(withKids)));
 		}
-		const current = ids.length === 1 ? (this.items.get(id)?.f ?? 1) : null;
+		const current = ids.length === 1 ? this.ownScale(id) : null;
 		addSubmenu(
 			menu,
 			t("infiniteMap.branchSize"),
@@ -3096,11 +3130,12 @@ export class InfiniteMap {
 
 	setScale(ids: string[], f: number): void {
 		const v = clampScale(f);
+		const only = this.bySelection(ids) ? new Set(this.sizable(ids)) : null;
+		const kept = new Map<string, number>();
+		if (only) for (const id of only) for (const k of this.tree.kids(id)) if (!only.has(k)) kept.set(k, (this.ownScale(k) * this.ownScale(id)) / v);
 		mutate(this.ctx, this.canvas, () => {
-			for (const id of ids) {
-				const n = this.canvas.nodes.get(id);
-				if (n) this.ctx.data.node(n).set({ mapScale: Math.abs(v - 1) < 1e-6 ? undefined : v });
-			}
+			for (const id of only ?? ids) this.writeScale(id, v);
+			for (const [id, k] of kept) this.writeScale(id, k);
 		});
 		this.boardChanged();
 	}
@@ -3122,6 +3157,7 @@ export class InfiniteMap {
 
 	/** One size level bigger: the size of the nearest bigger card on the way up (else the parent's). */
 	private levelUp(ids: string[]): void {
+		if (this.bySelection(ids)) return this.scaleBy(ids, 100 / this.host.settings().levelStep);
 		mutate(this.ctx, this.canvas, () => {
 			for (const id of ids) {
 				const p = this.placed.get(id);
@@ -3143,8 +3179,7 @@ export class InfiniteMap {
 					if (!q || q.parent === WORLD) break;
 					cur = q.parent;
 				}
-				const f = clampScale(goal / parentAbs);
-				this.ctx.data.node(n).set({ mapScale: Math.abs(f - 1) < 1e-6 ? undefined : f });
+				this.writeScale(id, (goal / parentAbs) * (this.kidsCards.has(p.parent) ? (this.items.get(p.parent)?.f ?? 1) : 1));
 			}
 		});
 		this.boardChanged();
@@ -3153,12 +3188,9 @@ export class InfiniteMap {
 	/** One size level smaller: the branch size step (setting) applied once more. */
 	private levelDown(ids: string[]): void {
 		const step = this.host.settings().levelStep / 100;
+		if (this.bySelection(ids)) return this.scaleBy(ids, step);
 		mutate(this.ctx, this.canvas, () => {
-			for (const id of ids) {
-				const n = this.canvas.nodes.get(id);
-				const f = clampScale((this.items.get(id)?.f ?? 1) * step);
-				if (n) this.ctx.data.node(n).set({ mapScale: f });
-			}
+			for (const id of ids) this.writeScale(id, this.ownScale(id) * step);
 		});
 		this.boardChanged();
 	}

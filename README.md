@@ -352,7 +352,7 @@ hang on the siblings' side, the child **+** goes on with the branch's own way); 
 recorded layout arranges itself again on the board; the
 **−** button on a tapped card's edge, on its children's side (or **Collapse branch** in its menu), folds the whole branch away
 and then shows how many cards are hidden (tap it to expand; the board folds the same branch, `collapsed`); the
-lasso picks several branches for size, level and direction, and its corner handle resizes them freely;
+lasso picks several cards for size, level and direction, and its corner handle resizes them freely (only the picked cards: the ones under them that are not picked stay as big as they were);
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting), and the layout keeps right-angled connectors from crossing each other or running under a card
 (groups of branches that would meet move further out, with their connectors); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
@@ -804,8 +804,8 @@ highlight / select connected edges, draggable bend points and labels.
 (an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
 palm rejection (a resting palm never draws or moves the board under the pen, also with
 Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke follows the pen itself, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
-number box, and shape recognition (hold at the end of a stroke). Every stroke is its own
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
+number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 The drawing bar is compact: one **pen button** (tap it again for the pen type: pen, fountain pen,
 ballpoint, pencil, marker), the eraser (tap it again for whole/partial and its size), a **color dot**
@@ -922,7 +922,7 @@ edges, ink strokes) and stays on: press inside the selection to move it, press a
 selected to pick it and move it at once (a loop drawn from empty space still selects), and once a pen has
 been used, fingers move and zoom the board; on touch screens a selection moves right away,
 without a long press; cut in one undo step and paste under the pointer, with Cut / Copy / Paste
-buttons on tablets; coloring several cards colors the edges between them, and a border thickness
+buttons on tablets (what you copied stays ready after you paste it, until you copy something else, also after the app restarts); coloring several cards colors the edges between them, and a border thickness
 given to everything selected goes to the selected edges too; **Resize together** makes several
 selected cards and the room between them bigger or smaller (50%–200% or any size); presentations along edges or through frames
 (click a slide's name to hide or show its frame), presentations by layers (each step reveals a layer, building up or
@@ -948,7 +948,7 @@ tutorial practice boards); Apply moves the files already there. **Debug mode** (
 an on-screen message for every press on a page-navigation control and every page change, for
 checking problems on tablets and phones (its messages always go to the debug log too). **Diagnostics** (on by default, so every report is there without turning anything on) keeps a debug log of
 the plugin's errors and input that you can copy or save to a note on any device (when copying is refused, it is saved to a note; it is also written to the note *Debug log.md* by itself and kept
-across restarts), an optional on-screen touch panel (every pen and finger press, and whether a
+across restarts), a **Pen check** (command *Pen check: measure my strokes*: write in a box and see your last stroke enlarged, with a dot at every position the tablet sent, how many a second, how far apart, and how far the line passes from them, ready to copy; each pen stroke drawn on a board leaves the same figures in the log), an optional on-screen touch panel (every pen and finger press, and whether a
 gesture was taken for a pinch, a pan or a palm), a **Bars check** note (written by itself each time a canvas comes to the front: what could hide its bars; also the command *Check why the canvas bars do not show*), a **Debug log (freeze)** note written by itself when the app stops answering for more than a second and a half, slowness records in the debug log (each stall of the app with the view in front and the plugin's work that was running then, such as arranging a map, choosing connector sides or reading the paper's cards, with how long each took and on how many cards; any such work of 50 ms or more is logged too; the page's element count every 30 s, the paper's frame times per pinch, what the reader's highlighter picked and why, how long the drawer took to draw), and has a report of the canvas internals, the list of active patches and a
 pan/zoom benchmark. The settings page has its own search box and collapsible sections, a plain-language
 explanation under every setting, and every module and option also shows up in Obsidian's

@@ -14,6 +14,7 @@ import type { CanvasFileData } from "../data/json-canvas";
 import type { CanvasEdgeLike, CanvasLike, CanvasMenuLike, CanvasNodeLike, CanvasViewLike } from "../internals/types";
 import type { CanvasTracker } from "./canvas-tracker";
 import type { PatchFactories, Patcher } from "./patcher";
+import { settleHistory } from "./history";
 import { logError } from "./log";
 
 export interface HookMap {
@@ -508,9 +509,11 @@ export class CanvasHooks {
 					this.patch<CanvasLike>("canvas.undo/redo", proto, {
 						undo: (next) =>
 							function (this: CanvasLike) {
-								const before = this.history.current;
+								const { history } = this;
+								settleHistory(this);
+								const before = history.current;
 								next.call(this);
-								if (this.history.current !== before) hub.emit("history-apply", this, "undo");
+								if (history.current !== before) hub.emit("history-apply", this, "undo");
 							},
 						redo: (next) =>
 							function (this: CanvasLike) {

@@ -16,3 +16,39 @@
 	pointer-events: none;
 	user-select: none;
 }
+
+/* The pen check: a pad to write on, and the last stroke enlarged with a dot at every sample. */
+.opc-pen-check {
+	--dialog-width: min(760px, 94vw);
+}
+.opc-pen-check-hint,
+.opc-pen-check-words {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.opc-pen-check-words {
+	min-height: 5em;
+}
+.opc-pen-check :is(.opc-pen-check-pad, .opc-pen-check-big) {
+	display: block;
+	width: 100%;
+	height: 200px;
+	margin: 8px 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 8px;
+	background-color: var(--background-primary);
+}
+.opc-pen-check-pad {
+	touch-action: none;
+	cursor: crosshair;
+}
+.opc-pen-check-ink {
+	fill: var(--text-normal);
+}
+.opc-pen-check-smooth {
+	fill: var(--text-faint);
+	opacity: 0.45;
+}
+.opc-pen-check-dot {
+	fill: var(--color-red);
+}

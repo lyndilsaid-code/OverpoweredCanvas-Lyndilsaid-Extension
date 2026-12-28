@@ -9,6 +9,7 @@ import { tabLines } from "../../core/tab-titles";
 import { describe, formatLog, LogBuffer } from "./log";
 import { benchmarkViewport, frameStats, type FrameStats } from "./stats";
 import { checkBars } from "./bars-check";
+import { PenCheck } from "./pen-check";
 
 interface DiagnosticsSettings {
 	benchmarkFrames: number;
@@ -390,6 +391,15 @@ export const diagnosticsModule = defineModule<DiagnosticsSettings>({
 			id: "check-bars",
 			name: ctx.t("diagnostics.cmd.checkBars"),
 			callback: () => void runBarsCheck(true),
+		});
+		ctx.addCommand({
+			id: "pen-check",
+			name: ctx.t("diagnostics.cmd.penCheck"),
+			icon: "activity",
+			callback: () => {
+				const h = header();
+				new PenCheck(app, (k, p) => ctx.t(k as never, p), (line) => record("trace", [line]), () => `pen check, ${h.date}, plugin ${h.plugin}, ${h.platform}, ${h.screen}`).open();
+			},
 		});
 		ctx.addCommand({
 			id: "toggle-touch-panel",
