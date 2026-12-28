@@ -433,8 +433,8 @@ pen has been used, a finger only moves and zooms: it never selects or moves card
 even with the pen on (a palm resting while the pen writes is ignored); Ctrl + wheel and the bar's buttons zoom,
 the zoom level in the bar goes back to 100% when tapped, **Whole drawing** shows everything. To write at the
 same size again, the pipette then a tap on a stroke keeps the zoom and sets the pen to that stroke's size (zooming only
-past the pen's range). The lock button next to it switches the pen's size between **the same on screen at every zoom**
-and **kept on the paper** (zoom in and the line looks thicker; the pipette then sets that kept size). **Bookmarks**
+past the pen's range). **Width when you zoom**, in the pen's own panel on the drawing bar, keeps the pen **Same on screen** at every zoom
+or **Fixed on the paper** (zoom in and the line looks thicker; the pipette then sets that kept size). **Bookmarks**
 (bookmark button): a panel of named places and zooms kept in the canvas, in folders and subfolders that open like a file
 browser (a folder shows only what is in it, the arrow goes back, new bookmarks go into the open folder); tap to fly there,
 rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
@@ -449,7 +449,7 @@ connector from the card that leads to it and laid out like a map (each page to t
 comes from, nothing moves in the note); it is an overview: tap a card there to open its page. The paper uses the canvas's own bars over it: the bottom bar (new card, note, media, lasso, pen, shapes, layout, every
 module's button) and the side bar (zoom, undo, redo, modes, layers…), customized as on the board with **Bar buttons**
 (hide, reorder, add any command such as Fit text); a card added from the bottom bar lands in the middle of the paper's
-view at the size of the writing there, ready to type in. The paper's own buttons (pipette, pen size, bookmarks, pages…)
+view at the size of the writing there, ready to type in. The paper's own buttons (pipette, bookmarks, pages…)
 come at the end of those bars; **Customize the bars** (gear) places them. Each note remembers on this device the
 page shown, its view, the last view of each page and the pen's size mode.
 With a page format (**Page format…** on the paper's bar) the sheets lie on a desk, numbered; the arrows turn them (the Settings → Page format → **Default page format** sets the size, ruling, ruling color and width and desk color a new page format starts with (formats without their own ruling or desk color use them too).
@@ -820,11 +820,13 @@ Scribble on), palm navigation and a drag button, the pen's eraser end, whole-str
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
-The drawing bar is compact: one **pen button** (tap it again for the pen type: pen, fountain pen,
-ballpoint, pencil, marker), the eraser (tap it again for whole/partial and its size), a **color dot**
-(tap for the colors) and a **size button** (tap for preset sizes, slider and exact number); panels
-close when you tap elsewhere. **More options → Customize the bar** picks which buttons it shows
-(including every pen type, the colors and the size slider directly on the bar) and their order.
+The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in
+use (or holding any pen) opens **its own panel** with all that belongs to it, in parts: pen type (pen, fountain pen,
+ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing) and, on the Infinite paper, the width
+when you zoom. What you change stays with that pen; **+** adds a copy of the pen in use. After the pens come the eraser
+(tap it again for whole/partial and its size), the lasso and **Lines and arrows**; panels close when you tap
+elsewhere. **More options** has the rest in three parts (strokes on the page, hand and fingers, this bar) and **Customize
+the bar**, which picks the buttons it shows (also every pen type, the colors and the size slider) and their order.
 Drawings picked with cards (the board's lasso, the selection box): **Strokes: color and thickness** in the selection's toolbar
 recolors their strokes or makes them thinner or thicker (×0.5 … ×2), in one undo step.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made

@@ -127,6 +127,10 @@ function openSheet(file: AppFile): boolean {
 	drawBar();
 	app.workspace.trigger("file-open", file);
 	app.workspace.trigger("layout-change");
+	// The app is for writing: the pen is ready, and fingers move the sheet.
+	window.setTimeout(() => {
+		if (view.file === file && !document.querySelector(".opc-ink-toolbar")) document.querySelector<HTMLElement>(".opc-card-drawing")?.click();
+	}, 150);
 	return true;
 }
 

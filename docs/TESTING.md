@@ -499,10 +499,10 @@ Automated runtime checks of every item below were run in an isolated Obsidian 1.
 5. Auto layout a mind map, then drag a card onto *Add as child* of one of its cards: the map
    re-arranges with no overlaps.
 6. Drawing mode: the pen rack shows saved pens (tool icon in the pen's color, dot for its width,
-   square dot = no pressure). Tap one → tool, color, width and pressure switch. **+** saves the
-   current pen (hidden when it is already in the rack, up to 10); long-press / right-click a pen
-   → *Replace with the current pen* / *Remove from the rack*. More options → *Pressure changes
-   the width*.
+   square dot = no pressure). Tap one → tool, color, width, pressure and smoothing switch. Tap it
+   again (or hold any pen) → its panel: type, color, size, *Width when you zoom* (Infinite paper
+   only), stroke, *Remove from the rack*. Changes stay with that pen. **+** adds a copy of the pen
+   in use (up to 10) and opens its panel. A press outside closes a panel and leaves no dot.
 7. Diagnostics on → *Copy debug log* / *Save debug log to a note* list errors, plugin events and
    pointer input. *Keep the log across restarts* → after a restart *Debug log (previous).md* holds
    the earlier session.

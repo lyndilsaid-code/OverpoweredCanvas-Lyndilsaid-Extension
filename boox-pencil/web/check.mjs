@@ -78,7 +78,7 @@ await step("new sheet opens in the paper", async () => {
 	return (await page.locator(".opc-paper").count()) ? "" : "no paper";
 });
 await step("pen draws", async () => {
-	if (!(await page.locator(".opc-ink-toolbar:visible").count())) await page.locator(".opc-card-drawing:visible, [aria-label='Draw']:visible").first().click();
+	if (!(await page.locator(".opc-ink-toolbar:visible").count())) return "the pen is not ready";
 	await page.waitForTimeout(200);
 	await pen([[250, 300], [350, 350], [300, 420], [420, 450]]);
 	const n = strokes(await data());

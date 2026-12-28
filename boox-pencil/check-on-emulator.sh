@@ -68,9 +68,14 @@ adb shell am start -W -n $APP/.PaperActivity
 sleep 8
 shot 8-sheets
 where
-tap "Nuovo foglio"; tap "New sheet"
+where_all() {
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	adb shell cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | sort -u | head -60 | sed 's/^/SHEET: /'
+}
+tap "New sheet"
 sleep 2
 shot 9-sheet
+where_all
 pen 60 300 240 330 500
 pen 60 400 240 380 700
 sleep 2
@@ -80,9 +85,9 @@ adb shell am start -W -n $APP/.PaperActivity
 sleep 6
 shot 11-sheets-again
 where
-adb shell run-as $APP sh -c "'cat files/notes/*.canvas'" | grep -o '"tool":"[a-z]*"' | sort | uniq -c | sed 's/^/KEPT: /'
+adb shell run-as $APP sh -c "'cat files/notes/*.canvas'" | tr -d ' \t' | grep -oE '"tool":"[a-z]*"|"nodes"' | sort | uniq -c | sed 's/^/KEPT: /'
 adb logcat -d > shots/log.txt
-grep -E " [WE] Fogli| chromium.*(rror|CONSOLE)" shots/log.txt | cut -c1-300 | head -30
+grep -E " [IWE] Fogli|chromium" shots/log.txt | cut -c1-300 | head -30
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
 grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
 exit 0
