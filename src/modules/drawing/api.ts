@@ -42,6 +42,8 @@ export interface InkSurface {
 	 * screen").
 	 */
 	penScale?(): number;
+	/** Whether the pen's width is kept on the paper or on screen while zooming, where it can be chosen. */
+	widthOnPaper?: { get(): boolean; set(on: boolean): void };
 	/**
 	 * Board units per stored unit for new ink (the Infinite paper: ink drawn deep in the zoom keeps
 	 * its numbers at screen size). Absent: 1, plain board ink.

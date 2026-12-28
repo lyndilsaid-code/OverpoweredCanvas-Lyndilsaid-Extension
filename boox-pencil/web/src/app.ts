@@ -1,0 +1,395 @@
+/**
+ * The app: the list of sheets, one sheet open in the plugin's Infinite paper, and the exchange with
+ * the notes of Obsidian. Everything on the sheet is the plugin's own code (see README).
+ */
+import "./dom";
+import { CanvasHooks } from "../../../src/core/canvas-hooks";
+import { trackCanvasRects } from "../../../src/core/canvas-rect";
+import { CanvasTracker } from "../../../src/core/canvas-tracker";
+import { CanvasUi } from "../../../src/core/canvas-ui";
+import { PublicEvents } from "../../../src/core/events";
+import { createHistoryApi } from "../../../src/core/history";
+import { MenuKinds } from "../../../src/core/menu-kinds";
+import type { AnyModule } from "../../../src/core/module";
+import { ModuleManager } from "../../../src/core/module-manager";
+import { Patcher } from "../../../src/core/patcher";
+import { ShortcutStore } from "../../../src/core/shortcuts/store";
+import { createCanvasDataApi } from "../../../src/data/access";
+import { createTranslator } from "../../../src/i18n";
+import type { CanvasLike } from "../../../src/internals/types";
+import { drawingModule } from "../../../src/modules/drawing";
+import type { DrawingSettings } from "../../../src/modules/drawing/toolbar";
+import { edgeRoutingModule } from "../../../src/modules/edge-routing";
+import { infinitePaperModule } from "../../../src/modules/infinite-paper";
+import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
+import { lassoModule } from "../../../src/modules/lasso";
+import { nodeBordersModule } from "../../../src/modules/node-borders";
+import { pagesModule } from "../../../src/modules/pages";
+import { paperModule } from "../../../src/modules/paper";
+import { sanitizeSettings } from "../../../src/settings/settings";
+import { BoardView } from "./board";
+import { type AppFile, files, native } from "./files";
+import { startInkBridge, watchSurfaces } from "./ink-bridge";
+import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
+import { say } from "./texts";
+
+const SETTINGS = "settings.json";
+const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule] as unknown as AnyModule[];
+
+const app = new App();
+const obsidianApp = app as unknown as import("obsidian").App;
+const plugin = new Plugin(app);
+const root = document.body.createDiv({ cls: "app-root" });
+const homeEl = root.createDiv({ cls: "app-home" });
+const sheetEl = root.createDiv({ cls: "app-sheet" });
+const bar = sheetEl.createDiv({ cls: "app-bar" });
+const leaf = new WorkspaceLeaf(app, sheetEl.createDiv({ cls: "app-leaf" }));
+let view: BoardView;
+
+// ---- the plugin's modules
+
+async function startModules(): Promise<ModuleManager> {
+	const raw = (() => {
+		try {
+			return JSON.parse(native.read(SETTINGS) || "{}") as unknown;
+		} catch {
+			return {};
+		}
+	})();
+	const settings = sanitizeSettings(raw);
+	for (const def of MODULES) settings.modules[def.id] = { enabled: true, settings: settings.modules[def.id]?.settings ?? {} };
+	// The app is the paper: every note opens in it.
+	const paper = settings.modules["infinite-paper"]!.settings;
+	paper.openAll = true;
+	// Nothing lies behind the paper here, and the schema's tools are for cards: their buttons wait in "Customize".
+	paper.barPlace ??= { pin: "off", close: "off", schema: "off" };
+	const translate = createTranslator("en");
+	const saveSettings = () => {
+		native.write(SETTINGS, JSON.stringify(settings));
+		return Promise.resolve();
+	};
+	const patcher = new Patcher();
+	const history = createHistoryApi();
+	const tracker = new CanvasTracker(obsidianApp, (problems) => console.error("board", problems));
+	trackCanvasRects(tracker);
+	const hooks = new CanvasHooks(patcher, tracker);
+	const shortcuts = new ShortcutStore(() => settings.shortcuts, saveSettings, false);
+	const ui = new CanvasUi(hooks, tracker, shortcuts);
+	const menus = new MenuKinds();
+	const data = createCanvasDataApi(
+		history,
+		() => new Notice(say("failOpen")),
+		(change) => {
+			if ("node" in change) hooks.emit("node-extra-change", change.node);
+			else if ("edge" in change) hooks.emit("edge-extra-change", change.edge);
+			else hooks.emit("root-extra-change", change.root);
+		},
+	);
+	const modules = new ModuleManager(
+		{
+			app: obsidianApp,
+			plugin: plugin as unknown as import("obsidian").Plugin,
+			patcher,
+			tracker,
+			hooks,
+			ui,
+			data,
+			history,
+			events: new PublicEvents(obsidianApp.workspace),
+			settings,
+			shortcuts,
+			menus,
+			openShortcuts: () => {},
+			t: () => translate,
+			saveSettings,
+		},
+		MODULES,
+	);
+	await modules.startAll();
+	return modules;
+}
+
+// ---- a sheet
+
+function openSheet(file: AppFile): boolean {
+	// Shown first: the sheet is fitted to the size it has on screen.
+	document.body.addClass("is-sheet");
+	view.canvas.onResize();
+	try {
+		view.openFile(file);
+	} catch (e) {
+		console.error(e);
+		new Notice(say("failOpen"));
+		view.file = null;
+		document.body.removeClass("is-sheet");
+		return false;
+	}
+	drawBar();
+	app.workspace.trigger("file-open", file);
+	app.workspace.trigger("layout-change");
+	// The app is for writing: the pen is ready, and fingers move the sheet.
+	window.setTimeout(() => {
+		if (view.file === file && !document.querySelector(".opc-ink-toolbar")) document.querySelector<HTMLElement>(".opc-card-drawing")?.click();
+	}, 150);
+	return true;
+}
+
+function goHome(): void {
+	view.leave();
+	app.workspace.closeDrawer();
+	document.body.removeClass("is-sheet");
+	drawHome();
+}
+
+const button = (parent: HTMLElement, icon: string, label: string, act: (el: HTMLElement) => void, text = ""): HTMLElement => {
+	const el = parent.createEl("button", { cls: text ? "app-button" : "clickable-icon app-icon", attr: { "aria-label": label } });
+	setIcon(el.createSpan(), icon);
+	if (text) el.createSpan({ text });
+	el.addEventListener("click", () => act(el));
+	return el;
+};
+
+function drawBar(): void {
+	bar.empty();
+	const file = view.file;
+	if (!file) return;
+	button(bar, "arrow-left", say("back"), goHome);
+	bar.createDiv({ cls: "app-name", text: file.basename });
+	button(bar, "send", say("send"), (el) => exchangeMenu(file, el));
+}
+
+// ---- the list
+
+function drawHome(): void {
+	homeEl.empty();
+	homeEl.createEl("h1", { text: say("title") });
+	const row = homeEl.createDiv({ cls: "app-actions" });
+	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }))), say("new")).addClass("mod-cta");
+	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
+	const all = files.all();
+	if (!all.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
+	for (const file of all) {
+		const info = files.info(file);
+		const item = homeEl.createDiv({ cls: "app-item" });
+		const main = item.createDiv({ cls: "app-item-main" });
+		main.createDiv({ cls: "app-item-name", text: file.basename });
+		const when = info.changed ? new Date(info.changed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+		main.createDiv({ cls: "app-item-info", text: [when, info.link ? say("linked", { name: info.link.name }) : ""].filter(Boolean).join(" · ") });
+		main.addEventListener("click", () => openSheet(file));
+		button(item, "ellipsis-vertical", say("send"), (el) => exchangeMenu(file, el, true));
+	}
+	homeEl.createEl("p", { cls: "app-version", text: `${native.version()} · WebView ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? "?"}` });
+}
+
+function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
+	void view.save();
+	const link = files.info(file).link;
+	const menu = new Menu();
+	if (link) {
+		menu.addItem((i) => i.setTitle(say("sendTo", { name: link.name })).setIcon("send").onClick(() => send(file)));
+		menu.addItem((i) => i.setTitle(say("take")).setIcon("download").onClick(() => take(file)));
+	}
+	menu.addItem((i) => i.setTitle(say("sendNew")).setIcon("file-plus-2").onClick(() => sendNew(file)));
+	menu.addItem((i) => i.setTitle(say("share")).setIcon("share-2").onClick(() => native.share(file.name, toBase64(files.read(file)), "application/json")));
+	if (manage) {
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(say("rename")).setIcon("pencil").onClick(() => rename(file)));
+		menu.addItem((i) => i.setTitle(say("copy")).setIcon("copy").onClick(() => {
+			files.create(file.basename, files.read(file));
+			drawHome();
+		}));
+		menu.addItem((i) => i.setTitle(say("remove")).setIcon("trash-2").setWarning(true).onClick(() =>
+			ask(say("remove"), say("removeAsk", { name: file.basename }), [[say("remove"), () => {
+				files.remove(file);
+				drawHome();
+			}]]),
+		));
+	}
+	const r = el.getBoundingClientRect();
+	menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+}
+
+const toBase64 = (text: string) => {
+	let out = "";
+	for (const b of new TextEncoder().encode(text)) out += String.fromCharCode(b);
+	return btoa(out);
+};
+
+function ask(title: string, text: string, choices: [string, () => void][]): void {
+	const m = new Modal(app);
+	m.setTitle(title);
+	m.contentEl.createEl("p", { text });
+	const row = m.contentEl.createDiv({ cls: "app-choices" });
+	for (const [label, act] of [...choices, [say("cancel"), () => {}] as [string, () => void]])
+		row.createEl("button", { text: label, cls: "app-button" }).addEventListener("click", () => {
+			m.close();
+			act();
+		});
+	m.open();
+}
+
+function rename(file: AppFile): void {
+	const m = new Modal(app);
+	m.setTitle(say("rename"));
+	const input = m.contentEl.createEl("input", { type: "text", cls: "app-input" });
+	input.value = file.basename;
+	const done = () => {
+		m.close();
+		if (input.value.trim() && input.value.trim() !== file.basename) files.change(file, { name: files.free(input.value) });
+		drawHome();
+	};
+	input.addEventListener("keydown", (e) => e.key === "Enter" && done());
+	m.contentEl.createDiv({ cls: "app-choices" }).createEl("button", { text: say("save"), cls: "app-button mod-cta" }).addEventListener("click", done);
+	m.open();
+	input.focus();
+	input.select();
+}
+
+// ---- the exchange with Obsidian
+
+/** A short mark of a text: tells whether the note changed since the last exchange. */
+export function mark(text: string): string {
+	let a = 0x811c9dc5;
+	let b = 5381;
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		a = Math.imul(a ^ c, 0x01000193);
+		b = (Math.imul(b, 33) + c) | 0;
+	}
+	return `${text.length}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+const isCanvas = (text: string): boolean => {
+	if (!text.trim()) return true;
+	try {
+		const d = JSON.parse(text) as { nodes?: unknown; edges?: unknown } | null;
+		return !!d && typeof d === "object" && !Array.isArray(d) && (d.nodes === undefined || Array.isArray(d.nodes)) && (d.edges === undefined || Array.isArray(d.edges));
+	} catch {
+		return false;
+	}
+};
+
+/** Ours over the linked note, unless that one changed too: then the user chooses. */
+function send(file: AppFile): void {
+	const link = files.info(file).link;
+	if (!link) return sendNew(file);
+	const theirs = native.readLink(link.uri);
+	if (!theirs) return void new Notice(say("failRead"));
+	const mine = files.read(file);
+	if (theirs === mine) return void new Notice(say("same"));
+	const put = () => {
+		if (!native.writeLink(link.uri, mine)) return void new Notice(say("failWrite"), 0);
+		files.change(file, { link: { ...link, base: mark(mine) } });
+		new Notice(say("saved", { name: link.name }));
+	};
+	if (mark(theirs) === link.base) put();
+	else
+		ask(say("changed", { name: link.name }), say("changedText"), [
+			[say("keepMine"), put],
+			[say("keepTheirs"), () => replaceWith(file, theirs)],
+			[say("keepBoth"), () => sendNew(file)],
+		]);
+}
+function take(file: AppFile): void {
+	const link = files.info(file).link;
+	if (!link) return;
+	const theirs = native.readLink(link.uri);
+	if (!theirs) return void new Notice(say("failRead"));
+	const mine = files.read(file);
+	if (theirs === mine) return void new Notice(say("same"));
+	// Mine untouched since the last exchange: nothing of it can be lost.
+	if (mark(mine) === link.base) replaceWith(file, theirs);
+	else if (mark(theirs) === link.base) ask(say("take"), say("changedText"), [[say("keepTheirs"), () => replaceWith(file, theirs)]]);
+	else
+		ask(say("changed", { name: link.name }), say("changedText"), [
+			[say("keepTheirs"), () => replaceWith(file, theirs)],
+			[say("keepBoth"), () => sendNew(file)],
+		]);
+}
+function replaceWith(file: AppFile, text: string): void {
+	if (!isCanvas(text)) return void new Notice(say("failOpen"));
+	const link = files.info(file).link!;
+	const shown = view.file === file;
+	if (shown) view.leave();
+	files.write(file, text);
+	files.change(file, { link: { ...link, base: mark(text) } });
+	if (shown) openSheet(file);
+	else drawHome();
+	new Notice(say("taken", { name: link.name }));
+}
+let sending: { file: AppFile; text: string } | null = null;
+function sendNew(file: AppFile): void {
+	const text = files.read(file);
+	sending = { file, text };
+	native.saveAs(file.name, text);
+}
+
+/** What the Android side calls back. */
+const host = {
+	/** A note chosen in Android's file chooser, or handed over by another app. */
+	picked(uri: string, name: string, text: string): void {
+		if (!isCanvas(text)) return void new Notice(say("failOpen"));
+		const known = uri ? files.all().find((f) => files.info(f).link?.uri === uri) : undefined;
+		if (known) {
+			if (openSheet(known) && files.read(known) !== text) take(known);
+			return;
+		}
+		const file = files.create(name.replace(/\.canvas$/i, ""), text || "{}");
+		if (uri) files.change(file, { link: { uri, name, base: mark(text) } });
+		openSheet(file);
+	},
+	/** The new note was saved there ("" when it was not). */
+	saved(uri: string, name: string): void {
+		const s = sending;
+		sending = null;
+		if (!s || !uri) return;
+		files.change(s.file, { link: { uri, name, base: mark(s.text) } });
+		new Notice(say("saved", { name }));
+		if (!view.file) drawHome();
+	},
+	unreadable(): void {
+		new Notice(say("failOpen"));
+	},
+	failed(): void {
+		sending = null;
+		new Notice(say("failWrite"), 0);
+	},
+	/** The app goes to the background or the tablet to sleep: nothing may wait to be saved. */
+	pause(): void {
+		void view.save();
+	},
+	/** Android's back: closes what is open, then the sheet. False: nothing left, the app may close. */
+	back(): boolean {
+		const close = Array.from(document.querySelectorAll<HTMLElement>(".modal-close-button")).pop();
+		const menu = document.querySelector<HTMLElement>(".menu-back");
+		if (menu) menu.dispatchEvent(new PointerEvent("pointerdown"));
+		else if (close?.isConnected) close.click();
+		else if (view.file) goHome();
+		else return false;
+		return true;
+	},
+};
+(window as unknown as { appHost: typeof host }).appHost = host;
+
+async function start(): Promise<void> {
+	document.body.addClass("theme-light", "is-mobile", "is-tablet", "is-android");
+	files.load();
+	view = new BoardView(leaf);
+	view.onSaveFailed = () => new Notice(say("failSave"), 0);
+	leaf.view = view;
+	leaf.containerEl.replaceChildren(view.containerEl);
+	view.load();
+	app.workspace.main = leaf;
+	app.workspace.openLink = (name) => new Notice(say("elsewhere", { name }));
+	window.addEventListener("keydown", (e) => {
+		if (view.file && !(e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]")) view.scope?.run(e);
+	});
+	document.addEventListener("visibilitychange", () => document.hidden && void view.save());
+	const modules = await startModules();
+	watchSurfaces();
+	const canvas = () => (view.file ? (view.canvas as unknown as CanvasLike) : null);
+	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
+	drawHome();
+	(native as { ready?(): void }).ready?.();
+	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { view, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!) } });
+}
+void start();

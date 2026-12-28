@@ -632,6 +632,22 @@ const drawing: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.drawing.pen.title",
+			body: "tut.drawing.pen.body",
+			task: "tut.drawing.pen.task",
+			target: ".opc-ink-pen.is-active",
+			check: (rt) => !!rt.canvas.wrapperEl.querySelector(".opc-ink-pen-panel"),
+			demo: async (rt) => {
+				const bar = () => rt.canvas.wrapperEl.querySelector(".opc-ink-toolbar");
+				if (!bar()) rt.command("drawing:toggle-drawing");
+				await rt.wait(200);
+				// No pen in the hand (another tool was last): the first tap picks one up.
+				if (!bar()?.querySelector(".opc-ink-pen.is-active")) bar()?.querySelector<HTMLElement>(".opc-ink-pen")?.click();
+				await rt.wait(200);
+				if (!bar()?.querySelector(".opc-ink-pen-panel")) bar()?.querySelector<HTMLElement>(".opc-ink-pen.is-active")?.click();
+			},
+		},
+		{
 			title: "tut.drawing.s3.title",
 			body: "tut.drawing.s3.body",
 			task: "tut.drawing.s3.task",

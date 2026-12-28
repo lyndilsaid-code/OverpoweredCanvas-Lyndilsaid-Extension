@@ -15,3 +15,6 @@ data.json
 
 # Regression harness build output
 tests/harness/paper/out/
+
+# The app's page, built from boox-pencil/web
+boox-pencil/app/src/main/assets/web/

@@ -1,0 +1,44 @@
+# Boox app
+
+One APK, two apps:
+
+- **Foglio infinito** (`PaperActivity`): a WebView that runs the plugin's own modules (drawing, Infinite
+  paper, Pages, paper, lasso) on a small stand-in for Obsidian, `web/`. The notes are the same
+  `.canvas` files; what the app does not show is kept and written back. `PaperInk` lets the Boox's
+  firmware draw the live stroke over the page; the page draws and saves the real one. `NoteFiles`
+  keeps the app's notes and reads and writes a note of the vault picked with Android's file chooser.
+  Build the page with `npm ci` here and in `web/`, then `node web/build.mjs`; check it with
+  `node web/check.mjs` (`NOTE=<a real .canvas>` also sends that note there and back).
+- **Matita di prova** (`MainActivity`): the pencil test below.
+
+What each side lacks (tools must stay the same on both):
+
+| | Plugin | App |
+| --- | --- | --- |
+| Pens, papers, page formats, linked pages, infinite zoom | yes | yes, same code |
+| Mind map, grids, 3D, reader, enhanced Markdown | yes | no (kept in the file) |
+| Pictures and PDFs of the vault | yes | no (kept in the file) |
+| Pencil with grain | no | only in the pencil test |
+
+# Pencil test
+
+A small Android app with one page and one pencil. It answers one question: on a Boox, can a grainy
+pencil follow the pen without a visible delay and without changing when the pen lifts? Written for a Note Air 2 (Android 11, black
+and white); the minimum is Android 9.
+
+- **Mode 1, ours:** the app draws the live stroke, black points only. The stroke under the pen is the
+  final one, by construction (`PencilEngineTest`). "Schermo A-G" picks how it gets to the panel:
+  A-D are refresh modes; E adds the panel's fastest state; F also reads the pen directly, past
+  Android; G also hands the stroke to the firmware's own ink layer. Info says whether G was taken.
+- **Mode 2, Boox:** the firmware draws the live stroke, Onyx's own charcoal the saved one.
+- **Mode 3, mixed:** the firmware draws the live stroke, our pencil the saved one.
+
+In modes 2 and 3 the firmware's ink stays until a button or panel shows the page. Other Android
+devices only have mode 1.
+
+The pencil works like those of Procreate ("Texturized" grain) and Krita ("Height" texture): the grain
+belongs to the paper and stays still, pressure decides how deep the graphite goes into it.
+`PencilEngine`, `Paper`, `Stroke` and `PencilSettings` have no Android in them.
+
+Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `boox-pencil-apk`. Onyx's code only
+runs on a real Boox. The app keeps nothing: closing it loses the drawing.

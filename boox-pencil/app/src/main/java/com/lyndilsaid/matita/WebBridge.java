@@ -1,0 +1,87 @@
+package com.lyndilsaid.matita;
+
+import android.webkit.JavascriptInterface;
+
+/** What the page may ask of Android (`window.Native`, see web/src/files.ts and ink-bridge.ts). Called off the main thread. */
+final class WebBridge {
+	private final PaperActivity activity;
+	private final NoteFiles files;
+	private final PaperInk ink;
+
+	WebBridge(PaperActivity activity, NoteFiles files, PaperInk ink) {
+		this.activity = activity;
+		this.files = files;
+		this.ink = ink;
+	}
+
+	@JavascriptInterface
+	public void ready() {
+		activity.runOnUiThread(activity::onReady);
+	}
+
+	@JavascriptInterface
+	public String version() {
+		return "0.3" + ink.about();
+	}
+
+	@JavascriptInterface
+	public String list() {
+		return files.list();
+	}
+
+	@JavascriptInterface
+	public String read(String id) {
+		return files.read(id);
+	}
+
+	@JavascriptInterface
+	public boolean write(String id, String text) {
+		return files.write(id, text);
+	}
+
+	@JavascriptInterface
+	public void remove(String id) {
+		files.remove(id);
+	}
+
+	@JavascriptInterface
+	public void pick() {
+		activity.runOnUiThread(activity::pick);
+	}
+
+	@JavascriptInterface
+	public void saveAs(String name, String text) {
+		activity.runOnUiThread(() -> activity.saveAs(name, text));
+	}
+
+	@JavascriptInterface
+	public String readLink(String uri) {
+		String text = files.readLink(android.net.Uri.parse(uri));
+		return text == null ? "" : text;
+	}
+
+	@JavascriptInterface
+	public boolean writeLink(String uri, String text) {
+		return files.writeLink(android.net.Uri.parse(uri), text);
+	}
+
+	@JavascriptInterface
+	public void share(String name, String base64, String mime) {
+		files.share(activity, name, base64, mime);
+	}
+
+	@JavascriptInterface
+	public boolean fastInk() {
+		return ink.works();
+	}
+
+	@JavascriptInterface
+	public void ink(String state) {
+		activity.runOnUiThread(() -> ink.set(state));
+	}
+
+	@JavascriptInterface
+	public void refresh() {
+		activity.runOnUiThread(ink::refresh);
+	}
+}
