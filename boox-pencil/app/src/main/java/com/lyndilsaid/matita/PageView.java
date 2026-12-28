@@ -282,7 +282,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
 			if (activePointer >= 0) return true;
 			// On a Boox, and wherever a pen was used, fingers and the palm never draw.
-			if (!stylus && (stylusSeen || onyx != null)) return true;
+			if (!stylus && (stylusSeen || OnyxInk.isBoox())) return true;
 			activePointer = e.getPointerId(index);
 			requestUnbufferedDispatch(e);
 			sendPoint(e, 0, index, -1);
