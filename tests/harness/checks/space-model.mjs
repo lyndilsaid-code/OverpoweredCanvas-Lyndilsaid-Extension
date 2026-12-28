@@ -95,5 +95,37 @@ export async function run(page) {
 	await page.click(".opc-3d-variant-model-above");
 	await rest();
 	s = await now();
-	return s.cam.pitch > 1.4 ? "" : `not seen from above: ${s.cam.pitch}`;
+	if (s.cam.pitch < 1.55) return `not seen from above: ${s.cam.pitch}`;
+
+	// 28 Dec: the pad tilts it, two fingers side by side too, a turn goes all the way round, and the next flight keeps the tilt.
+	await page.evaluate(() => { const v = window.space; if (!document.querySelector(".opc-3d-nav")) v.change({ nav: true }); });
+	await page.click(".opc-3d-nav-lower");
+	await rest();
+	s = await now();
+	if (s.cam.pitch > 1.4) return "the button did not tilt the view";
+	await page.evaluate(() => {
+		const el = document.querySelector(".opc-3d-stage");
+		const ev = (type, id, x, y) => (type === "pointerdown" ? el : window).dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
+		ev("pointerdown", 91, 500, 300);
+		ev("pointerdown", 92, 640, 310);
+		for (let i = 1; i <= 12; i++) { ev("pointermove", 91, 500, 300 + i * 10); ev("pointermove", 92, 640, 310 + i * 10); }
+		ev("pointerup", 91, 500, 420);
+		ev("pointerup", 92, 640, 430);
+	});
+	await rest();
+	const tilted = (await now()).cam;
+	if (tilted.pitch < 1.55 || tilted.yaw !== s.cam.yaw) return `two fingers down should end straight above: ${tilted.pitch}`;
+	for (let i = 0; i < 4; i++) { await page.click(".opc-3d-nav-left"); await rest(); }
+	if (Math.abs((await now()).cam.yaw - tilted.yaw) < 3) return "the model does not turn all the way";
+	await page.click(".opc-3d-nav-lower");
+	await rest();
+	const kept = (await now()).cam.pitch;
+	await page.click(".opc-3d-home");
+	await rest();
+	s = await now();
+	if (Math.abs(s.cam.pitch - kept) > 0.01) return "the tilt given by hand was not kept";
+
+	// No holes: in each level the cells leave only the streets between them.
+	const holes = await page.evaluate(() => { const m = window.space.model; const area = (id) => m.tiles.filter((t) => t.room === id).reduce((a, t) => a + t.lot.w * t.lot.d, 0); return ["e", "a"].map((id) => { const p = m.places.get(id); const sign = p.sign; return area(id) / (p.lot.w * (p.lot.z + p.lot.d / 2 - sign.pos.z - sign.half.z)); }); });
+	return holes.every((k) => k > 0.5) ? "" : `the cells leave holes: ${holes}`;
 }

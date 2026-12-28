@@ -21,6 +21,16 @@ const apart = (a: Lot, b: Lot) => Math.abs(a.x - b.x) >= (a.w + b.w) / 2 - E || 
 const within = (a: Lot, b: Lot) => Math.abs(a.x - b.x) + a.w / 2 <= b.w / 2 + E && Math.abs(a.z - b.z) + a.d / 2 <= b.d / 2 + E;
 
 describe("the grid as a model", () => {
+	it("a small card beside or above a large one grows to fill its cell, and the cells touch across the level", () => {
+		const edges = { R: ["n1", "n2", "n3"], n1: Array.from({ length: 30 }, (_, i) => `a${i}`) };
+		const grid = (id: string, kids: readonly string[]): ModelSplit => (id === "R" ? row({ dir: "col", items: ["n2", "n1"] }, "n3") : plain(id, kids));
+		const m = layoutModel(tree(edges), { ...o, grid });
+		const cell = (id: string) => m.tiles.find((t) => t.room === "R" && within(m.places.get(id)!.lot, t.lot))!.lot;
+		expect(cell("n2").w).toBeCloseTo(cell("n1").w);
+		const [left, right] = [cell("n1"), cell("n3")];
+		expect(right.x - right.w / 2 - (left.x + left.w / 2)).toBeLessThan(left.w * 0.12);
+	});
+
 	for (const rtl of [false, true]) it(`every card has its ground inside its mother's room, none on another (${rtl ? "right to left" : "left to right"})`, () => {
 		const edges = edgesOf(300, 5);
 		const m = layoutModel(tree(edges), { ...o, rtl });

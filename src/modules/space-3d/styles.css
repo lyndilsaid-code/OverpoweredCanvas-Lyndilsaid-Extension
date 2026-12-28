@@ -142,8 +142,8 @@ body.opc-mod-space-3d .opc-3d-read {
 	left: var(--size-4-3);
 	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
 	box-sizing: border-box;
-	width: min(320px, 42%);
-	max-height: 45%;
+	width: min(230px, 28%);
+	max-height: 30%;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 	border-radius: var(--radius-m);
@@ -164,6 +164,24 @@ body.opc-mod-space-3d .opc-3d-read .opc-3d-read-card.opc-columns-card {
 	width: auto;
 	margin: 0;
 	opacity: 1;
+	zoom: 0.7;
+}
+/* Folded away, one button of it stays. */
+body.opc-mod-space-3d .opc-3d .opc-3d-read-open {
+	position: absolute;
+	z-index: 3;
+	left: var(--size-4-3);
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	min-width: 40px;
+	min-height: 40px;
+	justify-content: center;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 50%;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-space-3d .opc-3d.is-presenting .opc-3d-read-open {
+	bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 /* The options, beside the bar they open from. */
 body.opc-mod-space-3d .opc-3d .opc-3d-panel {
@@ -428,7 +446,7 @@ body.opc-mod-space-3d .opc-3d-nav {
 	right: var(--size-4-3);
 	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
 	display: grid;
-	grid-template-columns: repeat(4, 40px);
+	grid-template-columns: repeat(5, 40px);
 	padding: var(--size-4-1);
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 14px;
@@ -471,6 +489,31 @@ body.opc-mod-space-3d .opc-3d-arrows .opc-3d-arrow-child {
 }
 
 /* The model from above never turns by itself. */
-body.opc-mod-space-3d .opc-3d.is-model .opc-3d-spin {
+body.opc-mod-space-3d .opc-3d.is-model .opc-3d-spin,
+body.opc-mod-space-3d .opc-3d:is(.is-model, .is-inside) .opc-3d-slide {
 	display: none;
+}
+/* Columns in several rows: a button for each row, over the one in front. */
+body.opc-mod-space-3d .opc-3d-rows {
+	position: absolute;
+	z-index: 3;
+	left: 0;
+	top: 0;
+	display: flex;
+	gap: 4px;
+	pointer-events: none;
+}
+body.opc-mod-space-3d .opc-3d-rows .clickable-icon {
+	min-width: 40px;
+	min-height: 40px;
+	justify-content: center;
+	pointer-events: auto;
+	border: 2px solid var(--opc-row-color);
+	border-radius: 50%;
+	background: var(--background-primary);
+	color: var(--text-normal);
+}
+body.opc-mod-space-3d .opc-3d-rows .clickable-icon.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
 }
