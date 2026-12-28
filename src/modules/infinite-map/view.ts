@@ -247,6 +247,8 @@ export class InfiniteMap {
 	soloShape: MapShape | null = null;
 	/** Shown alone or only the rest hidden, for this zoom (a saved view's way), else as the settings say. */
 	soloModeOver: "alone" | "hide" | null = null;
+	/** Going from view to view: the map stops where a deeper saved view starts. Off, it is one whole map. */
+	viewsMode = false;
 	/** Cards that start a deeper saved view, where the view shown now stops. */
 	private viewStops = new Set<string>();
 	/** A branch shown as text (the enhanced Markdown view) over the map, until "Back to the map". */
@@ -478,6 +480,26 @@ export class InfiniteMap {
 		this.request();
 	}
 
+	/** The whole map again, in one piece (from view to view is over). */
+	showAll(): void {
+		this.viewsMode = false;
+		this.modelDirty = true;
+		if (this.solo) return this.setSolo(null);
+		this.build();
+		this.renderBar();
+		this.request();
+	}
+
+	/** From view to view on or off, where the map is now. */
+	setViewsMode(on: boolean): void {
+		this.viewsMode = on;
+		this.modelDirty = true;
+		this.build();
+		this.stopFly();
+		this.renderBar();
+		this.request();
+	}
+
 	/** As if alone or hide only, for the zoom now. */
 	soloMode(): "alone" | "hide" {
 		return this.soloModeOver ?? this.host.settings().soloMode;
@@ -537,6 +559,10 @@ export class InfiniteMap {
 		if (!v || !this.canvas.nodes.has(v.card)) return;
 		const looks = v.looks?.length ? v.looks : [{}];
 		const at = Math.max(0, Math.min(look ?? v.look ?? 0, looks.length - 1));
+		if (!this.viewsMode) {
+			this.viewsMode = true;
+			this.modelDirty = true;
+		}
 		if (look !== undefined && look !== v.look) this.writeViews(this.views().map((x) => (x.id === id ? { ...x, look: at } : x)));
 		if (this.solo !== v.card) this.setSolo(v.card);
 		const l = looks[at]!;
@@ -897,7 +923,7 @@ export class InfiniteMap {
 	setSoloTool(on: boolean): void {
 		this.soloTool = on;
 		this.el.toggleClass("is-zooming", on);
-		if (!on) this.setSolo(null);
+		if (!on) this.showAll();
 		this.renderBar();
 	}
 
@@ -993,8 +1019,10 @@ export class InfiniteMap {
 		// Stop at the next saved view: a card that starts a deeper view ends this one (shown, with a sign that opens its view).
 		const viewCards = new Set(this.views().map((v) => v.card));
 		const stops = new Set<string>();
-		// A deeper view is not part of the one above it (17 Dec 22:25): its card is only a link there,
-		// a small pill with its name that opens it. `root` null: the whole map, cut at its top views.
+		// A deeper view is not part of the one above it (17 Dec 22:25): its first card is the last one
+		// there, as it always looks, with a link sign beside it. Only while going from view to view
+		// (28 Dec): else the map is whole. `root` null: the whole map, cut at its top views.
+		const cut = this.viewsMode && settings.viewLinks;
 		const keepOnly = (root: string | null) => {
 			const keep = new Set<string>();
 			const tops = new Set(root ? [root] : roots);
@@ -1004,13 +1032,8 @@ export class InfiniteMap {
 				if (keep.has(k)) continue;
 				keep.add(k);
 				const it = items.get(k);
-				if (!tops.has(k) && settings.viewLinks && viewCards.has(k) && it) {
-					if (it.kids.length) {
-						stops.add(k);
-						const pill = this.linkSize(k);
-						it.w = pill.w;
-						it.h = pill.h;
-					}
+				if (!tops.has(k) && cut && viewCards.has(k) && it) {
+					if (it.kids.length) stops.add(k);
 					it.kids = [];
 					continue;
 				}
@@ -1023,7 +1046,7 @@ export class InfiniteMap {
 		if (solo && alone) {
 			keepOnly(solo);
 			items.get(solo)!.f = 1;
-		} else if (!solo && viewCards.size && settings.viewLinks) keepOnly(null);
+		} else if (!solo && viewCards.size && cut) keepOnly(null);
 		// Cards that show their children inside them (a table, a grid): every 3 children one branch.
 		const kidsShow = (id: string) => {
 			const node = this.canvas.nodes.get(id);
@@ -1057,11 +1080,6 @@ export class InfiniteMap {
 		// The arrow on each column: the way its branch goes.
 		for (const kv of kidsViews.values()) for (const col of kv.cols) col.dir = items.get(col.ids[0]!)?.dir ?? col.dir;
 		if (solo && !alone) keepOnly(solo);
-		// Cards that became a link, or stopped being one, are drawn again.
-		for (const id of new Set([...stops, ...this.viewStops])) if (stops.has(id) !== this.viewStops.has(id)) {
-			const c = this.cards.get(id);
-			if (c) c.dirty = true;
-		}
 		this.viewStops = stops;
 		// A folded branch opens toward where its children grew (their own direction, else the card's).
 		for (const [id, f] of folded) {
@@ -1493,37 +1511,7 @@ export class InfiniteMap {
 		return c;
 	}
 
-	/** The size of a deeper view's link pill: its name on one line. */
-	private linkSize(id: string): { w: number; h: number } {
-		const v = viewOf(this.views(), id);
-		const name = v ? this.viewName(v) : "";
-		const fs = this.canvasFont;
-		const one = this.textLines(name, `600 ${fs}px ${this.el.win.getComputedStyle(this.el).fontFamily || "sans-serif"}`, Infinity).one;
-		return { w: Math.round(Math.min(fs * 24, Math.max(fs * 9, one + fs * 4.5))), h: Math.round(fs * 2.8) };
-	}
-
-	/** A deeper view in the view above it: a pill with its name and a sign; a tap opens the view. */
-	private fillViewLink(id: string, c: DomCard): void {
-		const it = this.items.get(id);
-		const v = viewOf(this.views(), id);
-		if (!it || !v) return;
-		c.dirty = false;
-		c.comp.unload();
-		this.component.removeChild(c.comp);
-		c.comp = new Component();
-		this.component.addChild(c.comp);
-		c.el.empty();
-		c.el.className = "opc-columns-card opc-imap-card opc-imap-view-link";
-		c.el.setCssStyles({ width: `${it.w}px`, height: `${it.h}px`, fontSize: `${this.canvasFont}px` });
-		const color = this.cardColor(id);
-		if (color) c.el.setCssProps({ "--opc-imap-link-color": color });
-		c.el.setAttribute("aria-label", this.ctx.t("infiniteMap.views.link", { name: this.viewName(v) }));
-		setIcon(c.el.createSpan({ cls: "opc-imap-view-link-icon" }), "arrow-down-right");
-		c.el.createSpan({ cls: "opc-imap-view-link-name", text: this.viewName(v) });
-	}
-
 	private fillCard(id: string, c: DomCard): void {
-		if (this.viewStops.has(id)) return this.fillViewLink(id, c);
 		const mother = this.kidsCards.get(id);
 		if (mother) return this.fillKidsCard(id, mother, c);
 		const node = this.canvas.nodes.get(id);
@@ -1942,7 +1930,8 @@ export class InfiniteMap {
 		button("x", t("infiniteMap.close"), () => this.host.close());
 		group("views");
 		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
-		if (this.solo) button("map", t("infiniteMap.solo.all"), () => this.setSolo(null));
+		if (this.solo) button("map", t("infiniteMap.solo.all"), () => this.showAll());
+		if (this.viewsMode || (this.host.settings().viewLinks && this.views().length)) button("waypoints", t("infiniteMap.views.mode"), () => this.setViewsMode(!this.viewsMode), this.viewsMode);
 		if (this.solo && !this.canvas.readonly)
 			button("bookmark-plus", t("infiniteMap.views.save"), () => {
 				const r = this.bar.getBoundingClientRect();
@@ -2106,7 +2095,9 @@ export class InfiniteMap {
 		if (this.soloTool && e.pointerType !== "touch") {
 			this.pointers.delete(e.pointerId);
 			this.swallowClick = performance.now() + 400;
-			this.setSolo(this.cardAt(x, y));
+			const on = this.cardAt(x, y);
+			if (on) this.setSolo(on);
+			else if (this.solo) this.showAll();
 			return;
 		}
 		const card = this.cardAt(x, y);
@@ -2264,12 +2255,6 @@ export class InfiniteMap {
 		if (this.lastTap.id === p.card && now - this.lastTap.at < DOUBLE_TAP_MS) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(p.card);
-			return;
-		}
-		// A deeper view's link: opens that view.
-		if (this.viewStops.has(p.card)) {
-			this.lastTap = { id: "", at: 0 };
-			this.enterView(p.card);
 			return;
 		}
 		// A tap on a child shown inside the card (table or grid): to that child.
@@ -2947,13 +2932,15 @@ export class InfiniteMap {
 		}
 		for (const d of this.stopDots()) {
 			const g = svg.createSvg("g", { cls: "opc-imap-stop-dot" });
+			const to = viewOf(this.views(), d.id);
+			if (to) g.createSvg("title").textContent = this.ctx.t("infiniteMap.views.link", { name: this.viewName(to) });
 			const c = g.createSvg("circle");
 			c.setAttribute("cx", String(d.x));
 			c.setAttribute("cy", String(d.y));
-			c.setAttribute("r", "11");
-			// A bookmark with an arrow in: another saved view starts here.
+			c.setAttribute("r", "9");
+			// Two links of a chain: another saved view starts here.
 			const path = g.createSvg("path");
-			path.setAttribute("d", `M${d.x - 5} ${d.y}H${d.x + 4}M${d.x + 1} ${d.y - 3}L${d.x + 4} ${d.y}L${d.x + 1} ${d.y + 3}`);
+			path.setAttribute("d", `M${d.x - 1} ${d.y - 2.5}H${d.x - 3}a2.5 2.5 0 0 0 0 5H${d.x - 1}M${d.x + 1} ${d.y - 2.5}H${d.x + 3}a2.5 2.5 0 0 1 0 5H${d.x + 1}M${d.x - 2} ${d.y}H${d.x + 2}`);
 		}
 		for (const kd of this.kidsDots()) {
 			const g = svg.createSvg("g", { cls: ["opc-imap-kids-dot", `is-${kd.kind}`], attr: { "data-kind": kd.kind } });
@@ -3054,7 +3041,7 @@ export class InfiniteMap {
 				i
 					.setTitle(this.ctx.t(this.solo === id ? "infiniteMap.solo.all" : "infiniteMap.solo.this"))
 					.setIcon(this.solo === id ? "maximize-2" : "scan-search")
-					.onClick(() => this.setSolo(this.solo === id ? null : id)),
+					.onClick(() => (this.solo === id ? this.showAll() : this.setSolo(id))),
 			);
 			menu.showAtPosition({ x, y }, this.el.doc);
 			return;
@@ -3096,7 +3083,7 @@ export class InfiniteMap {
 				i
 					.setTitle(t(this.solo === id ? "infiniteMap.solo.all" : "infiniteMap.solo.this"))
 					.setIcon(this.solo === id ? "maximize-2" : "scan-search")
-					.onClick(() => this.setSolo(this.solo === id ? null : id)),
+					.onClick(() => (this.solo === id ? this.showAll() : this.setSolo(id))),
 			);
 		if (ids.length === 1) {
 			menu.addItem((i) => i.setTitle(t("infiniteMap.addChild")).setIcon("corner-down-right").onClick(() => this.addCard(id, "child")));

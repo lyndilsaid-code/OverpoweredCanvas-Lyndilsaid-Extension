@@ -588,7 +588,8 @@ export class SpaceView {
 	/** One child per face: each mother's children on her block. */
 	private cells(): Map<string, { id: string; cell: Cell }[]> {
 		const out = new Map<string, { id: string; cell: Cell }[]>();
-		if (!this.options().faces || this.house) return out;
+		// Only on the map: the columns and the model give every card the place of one plain block.
+		if (!this.options().faces || this.house || this.columns || this.model) return out;
 		const kids = new Map<string, string[]>();
 		for (const [id, p] of this.placed.parent) if (p !== TOP) kids.set(p, [...(kids.get(p) ?? []), id]);
 		for (const [p, ids] of kids) {
@@ -912,7 +913,8 @@ export class SpaceView {
 			const want = inSight && stands(this.share(p), !home && this.opened.has(id), held.has(id)) ? 1 : 0;
 			if (want) this.opened.add(id);
 			else this.opened.delete(id);
-			const t = !inSight ? 0 : want > was ? Math.min(1, was + step) : Math.max(0, was - step);
+			// Where it should be already: it stays (it went down and up again, and the view never rested).
+			const t = !inSight ? 0 : want === was ? was : want > was ? Math.min(1, was + step) : Math.max(0, was - step);
 			if (t > 0) seen.add(id);
 			if (t !== was) changed = true;
 			if (t !== want) moving = true;

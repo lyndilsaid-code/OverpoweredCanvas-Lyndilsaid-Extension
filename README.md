@@ -347,12 +347,13 @@ the **Saved views** button lists them as an index in the map's own order, whatev
 inside another's branch one level in), and opens one with a tap, zoomed on its first card. A view can keep several ways to show it (each its own
 layout, shown alone or only hiding the rest), chosen from **Ways to show this view**; **Manage saved views…** renames
 views and ways, changes their layout and mode, opens and deletes them.
-**Deeper views as links** (settings, on by default): a view shows its branch only until a deeper saved view starts; there
-the deeper view is only a link (a pill with its name, none of its cards), which opens it; the whole map links to its top
-views the same way. **Arrows** (on screen while zooming, or the arrow keys) move to the parent, a child or a sibling,
+**From view to view**: opened from the index, or with its button on the bar, a view shows its branch only until a deeper
+saved view starts; that card keeps its usual look, with a small link sign beside it that opens its view, and the whole map
+ends at its top views the same way. Off (its button, or **Show the whole map**) the map is always in one piece. **Deeper
+views as links** in the settings turns this off altogether. **Arrows** (on screen while zooming, or the arrow keys) move to the parent, a child or a sibling,
 whichever lies that way; past the end of a view they go into the deeper view (zoomed on its first card), and back from
-its start to the view that holds it, onto its link; the next arrow toward the parent goes to that view's first card. Two
-corner buttons of the arrows jump between views: **back** (Page Up) to this view's first card, then to its link in the
+its start to the view that holds it, onto its card; the next arrow toward the parent goes to that view's first card. Two
+corner buttons of the arrows jump between views: **back** (Page Up) to this view's first card, then to its card in the
 view above, then to that view's first card…; **in** (Page Down) straight to the next deeper view's first card. The index
 shows names as text. The map's bar is in groups (moving, layout, editing, window), with the views' buttons in the last
 group on the right. A table card's frame is as thick on screen as its card's border.

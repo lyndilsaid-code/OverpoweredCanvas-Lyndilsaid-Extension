@@ -404,6 +404,8 @@ export class TocView {
 	/** What holds the content of the cards shown again (embeds, their listeners), let go at the next full draw. */
 	private zgKept: Component[] = [];
 	private zgWheelAt = 0;
+	/** The level was chosen by a tap: it stays the one worked on until the next zoom by hand. */
+	private zgStay = false;
 	/** The frame asked for by a glide going on (see zgGlide). */
 	private zgGliding = 0;
 	private zgPanel: HTMLElement | null = null;
@@ -1437,8 +1439,10 @@ export class TocView {
 		// Going in or up a level looks the same before and after (only what can be worked on changes),
 		// so while the view moves it waits, unless what is around would be missing.
 		const moving = this.zgMoving();
-		if (this.zgCtx && leavesGrid(vr, this.sheet.getBoundingClientRect(), moving)) return this.zgLeave();
-		for (const box of Array.from(this.zgSubsEl?.children ?? []) as HTMLElement[]) {
+		// After a tap (on a card, on a title) the level is the one asked for: cards laid out again on the
+		// way may make its box small or its cards' boxes big, and one level after another went by.
+		if (!this.zgStay && this.zgCtx && leavesGrid(vr, this.sheet.getBoundingClientRect(), moving)) return this.zgLeave();
+		if (!this.zgStay) for (const box of Array.from(this.zgSubsEl?.children ?? []) as HTMLElement[]) {
 			const id = box.dataset.id;
 			if (id && entersSubGrid(vr, box.getBoundingClientRect(), moving)) return this.zgEnter(id, box.getBoundingClientRect());
 		}
@@ -1783,6 +1787,7 @@ export class TocView {
 	private zgTapIn(id: string): void {
 		if (!this.zgCard(id)) return;
 		logTrace("zoom grid: tapped into", id);
+		this.zgStay = true;
 		this.zgStill(() => {
 			this.zgShown.add(id);
 			this.zgLayers();
@@ -1796,7 +1801,7 @@ export class TocView {
 				if (!b) return;
 				this.zgEnter(id, b.getBoundingClientRect());
 				// Past the most this level's zoom allowed: the rest of the way in the box itself.
-				this.zgGlide(() => this.sheet.getBoundingClientRect(), this.zgMost(this.sheet));
+				this.zgGlideLevel();
 			},
 		);
 	}
@@ -1811,8 +1816,22 @@ export class TocView {
 	/** A tap on a box's title: back to the level above, all of it in sight. */
 	private zgTapUp(): void {
 		if (!this.zgCtx) return this.canGoBack() ? this.back() : undefined;
+		this.zgStay = true;
 		this.zgLeave();
-		this.zgGlide(() => this.sheet.getBoundingClientRect(), this.zgMost(this.sheet));
+		this.zgGlideLevel();
+	}
+
+	/** Glides until the grid worked on is in sight; again when its boxes, drawn at the end, changed its size. */
+	private zgGlideLevel(again = 2): void {
+		this.zgGlide(
+			() => this.sheet.getBoundingClientRect(),
+			this.zgMost(this.sheet),
+			() => {
+				const before = this.sheet.offsetWidth * this.sheet.offsetHeight;
+				this.zgCheck();
+				if (again && this.sheet.offsetWidth * this.sheet.offsetHeight !== before) this.zgGlideLevel(again - 1);
+			},
+		);
 	}
 
 	/** A tap on what is around the grid worked on: on a card with children, up and into that one; on the title, up. */
@@ -1872,6 +1891,7 @@ export class TocView {
 
 	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
 		this.zgGlideStop();
+		this.zgStay = false;
 		if (this.zoomInto.step(this.view.zoom, this.maxZoom(), factor, at, pinch)) return;
 		const r = this.el.getBoundingClientRect();
 		const point = at ? { x: at.x - r.left, y: at.y - r.top } : { x: r.width / 2, y: r.height / 2 };
@@ -1995,6 +2015,7 @@ export class TocView {
 	}
 
 	private startPinch(a: { x: number; y: number }, b: { x: number; y: number }): void {
+		this.zgStay = false;
 		this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: this.view.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
 		this.zoomEl.addClass("is-pinching");
 		this.clearLongPress();
@@ -2075,6 +2096,8 @@ export class TocView {
 	};
 
 	private onDown = (evt: PointerEvent) => {
+		// A glide cut short: the zoom reached decides the level again.
+		if (this.zgGliding) this.zgStay = false;
 		this.zgGlideStop();
 		evt.stopPropagation();
 		let target = evt.target as HTMLElement;
@@ -3990,7 +4013,8 @@ export class TocView {
 		const card = this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(id)}"]`);
 		if (!node || !card || nodeType(node) !== "text" || this.editing || !this.editable()) return;
 		const before = node.text ?? "";
-		Array.from(card.children).forEach((c) => (c as HTMLElement).hide());
+		// (A drawing in the card is an SVG, which has no hide().)
+		for (const c of Array.from(card.children)) (c as HTMLElement | SVGElement).style.display = "none";
 		card.addClass("is-editing");
 		const input = card.createEl("textarea", { cls: "opc-columns-editor", attr: { dir: "auto", rows: "2" } });
 		input.value = before;
