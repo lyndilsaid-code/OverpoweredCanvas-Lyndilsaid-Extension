@@ -50,7 +50,7 @@ interface OpcRoot {                       // file root "x-opc"
   frameOrder?: string[];                  // group ids, Frames panel order
   layers?: { id: string; name: string; hidden?: boolean; locked?: boolean }[];  // bottom to top
   activeLayer?: string;                   // layer id that new items go to
-  imapShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // Infinite mind map: this map's layout (absent = the settings')
+  imapShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // Infinite mind map: this map's layout (absent = the settings')
   imapRatio?: number; // Infinite mind map: each level this much of the level above, for cards without their own mapScale (0.05-1; absent = 1)
   imapViews?: { id: string; card: string; name?: string; looks?: { name?: string; shape?: <imapShape>; mode?: "alone" | "hide" }[]; look?: number }[]; // Infinite mind map: saved views (a card's branch shown alone; `looks` = ways to show it, `look` = the one used last); the index orders them by the map's outline
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,
@@ -121,7 +121,7 @@ interface OpcNode {
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
-  mapKidsShape?: "right" | "left" | "down" | "up" | "both" | "vertical" | "compact"; // infinite map: this card's children laid out so (over the map's layout)
+  mapKidsShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch
   flash?: { due: number; ivl: number; ease: number; reps: number; lapses: number }; // flash cards: due = local day number, ivl = days, ease ≥ 1.3, reps in a row, lapses (spaced repetition)
   mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)

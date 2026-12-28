@@ -13,6 +13,7 @@
  * - Editing goes to the board: branch size and direction are x-opc fields of the cards, moving a
  *   branch re-links it (the same paste as the grid), text and ink are the board's own.
  */
+import { SIZE_STRENGTHS, autoSizes, type SizeStrength } from "./auto-size";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { Component, MarkdownRenderer, Menu, Notice, setIcon, type App } from "obsidian";
@@ -38,9 +39,9 @@ import { canvasDirection, capturePointer, mutate, nodeType } from "../shared";
 import { addSubmenu } from "../../ui/submenu";
 import { NumberPromptModal } from "../../ui/number-prompt";
 import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, type Camera, type Screen, type ScreenRel } from "./camera";
-import { afterForDir, clampScale, crossGap, layoutTree, MAP_SHAPES, RUN, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
+import { afterForDir, clampScale, crossGap, layoutTree, MENU_SHAPES, RUN, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
-import type { InfiniteMapSettings } from "./settings";
+import { INFINITE_MAP_DEFAULTS, type InfiniteMapSettings } from "./settings";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
 import { ViewsModal } from "./views-modal";
 import { wireMap, wireProblems, type Problem } from "./wires";
@@ -217,6 +218,8 @@ export class InfiniteMap {
 	private kidsSigs = new Map<string, string>();
 	/** Compact layout: branches already arranged (a change only redoes the branches it is in). */
 	private shapeCache = new Map<string, { ext: Ext; rel: [string, MapDir][] }>();
+	/** Mix: the small layouts chosen before. */
+	private mixCache = new Map<string, MapShape | null>();
 	/** Cards with children (shown or folded away): they get a collapse button. */
 	private parents = new Set<string>();
 	private placed = new Map<string, Placed>();
@@ -382,7 +385,33 @@ export class InfiniteMap {
 			const kids = (this.placed.get(card)?.kids ?? []).flatMap((k) => (this.kidsCards.has(k) ? (this.placed.get(k)?.kids ?? []) : [k]));
 			for (const pct of PCTS) menu.addItem((i) => i.setTitle(`${pct}%`).onClick(() => this.setScale(kids, pct / 100)));
 		}
+		// Sizes found by themselves: whole branches, the largest ones first, then those inside them.
+		menu.addSeparator();
+		const auto = (title: string, under: string | null) =>
+			addSubmenu(menu, title, "wand-sparkles", (m) => {
+				for (const s of SIZE_STRENGTHS) m.addItem((i) => i.setTitle(t(`infiniteMap.auto.${s}`)).onClick(() => this.autoSize(s, under)));
+			});
+		auto(t("infiniteMap.auto.map"), null);
+		if (card) auto(t("infiniteMap.auto.branch"), card);
 		menu.showAtPosition({ x, y });
+	}
+
+	/** Makes the branches that take too much room smaller, over the sizes there are (one undo step). */
+	autoSize(strength: SizeStrength, under: string | null = null): void {
+		const ratio = this.ctx.data.root(this.canvas).get().imapRatio ?? 1;
+		const sizes = autoSizes(this.items, this.roots, ratio, strength, under, (id) => this.kidsCards.has(id));
+		if (![...sizes.values()].some((f) => Math.abs(f - ratio) > 1e-4)) new Notice(this.ctx.t("infiniteMap.auto.none"));
+		mutate(this.ctx, this.canvas, () => {
+			for (const [id, f] of sizes) {
+				const n = this.canvas.nodes.get(id);
+				if (!n) continue;
+				if (Math.abs(f - ratio) > 1e-4) this.writeScale(id, f);
+				else if (this.ctx.data.node(n).get().mapScale !== undefined) this.ctx.data.node(n).set({ mapScale: undefined });
+			}
+		});
+		this.boardChanged();
+		const show = under ?? (this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0]);
+		if (show && this.placed.has(show)) this.flyToCamera(this.fitCamera(show));
 	}
 
 	/** A layout for the branch shown alone (this time only): laid out again, and the view fits it. */
@@ -402,7 +431,7 @@ export class InfiniteMap {
 			const node = this.canvas.nodes.get(this.solo);
 			const own = this.soloShape ?? (node ? this.ctx.data.node(node).get().mapKidsShape : undefined) ?? this.shape();
 			menu.addItem((i) => i.setTitle(t("infiniteMap.solo.layout")).setIsLabel?.(true));
-			for (const s of MAP_SHAPES)
+			for (const s of MENU_SHAPES)
 				menu.addItem((i) =>
 					i
 						.setTitle(t(`infiniteMap.shape.${s}` as never))
@@ -413,7 +442,7 @@ export class InfiniteMap {
 			return;
 		}
 		const now = this.shape();
-		for (const s of MAP_SHAPES)
+		for (const s of MENU_SHAPES)
 			menu.addItem((i) =>
 				i
 					.setTitle(t(`infiniteMap.shape.${s}` as never))
@@ -1024,7 +1053,7 @@ export class InfiniteMap {
 			it.kids = [vid];
 		}
 		this.kidsCards = kidsCards;
-		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.splitFrom, splitPer: settings.splitPer, cache: this.shapeCache, kidsShape, kidsRuns: (id) => kidsCards.has(id) });
+		shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.split ? settings.splitFrom : 0, splitPer: settings.splitPer, cache: this.shapeCache, mixCache: this.mixCache, kidsShape, kidsRuns: (id) => kidsCards.has(id) });
 		// The arrow on each column: the way its branch goes.
 		for (const kv of kidsViews.values()) for (const col of kv.cols) col.dir = items.get(col.ids[0]!)?.dir ?? col.dir;
 		if (solo && !alone) keepOnly(solo);
@@ -1888,6 +1917,8 @@ export class InfiniteMap {
 				const r = this.bar.getBoundingClientRect();
 				this.ratioMenu(r.left, r.bottom);
 			});
+		const spreads = this.host.settings().split && this.host.settings().splitFrom > 0;
+		button("split", t("infiniteMap.split.button"), () => this.host.updateSettings(spreads ? { split: false } : { split: true, splitFrom: this.host.settings().splitFrom || INFINITE_MAP_DEFAULTS.splitFrom }), spreads);
 		button("layout-grid", t("infiniteMap.gridSizes"), () => this.host.updateSettings({ gridSizes: !grid }), grid);
 		if (superMdHost.mount) button("file-text", t("infiniteMap.text.button"), () => void this.showAsText(), !!this.textView);
 		if (!grid && !this.canvas.readonly) {
@@ -2725,7 +2756,7 @@ export class InfiniteMap {
 		const one = mothers.length === 1 ? this.canvas.nodes.get(mothers[0]!) : undefined;
 		const x = one ? this.ctx.data.node(one).get() : undefined;
 		m.addItem((i) => i.setTitle(t("infiniteMap.kids.asMap")).setChecked(!!one && !x?.mapKidsShape).onClick(() => this.setKids(mothers, { mapKidsShape: undefined })));
-		for (const s of MAP_SHAPES) m.addItem((i) => i.setTitle(t(`infiniteMap.shape.${s}` as never)).setChecked(x?.mapKidsShape === s).onClick(() => this.setKids(mothers, { mapKidsShape: s })));
+		for (const s of MENU_SHAPES) m.addItem((i) => i.setTitle(t(`infiniteMap.shape.${s}` as never)).setChecked(x?.mapKidsShape === s).onClick(() => this.setKids(mothers, { mapKidsShape: s })));
 		m.addSeparator();
 		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.none")).setChecked(!!one && !x?.mapKidsShow).onClick(() => this.setKids(mothers, { mapKidsShow: undefined })));
 		m.addItem((i) => i.setTitle(t("infiniteMap.kids.inside.table")).setIcon("table").setChecked(x?.mapKidsShow === "table").onClick(() => this.setKids(mothers, { mapKidsShow: "table" })));
