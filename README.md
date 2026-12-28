@@ -104,6 +104,9 @@ part of the screen it shows its sub-grid in its place, inside its outline (its s
 growing downward to hold it while its text keeps its size; zoom on and the view goes into that sub-grid,
 which is edited like any grid, with the level above still drawn around it; zoom out and the level above
 is worked on again, the sub-grid shown in its card, then a card again. Each level keeps its arrangement.
+Without pinching: a tap on a card with children goes into its box, a tap on a box's title goes back to the level above (two taps still
+edit a card; **A tap on a card** in the options turns it off). The **table** button on the bar draws **one line round each box**, shared with
+its cells and thicker on higher levels, with each group inside its cells, thinner; off, each grid has a frame of its own round it.
 Each opened box has a color of its own (its card's, or one that differs from its sisters' and from the box around it) on
 its edge, its name plate and faintly in its cells, and what is around the box you are in is faded; card sizes stay the
 same, and **Opened boxes** in the options turns it off.
@@ -1097,7 +1100,7 @@ Adding a child or a sibling without keys: the "+" beside a selected card. Moving
 sibling or the first child without keys: the arrows in the toolbar above a selected card. Undo
 in the grid without keys: its Undo and Redo buttons. The grid's cascade view has no key: the columns
 button in the grid's bottom bar. The zoom grid has no key: its button on the board's side bar or the
-command, and the options button (sliders) in its bottom bar; going into a card's sub-grid is a pinch (or Ctrl/Cmd + wheel). Its sub-grid modes have no key: the options button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
+command, and the options button (sliders) in its bottom bar; going into a card's sub-grid is a tap on the card or a pinch (or Ctrl/Cmd + wheel), back up a tap on the box's title. Its sub-grid modes have no key: the options button on its bar, the grid button on a card, the show-all button. Grid panes have no key: the panes button in the grid's bottom bar, and a finger
 drag on the line between panes (the infinite map's panes: the panes button in its bar; the column view's panes: the panes button with its tools, bottom left). The reader's reading mode
 without keys: its full screen button, again to leave. The grid's lasso menu: long press a picked
 card, or its ⋯ button (right click with a mouse). Moving the picks without keys: drag one of them. **Fit text (hard)** / **Fit text (soft)** are in the command palette and the card menu.

@@ -26,7 +26,7 @@ export async function run(page) {
 		return page.evaluate(() => {
 			const z = window.grid.view.zoom;
 			return {
-				edges: ["A", "B", "C"].map((id) => getComputedStyle(document.querySelector(`.opc-zg-sub[data-id="${id}"] .opc-toc-sheet`)).boxShadow),
+				edges: ["A", "B", "C"].map((id) => getComputedStyle(document.querySelector(`.opc-zg-sub[data-id="${id}"] .opc-toc-sheet`), "::after").borderLeftColor),
 				names: ["A", "B", "C"].map((id) => document.querySelector(`.opc-zg-sub[data-id="${id}"] .opc-toc-title`).textContent.trim()),
 				sizes: [...document.querySelectorAll(".opc-toc-card[data-id]")].map((c) => `${c.dataset.id} ${Math.round(c.getBoundingClientRect().width / z)} ${Math.round(c.getBoundingClientRect().height / z)}`).sort(),
 			};
