@@ -524,6 +524,10 @@ class InkSession {
 
 	private showHover(p: P, evt: PointerEvent): void {
 		if (evt.pointerType === "touch" || this.panning) return;
+		if (inkHost.noRing && this.current?.mode !== "erase") {
+			if (this.hover.getAttribute("r") !== "0") this.hover.setAttribute("r", "0");
+			return;
+		}
 		const r = this.tool === "eraser" || eraserInput(evt) ? this.ctx.settings.eraserSize / 2 / this.surface.scale() : this.tool === "select" ? 0 : this.size(this.tool) / 2;
 		const lp = this.toLayer(p);
 		this.hover.setAttribute("cx", String(lp.x));

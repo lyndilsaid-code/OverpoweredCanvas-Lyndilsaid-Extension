@@ -518,3 +518,8 @@ input[type="color"] {
 	white-space: pre-wrap;
 	user-select: text;
 }
+
+/* No pointer trailing the pen on a screen that shows it late. */
+.is-boox * {
+	cursor: none !important;
+}

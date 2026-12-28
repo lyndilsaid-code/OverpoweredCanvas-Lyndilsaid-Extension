@@ -53,6 +53,8 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		slowScreen.movingDpr = 0.75;
 		slowScreen.frameMs = 70;
 		inkHost.shownElsewhere = () => native.drawing?.() ?? false;
+		inkHost.noRing = true;
+		document.body.addClass("is-boox");
 		inkHost.onShape = () => window.setTimeout(() => native.refresh?.(), 60);
 	}
 	let last = "";
