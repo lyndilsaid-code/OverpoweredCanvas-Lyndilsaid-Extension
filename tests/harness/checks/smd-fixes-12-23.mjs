@@ -124,6 +124,8 @@ export async function run(page) {
 	// 7. With the pen, a finger tap on a mark opens its menu.
 	await set({ tool: "pen" });
 	await page.evaluate(() => window.smd.renderBar());
+	// (Sooner after the pen, a touch may be the writing hand.)
+	await wait(300);
 	await stroke([{ x: (w1.left + w1.right) / 2, y: (w1.top + w1.bottom) / 2 }], "touch");
 	await wait(150);
 	if (!(await page.evaluate(() => !!document.querySelector(".opc-smd-mark-menu")))) return "a finger tap on a mark with the pen did not open its menu";
