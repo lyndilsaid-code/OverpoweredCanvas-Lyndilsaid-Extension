@@ -6,11 +6,11 @@ import { SPACE_THEMES, type SpaceTheme } from "./themes";
 import { COLUMN_SPLITS, type ColumnSplit } from "./columns";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
-/** The map in space, the column view in space, the grid as a model from above, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
-export type SpaceMode = "map" | "columns" | "model" | "rooms" | "house" | "towers" | "city" | "furnished";
-export const SPACE_MODES: readonly SpaceMode[] = ["map", "columns", "model", "rooms", "house", "towers", "city", "furnished"];
-const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", columns: "columns-3", model: "map", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
-const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", columns: "space.toColumns", model: "space.toModel", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
+/** The map in space, the column view in space, the grid as a model from above, the indented table as buildings, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
+export type SpaceMode = "map" | "columns" | "model" | "steps" | "rooms" | "house" | "towers" | "city" | "furnished";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "columns", "model", "steps", "rooms", "house", "towers", "city", "furnished"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", columns: "columns-3", model: "map", steps: "building", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", columns: "space.toColumns", model: "space.toModel", steps: "space.toSteps", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
 
 export interface SpaceOptions {
 	/** Which way the view opens. */
@@ -128,7 +128,7 @@ function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; 
 			{ id: "columns-split", icon: "layers", label: "space.columns.split" as const, on: split, patch: { columnsSplit: split ? ("one" as const) : ("count" as const) } },
 		];
 	}
-	if (o.mode === "model") return MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: m.label, on: o.modelAbove === m.above, patch: { modelAbove: m.above } }));
+	if (o.mode === "model" || o.mode === "steps") return MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: m.label, on: o.modelAbove === m.above, patch: { modelAbove: m.above } }));
 	if (o.mode === "rooms") return ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: w.label, on: o.roomWalls === w.id, patch: { roomWalls: w.id } }));
 	if (o.mode === "furnished")
 		return [
@@ -244,7 +244,7 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		panel.choices(COLUMN_SPLITS.map((s) => ({ id: `split-${s}`, icon: SPLIT_ICONS[s], label: t(`space.columns.split.${s}`), on: o.columnsSplit === s, run: () => host.set({ columnsSplit: s }) })));
 		if (o.columnsSplit !== "one") slider("perRow", "space.columns.perRow", 1);
 	}
-	if (o.mode === "model") {
+	if (o.mode === "model" || o.mode === "steps") {
 		panel.title(t("space.model"));
 		panel.choices(MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: t(m.label), on: o.modelAbove === m.above, run: () => host.set({ modelAbove: m.above }) })));
 	}

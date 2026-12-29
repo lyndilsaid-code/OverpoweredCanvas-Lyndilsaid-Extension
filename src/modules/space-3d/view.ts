@@ -27,6 +27,7 @@ import { BlockPaint, cssOf, type BlockColors } from "./colors";
 import { CUT, SpaceGL } from "./gl";
 import { layoutColumns, splitColumn, type Columns } from "./columns";
 import { layoutModel, lifted, lotCorners, modelShapes, roomsOf, stands, type Model, type Place } from "./model";
+import { layoutSteps, stepsShapes, type Steps } from "./steps";
 import { gridOf, groupOf } from "./model-grid";
 import { TOP, branchOf, layoutSpace, pathTo, type Placed, type SpaceLayout, type Vec3 } from "./layout";
 import { cityShapes, HUES, layoutCity, type Building, type City } from "./city";
@@ -58,6 +59,8 @@ const FLY_MS = 550;
 /** Walked rooms: a door swings open in this time; one nearer than this (widths of a card) and looked at opens by itself. */
 const SWING_MS = 450;
 const OPENS = 1.15;
+/** The table as buildings: the side it is seen from, so that the lower columns show beside the higher ones. */
+const STEPS_YAW = 0.2;
 
 const corners = (r: HouseRoom): Vec3[] => [r.min.x, r.max.x].flatMap((x) => [r.min.y, r.max.y].flatMap((y) => [r.min.z, r.max.z].map((z) => ({ x, y, z }))));
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -123,6 +126,8 @@ export class SpaceView {
 	private columns: Columns | null = null;
 	/** The grid as a model from above; `lift`: how far each room is open (its card on top 0, at its entrance 1). */
 	private model: Model | null = null;
+	/** The indented table as buildings (moved over and tilted as the model is; nothing in it opens). */
+	private steps: Steps | null = null;
 	private lift = new Map<string, number>();
 	private lifting = 0;
 	/** The rooms open, or on the way to it. */
@@ -483,6 +488,17 @@ export class SpaceView {
 	private stepTo(x: number, y: number): void {
 		if (this.inside) return this.walkOver(x, y);
 		if (this.model) {
+			// Any side of a building: to its card.
+			if (this.steps) {
+				const { e, dir } = this.ray(x, y);
+				let hit: { id: string; t: number } | null = null;
+				for (const { id, lot } of this.steps.places.values()) {
+					const t = hitBox(e, dir, { x: lot.x, y: -lot.up / 2, z: lot.z }, { x: lot.w / 2, y: lot.up / 2, z: lot.d / 2 });
+					if (t !== null && (!hit || t < hit.t)) hit = { id, t };
+				}
+				if (hit) this.focusOn(hit.id, true);
+				return;
+			}
 			// The ground of an open room: over that room, whole.
 			const g = this.groundAt(x, y);
 			const on = g && [...this.seen].filter((id) => { const { lot } = this.model!.places.get(id)!; return Math.abs(g.x - lot.x) < lot.w / 2 && Math.abs(g.z - lot.z) < lot.d / 2; }).at(-1);
@@ -602,7 +618,7 @@ export class SpaceView {
 	/** Places the cards again (layout, spins); they glide there with the next `flyTo`. */
 	private relayout(): void {
 		const o = this.options();
-		this.house = this.towers = this.city = this.furnished = this.inside = this.columns = this.model = null;
+		this.house = this.towers = this.city = this.furnished = this.inside = this.columns = this.model = this.steps = null;
 		/** The widest card there is. */
 		const widest = o.cardWidth * Math.max(1, ...[...this.sizes.values()].map((s) => s.wide));
 		if (o.mode === "house") this.placed = this.house = layoutHouse(this.tree, widest * 1.15 + o.levelGap * 0.25);
@@ -631,6 +647,8 @@ export class SpaceView {
 			const color = (c: string) => this.paint.read(colorAt(this.el, c), [0.5, 0.5, 0.5]);
 			this.placed = this.model = layoutModel(this.tree, { card: o.cardWidth, wide: (id) => this.sizeOf(id).wide, high: (id) => this.sizeOf(id).high, grid: gridOf(this.ctx, this.canvas, this.tree.kids, color), rtl: this.rtl });
 			this.lifting = 0;
+		} else if (o.mode === "steps") {
+			this.placed = this.model = this.steps = layoutSteps(this.tree, { card: o.cardWidth, wide: (id) => this.sizeOf(id).wide, high: (id) => this.sizeOf(id).high, rtl: this.rtl, current: this.focus });
 		} else this.placed = layoutSpace(this.tree, o.layout, {
 			cardRoom: o.cardWidth * (o.faces ? 1.8 : 1.6),
 			levelGap: o.levelGap + o.cardWidth * 0.5,
@@ -746,7 +764,8 @@ export class SpaceView {
 		const fromPos = new Map(this.pos);
 		const from: Camera = { yaw: 0.42, pitch: this.city ? 0.5 : this.furnished ? 0.72 : 0.26, dist: 0, target: { x: 0, y: 0, z: 0 } };
 		if (this.model) {
-			this.cam = { ...this.cam, yaw: 0 };
+			if (this.steps) this.relayout();
+			this.cam = { ...this.cam, yaw: this.stepsYaw() };
 			this.flyTo(this.above([...this.model.places.values()].flatMap((p) => (p.room === TOP ? lotCorners(p.lot) : [])), 0), fromPos, animate);
 			return this.syncBar();
 		}
@@ -825,17 +844,28 @@ export class SpaceView {
 		return this.onGround(this.fitPoints(pts, { ...this.cam, yaw, pitch: this.tilt ?? (this.options().modelAbove ? DOWN.above : DOWN.tilted) }, room));
 	}
 
+	/** The level the view moves over: the ground, or the roof of the card looked at. */
+	private get deck(): number {
+		return (this.steps && this.focus && this.steps.pos.get(this.focus)?.y) || 0;
+	}
+
+	/** The table as buildings is seen a little from the side its columns go down to. */
+	private stepsYaw(): number {
+		return this.steps ? STEPS_YAW * (this.rtl ? -1 : 1) : 0;
+	}
+
 	/** The same view, looking at the ground: zooming then comes down to it. */
 	private onGround(cam: Camera): Camera {
 		const { f } = axes(cam);
 		if (f.y < 0.2) return cam;
 		const e = eye(cam);
-		const t = -e.y / f.y;
-		return t > 0 ? { ...cam, dist: t, target: { x: e.x + f.x * t, y: 0, z: e.z + f.z * t } } : cam;
+		const t = (this.deck - e.y) / f.y;
+		return t > 0 ? { ...cam, dist: t, target: { x: e.x + f.x * t, y: this.deck, z: e.z + f.z * t } } : cam;
 	}
 
 	/** Model: over a card's room (open, its sign at the entrance), or over the card; presenting, near the card itself. */
 	private overCard(id: string, animate: boolean, left: string | null): void {
+		if (this.steps) return this.overRoof(id, animate, left);
 		const p = this.model!.places.get(id)!;
 		this.showReading();
 		const yaw = this.present ? MODEL_SEEN[this.present.turns % MODEL_SEEN.length]! : undefined;
@@ -852,11 +882,40 @@ export class SpaceView {
 		this.syncBar();
 	}
 
+	/** The table as buildings: down (or up) to a card's level, her mother on one side and her children on the other. */
+	private overRoof(id: string, animate: boolean, left: string | null): void {
+		const fromPos = new Map(this.pos);
+		// The roofs of the cards above it come along beside it.
+		this.relayout();
+		this.showReading();
+		const m = this.steps!;
+		const roof = (k: string) => {
+			const { pos, half } = m.places.get(k)!.lid;
+			return lotCorners({ x: pos.x, z: pos.z, w: half.x * 2, d: half.z * 2, up: -pos.y });
+		};
+		const yaw = this.present ? this.stepsYaw() + MODEL_SEEN[this.present.turns % MODEL_SEEN.length]! : this.cam.yaw;
+		const mother = m.parent.get(id);
+		const kids = this.present ? [] : this.tree.kids(id).filter((k) => m.parent.get(k) === id);
+		let to = this.above([id, ...(!this.present && mother && mother !== TOP ? [mother] : []), ...kids].flatMap(roof), 0, yaw);
+		const me = m.pos.get(id)!;
+		const width = this.options().cardWidth * Math.max(1, this.sizeOf(id).wide);
+		if (this.present) to = { ...to, dist: to.dist * 1.35 * (this.present.dist ?? 1) };
+		else {
+			// Never so far that it cannot be read (a card with very many children), nor closer than reading needs.
+			const [least, most] = [(this.focal() * width) / 420, (this.focal() * width) / 150];
+			const dist = Math.max(least, Math.min(most, to.dist * 1.08));
+			const k = Math.min(1, dist / to.dist);
+			to = { ...to, dist, target: { x: me.x + (to.target.x - me.x) * k, y: to.target.y, z: me.z + (to.target.z - me.z) * k } };
+		}
+		this.flyTo(to, fromPos, animate, left);
+		this.syncBar();
+	}
+
 	/** The point of the ground under a point of the page. */
 	private groundAt(x: number, y: number): Vec3 | null {
 		const { e, dir } = this.ray(x, y);
-		const t = -e.y / dir.y;
-		return dir.y > 0 && t > 0 ? { x: e.x + dir.x * t, y: 0, z: e.z + dir.z * t } : null;
+		const t = (this.deck - e.y) / dir.y;
+		return dir.y > 0 && t > 0 ? { x: e.x + dir.x * t, y: this.deck, z: e.z + dir.z * t } : null;
 	}
 
 	/** Model: the camera changed so that the ground that was under one point of the page is under another one now. */
@@ -868,7 +927,7 @@ export class SpaceView {
 		// Not out of sight of the model.
 		const far = this.size || Infinity;
 		const keep = (v: number) => Math.max(-far, Math.min(far, v));
-		this.cam.target = { x: keep(this.cam.target.x + a.x - b.x), y: 0, z: keep(this.cam.target.z + a.z - b.z) };
+		this.cam.target = { x: keep(this.cam.target.x + a.x - b.x), y: this.deck, z: keep(this.cam.target.z + a.z - b.z) };
 	}
 
 	/** How near and how far the eye may go. */
@@ -1470,12 +1529,12 @@ export class SpaceView {
 			return;
 		}
 		// A large map keeps its data: the cards take their new places at once, the eye flies.
-		const same = !!this.model || [...this.placed.pos].every(([id, p]) => {
+		const same = (!!this.model && !this.steps) || [...this.placed.pos].every(([id, p]) => {
 			const q = fromPos.get(id);
 			return q && Math.abs(q.x - p.x) + Math.abs(q.y - p.y) + Math.abs(q.z - p.z) < 0.5;
 		});
 		if (same || this.blocks.size > MANY) {
-			if (!this.model) this.pos = new Map(this.placed.pos);
+			if (!this.model || this.steps) this.pos = new Map(this.placed.pos);
 			fromPos = this.pos;
 		}
 		this.stale ||= !same;
@@ -1754,6 +1813,17 @@ export class SpaceView {
 			const c = this.blocks.get(id)?.colors;
 			return c?.own ? mixed(plain, c.edge, k) : plain;
 		};
+		if (this.steps) {
+			const m = this.steps;
+			const building = (id: string): Rgb => {
+				const c = this.blocks.get(id)?.colors;
+				return c?.own ? c.edge : HUES[m.family.get(id)! % HUES.length]!;
+			};
+			const data = stepsShapes(m, this.options().cardWidth, { building, pale: (c, k) => mixed(c, bg, k), ground: mixed(bg, text, 0.08) });
+			this.gl.setWalls(data);
+			this.walls = [{ room: "", first: 0, count: data.length / TUBE_STRIDE }];
+			return;
+		}
 		if (this.model) {
 			const hue = this.modelHues();
 			const data = modelShapes(this.model, this.seen, { room: hue, pale: (c, k) => mixed(c, bg, k), plain: mixed(bg, text, 0.4) });

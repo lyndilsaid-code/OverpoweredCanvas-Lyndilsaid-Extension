@@ -198,6 +198,10 @@ leaves you facing the door you used. Only your room and the one behind the open 
 moment, then drag it to another place or wall: the walls keep that order (saved with the map; text is not edited
 here). Several first cards make a hall. **One grid on the front wall** (beside the mode) hangs all the cards on one
 wall, with the doors under them, each with a name plate; it keeps an order of its own. The sliders button sets turning speed, walking speed and card width.
+**Table as buildings** (the building) is the indented table in space: every card lies on the roof of a building as long as
+those of all its children, which stand beside it one step lower. Tap a card, or any side of its building, to go down to its
+level (the cards above come along beside it) and go back to go up; drag to move, turn and tilt as over the grid from above.
+Sisters share a color and families stand farther apart. The eye on the indented table's bar opens it on the card in hand.
 **Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
 middle of a room with its children round it, and the branch to a child with children of its own leaves through a
 window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
@@ -410,6 +414,7 @@ limit. Everything is set from its own bar:
   menu sets the outline's thickness, line and color, chooses the group whole or undoes it.
 - **Editing**: tap a card and the bar has edit, add a child or a sibling, up, down, one level out, inside the
   cell above; or drag a cell to the edge of another (beside it) or to its middle (inside it).
+- **In 3D**: the eye on the bar opens the table as buildings, on the card you are at, with children on lower roofs.
 
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
 canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
@@ -1079,7 +1084,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: drag / tap) | Grid pages: drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, the lasso picks grids or cards to size together, a grid's corner sizes it, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
-| Drag, Shift+drag, wheel | 3D view, grid from above: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
+| Drag, Shift+drag, wheel | 3D view, grid from above and table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
