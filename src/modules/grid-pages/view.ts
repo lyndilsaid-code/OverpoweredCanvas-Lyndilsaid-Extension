@@ -26,6 +26,7 @@ import { orderedChildren } from "../presentation/walk";
 import { createCard } from "../presentation/walker";
 import { TocView, type TocOptions } from "../presentation/toc";
 import { gridOptionsHost } from "../presentation/api";
+import { barButtonsHost } from "../bar-buttons/api";
 import { A4, borderOf, connector, fitGrid, placeNear, pushClear, sheetAt, sheetCount, sheetTop, snap, type Box, type GridMode } from "./layout";
 
 export interface GridPagesOptions {
@@ -120,6 +121,7 @@ export class GridPagesView {
 		this.page = pagesHost.api?.current(canvas) ?? "";
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-gp", attr: { dir: "ltr", tabindex: "-1" } });
 		this.bar = this.el.createDiv({ cls: "opc-gp-bar" });
+		this.offBar = barButtonsHost.viewBar?.(this.bar, "grid-pages", { edge: "right" });
 		this.scroller = this.el.createDiv({ cls: "opc-gp-scroll" });
 		this.sizer = this.scroller.createDiv({ cls: "opc-gp-sizer" });
 		this.world = this.sizer.createDiv({ cls: "opc-gp-world" });
@@ -146,8 +148,11 @@ export class GridPagesView {
 		this.el.focus({ preventScroll: true });
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
 		if (this.destroyed) return;
+		this.offBar?.();
 		this.destroyed = true;
 		const win = this.el.win;
 		win.clearTimeout(this.layoutTimer);

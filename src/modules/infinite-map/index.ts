@@ -12,7 +12,7 @@ import { infiniteMapHost } from "./api";
 import { autoResizeHost } from "../auto-resize/api";
 import { relayoutMap } from "../auto-layout/arrange";
 import { viewTargets } from "../note-blocks/api";
-import { InfiniteMap } from "./view";
+import { InfiniteMap, type MapView } from "./view";
 import type { Camera } from "./camera";
 import { MAP_SHAPES, MENU_SHAPES, shapeBase, type MapShape } from "./layout";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "../presentation/panes";
@@ -38,8 +38,8 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			splits: number[];
 			active: number;
 			lines: HTMLElement[];
-			/** Shown as an indented table. */
-			table: boolean;
+			/** The map, the indented table or one card at a time. */
+			view: MapView;
 		}
 		const sets = new Map<CanvasLike, MapSet>();
 		const allMaps = () => [...sets.values()].flatMap((s) => s.maps);
@@ -52,7 +52,8 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		const paneKey = (canvas: CanvasLike) => `opc-imap-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 		const storePanes = (canvas: CanvasLike) => {
 			const set = sets.get(canvas);
-			if (!set) return;
+			// One card at a time starts from the card in hand: there is no view to remember.
+			if (!set || set.view === "cards") return;
 			try {
 				if (set.layout === "1") window.localStorage.removeItem(paneKey(canvas));
 				else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: set.layout, splits: set.splits, cams: set.maps.map((m) => m.camera()) }));
@@ -143,15 +144,16 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			canvas.wrapperEl.removeClass("opc-imap-open");
 		};
 
-		const makeMap = (canvas: CanvasLike): InfiniteMap => {
-			const table = !!sets.get(canvas)?.table;
+		const makeMap = (canvas: CanvasLike, at: string | null = null): InfiniteMap => {
+			const view = sets.get(canvas)?.view ?? "map";
 			const map = new InfiniteMap(ctx.app, ctx as unknown as ModuleContext<object>, canvas, {
 				settings: () => ctx.settings,
 				updateSettings: (patch) => void ctx.updateSettings(patch),
 				close: () => close(canvas),
-				table,
+				table: view === "table",
+				cards: view === "cards",
 				// The bar's button is still handling its click: the map goes away after it.
-				swap: () => void window.setTimeout(() => show(canvas, !table), 0),
+				show: (next, on) => void window.setTimeout(() => show(canvas, next, on), 0),
 				panesMenu: (_from, at) => panesMenu(canvas, at),
 				paneAt: (x, y, from) => {
 					const set = sets.get(canvas);
@@ -177,6 +179,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 				},
 				true,
 			);
+			if (at || view === "cards") map.startAt(at);
 			return map;
 		};
 
@@ -188,9 +191,9 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			const from = set.maps[set.active] ?? set.maps[0];
 			while (set.maps.length > n) set.maps.pop()?.destroy();
 			while (set.maps.length < n) {
-				const m = makeMap(canvas);
+				const m = makeMap(canvas, set.view === "cards" ? (from?.cardInHand() ?? null) : null);
 				const cam = cams[set.maps.length] ?? from?.camera();
-				if (cam) m.showCamera(cam);
+				if (cam && set.view !== "cards") m.showCamera(cam);
 				set.maps.push(m);
 			}
 			cams.forEach((c, i) => c && set.maps[i]?.showCamera(c));
@@ -206,14 +209,14 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			if (set) showPanesMenu((k) => ctx.t(k), set.layout, at, (layout) => setLayout(canvas, layout, [], defaultSplits(layout)));
 		};
 
-		const open = (canvas: CanvasLike, table = false) => {
+		const open = (canvas: CanvasLike, view: MapView, at: string | null = null) => {
 			if (sets.has(canvas)) return;
 			try {
 				canvas.wrapperEl.addClass("opc-imap-open");
-				const set: MapSet = { maps: [], layout: "1", splits: [], active: 0, lines: [], table };
+				const set: MapSet = { maps: [], layout: "1", splits: [], active: 0, lines: [], view };
 				sets.set(canvas, set);
-				set.maps.push(makeMap(canvas));
-				const kept = loadPanes(canvas);
+				set.maps.push(makeMap(canvas, at));
+				const kept = view === "cards" ? null : loadPanes(canvas);
 				if (kept) setLayout(canvas, kept.layout, kept.cams, kept.splits);
 			} catch (e) {
 				close(canvas);
@@ -222,16 +225,19 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			}
 		};
 
-		/** The map or the table, whichever is open now. */
-		const show = (canvas: CanvasLike, table: boolean) => {
+		/** Another view of the canvas instead of the one open now. */
+		const show = (canvas: CanvasLike, view: MapView, at: string | null = null) => {
 			close(canvas, false);
-			open(canvas, table);
+			open(canvas, view, at);
 		};
-		const toggle = (canvas: CanvasLike, table = false) => {
+		/** The view opens, takes the place of another one (on the same card), or closes. */
+		const toggle = (canvas: CanvasLike, view: MapView) => {
 			const now = sets.get(canvas);
-			if (!now) open(canvas, table);
-			else if (now.table === table) close(canvas);
-			else show(canvas, table);
+			if (!now) {
+				const only = canvas.selection.size === 1 ? [...canvas.selection][0] : null;
+				open(canvas, view, view === "cards" && only && canvas.nodes.has(only.id) ? only.id : null);
+			} else if (now.view === view) close(canvas);
+			else show(canvas, view, activeOf(canvas)?.cardInHand() ?? null);
 		};
 
 		// Board changes: the map is laid out again (on the next frame, once for many changes).
@@ -284,43 +290,36 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			infiniteMapHost.setLayout = null;
 		});
 
-		ctx.addCommand({
-			id: "toggle",
-			name: ctx.t("infiniteMap.toggle"),
-			icon: "infinity",
-			checkCallback: (checking) => {
-				const canvas = ctx.activeCanvas();
-				if (!canvas) return false;
-				if (!checking) toggle(canvas);
-				return true;
-			},
-		});
-
-		ctx.addCommand({
-			id: "indent-table",
-			name: ctx.t("infiniteMap.table.toggle"),
-			icon: "table-properties",
-			checkCallback: (checking) => {
-				const canvas = ctx.activeCanvas();
-				if (!canvas) return false;
-				if (!checking) toggle(canvas, true);
-				return true;
-			},
-		});
+		const VIEWS = [
+			["toggle", "map", "infinity", "infiniteMap.toggle"],
+			["indent-table", "table", "table-properties", "infiniteMap.table.toggle"],
+			["one-card", "cards", "waypoints", "infiniteMap.walk.toggle"],
+		] as const;
+		for (const [id, view, icon, name] of VIEWS)
+			ctx.addCommand({
+				id,
+				name: ctx.t(name),
+				icon,
+				checkCallback: (checking) => {
+					const canvas = ctx.activeCanvas();
+					if (!canvas) return false;
+					if (!checking) toggle(canvas, view);
+					return true;
+				},
+			});
 
 		// A button in the canvas's side bar (touch). Registered last: it runs at once for open canvases.
 		ctx.onCanvas((canvas) => {
 			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
 			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-imap-control" });
-			const add = (icon: string, label: string, table: boolean) => {
-				const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": label, "data-tooltip-position": "left", ...(table ? { "data-opc-table": "" } : {}) } });
+			const add = (icon: string, label: string, view: MapView) => {
+				const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": label, "data-tooltip-position": "left", ...(view === "table" ? { "data-opc-table": "" } : view === "cards" ? { "data-opc-cards": "" } : {}) } });
 				if (!item) return;
 				setIcon(item, icon);
 				setTooltip(item, label, { placement: "left" });
-				item.addEventListener("click", () => toggle(canvas, table));
+				item.addEventListener("click", () => toggle(canvas, view));
 			};
-			add("infinity", ctx.t("infiniteMap.toggle"), false);
-			add("table-properties", ctx.t("infiniteMap.table.toggle"), true);
+			for (const [, view, icon, name] of VIEWS) add(icon, ctx.t(name), view);
 			return () => {
 				group?.remove();
 				close(canvas, false);

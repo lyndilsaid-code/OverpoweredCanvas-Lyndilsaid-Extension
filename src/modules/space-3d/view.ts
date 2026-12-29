@@ -43,6 +43,7 @@ import { calm, floorSeen, levelOf, settle, walk } from "./library";
 import { CAP, CORE, layoutTowers, type Towers } from "./towers";
 import { TextMaker, faceUv, pictureRatio } from "./text";
 import { SheetMaker } from "./sheet";
+import { barButtonsHost } from "../bar-buttons/api";
 import { USUAL, boardSizes, type FaceSize } from "./face-size";
 
 /** A block shows its text from this many pixels of width on: near the eye, or all of them. */
@@ -239,7 +240,10 @@ export class SpaceView {
 		this.resize.observe(this.stage);
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
+		this.offBar?.();
 		if (this.destroyed) return;
 		this.destroyed = true;
 		cancelAnimationFrame(this.frame);
@@ -280,6 +284,7 @@ export class SpaceView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
+		this.offBar = barButtonsHost.viewBar?.(tools, "space", { edge: "right" });
 		this.picker = new ModePicker(tools, this.options().mode, { t: (k) => this.t(k), options: () => this.options(), set: (patch) => this.change(patch), go: (m) => this.go(m, this.focus) });
 		this.button(tools, "nav-toggle", "compass", this.t("space.nav.toggle"), () => this.change({ nav: !this.options().nav }));
 		this.button(tools, "slide", "hand", this.t("space.slide"), () => this.change({ slide: !this.options().slide }));

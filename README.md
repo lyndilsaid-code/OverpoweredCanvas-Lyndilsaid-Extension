@@ -343,7 +343,8 @@ colored **by mother** (sisters look the same, another mother's children differ),
 backgrounds or both, with four palettes, connectors included; borders dashed, dotted or a different line for each mother,
 and their thickness; a **dashed limit or a background around the children of one mother**; and the **size of each generation**.
 **Show this map as…** (the eye on the bar) turns the map into the indented table, text or 3D and back.
-**One card at a time** (same menu) shows only the card in hand, its mother and its children, as near as they fit. A tap on
+**One card at a time** (a view of its own: its button under ∞ and the table's in the side bar, **One card at a time: open or close**,
+or the same menu) shows only the card in hand, its mother and its children, as near as they fit. A tap on
 a child goes to it and brings its own children near, a tap on the mother goes back up; zooming in and out does the same.
 Children stay on the side they have in the whole organic map, which is seen very faded behind (tap a faded card to go
 there), or take an arrangement of their own round the card. The children's children can be shown too; sizes, room and how
@@ -403,6 +404,8 @@ on its right, made smaller until together they are as tall as it is, at any dept
 limit. Everything is set from its own bar:
 - **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their
   mother's name, arranged as in the Grid mode.
+- **Mother's name above her children** (on, the heading button): a colored heading says whose children a group is, when
+  their mother is out of view.
 - **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
 - **Card inside the cell** or **The card is the cell** (the whole cell takes the card's color).
 - **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
@@ -836,6 +839,12 @@ below them.
 dark mode) of the menus of canvases, with a live preview; right-click and ⋮ menus everywhere when
 Customize the bars applies them to the whole vault.
 
+**Folding and customizing every bar** (Lyndilsaid Extension) — the last button of a bar folds it to the side of the
+screen, and opens it again: the board's two bars and those of the infinite map, the table, one card at a time, the grids,
+the columns, the 3D view, enhanced Markdown, grid pages, flash cards and the reader; each remembers it on this device.
+In those views **Customize this bar** beside it turns buttons off and puts them in another order, for each view apart
+(the board's bars: **Customize the bars**; the infinite paper: its own gear). Part of the Customize the bars module.
+
 **Emoji** — a bottom-bar button with every emoji (search in English and the plugin's language,
 categories, recently used, skin tones; bundled, works offline): into the card you're editing at
 the cursor, at the end of the selected card, or into a new card.
@@ -1125,7 +1134,8 @@ again turns it off). A4 sheets without keys: the arrows under the sheet, or swip
 The drawer has no keys: the archive icon of the side ribbon or **Show or hide the drawer** opens
 it; with a finger or the pen, hold an entry a moment, then drag; the pick button (list with
 checks) picks several; a tap on an entry makes it the insertion point (tap it again for the end); sections, notes, capture and a new drawer are buttons under its title.
-The infinite mind map has no keys you need: the ∞ button of the side bar opens it; tap a card to
+The infinite mind map has no keys you need: the ∞ button of the side bar opens it, and **One card at a time** has a
+button of its own there; tap a card to
 fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold a card for its menu
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back

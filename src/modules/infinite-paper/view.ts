@@ -460,6 +460,7 @@ export class InfinitePaper {
 		viewTargets.add(this.spotOf);
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
 		this.side = this.el.createDiv({ cls: "opc-paper-bar opc-paper-side", attr: { role: "toolbar", "aria-orientation": "vertical" } });
+		this.offBars = [barButtonsHost.viewBar?.(this.bar, "paper", { foldOnly: true }), barButtonsHost.viewBar?.(this.side, "paper-side", { foldOnly: true, edge: "right" })];
 		this.stage = createDiv();
 		// Back where the note was left on this device: its page, its view, each page's view.
 		const pages = pagesHost.api;
@@ -6631,8 +6632,11 @@ export class InfinitePaper {
 
 	// ---------- the end ----------
 
+	private offBars: ((() => void) | undefined)[] = [];
+
 	destroy(): void {
 		this.destroyed = true;
+		for (const off of this.offBars) off?.();
 		this.el.win.clearTimeout(this.sharpAt);
 		this.el.win.clearTimeout(this.waiting);
 		this.schema.destroy();

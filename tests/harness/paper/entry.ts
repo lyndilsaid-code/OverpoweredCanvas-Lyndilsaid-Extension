@@ -153,10 +153,10 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 // The infinite mind map on the same stub board (cards and edges from setup + importData).
 import { InfiniteMap } from "../../../src/modules/infinite-map/view";
 import { INFINITE_MAP_DEFAULTS } from "../../../src/modules/infinite-map/settings";
-(window as any).openMap = (settings: any = {}, table = false) => {
+(window as any).openMap = (settings: any = {}, table = false, host: any = {}) => {
 	const s: any = { ...INFINITE_MAP_DEFAULTS, ...settings };
 	document.body.classList.add("opc-mod-infinite-map");
-	const map = new InfiniteMap(ctx.app, ctx, canvas, { settings: () => s, updateSettings: (p: any) => { Object.assign(s, p); map.refreshAll(); }, close() {}, table });
+	const map = new InfiniteMap(ctx.app, ctx, canvas, { settings: () => s, updateSettings: (p: any) => { Object.assign(s, p); map.refreshAll(); }, close() {}, table, ...host });
 	for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"]) ctx.on(ev, () => map.boardChanged());
 	Object.assign(window as any, { imap: map, imapSettings: s });
 	return true;
@@ -319,3 +319,29 @@ Object.assign(window as any, { wordMarks: { dressMarks, placeMarks, cover } });
 // How a card is read and painted for the 3D blocks.
 import { paintSheet, readSheet } from "../../../src/modules/space-3d/sheet";
 Object.assign(window as any, { sheets: { readSheet, paintSheet } });
+
+// The views' bars: folded to the side and customized (the bar-buttons module, with its settings in memory).
+import { barButtonsHost } from "../../../src/modules/bar-buttons/api";
+import { sanitizeBarSettings } from "../../../src/modules/bar-buttons/logic";
+import { ViewBars } from "../../../src/modules/bar-buttons/view-bar";
+(window as any).withBars = (settings: any = {}) => {
+	document.body.classList.add("opc-mod-bar-buttons");
+	const own: any = { t, app: ctx.app, settings: sanitizeBarSettings(settings), updateSettings: async (p: any) => { Object.assign(own.settings, p); bars.refresh(); } };
+	const bars = new ViewBars(own);
+	barButtonsHost.viewBar = (el, id, o) => bars.mount(el, id, o);
+	(window as any).barSettings = own.settings;
+};
+(globalThis as any).createSpan ??= (o: any) => document.createElement("div").createSpan(o);
+
+// The whole bar-buttons module on a board with its two bars (as Obsidian has them).
+import { barButtonsModule } from "../../../src/modules/bar-buttons";
+(window as any).enableBars = (settings: any = {}) => {
+	const wrap = canvas.wrapperEl as HTMLElement;
+	canvas.cardMenuEl = wrap.createDiv({ cls: "canvas-card-menu" });
+	canvas.canvasControlsEl = wrap.createDiv({ cls: "canvas-controls" });
+	for (const k of ["file", "note"]) canvas.cardMenuEl.createDiv({ cls: "canvas-card-menu-button", attr: { "aria-label": k } });
+	for (const k of ["zoom", "undo"]) canvas.canvasControlsEl.createDiv({ cls: "canvas-control-group" }).createDiv({ cls: "canvas-control-item", attr: { "aria-label": k } });
+	const own: any = new Proxy({ t, app: ctx.app, settings: sanitizeBarSettings(settings), updateSettings: async (p: any) => { Object.assign(own.settings, p); }, menus: { setScope() {}, onShow: () => () => {} }, onCanvas: (f: any) => f(canvas), canvases: () => [canvas] }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	void barButtonsModule.enable(own);
+	document.body.classList.add("opc-mod-bar-buttons");
+};

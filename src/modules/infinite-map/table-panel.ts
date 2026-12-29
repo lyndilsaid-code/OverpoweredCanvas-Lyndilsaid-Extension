@@ -37,6 +37,8 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	choices("look", [["inside", "square-square"], ["cell", "square"]]);
 	if (o.look === "inside") slider("pad", " px", 2);
 	if (o.kids === "rows") {
+		title("infiniteMap.table.names");
+		choices("names", [[true, "heading"], [false, "ban"]]);
 		title("infiniteMap.table.align");
 		choices("align", [[false, "align-left"], [true, "columns-3"]]);
 	}

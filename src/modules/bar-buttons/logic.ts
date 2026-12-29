@@ -58,6 +58,36 @@ export interface BarButtonsSettings {
 	/** Per bar, the order chosen: button keys and `custom:<id>` of added buttons. Absent: as it comes. */
 	order: Partial<Record<Bar, string[]>>;
 	menus: Record<MenuKey, MenuChoice>;
+	/** The views' own bars, by view. */
+	views: Record<string, ViewChoice>;
+}
+
+/** What is taken off a view's bar, and the order chosen for it (absent: as it comes). */
+export interface ViewChoice {
+	hidden: string[];
+	order?: string[];
+}
+
+export const viewChoice = (settings: Pick<BarButtonsSettings, "views">, id: string): ViewChoice => settings.views[id] ?? { hidden: [] };
+
+/** `data-` names the views put on their buttons, the surest thing to know one by. */
+const DATA = ["bar", "walk", "table", "act", "look", "tool", "choice"];
+
+/**
+ * A key for each button of a view's bar that stays the same across languages and states: what the
+ * view calls it, else a class only it has, else its icon.
+ */
+export function viewButtonKeys(buttons: { data: Record<string, string | undefined>; classes: string[]; iconClasses: string[] }[]): string[] {
+	const count = new Map<string, number>();
+	for (const b of buttons) for (const c of b.classes) count.set(c, (count.get(c) ?? 0) + 1);
+	const used = new Map<string, number>();
+	return buttons.map((b) => {
+		const data = DATA.find((d) => b.data[d]);
+		const key = (data ? `${data}:${b.data[data]}` : undefined) ?? b.classes.find((c) => c.startsWith("opc-") && c !== "opc-bar-hidden" && count.get(c) === 1) ?? b.iconClasses.find((c) => c.startsWith("lucide-")) ?? "button";
+		const n = (used.get(key) ?? 0) + 1;
+		used.set(key, n);
+		return n === 1 ? key : `${key}#${n}`;
+	});
 }
 
 export const emptyMenus = (): Record<MenuKey, MenuChoice> => ({ context: { allVault: false, hidden: [], seen: [] }, more: { allVault: false, hidden: [], seen: [] } });
@@ -194,5 +224,12 @@ export function sanitizeBarSettings(raw: unknown): BarButtonsSettings {
 		if (Array.isArray(list)) order[bar] = [...new Set(list.filter((k): k is string => typeof k === "string" && k.length > 0))];
 	}
 	const menus = (r as { menus?: Partial<Record<MenuKey, unknown>> }).menus ?? {};
-	return { hidden, shown, custom, order, menus: { context: sanitizeMenuChoice(menus.context), more: sanitizeMenuChoice(menus.more) } };
+	const views: Record<string, ViewChoice> = {};
+	const rawViews = (r as { views?: unknown }).views;
+	for (const [id, v] of Object.entries(rawViews && typeof rawViews === "object" ? (rawViews as Record<string, { hidden?: unknown; order?: unknown } | null>) : {})) {
+		const off = keys(v?.hidden);
+		const own = Array.isArray(v?.order) ? keys(v.order) : undefined;
+		if (off.length || own) views[id] = { hidden: off, ...(own ? { order: own } : {}) };
+	}
+	return { hidden, shown, custom, order, views, menus: { context: sanitizeMenuChoice(menus.context), more: sanitizeMenuChoice(menus.more) } };
 }

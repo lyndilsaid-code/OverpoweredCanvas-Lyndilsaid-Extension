@@ -712,8 +712,8 @@ const infiniteMap: TutorialDefinition = {
 			target: (rt) => imapButton(rt, ".opc-imap-swap"),
 			check: (rt) => imap(rt)?.walkCard() === "im-b",
 			demo: async (rt) => {
-				imap(rt)?.setWalk("im-root");
-				await rt.wait(900);
+				if (!imap(rt)?.walkCard()) rt.command("infinite-map:one-card");
+				await rt.wait(1200);
 				imap(rt)?.goWalk("im-b");
 			},
 		},
@@ -724,7 +724,7 @@ const infiniteMap: TutorialDefinition = {
 			touch: "tut.imap.walk2.touch",
 			target: (rt) => imapButton(rt, '[data-walk="leave"]'),
 			check: (rt) => !!imap(rt) && imap(rt)!.walkCard() === null,
-			demo: (rt) => imap(rt)?.setWalk(null),
+			demo: (rt) => imap(rt)?.leaveWalk(),
 		},
 		{ title: "tut.imap.auto.title", body: "tut.imap.auto.body", touch: "tut.imap.auto.touch" },
 		{ title: "tut.imap.kids.title", body: "tut.imap.kids.body", touch: "tut.imap.kids.touch" },
@@ -807,6 +807,7 @@ const indentTable: TutorialDefinition = {
 				if (!itabButton(rt, '[data-table="grid"].is-active')) itabButton(rt, '[data-table="grid"]')?.click();
 			},
 		},
+		{ title: "tut.itab.names.title", body: "tut.itab.names.body", touch: "tut.itab.names.touch", target: (rt) => itabButton(rt, '[data-table="names"]') },
 		{ title: "tut.itab.look.title", body: "tut.itab.look.body", touch: "tut.itab.look.touch", target: (rt) => itabButton(rt, '[data-table="options"]') },
 		{
 			title: "tut.itab.group.title",

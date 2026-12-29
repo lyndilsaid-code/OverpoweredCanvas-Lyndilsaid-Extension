@@ -34,6 +34,7 @@ import { marksHost, type MarkMode, type MarkSurface } from "../text-highlight/ap
 import { autoResizeHost } from "../auto-resize/api";
 import { PEN_STALE_MS, type ViewState } from "../../ui/palm-guard";
 import { TOOL_OVERLAYS, type ColumnTool } from "./columns";
+import { barButtonsHost } from "../bar-buttons/api";
 import { clampSplits, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 
 export type TocMode = "simple" | "free";
@@ -541,6 +542,8 @@ export class TocView {
 		});
 		this.leaveLane = embed ? () => undefined : joinTopLane(this.el, this.backEl, LANE_RANK.palette);
 		this.controls = this.el.createDiv({ cls: "opc-toc-controls" });
+		// (Embedded: its buttons are on the bar of the view it is in.)
+		if (!embed) this.offBar = barButtonsHost.viewBar?.(this.controls, this.kind === "zoom" ? "zoom-grid" : "grid", { edge: "right" });
 		// Two fingers zoom wherever they land: watched on the window, before any button or handle
 		// keeps the press to itself (a finger on a cell's arrow was lost, and the other one panned)
 		// and even on a bar over the grid, once the first finger is in the grid.
@@ -569,7 +572,10 @@ export class TocView {
 		this.render(false);
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
+		this.offBar?.();
 		this.fingerWin.removeEventListener("pointerdown", this.onFingerDown, true);
 		this.fingerWin.removeEventListener("pointermove", this.onFingerMove, true);
 		this.fingerWin.removeEventListener("pointerup", this.onFingerUp, true);

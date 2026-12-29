@@ -7,6 +7,8 @@ import { IconPickerModal } from "../../ui/icon-picker";
 import { isImageCard, randomId } from "../shared";
 import { isNode } from "../../core/canvas-ui";
 import { barButtonsHost } from "./api";
+import { dragToOrder } from "./drag-order";
+import { OWN, ViewBars } from "./view-bar";
 import { addSeen, BARS, buttonKeys, buttonLabel, customKey, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, itemTitle, MENU_KEYS, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type Bar, type BarButtonsSettings, type CustomButton, type MenuChoice, type MenuKey } from "./logic";
 
 type Ctx = ModuleContext<BarButtonsSettings>;
@@ -57,9 +59,9 @@ const classes = (el: Element | null | undefined) => (el ? [...el.classList] : []
 function buttonsOf(canvas: CanvasLike, bar: Bar, popupEl?: HTMLElement | null): BarButton[] {
 	const els =
 		bar === "bottom"
-			? [...canvas.cardMenuEl.querySelectorAll<HTMLElement>(`:scope > .canvas-card-menu-button:not(.${CUSTOM})`)]
+			? [...canvas.cardMenuEl.querySelectorAll<HTMLElement>(`:scope > .canvas-card-menu-button:not(.${CUSTOM}, .${OWN})`)]
 			: bar === "side"
-				? [...canvas.canvasControlsEl.querySelectorAll<HTMLElement>(`:scope > .canvas-control-group:not(.${CUSTOM_GROUP}) > .canvas-control-item`)]
+				? [...canvas.canvasControlsEl.querySelectorAll<HTMLElement>(`:scope > .canvas-control-group:not(.${CUSTOM_GROUP}, .${OWN}) > .canvas-control-item`)]
 				: [...((popupEl ?? canvas.menu?.menuEl)?.querySelectorAll<HTMLElement>(`:scope > .clickable-icon:not(.${CUSTOM})`) ?? [])];
 	const labels = els.map((el) => el.getAttribute("aria-label") ?? "");
 	const keys = buttonKeys(
@@ -171,12 +173,12 @@ function applyTo(ctx: Ctx, canvas: CanvasLike, mounted: WeakMap<CanvasLike, stri
 	for (const bar of BARS) if (!isPopupBar(bar)) for (const b of buttonsOf(canvas, bar)) b.el.toggleClass(HIDDEN, hidden.has(hiddenKey(bar, b.key)));
 	// A group or a bar with nothing left in it goes too.
 	for (const group of canvas.canvasControlsEl.querySelectorAll<HTMLElement>(":scope > .canvas-control-group")) group.toggleClass(HIDDEN, group.childElementCount > 0 && [...group.children].every((c) => c.hasClass(HIDDEN)));
-	canvas.cardMenuEl.toggleClass(HIDDEN, [...canvas.cardMenuEl.children].every((c) => c.hasClass(HIDDEN)));
+	canvas.cardMenuEl.toggleClass(HIDDEN, [...canvas.cardMenuEl.children].every((c) => c.hasClass(HIDDEN) || c.hasClass(OWN)));
 	applyOrder(ctx, canvas, "bottom");
 	applyOrder(ctx, canvas, "side");
 	// Modules add their side groups after ours: the added buttons stay last.
 	const group = canvas.canvasControlsEl.querySelector(`:scope > .${CUSTOM_GROUP}`);
-	if (group && group.nextElementSibling) canvas.canvasControlsEl.appendChild(group);
+	if (group && group.nextElementSibling && !group.nextElementSibling.hasClass(OWN)) canvas.canvasControlsEl.appendChild(group);
 }
 
 /** Lists every command of the app: its own, this plugin's and other plugins'. */
@@ -280,7 +282,7 @@ class BarsModal extends Modal {
 					.setDestructive()
 					.onClick(() => {
 						const menus = ctx.settings.menus;
-						void this.save({ hidden: [], shown: [], custom: [], order: {}, menus: { context: { ...menus.context, hidden: [], allVault: false }, more: { ...menus.more, hidden: [], allVault: false } } });
+						void this.save({ hidden: [], shown: [], custom: [], order: {}, views: {}, menus: { context: { ...menus.context, hidden: [], allVault: false }, more: { ...menus.more, hidden: [], allVault: false } } });
 					}),
 			)
 			.settingEl.addClass("opc-bars-extra");
@@ -520,45 +522,7 @@ class BarsModal extends Modal {
 	 * dragging, and the bar takes the new order when it is let go.
 	 */
 	private dragToOrder(list: HTMLElement, bar: Bar): void {
-		let drag: { row: HTMLElement; pointer: number; startKeys: string[] } | null = null;
-		const keys = () => (Array.from(list.children) as HTMLElement[]).map((el) => el.dataset.key ?? "").filter(Boolean);
-		list.addEventListener("pointerdown", (evt) => {
-			const grip = (evt.target as HTMLElement | null)?.closest?.(".opc-bars-grip");
-			const row = grip?.closest<HTMLElement>(".opc-bars-row");
-			if (!grip || !row || (evt.pointerType === "mouse" && evt.button !== 0)) return;
-			evt.preventDefault();
-			drag = { row, pointer: evt.pointerId, startKeys: keys() };
-			row.addClass("is-dragging");
-			try {
-				list.setPointerCapture(evt.pointerId);
-			} catch {
-				// The drag still works while the pointer stays over the list.
-			}
-		});
-		list.addEventListener("pointermove", (evt) => {
-			const d = drag;
-			if (!d || evt.pointerId !== d.pointer) return;
-			evt.preventDefault();
-			// The row goes before the first row whose middle is below the pointer.
-			const others = (Array.from(list.children) as HTMLElement[]).filter((el) => el !== d.row);
-			const before = others.find((el) => {
-				const r = el.getBoundingClientRect();
-				return evt.clientY < r.top + r.height / 2;
-			});
-			if (before) {
-				if (d.row.nextElementSibling !== before) list.insertBefore(d.row, before);
-			} else if (list.lastElementChild !== d.row) list.appendChild(d.row);
-		});
-		const end = (evt: PointerEvent) => {
-			const d = drag;
-			if (!d || evt.pointerId !== d.pointer) return;
-			drag = null;
-			d.row.removeClass("is-dragging");
-			const next = keys();
-			if (next.join("\n") !== d.startKeys.join("\n")) void this.save({ order: { ...this.ctx.settings.order, [bar]: next } });
-		};
-		list.addEventListener("pointerup", end);
-		list.addEventListener("pointercancel", end);
+		dragToOrder(list, (next) => void this.save({ order: { ...this.ctx.settings.order, [bar]: next } }));
 	}
 
 	private pickLook(name: string, icon: string, done: (name: string, icon: string) => void): void {
@@ -585,7 +549,7 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 	description: "barButtons.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus() },
+	defaultSettings: { hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus(), views: {} },
 	sanitizeSettings: (raw) => sanitizeBarSettings(raw),
 
 	enable(ctx) {
@@ -594,6 +558,13 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 		ctx.register(() => {
 			barButtonsHost.applyPopup = null;
 		});
+		// The views' own bars (map, table, grid, 3D, sheets…): folded to the side, and customized.
+		const views = new ViewBars(ctx);
+		barButtonsHost.viewBar = (el, id, o) => views.mount(el, id, o);
+		ctx.register(() => {
+			barButtonsHost.viewBar = null;
+		});
+		ctx.onSettingsChange(() => views.refresh());
 
 		// The right-click and ⋮ menus: where the choices apply, and the items taken off.
 		const syncScope = () => {
@@ -631,8 +602,14 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 			const observer = new MutationObserver(apply);
 			observer.observe(canvas.cardMenuEl, { childList: true });
 			observer.observe(canvas.canvasControlsEl, { childList: true, subtree: true });
+			// The board's own two bars fold too (their buttons are chosen in Customize the bars).
+			const unfold = [
+				views.mount(canvas.cardMenuEl, "board-bottom", { foldOnly: true, item: { tag: "div", cls: "canvas-card-menu-button opc-card-button" } }),
+				views.mount(canvas.canvasControlsEl, "board-side", { foldOnly: true, edge: "right", item: { tag: "div", cls: "canvas-control-item", group: "canvas-control-group mod-raised" } }),
+			];
 			return () => {
 				observer.disconnect();
+				for (const off of unfold) off();
 				canvas.wrapperEl.querySelectorAll(`.${CUSTOM}, .${CUSTOM_GROUP}`).forEach((el) => el.remove());
 				canvas.wrapperEl.querySelectorAll(`.${HIDDEN}`).forEach((el) => el.removeClass(HIDDEN));
 				mounted.delete(canvas);

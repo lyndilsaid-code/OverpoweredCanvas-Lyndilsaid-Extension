@@ -11,6 +11,7 @@ import { nodeType } from "../shared";
 import type { MarkSurface } from "../text-highlight/api";
 import type { ViewState } from "../../ui/palm-guard";
 import { CardFaces, unscale } from "./card-face";
+import { barButtonsHost } from "../bar-buttons/api";
 import { columnClips, columnPositions, keepZoom, zoomAround, type View } from "./column-layout";
 
 export { firstStrongDir, wrapBlocks } from "./card-face";
@@ -194,6 +195,7 @@ export class ColumnView {
 		this.el.addEventListener("pointerup", release, true);
 		this.el.addEventListener("pointercancel", release, true);
 		this.toolsEl = this.el.createDiv({ cls: "opc-columns-tools", attr: { role: "toolbar" } });
+		this.offBar = barButtonsHost.viewBar?.(this.toolsEl, "columns");
 		// The view's own size (window, split, a tablet turned): the columns stay centered.
 		this.resizer = new ResizeObserver(() => {
 			this.view = keepZoom(this.view.zoom, this.size());
@@ -1144,7 +1146,10 @@ export class ColumnView {
 		this.renderTools();
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
+		this.offBar?.();
 		this.clearLongPress();
 		this.resizer.disconnect();
 		this.editing?.input.blur();

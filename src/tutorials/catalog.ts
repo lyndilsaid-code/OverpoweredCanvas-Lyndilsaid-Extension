@@ -4091,12 +4091,25 @@ const bars: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.bars.fold.title",
+			body: "tut.bars.fold.body",
+			task: "tut.bars.fold.task",
+			touch: "tut.bars.fold.touch",
+			target: (rt) => rt.canvas.canvasControlsEl.querySelector<HTMLElement>(".opc-bar-fold"),
+			check: (rt) => rt.canvas.canvasControlsEl.hasClass("is-bar-folded"),
+			demo: (rt) => {
+				if (!rt.canvas.canvasControlsEl.hasClass("is-bar-folded")) rt.canvas.canvasControlsEl.querySelector<HTMLElement>(".opc-bar-fold")?.click();
+			},
+		},
+		{
 			title: "tut.bars.s3.title",
 			body: "tut.bars.s3.body",
 			task: "tut.bars.s3.task",
 			target: settingsButton,
 			enter: (rt) => {
 				customAtStart = customButtons(rt).length;
+				// Folded in the step before: the settings button is needed again.
+				if (rt.canvas.canvasControlsEl.hasClass("is-bar-folded")) rt.canvas.canvasControlsEl.querySelector<HTMLElement>(".opc-bar-fold")?.click();
 			},
 			check: (rt) => customButtons(rt).length > customAtStart && !dialogOpen(".modal"),
 			demo: (rt) => rt.setSetting("bar-buttons", "custom", [...customButtons(rt), { id: randomId().slice(0, 8), bar: "side", command: "app:toggle-left-sidebar", icon: "lucide-panel-left", name: rt.t("tut.bars.demoButton") }]),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addSeen, buttonKeys, buttonLabel, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type ButtonFacts } from "./logic";
+import { addSeen, buttonKeys, buttonLabel, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, viewButtonKeys, viewChoice, type ButtonFacts } from "./logic";
 
 const button = (over: Partial<ButtonFacts>): ButtonFacts => ({ classes: [], groupClasses: [], iconClasses: [], label: "", ...over });
 
@@ -34,8 +34,8 @@ describe("buttonLabel", () => {
 
 describe("sanitizeBarSettings", () => {
 	it("starts empty", () => {
-		expect(sanitizeBarSettings(undefined)).toEqual({ hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus() });
-		expect(sanitizeBarSettings({ hidden: "x", custom: 3 })).toEqual({ hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus() });
+		expect(sanitizeBarSettings(undefined)).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, menus: emptyMenus() });
+		expect(sanitizeBarSettings({ hidden: "x", custom: 3 })).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, menus: emptyMenus() });
 	});
 	it("keeps good entries and drops the rest", () => {
 		const s = sanitizeBarSettings({
@@ -124,5 +124,21 @@ describe("buttons off by default", () => {
 		expect(hiddenKeys(off).has(key)).toBe(true);
 		expect(showButton(none, "side:x", false)).toEqual({ hidden: ["side:x"], shown: [] });
 		expect(showButton({ hidden: ["side:x"], shown: [] }, "side:x", true)).toEqual({ hidden: [], shown: [] });
+	});
+});
+
+describe("the views' own bars", () => {
+	const b = (data: Record<string, string>, classes: string[], icon: string) => ({ data, classes: ["clickable-icon", ...classes], iconClasses: ["svg-icon", icon] });
+	it("knows a button by the view's name for it, its own class, then its icon", () => {
+		expect(viewButtonKeys([b({ walk: "places" }, ["opc-imap-button"], "lucide-map"), b({}, ["opc-imap-button", "opc-imap-swap"], "lucide-eye"), b({}, ["opc-imap-button"], "lucide-x"), b({}, ["opc-imap-button"], "lucide-x")])).toEqual(["walk:places", "opc-imap-swap", "lucide-x", "lucide-x#2"]);
+	});
+	it("a button keeps its key when its icon changes or it is taken off", () => {
+		expect(viewButtonKeys([b({ bar: "mark" }, ["opc-bar-hidden"], "lucide-baseline")])).toEqual(["bar:mark"]);
+		expect(viewButtonKeys([b({}, ["opc-bar-hidden"], "lucide-x")])).toEqual(["lucide-x"]);
+	});
+	it("keeps each view's choice, and nothing for a view left as it comes", () => {
+		const s = sanitizeBarSettings({ views: { map: { hidden: ["a", "a", 3], order: ["b", "a"] }, table: { hidden: [] }, bad: null } });
+		expect(s.views).toEqual({ map: { hidden: ["a"], order: ["b", "a"] } });
+		expect(viewChoice(s, "table")).toEqual({ hidden: [] });
 	});
 });

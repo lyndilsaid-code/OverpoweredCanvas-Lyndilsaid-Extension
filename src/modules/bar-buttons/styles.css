@@ -99,3 +99,77 @@ body.opc-mod-bar-buttons .canvas-wrapper .opc-paper-sel-bar > .opc-bar-hidden {
 	padding: var(--size-4-4);
 	text-align: center;
 }
+
+/* The views' own bars and the board's: folded to the side, only the button that opens them is left. */
+body.opc-mod-bar-buttons .is-bar-folded > :not(.opc-bar-own),
+body.opc-mod-bar-buttons .is-bar-folded > .opc-bar-edit,
+body.opc-mod-bar-buttons .is-bar-folded .opc-bar-own > .opc-bar-edit {
+	display: none !important;
+}
+body.opc-mod-bar-buttons button.opc-bar-own {
+	order: 100000;
+	flex-shrink: 0;
+	color: var(--text-muted);
+}
+body.opc-mod-bar-buttons .opc-bar-own:is(.canvas-control-group, .canvas-card-menu-button) {
+	order: 200000;
+	flex-shrink: 0;
+}
+/* Bars that scroll keep the two buttons in sight. */
+body.opc-mod-bar-buttons .opc-smd-bar > .opc-bar-own,
+body.opc-mod-bar-buttons .canvas-card-menu > .opc-bar-own {
+	position: sticky;
+	right: 0;
+	z-index: 1;
+	background-color: var(--background-primary);
+}
+body.opc-mod-bar-buttons .opc-smd-bar > .opc-bar-edit {
+	right: 36px;
+}
+body.opc-mod-bar-buttons .canvas-controls > .opc-bar-own {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+}
+/* Folded: at the edge of the view, out of the way. */
+body.opc-mod-bar-buttons .is-bar-folded:is(.opc-imap-bar, .opc-paper-bar:not(.opc-paper-side), .opc-columns-tools).is-fold-left {
+	left: calc(var(--size-2-2) + env(safe-area-inset-left, 0px));
+	right: auto;
+	transform: none;
+	padding: 2px;
+}
+body.opc-mod-bar-buttons .canvas-wrapper .canvas-card-menu.is-bar-folded {
+	left: calc(var(--size-2-2) + env(safe-area-inset-left, 0px));
+	right: auto;
+	transform: scale(var(--opc-card-zoom, 1));
+	transform-origin: bottom left;
+	min-width: 0;
+	width: auto;
+}
+body.opc-mod-bar-buttons .is-bar-folded:is(.opc-toc-controls, .opc-paper-side) {
+	right: var(--size-2-2);
+	padding: 2px;
+}
+body.opc-mod-bar-buttons .opc-smd-bar.is-bar-folded {
+	left: auto;
+	right: var(--size-2-2);
+	transform: none;
+}
+/* Bars across the top of a view give their line back to it. */
+body.opc-mod-bar-buttons :is(.opc-gp-bar, .opc-reader-bar).is-bar-folded {
+	position: absolute;
+	top: var(--size-2-2);
+	right: var(--size-2-2);
+	min-height: 0;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	z-index: 5;
+}
+/* Buttons taken off, and an order of one's own: it goes across the bar's parts. */
+body.opc-mod-bar-buttons :is([role="toolbar"], .opc-toc-controls, .opc-smd-bar, .opc-3d-tools, .opc-gp-bar, .opc-fc-tools, .opc-reader-bar, .opc-imap-bar) .opc-bar-hidden {
+	display: none !important;
+}
+body.opc-mod-bar-buttons .is-bar-ordered > :is([class*="-seg"], [class*="-tools"]) {
+	display: contents;
+}

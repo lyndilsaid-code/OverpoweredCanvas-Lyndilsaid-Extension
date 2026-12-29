@@ -44,8 +44,15 @@ export const MarkdownRenderer = { render: async (_a: any, md: string, el: HTMLEl
 export const sanitizeHTMLToDom = (h: string) => { const t = document.createElement("template"); t.innerHTML = h; return t.content; };
 export const setIcon = (el: HTMLElement, name: string) => { el.setAttribute("data-icon", name); el.textContent = name.slice(0, 2); };
 export const setTooltip = () => {};
+export const getIconIds = () => [] as string[];
 export class Modal { app: any; contentEl = document.createElement("div"); titleEl = document.createElement("div"); modalEl = document.createElement("div"); constructor(app: any) { this.app = app; } open() { (window as any).lastModal = this; this.onOpen(); } close() { this.onClose(); } onOpen() {} onClose() {} setTitle(t: string) { this.titleEl.textContent = t; return this; } }
-export class Setting { constructor(_el: any) {} setName() { return this; } setDesc() { return this; } addText() { return this; } addButton() { return this; } addToggle() { return this; } setHeading() { return this; } }
+export class Setting {
+	settingEl = document.createElement("div"); nameEl = document.createElement("div"); descEl = document.createElement("div"); controlEl = document.createElement("div");
+	constructor(el: any) { this.settingEl.className = "setting-item"; this.nameEl.className = "setting-item-name"; this.settingEl.append(this.nameEl, this.descEl, this.controlEl); el?.appendChild?.(this.settingEl); }
+	setName(v: any) { this.nameEl.append(v); return this; } setDesc(v: any) { this.descEl.append(v); return this; } setHeading() { return this; } addText() { return this; } addExtraButton() { return this; }
+	addButton(f: any) { const el = document.createElement("button"); this.controlEl.appendChild(el); const b: any = new Proxy({ buttonEl: el, setButtonText(v: string) { el.textContent = v; return b; }, onClick(r: any) { el.onclick = r; return b; } }, { get: (o: any, k) => (k in o ? o[k] : () => b) }); f(b); return this; }
+	addToggle(f: any) { const el = document.createElement("input"); el.type = "checkbox"; this.controlEl.appendChild(el); const g: any = new Proxy({ setValue(v: boolean) { el.checked = v; return g; }, onChange(r: any) { el.onchange = () => r(el.checked); return g; } }, { get: (o: any, k) => (k in o ? o[k] : () => g) }); f(g); return this; }
+}
 export class SuggestModal extends Modal {}
 export class TFile {}
 export const normalizePath = (p: string) => p;
