@@ -52,6 +52,7 @@ interface OpcRoot {                       // file root "x-opc"
   activeLayer?: string;                   // layer id that new items go to
   imapShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "organic", "fan", "shelves", "mix"…); // Infinite mind map: this map's layout (absent = the settings')
   imapRatio?: number; // Infinite mind map: each level this much of the level above, for cards without their own mapScale (0.05-1; absent = 1)
+  imapLevels?: number[]; // Infinite mind map: each generation's size against its mother's (0.05-1), first one under the start first, the last goes on; wins over imapRatio
   imapSectors?: "off" | "light" | "medium" | "strong"; // Infinite mind map, organic layout: how much whole branches shrink round their card (absent = "medium")
   imapViews?: { id: string; card: string; name?: string; looks?: { name?: string; shape?: <imapShape>; mode?: "alone" | "hide" }[]; look?: number }[]; // Infinite mind map: saved views (a card's branch shown alone; `looks` = ways to show it, `look` = the one used last); the index orders them by the map's outline
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,

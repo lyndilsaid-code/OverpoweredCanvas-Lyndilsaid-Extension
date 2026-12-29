@@ -285,6 +285,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	imapShape: oneOf(IMAP_SHAPES),
 	imapSectors: oneOf(IMAP_SECTORS),
 	imapRatio: inRange(0.05, 1),
+	imapLevels: arrayOf(inRange(0.05, 1), { min: 1 }),
 	imapViews: arrayOf(
 		objectOf<ImapView>(
 			{

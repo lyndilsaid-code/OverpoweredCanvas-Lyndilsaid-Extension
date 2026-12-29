@@ -329,11 +329,16 @@ into the free room nearest its card, hollows between other branches included; ve
 branches are also drawn smaller round their card, as a sector you open by zooming in (Map layout → **Organic: make whole
 branches smaller**: no, a little, medium, a lot); the first card's children and sizes set by hand stay as they are.
 **Mix of small layouts** picks for each card the one that suits its branches
-and takes the least room; every layout, the mix too, can be given to one card's children only. The **split** button on the
-bar turns the spreading of many children off and on. Branch sizes work with every layout; the **branch sizes** button
-on the bar sets how much smaller each level is, for the whole map or for one card's children, and can **make large
+and takes the least room; every layout, the mix too, can be given to one card's children only. **Spread many
+children**, at the end of the same menu, turns that off and on. Branch sizes work with every layout: the palette on the bar
+sets each generation's own size, and its **Other ways to size branches…** the whole map's or one card's children's, and can **make large
 branches smaller by itself** (a little, medium, a lot; whole map or the selected card's branch): it finds the branches much
 larger than their neighbors, shrinks each as a whole and goes on inside them; one Undo takes it back.
+**Look** (the palette on the bar) tells the families apart, in this view only (the cards keep their own colors): cards
+colored **by mother** (sisters look the same, another mother's children differ), main branch, generation or tag, on borders,
+backgrounds or both, with four palettes, connectors included; borders dashed, dotted or a different line for each mother,
+and their thickness; a **dashed limit or a background around the children of one mother**; and the **size of each generation**.
+**Show this map as…** (the eye on the bar) turns the map into the indented table, text or 3D and back.
 A tapped card with children shows two round signs over its corner: **table** turns its children into a table at once,
 **grid** into a grid, in a card of their own, the card's child (the children's branches start from it); with a table
 the same place shows a cross that takes it away. Every 3 children in order one column and one branch, at most 3 columns
@@ -352,9 +357,9 @@ the **Saved views** button lists them as an index in the map's own order, whatev
 inside another's branch one level in), and opens one with a tap, zoomed on its first card. A view can keep several ways to show it (each its own
 layout, shown alone or only hiding the rest), chosen from **Ways to show this view**; **Manage saved views…** renames
 views and ways, changes their layout and mode, opens and deletes them.
-**From view to view**: opened from the index, or with its button on the bar, a view shows its branch only until a deeper
+**From view to view**: opened from the index, or with **Go from view to view** at the top of the Saved views list, a view shows its branch only until a deeper
 saved view starts; that card keeps its usual look, with a small link sign beside it that opens its view, and the whole map
-ends at its top views the same way. Off (its button, or **Show the whole map**) the map is always in one piece. **Deeper
+ends at its top views the same way. Off (chosen again, or **Show the whole map**) the map is always in one piece. **Deeper
 views as links** in the settings turns this off altogether. **Arrows** (on screen while zooming, or the arrow keys) move to the parent, a child or a sibling,
 whichever lies that way; past the end of a view they go into the deeper view (zoomed on its first card), and back from
 its start to the view that holds it, onto its card; the next arrow toward the parent goes to that view's first card. Two
@@ -362,7 +367,7 @@ corner buttons of the arrows jump between views: **back** (Page Up) to this view
 view above, then to that view's first card…; **in** (Page Down) straight to the next deeper view's first card. The index
 shows names as text. The map's bar is in groups (moving, layout, editing, window), with the views' buttons in the last
 group on the right. A table card's frame is as thick on screen as its card's border.
-**Show this branch as text** (bar): the zoomed branch (else the tapped card's, else the map in view) on enhanced
+**Show this branch as text** (bar, under the eye): the zoomed branch (else the tapped card's, else the map in view) on enhanced
 Markdown sheets, the first card a heading and the others list items by level, with the sheets' zoom, levels and pen;
 changing the words of a line changes its card (adding, removing or moving lines is left to the map); **Back to the
 map** returns to it as it was.
@@ -375,14 +380,14 @@ lasso picks several cards for size, level and direction, and its corner handle r
 the bar has **Undo** and **Redo**; connectors follow the board's style or are curved, right-angled or
 straight (setting), and the layout keeps right-angled connectors from crossing each other or running under a card
 (groups of branches that would meet move further out, with their connectors); the pen writes on the cards at their own size (thin like the card, or the same width on screen at any
-zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight text** and **Color text** in the bar mark words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
+zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writing; **Highlight or color text** in the bar marks words in the cards as on the board. **Grid sizes** shows the levels as the grid does (read only). Sizes and directions are saved
 in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows the same map in several
 panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into
 another lands there by the same rules; each note remembers its panes and their views on this device.
 
 **Indented table with infinite zoom** (Lyndilsaid Extension) — the same map as one table (the table
-button under ∞ in the side bar, **Indented table with infinite zoom: open or close**, or the first button after
-the zoom ones in the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
+button under ∞ in the side bar, **Indented table with infinite zoom: open or close**, or the eye in
+the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
 on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
 limit. Everything is set from its own bar:
 - **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their

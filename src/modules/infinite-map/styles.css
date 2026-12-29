@@ -514,3 +514,37 @@ body.opc-mod-infinite-map .opc-imap-table-palettes span {
 	width: 14px;
 	height: 18px;
 }
+
+/* The map's look (families told apart by color, background, dashes): over the card's own, only here. */
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-line .canvas-node-container {
+	border-color: var(--opc-look-line) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-line svg.opc-shape path {
+	stroke: var(--opc-look-line) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-line:not(.is-replica) {
+	border-color: var(--opc-look-line) !important;
+	outline-color: var(--opc-look-line) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-dash .canvas-node-container {
+	border-style: var(--opc-look-style) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-dash:not(.is-replica) {
+	border-style: var(--opc-look-style) !important;
+	outline-style: var(--opc-look-style) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-width .canvas-node-container {
+	border-width: var(--opc-look-width) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-width:not(.is-replica) {
+	outline-width: var(--opc-look-width) !important;
+	outline-offset: calc(-1 * var(--opc-look-width)) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back .canvas-node-container,
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back:not(.is-replica) {
+	background-color: var(--opc-cell-paint) !important;
+}
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back .canvas-node-container > .canvas-node-content,
+body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back .canvas-node-content > .markdown-embed-content {
+	background-color: transparent !important;
+}

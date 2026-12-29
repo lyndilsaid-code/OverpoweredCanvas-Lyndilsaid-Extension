@@ -64,9 +64,8 @@ export async function run(page, h) {
 	if (s !== "Dia,N,Tipi") return `going from view to view, the whole map should end at Tipi: ${s}`;
 	if ((await look(page, "Tipi")) !== usual.Tipi) return `the top view's card lost its look: ${await look(page, "Tipi")}`;
 	// The button on the bar turns it off: whole again; a branch zoomed without it shows everything.
-	const button = await page.$('.opc-imap-seg.is-views button[aria-label="Go from view to view"]');
-	if (!button) return "no button to go from view to view";
-	await button.click();
+	await page.click('.opc-imap-seg.is-views button[aria-label="Saved views"]');
+	if (!(await page.evaluate(() => !!window.lastMenu.click("Go from view to view")))) return "Saved views has no way to go from view to view";
 	await h.wait(300);
 	s = await shown(page);
 	if (s !== "Ca,Cis,Dia,N,Rari,Tipi" || (await signs(page))) return `turned off, the map should be whole: ${s}`;

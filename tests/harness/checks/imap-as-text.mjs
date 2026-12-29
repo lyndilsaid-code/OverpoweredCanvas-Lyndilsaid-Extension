@@ -12,9 +12,9 @@ export async function run(page, h) {
 	});
 	await h.wait(150);
 	const clicked = await page.evaluate(() => {
-		const b = [...document.querySelectorAll(".opc-imap-bar button")].find((x) => x.getAttribute("aria-label") === "Show this branch as text");
+		const b = [...document.querySelectorAll(".opc-imap-bar button")].find((x) => x.getAttribute("aria-label") === "Show this map as…");
 		b?.click();
-		return !!b;
+		return !!b && !!window.lastMenu.click("Show this branch as text");
 	});
 	if (!clicked) return "no Show this branch as text button";
 	await h.wait(300);

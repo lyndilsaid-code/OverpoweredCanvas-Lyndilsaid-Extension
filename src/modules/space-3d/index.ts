@@ -6,6 +6,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 import { RoomsView } from "./rooms-view";
 import { SPACE_DEFAULTS, SPACE_LIMITS, SPACE_MODES, readSpace, type SpaceMode, type SpaceOptions } from "./options";
+import { spaceHost } from "./host";
 import { SpaceView } from "./view";
 
 type SpaceSettings = SpaceOptions;
@@ -40,6 +41,10 @@ export const space3dModule = defineModule<SpaceSettings>({
 					: new SpaceView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, start, go);
 			open.set(canvas, view);
 		};
+		spaceHost.open = show;
+		ctx.register(() => {
+			spaceHost.open = null;
+		});
 		const selected = (canvas: CanvasLike): CanvasNodeLike | null => {
 			const sel = [...canvas.selection];
 			const n = sel.length === 1 ? sel[0] : undefined;
