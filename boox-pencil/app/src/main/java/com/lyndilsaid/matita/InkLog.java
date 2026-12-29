@@ -2,19 +2,26 @@ package com.lyndilsaid.matita;
 
 import android.os.SystemClock;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.Locale;
 
 /** What happened since the app started, for the report the person shares: the last events and the times measured. */
 final class InkLog {
-	private static final int KEEP = 600;
-	private final long start = SystemClock.uptimeMillis();
+	private static final int KEEP = 2000;
+	private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
 	private final ArrayDeque<String> lines = new ArrayDeque<>();
 
 	synchronized void add(String text) {
 		if (lines.size() >= KEEP) lines.removeFirst();
-		lines.add(String.format(Locale.ROOT, "%9.3f  %s", (SystemClock.uptimeMillis() - start) / 1000.0, text));
+		lines.add(time(SystemClock.uptimeMillis()) + "  " + text);
+	}
+
+	/** The time of day of a moment given as time since the tablet started. */
+	synchronized String time(long uptime) {
+		return clock.format(new Date(System.currentTimeMillis() - (SystemClock.uptimeMillis() - uptime)));
 	}
 
 	synchronized String events() {

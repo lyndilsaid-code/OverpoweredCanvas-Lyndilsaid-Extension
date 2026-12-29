@@ -367,7 +367,7 @@ function shareLog(): void {
 	const now = new Date();
 	const two = (v: number) => String(v).padStart(2, "0");
 	const name = `foglio-infinito-log-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.txt`;
-	native.share(name, toBase64(`${report()}\n\nEVENTI (secondi dall'avvio)\n${events}\n`), "text/plain");
+	native.share(name, toBase64(`${report()}\n\nEVENTI\n${events}\n`), "text/plain");
 }
 
 /** What the Boox measured, and the two ways of the fast ink to compare. */

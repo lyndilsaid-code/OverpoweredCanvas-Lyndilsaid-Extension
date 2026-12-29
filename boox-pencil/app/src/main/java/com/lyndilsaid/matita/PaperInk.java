@@ -68,10 +68,12 @@ final class PaperInk {
 	private float maxPressure = 4096;
 	private String error = "";
 	final InkLog log = new InkLog();
-	/** Age of the pen's positions when they reach the app; from the press to the firmware's word; between two positions. */
+	private final StrokeLog strokes = new StrokeLog(SystemClock.uptimeMillis(), log::add, log::time);
+	private final Runnable strokeOver = strokes::finish;
+	/** Age of the pen's positions when they reach the app; from the press to the firmware's word; halts under a moving pen. */
 	private final InkLog.Times late = new InkLog.Times();
 	private final InkLog.Times answer = new InkLog.Times();
-	private final InkLog.Times gap = new InkLog.Times();
+	private final InkLog.Times halts = new InkLog.Times();
 	private long penDownAt;
 	private long lastMove;
 	private int shown;
@@ -162,7 +164,7 @@ final class PaperInk {
 		b.append("\n\nTRATTI\nPenna appoggiata: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed);
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
-		b.append("\nDistanza tra due posizioni: ").append(gap);
+		b.append("\nArresti mentre la penna si muove: ").append(halts);
 		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPassaggi a schermo rapido e ritorno: ").append(quick);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
@@ -171,10 +173,10 @@ final class PaperInk {
 		if (raw > 0 && missed * 10 > raw) b.append("\n- Il Boox salta più di un tratto su dieci: quelli compaiono in ritardo.");
 		if (raw > 0 && byPage * 5 > raw) b.append("\n- Molti tratti iniziano mentre l'inchiostro veloce è spento: vedi il motivo negli eventi.");
 		if (late.count() > 0 && late.share(0.95) > 25) b.append("\n- Le posizioni della penna arrivano tardi all'app: il tablet o la pagina sono occupati.");
-		if (gap.count() > 0 && gap.share(0.99) > 40) b.append("\n- Ci sono pause tra le posizioni della penna: tratto a scatti.");
+		if (halts.count() > 0 && halts.share(0.99) > 40) b.append("\n- Le posizioni della penna si fermano mentre scrivi: tratto a scatti.");
 		if (!error.isEmpty()) b.append("\n- Errori del Boox: ").append(error);
 		if (b.length() == causes) b.append("\n- Nessuna trovata in queste misure.");
-		return b.toString();
+		return b.append("\n\n").append(strokes.report()).toString();
 	}
 
 	/** What the page asks for (ink-bridge.ts). */
@@ -276,6 +278,7 @@ final class PaperInk {
 	void refresh() {
 		if (!on) return;
 		shown++;
+		strokes.button(SystemClock.uptimeMillis());
 		log.add("pagina mostrata dopo un pulsante");
 		live = false;
 		guard("show", () -> helper.setRawDrawingEnabled(false));
@@ -307,6 +310,7 @@ final class PaperInk {
 		main.removeCallbacks(fingerGone);
 		if (!finger) return;
 		finger = false;
+		strokes.moved(SystemClock.uptimeMillis());
 		setFast(false);
 		apply();
 	}
@@ -331,10 +335,9 @@ final class PaperInk {
 			lastPen = now;
 			if (!replaying && action == MotionEvent.ACTION_MOVE) {
 				late.add(now - e.getEventTime());
-				if (lastMove > 0) {
-					gap.add(now - lastMove);
-					if (now - lastMove > 60) log.add("penna ferma " + (now - lastMove) + " ms durante un tratto");
-				}
+				int halt = strokes.position(now, e.getEventTime());
+				if (lastMove > 0) halts.add(halt);
+				if (halt > StrokeLog.HALT) log.add("arresto di " + halt + " ms durante un tratto");
 				lastMove = now;
 			}
 			if (action == MotionEvent.ACTION_DOWN) {
@@ -343,10 +346,8 @@ final class PaperInk {
 					seen++;
 					penDownAt = now;
 					lastMove = 0;
-					if (!live) {
-						byPage++;
-						log.add("tratto disegnato dalla pagina (" + why() + ")");
-					}
+					if (!live) byPage++;
+					strokes.press(now, live ? null : why());
 					if (live) main.postDelayed(() -> checkDrawn(now), MISSED_MS);
 				}
 			}
@@ -378,7 +379,7 @@ final class PaperInk {
 			return;
 		}
 		missed++;
-		log.add("tratto non disegnato dal Boox: lo mostra la pagina");
+		strokes.missed();
 		missedInRow++;
 		live = false;
 		guard("missed", () -> helper.setRawDrawingEnabled(false));
@@ -391,10 +392,14 @@ final class PaperInk {
 	}
 
 	private void penStarts() {
+		main.removeCallbacks(strokeOver);
 		penDown = true;
 	}
 
 	private void penEnds() {
+		// The other reader, and the check for a missed stroke, may still have a word on it.
+		main.removeCallbacks(strokeOver);
+		main.postDelayed(strokeOver, MISSED_MS + 60);
 		penDown = false;
 	}
 
@@ -475,6 +480,7 @@ final class PaperInk {
 			main.post(() -> {
 				raw++;
 				rawAt = SystemClock.uptimeMillis();
+				strokes.firmware(rawAt);
 				if (penDown && rawAt - penDownAt < 1000) answer.add(rawAt - penDownAt);
 				stroke.clear();
 				seenAtStart = penDown ? seen - 1 : seen;

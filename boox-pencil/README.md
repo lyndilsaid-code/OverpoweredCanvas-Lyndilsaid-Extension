@@ -21,6 +21,10 @@ What each side lacks (tools must stay the same on both):
 | Pencil with grain | yes | yes, same code (the live stroke is the firmware's charcoal) |
 | Log to share with the pen's delays | Diagnostics → Debug log | Diagnosi, or the menu of a sheet |
 
+**The log** (Diagnosi, or a sheet's menu): `InkLog` keeps the events with the time of day, `StrokeLog` one line
+for each stroke (who drew it, delays, in which moment) and counts the slow ones by moment. It can't see when the
+ink shows on the panel.
+
 # Pencil test
 
 A small Android app with one page and one pencil. It answers one question: on a Boox, can a grainy
