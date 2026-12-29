@@ -1,4 +1,5 @@
 import type { EpubLook } from "./epub-surface";
+import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
 
 export interface ReaderSettings {
 	/** The library: this folder of the vault, its sub-folders are shelves. */
@@ -41,6 +42,8 @@ export interface ReaderSettings {
 	scrubber: boolean;
 	/** The highlights panel lists them in the order they were made (all colors together), or in the book's order. */
 	panelOrder: "taken" | "book";
+	/** The arrow box: how it looks and where it is. */
+	box: BoxLook;
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -66,6 +69,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	fingers: "scroll",
 	scrubber: true,
 	panelOrder: "taken",
+	box: BOX_LOOK,
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -105,5 +109,6 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		linkTab: s.linkTab === "new" ? "new" : "reuse",
 		scrubber: typeof s.scrubber === "boolean" ? s.scrubber : d.scrubber,
 		panelOrder: s.panelOrder === "book" ? "book" : "taken",
+		box: sanitizeBox(s.box),
 	};
 }
