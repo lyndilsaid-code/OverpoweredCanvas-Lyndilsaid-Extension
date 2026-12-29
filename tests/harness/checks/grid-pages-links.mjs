@@ -12,10 +12,11 @@ export async function run(page, h) {
 	// Everything in px of the page.
 	const read = () => page.evaluate(() => {
 		const z = window.gp.zoom;
-		const o = document.querySelector(".opc-gp-layer").getBoundingClientRect();
+		const l0 = document.querySelector(".opc-gp-layer").getBoundingClientRect();
+		const o = { left: l0.left - window.gp.cam.x * z, top: l0.top - window.gp.cam.y * z };
 		const box = (e) => { const r = e.getBoundingClientRect(); return { x: (r.left - o.left) / z, y: (r.top - o.top) / z, w: r.width / z, h: r.height / z }; };
 		const links = [...document.querySelectorAll(".opc-gp-link")].map((l) => { const b = box(l); return { cls: l.classList.contains("is-out") ? "out" : "back", to: l.dataset.to, text: l.textContent, cx: b.x + b.w / 2, cy: b.y + b.h / 2, size: b.w }; });
-		const lines = [...document.querySelectorAll(".opc-gp-line")].map((l) => ({ edge: l.classList.contains("is-edge"), loose: l.classList.contains("is-loose"), w: parseFloat(getComputedStyle(l).strokeWidth), pts: Array.from({ length: 41 }, (_, i) => { const p = l.getPointAtLength((l.getTotalLength() * i) / 40); return { x: p.x, y: p.y }; }) }));
+		const lines = [...document.querySelectorAll(".opc-gp-line")].map((l) => ({ edge: l.classList.contains("is-edge"), loose: l.classList.contains("is-loose"), w: parseFloat(getComputedStyle(l).strokeWidth) / z, pts: Array.from({ length: 41 }, (_, i) => { const p = l.getPointAtLength((l.getTotalLength() * i) / 40); return { x: p.x / z + window.gp.cam.x, y: p.y / z + window.gp.cam.y }; }) }));
 		return { links, lines, grids: Object.fromEntries([...document.querySelectorAll(".opc-gp-layer > .opc-toc")].map((g) => [g.dataset.grid, box(g)])), places: window.rootData.gridPages?.grids ?? {} };
 	});
 	const crossing = (s) => {
@@ -75,7 +76,7 @@ export async function run(page, h) {
 	const zoomed = await read();
 	if (Math.abs(out(zoomed).size - out(s).size) > 1) return "links change their size on the page with the zoom";
 	// 4. Dragged past the right edge: while held, the connector reaches the edge and its link; let go, it is on the next page.
-	await page.evaluate(() => { const g = window.rootData.gridPages.grids; delete g.A; delete g.B; g.R = { x: 36, y: 36 }; window.gp.zoom = 0.6; window.gp.render(); document.querySelector(".opc-gp-scroll").scrollTop = 0; });
+	await page.evaluate(() => { const g = window.rootData.gridPages.grids; delete g.A; delete g.B; g.R = { x: 36, y: 36 }; window.gp.zoom = 0.6; window.gp.render(); window.gp.cam = { x: 0, y: 0 }; window.gp.moved(); });
 	await h.wait(500);
 	const head = await page.locator('.opc-toc[data-grid="C"] .opc-toc-head').boundingBox();
 	await page.mouse.move(head.x + 12, head.y + 12);

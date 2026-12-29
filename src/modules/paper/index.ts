@@ -167,6 +167,8 @@ class PaperModal extends Modal {
 		private readonly t: Translate,
 		current: PaperSpec | undefined,
 		private readonly onDone: (spec: PaperSpec | null) => void,
+		/** For another view's sheets: without what is said about the board and the Infinite paper. */
+		private readonly bare = false,
 	) {
 		super(app);
 		const { stacks: _stacks, ...rest } = current ?? { format: "A4" as const };
@@ -186,7 +188,7 @@ class PaperModal extends Modal {
 		const { t } = this;
 		this.contentEl.empty();
 		this.setTitle(t("paper.title"));
-		this.contentEl.createEl("p", { cls: "setting-item-description", text: t("paper.help") });
+		if (!this.bare) this.contentEl.createEl("p", { cls: "setting-item-description", text: t("paper.help") });
 		new Setting(this.contentEl).setName(t("paper.format")).addDropdown((d) => {
 			for (const id of PAPER_FORMAT_IDS) d.addOption(id, id === "custom" ? t("paper.custom") : `${id} (${Math.round(paperMm({ format: id }).width)} × ${Math.round(paperMm({ format: id }).height)} mm)`);
 			d.setValue(this.spec.format).onChange((v) => {
@@ -250,10 +252,10 @@ class PaperModal extends Modal {
 			slider("ruleWidth", t("paper.ruleWidth"), 0.5, 6, 0.5, 1);
 			slider("ruleGap", t("paper.ruleGap"), 2, 30, 1, 5);
 		}
-		color("desk", t("paper.desk"), dark ? "#111111" : "#c9c9c9");
+		color("desk", t(this.bare ? "gridPages.desk" : "paper.desk"), dark ? "#111111" : "#c9c9c9");
 		new Setting(this.contentEl)
 			.setName(t("paper.single"))
-			.setDesc(t("paper.single.desc"))
+			.setDesc(this.bare ? "" : t("paper.single.desc"))
 			.addToggle((tg) =>
 				tg.setValue(!!this.spec.single).onChange((v) => {
 					this.spec = { ...this.spec, single: v || undefined };
@@ -262,7 +264,7 @@ class PaperModal extends Modal {
 			);
 		new Setting(this.contentEl)
 			.setName(t("paper.free"))
-			.setDesc(t("paper.free.desc"))
+			.setDesc(t(this.bare ? "gridPages.free.desc" : "paper.free.desc"))
 			.addToggle((tg) =>
 				tg.setValue(!!this.spec.free).onChange((v) => {
 					this.spec = { ...this.spec, free: v || undefined };
@@ -287,7 +289,7 @@ class PaperModal extends Modal {
 		}
 		new Setting(this.contentEl)
 			.addButton((b) =>
-				b.setButtonText(t("paper.off")).onClick(() => {
+				b.setButtonText(t(this.bare ? "gridPages.toEndless" : "paper.off")).onClick(() => {
 					this.answered = true;
 					this.onDone(null);
 					this.close();
@@ -507,6 +509,8 @@ export const paperModule = defineModule<PaperSettings>({
 		command("set-up", t("paper.command"), "file-text", (c) => !c.readonly, setUp);
 		command("add-page", t("paper.add"), "file-plus", (c) => hasPaper(c) && !c.readonly, (c) => void addPage(c));
 		paperHost.api = {
+			pick: (current, done) => new PaperModal(ctx.app, t, current ?? ctx.settings.defaults ?? undefined, done, true).open(),
+			look: (spec) => withDefaultLook(spec, ctx.settings.defaults) ?? spec,
 			spec: (canvas) => withDefaultLook(ctx.data.root(canvas).get().paper, ctx.settings.defaults),
 			sheets: (canvas) => {
 				const spec = ctx.data.root(canvas).get().paper;

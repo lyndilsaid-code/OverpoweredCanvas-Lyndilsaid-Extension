@@ -46,50 +46,92 @@ body.opc-mod-grid-pages .opc-gp-tools button.is-active {
 	color: var(--text-on-accent);
 	background-color: var(--interactive-accent);
 }
-body.opc-mod-grid-pages .opc-gp-scroll {
+/* The part of the page in view: the camera moves what is in it, nothing scrolls. */
+body.opc-mod-grid-pages .opc-gp-stage {
 	position: relative;
 	flex: 1;
 	min-height: 0;
-	overflow: auto;
+	overflow: hidden;
+	overflow: clip;
 	touch-action: none;
 }
-body.opc-mod-grid-pages .opc-gp-sizer {
-	position: relative;
-	margin: 16px;
-}
-body.opc-mod-grid-pages .opc-gp-world {
-	position: absolute;
-	left: 0;
-	top: 0;
-	transform-origin: 0 0;
-}
-body.opc-mod-grid-pages .opc-gp-sheet {
-	position: absolute;
-	left: 0;
+body.opc-mod-grid-pages .opc-gp-stage.is-endless {
 	background: var(--background-primary);
-	box-shadow: var(--shadow-s);
+}
+body.opc-mod-grid-pages .opc-gp :is(.opc-gp-sheet, .opc-gp-ground) {
+	position: absolute;
+	box-sizing: border-box;
+	pointer-events: none;
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-sheet {
+	background-color: var(--background-primary);
+	border: none;
+	outline: 1px solid var(--background-modifier-border);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-ground {
+	border: none;
+	box-shadow: none;
 }
 body.opc-mod-grid-pages .opc-gp-sheet-n {
 	position: absolute;
-	right: 8px;
-	bottom: 6px;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-faint);
 }
-body.opc-mod-grid-pages .opc-gp-world.is-endless {
-	background: var(--background-primary);
-}
-body.opc-mod-grid-pages .opc-gp-lines {
+body.opc-mod-grid-pages :is(.opc-gp-lines, .opc-gp-ink) {
 	position: absolute;
 	left: 0;
 	top: 0;
+	width: 100%;
+	height: 100%;
 	pointer-events: none;
-	overflow: visible;
+}
+body.opc-mod-grid-pages .opc-gp-ink {
+	z-index: 2;
+}
+body.theme-dark.opc-mod-grid-pages .opc-gp-ink .is-default-ink {
+	fill: #e8e8e8;
+}
+body.opc-mod-grid-pages .canvas-node.opc-page-hidden {
+	display: none;
 }
 body.opc-mod-grid-pages .opc-gp-line {
 	fill: none;
 	stroke: var(--text-muted);
 	stroke-width: 2;
+}
+/* The page bar of the sheets. */
+body.opc-mod-grid-pages .opc-gp-nav {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-grid-pages .opc-gp-nav button {
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-grid-pages .opc-gp-nav button:disabled {
+	opacity: 0.35;
+}
+body.opc-mod-grid-pages .opc-gp-nav-n {
+	min-width: 48px;
+	text-align: center;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
 }
 body.opc-mod-grid-pages .opc-gp-layer,
 body.opc-mod-grid-pages .opc-gp-marks {
@@ -316,7 +358,7 @@ body.opc-mod-grid-pages .opc-gp-lasso polyline {
 body.opc-mod-grid-pages .opc-gp-pickbar {
 	position: absolute;
 	left: 50%;
-	bottom: var(--size-4-4);
+	bottom: 64px;
 	transform: translateX(-50%);
 	display: flex;
 	align-items: center;
