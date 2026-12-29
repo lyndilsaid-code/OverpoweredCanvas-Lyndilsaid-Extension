@@ -236,7 +236,7 @@ function tocTree(raw: unknown, depth = 12): TocTree | undefined {
 }
 const hexColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : undefined);
 const tocColor: Sanitizer<string> = (raw) => (typeof raw === "string" && /^(?:[1-9]|[12][0-9]|3[0-2]|#[0-9a-fA-F]{6})$/.test(raw) ? raw : undefined);
-const tocStyle = { color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES), radius: inRange(0, 48), card: nonEmptyStr, colorSet: bool };
+const tocStyle = { color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES), radius: inRange(0, 48), card: nonEmptyStr, colorSet: bool, plain: bool };
 const tocSubGroup = objectOf<TocSubGroup>({ id: nonEmptyStr, ...tocStyle }, { required: ["id"] });
 const tocBlock = objectOf<TocBlock>({ id: nonEmptyStr, tree: (raw) => tocTree(raw), stack: bool, ...tocStyle }, { required: ["id", "tree"] });
 const tocSeparator = objectOf<TocSeparator>({ arrow: bool, reverse: bool, full: bool, color: tocColor, width: inRange(0.5, 48), line: oneOf(TOC_LINES) });

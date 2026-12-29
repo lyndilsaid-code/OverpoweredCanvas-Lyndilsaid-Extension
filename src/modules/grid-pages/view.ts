@@ -33,14 +33,13 @@ import { orderedChildren } from "../presentation/walk";
 import { createCard } from "../presentation/walker";
 import { TocView, type TocOptions } from "../presentation/toc";
 import { gridOptionsHost } from "../presentation/api";
+import { colorChoices, pickColor, readPresets } from "../presentation/card-menu";
 import { barButtonsHost } from "../bar-buttons/api";
 import { SheetInk } from "./ink";
+import { renderLookPanel, type GridPagesOptions } from "./look";
 import { A4, OPPOSITE, borderOf, edgeRoute, fitGrid, flatten, mapPath, placeNear, pushClear, scaledConnector, sheetAt, sheetBox, sheetCount, sheetTop, snap, type Box, type GridMode, type Sheet } from "./layout";
 
-export interface GridPagesOptions {
-	/** Lines of grids with none of their own (px); higher grids have thicker ones. */
-	border: number;
-}
+export type { GridPagesOptions };
 
 type Places = Record<string, GridPlace>;
 type Point = { x: number; y: number };
@@ -134,6 +133,7 @@ export class GridPagesView {
 	private readonly sheetEls = new Map<number, HTMLElement>();
 	private gliding = 0;
 	private inking = false;
+	private panel: HTMLElement | null = null;
 	/** The zoom the pen's width was fixed at (null: as wide on screen at every zoom). */
 	private penAt: number | null = null;
 	private inkTimer = 0;
@@ -157,6 +157,7 @@ export class GridPagesView {
 		private readonly options: () => GridPagesOptions,
 		private readonly onClose: () => void,
 		private readonly start: string | null,
+		private readonly setOptions: (patch: Partial<GridPagesOptions>) => void = () => undefined,
 	) {
 		this.page = pagesHost.api?.current(canvas) ?? "";
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-gp", attr: { dir: "ltr", tabindex: "-1" } });
@@ -358,6 +359,7 @@ export class GridPagesView {
 
 	private gridOptions(id: string): TocOptions {
 		const base = gridOptionsHost.get?.() ?? PLAIN;
+		const o = this.options();
 		return {
 			...base,
 			mode: "free",
@@ -368,7 +370,7 @@ export class GridPagesView {
 			cascadeAll: false,
 			frame: { ...base.frame, padding: 0, minWidth: 0 },
 			// The table look: cards at their size, the grid's lines thicker than the groups inside.
-			zoomGrid: { ...base.zoomGrid, actualSize: true, groupLook: "frames", paint: "fill", table: true, clear: false, reveal: "zoom", subSize: "real", order: "rows", tap: false, tapIn: false, line: borderOf(id, (x) => this.mother.get(x), this.stored().grids, this.options().border) },
+			zoomGrid: { ...base.zoomGrid, actualSize: true, groupLook: o.groups === "fill" ? "colors" : "frames", groupFill: o.groups === "both", strength: o.strength, loose: o.loose, lineStyle: o.lineStyle, lineColor: o.lineColor, paint: "fill", table: true, clear: false, reveal: "zoom", subSize: "real", order: "rows", tap: false, tapIn: false, line: borderOf(id, (x) => this.mother.get(x), this.stored().grids, o.border) },
 		};
 	}
 
@@ -397,6 +399,8 @@ export class GridPagesView {
 				head: (el) => this.headTools(el, id),
 				cell: (el, card, children) => this.cellTools(el, card, children),
 				select: () => this.setSelecting(!this.selecting),
+				cells: () => this.options().cells,
+				order: () => this.colorNumber(id),
 			},
 		);
 		view.element().dataset.grid = id;
@@ -404,6 +408,46 @@ export class GridPagesView {
 		if (this.selecting) view.setSelecting(true);
 		this.views.set(id, view);
 		this.watcher.observe(view.sheetElement());
+	}
+
+	/** Sister grids next to each other, and a mother and her child, never have the same color. */
+	private colorNumber(id: string): number {
+		const up = this.mother.get(id);
+		return this.depthOf(id) * 3 + Math.max(0, up ? this.kids(up).indexOf(id) : this.tops.indexOf(id));
+	}
+
+	/** The choices of how the grids look: tried at once, kept in the settings. */
+	private change(patch: Partial<GridPagesOptions>): void {
+		this.setOptions(patch);
+		for (const v of this.views.values()) if (!v.isEditing()) v.refresh();
+		this.renderBar();
+		this.layout();
+		this.fillPanel();
+	}
+
+	private togglePanel(): void {
+		if (this.panel) {
+			this.panel.remove();
+			this.panel = null;
+		} else {
+			this.panel = this.el.createDiv({ cls: "opc-zg-panel opc-gp-panel" });
+			for (const type of ["pointerdown", "wheel", "contextmenu"]) this.panel.addEventListener(type, (e) => e.stopPropagation());
+			this.fillPanel();
+		}
+		this.renderBar();
+	}
+
+	private fillPanel(): void {
+		if (!this.panel) return;
+		const presets = readPresets(this.el.doc);
+		renderLookPanel(this.panel, {
+			t: this.ctx.t,
+			options: this.options,
+			set: (patch) => this.change(patch),
+			colors: colorChoices(this.ctx.t, presets, gridOptionsHost.get?.()?.palette ?? []),
+			pick: (now, done) => pickColor(this.el, now || undefined, () => undefined, done, this.t("common.colorPop")),
+			close: () => this.togglePanel(),
+		});
 	}
 
 	/** Another grid under a point, for cards dragged out of `from` (the innermost one). */
@@ -1040,6 +1084,8 @@ export class GridPagesView {
 		this.button(tools, "single", "book-open", this.t("gridPages.single"), () => this.toggleSingle(), this.single());
 		this.button(tools, "fit", "maximize", this.t("gridPages.fit"), () => this.fit());
 		if (!this.canvas.readonly) {
+			this.button(tools, "style", "palette", this.t("gridPages.style"), () => this.togglePanel(), !!this.panel);
+			this.button(tools, "loose", "square-stack", this.t("gridPages.loose"), () => this.change({ loose: !this.options().loose }), this.options().loose);
 			this.button(tools, "place-all", "layout-dashboard", this.t("gridPages.placeAll"), () => this.placeAll());
 			this.button(tools, "restart", "eraser", this.t("gridPages.restart"), () => this.save({ ...this.stored(), grids: {} }));
 			if (inkHost.api) this.button(tools, "pen", "pen-line", this.t("gridPages.pen"), () => this.toggleInk(), this.inking);
@@ -1484,7 +1530,7 @@ export class GridPagesView {
 
 	private readonly onWheel = (e: WheelEvent): void => {
 		e.stopPropagation();
-		if ((e.target as HTMLElement).closest(".opc-gp-bar, .opc-gp-picker, .opc-ink-toolbar, textarea")) return;
+		if ((e.target as HTMLElement).closest(".opc-gp-bar, .opc-gp-panel, .opc-gp-picker, .opc-ink-toolbar, textarea")) return;
 		e.preventDefault();
 		if (!(e.ctrlKey || e.metaKey)) return this.panBy(e.shiftKey && !e.deltaX ? -e.deltaY : -e.deltaX, e.shiftKey && !e.deltaX ? 0 : -e.deltaY);
 		this.zoomBy(Math.exp(-e.deltaY / 300), { x: e.clientX, y: e.clientY });

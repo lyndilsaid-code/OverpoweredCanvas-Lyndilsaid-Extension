@@ -368,6 +368,11 @@ export interface TocGroupStyle {
 	 * Markdown outline, a card in the column view and on the board).
 	 */
 	card?: string;
+	/**
+	 * No group: only cards that share one cell (no outline, color or name of their own); a drop on the
+	 * "make a group" sign turns it into one.
+	 */
+	plain?: boolean;
 	/** The color was picked by hand (a level's preset in the settings does not replace it). */
 	colorSet?: boolean;
 }

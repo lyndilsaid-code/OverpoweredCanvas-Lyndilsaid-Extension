@@ -26,12 +26,13 @@ export function gridOf(ctx: ModuleContext<object>, canvas: CanvasLike, kidsOf: (
 		const walk = (t: TocTree, level: number): string | ModelSplit | null => {
 			if (typeof t === "string") return isSep(t) ? null : t;
 			const items = t.items.map((i) => walk(i, level + (t.group ? 1 : 0))).filter((i): i is string | ModelSplit => i !== null);
-			return items.length ? { dir: t.dir, items, ...(t.group ? { group: group(t.group, t.group.id, level) } : {}) } : null;
+			return items.length ? { dir: t.dir, items, ...(t.group && !t.group.plain ? { group: group(t.group, t.group.id, level) } : {}) } : null;
 		};
 		const block = (b: TocBlock): string | ModelSplit | null => {
 			if (!isGroup(b)) return walk(b.tree, 0);
 			const inner = walk(b.tree, 1);
 			if (inner === null) return null;
+			if (b.plain) return inner;
 			const g = group(b, b.id, 0);
 			return typeof inner === "string" || inner.group ? { dir: "row", items: [inner], group: g } : { ...inner, group: g };
 		};

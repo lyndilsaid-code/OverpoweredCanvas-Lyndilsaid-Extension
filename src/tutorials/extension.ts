@@ -1178,6 +1178,22 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.groups.title",
+			body: "tut.gp.groups.body",
+			task: "tut.gp.groups.task",
+			touch: "tut.gp.groups.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style")?.click();
+				await rt.wait(1200);
+				// Closed again: it covers the grids of the next steps.
+				if (gpEl(rt)?.querySelector(".opc-gp-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style")?.click();
+				await rt.wait(200);
+			},
+		},
+		{
 			title: "tut.gp.page.title",
 			body: "tut.gp.page.body",
 			task: "tut.gp.page.task",

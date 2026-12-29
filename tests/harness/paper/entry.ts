@@ -1,3 +1,4 @@
+import { readGridPages } from "../../../src/modules/grid-pages/look";
 import { spaceHost } from "../../../src/modules/space-3d/host";
 import "./shim";
 import { DEFAULT_PRESETS } from "../../../src/modules/schema/auto";
@@ -265,8 +266,8 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 	(window as any).rootData = rootData;
 	document.body.addClass("opc-mod-presentation", "opc-mod-grid-pages");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: GridPagesOptions = { border: 2, ...patch };
-	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start);
+	const opts: GridPagesOptions = readGridPages({ border: 2, ...patch });
+	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start, (p) => void Object.assign(opts, p));
 	if (!(window as any).gp)
 		for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"])
 			ctx.on(ev, (n: any) => {

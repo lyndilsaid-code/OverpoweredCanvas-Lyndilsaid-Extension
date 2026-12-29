@@ -36,7 +36,8 @@ export interface AutoState {
 export type DropOption =
 	/** `tight` (standard mode, user 16 Dec 16:00): the child goes right beside the card, as close as a sibling, still read as its child. */
 	| { kind: "sibling" | "child"; side: Side; target: string; tight?: boolean; connector?: boolean; at?: Pt }
-	| { kind: "group"; target: string }
+	/** A box round the two: the dropped card goes below the target (29 Dec), or beside it. */
+	| { kind: "group"; target: string; side?: "right" }
 	| { kind: "title"; box: string }
 	| { kind: "section" | "childBox" | "siblingBox"; side: Side; box: string }
 	/**
@@ -581,13 +582,13 @@ export function applyDrop(state: AutoState, movingIds: readonly string[], opt: D
 			const around = plan.boxesAround(center(t0))[0];
 			if (around) {
 				// Inside a box (user, 15 Dec 21:00): a sub-group set apart by level-2 bars from the box's borders.
-				place = subGroup(plan, state, around, opt.target, M);
+				place = subGroup(plan, state, around, opt.target, M, opt.side === "right");
 				if (!place) return null;
 				break;
 			}
 			// Beside the target, as in the grid: only what is in the way moves (16 Dec 16:43).
 			const t = t0;
-			place = besidePlace(plan, t, M, "right", undefined, fixed, g);
+			place = besidePlace(plan, t, M, opt.side ?? "bottom", undefined, fixed, g);
 			const keep = new Set([opt.target, ...movingIds]);
 			const R2 = pad(union([t, { x: place.x, y: place.y, w: M.w, h: M.h }]), pd);
 			const box: SchemaBox = { id: state.newId(), kind: "box", form: "rect", pts: rectPoly(R2), look: AUTO_LOOK, fit: true };
@@ -849,7 +850,7 @@ function boxBeside(plan: Plan, state: AutoState, b: Rect, s: Side, M: Rect, ownI
  * target, the sub-group (target + dropped cards) and what is after it, one above the other, with a
  * bar from border to border between them in the sub-group look (level 2 by default). Order kept.
  */
-function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: string, M: Rect): Pt | null {
+function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: string, M: Rect, beside: boolean): Pt | null {
 	const g = state.gap;
 	const t = plan.cards.get(target);
 	if (!t) return null;
@@ -863,16 +864,16 @@ function subGroup(plan: Plan, state: AutoState, around: SchemaBox, target: strin
 	const hOf = (cs: [string, Rect][]) => (cs.length ? Math.max(...cs.map(([, c]) => c.y + c.h)) - Math.min(...cs.map(([, c]) => c.y)) : 0);
 	const beforeBottom = before.length ? Math.max(...before.map(([, c]) => c.y + c.h)) : y0;
 	const sy = before.length ? beforeBottom + 2 * g : y0;
-	const H = Math.max(t.h, M.h);
+	const H = beside ? Math.max(t.h, M.h) : t.h + g + M.h;
 	const ay = sy + H + 2 * g;
 	const newBottom = after.length ? ay + hOf(after) : sy + H;
 	const b0 = boxRect(around);
 	plan.insertSpace("y", rowBottom + EPS, newBottom - rowBottom + (after.length ? 0 : g), [b0.x, b0.x + b0.w]);
-	// The sub-group row: the target at the row's start, the dropped cards beside it.
+	// The sub-group: the target at the row's start, the dropped cards below it (or beside it).
 	t.x = left;
 	t.y = sy;
 	plan.moved.add(target);
-	const place = { x: left + t.w + g, y: sy };
+	const place = beside ? { x: left + t.w + g, y: sy } : { x: left, y: sy + t.h + g };
 	if (after.length) {
 		const ax = Math.min(...after.map(([, c]) => c.x));
 		const atop = Math.min(...after.map(([, c]) => c.y));
@@ -1000,7 +1001,7 @@ export function groupCards(state: AutoState, ids: readonly string[]): DropResult
 		x += c.w + state.gap;
 	}
 	const tmp: AutoState = { ...state, cards: state.cards.map((c) => lined.get(c.id) ?? c) };
-	return applyDrop(tmp, rest.map((c) => c.id), { kind: "group", target: first!.id });
+	return applyDrop(tmp, rest.map((c) => c.id), { kind: "group", target: first!.id, side: "right" });
 }
 
 function opposite(s: Side): Side {

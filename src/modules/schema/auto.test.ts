@@ -70,6 +70,8 @@ describe("schema automatic drops (15 Dec 21:00)", () => {
 	it("group with this: the first box, round both cards, nothing under it", () => {
 		const s = state([card("A", 0, 0), card("B", 130, 0), M]);
 		const { cards, shapes } = after(s, ["M"], { kind: "group", target: "A" });
+		const at = (id: string) => cards.find((x) => x.id === id)!;
+		expect(at("M").y).toBeGreaterThanOrEqual(at("A").y + at("A").h);
 		const b = shapes.find((x): x is SchemaBox => x.kind === "box")!;
 		expect(b).toBeTruthy();
 		for (const id of ["A", "M"]) {
