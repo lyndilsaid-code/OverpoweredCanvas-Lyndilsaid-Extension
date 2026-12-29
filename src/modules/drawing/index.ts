@@ -21,6 +21,7 @@ import { grainAreas } from "../../geometry/grain";
 import { GrainSvg } from "./grain";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
+import { enableInkText } from "./ink-text";
 import { enableEmbed } from "./embed";
 import { blurTextFields, PalmGuard } from "../../ui/palm-guard";
 import { showPicker } from "../../ui/picker";
@@ -189,6 +190,7 @@ class InkSession {
 		private readonly rerender: (node: CanvasNodeLike) => void,
 		private readonly onHandwrite: () => void = () => {},
 		private readonly onEmbed: ((at: { x: number; y: number }) => void) | null = null,
+		private readonly drawnOn: (id: string) => void = () => {},
 	) {
 		const host = surface.host;
 		// A hovering pen shows its brush before any press.
@@ -713,6 +715,8 @@ class InkSession {
 				this.applyFit(carrier, refit(strokes, origin)!);
 				this.lastCarrier = carrier;
 			}
+			// Its words stay where they are under the ink from now on.
+			if (anchor) this.drawnOn(anchor);
 			if (this.lastCarrier) this.ctx.events.emit("stroke-added", this.canvas, this.lastCarrier, id);
 		});
 	}
@@ -1071,6 +1075,7 @@ export const drawingModule = defineModule<DrawingSettings>({
 			},
 		});
 		enableAnchors(ctx);
+		const inkText = enableInkText(ctx);
 		// Strokes into a card and back out (the lasso's strokes, else the drawings selected).
 		const embedding = enableEmbed(
 			ctx,
@@ -1229,7 +1234,7 @@ export const drawingModule = defineModule<DrawingSettings>({
 			// The lasso or the highlighter ends first.
 			claimTool(canvas, "drawing", () => stop(canvas));
 			canvas.deselectAll();
-			sessions.set(canvas, new InkSession(ctx, canvas, surface, () => stop(canvas), rerender, () => tools.handwrite(canvas), (at) => embedding.menu(canvas, at)));
+			sessions.set(canvas, new InkSession(ctx, canvas, surface, () => stop(canvas), rerender, () => tools.handwrite(canvas), (at) => embedding.menu(canvas, at), (id) => inkText.drawnOn(canvas, id, surface.host === canvas.wrapperEl ? null : surface.host)));
 			if (onEnd) ended.set(canvas, onEnd);
 			ctx.events.emit("drawing-mode-changed", canvas, ctx.settings.tool);
 		};

@@ -391,7 +391,8 @@ limit. Everything is set from its own bar:
 - **Card inside the cell** or **The card is the cell** (the whole cell takes the card's color).
 - **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
   palettes and their strength, room round the cards, columns lined up in the whole table, the lines and the
-  thickness of the outlines: families thickest, then groups, sub-groups and cells. A card's menu gives one cell, or its
+  thickness of the outlines: families thickest, then groups, sub-groups and cells. Cell lines are always thicker than
+  the cards' own borders (can be turned off), and empty room parts one mother's children from the next's. A card's menu gives one cell, or its
   children's cells, a color of their own.
 - **Groups and sub-groups** (the Grid mode's own, shown in both): lasso some cells and tap the group button; the card's
   menu sets the outline's thickness, line and color, chooses the group whole or undoes it.
@@ -843,7 +844,7 @@ palm rejection (a resting palm never draws or moves the board under the pen, als
 Scribble on; a pinch right after writing still zooms), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
-drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
+drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card (in the infinite map and the columns also when most of the stroke runs past the card's edge). A card written on keeps its lines of text as they are, so words stay under their marks when borders or styles change; if they had already moved, **Text under the handwriting** in the card's menu makes its lines longer or shorter until they fit.
 The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in
 use (or holding any pen) opens **its own panel** with all that belongs to it, in parts: pen type (pen, fountain pen,
 ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing) and, on the Infinite paper, the width

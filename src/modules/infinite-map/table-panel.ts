@@ -53,7 +53,9 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	}
 	if (o.paint !== "none") slider("strength", "%", 2);
 	title("infiniteMap.table.borders");
+	choices("over", [[true, "square-dashed-bottom"], [false, "square"]]);
 	slider("family", " px");
+	slider("gap", " px", 2);
 	slider("group", " px");
 	slider("line", " px", 0.5);
 	const row = el.createDiv({ cls: "opc-zg-panel-colors" });

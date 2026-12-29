@@ -58,7 +58,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 	const o = s.options;
 	const line = o.lineColor || s.theme.line;
 	/** Lines get thinner with their cells, slower than they do, and never cover them: the levels stay told apart. */
-	const px = (w: number, k: number, room: number) => Math.min(w * Math.min(1.6, k ** 0.75), room * 0.14);
+	const px = (w: number, k: number, room: number) => Math.min(o.over ? Math.max(w * k, Math.min(1.5, w * k ** 0.75)) : w * Math.min(1.6, k ** 0.75), room * 0.14);
 	const seen = (r: Rect) => r.x + r.w > 0 && r.y + r.h > 0 && r.x < scr.W && r.y < scr.H && r.h > 0.7 && r.w > 0.7;
 	const on = (t: ScreenRel, r: Rect): Rect => ({ x: t.ox + t.k * r.x, y: t.oy + t.k * r.y, w: t.k * r.w, h: t.k * r.h });
 	const paint = (r: Rect, c: { css: string; a: number } | null) => {

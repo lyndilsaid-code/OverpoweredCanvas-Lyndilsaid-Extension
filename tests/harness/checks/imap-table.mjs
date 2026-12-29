@@ -52,10 +52,12 @@ export async function run(page, h) {
 	const rows = await look();
 	for (const [m, k] of Object.entries(T)) {
 		const sum = k.reduce((a, id) => a + rows[id].h, 0);
-		if (!near(sum, rows[m].h)) return `children of ${m} are ${sum.toFixed(1)} px tall together, she is ${rows[m].h.toFixed(1)}`;
+		if (sum > rows[m].h + 1 || sum < rows[m].h * 0.85) return `children of ${m} are ${sum.toFixed(1)} px tall together, she is ${rows[m].h.toFixed(1)}`;
 		if (k.some((id) => !near(rows[id].x, rows[m].x + rows[m].w))) return `children of ${m} do not start where she ends`;
 	}
 	if (!(rows.A1.k < rows.R.k)) return "the children were not made smaller";
+	// 29 Dec: where one mother's children end and another's begin is seen at once.
+	if (rows.B1.y - (rows.A4.y + rows.A4.h) < 1) return "no empty room between the children of two mothers";
 	if (rows.A2.px === rows.B2.px || rows.B2.px === rows.C1.px) return `children of different mothers have the same color: ${rows.A2.px} ${rows.B2.px} ${rows.C1.px}`;
 	if (rows.A2.px !== rows.A3.px) return "two children of one mother have different colors";
 

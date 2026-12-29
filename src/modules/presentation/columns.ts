@@ -153,6 +153,8 @@ export class ColumnView {
 	private forcedActual = false;
 	/** The card a pen gesture draws on (from its press to its release). */
 	private inkCard: string | null = null;
+	/** The card of the last press, still known when its stroke is committed (`inkCard` is let go before). */
+	private lastInkCard: string | null = null;
 	/** Draws the cards (shared with the table of contents). */
 	private readonly faces: CardFaces;
 	/** Waiting for committed ink to show (see InkSurface.settled). */
@@ -551,10 +553,11 @@ export class ColumnView {
 			host: this.el,
 			inkOnly: true,
 			toCanvas: (x, y, press) => {
-				if (press) this.inkCard = this.actualCardAt(x, y);
+				if (press) this.inkCard = this.lastInkCard = this.actualCardAt(x, y);
 				const id = this.inkCard ?? this.actualCardAt(x, y);
 				return id ? this.toBoard(id, x, y) : null;
 			},
+			card: () => this.lastInkCard,
 			scale: () => {
 				const id = this.inkCard ?? this.last?.current ?? "";
 				const node = this.canvas.nodes.get(id);

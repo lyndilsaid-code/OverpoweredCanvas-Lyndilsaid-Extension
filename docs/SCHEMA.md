@@ -142,6 +142,7 @@ interface OpcNode {
   autoWrap?: boolean;                     // with autoWidth: grows only up to the auto-resize max width, then wraps
   sizedByHand?: boolean;                  // resized by hand: "Fit text (soft)" leaves it alone
   anchor?: string;                        // ink carriers: id of the card the strokes are drawn on (moves / copies / deletes with it)
+  inkText?: { card: number; text: number }; // a card written on by hand: the width of its lines of text (px of its content) at card width `card`, kept so words stay under the ink
   drawingCard?: boolean;                  // a card made for a drawing ("Embed into a new card"): ink stuck to it stretches with it
   linkSign?: boolean;                     // a page link made as a sign (Infinite paper): only the link, drawn as a small round icon
   cardPattern?: "grid" | "lines" | "dots"; // the card's background (squares, lines, dots), on the board and in every view

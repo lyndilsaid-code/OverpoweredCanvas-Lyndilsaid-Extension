@@ -515,6 +515,11 @@ export interface OpcNode {
 	sizedByHand?: boolean;
 	/** Ink carriers: the card the strokes were drawn on; the ink moves, copies and deletes with it. */
 	anchor?: string;
+	/**
+	 * A text card written on by hand: how wide its lines of text were (`text`, px of the card's own
+	 * content) at card width `card`, so the words stay under the strokes when styles or borders change.
+	 */
+	inkText?: { card: number; text: number };
 	/** A card made to hold a drawing ("Embed into a new card"): the ink stuck to it stretches when it is resized. */
 	drawingCard?: boolean;
 	/** A page link made as a sign (Infinite paper): only a link, shown as a small round link icon with its name. */
