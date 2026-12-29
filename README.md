@@ -407,7 +407,9 @@ limit. Everything is set from its own bar:
 - **Mother's name above her children** (on, the heading button): a colored heading says whose children a group is, when
   their mother is out of view.
 - **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
-- **Card inside the cell** or **The card is the cell** (the whole cell takes the card's color).
+- **Card inside the cell** or **The card is the cell** (the whole cell is colored; sisters share their color).
+- **Colored background** (off) fills the cells with their family's color; **Condensed cells** (off) makes them as small as
+  their cards allow, as in the grid. A thick dark line parts the children of two mothers.
 - **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
   palettes and their strength, room round the cards, columns lined up in the whole table, the lines and the
   thickness of the outlines: families thickest, then groups, sub-groups and cells. Cell lines are always thicker than

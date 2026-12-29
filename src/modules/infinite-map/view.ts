@@ -1133,7 +1133,7 @@ export class InfiniteMap {
 
 	setTable(patch: Partial<TableOptions>): void {
 		this.host.updateSettings({ table: { ...this.tableOptions(), ...patch } });
-		if (patch.kids || patch.size || patch.align !== undefined) {
+		if (patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
 			// Another table altogether: the card in hand (or the whole tree) comes back in view.
 			this.build();
 			const at = this.focus && this.placed.has(this.focus) ? this.focus : null;
@@ -2640,6 +2640,8 @@ export class InfiniteMap {
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
 			pick("real", "scan", "infiniteMap.table.size.real", o.size === "real", { size: o.size === "real" ? "fit" : "real" });
 			pick("cell", "square", "infiniteMap.table.look.cell", o.look === "cell", { look: o.look === "cell" ? "inside" : "cell" });
+			pick("compact", "fold-vertical", "infiniteMap.table.compact.true", o.compact, { compact: !o.compact });
+			if (o.look === "inside" && o.paint !== "none") pick("tint", "paint-bucket", "infiniteMap.table.tint.true", o.tint, { tint: !o.tint });
 			button("sliders-horizontal", t("infiniteMap.table.options"), () => this.togglePanel(), !!this.tablePanel).dataset.table = "options";
 		} else {
 			if (!this.walk) button("network", t("infiniteMap.shape.button"), below((x, y) => this.shapeMenu(x, y)));

@@ -30,10 +30,11 @@ export function cellColors(o: TableOptions, from: { own(id: string): OwnColors }
 			const own = from.own(id);
 			const hand = own.cell ?? (mother === WORLD ? null : from.own(mother).kids);
 			if (hand) return { css: hand, a: Math.max(a, 0.45) };
-			// The card is the cell: its own color is the cell's.
-			if (o.look === "cell" && own.card) return { css: own.card, a: own.solid ? 1 : Math.max(a, 0.3) };
 			const css = o.paint === "card" ? own.card : base(c);
-			return css ? { css, a } : null;
+			if (!css) return null;
+			// The card is the cell: always in color, and sisters in the same one (29 Dec), unless each card's own was asked for.
+			if (o.look === "cell") return { css, a: o.paint === "card" && own.solid ? 1 : Math.max(a, 0.3) };
+			return o.tint ? { css, a } : null;
 		},
 		frame: (mother, c) => from.own(mother).kids ?? (o.paint === "card" ? from.own(mother).card : base(c)),
 	};
@@ -99,9 +100,22 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 		const own = s.color.frame(id, first) ?? line;
 		if (box.h < 3) {
 			// Too small for its cells: its color alone.
-			paint(box, s.color.fill(kids[0]!, id, first));
+			paint(box, s.color.fill(kids[0]!, id, first) ?? { css: own, a: 0.3 });
 			continue;
 		}
+		// The limit before and after one mother's children: half of it here, the other half with the next family.
+		const half = o.gap * k * 0.2;
+		if (half > 0.2) {
+			const css = { css: s.theme.text, a: 0.85 };
+			const h = Math.max(half, Math.min(0.75, o.gap * k * 0.4));
+			paint({ x: box.x, y: t.oy + t.k * f.span.from, w: box.w, h }, css);
+			paint({ x: box.x, y: t.oy + t.k * f.span.to - h, w: box.w, h }, css);
+		}
+		// Lines are drawn on the cells' edges: never outside the family.
+		g.save();
+		g.beginPath();
+		g.rect(box.x, box.y, box.w, box.h);
+		g.clip();
 		for (const kid of kids) {
 			const c = s.cell(kid)!;
 			const at = s.at(kid);
@@ -111,6 +125,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			paint(r, s.color.fill(kid, id, c));
 			outline(r, px(o.line, k, r.h), line, -px(o.line, k, r.h) / 2);
 		}
+		g.restore();
 		for (const gr of f.groups) {
 			const r = on(t, gr);
 			if (!seen(r)) continue;
@@ -126,7 +141,9 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			const bar = { x: box.x, y: box.y, w: box.w, h };
 			paint(bar, { css: s.theme.paper, a: 1 });
 			paint(bar, { css: own, a: 0.5 });
-			const size = h * 0.46;
+			// Under the family's outline, which is drawn over the top of the title.
+			const edge = o.family > 0 ? Math.min(h * 0.45, w + Math.min(3, w * 0.5)) : 0;
+			const size = (h - edge) * 0.52;
 			if (size >= 5) {
 				g.save();
 				g.beginPath();
@@ -136,7 +153,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 				g.font = `600 ${size}px ${s.theme.font}`;
 				g.textBaseline = "middle";
 				const pad = Math.max(w * 1.5, size * 0.5);
-				g.fillText(cutText(g, s.title(id), bar.w - 2 * pad), bar.x + pad, bar.y + h / 2 + w / 4);
+				g.fillText(cutText(g, s.title(id), bar.w - 2 * pad), bar.x + pad, bar.y + edge + (h - edge) / 2);
 				g.restore();
 			}
 		}

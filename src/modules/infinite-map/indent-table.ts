@@ -25,8 +25,12 @@ export interface TableOptions {
 	paint: "mother" | "card" | "level" | "none";
 	/** Colors given in turn. */
 	palette: TablePalette;
+	/** The cells' background in that color (the outlines always have it; so do cells that are the card itself). */
+	tint: boolean;
 	/** How strong a cell's color is (%). */
 	strength: number;
+	/** Cells as small as their cards allow, as in the grid, instead of filling their mother's height. */
+	compact: boolean;
 	/** Lines (px at a card's 100%). */
 	line: number;
 	/** Line color ("" = the theme's). */
@@ -51,8 +55,8 @@ export const TABLE_PALETTES = {
 } as const;
 export type TablePalette = keyof typeof TABLE_PALETTES;
 
-export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", names: true, align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, gap: 14, over: true, group: 4 };
-export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 24], gap: [0, 60], group: [1, 12] } as const;
+export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", names: true, align: false, paint: "mother", palette: "soft", tint: false, strength: 22, compact: false, line: 2, lineColor: "", pad: 12, family: 6, gap: 28, over: true, group: 4 };
+export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 24], gap: [0, 90], group: [1, 12] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
 export function readTableOptions(raw: unknown): TableOptions {
@@ -68,12 +72,15 @@ export function readTableOptions(raw: unknown): TableOptions {
 		align: typeof r.align === "boolean" ? r.align : d.align,
 		paint: one(r.paint, ["mother", "card", "level", "none"], d.paint),
 		palette: one(r.palette, Object.keys(TABLE_PALETTES) as TablePalette[], d.palette),
+		tint: typeof r.tint === "boolean" ? r.tint : d.tint,
 		strength: num(r.strength, TABLE_LIMITS.strength, d.strength),
+		compact: typeof r.compact === "boolean" ? r.compact : d.compact,
 		line: num(r.line, TABLE_LIMITS.line, d.line),
 		lineColor: typeof r.lineColor === "string" && /^#[0-9a-f]{6}$/i.test(r.lineColor) ? r.lineColor : "",
 		pad: num(r.pad, TABLE_LIMITS.pad, d.pad),
 		family: num(r.family, TABLE_LIMITS.family, d.family),
-		gap: num(r.gap, TABLE_LIMITS.gap, d.gap),
+		// Options kept before 0.197.0 (no `tint` yet) had the old, smaller room between families written in them.
+		gap: r.tint === undefined && r.gap === 14 ? d.gap : num(r.gap, TABLE_LIMITS.gap, d.gap),
 		over: typeof r.over === "boolean" ? r.over : d.over,
 		group: num(r.group, TABLE_LIMITS.group, d.group),
 	};
@@ -84,7 +91,7 @@ export function withBorders(o: TableOptions, border: number): TableOptions {
 	if (!o.over || o.look === "cell" || !(border > 0)) return o;
 	const line = Math.max(o.line, Math.min(24, border * 1.35));
 	const family = Math.max(o.family, line * 1.7);
-	return { ...o, line, family, pad: Math.max(o.pad, line * 0.5 + 4), gap: Math.max(o.gap, o.gap && family) };
+	return { ...o, line, family, pad: o.compact ? line * 0.5 + 3 : Math.max(o.pad, line * 0.5 + 4), gap: Math.max(o.gap, o.gap && family) };
 }
 
 export interface Rect {
@@ -113,6 +120,8 @@ export interface TableFrame extends Rect {
 	f: number;
 	/** Height of the title (0: no title), in the card's units. */
 	title: number;
+	/** From where to where the limits before and after this family are drawn, in the card's units. */
+	span: { from: number; to: number };
 	/** The Grid mode's groups and sub-groups, in the card's units, outermost first. */
 	groups: TableGroup[];
 }
@@ -124,8 +133,10 @@ export interface TableLayout {
 	frames: Map<string, TableFrame>;
 }
 
-/** Height of a grid's title, in its cards' units. */
+/** Height of a title's words, in its cards' units. */
 export const TITLE = 46;
+/** A title with the family's outline over its top edge, which must not cover the words. */
+export const titleRoom = (o: TableOptions): number => TITLE + o.family * 1.2;
 /** Room between a grid group's outline and its cells. */
 const GROUP_PAD = 10;
 /** Room between two trees. */
@@ -212,7 +223,8 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	const cells = new Map<string, TableCell>();
 	const frames = new Map<string, TableFrame>();
 	// Always room for the outlines beside the words: the family's, then one for each group round the card.
-	const pad = (o.look === "cell" ? 2 : o.pad) + o.family;
+	const pad = (o.look === "cell" ? 2 : o.compact ? Math.min(o.pad, o.line * 0.5 + 3) : o.pad) + o.family;
+	const TITLED = titleRoom(o);
 	const step = o.group + 3;
 	const extra = new Map<string, number>();
 	const padOf = (id: string) => pad + (extra.get(id) ?? 0);
@@ -237,7 +249,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	const leaf = (id: string): Leaf => ({ id, w: nw(id), h: nh(id) });
 	const asGrid = o.kids === "grid";
 	/** What is above and between families in rows, in the children's units: the name and the empty room. */
-	const name = o.names ? TITLE : 0;
+	const name = o.names ? TITLED : 0;
 	const trees = new Map<string, Knot>();
 	const rowGroups = new Map<string, ReturnType<typeof runs>["groups"]>();
 	for (const id of order) {
@@ -254,7 +266,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			for (const g of r.groups) for (const k of r.ids.slice(g.from, g.to)) extra.set(k, Math.max(extra.get(k) ?? 0, (g.depth + 1) * step));
 		}
 	}
-	const gridH = (id: string) => trees.get(id)!.h + TITLE;
+	const gridH = (id: string) => trees.get(id)!.h + TITLED;
 
 	// Real sizes: how tall a cell (a grid) must be for all that is to its right.
 	const need = new Map<string, number>();
@@ -298,7 +310,8 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			// A little empty room above and below them: where one mother's children end is seen at once.
 			const f = o.size === "real" ? 1 : Math.min(1, me.h / (sum + o.gap + name));
 			for (const k of kids) {
-				heights.set(k, { f, h: (tall(k) * (me.h - (o.gap + name) * f)) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
+				const share = (tall(k) * (me.h - (o.gap + name) * f)) / (sum * f);
+				heights.set(k, { f, h: o.compact ? Math.min(share, tall(k)) : share, abs: me.abs * f, depth: me.depth + 1 });
 				todo.push(k);
 			}
 		}
@@ -333,7 +346,9 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				const x = c.x + c.w;
 				const w = o.align ? cols[me.depth + 1]! / me.abs : f * Math.max(...kids.map(nw));
 				const n = motherAt(me.depth + 1);
-				const top = c.y + (o.gap * f) / 2;
+				// Compact cells may leave room: they stand in the middle of their mother's height, as her card does.
+				const all = (kids.reduce((a, k) => a + heights.get(k)!.h, 0) + name + o.gap) * f;
+				const top = c.y + (o.gap * f) / 2 + Math.max(0, (c.h - all) / 2);
 				let y = top + name * f;
 				const at: number[] = [];
 				for (const k of kids) {
@@ -348,7 +363,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 					const i = (o.family * 1.3 + 1 + g.depth * step) * f;
 					return { x: x + i, y: at[g.from]! + i, w: w - 2 * i, h: at[g.to]! - at[g.from]! - 2 * i, depth: g.depth, of: g.of };
 				});
-				frames.set(id, { x, y: top, w, h: y - top, f, title: name * f, groups });
+				frames.set(id, { x, y: top, w, h: y - top, f, title: name * f, groups, span: { from: c.y, to: c.y + c.h } });
 			}
 		} else if (kidsIn(root).length) {
 			const c = cells.get(root)!;
@@ -356,12 +371,12 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			const next: { id: string; box: Rect; f: number; depth: number }[] = [];
 			const t = trees.get(root)!;
 			const f0 = o.size === "real" ? 1 : Math.min(1, c.h / (gridH(root) + o.gap));
-			next.push({ id: root, box: { x: c.x + c.w, y: c.y + (o.gap * f0) / 2, w: t.w * f0, h: c.h - o.gap * f0 }, f: f0, depth: 1 });
+			next.push({ id: root, box: { x: c.x + c.w, y: c.y + (o.gap * f0) / 2, w: t.w * f0, h: o.compact ? Math.min(c.h - o.gap * f0, gridH(root) * f0) : c.h - o.gap * f0 }, f: f0, depth: 1 });
 			while (next.length) {
 				const { id, box, f, depth } = next.shift()!;
 				const n = motherAt(depth);
-				const title = TITLE * f;
-				const frame: TableFrame = { ...box, f, title, groups: [] };
+				const title = TITLED * f;
+				const frame: TableFrame = { ...box, f, title, groups: [], span: { from: box.y - (o.gap * f) / 2, to: box.y + box.h + (o.gap * f) / 2 } };
 				frames.set(id, frame);
 				spread(
 					trees.get(id)!,
@@ -378,7 +393,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				const w = g * Math.max(...under.map((k) => trees.get(k)!.w));
 				let y = box.y;
 				for (const k of under) {
-					const h = (tall(k) / sum) * box.h;
+					const h = o.compact ? tall(k) * g : (tall(k) / sum) * box.h;
 					const p = placed.get(k)!;
 					next.push({ id: k, box: { x: (box.x + box.w - p.x) / p.f, y: (y + (o.gap * g) / 2 - p.y) / p.f, w: w / p.f, h: (h - o.gap * g) / p.f }, f: g / p.f, depth: depth + 1 });
 					y += h;

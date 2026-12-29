@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutTable, readTableOptions, TABLE_DEFAULTS, TITLE, withBorders, type TableLayout, type TableOptions } from "./indent-table";
+import { layoutTable, readTableOptions, TABLE_DEFAULTS, titleRoom, withBorders, type TableLayout, type TableOptions } from "./indent-table";
 import type { MapItem } from "./layout";
 
 const tree = (t: Record<string, string[]>, size: Record<string, [number, number]> = {}) => {
@@ -61,7 +61,7 @@ describe("indented table", () => {
 			const c = all(l);
 			for (const [m, kids] of Object.entries(T)) {
 				const f = l.frames.get(m)!;
-				expect(f.title).toBeCloseTo(TITLE * f.f, 6);
+				expect(f.title).toBeCloseTo(titleRoom(o({})) * f.f, 6);
 				const s = c.get(m)!.s;
 				expect(c.get(kids[0]!)!.y - c.get(m)!.y).toBeCloseTo(f.title * s, 6);
 				const last = c.get(kids.at(-1)!)!;
@@ -82,6 +82,24 @@ describe("indented table", () => {
 		const c = all(layoutTable(tree({ r: ["a"] }, { r: [200, 400] }), ["r"], o({})));
 		expect(c.get("a")!.s).toBe(1);
 		expect(c.get("a")!.h).toBe(436);
+	});
+	it("compact cells are no taller than their cards need, and stand in the middle of their mother's height", () => {
+		for (const kids of ["rows", "grid"] as const) {
+			const t = tree({ r: ["a", "b"] }, { r: [200, 900] });
+			const wide = all(layoutTable(t, ["r"], o({ kids })));
+			const l = layoutTable(t, ["r"], o({ kids, compact: true }));
+			const c = all(l);
+			expect(c.get("a")!.h).toBeLessThan(wide.get("a")!.h / 2);
+			expect(c.get("a")!.h).toBeGreaterThanOrEqual(60);
+			expect(c.get("a")!.w).toBeLessThan(wide.get("a")!.w);
+			const f = l.frames.get("r")!;
+			if (kids === "rows") expect((f.y + f.h / 2 - f.span.from) / (f.span.to - f.span.from)).toBeCloseTo(0.5, 6);
+		}
+	});
+	it("options kept before the new limits: the old room between families becomes the new one, one set by hand stays", () => {
+		expect(readTableOptions({ gap: 14 }).gap).toBe(TABLE_DEFAULTS.gap);
+		expect(readTableOptions({ gap: 14, tint: true }).gap).toBe(14);
+		expect(readTableOptions({ gap: 20 }).gap).toBe(20);
 	});
 	it("lined up columns start at the same place, however small their cells", () => {
 		const c = all(layoutTable(tree({ ...T, a1: ["p"], b1: ["q"] }, { b1: [900, 60] }), ["r"], o({ align: true })));
