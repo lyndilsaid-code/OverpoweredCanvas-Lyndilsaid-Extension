@@ -812,6 +812,13 @@ after it. An arrow let go in the empty page leaves a **small square**: arrows go
 it (to more squares, on other pages too, or to highlights), and so does a stroke started on an
 arrow's line; every highlight reached that way is a child of the first mother. A tap on a square
 shows the mother's words for a few seconds (a finger tap or a hold too); the eraser removes squares too (Undo brings them back).
+The **arrow box** (the arrow in a square) keeps arrows at hand for mothers and children on pages far apart: tap an arrow
+(pen or finger), or a highlight, and choose **Keep in the arrow box**. The box is a small panel over the book that stays put
+while the pages move; each arrow there has its own color (its arrows in the book take it too) and number, with a few words
+beside it if wanted. A tap shows its whole text (gone at a tap outside or after a while), with buttons to go to the mother and
+to take the arrow out of the box, which changes nothing in the book. Dragged onto any page it makes a small square of that
+mother, to draw new arrows from; on a highlight, that one becomes the child. The list goes down or sideways in one to three
+columns or rows, and the panel is moved by its top and sized by its corner. It is saved with the book's highlights.
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1188,7 +1195,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

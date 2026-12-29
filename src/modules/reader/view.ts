@@ -22,7 +22,8 @@ import { ConfirmModal } from "./library";
 import { PdfSurface } from "./pdf-surface";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
-import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { ArrowBox, colorApart, type BoxLook } from "./arrow-box";
+import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow, type ShownSquare } from "./arrows";
 import { barButtonsHost } from "../bar-buttons/api";
 import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
@@ -93,6 +94,8 @@ interface Press {
 	arrowTap?: string;
 	/** A finger on a square: a tap or a hold shows its words (a finger still scrolls). */
 	squareTap?: string;
+	/** A finger on an arrow: a tap opens its menu (a finger still scrolls). */
+	fingerArrow?: string;
 }
 
 export class ReaderView extends FileView {
@@ -109,6 +112,7 @@ export class ReaderView extends FileView {
 	private panel!: HTMLElement;
 	private selBar!: HTMLElement;
 	private pickBar!: HTMLElement;
+	private box: ArrowBox | null = null;
 	private lookEl: HTMLElement | null = null;
 	/** The highlighter's words shown while dragging (the system may not paint our selection). */
 	private live: HTMLElement | null = null;
@@ -209,6 +213,7 @@ export class ReaderView extends FileView {
 		this.pickBar.hide();
 		this.scrub = this.contentEl.createDiv({ cls: "opc-reader-scrub" });
 		this.scrub.hide();
+		this.mountBox();
 		this.made = [];
 		this.picked.clear();
 		this.mode = "read";
@@ -267,6 +272,8 @@ export class ReaderView extends FileView {
 		this.savePosition();
 		for (const c of this.cleanups) c();
 		this.cleanups = [];
+		this.box?.destroy();
+		this.box = null;
 		window.clearTimeout(this.selTimer);
 		window.clearTimeout(this.posTimer);
 		window.clearTimeout(this.refsTimer);
@@ -383,6 +390,8 @@ export class ReaderView extends FileView {
 				this.arrowErase = !this.arrowErase;
 				this.renderBar();
 			}, this.arrowErase).addClass("opc-reader-arrows-eraser");
+		// The arrow box: arrows kept at hand, for mothers and children on distant pages (29 Dec).
+		this.button(bar, "square-arrow-up-right", this.t("reader.box"), () => this.changeBox({ open: !this.ctx.settings.box.open }), this.ctx.settings.box.open).addClass("opc-reader-box-button");
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
 		this.button(bar, this.full ? "minimize" : "maximize", this.t(this.full ? "reader.fullExit" : "reader.full"), () => this.setFull(!this.full), this.full).addClass("opc-reader-full-button");
@@ -391,10 +400,18 @@ export class ReaderView extends FileView {
 
 	/** Reading mode: the book over the whole screen, only this bar left (Esc or the button ends it). */
 	private full = false;
+	private holders: HTMLElement[] = [];
 	private setFull(on: boolean): void {
 		if (this.full === on) return;
 		this.full = on;
 		this.containerEl.toggleClass("opc-reader-full", on);
+		// What holds the view, up to the page: its transforms are lifted by a class. (29 Dec: a rule
+		// ":has(.opc-reader-full)" did it, and the browser worked it out again for the whole app at
+		// every word and highlight drawn: reading in full screen was slower than in the tab.)
+		for (const el of this.holders) el.removeClass("opc-reader-full-holder");
+		this.holders = [];
+		if (on) for (let el = this.containerEl.parentElement; el && el !== activeDocument.body; el = el.parentElement) this.holders.push(el);
+		for (const el of this.holders) el.addClass("opc-reader-full-holder");
 		activeDocument.body.toggleClass("opc-reader-full-on", on);
 		this.renderBar();
 	}
@@ -409,7 +426,9 @@ export class ReaderView extends FileView {
 		if (!this.statusEl || !this.surface) return;
 		const s = this.surface;
 		const label = s instanceof EpubSurface ? s.chapterLabel() : "";
-		this.statusEl.setText(label ? `${label} · ${s.status()}` : s.status());
+		const text = label ? `${label} · ${s.status()}` : s.status();
+		// Only when it says something else: this runs at every frame of a scroll.
+		if (this.statusEl.textContent !== text) this.statusEl.setText(text);
 	}
 
 	private zoomPdf(factor: number): void {
@@ -545,6 +564,10 @@ export class ReaderView extends FileView {
 			this.renderPanel();
 			this.renderBar();
 		}
+		if (next.box !== prev.box) {
+			this.box?.render();
+			if (next.box.open !== prev.box.open) this.renderBar();
+		}
 		if (next.colors.join() !== prev.colors.join()) this.redrawHighlights();
 		if (next.scrubber !== prev.scrubber) this.renderScrub();
 		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
@@ -601,6 +624,7 @@ export class ReaderView extends FileView {
 		s.show(list);
 		this.renderPanel();
 		this.renderPickBar();
+		this.box?.render();
 	}
 
 	private textOf(e: Entry): string {
@@ -812,13 +836,14 @@ export class ReaderView extends FileView {
 			const page = anchorPage(a);
 			return page ? this.t("reader.pageN", { n: page }) : "↗";
 		};
+		const boxed = new Map(store.boxed().map((b) => [b.id, b.color]));
 		const out: ShownArrow[] = [];
 		for (const h of store.all()) {
 			const m = h.parent ? store.get(h.parent) : undefined;
 			if (!m) continue;
 			// Arrows out of a square keep the color of the mother before it.
 			const real = m.kind === "relay" ? store.get(store.motherOf(m.id) ?? "") ?? m : m;
-			out.push({ key: h.id, from: m.id, to: h.id, color: real.color, fromAnchor: m.anchor, toAnchor: h.anchor, fromLabel: label(m.anchor), toLabel: label(h.anchor), fromOrder: s.order(m.anchor), toOrder: s.order(h.anchor) });
+			out.push({ key: h.id, from: m.id, to: h.id, color: boxed.get(real.id) ?? real.color, fromAnchor: m.anchor, toAnchor: h.anchor, fromLabel: label(m.anchor), toLabel: label(h.anchor), fromOrder: s.order(m.anchor), toOrder: s.order(h.anchor) });
 		}
 		return out;
 	}
@@ -827,7 +852,11 @@ export class ReaderView extends FileView {
 	private squareList(): ShownSquare[] {
 		const store = this.store;
 		if (!store) return [];
-		return store.all().filter((h) => h.kind === "relay").map((h) => ({ key: h.id, anchor: h.anchor, color: store.get(store.motherOf(h.id) ?? "")?.color ?? h.color }));
+		const boxed = new Map(store.boxed().map((b) => [b.id, b.color]));
+		return store.all().filter((h) => h.kind === "relay").map((h) => {
+			const mother = store.motherOf(h.id) ?? "";
+			return { key: h.id, anchor: h.anchor, color: boxed.get(mother) ?? store.get(mother)?.color ?? h.color };
+		});
 	}
 
 	/** The highlight of a key as one of this book's own (a place only linked from a note becomes one). */
@@ -980,6 +1009,7 @@ export class ReaderView extends FileView {
 		const menu = new Menu();
 		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
 		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goChild")).setIcon("arrow-down-right").onClick(() => void this.surface?.goTo(child.anchor)));
+		this.boxMenuItem(menu, mother.kind === "relay" ? (store?.motherOf(mother.id) ?? "") : mother.id);
 		menu.addSeparator();
 		menu.addItem((it) => it.setTitle(this.t("reader.arrows.remove")).setIcon("trash-2").onClick(() => this.eraseArrows([key])));
 		menu.showAtPosition({ x, y });
@@ -1040,6 +1070,7 @@ export class ReaderView extends FileView {
 		const input = this.scrub.querySelector<HTMLInputElement>("input");
 		const label = this.scrub.querySelector<HTMLElement>(".opc-reader-scrub-label");
 		if (!st || !input || input.max !== String(st.count - 1)) return this.renderScrub();
+		if (input.value === String(st.at)) return;
 		input.value = String(st.at);
 		label?.setText(`${st.at + 1} / ${st.count}`);
 	}
@@ -1343,6 +1374,7 @@ export class ReaderView extends FileView {
 			const square = p.squareTap;
 			const moved = p.moved;
 			this.endPress();
+			if (p.fingerArrow && !moved) return this.arrowMenu(p.fingerArrow, e.clientX, e.clientY);
 			if (square && !moved) this.squareTip(square, e.clientX, e.clientY);
 			return;
 		}
@@ -1532,7 +1564,13 @@ export class ReaderView extends FileView {
 		if (e.pointerType === "touch") {
 			// A finger only scrolls, but a tap or a hold on a square shows its words (23 Dec).
 			const square = s.squareAt(e.clientX, e.clientY);
-			if (!square) return;
+			if (!square) {
+				const on = s.highlightAt(e.clientX, e.clientY) ? null : s.arrowAt(e.clientX, e.clientY);
+				if (!on) return;
+				this.endPress();
+				this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, fingerArrow: on };
+				return;
+			}
 			this.endPress();
 			const press: Press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, squareTap: square };
 			press.timer = window.setTimeout(() => {
@@ -1740,26 +1778,126 @@ export class ReaderView extends FileView {
 		this.redrawHighlights();
 	}
 
+	// ---------- the arrow box ----------
+
+	private changeBox(patch: Partial<BoxLook>): void {
+		void this.ctx.updateSettings({ box: { ...this.ctx.settings.box, ...patch } });
+	}
+
+	private mountBox(): void {
+		this.box?.destroy();
+		this.box = new ArrowBox(this.contentEl, {
+			t: (key, vars) => this.t(key, vars),
+			paint: arrowColor,
+			look: () => this.ctx.settings.box,
+			change: (patch) => this.changeBox(patch),
+			items: () => {
+				const all = new Map(this.entries().map((e) => [e.key, e]));
+				return (this.store?.boxed() ?? []).flatMap((b) => {
+					const e = all.get(b.id);
+					const page = e ? anchorPage(e.anchor) : null;
+					return e ? [{ id: b.id, color: b.color, text: this.textOf(e) || this.t("reader.areaItem"), page: page ? this.t("reader.pageN", { n: page }) : "" }] : [];
+				});
+			},
+			show: (id, x, y) => this.boxTip(id, x, y),
+			over: (id, x, y) => {
+				const key = x < 0 ? null : (this.surface?.highlightAt(x, y) ?? null);
+				this.lightArrowEnds(key && key !== id ? [key] : []);
+			},
+			drop: (id, x, y) => this.dropFromBox(id, x, y),
+			holdMs: () => this.ctx.settings.holdMs,
+		});
+		const obs = new ResizeObserver(() => this.box?.refit());
+		obs.observe(this.contentEl);
+		this.cleanups.push(() => obs.disconnect());
+	}
+
+	/** An arrow's mother goes into the box (and the box opens), or leaves it: the book is not changed. */
+	private keepInBox(key: string, keep: boolean): void {
+		const store = this.store;
+		const h = store?.get(key) ?? (keep ? this.ownOf(key) : null);
+		if (!store || !h) return;
+		const rest = store.boxed().filter((b) => b.id !== h.id);
+		store.setBoxed(keep ? [...rest, { id: h.id, color: colorApart(h.color, rest.map((b) => b.color)) }] : rest);
+		this.redrawHighlights();
+		if (keep && !this.ctx.settings.box.open) this.changeBox({ open: true });
+	}
+
+	private boxMenuItem(menu: Menu, key: string): void {
+		if (!key) return;
+		const kept = !!this.store?.boxed().some((b) => b.id === key);
+		menu.addItem((it) => it.setTitle(this.t(kept ? "reader.box.remove" : "reader.box.keep")).setIcon("square-arrow-up-right").onClick(() => this.keepInBox(key, !kept)));
+	}
+
+	/** An arrow of the box let go over the book: on a highlight it becomes the child, on the page a square is made. */
+	private dropFromBox(id: string, x: number, y: number): void {
+		const s = this.surface;
+		if (!s) return;
+		const r = s.el.getBoundingClientRect();
+		if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
+		// Arrows and squares are drawn only while their button is on.
+		if (this.mode !== "arrow") this.setMode("arrow");
+		const target = s.highlightAt(x, y);
+		if (target && target !== id) return this.linkArrow(id, target);
+		if (s.pointAnchor(x, y)) this.makeSquare(id, x, y);
+		else if (s instanceof EpubSurface) new Notice(this.t("reader.box.onHighlight"));
+	}
+
+	/** The whole text of an arrow of the box, with where to go and what to do with it. */
+	private boxTip(id: string, x: number, y: number): void {
+		const e = this.entry(id);
+		const kept = this.store?.boxed().find((b) => b.id === id);
+		if (!e || !kept) return;
+		const page = anchorPage(e.anchor);
+		const tip = this.tip(this.textOf(e) || this.t("reader.areaItem"), arrowColor(kept.color), x, y);
+		const row = tip.createDiv({ cls: "opc-reader-tip-row" });
+		if (page) row.createSpan({ text: this.t("reader.pageN", { n: page }) });
+		this.button(row, "arrow-up-left", this.t("reader.arrows.goMother"), () => {
+			tip.remove();
+			void this.surface?.goTo(e.anchor);
+		});
+		this.button(row, "trash-2", this.t("reader.box.remove"), () => {
+			tip.remove();
+			this.keepInBox(id, false);
+		});
+	}
+
 	/** The words of the mother a square stands for, beside it for a few seconds. */
 	private squareTip(square: string, x: number, y: number): void {
 		const store = this.store;
 		const motherId = store?.motherOf(square);
 		const mother = motherId ? this.entry(motherId) : undefined;
+		if (!mother) return void this.contentEl.querySelector(".opc-reader-square-tip")?.remove();
+		this.tip(this.textOf(mother) || this.t("reader.areaItem"), mother.color, x, y);
+	}
+
+	/** Words in a small window: gone at a tap outside, or after the time to read them. */
+	private tip(text: string, color: string, x: number, y: number): HTMLElement {
 		this.contentEl.querySelector(".opc-reader-square-tip")?.remove();
-		if (!mother) return;
 		const box = this.contentEl.getBoundingClientRect();
 		const tip = this.contentEl.createDiv({ cls: "opc-reader-square-tip" });
-		tip.setText(this.textOf(mother) || this.t("reader.areaItem"));
-		tip.style.setProperty("--opc-tip-color", mother.color);
+		tip.createDiv({ text });
+		tip.style.setProperty("--opc-tip-color", color);
 		tip.style.left = `${Math.max(8, Math.min(box.width - 300, x - box.left + 14))}px`;
 		tip.style.top = `${Math.max(8, y - box.top + 14)}px`;
-		const fade = window.setTimeout(() => tip.addClass("is-fading"), 4000);
-		const gone = window.setTimeout(() => tip.remove(), 4500);
-		tip.addEventListener("pointerdown", () => {
+		// Low on the screen: above the point, so that it is whole.
+		const over = y - box.top + 14 + tip.offsetHeight - box.height + 8;
+		if (over > 0) tip.style.top = `${Math.max(8, y - box.top - 14 - tip.offsetHeight)}px`;
+		const read = Math.min(20_000, Math.max(4000, text.length * 45));
+		const close = () => {
 			window.clearTimeout(fade);
 			window.clearTimeout(gone);
+			window.removeEventListener("pointerdown", away, true);
 			tip.remove();
-		});
+		};
+		const away = (e: Event) => {
+			// Its own buttons work; a tap anywhere else closes it.
+			if (!(e.target as HTMLElement | null)?.closest?.(".opc-reader-tip-row") || !tip.contains(e.target as Node)) close();
+		};
+		const fade = window.setTimeout(() => tip.addClass("is-fading"), read);
+		const gone = window.setTimeout(close, read + 500);
+		window.addEventListener("pointerdown", away, true);
+		return tip;
 	}
 
 	private placeArea(x: number, y: number): void {
@@ -1830,6 +1968,7 @@ export class ReaderView extends FileView {
 			menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
 			menu.addItem((it) => it.setTitle(this.t("reader.arrows.removeMother")).setIcon("unlink").onClick(() => this.unlinkArrows([e.own!.id])));
 		}
+		this.boxMenuItem(menu, key);
 		addSubmenu(menu, this.t("reader.color"), "palette", (m) => {
 			for (const color of this.ctx.settings.colors)
 				m.addItem((it) => {

@@ -36,6 +36,13 @@ export interface Highlight {
 interface StoreFile {
 	version: 1;
 	highlights: Highlight[];
+	/** The arrow box: mothers kept at hand, each with its color there. */
+	box?: Boxed[];
+}
+
+export interface Boxed {
+	id: string;
+	color: string;
 }
 
 export const SIDECAR_SUFFIX = ".highlights.json";
@@ -47,6 +54,7 @@ export function sidecarPath(bookPath: string): string {
 /** The highlights made in the reader for one book. */
 export class HighlightStore {
 	private list: Highlight[] = [];
+	private box: Boxed[] = [];
 	private writing: Promise<void> = Promise.resolve();
 
 	constructor(
@@ -66,9 +74,20 @@ export class HighlightStore {
 				if (h.width !== undefined && !(typeof h.width === "number" && h.width >= 1 && h.width <= 20)) delete h.width;
 				if (h.kind !== undefined && h.kind !== "relay") delete h.kind;
 			}
+			this.box = Array.isArray(data.box) ? data.box.filter((b) => b && typeof b.color === "string" && !!this.get(b.id)).map((b) => ({ id: b.id, color: b.color })) : [];
 		} catch {
 			this.list = [];
 		}
+	}
+
+	/** The arrows kept in the box, in the order they came (those of a highlight deleted since are left out). */
+	boxed(): Boxed[] {
+		return this.box.filter((b) => !!this.get(b.id));
+	}
+
+	setBoxed(box: readonly Boxed[]): void {
+		this.box = [...box];
+		void this.save();
 	}
 
 	all(): readonly Highlight[] {
@@ -186,7 +205,7 @@ export class HighlightStore {
 	}
 
 	private save(): Promise<void> {
-		const text = JSON.stringify({ version: 1, highlights: this.list } satisfies StoreFile, null, "\t");
+		const text = JSON.stringify({ version: 1, highlights: this.list, ...(this.box.length ? { box: this.box } : {}) } satisfies StoreFile, null, "\t");
 		this.writing = this.writing.then(async () => {
 			const path = normalizePath(sidecarPath(this.book.path));
 			const file = this.app.vault.getAbstractFileByPath(path);

@@ -51,6 +51,11 @@ interface PageView {
 	spans: HTMLElement[];
 	drawn: boolean;
 	drawing: Promise<void> | null;
+	/** Counts the times it was let go: a drawing begun before is not the one wanted any more. */
+	turn: number;
+	/** Its picture at the size before, stretched, until the new one is ready (never a white page). */
+	old: HTMLCanvasElement | null;
+	task: { cancel(): void } | null;
 	/** Highlights drawn on it: key and box in page px. */
 	boxes: { key: string; x: number; y: number; w: number; h: number }[];
 }
@@ -86,6 +91,10 @@ export class PdfSurface implements Surface {
 	marking = false;
 	private resizeObs: ResizeObserver;
 	private lastWidth = 0;
+	private sizeTimer = 0;
+	/** Pages near the view, still to be drawn. */
+	private readonly wanted = new Set<PageView>();
+	private pumping = false;
 	private cleanups: (() => void)[] = [];
 	private lastRange: Range | null = null;
 	/** Arrows between highlights (null while their button is off: nothing drawn, nothing done). */
@@ -130,9 +139,14 @@ export class PdfSurface implements Surface {
 			window.removeEventListener("pointerup", up);
 			window.removeEventListener("pointercancel", up);
 		});
+		// Once the size is settled: full screen and the side bars change it in several steps, and each
+		// one drew every page in sight again.
 		this.resizeObs = new ResizeObserver(() => {
-			const w = this.el.clientWidth;
-			if (this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
+			window.clearTimeout(this.sizeTimer);
+			this.sizeTimer = window.setTimeout(() => {
+				const w = this.el.clientWidth;
+				if (!this.destroyed && this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
+			}, this.lastWidth ? 90 : 0);
 		});
 		this.resizeObs.observe(this.el);
 	}
@@ -148,18 +162,47 @@ export class PdfSurface implements Surface {
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
 			textEl.addEventListener("pointerdown", () => textEl.addClass("is-selecting"));
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
-			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, boxes: [] });
+			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, turn: 0, old: null, task: null, boxes: [] });
 		}
 		this.observer = new IntersectionObserver((entries) => {
-			for (const e of entries) if (e.isIntersecting) void this.draw(this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!);
+			for (const e of entries) {
+				const p = this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!;
+				if (e.isIntersecting) this.wanted.add(p);
+				else this.wanted.delete(p);
+			}
+			void this.pump();
 		}, { root: this.el, rootMargin: "120% 0px" });
 		for (const p of this.pages) this.observer.observe(p.el);
 		this.relayout();
 	}
 
+	/**
+	 * Draws the pages near the view one at a time, the one being read first. (Pages passed over by a
+	 * quick scroll are not drawn at all; all of them at once kept the screen waiting.)
+	 */
+	private async pump(): Promise<void> {
+		if (this.pumping) return;
+		this.pumping = true;
+		try {
+			while (this.wanted.size && !this.destroyed) {
+				const at = this.currentPageNumber();
+				let next: PageView | null = null;
+				// The page at the top, the ones after it, then the ones before.
+				const cost = (p: PageView) => (p.n >= at ? p.n - at : at - p.n + 0.5);
+				for (const p of this.wanted) if (!next || cost(p) < cost(next)) next = p;
+				if (!next) break;
+				this.wanted.delete(next);
+				await this.draw(next);
+			}
+		} finally {
+			this.pumping = false;
+		}
+	}
+
 	/** The page sizes for the view's width and the zoom; pages drawn again as they come in sight. */
 	private relayout(keep = this.position()): void {
 		this.lastWidth = this.el.clientWidth;
+		const at = this.currentPageNumber();
 		const fit = Math.max(0.2, (this.el.clientWidth - 2 * GAP) / this.base.width);
 		this.scale = fit * this.zoom;
 		for (const p of this.pages) {
@@ -167,7 +210,7 @@ export class PdfSurface implements Surface {
 			const w = (p.viewport ? p.viewport.width / p.viewport.scale : this.base.width) * this.scale;
 			p.el.style.width = `${Math.round(w)}px`;
 			p.el.style.height = `${Math.round(w * ratio)}px`;
-			this.release(p);
+			this.release(p, Math.abs(p.n - at) <= 1);
 		}
 		if (keep) void this.restore(keep);
 		// Pages in sight now are drawn again (the observer only tells changes).
@@ -188,14 +231,22 @@ export class PdfSurface implements Surface {
 		if (this.doc) this.relayout();
 	}
 
-	private release(p: PageView): void {
-		// A canvas's memory is given back at once only when it is emptied first (iPad).
-		for (const c of [p.canvas, p.pictures]) {
-			if (!c) continue;
-			c.width = 0;
-			c.height = 0;
-			c.remove();
+	/** Lets a page go. `keep`: its picture stays, stretched, until it is drawn again. */
+	private release(p: PageView, keep = false): void {
+		p.turn++;
+		p.task?.cancel();
+		p.task = null;
+		if (keep && p.drawn && p.canvas) {
+			this.forget(p.old);
+			p.old = p.canvas;
+			p.old.style.width = p.old.style.height = "100%";
+			p.canvas = null;
+		} else if (!keep) {
+			this.forget(p.old);
+			p.old = null;
 		}
+		this.forget(p.canvas);
+		this.forget(p.pictures);
 		p.canvas = null;
 		p.pictures = null;
 		p.textEl.empty();
@@ -206,11 +257,26 @@ export class PdfSurface implements Surface {
 		if (this.arrows) this.arrowsSoon();
 	}
 
+	/** A canvas's memory is given back at once only when it is emptied first (iPad). */
+	private forget(c: HTMLCanvasElement | null): void {
+		if (!c) return;
+		c.width = 0;
+		c.height = 0;
+		c.remove();
+	}
+
 	private async draw(p: PageView): Promise<void> {
-		if (p.drawn || p.drawing || !this.doc) return p.drawing ?? undefined;
+		if (p.drawn || !this.doc || this.destroyed) return;
+		if (p.drawing) {
+			// Let go and wanted again meanwhile (the size changed): drawn once more, at the size now.
+			const turn = p.turn;
+			await p.drawing;
+			return p.drawn || p.turn !== turn ? undefined : this.draw(p);
+		}
+		const turn = p.turn;
 		p.drawing = (async () => {
 			const page = await this.doc!.getPage(p.n);
-			if (this.destroyed) return;
+			if (this.destroyed || p.turn !== turn) return;
 			const vp = page.getViewport({ scale: this.scale });
 			p.viewport = vp;
 			p.el.style.width = `${Math.round(vp.width)}px`;
@@ -248,7 +314,13 @@ export class PdfSurface implements Surface {
 					return (paint as (...args: unknown[]) => void).apply(this, a);
 				} as typeof ctx.drawImage;
 			}
-			await page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined }).promise;
+			const task = page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined });
+			p.task = task;
+			await task.promise;
+			if (p.turn !== turn) return;
+			p.task = null;
+			this.forget(p.old);
+			p.old = null;
 			if (this.dark && boxes.length && p.canvas === canvas) {
 				const pics = createEl("canvas", { cls: "opc-pdf-pictures" });
 				pics.width = canvas.width;
@@ -281,11 +353,13 @@ export class PdfSurface implements Surface {
 		return p.drawing;
 	}
 
-	/** Only the pages near the one just drawn stay drawn (as many as the memory budget allows). */
-	private keepFew(near: PageView): void {
+	/** Only the pages near the one being read stay drawn (as many as the memory budget allows). */
+	private keepFew(last: PageView): void {
+		// Around the page being read: the one drawn last can be two pages further on.
+		const near = this.pages[this.currentPageNumber() - 1] ?? last;
 		const drawn = this.pages.filter((p) => p.drawn);
 		const px = (p: PageView) => (p.canvas ? p.canvas.width * p.canvas.height : 0) + (p.pictures ? p.pictures.width * p.pictures.height : 0);
-		const each = Math.max(1, px(near));
+		const each = Math.max(1, px(last));
 		const keep = Math.max(3, Math.min(KEEP_DRAWN, Math.floor(DRAWN_BUDGET_PX / each)));
 		if (drawn.length <= keep) return;
 		drawn.sort((a, b) => Math.abs(b.n - near.n) - Math.abs(a.n - near.n));
@@ -813,6 +887,8 @@ export class PdfSurface implements Surface {
 
 	destroy(): void {
 		this.destroyed = true;
+		window.clearTimeout(this.sizeTimer);
+		this.wanted.clear();
 		if (this.arrowFrame) window.cancelAnimationFrame(this.arrowFrame);
 		for (const c of this.cleanups) c();
 		this.cleanups = [];

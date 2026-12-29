@@ -733,7 +733,7 @@ body.opc-mod-reader.opc-reader-full-on .status-bar {
 /* A transform, filter or containment on a parent (the mobile drawers, the panes) makes "fixed"
    relative to that parent instead of the screen: the tabs above stayed visible. Lift them while
    reading. */
-body.opc-mod-reader.opc-reader-full-on :has(.opc-reader-full) {
+body.opc-mod-reader .opc-reader-full-holder {
 	transform: none !important;
 	filter: none !important;
 	contain: none !important;
@@ -898,4 +898,161 @@ body.opc-mod-reader .opc-reader-under-width::after {
 body.opc-mod-reader .opc-reader-under-width.is-active {
 	background: var(--background-modifier-active-hover);
 	outline: 2px solid var(--interactive-accent);
+}
+
+/* The arrow box: arrows kept at hand over the book */
+body.opc-mod-reader .opc-reader-box {
+	position: absolute;
+	z-index: 22;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-reader .opc-reader-box-head {
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	padding: 2px 4px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	touch-action: none;
+	cursor: grab;
+}
+body.opc-mod-reader .opc-reader-box-head button.clickable-icon {
+	width: 30px;
+	height: 30px;
+	padding: 4px;
+	box-shadow: none;
+	background: transparent;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-reader .opc-reader-box-head button.clickable-icon.is-active {
+	color: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-box-grip {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+body.opc-mod-reader .opc-reader-box-title {
+	flex: 1 1 auto;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-reader .opc-reader-box-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden auto;
+	touch-action: pan-y;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+	display: grid;
+	grid-template-columns: repeat(var(--opc-lines, 1), minmax(0, 1fr));
+	grid-auto-rows: 34px;
+	gap: 4px;
+	padding: 4px;
+	align-content: start;
+}
+body.opc-mod-reader .opc-reader-box.is-sideways .opc-reader-box-list {
+	overflow: auto hidden;
+	touch-action: pan-x;
+	grid-template-columns: none;
+	grid-template-rows: repeat(var(--opc-lines, 1), 34px);
+	grid-auto-flow: column;
+	grid-auto-columns: 58px;
+	justify-content: start;
+}
+body.opc-mod-reader .opc-reader-box.is-sideways.has-text .opc-reader-box-list {
+	grid-auto-columns: 190px;
+}
+body.opc-mod-reader .opc-reader-box-empty {
+	grid-column: 1 / -1;
+	grid-row: 1 / -1;
+	padding: 6px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+}
+body.opc-mod-reader .opc-reader-box.is-empty .opc-reader-box-list {
+	display: block;
+	overflow: auto;
+}
+body.opc-mod-reader .opc-reader-box-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 6px;
+	border-radius: var(--radius-s);
+	border-left: 4px solid var(--opc-color);
+	background: color-mix(in srgb, var(--opc-color) 12%, transparent);
+	font-size: var(--font-ui-small);
+	cursor: grab;
+	touch-action: inherit;
+}
+body.opc-mod-reader .opc-reader-box-sign {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	color: var(--opc-color);
+	font-weight: 700;
+}
+body.opc-mod-reader .opc-reader-box-sign svg {
+	width: 18px;
+	height: 18px;
+	stroke-width: 3;
+}
+body.opc-mod-reader .opc-reader-box-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-reader .opc-reader-box-page {
+	flex: 0 0 auto;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+body.opc-mod-reader .opc-reader-box-size {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 26px;
+	height: 26px;
+	touch-action: none;
+	cursor: nwse-resize;
+	background: linear-gradient(135deg, transparent 60%, var(--text-faint) 60% 68%, transparent 68% 78%, var(--text-faint) 78% 86%, transparent 86%);
+}
+body.opc-mod-reader .opc-reader-box-ghost {
+	position: absolute;
+	left: -30px;
+	top: -30px;
+	z-index: 30;
+	pointer-events: none;
+	color: var(--opc-color);
+}
+body.opc-mod-reader .opc-reader-box-ghost svg {
+	width: 30px;
+	height: 30px;
+	stroke-width: 3;
+}
+body.opc-mod-reader .opc-reader-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 6px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-reader .opc-reader-tip-row > span {
+	flex: 1 1 auto;
 }
