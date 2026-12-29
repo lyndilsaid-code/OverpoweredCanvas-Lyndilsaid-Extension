@@ -227,6 +227,7 @@ export class ReaderView extends FileView {
 		if (surface instanceof PdfSurface) {
 			surface.zoom = this.ctx.settings.pdfZoom;
 			surface.setDark(this.ctx.settings.pdfDark);
+			if (this.ctx.settings.flowOn) surface.setFlow(this.ctx.settings.flow);
 		}
 		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next"), page: this.t("reader.pageShort") };
 		(surface as PdfSurface | EpubSurface).onStatus = () => {
@@ -331,6 +332,10 @@ export class ReaderView extends FileView {
 		bar.createDiv({ cls: "opc-reader-title", text: this.file?.basename ?? "" });
 		this.statusEl = bar.createDiv({ cls: "opc-reader-status" });
 		if (s instanceof PdfSurface) {
+			// The text put in lines again for this screen (29 Dec); off again, the pages are as they were.
+			const { flowOn } = this.ctx.settings;
+			this.button(bar, "wrap-text", this.t("reader.flow"), () => void this.ctx.updateSettings({ flowOn: !flowOn }), flowOn).addClass("opc-reader-flow-button");
+			if (flowOn) this.button(bar, "type", this.t("reader.look"), (b) => this.toggleLook(b));
 			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(fasterFactor(1 / 1.2, navSpeed.z)));
 			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(fasterFactor(1.2, navSpeed.z)));
 			navSpeedHost.mountChip?.(bar, "clickable-icon opc-reader-button");
@@ -434,9 +439,19 @@ export class ReaderView extends FileView {
 	private zoomPdf(factor: number): void {
 		const s = this.surface;
 		if (!(s instanceof PdfSurface)) return;
+		if (s.flowing) return this.zoomFlow(this.ctx.settings.flow.size, factor);
 		s.setZoom(s.zoom * factor);
 		void this.ctx.updateSettings({ pdfZoom: s.zoom });
 		window.setTimeout(() => this.redrawHighlights(), 300);
+	}
+
+	/** Flowing text: larger letters, not a larger page. */
+	private zoomFlow(from: number, factor: number): void {
+		const { flow } = this.ctx.settings;
+		const size = Math.max(10, Math.min(60, Math.round(from * factor) || from));
+		// One step at least.
+		const next = size === from ? Math.max(10, Math.min(60, from + Math.sign(factor - 1))) : size;
+		if (next !== flow.size) void this.ctx.updateSettings({ flow: { ...flow, size: next } });
 	}
 
 	private setMode(mode: Mode): void {
@@ -502,9 +517,14 @@ export class ReaderView extends FileView {
 		const el = this.lookEl;
 		if (!el) return;
 		el.empty();
-		const look = this.ctx.settings.look;
+		// A PDF as flowing text has the same panel, with a look of its own.
+		const flowing = this.surface instanceof PdfSurface;
+		const { flow } = this.ctx.settings;
+		const look: EpubLook = flowing ? { ...this.ctx.settings.look, ...flow, fontSize: flow.size, margin: 0 } : this.ctx.settings.look;
 		const set = (patch: Partial<EpubLook>) => {
-			void this.ctx.updateSettings({ look: { ...this.ctx.settings.look, ...patch } }).then(() => this.renderLook());
+			const { font, lineHeight, width, justify } = { ...look, ...patch };
+			const next = flowing ? { flow: { size: patch.fontSize ?? flow.size, font, lineHeight: Math.max(1, lineHeight), width, justify } } : { look: { ...this.ctx.settings.look, ...patch } };
+			void this.ctx.updateSettings(next).then(() => this.renderLook());
 		};
 		const row = (label: I18nKey) => {
 			const r = el.createDiv({ cls: "opc-reader-look-row" });
@@ -517,7 +537,8 @@ export class ReaderView extends FileView {
 			c.createSpan({ cls: "opc-reader-look-value", text: value });
 			this.button(c, "plus", this.t("reader.look.more"), up);
 		};
-		stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(400, look.fontSize + 10) }));
+		if (flowing) stepper("reader.look.size", `${flow.size}`, () => this.zoomFlow(flow.size, 0.99), () => this.zoomFlow(flow.size, 1.01));
+		else stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(400, look.fontSize + 10) }));
 		const fonts = row("reader.look.font");
 		for (const f of FONTS) {
 			const b = fonts.createEl("button", { cls: "opc-reader-chip", text: this.t(f.label) });
@@ -531,6 +552,12 @@ export class ReaderView extends FileView {
 		stepper("reader.look.lineHeight", lh ? lh.toFixed(1) : this.t("reader.look.book"), () => set({ lineHeight: lh <= 1.05 ? 0 : Math.round((lh - 0.1) * 10) / 10 }), () => set({ lineHeight: lh ? Math.min(3, Math.round((lh + 0.1) * 10) / 10) : 1.2 }));
 		const w = look.width;
 		stepper("reader.look.width", w ? `${w}` : this.t("reader.look.full"), () => set({ width: w ? Math.max(20, w - 5) : 60 }), () => set({ width: !w || w >= 120 ? 0 : w + 5 }));
+		const justify = () => {
+			const jb = row("reader.look.justify").createEl("button", { cls: "opc-reader-chip", text: this.t(look.justify ? "reader.look.on" : "reader.look.off") });
+			jb.toggleClass("is-active", look.justify);
+			jb.addEventListener("click", () => set({ justify: !look.justify }));
+		};
+		if (flowing) return justify();
 		const mg = look.margin ?? 0;
 		stepper("reader.look.margin", mg ? `${mg}%` : this.t("reader.look.none"), () => set({ margin: Math.max(0, mg - 5) }), () => set({ margin: Math.min(35, mg + 5) }));
 		const themes = row("reader.look.theme");
@@ -545,10 +572,7 @@ export class ReaderView extends FileView {
 			b.toggleClass("is-active", look.paged === paged);
 			b.addEventListener("click", () => set({ paged }));
 		}
-		const just = row("reader.look.justify");
-		const jb = just.createEl("button", { cls: "opc-reader-chip", text: this.t(look.justify ? "reader.look.on" : "reader.look.off") });
-		jb.toggleClass("is-active", look.justify);
-		jb.addEventListener("click", () => set({ justify: !look.justify }));
+		justify();
 	}
 
 	/** Settings changed (from this view or another). */
@@ -570,6 +594,15 @@ export class ReaderView extends FileView {
 		}
 		if (next.colors.join() !== prev.colors.join()) this.redrawHighlights();
 		if (next.scrubber !== prev.scrubber) this.renderScrub();
+		if ((next.flowOn !== prev.flowOn || (next.flowOn && JSON.stringify(next.flow) !== JSON.stringify(prev.flow))) && this.surface instanceof PdfSurface) {
+			if (next.flowOn !== prev.flowOn) {
+				this.lookEl?.remove();
+				this.lookEl = null;
+				this.renderBar();
+			}
+			this.surface.setFlow(next.flowOn ? next.flow : null);
+			this.updateStatus();
+		}
 		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
 			this.surface.setDark(next.pdfDark);
 			this.renderBar();
@@ -1254,7 +1287,9 @@ export class ReaderView extends FileView {
 			const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 			if (pages) pages.style.transform = "";
 			const s = this.surface;
-			if (s instanceof PdfSurface && Math.abs(factor - 1) > 0.02) {
+			if (s instanceof PdfSurface && s.flowing) {
+				if (Math.abs(factor - 1) > 0.02) this.zoomFlow(this.ctx.settings.flow.size, factor);
+			} else if (s instanceof PdfSurface && Math.abs(factor - 1) > 0.02) {
 				s.setZoom(pinch.zoom * factor);
 				void this.ctx.updateSettings({ pdfZoom: s.zoom });
 			}
