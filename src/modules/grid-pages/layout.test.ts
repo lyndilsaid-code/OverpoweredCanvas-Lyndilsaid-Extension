@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { A4, borderOf, connector, fitGrid, placeNear, pushClear, sheetAt, sheetCount, sheetTop, snap } from "./layout";
+import { A4, borderOf, connector, crosses, edgeRoute, fitGrid, flatten, placeNear, pushClear, sheetAt, sheetBox, sheetCount, sheetTop, snap } from "./layout";
 
 describe("grid pages layout", () => {
 	it("finds the sheet of a point and its top", () => {
@@ -60,5 +60,28 @@ describe("grid pages layout", () => {
 		const round = connector(cell, mother, child, [{ x: 30, y: 400, w: 400, h: 200 }]);
 		expect([round.around, round.from.x, round.to.x]).toEqual([true, 40, 40]);
 		expect(round.d).toContain("Q20 150");
+	});
+
+	it("a grid a little past the right edge is pushed in; for a good part, it goes to the next sheet", () => {
+		expect(snap({ x: 600, y: 100, w: 200, h: 100 }, "sheets")).toEqual({ x: A4.w - A4.margin - 200, y: 100 });
+		expect(snap({ x: 700, y: 100, w: 200, h: 100 }, "sheets").y).toBe(sheetTop(1) + A4.margin);
+		expect(snap({ x: -120, y: 100, w: 200, h: 100 }, "sheets").y).toBe(sheetTop(1) + A4.margin);
+	});
+
+	it("goes out to the edge of its sheet, on the side asked for, clear of links, grids and connectors", () => {
+		const box = { x: 40, y: 40, w: 400, h: 200 };
+		const last = { x: 240, y: 140, w: 200, h: 100 };
+		const first = { x: 40, y: 140, w: 200, h: 100 };
+		const a = edgeRoute(last, box, sheetBox(0), [], "right", [], 28);
+		expect([a.side, a.at.x, a.at.y]).toEqual(["right", A4.w, 190]);
+		// The first cell is left from below it: it is clear which one it belongs to.
+		const b = edgeRoute(first, box, sheetBox(0), [], "right", [a.at], 28, [flatten(a.d)]);
+		expect(b.side).toBe("right");
+		expect(b.d.startsWith("M140 240")).toBe(true);
+		expect(crosses(flatten(a.d), flatten(b.d))).toBe(false);
+		// A grid between: around it, or another side; never through it.
+		const wall = { x: 500, y: 40, w: 200, h: 1000 };
+		const c = edgeRoute(last, box, sheetBox(0), [wall], "right", [], 28);
+		expect(flatten(c.d).some((p) => p.x > wall.x && p.x < wall.x + wall.w && p.y > wall.y && p.y < wall.y + wall.h)).toBe(false);
 	});
 });

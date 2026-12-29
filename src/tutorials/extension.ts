@@ -1178,6 +1178,23 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.page.title",
+			body: "tut.gp.page.body",
+			task: "tut.gp.page.task",
+			touch: "tut.gp.page.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-send') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-link.is-out[data-to="gp-a"]') && !gpEl(rt)?.querySelector(".opc-gp-line.is-loose"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-send')?.click();
+				await rt.wait(700);
+				// The last choice: a new page.
+				const all = activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item");
+				all[all.length - 1]?.click();
+				await rt.wait(700);
+			},
+		},
+		{
 			title: "tut.gp.move.title",
 			body: "tut.gp.move.body",
 			task: "tut.gp.move.task",
