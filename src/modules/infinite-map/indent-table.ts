@@ -17,6 +17,8 @@ export interface TableOptions {
 	look: "inside" | "cell";
 	/** A card's children as rows of the table, or as one titled grid. */
 	kids: "rows" | "grid";
+	/** Rows: the mother's name above her children, to know whose they are once she is out of view (grids always have it). */
+	names: boolean;
 	/** Every column as wide as its widest cell in the whole table, or only among sisters. */
 	align: boolean;
 	/** What colors the cells: a color for each mother's children, each card's own, one a level, none. */
@@ -49,7 +51,7 @@ export const TABLE_PALETTES = {
 } as const;
 export type TablePalette = keyof typeof TABLE_PALETTES;
 
-export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, gap: 14, over: true, group: 4 };
+export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", names: true, align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, gap: 14, over: true, group: 4 };
 export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 24], gap: [0, 60], group: [1, 12] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
@@ -62,6 +64,7 @@ export function readTableOptions(raw: unknown): TableOptions {
 		size: one(r.size, ["fit", "real"], d.size),
 		look: one(r.look, ["inside", "cell"], d.look),
 		kids: one(r.kids, ["rows", "grid"], d.kids),
+		names: typeof r.names === "boolean" ? r.names : d.names,
 		align: typeof r.align === "boolean" ? r.align : d.align,
 		paint: one(r.paint, ["mother", "card", "level", "none"], d.paint),
 		palette: one(r.palette, Object.keys(TABLE_PALETTES) as TablePalette[], d.palette),
@@ -233,6 +236,8 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	const nh = (id: string) => items.get(id)!.h + 2 * padOf(id);
 	const leaf = (id: string): Leaf => ({ id, w: nw(id), h: nh(id) });
 	const asGrid = o.kids === "grid";
+	/** What is above and between families in rows, in the children's units: the name and the empty room. */
+	const name = o.names ? TITLE : 0;
 	const trees = new Map<string, Knot>();
 	const rowGroups = new Map<string, ReturnType<typeof runs>["groups"]>();
 	for (const id of order) {
@@ -257,7 +262,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 		for (const id of [...order].reverse()) {
 			const kids = kidsIn(id);
 			const under = kids.reduce((a, k) => a + need.get(k)!, 0);
-			if (!asGrid) need.set(id, Math.max(nh(id), kids.length ? under + o.gap : 0));
+			if (!asGrid) need.set(id, Math.max(nh(id), kids.length ? under + o.gap + name : 0));
 			else need.set(id, kids.length ? Math.max(gridH(id), under) + o.gap : 0);
 		}
 
@@ -291,9 +296,9 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			const tall = (k: string) => need.get(k) ?? nh(k);
 			const sum = kids.reduce((a, k) => a + tall(k), 0);
 			// A little empty room above and below them: where one mother's children end is seen at once.
-			const f = o.size === "real" ? 1 : Math.min(1, me.h / (sum + o.gap));
+			const f = o.size === "real" ? 1 : Math.min(1, me.h / (sum + o.gap + name));
 			for (const k of kids) {
-				heights.set(k, { f, h: (tall(k) * (me.h - o.gap * f)) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
+				heights.set(k, { f, h: (tall(k) * (me.h - (o.gap + name) * f)) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
 				todo.push(k);
 			}
 		}
@@ -329,7 +334,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				const w = o.align ? cols[me.depth + 1]! / me.abs : f * Math.max(...kids.map(nw));
 				const n = motherAt(me.depth + 1);
 				const top = c.y + (o.gap * f) / 2;
-				let y = top;
+				let y = top + name * f;
 				const at: number[] = [];
 				for (const k of kids) {
 					at.push(y);
@@ -343,7 +348,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 					const i = (o.family * 1.3 + 1 + g.depth * step) * f;
 					return { x: x + i, y: at[g.from]! + i, w: w - 2 * i, h: at[g.to]! - at[g.from]! - 2 * i, depth: g.depth, of: g.of };
 				});
-				frames.set(id, { x, y: top, w, h: y - top, f, title: 0, groups });
+				frames.set(id, { x, y: top, w, h: y - top, f, title: name * f, groups });
 			}
 		} else if (kidsIn(root).length) {
 			const c = cells.get(root)!;

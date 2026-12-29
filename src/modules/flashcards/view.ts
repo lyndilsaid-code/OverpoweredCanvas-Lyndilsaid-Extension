@@ -19,6 +19,7 @@ import { mapModel } from "../presentation/map-model";
 import { orderedChildren } from "../presentation/walk";
 import { cover } from "./cloze";
 import { GROUPINGS, makeDecks, shuffled, type Deck, type DeckCard, type Grouping } from "./decks";
+import { barButtonsHost } from "../bar-buttons/api";
 import { GRADES, isDue, isKnown, schedule, today, type FlashState, type Grade } from "./schedule";
 
 export interface FlashOptions {
@@ -91,7 +92,10 @@ export class FlashView {
 		this.el.focus({ preventScroll: true });
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
+		this.offBar?.();
 		if (this.destroyed) return;
 		this.destroyed = true;
 		this.owner.unload();
@@ -298,6 +302,8 @@ export class FlashView {
 		info.createSpan({ cls: "opc-fc-count", text: this.t("flash.count", { i: String(shown), n: String(this.queue.length), k: String(this.decks.length ? this.deck + 1 : 0), d: String(this.decks.length) }) });
 		if (this.round > 1) info.createSpan({ cls: "opc-fc-round", text: this.t("flash.round", { n: String(this.round) }) });
 		const tools = bar.createDiv({ cls: "opc-fc-tools" });
+		this.offBar?.();
+		this.offBar = barButtonsHost.viewBar?.(tools, "flashcards", { edge: "right" });
 		this.button(tools, "prev-deck", "chevron-left", this.t("flash.prevDeck"), () => this.goDeck(-1));
 		this.button(tools, "next-deck", "chevron-right", this.t("flash.nextDeck"), () => this.goDeck(1));
 		this.button(tools, "decks", "layers", this.t("flash.decks"), (b) =>

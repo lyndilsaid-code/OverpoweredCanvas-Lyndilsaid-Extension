@@ -24,6 +24,7 @@ import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow, type ShownSquare } from "./arrows";
+import { barButtonsHost } from "../bar-buttons/api";
 import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
 
 export const READER_VIEW = "opc-reader";
@@ -197,6 +198,8 @@ export class ReaderView extends FileView {
 		this.contentEl.empty();
 		this.contentEl.addClass("opc-reader");
 		this.bar = this.contentEl.createDiv({ cls: "opc-reader-bar" });
+		this.offBar?.();
+		this.offBar = barButtonsHost.viewBar?.(this.bar, "reader", { edge: "right" });
 		const main = this.contentEl.createDiv({ cls: "opc-reader-main" });
 		this.stage = main.createDiv({ cls: "opc-reader-stage" });
 		this.panel = main.createDiv({ cls: "opc-reader-panel" });
@@ -256,6 +259,8 @@ export class ReaderView extends FileView {
 		document.addEventListener("selectionchange", onSel);
 		this.cleanups.push(() => document.removeEventListener("selectionchange", onSel));
 	}
+
+	private offBar: (() => void) | undefined;
 
 	override async onUnloadFile(_file: TFile): Promise<void> {
 		this.setFull(false);
@@ -322,7 +327,7 @@ export class ReaderView extends FileView {
 			this.button(bar, "zoom-out", this.t("reader.zoomOut"), () => this.zoomPdf(fasterFactor(1 / 1.2, navSpeed.z)));
 			this.button(bar, "zoom-in", this.t("reader.zoomIn"), () => this.zoomPdf(fasterFactor(1.2, navSpeed.z)));
 			navSpeedHost.mountChip?.(bar, "clickable-icon opc-reader-button");
-			this.button(bar, this.ctx.settings.pdfDark ? "sun" : "moon", this.t("reader.pdfDark"), () => void this.ctx.updateSettings({ pdfDark: !this.ctx.settings.pdfDark }), this.ctx.settings.pdfDark);
+			this.button(bar, this.ctx.settings.pdfDark ? "sun" : "moon", this.t("reader.pdfDark"), () => void this.ctx.updateSettings({ pdfDark: !this.ctx.settings.pdfDark }), this.ctx.settings.pdfDark).dataset.bar = "dark";
 			this.button(bar, "square-dashed", this.t("reader.area"), () => this.setMode(this.mode === "area" ? "read" : "area"), this.mode === "area");
 		}
 		if (s instanceof EpubSurface) {

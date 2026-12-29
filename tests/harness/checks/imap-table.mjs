@@ -49,6 +49,13 @@ export async function run(page, h) {
 		await h.wait(500);
 	};
 
+	// The mother's name above her children: on from the start, the button takes it away.
+	const named = await look();
+	for (const [m, k] of Object.entries(T)) {
+		const top = Math.min(...k.map((id) => named[id].y)) - named[m].y;
+		if (top < named[m].h * 0.05) return `no room for the name of ${m} above her children (${top.toFixed(1)} px)`;
+	}
+	await button('[data-table="names"]');
 	const rows = await look();
 	for (const [m, k] of Object.entries(T)) {
 		const sum = k.reduce((a, id) => a + rows[id].h, 0);

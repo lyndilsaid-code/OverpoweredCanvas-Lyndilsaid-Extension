@@ -44,6 +44,7 @@ import { showsSubGrid } from "../presentation/zoom-reveal";
 import { buildIndex, findMentions, targetBlock, writtenLinks, type LinkIndex, type LinkName } from "./autolinks";
 import { findQuote, occurrenceAt, recognize } from "./smart-pen";
 import { rangeRects, textIndex, wordBoxes, type TextIndex } from "./text-geo";
+import { barButtonsHost } from "../bar-buttons/api";
 import type { CanvasFileData } from "../../data/json-canvas";
 
 export type SmdTool = "text" | "select" | "pen" | "highlighter" | "eraser" | "marker";
@@ -499,6 +500,7 @@ export class MdSurface {
 		this.ink = this.el.createEl("canvas", { cls: "opc-smd-ink" });
 		this.measure = this.el.createDiv({ cls: "opc-smd-sheet opc-smd-measure markdown-rendered" });
 		this.bar = this.el.createDiv({ cls: "opc-smd-bar" });
+		this.offBar = barButtonsHost.viewBar?.(this.bar, "sheets", { edge: "right" });
 		this.colorBar = this.el.createDiv({ cls: "opc-smd-bar opc-smd-colorbar" });
 		this.nav = this.el.createDiv({ cls: "opc-smd-nav" });
 		this.pageLabel = this.nav.createDiv({ cls: "opc-smd-page" });
@@ -573,8 +575,11 @@ export class MdSurface {
 	};
 	private readonly under: HTMLCanvasElement;
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
 		this.destroyed = true;
+		this.offBar?.();
 		this.guard.destroy();
 		cancelAnimationFrame(this.selScroll);
 		this.unwatchWindows();
@@ -5980,6 +5985,7 @@ export class MdSurface {
 		const modeIcon = s.indentMode === "symbols" ? "shapes" : s.indentMode === "off" ? "move-right" : "indent-increase";
 		const mode = this.button(this.bar, modeIcon, `${t("superMd.indentMode.name")}: ${t(`superMd.indent.${s.indentMode}` as never)}`, () => this.openPop("indent", mode));
 		mode.addClass("opc-smd-indent-button");
+		mode.dataset.bar = "indent-mode";
 		const scale = this.button(this.bar, "a-large-small", `${t("superMd.scale.name")}: ×${s.scale}`, () => this.openPop("scale", scale));
 		scale.addClass("opc-smd-scale-button");
 		const fontB = this.button(this.bar, "type-outline", `${t("superMd.font.name")}: ${(this.inkFile.layout?.font ?? s.font) || t("superMd.font.theme")}`, () => this.openFontPop(fontB));
@@ -5996,6 +6002,7 @@ export class MdSurface {
 		const widthIcon = s.widthMode === "free" ? "move" : s.widthMode === "text" ? "wrap-text" : "move-vertical";
 		const widthB = this.button(this.bar, widthIcon, `${t("superMd.widthMode.name")}: ${t(`superMd.width.${s.widthMode}`)}`, () => this.openPop("width", widthB));
 		widthB.addClass("opc-smd-width-button");
+		widthB.dataset.bar = "width-mode";
 		const marginB = this.button(this.bar, "square-dashed", t("superMd.margins.button"), () => this.openPop("margins", marginB));
 		marginB.addClass("opc-smd-margins-button");
 		const deskB = this.button(this.bar, "paint-bucket", t("superMd.desk.name"), () => this.openPop("desk", deskB));
@@ -6005,6 +6012,7 @@ export class MdSurface {
 		const justB = this.button(this.bar, s.justify ? "align-justify" : "align-left", t("superMd.justify.name"), () => this.setLook({ justify: !this.settings.justify }));
 		justB.addClass("opc-smd-justify-button");
 		justB.toggleClass("is-active", s.justify);
+		justB.dataset.bar = "justify";
 		const breaksB = this.button(this.bar, "scissors", t("superMd.breaks.button"), () => this.openPop("breaks", breaksB));
 		breaksB.addClass("opc-smd-breaks-button");
 		// Session 8: the general index (headings with their pages, under one another).

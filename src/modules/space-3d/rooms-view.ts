@@ -28,6 +28,7 @@ import { BACK_ID, RoomScene, outline, rect, trace, type Look, type Pt, type Scen
 import { HALL, WALL_T, carry, carryBack, common, dropIndex, fromWall, hitWall, moveCard, passage, wallPoint, wallYaw, wallsOf, type Passage, type Pose, type Room } from "./rooms";
 import { CardArrows, NavPad, Trail, type NavAct } from "./nav";
 import { ModePicker, renderSpacePanel, type SpaceMode, type SpaceOptions } from "./options";
+import { barButtonsHost } from "../bar-buttons/api";
 import { PresentBar, readingWalk, type Side } from "./present";
 
 const TAP_PX = 7;
@@ -193,7 +194,10 @@ export class RoomsView {
 		return this.opening ? [this.roomId, this.opening.scene.id] : [this.roomId];
 	}
 
+	private offBar: (() => void) | undefined;
+
 	destroy(): void {
+		this.offBar?.();
 		if (this.destroyed) return;
 		this.destroyed = true;
 		cancelAnimationFrame(this.frame);
@@ -287,6 +291,7 @@ export class RoomsView {
 		const bar = this.el.createDiv({ cls: "opc-3d-bar" });
 		bar.createDiv({ cls: "opc-3d-path" });
 		const tools = bar.createDiv({ cls: "opc-3d-tools" });
+		this.offBar = barButtonsHost.viewBar?.(tools, "space", { edge: "right" });
 		this.picker = new ModePicker(tools, "rooms", { t: (k) => this.t(k), options: () => this.options(), set: (patch) => this.change(patch), go: (m) => this.go3d(m, this.present?.at ?? (this.roomId === HALL ? null : this.roomId)) });
 		this.button(tools, "nav-toggle", "compass", this.t("space.nav.toggle"), () => this.change({ nav: !this.options().nav }));
 		this.button(tools, "present", "presentation", this.t("space.present"), () => this.togglePresent());

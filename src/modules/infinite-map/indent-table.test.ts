@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { layoutTable, readTableOptions, TABLE_DEFAULTS, withBorders, type TableLayout, type TableOptions } from "./indent-table";
+import { layoutTable, readTableOptions, TABLE_DEFAULTS, TITLE, withBorders, type TableLayout, type TableOptions } from "./indent-table";
 import type { MapItem } from "./layout";
 
 const tree = (t: Record<string, string[]>, size: Record<string, [number, number]> = {}) => {
 	const ids = new Set([...Object.keys(t), ...Object.values(t).flat()]);
 	return new Map([...ids].map((id): [string, MapItem] => [id, { id, w: size[id]?.[0] ?? 200, h: size[id]?.[1] ?? 60, f: 1, dir: "right", kids: t[id] ?? [] }]));
 };
-const o = (p: Partial<TableOptions>): TableOptions => ({ ...TABLE_DEFAULTS, gap: 0, ...p });
+const o = (p: Partial<TableOptions>): TableOptions => ({ ...TABLE_DEFAULTS, gap: 0, names: false, ...p });
 /** Every cell in the root's units. */
 const all = (l: TableLayout) => {
 	const out = new Map<string, { x: number; y: number; w: number; h: number; s: number }>();
@@ -54,6 +54,20 @@ describe("indented table", () => {
 					for (const k of kids) expect(c.get(k)!.x).toBeCloseTo(c.get(m)!.x + c.get(m)!.w, 6);
 				}
 			}
+	});
+	it("rows with the mother's name: room for it above her children, who still end with her cell", () => {
+		for (const size of ["fit", "real"] as const) {
+			const l = layoutTable(tree(T), ["r"], o({ names: true, size }));
+			const c = all(l);
+			for (const [m, kids] of Object.entries(T)) {
+				const f = l.frames.get(m)!;
+				expect(f.title).toBeCloseTo(TITLE * f.f, 6);
+				const s = c.get(m)!.s;
+				expect(c.get(kids[0]!)!.y - c.get(m)!.y).toBeCloseTo(f.title * s, 6);
+				const last = c.get(kids.at(-1)!)!;
+				expect(last.y + last.h).toBeCloseTo(c.get(m)!.y + c.get(m)!.h, 6);
+			}
+		}
 	});
 	it("fitted cards get smaller, real ones keep their size and the mother's cell grows", () => {
 		const fit = all(layoutTable(tree(T), ["r"], o({})));

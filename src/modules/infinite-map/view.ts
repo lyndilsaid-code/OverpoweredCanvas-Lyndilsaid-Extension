@@ -57,6 +57,7 @@ import { wireMap, wireProblems, type Problem } from "./wires";
 import { branchMarkdown, textEdits } from "./as-text";
 import { superMdHost, type TextSheets } from "../super-markdown/api";
 import { IMAP_SECTORS, type ImapView, type ImapViewLook } from "../../data/schema";
+import { barButtonsHost } from "../bar-buttons/api";
 import type { Sectors } from "./organic";
 
 /** A group is shown as its name: a box of this size (card units). */
@@ -208,6 +209,9 @@ interface PlusDot {
 	dir?: MapDir;
 }
 
+/** The map, the indented table, or one card at a time. */
+export type MapView = "map" | "table" | "cards";
+
 export interface InfiniteMapHost {
 	settings(): Readonly<InfiniteMapSettings>;
 	updateSettings(patch: Partial<InfiniteMapSettings>): void;
@@ -217,8 +221,10 @@ export interface InfiniteMapHost {
 	paneAt?(x: number, y: number, from: InfiniteMap): InfiniteMap | null;
 	/** Shown as an indented table: cells inside cells instead of branches. */
 	table?: boolean;
-	/** From the map to the table and back. */
-	swap?(): void;
+	/** Opened as "one card at a time", a view of its own (its card comes with `show`). */
+	cards?: boolean;
+	/** Closes this view and opens another of the same canvas, on card `at`. */
+	show?(view: MapView, at: string | null): void;
 }
 
 /** Lines (closed or not) as one path to draw. */
@@ -329,6 +335,7 @@ export class InfiniteMap {
 	private marked: "highlight" | "color" = "highlight";
 	private resizer: ResizeObserver;
 	private destroyed = false;
+	private offBar: (() => void) | null = null;
 	/** A branch dragged in from another pane: where it is over here and where it would go. */
 	private crossing: { x: number; y: number; skip: Set<string>; target: DropTarget | null } | null = null;
 
@@ -364,6 +371,7 @@ export class InfiniteMap {
 		this.el.toggleClass("is-table", this.table);
 		this.el.toggleClass("is-table-cells", this.table && this.tableOptions().look === "cell");
 		this.renderBar();
+		this.offBar = barButtonsHost.viewBar?.(this.bar, this.table ? "table" : host.cards ? "cards" : "map") ?? null;
 		this.build();
 		this.start();
 		this.el.focus({ preventScroll: true });
@@ -554,11 +562,12 @@ export class InfiniteMap {
 		const t = this.ctx.t;
 		const menu = new Menu();
 		const add = (key: string, icon: string, on: boolean, run: () => void) => menu.addItem((i) => i.setTitle(t(key as never)).setIcon(icon).setChecked(on).onClick(run));
-		if (this.host.swap) {
-			add("infiniteMap.name", "network", !this.table && !this.walk, () => (this.table ? this.host.swap!() : this.setWalk(null)));
-			add("infiniteMap.table.name", "table-properties", this.table, () => !this.table && this.host.swap!());
-		}
-		if (!this.table) add("infiniteMap.walk.name", "waypoints", !!this.walk, () => this.setWalk(this.walk ? null : undefined));
+		const show = this.host.show;
+		if (show) {
+			const now: MapView = this.table ? "table" : this.walk ? "cards" : "map";
+			for (const [view, icon, key] of [["map", "network", "infiniteMap.name"], ["table", "table-properties", "infiniteMap.table.name"], ["cards", "waypoints", "infiniteMap.walk.name"]] as const)
+				add(key, icon, view === now, () => view !== now && show(view, this.cardInHand()));
+		} else if (!this.table) add("infiniteMap.walk.name", "waypoints", !!this.walk, () => this.setWalk(this.walk ? null : undefined));
 		if (superMdHost.mount) add("infiniteMap.text.button", "file-text", !!this.textView, () => void this.showAsText());
 		const open3d = spaceHost.open;
 		if (open3d) {
@@ -1447,6 +1456,27 @@ export class InfiniteMap {
 		}
 		this.renderBar();
 		this.drawOverlay();
+		this.request();
+	}
+
+	/** Back to the whole map, on the card in hand. */
+	leaveWalk(): void {
+		if (this.host.cards && this.host.show) this.host.show("map", this.walk);
+		else this.setWalk(null);
+	}
+
+	/** The card this view is about: another view of the canvas opens on it. */
+	cardInHand(): string | null {
+		return this.walk ?? [this.focus, this.solo, this.cam.anchor].find((x) => !!x && this.placed.has(x)) ?? null;
+	}
+
+	/** Opens on this card (coming from another view of the canvas). */
+	startAt(id: string | null): void {
+		if (this.host.cards) return this.setWalk(id ?? undefined);
+		if (!id || !this.placed.has(id)) return;
+		this.focus = id;
+		this.cam = this.cardCamera(id);
+		this.renderBar();
 		this.request();
 	}
 
@@ -2603,9 +2633,10 @@ export class InfiniteMap {
 			const r = this.bar.getBoundingClientRect();
 			menu(r.left, r.bottom);
 		};
-		if (this.host.swap || superMdHost.mount || !table) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView || !!this.walk).addClass("opc-imap-swap");
+		if (this.host.show || superMdHost.mount || !table) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView || !!this.walk).addClass("opc-imap-swap");
 		if (table) {
 			const pick = (id: string, icon: string, key: string, on: boolean, patch: Partial<TableOptions>) => (button(icon, t(key as never), () => this.setTable(patch), on).dataset.table = id);
+			if (o.kids === "rows") pick("names", "heading", "infiniteMap.table.names", o.names, { names: !o.names });
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
 			pick("real", "scan", "infiniteMap.table.size.real", o.size === "real", { size: o.size === "real" ? "fit" : "real" });
 			pick("cell", "square", "infiniteMap.table.look.cell", o.look === "cell", { look: o.look === "cell" ? "inside" : "cell" });
@@ -2631,7 +2662,7 @@ export class InfiniteMap {
 				this.renderBar();
 			}, this.walkMoving);
 			act("options", "sliders-horizontal", "infiniteMap.walk.options", () => this.togglePanel("walk"), !!this.tablePanel && this.panelOf === "walk");
-			act("leave", "maximize-2", "infiniteMap.walk.leave", () => this.setWalk(null));
+			act("leave", "maximize-2", "infiniteMap.walk.leave", () => this.leaveWalk());
 		}
 		if (!grid && !this.canvas.readonly) {
 			group("edit");
@@ -2642,7 +2673,7 @@ export class InfiniteMap {
 			if (marksHost.api) {
 				// One button for both ways to mark words; while one is on, it ends it.
 				const marking = this.marking;
-				button(this.marked === "color" ? "baseline" : "highlighter", t("infiniteMap.mark"), marking ? () => this.toggleMark(marking) : below((x, y) => this.markMenu(x, y)), !!marking);
+				button(this.marked === "color" ? "baseline" : "highlighter", t("infiniteMap.mark"), marking ? () => this.toggleMark(marking) : below((x, y) => this.markMenu(x, y)), !!marking).dataset.bar = "mark";
 			}
 		}
 		const at = table && !this.canvas.readonly && !this.picking && this.focus ? this.placed.get(this.focus) : undefined;
@@ -4595,6 +4626,7 @@ export class InfiniteMap {
 	// ---------- the end ----------
 
 	destroy(): void {
+		this.offBar?.();
 		this.textView?.sheets?.destroy();
 		this.textView = null;
 		this.destroyed = true;
