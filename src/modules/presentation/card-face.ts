@@ -4,6 +4,7 @@ import type { CropRect } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { nodeText } from "../canvas-markdown/structure";
 import { borderCss, colorAt, darkFill, withFillOpacity } from "../node-borders";
+import { GrainSvg } from "../drawing/grain";
 import { strokeD } from "../drawing/render";
 import { carrierFrame } from "../drawing/carriers";
 import { familyCss } from "../text-align/fonts";
@@ -295,6 +296,10 @@ export class CardFaces {
 			const f = frames.get(carrier)!;
 			g.setAttribute("transform", `translate(${f.x - minX} ${f.y - minY})${f.s !== 1 ? ` scale(${f.s})` : ""}`);
 			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) {
+				if (s.grain) {
+					new GrainSvg(g).stroke(s);
+					continue;
+				}
 				const path = g.createSvg("path");
 				path.setAttribute("d", strokeD(s));
 				path.setAttribute("fill", s.color);

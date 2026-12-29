@@ -82,6 +82,10 @@ public class PaperActivity extends Activity {
 			ink.onTouch(e);
 			return false;
 		});
+		web.setOnHoverListener((v, e) -> {
+			ink.onHover(e);
+			return false;
+		});
 		web.addJavascriptInterface(new WebBridge(this, files, ink), "Native");
 		web.loadUrl("file:///android_asset/web/index.html");
 		if (state == null) receive(getIntent());

@@ -19,3 +19,15 @@ export const infinitePaperHost: {
 	 */
 	pinchOver?: (canvas: CanvasLike, a: { x: number; y: number } | null, b: { x: number; y: number } | null) => void;
 } = { paper: null };
+
+/** For screens that are slow to show a change (e-ink): how the paper is drawn while it moves. */
+export const slowScreen = {
+	/** Pixels per CSS pixel while it moves (0: as sharp as at rest); sharp again once it stops. */
+	movingDpr: 0,
+	/** At least this long between two frames (ms). */
+	frameMs: 0,
+	/** Frames drawn, their time in all and the longest (ms), for a report. */
+	frames: 0,
+	total: 0,
+	longest: 0,
+};

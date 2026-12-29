@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.3" + ink.about();
+		return "0.5";
 	}
 
 	@JavascriptInterface
@@ -78,6 +78,38 @@ final class WebBridge {
 	@JavascriptInterface
 	public void ink(String state) {
 		activity.runOnUiThread(() -> ink.set(state));
+	}
+
+	@JavascriptInterface
+	public boolean drawing() {
+		return ink.drawing();
+	}
+
+	@JavascriptInterface
+	public String report() {
+		return ink.report();
+	}
+
+	/** The last events, one a line. */
+	@JavascriptInterface
+	public String events() {
+		return ink.log.events();
+	}
+
+	/** Something the page saw, for the same list. */
+	@JavascriptInterface
+	public void note(String text) {
+		ink.log.add(text);
+	}
+
+	@JavascriptInterface
+	public int method() {
+		return ink.method();
+	}
+
+	@JavascriptInterface
+	public void setMethod(int way) {
+		activity.runOnUiThread(() -> ink.setMethod(way, true));
 	}
 
 	@JavascriptInterface

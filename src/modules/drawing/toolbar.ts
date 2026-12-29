@@ -5,6 +5,8 @@
  * then the view, then the rest. A button with a corner mark opens its panel when tapped again.
  * Every item can be shown, hidden and moved (More options → Customize the bar).
  */
+import { grainAreas } from "../../geometry/grain";
+import { GrainSvg } from "./grain";
 import { Modal, setIcon, setTooltip, type App } from "obsidian";
 import type { I18nKey, Translate } from "../../i18n";
 import { strokePath } from "../../geometry/ink";
@@ -654,12 +656,18 @@ export class InkToolbar {
 		el.addClass("opc-ink-pen-panel");
 		const sample = el.createSvg("svg", { cls: "opc-ink-sample", attr: { viewBox: "0 0 300 56" } });
 		const path = sample.createSvg("path");
+		let grain: GrainSvg | null = null;
 		const draw = () => {
 			const now = this.host.settings();
 			const pts = Array.from({ length: 41 }, (_x, k) => ({ x: 20 + k * 6.5, y: 28 + Math.sin(k / 5) * 12, p: now.pressure ? 0.15 + 0.7 * Math.sin((k / 40) * Math.PI) : 0.5 }));
+			if (tool === "pencil") {
+				grain ??= new GrainSvg(sample);
+				grain.set(grainAreas(pts, Math.min(40, now.sizes[tool]), now.smoothing, !now.pressure), now.color, 1 / (el.win.devicePixelRatio || 1), 0, 0);
+				return;
+			}
 			path.setAttribute("d", strokePath(pts, tool, Math.min(40, now.sizes[tool]), now.smoothing, !now.pressure));
 			path.setAttribute("fill", now.color);
-			path.setAttribute("opacity", tool === "highlighter" ? "0.4" : tool === "pencil" ? "0.85" : "1");
+			path.setAttribute("opacity", tool === "highlighter" ? "0.4" : "1");
 		};
 		draw();
 

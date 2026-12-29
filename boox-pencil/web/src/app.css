@@ -502,3 +502,24 @@ input[type="color"] {
 	min-width: 40px;
 	height: 36px;
 }
+
+.app-check {
+	margin-top: 28px;
+}
+.app-ways {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+.app-report {
+	margin: 14px 0 0;
+	font-size: 13px;
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+/* No pointer trailing the pen on a screen that shows it late. */
+.is-boox * {
+	cursor: none !important;
+}

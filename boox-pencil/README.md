@@ -18,7 +18,8 @@ What each side lacks (tools must stay the same on both):
 | Pens, papers, page formats, linked pages, infinite zoom | yes | yes, same code |
 | Mind map, grids, 3D, reader, enhanced Markdown | yes | no (kept in the file) |
 | Pictures and PDFs of the vault | yes | no (kept in the file) |
-| Pencil with grain | no | only in the pencil test |
+| Pencil with grain | yes | yes, same code (the live stroke is the firmware's charcoal) |
+| Log to share with the pen's delays | Diagnostics → Debug log | Diagnosi, or the menu of a sheet |
 
 # Pencil test
 
@@ -40,5 +41,9 @@ The pencil works like those of Procreate ("Texturized" grain) and Krita ("Height
 belongs to the paper and stays still, pressure decides how deep the graphite goes into it.
 `PencilEngine`, `Paper`, `Stroke` and `PencilSettings` have no Android in them.
 
-Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `boox-pencil-apk`. Onyx's code only
+Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `foglio-infinito.apk`, not zipped. Onyx's code only
 runs on a real Boox. The app keeps nothing: closing it loses the drawing.
+
+Every build is signed with one test key, kept in the workflow's cache (`pencil-debug-key`). GitHub
+drops a cache that nobody used for a week: the build log then says `NEW KEY`, and the app has to be
+uninstalled first, which deletes its sheets. Tell the owner to send them to Obsidian before.

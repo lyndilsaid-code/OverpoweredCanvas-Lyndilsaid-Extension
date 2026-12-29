@@ -12,7 +12,10 @@
  *   point by point here instead, in full precision.
  */
 import type { Stroke } from "../../data/schema";
+import { stepAlpha, strokeGrain } from "../../geometry/grain";
 import { strokeOutline, unpack } from "../../geometry/ink";
+import { inkColor } from "../../geometry/ink-color";
+import { fillGrain } from "../drawing/grain";
 import type { Frame } from "../drawing/carriers";
 import { convertAxis } from "../../geometry/frames";
 
@@ -237,6 +240,14 @@ export function strokeGeom(s: Stroke): Geom {
 		minY = y - s.size / 2;
 		maxY = y + s.size / 2;
 	}
+	if (s.grain)
+		for (const ring of strokeGrain(s)[0]!)
+			for (let i = 0; i < ring.length; i += 2) {
+				minX = Math.min(minX, ring[i]!);
+				maxX = Math.max(maxX, ring[i]!);
+				minY = Math.min(minY, ring[i + 1]!);
+				maxY = Math.max(maxY, ring[i + 1]!);
+			}
 	g = { outline: flat, minX, minY, maxX, maxY, path: null };
 	geoms.set(s, g);
 	return g;
@@ -260,13 +271,10 @@ function tracePath(target: Path2D | CanvasRenderingContext2D, o: Float64Array, m
 const same = (v: number) => v;
 
 export function strokeOpacity(s: Stroke): number {
-	return s.opacity ?? (s.tool === "highlighter" ? 0.35 : s.tool === "pencil" ? 0.85 : 1);
+	return s.opacity ?? (s.tool === "highlighter" ? 0.35 : s.tool === "pencil" && !s.grain ? 0.85 : 1);
 }
 
-/** The default near-black ink reads as near-white in dark themes (as on the board). */
-export function inkColor(color: string, dark: boolean): string {
-	return dark && color.toLowerCase() === "#1e1e1e" ? "#e8e8e8" : color;
-}
+export { inkColor };
 
 /** Past this size on screen (px) a stroke is placed point by point (see the top). */
 const PRECISE_PX = 20000;
@@ -518,7 +526,18 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					g.setTransform(dpr, 0, 0, dpr, 0, 0);
 					const src = c.src;
 					const at = src ? (v: number, axis: 0 | 1) => (axis === 0 ? sx(convertAxis(src.f, src.x + v * src.s, src.to, 0)) : sy(convertAxis(src.f, src.y + v * src.s, src.to, 1))) : (v: number, axis: 0 | 1) => (axis === 0 ? ox + v * sk : oy + v * sk);
-					fillPrecise(g, geo.outline, at, w, h);
+					if (s.grain) {
+						const alpha = g.globalAlpha;
+						strokeGrain(s).forEach((rings, step) => {
+							g.globalAlpha = alpha * stepAlpha(step);
+							for (const ring of rings) fillPrecise(g, Float64Array.from(ring), at, w, h);
+						});
+					} else fillPrecise(g, geo.outline, at, w, h);
+					continue;
+				}
+				if (s.grain) {
+					g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
+					fillGrain(g, s, theme.dark, dpr * sk);
 					continue;
 				}
 				if (!geo.path) {

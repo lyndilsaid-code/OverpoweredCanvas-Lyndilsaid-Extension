@@ -33,10 +33,16 @@ await page.addInitScript(() => {
 		},
 		readLink: (u) => vault[u] ?? "",
 		writeLink: (u, t) => ((vault[u] = t), true),
-		share: () => {},
+		share: (name, data, type) => (window.shared = { name, type, text: new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) }),
+		events: () => "1.000 an event",
+		note: () => {},
 		fastInk: () => true,
 		ink: (s) => window.inkSaid.push(JSON.parse(s)),
 		refresh: () => {},
+		drawing: () => !!window.firmware,
+		report: () => "",
+		method: () => 1,
+		setMethod: () => {},
 		version: () => "0.3",
 	};
 });
@@ -88,6 +94,16 @@ await step("fast ink told", async () => {
 	await page.waitForTimeout(200);
 	const last = await page.evaluate(() => window.inkSaid.at(-1));
 	return last?.on && last.width > 0 && last.out.length > 1 ? "" : JSON.stringify(last);
+});
+await step("fast ink free over the sheet", async () => {
+	const { area, out } = await page.evaluate(() => window.inkSaid.at(-1));
+	// Points all over the sheet: most must be in no part left out (0.4 left out the whole sheet).
+	let free = 0;
+	for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+		const [x, y] = [area[0] + ((area[2] - area[0]) * i) / 10, area[1] + ((area[3] - area[1]) * j) / 10];
+		if (!out.some(([l, t, r, b]) => x >= l && x <= r && y >= t && y <= b)) free++;
+	}
+	return free > 60 ? "" : `${free} of 81 free: ${JSON.stringify(out)}`;
 });
 await step("a tap on the pen in use opens its panel", async () => {
 	await page.locator(".opc-ink-pen.is-active").click();
@@ -169,7 +185,10 @@ await step("a stroke past the sheet's edge asks for a new page", async () => {
 		return { left: x(s.x), right: x(s.x + s.width) };
 	});
 	const y = 330;
+	// As when the Boox draws the live stroke.
+	await page.evaluate(() => (window.firmware = true));
 	await pen([[box.right - 120, y], [box.right - 40, y + 10], [box.right + 40, y + 15]]);
+	await page.evaluate(() => (window.firmware = false));
 	await page.waitForTimeout(600);
 	return (await page.locator(".opc-paper-ask").count()) ? "" : `no question ${JSON.stringify(box)}`;
 });
@@ -237,6 +256,14 @@ if (process.env.NOTE) {
 		return wrong.length ? `${wrong.length} differences: ${wrong.slice(0, 8).join("; ")}` : "";
 	});
 }
+await step("the log is shared from the sheet's menu", async () => {
+	if (!(await page.locator(".app-bar:visible").count())) await page.locator(".app-item-main").first().click();
+	await page.waitForTimeout(300);
+	await page.locator('.app-bar button:visible').last().click();
+	await page.getByText("Condividi il log").click({ timeout: 2000 });
+	const s = await page.evaluate(() => window.shared);
+	return s?.type === "text/plain" && /^foglio-infinito-log-.*\.txt$/.test(s.name) && s.text.includes("an event") && s.text.includes("PAGINA") ? "" : JSON.stringify(s);
+});
 await browser.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

@@ -9,6 +9,7 @@
 import { inkHost } from "../../../src/modules/drawing/api";
 import type { DrawingSettings, PenTool } from "../../../src/modules/drawing/toolbar";
 import type { CanvasLike } from "../../../src/internals/types";
+import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { over } from "./obsidian";
 
 export interface NativeInk {
@@ -18,6 +19,17 @@ export interface NativeInk {
 	ink(state: string): void;
 	/** The page changed without the pen (undo, a button): the fast ink on screen gives way to it. */
 	refresh(): void;
+	/** The fast ink is drawing now: the page need not draw the stroke under the pen. */
+	drawing(): boolean;
+	/** What was measured since the app started, a line for each thing. */
+	report(): string;
+	/** The last events, a line for each. */
+	events(): string;
+	/** Adds a line to them. */
+	note(text: string): void;
+	/** How the fast ink is done: 0 = off, 1 and 2 = two ways to compare. */
+	method(): number;
+	setMethod(way: number): void;
 }
 export interface InkState {
 	on: boolean;
@@ -34,12 +46,21 @@ export interface InkState {
 const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
-const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-paper-sel, .notice";
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .notice";
 
 const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
 
 export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
 	if (!native?.ink) return;
+	// The Boox's screen takes long to show a change: less to draw while the sheet moves.
+	if (native.fastInk?.()) {
+		slowScreen.movingDpr = 0.75;
+		slowScreen.frameMs = 70;
+		inkHost.shownElsewhere = () => native.drawing?.() ?? false;
+		inkHost.noRing = true;
+		document.body.addClass("is-boox");
+		inkHost.onShape = () => window.setTimeout(() => native.refresh?.(), 60);
+	}
 	let last = "";
 	const state = (): InkState => {
 		const c = canvas();
@@ -54,8 +75,12 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			const r = el.getBoundingClientRect();
 			return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));
 		};
-		const out = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
-		return { on: true, area: box(c.wrapperEl), out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color };
+		const area = box(c.wrapperEl);
+		const size = ([l, t, r, b]: number[]) => (r! - l!) * (b! - t!);
+		const bars = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
+		// A layer as large as the sheet is no bar: left out, the fast ink would draw nowhere (as in 0.3 and 0.4).
+		const out = bars.filter((b) => size(b) < size(area) / 2);
+		return { on: true, area, out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color };
 	};
 	const tell = () => {
 		const now = JSON.stringify(state());

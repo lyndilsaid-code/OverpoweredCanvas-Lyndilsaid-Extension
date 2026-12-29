@@ -29,7 +29,8 @@ import { paperModule } from "../../../src/modules/paper";
 import { sanitizeSettings } from "../../../src/settings/settings";
 import { BoardView } from "./board";
 import { type AppFile, files, native } from "./files";
-import { startInkBridge, watchSurfaces } from "./ink-bridge";
+import { startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
+import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { say } from "./texts";
 
@@ -178,6 +179,8 @@ function drawHome(): void {
 		main.addEventListener("click", () => openSheet(file));
 		button(item, "ellipsis-vertical", say("send"), (el) => exchangeMenu(file, el, true));
 	}
+	const fast = native as unknown as Partial<NativeInk>;
+	if (fast.fastInk?.()) button(homeEl, "gauge", say("check"), () => speedCheck(fast), say("check")).addClass("app-check");
 	homeEl.createEl("p", { cls: "app-version", text: `${native.version()} · WebView ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? "?"}` });
 }
 
@@ -191,6 +194,10 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 	}
 	menu.addItem((i) => i.setTitle(say("sendNew")).setIcon("file-plus-2").onClick(() => sendNew(file)));
 	menu.addItem((i) => i.setTitle(say("share")).setIcon("share-2").onClick(() => native.share(file.name, toBase64(files.read(file)), "application/json")));
+	if (!manage && (native as unknown as Partial<NativeInk>).fastInk?.()) {
+		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(say("shareLog")).setIcon("gauge").onClick(shareLog));
+	}
 	if (manage) {
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(say("rename")).setIcon("pencil").onClick(() => rename(file)));
@@ -323,6 +330,70 @@ function sendNew(file: AppFile): void {
 	native.saveAs(file.name, text);
 }
 
+/** Pauses of the page longer than this (ms) are felt under the pen. */
+const PAUSE = 80;
+const pauses: number[] = [];
+function watchPauses(): void {
+	try {
+		new PerformanceObserver((l) => {
+			for (const e of l.getEntries()) {
+				if (e.duration < PAUSE) continue;
+				pauses.push(e.duration);
+				(native as unknown as Partial<NativeInk>).note?.(`pagina occupata ${Math.round(e.duration)} ms`);
+			}
+		}).observe({ entryTypes: ["longtask"] });
+	} catch {
+		// This WebView does not measure them.
+	}
+}
+
+/** In Italian on purpose: it is for the owner and for whoever repairs the app. */
+function report(): string {
+	const fast = native as unknown as Partial<NativeInk>;
+	const s = slowScreen;
+	const ms = (v: number) => `${Math.round(v)} ms`;
+	return [
+		`Foglio infinito ${native.version()}, WebView ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? "?"}, ${new Date().toLocaleString("it")}`,
+		`Schermo ${Math.round(innerWidth * devicePixelRatio)} x ${Math.round(innerHeight * devicePixelRatio)}, app aperta da ${Math.round(performance.now() / 1000)} s`,
+		fast.report?.() ?? "",
+		"",
+		"PAGINA",
+		`Foglio ridisegnato ${s.frames} volte: in media ${ms(s.total / Math.max(1, s.frames))}, massimo ${ms(s.longest)}`,
+		`Pause della pagina oltre ${PAUSE} ms: ${pauses.length}${pauses.length ? `, la più lunga ${ms(Math.max(...pauses))}` : ""}`,
+	].join("\n");
+}
+function shareLog(): void {
+	const events = (native as unknown as Partial<NativeInk>).events?.() ?? "";
+	const now = new Date();
+	const two = (v: number) => String(v).padStart(2, "0");
+	const name = `foglio-infinito-log-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.txt`;
+	native.share(name, toBase64(`${report()}\n\nEVENTI (secondi dall'avvio)\n${events}\n`), "text/plain");
+}
+
+/** What the Boox measured, and the two ways of the fast ink to compare. */
+function speedCheck(fast: Partial<NativeInk>): void {
+	const m = new Modal(app);
+	m.setTitle(say("check"));
+	const draw = () => {
+		m.contentEl.empty();
+		m.contentEl.createEl("p", { text: say("checkText") });
+		const row = m.contentEl.createDiv({ cls: "app-ways" });
+		row.createSpan({ text: say("inkWay") });
+		for (const [way, key] of [[1, "way1"], [2, "way2"], [0, "way0"]] as const) {
+			const b = row.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.method?.() === way);
+			b.addEventListener("click", () => {
+				fast.setMethod?.(way);
+				window.setTimeout(draw, 150);
+			});
+		}
+		button(m.contentEl, "share-2", say("shareLog"), shareLog, say("shareLog")).addClass("mod-cta");
+		m.contentEl.createEl("pre", { cls: "app-report", text: report() });
+	};
+	draw();
+	m.open();
+}
+
 /** What the Android side calls back. */
 const host = {
 	/** A note chosen in Android's file chooser, or handed over by another app. */
@@ -387,6 +458,7 @@ async function start(): Promise<void> {
 	const modules = await startModules();
 	watchSurfaces();
 	const canvas = () => (view.file ? (view.canvas as unknown as CanvasLike) : null);
+	watchPauses();
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
 	drawHome();
 	(native as { ready?(): void }).ready?.();

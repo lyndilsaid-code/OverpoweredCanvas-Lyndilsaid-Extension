@@ -6,13 +6,25 @@ android {
     namespace "com.lyndilsaid.matita"
     compileSdk 35
 
+    signingConfigs {
+        debug {
+            // The same key for every build, or Android refuses an update.
+            def key = new File(System.getProperty("user.home"), ".android/debug.keystore")
+            if (key.exists()) {
+                storeFile key
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
+        }
+    }
     defaultConfig {
         applicationId "com.lyndilsaid.matita"
         // Android 9: also the older Boox tablets (Max 3).
         minSdk 28
         targetSdk 34
-        versionCode 3
-        versionName "0.3"
+        versionCode 6
+        versionName "0.5"
         ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
     }
     compileOptions {
