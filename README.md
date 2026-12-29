@@ -707,8 +707,13 @@ kept in the same note, in a hidden comment section at its end, so the note's own
 **General index**: the note's headings under one another with their page numbers; a tap goes there.
 **Text presets** (off by default, the open book on the bar, each with a small picture): Book (headings, plain paragraphs,
 symbols at the edge, then bullets), Scientific paper, Numbered manual (1.2.3), Colored lines, Textbook, Essay, Light notes
-and Deep outlines make an outline read like a book instead of drifting right, only on screen; what a line has of its own
-stays above the preset. **Headings of what goes on below** (in
+Deep outlines and **Flowing text** (long lines run on as real paragraphs, opened by their title in bold; short lines stay
+a list; too long branches are parted) make an outline read like a book instead of drifting right, only on screen; what a line has of its own
+stays above the preset. **One paragraph** (Convert these lines): the children of a line, whatever their level, run on as
+one paragraph, under the line or opened by it in bold. Missing full stops and capitals are only shown (after a page link
+the first word takes the capital; a link that is a word stays as written), so the note's lines and links never change:
+hold a word to select text across the sentences, tap a sentence to pick its line, **Back to text** in the part's menu
+undoes it. **Headings of what goes on below** (in
 the converted parts' options) chooses whether those headings go on under the section's heading or start again from H1.
 Windows (index, symbols, menus) stay inside the screen and move by their top bar and resize from their corner; the
 index keeps the headings' colors; a **Justify** button on the bar; **This line alone** can also show the line **as a
@@ -1130,7 +1135,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
-| (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **This line alone** in a line's tools |
+| (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **One paragraph** under Convert these lines (hold a word: select text, tap a sentence: its line); **This line alone** in a line's tools |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |

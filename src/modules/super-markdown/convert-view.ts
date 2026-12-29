@@ -7,6 +7,7 @@
  */
 import { setIcon, type Component } from "obsidian";
 import type { MdBlock } from "./blocks";
+import { capAt, endMark, isReference, startsAnew } from "./paragraph";
 import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, mermaidOf, motherTree, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvKind, type ConvNode, type ConvStyle } from "./convert";
 
 export interface ConvRenderHost {
@@ -53,6 +54,37 @@ export class ConvView {
 		this.el.remove();
 	}
 
+	/** A line as a sentence: the full stop it misses, its first word's capital (drawn only: the text stays the note's). */
+	private sentence(el: HTMLElement, before: string | null): string {
+		const doc = el.ownerDocument;
+		const walk = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+		const own: Text[] = [];
+		let word: HTMLElement | null = null;
+		for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) {
+			if (n.parentElement?.closest(".opc-smd-conv-link")) continue;
+			const a = n.parentElement?.closest<HTMLElement>("a");
+			// A link to a page before the sentence is passed over; one that is a word of it stays as written.
+			if (a && isReference(a.dataset.href ?? a.getAttribute("href") ?? "", a.textContent ?? "")) continue;
+			if (a && !own.some((x) => /[\p{L}\p{N}]/u.test(x.data))) word ??= a;
+			own.push(n);
+		}
+		const text = own.map((n) => n.data).join("");
+		if (!text.trim()) return before ?? "";
+		const first = own.find((n) => /[\p{L}\p{N}]/u.test(n.data));
+		const cap = first && !word && startsAnew(before) ? capAt(first.data) : null;
+		if (first && cap) {
+			const rest = first.splitText(cap[0]);
+			rest.splitText(cap[1] - cap[0]);
+			const span = doc.createElement("span");
+			span.className = "opc-smd-cap";
+			rest.replaceWith(span);
+			span.appendChild(rest);
+		}
+		const end = endMark(text);
+		if (end) el.dataset.end = end;
+		return text + end;
+	}
+
 	/** Draws the part (again): blocks [from, to) of the note, in its kind and style. `em`: the note's text size (px). */
 	async build(host: ConvRenderHost, blocks: readonly MdBlock[], from: number, to: number, style: ConvStyle, em: number, colors: readonly string[], key: string, avail: number, mother?: number, open: ReadonlySet<number> = new Set()): Promise<void> {
 		for (const o of this.owners) o.unload();
@@ -72,7 +104,7 @@ export class ConvView {
 		// Levels past the depth, and branches cut on their own, go on after the part (only the view changes).
 		const cellOf = (i: number) => this.conv.cells?.[cellKey(blocks, i)];
 		// A line's children: they hang from a box of the mother's text (not for the column table: only the children, as columns).
-		const whole = mother !== undefined && blocks[mother] && kind !== "columns" ? motherTree(convTree(blocks, from, to), mother) : convTree(blocks, from, to);
+		const whole = mother !== undefined && blocks[mother] && kind !== "columns" && kind !== "para" ? motherTree(convTree(blocks, from, to), mother) : convTree(blocks, from, to);
 		// A Mermaid chart shows every line under it, so nothing goes on after it (23 Dec: the lines showed
 		// again under the chart, as boxes).
 		const pruned = kind === "mermaid" ? { tree: whole, cuts: [] as number[], rest: new Map<number, number>() } : pruneTree(whole, kind === "columns" ? 0 : style.depth, (i) => !!cellOf(i)?.cut);
@@ -89,7 +121,7 @@ export class ConvView {
 		const colorOfNode = (n: ConvNode, column?: number) => (family ? pick(family.get(n.i) ?? 0) : pick(column ?? n.depth - base));
 		const colorOf = (depth: number) => pick(depth - base);
 		/** Deeper levels a little smaller (not in the column table, whose lines are a list). */
-		const shrinks = style.shrink && kind !== "columns" && kind !== "zgrid";
+		const shrinks = style.shrink && kind !== "columns" && kind !== "zgrid" && kind !== "para";
 		const waits: Promise<void>[] = [];
 		const box = (parent: HTMLElement, n: ConvNode, cls = "", column?: number) => {
 			const b = blocks[n.i]!;
@@ -198,6 +230,29 @@ export class ConvView {
 			this.inner.style.height = `${Math.ceil(d.height)}px`;
 			this.width = Math.ceil(d.width);
 			this.height = Math.ceil(d.height);
+			return;
+		}
+		if (kind === "para") {
+			// 29 Dec (session 8): every line of the part a sentence of one paragraph.
+			const list = allNodes(tree).filter((n) => n.i >= 0);
+			const els = list.map((n, k) => {
+				if (k) this.inner.appendText(" ");
+				return box(this.inner, n, ` is-sentence${n.i === from && tree.i === from && style.lead === "bold" && list.length > 1 ? " is-lead" : ""}`);
+			});
+			this.inner.style.width = `${avail}px`;
+			await Promise.all(waits);
+			let before: string | null = null;
+			for (const el of els) {
+				// A table, code, a formula or a picture alone stands between the sentences.
+				if (el.querySelector("table, pre, .math-block, mjx-container[display], blockquote") || (!el.textContent?.trim() && el.querySelector("img, .internal-embed"))) {
+					el.addClass("is-apart");
+					before = null;
+					continue;
+				}
+				before = this.sentence(el, before);
+			}
+			this.width = Math.ceil(avail);
+			this.height = Math.ceil(this.inner.offsetHeight);
 			return;
 		}
 		const tops = tree.i < 0 ? tree.children : [tree];

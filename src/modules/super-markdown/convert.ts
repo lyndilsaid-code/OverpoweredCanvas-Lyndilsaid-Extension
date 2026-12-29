@@ -17,7 +17,7 @@ import type { MdBlock } from "./blocks";
 import { blockAnchor, resolveAnchor, type InkAnchor } from "./ink";
 import { subtreeEnd } from "./outline-edit";
 
-export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "zgrid", "mermaid"] as const;
+export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "zgrid", "mermaid", "para"] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
 /**
  * 23 Dec (session 7): conversions that draw nothing of their own, only change how the lines look:
@@ -75,6 +75,8 @@ export interface ConvStyle {
 	heads: "next" | "top";
 	/** 23 Dec (session 12b), zoom grid: a box's sub-grid shows once zoomed in on it, by its button, or small under its text. */
 	reveal: ZgReveal;
+	/** 29 Dec (session 8), one paragraph: the mother line above it as it is, or opening it in bold. */
+	lead: "line" | "bold";
 }
 
 /** How a zoom grid part shows a box's sub-grid (as the zoom grid view's choice). */
@@ -90,7 +92,7 @@ export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "
 export type RestMode = (typeof REST_MODES)[number];
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", backMark: "", heads: "next", reveal: "zoom" } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", backMark: "", heads: "next", reveal: "zoom", lead: "line" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -103,6 +105,7 @@ export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	grid: { ...COMMON, boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit" },
 	zgrid: { ...COMMON, boxWidth: 12, gapX: 0, gapY: 0, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1, perRow: 4, shrink: false },
 	mermaid: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
+	para: { ...COMMON, boxWidth: 60, gapX: 0, gapY: 0, shape: "plain", line: "straight", colors: false, paint: "text", fit: "fit", shrink: false, start: "margin" },
 };
 
 /** A level's text size when deeper levels shrink step by step (times the part's). */
@@ -188,6 +191,7 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (typeof r.linkMark === "string" && r.linkMark.length <= 40) out.linkMark = r.linkMark;
 	if (typeof r.backMark === "string" && r.backMark.length <= 40) out.backMark = r.backMark;
 	if (r.heads === "next" || r.heads === "top") out.heads = r.heads;
+	if (r.lead === "line" || r.lead === "bold") out.lead = r.lead;
 	if (ZG_REVEALS.includes(r.reveal as ZgReveal)) out.reveal = r.reveal as ZgReveal;
 	return out;
 }
@@ -279,7 +283,9 @@ export function convRanges(blocks: readonly MdBlock[], convs: readonly Conv[], s
 		if (conv.target === "children") {
 			last = Math.max(last, subtreeEnd(blocks, at) - 1);
 			if (last <= at) continue;
-			found.push({ conv, from: at + 1, to: last + 1, mother: at });
+			// A paragraph that she opens in bold takes her in.
+			if (conv.kind === "para" && conv.opts?.lead === "bold") found.push({ conv, from: at, to: last + 1 });
+			else found.push({ conv, from: at + 1, to: last + 1, mother: at });
 			continue;
 		}
 		found.push({ conv, from: at, to: last + 1 });
