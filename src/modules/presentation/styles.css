@@ -1155,6 +1155,68 @@ body.opc-mod-presentation .opc-toc-sep-arrow svg {
 	height: var(--icon-size);
 	stroke-width: var(--icon-stroke);
 }
+/* A double line (29 Dec): two of the grid's own lines, from border to border, a little apart. */
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double {
+	--opc-double: calc(var(--opc-zg-line, 2px) + max(3px, var(--opc-zg-line, 2px) * 1.2));
+	position: relative;
+	z-index: 1;
+	flex: 0 0 auto;
+	align-self: stretch;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
+	border: 0 var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	background-color: var(--background-secondary);
+}
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double.is-along-row {
+	width: calc(var(--opc-double) + var(--opc-zg-line, 2px));
+	box-sizing: border-box;
+	border-width: 0 var(--opc-zg-line, 2px);
+}
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double.is-along-col {
+	height: calc(var(--opc-double) + var(--opc-zg-line, 2px));
+	box-sizing: border-box;
+	border-width: var(--opc-zg-line, 2px) 0;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-block.is-sep-block:has(> .is-double) {
+	flex: 0 0 auto;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-row > .opc-toc-block.is-sep-block:only-child:has(> .is-double) {
+	flex: 1 1 auto;
+	flex-direction: column;
+}
+/* Easy to press, however thin. */
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-double::after {
+	content: "";
+	position: absolute;
+	inset: -8px;
+}
+/* The panels fill the grid: no room left empty beside a double line. */
+body.opc-mod-presentation .opc-toc .has-doubles :is(.opc-toc-split, .opc-toc-block:not(.is-sep-block)) > :is(.opc-toc-split, .opc-toc-cell:not(.is-sep)) {
+	flex: 1 1 auto;
+}
+body.opc-mod-presentation .opc-toc.is-dividing .opc-toc-sheet {
+	cursor: crosshair;
+	touch-action: none;
+}
+body.opc-mod-presentation .opc-toc.is-dividing .opc-toc-sheet .opc-toc-cell {
+	cursor: crosshair;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-line-guide {
+	position: absolute;
+	z-index: 30;
+	height: 8px;
+	transform: translateY(-50%);
+	border: solid var(--interactive-accent);
+	border-width: 3px 0;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-line-guide.is-down {
+	width: 8px;
+	transform: translateX(-50%);
+	border-width: 0 3px;
+}
 /* A long card wraps at the grid's widest row. */
 body.opc-mod-presentation .opc-toc .opc-toc-card.is-wrapped {
 	width: var(--opc-wrap-width) !important;
@@ -1855,6 +1917,16 @@ body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-cell {
 	border-width: var(--opc-zg-inner);
 	border-color: var(--opc-toc-group, var(--color-accent));
+}
+/* A group between double lines: in a cell of the grid's lines, as a group of the grid. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames .opc-toc-split.is-subgroup.is-cell-group {
+	position: relative;
+	padding: 14px calc(4px + var(--opc-zg-inner)) calc(4px + var(--opc-zg-inner)) 4px;
+	border: var(--opc-zg-line, 2px) var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames .opc-toc-split.is-subgroup.is-cell-group::before {
+	inset: 4px;
 }
 /* A sub-group stands inside its group, clear of the group's line, which stays whole (29 Dec). */
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-split.is-subgroup:not(.is-plain-group) {

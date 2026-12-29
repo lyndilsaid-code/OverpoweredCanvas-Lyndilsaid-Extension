@@ -1194,6 +1194,22 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.lines.title",
+			body: "tut.gp.lines.body",
+			task: "tut.gp.lines.task",
+			touch: "tut.gp.lines.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-toc.is-dividing"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-toc.is-dividing")) gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double")?.click();
+				await rt.wait(1000);
+				// Off again: the next steps drag grids.
+				if (gpEl(rt)?.querySelector(".opc-toc.is-dividing")) gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double")?.click();
+				await rt.wait(200);
+			},
+		},
+		{
 			title: "tut.gp.page.title",
 			body: "tut.gp.page.body",
 			task: "tut.gp.page.task",

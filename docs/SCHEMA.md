@@ -70,6 +70,8 @@ interface OpcRoot {                       // file root "x-opc"
   tocLayouts?: Record<string, {           // Table of contents, free arrangement: parent card id (or
     rows: { id: string; tree: TocTree; stack?: true; color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number; card?: string; plain?: true }[][];
                                           // (plain: no group, only cards sharing one cell: no outline, color or name)
+                                          // Cells "sep:<id>" are separators (`tocSeparators`); "sep:=<id>" double lines, drawn
+                                          // with the grid's own lines, with no entry in `tocSeparators`
                                           // ("page:<id>", "page:" = main page's top level). Outline: color = canvas color
                                           // "1"–"6", theme slot "7"–"32" or "#rrggbb"; width / radius px (absent: settings)
   }>;                                     // → rows of cells; a block is one cell or a cell group (outline color

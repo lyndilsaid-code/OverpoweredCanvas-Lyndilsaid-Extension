@@ -116,6 +116,7 @@ export class GridPagesView {
 	private readonly sizing = new Map<string, number>();
 	private readonly pickedGrids = new Set<string>();
 	private selecting = false;
+	private dividing = false;
 	private active = "";
 	private zoom = 1;
 	/** The page point at the stage's top left. */
@@ -399,6 +400,7 @@ export class GridPagesView {
 				head: (el) => this.headTools(el, id),
 				cell: (el, card, children) => this.cellTools(el, card, children),
 				select: () => this.setSelecting(!this.selecting),
+				divide: () => this.setDividing(!this.dividing),
 				cells: () => this.options().cells,
 				order: () => this.colorNumber(id),
 			},
@@ -406,6 +408,7 @@ export class GridPagesView {
 		view.element().dataset.grid = id;
 		view.paneAt = (x, y, from) => this.gridAt(x, y, from);
 		if (this.selecting) view.setSelecting(true);
+		if (this.dividing) view.setDividing(true);
 		this.views.set(id, view);
 		this.watcher.observe(view.sheetElement());
 	}
@@ -1434,11 +1437,21 @@ export class GridPagesView {
 
 	private setSelecting(on: boolean): void {
 		if (on && this.inking) inkHost.api?.stop(this.canvas);
+		if (on && this.dividing) this.setDividing(false);
 		this.selecting = on;
 		this.pickedGrids.clear();
 		for (const v of this.views.values()) v.setSelecting(on);
 		this.el.toggleClass("is-selecting", on);
 		this.apply();
+		this.renderBar();
+	}
+
+	/** Double lines: a stroke over any grid draws one. The lasso and the pen rest meanwhile. */
+	private setDividing(on: boolean): void {
+		if (on && this.inking) inkHost.api?.stop(this.canvas);
+		if (on && this.selecting) this.setSelecting(false);
+		this.dividing = on;
+		for (const v of this.views.values()) v.setDividing(on);
 		this.renderBar();
 	}
 
@@ -1582,6 +1595,7 @@ export class GridPagesView {
 		if (this.inking) return api.stop(this.canvas);
 		if (api.active(this.canvas)) api.stop(this.canvas);
 		if (this.selecting) this.setSelecting(false);
+		if (this.dividing) this.setDividing(false);
 		this.closePicker();
 		this.abort?.();
 		this.inking = true;
@@ -1739,6 +1753,7 @@ export class GridPagesView {
 		if (e.key === "Escape") {
 			if (this.picker) this.closePicker();
 			else if (this.selecting) this.setSelecting(false);
+			else if (this.dividing) this.setDividing(false);
 			else this.close();
 		} else if (mod && e.key.toLowerCase() === "z") this.views.get(this.active)?.undo(e.shiftKey);
 		else if (e.key === "PageDown" || e.key === "PageUp") this.turnTo(this.currentSheet() + (e.key === "PageDown" ? 1 : -1));
