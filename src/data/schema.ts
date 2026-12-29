@@ -94,7 +94,8 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 
 /** How a mind map is arranged (auto layout); "right"/"left" are logical (mirrored in RTL). */
 /** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
-export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "org", "chain-down", "chain-right", "chain-left", "snake", "table", "mix"] as const;
+export const IMAP_SECTORS = ["off", "light", "medium", "strong"] as const;
+export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "organic", "fan", "shelves", "org", "chain-down", "chain-right", "chain-left", "snake", "table", "mix"] as const;
 
 /** One way to show a saved view: its branch's layout and whether it is shown alone or only the rest hidden. */
 export interface ImapViewLook {
@@ -217,6 +218,8 @@ export interface OpcRoot {
 	imapShape?: (typeof IMAP_SHAPES)[number];
 	/** Infinite mind map: each level's size against the level above, for cards without a size of their own (absent = 1). */
 	imapRatio?: number;
+	/** Infinite mind map, organic layout: how strongly whole branches shrink round their card, to be opened by zooming (absent = "medium"). */
+	imapSectors?: (typeof IMAP_SECTORS)[number];
 	/** Infinite mind map: saved views (a branch shown alone), in the order saved. See infinite-map/views.ts. */
 	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */

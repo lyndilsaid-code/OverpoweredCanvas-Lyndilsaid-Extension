@@ -51,7 +51,8 @@ import { ViewsModal } from "./views-modal";
 import { wireMap, wireProblems, type Problem } from "./wires";
 import { branchMarkdown, textEdits } from "./as-text";
 import { superMdHost, type TextSheets } from "../super-markdown/api";
-import type { ImapView, ImapViewLook } from "../../data/schema";
+import { IMAP_SECTORS, type ImapView, type ImapViewLook } from "../../data/schema";
+import type { Sectors } from "./organic";
 
 /** A group is shown as its name: a box of this size (card units). */
 const GROUP_BOX = { w: 260, h: 64 };
@@ -173,6 +174,8 @@ interface Wire {
 	k: number;
 	/** A special layout's connector: its points on screen. */
 	pts?: [number, number][];
+	/** `pts` follow a curve. */
+	smooth?: boolean;
 }
 
 /** A place between two siblings (or before the first, after the last), on screen. */
@@ -369,6 +372,16 @@ export class InfiniteMap {
 		this.request();
 	}
 
+	/** How strongly the organic layout shrinks whole branches round their card. */
+	private sectors(): Sectors {
+		return this.gridMode() ? "off" : (this.ctx.data.root(this.canvas).get().imapSectors ?? "medium");
+	}
+
+	/** Whether some branch is laid out as organic, where sectors count. */
+	private organic(): boolean {
+		return [...this.items.values()].some((it) => it.style === "organic");
+	}
+
 	/** This map's layout (its own, else the settings'). */
 	shape(): MapShape {
 		return this.ctx.data.root(this.canvas).get().imapShape ?? this.host.settings().shape;
@@ -474,6 +487,21 @@ export class InfiniteMap {
 						this.refreshAll();
 					}),
 			);
+		if (this.organic() && !this.gridMode()) {
+			menu.addSeparator();
+			addSubmenu(menu, t("infiniteMap.sectors"), "scaling", (m) => {
+				for (const s of IMAP_SECTORS)
+					m.addItem((i) =>
+						i
+							.setTitle(t(s === "off" ? "infiniteMap.sectors.off" : `infiniteMap.auto.${s}`))
+							.setChecked(s === this.sectors())
+							.onClick(() => {
+								mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ imapSectors: s === "medium" ? undefined : s }));
+								this.refreshAll();
+							}),
+					);
+			});
+		}
 		menu.showAtPosition({ x, y });
 	}
 
@@ -1017,6 +1045,7 @@ export class InfiniteMap {
 				f,
 				dir: extra.mapDir ?? "right",
 				kids: folded.has(id) || hidden.has(id) ? [] : (kidsOf.get(id) ?? []),
+				...(extra.mapScale !== undefined || grid ? { sized: true } : {}),
 				...(extra.mapHang ? { hang: extra.mapHang } : {}),
 			});
 		}
@@ -1150,7 +1179,11 @@ export class InfiniteMap {
 			this.placed = laid.placed;
 			this.cells = laid.cells;
 			this.frames = laid.frames;
-		} else this.placed = layoutTree(items, roots);
+		} else {
+			this.placed = layoutTree(items, roots, this.sectors());
+			// The organic layout picks the ways itself.
+			for (const [id, p] of this.placed) if (p.smooth) items.get(id)!.dir = p.dir;
+		}
 		// The card the view is held on left the map (an empty new card dropped, an undo, a card
 		// moved away in another pane): the view stays where it is, held on a card still there.
 		// Before 0.50.1 it jumped back to the start of the map.
@@ -1318,7 +1351,13 @@ export class InfiniteMap {
 			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * w.k));
 			g.beginPath();
 			g.moveTo(ax, ay);
-			if (w.pts) for (const [x, y] of w.pts.slice(1)) g.lineTo(x, y);
+			if (w.pts && w.smooth && w.pts.length > 2) {
+				// Round through the middle of each piece: a true curve at any zoom.
+				const q = w.pts;
+				for (let i = 1; i < q.length - 2; i++) g.quadraticCurveTo(q[i]![0], q[i]![1], (q[i]![0] + q[i + 1]![0]) / 2, (q[i]![1] + q[i + 1]![1]) / 2);
+				const [c, e] = [q[q.length - 2]!, q[q.length - 1]!];
+				g.quadraticCurveTo(c[0], c[1], e[0], e[1]);
+			} else if (w.pts) for (const [x, y] of w.pts.slice(1)) g.lineTo(x, y);
 			else if (edges === "straight") g.lineTo(bx, by);
 			else if (edges === "elbow") {
 				// Right angles, the corners rounded a little (as the board's own connectors).
@@ -1402,7 +1441,7 @@ export class InfiniteMap {
 			const [ax0, ay0] = pts[0]!;
 			const [bx0, by0] = pts[pts.length - 1]!;
 			const mid = pts[Math.floor((pts.length - 1) / 2)]!;
-			return { id, ax: ax0, ay: ay0, bx: bx0, by: by0, mx: mid[0], my: mid[1], across, k: c.k, pts };
+			return { id, ax: ax0, ay: ay0, bx: bx0, by: by0, mx: mid[0], my: mid[1], across, k: c.k, pts, smooth: p.smooth };
 		}
 		let [ax, ay, bx, by] = this.edgeEnds(p, pp, c, q);
 		if (p.from) {
@@ -2991,6 +3030,9 @@ export class InfiniteMap {
 	/** A card's own size against its mother's (what `mapScale` keeps), also under a table card. */
 	private ownScale(id: string): number {
 		const n = this.canvas.nodes.get(id);
+		const p = this.placed.get(id);
+		// In a sector the layout itself chose it.
+		if (p?.smooth) return p.f;
 		return clampScale((n ? this.ctx.data.node(n).get().mapScale : undefined) ?? this.ctx.data.root(this.canvas).get().imapRatio ?? 1);
 	}
 
@@ -2998,7 +3040,7 @@ export class InfiniteMap {
 		const n = this.canvas.nodes.get(id);
 		const v = clampScale(f);
 		// Without a size of its own a card takes the map's, which is not always 100%.
-		const plain = (this.ctx.data.root(this.canvas).get().imapRatio ?? 1) === 1 && Math.abs(v - 1) < 1e-4;
+		const plain = (this.ctx.data.root(this.canvas).get().imapRatio ?? 1) === 1 && Math.abs(v - 1) < 1e-4 && !(this.organic() && this.sectors() !== "off");
 		if (n) this.ctx.data.node(n).set({ mapScale: plain ? undefined : v });
 	}
 

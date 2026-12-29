@@ -13,6 +13,7 @@
 */
 
 import { IMAP_SHAPES } from "../../data/schema";
+import { layoutOrganic, type Sectors } from "./organic";
 
 export type MapDir = "right" | "left" | "up" | "down";
 
@@ -31,6 +32,10 @@ export interface MapItem {
 	hang?: Hang;
 	/** Its children are placed in a special layout (fishbone, timeline…) instead of by direction. */
 	style?: MapStyle;
+	/** Its direction was picked by hand (the organic layout chooses the others). */
+	fixed?: boolean;
+	/** Its size was set by hand. */
+	sized?: boolean;
 }
 
 /** A branch on a piece of the connector to sibling `on`: 0 out of the parent, 1 the stem, 2 into `on`. */
@@ -70,6 +75,8 @@ export interface Placed {
 	stem?: number;
 	/** A child of a special layout: its connector as points from the parent to it (parent units). */
 	path?: [number, number][];
+	/** `path` follows a curve: drawn round, not in straight pieces. */
+	smooth?: boolean;
 }
 
 /** The map's own frame: roots are placed in it. */
@@ -201,7 +208,7 @@ function hangBox(h: { p: Placed; hang: Hang }, host: Placed, ax: number, ay: num
  * Lays the map out: every card's place in its parent's units and the box of its branch. Roots are
  * stacked top to bottom in the map's frame. Cycles and unknown ids are skipped.
  */
-export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly string[]): Map<string, Placed> {
+export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly string[], sectors: Sectors = "off"): Map<string, Placed> {
 	const out = new Map<string, Placed>();
 	const busy = new Set<string>();
 
@@ -210,6 +217,14 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 		if (!it || busy.has(id) || out.has(id)) return null;
 		busy.add(id);
 		const f = parent === WORLD ? 1 : clampScale(it.f);
+		if (it.style === "organic") {
+			const r = layoutOrganic(items, id, parent === WORLD ? null : it.dir, sectors);
+			for (const [k, p] of r.placed) if (!out.has(k)) out.set(k, p);
+			const placed: Placed = { parent, x: 0, y: 0, f, sub: r.sub, w: it.w, h: it.h, dir: it.dir, kids: r.kids };
+			out.set(id, placed);
+			busy.delete(id);
+			return placed;
+		}
 		const sub: Box = { minX: 0, minY: 0, maxX: it.w, maxY: it.h };
 		const placedKids: string[] = [];
 		const groups: Record<MapDir, { id: string; p: Placed }[]> = { right: [], left: [], up: [], down: [] };
@@ -392,7 +407,7 @@ export function layoutTree(items: ReadonlyMap<string, MapItem>, roots: readonly 
 }
 
 /** Layouts that place a card's children in a figure of their own instead of by direction. */
-export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
+export const SPECIAL_SHAPES = ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "organic", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as const;
 export type MapStyle = (typeof SPECIAL_SHAPES)[number];
 export const isSpecial = (s: string | undefined): s is MapStyle => !!s && (SPECIAL_SHAPES as readonly string[]).includes(s);
 
@@ -905,12 +920,13 @@ export function afterForDir(siblings: readonly { id: string; dir: MapDir }[], di
  * - vertical: the same above and below;
  * - compact (pseudo-radial): branches in every direction, each one wherever the map stays smallest
  *   (not all at the same distance, they may go toward other branches), at every level;
+ * - organic: a radial map with curved branches, each slid into the free room nearest its card (see organic.ts);
  * - mix: for every card the small layout that suits its own branches (see mixShapes).
  */
 export const MAP_SHAPES = IMAP_SHAPES;
 export type MapShape = (typeof IMAP_SHAPES)[number];
 /** In the order of the menus: the mix, which picks among the others, first. */
-export const MENU_SHAPES: readonly MapShape[] = ["mix", ...IMAP_SHAPES.filter((s) => s !== "mix")];
+export const MENU_SHAPES: readonly MapShape[] = ["organic", "mix", ...IMAP_SHAPES.filter((s) => s !== "mix" && s !== "organic")];
 
 /** The way branches grow first in a layout (new branches, folded ones). */
 export function shapeBase(shape: MapShape): MapDir {
@@ -1311,7 +1327,7 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 				style = undefined;
 				row = true;
 				next = "outline";
-			} else if (pick && isSpecial(pick)) next = pick === "outline" || pick === "table" ? pick : pick === "shelves" ? "outline" : ks ? next : undefined;
+			} else if (pick && isSpecial(pick)) next = pick === "outline" || pick === "table" || pick === "organic" ? pick : pick === "shelves" ? "outline" : ks ? next : undefined;
 			it.style = style;
 			const kids = it.kids.filter((k) => items.has(k));
 			if (row)
@@ -1326,8 +1342,11 @@ export function shapeDirs(items: Map<string, MapItem>, roots: readonly string[],
 				kids.forEach((k, i) => {
 					const kid = items.get(k)!;
 					const mine = own(k);
+					kid.fixed = !!mine;
 					const d: MapDir =
-						style === "timeline"
+						style === "organic"
+							? (mine ?? radialDir(i, kids.length, isRoot ? undefined : it.dir))
+							: style === "timeline"
 							? mine === "left" || mine === "right"
 								? mine
 								: i % 2

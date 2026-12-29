@@ -135,7 +135,7 @@ describe("special layouts", () => {
 			}
 		return out;
 	};
-	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as MapShape[])
+	for (const s of ["fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "organic", "fan", "shelves", "chain-down", "chain-right", "chain-left", "snake", "table"] as MapShape[])
 		it(`${s}: no card covers another, every child has a connector, sizes shrink`, () => {
 			for (const [n, k, f] of [[7, 2, 0.6], [1, 0, 1], [12, 3, 1]] as const) {
 				const items = shape(tree(n, k, f), s);

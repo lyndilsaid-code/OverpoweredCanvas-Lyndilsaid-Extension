@@ -46,6 +46,7 @@ import {
 	type PaperSpec,
 	PAPER_FORMAT_IDS,
 	PAPER_PATTERNS,
+	IMAP_SECTORS,
 	IMAP_SHAPES,
 	type ImapView,
 	type ImapViewLook,
@@ -281,6 +282,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
+	imapSectors: oneOf(IMAP_SECTORS),
 	imapRatio: inRange(0.05, 1),
 	imapViews: arrayOf(
 		objectOf<ImapView>(
