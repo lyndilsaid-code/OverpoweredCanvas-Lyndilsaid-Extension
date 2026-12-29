@@ -376,6 +376,24 @@ in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows th
 panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into
 another lands there by the same rules; each note remembers its panes and their views on this device.
 
+**Indented table with infinite zoom** (Lyndilsaid Extension) — the same map as one table (the table
+button under ∞ in the side bar, **Indented table with infinite zoom: open or close**, or the first button after
+the zoom ones in the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
+on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
+limit. Everything is set from its own bar:
+- **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their
+  mother's name, arranged as in the Grid mode.
+- **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
+- **Card inside the cell** or **The card is the cell** (the whole cell takes the card's color).
+- **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
+  palettes and their strength, room round the cards, columns lined up in the whole table, the lines and the
+  thickness of the outlines: families thickest, then groups, sub-groups and cells. A card's menu gives one cell, or its
+  children's cells, a color of their own.
+- **Groups and sub-groups** (the Grid mode's own, shown in both): lasso some cells and tap the group button; the card's
+  menu sets the outline's thickness, line and color, chooses the group whole or undoes it.
+- **Editing**: tap a card and the bar has edit, add a child or a sibling, up, down, one level out, inside the
+  cell above; or drag a cell to the edge of another (beside it) or to its middle (inside it).
+
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
 canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
 that has no end (nested frames, each 65536 times finer than the one above, keep every stroke exact at any depth; the
@@ -1089,6 +1107,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
+The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option and every edit of the card you tap; hold a cell to drag it.
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
 **Make new cards like this one (look and size)** has no key: it is in the card's menu (long-press on touch) and in the command palette.
