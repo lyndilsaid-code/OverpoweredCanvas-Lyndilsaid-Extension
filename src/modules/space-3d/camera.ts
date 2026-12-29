@@ -12,6 +12,8 @@ export interface Camera {
 	/** Distance from the eye to the target. */
 	dist: number;
 	target: Vec3;
+	/** Zoomed without end: what is near is so in proportion to the distance, not in units. */
+	deep?: boolean;
 }
 
 export interface Projected {
@@ -51,7 +53,7 @@ export function project(p: Vec3, c: Camera, cx: number, cy: number, focal: numbe
 	const dy = p.y - e.y;
 	const dz = p.z - e.z;
 	const depth = dx * ax.f.x + dy * ax.f.y + dz * ax.f.z;
-	if (depth < NEAR) return null;
+	if (depth < (c.deep ? c.dist * 0.03 : NEAR)) return null;
 	const scale = focal / depth;
 	return { x: cx + (dx * ax.r.x + dy * ax.r.y + dz * ax.r.z) * scale, y: cy + (dx * ax.d.x + dy * ax.d.y + dz * ax.d.z) * scale, scale, depth };
 }
@@ -72,6 +74,13 @@ export function mix(a: Camera, b: Camera, t: number): Camera {
 	let dy = b.yaw - a.yaw;
 	dy = Math.atan2(Math.sin(dy), Math.cos(dy));
 	const l = (x: number, y: number) => x + (y - x) * t;
+	if (b.deep) {
+		// Nearing a small place far off: it stays where it is on the screen while it grows.
+		const dist = Math.exp(l(Math.log(a.dist), Math.log(b.dist)));
+		const k = Math.abs(Math.log(a.dist / b.dist)) > 0.05 ? (dist - b.dist) / (a.dist - b.dist) : 1 - t;
+		const to = (x: number, y: number) => y + (x - y) * k;
+		return { yaw: a.yaw + dy * t, pitch: l(a.pitch, b.pitch), dist, target: { x: to(a.target.x, b.target.x), y: to(a.target.y, b.target.y), z: to(a.target.z, b.target.z) }, deep: true };
+	}
 	return { yaw: a.yaw + dy * t, pitch: l(a.pitch, b.pitch), dist: Math.exp(l(Math.log(a.dist), Math.log(b.dist))), target: { x: l(a.target.x, b.target.x), y: l(a.target.y, b.target.y), z: l(a.target.z, b.target.z) } };
 }
 

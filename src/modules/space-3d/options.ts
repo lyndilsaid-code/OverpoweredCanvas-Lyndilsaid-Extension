@@ -29,6 +29,8 @@ export interface SpaceOptions {
 	slide: boolean;
 	/** Model: seen straight from above instead of a little from the front. */
 	modelAbove: boolean;
+	/** Table as buildings: children shrink to fit beside their mother, with infinite zoom (else every card keeps its size). */
+	stepsFit: boolean;
 	/** Which blocks show their text: those near the eye, or every one large enough to read. */
 	texts: "near" | "all";
 	/** Each face of a block stands for a child (tree layout only). */
@@ -52,7 +54,7 @@ export interface SpaceOptions {
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, columnsSplit: "one", perRow: 3, slide: false, modelAbove: false, texts: "near", faces: false, reading: false, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", tones: "calm", condensed: false, theme: "mixed", nav: true };
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, columnsSplit: "one", perRow: 3, slide: false, modelAbove: false, stepsFit: true, texts: "near", faces: false, reading: false, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", tones: "calm", condensed: false, theme: "mixed", nav: true };
 export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300], perRow: [2, 8] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
@@ -64,7 +66,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		const [min, max] = SPACE_LIMITS[k];
 		return typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d[k];
 	};
-	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "columnsDown" | "modelAbove" | "slide") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
+	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "columnsDown" | "modelAbove" | "stepsFit" | "slide") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
@@ -78,6 +80,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		perRow: num("perRow"),
 		slide: flag("slide"),
 		modelAbove: flag("modelAbove"),
+		stepsFit: flag("stepsFit"),
 		texts: r.texts === "all" ? "all" : "near",
 		faces,
 		reading: flag("reading"),
@@ -117,6 +120,11 @@ const SPLIT_ICONS: Record<ColumnSplit, string> = { one: "square", count: "layers
 const MODEL = [
 	{ id: "tilted", icon: "box", label: "space.model.tilted", above: false },
 	{ id: "above", icon: "square-dashed", label: "space.model.above", above: true },
+] as const;
+
+const STEPS = [
+	{ id: "fit", icon: "infinity", label: "space.steps.fit", fit: true },
+	{ id: "own", icon: "ruler", label: "space.steps.own", fit: false },
 ] as const;
 
 /** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
@@ -243,6 +251,10 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 		panel.title(t("space.columns.split"), t("space.columns.split.info"));
 		panel.choices(COLUMN_SPLITS.map((s) => ({ id: `split-${s}`, icon: SPLIT_ICONS[s], label: t(`space.columns.split.${s}`), on: o.columnsSplit === s, run: () => host.set({ columnsSplit: s }) })));
 		if (o.columnsSplit !== "one") slider("perRow", "space.columns.perRow", 1);
+	}
+	if (o.mode === "steps") {
+		panel.title(t("space.steps"));
+		panel.choices(STEPS.map((s) => ({ id: `steps-${s.id}`, icon: s.icon, label: t(s.label), on: o.stepsFit === s.fit, run: () => host.set({ stepsFit: s.fit }) })));
 	}
 	if (o.mode === "model" || o.mode === "steps") {
 		panel.title(t("space.model"));
