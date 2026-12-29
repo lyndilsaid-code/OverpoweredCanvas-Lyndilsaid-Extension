@@ -18,7 +18,8 @@ What each side lacks (tools must stay the same on both):
 | Pens, papers, page formats, linked pages, infinite zoom | yes | yes, same code |
 | Mind map, grids, 3D, reader, enhanced Markdown | yes | no (kept in the file) |
 | Pictures and PDFs of the vault | yes | no (kept in the file) |
-| Pencil with grain | no | only in the pencil test |
+| Pencil with grain | yes | yes, same code (the live stroke is the firmware's charcoal) |
+| Log to share with the pen's delays | Diagnostics → Debug log | Diagnosi, or the menu of a sheet |
 
 # Pencil test
 

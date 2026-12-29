@@ -51,22 +51,28 @@ export function fillGrain(g: CanvasRenderingContext2D, s: Stroke, dark: boolean,
 	const alpha = g.globalAlpha;
 	const color = inkColor(s.color, dark);
 	const grain = s.grain!;
-	// Points smaller than a pixel would only shimmer: their average shade instead.
-	const seen = grain * scale >= 0.6;
-	const t = seen ? tilesOf(g.canvas.ownerDocument, color) : null;
+	if (grain * scale < 0.6) {
+		// Points smaller than a pixel would only shimmer: about their shade instead, in two steps (also
+		// quicker: this is how a slow screen shows the sheet while it moves).
+		g.fillStyle = color;
+		for (const [step, part] of [[0, 0.3], [3, 0.45]] as const) {
+			g.globalAlpha = alpha * part;
+			g.fill(shapesOf(s)[step]!, "nonzero");
+		}
+		g.globalAlpha = alpha;
+		return;
+	}
+	const t = tilesOf(g.canvas.ownerDocument, color);
 	const smooth = g.imageSmoothingEnabled;
-	if (t) g.imageSmoothingEnabled = grain * scale > 3;
-	else g.fillStyle = color;
+	g.imageSmoothingEnabled = grain * scale > 3;
 	shapesOf(s).forEach((path, step) => {
 		if (!strokeGrain(s)[step]!.length) return;
-		const pattern = t && g.createPattern(t[step]!, "repeat");
-		if (pattern) {
-			pattern.setTransform(new DOMMatrix([grain, 0, 0, grain, s.pts[0] ?? 0, s.pts[1] ?? 0]));
-			g.fillStyle = pattern;
-		} else if (!t) g.globalAlpha = alpha * stepAlpha(step);
+		const pattern = g.createPattern(t[step]!, "repeat");
+		if (!pattern) return;
+		pattern.setTransform(new DOMMatrix([grain, 0, 0, grain, s.pts[0] ?? 0, s.pts[1] ?? 0]));
+		g.fillStyle = pattern;
 		g.fill(path, "nonzero");
 	});
-	g.globalAlpha = alpha;
 	g.imageSmoothingEnabled = smooth;
 }
 
