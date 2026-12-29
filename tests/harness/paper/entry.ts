@@ -1,3 +1,4 @@
+import { spaceHost } from "../../../src/modules/space-3d/host";
 import "./shim";
 import { DEFAULT_PRESETS } from "../../../src/modules/schema/auto";
 import { drawingModule } from "../../../src/modules/drawing/index";
@@ -272,6 +273,7 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 
 // 3D view (session 15): the map's cards in space.
 import { SpaceView } from "../../../src/modules/space-3d/view";
+(window as any).spaceHost = spaceHost;
 (window as any).openSpace = (spec: any[], edges: any[], start: string | null = null, patch: Partial<SpaceOptions> = {}) => {
 	const c = (window as any).setup(spec);
 	for (const ed of edges) {

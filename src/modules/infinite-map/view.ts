@@ -564,7 +564,7 @@ export class InfiniteMap {
 		if (open3d) {
 			menu.addSeparator();
 			const at = this.solo ?? (this.focus && this.placed.has(this.focus) ? this.focus : null);
-			for (const m of this.table ? (["model", "columns"] as const) : (["map", "columns", "model"] as const)) add(`space.mode.${m}`, m === "map" ? "orbit" : m === "columns" ? "columns-3" : "box", false, () => open3d(this.canvas, at, m));
+			for (const m of this.table ? (["steps", "model", "columns"] as const) : (["map", "columns", "model"] as const)) add(`space.mode.${m}`, m === "map" ? "orbit" : m === "steps" ? "building" : m === "columns" ? "columns-3" : "box", false, () => open3d(this.canvas, at, m));
 		}
 		menu.showAtPosition({ x, y });
 	}

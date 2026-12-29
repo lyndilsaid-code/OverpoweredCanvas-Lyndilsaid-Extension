@@ -41,11 +41,12 @@ export async function run(page) {
 	const tree = await link();
 	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], house: ["R", "a", "a1", "a2", "a3", "b"], towers: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
 	orders.city = orders.furnished = orders.towers;
-	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["towers", { mode: "towers" }]]) {
+	orders.steps = orders.tree;
+	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["towers", { mode: "towers" }], ["steps", { mode: "steps" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
 		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
-		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 8) return "the bar should have the eight ways";
+		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 9) return "the bar should have the nine ways";
 		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
 		let s = await settled();
