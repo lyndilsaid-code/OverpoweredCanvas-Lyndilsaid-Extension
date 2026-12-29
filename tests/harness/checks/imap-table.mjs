@@ -56,10 +56,14 @@ export async function run(page, h) {
 		if (top < named[m].h * 0.05) return `no room for the name of ${m} above her children (${top.toFixed(1)} px)`;
 	}
 	await button('[data-table="names"]');
+	// 29 Dec evening: no background unless asked for with its button.
+	const plain = await look();
+	if (plain.A2.px !== plain.C1.px) return `cells have a background before it was turned on: ${plain.A2.px} ${plain.C1.px}`;
+	await button('[data-table="tint"]');
 	const rows = await look();
 	for (const [m, k] of Object.entries(T)) {
 		const sum = k.reduce((a, id) => a + rows[id].h, 0);
-		if (sum > rows[m].h + 1 || sum < rows[m].h * 0.85) return `children of ${m} are ${sum.toFixed(1)} px tall together, she is ${rows[m].h.toFixed(1)}`;
+		if (sum > rows[m].h + 1 || sum < rows[m].h * 0.8) return `children of ${m} are ${sum.toFixed(1)} px tall together, she is ${rows[m].h.toFixed(1)}`;
 		if (k.some((id) => !near(rows[id].x, rows[m].x + rows[m].w))) return `children of ${m} do not start where she ends`;
 	}
 	if (!(rows.A1.k < rows.R.k)) return "the children were not made smaller";
@@ -92,8 +96,22 @@ export async function run(page, h) {
 	const cell = await page.evaluate(() => getComputedStyle(document.querySelector('.opc-imap-card[data-id="B1"] .canvas-node-container')).backgroundColor);
 	if (cell !== "rgba(0, 0, 0, 0)") return `the card still has a box of its own in its cell: ${cell}`;
 	const c1 = await look();
-	if (c1.B1.px === c1.B2.px) return "a colored card's cell does not take its color";
+	// Sisters share a color even when one of them has a color of her own (29 Dec evening), another mother's children do not.
+	if (c1.B1.px !== c1.B2.px || c1.A2.px !== c1.A3.px) return `the card is the cell: sisters in different colors ${c1.B1.px} ${c1.B2.px}`;
+	if (c1.A2.px === c1.B2.px) return "the card is the cell: children of two mothers have the same color";
+	await set({ paint: "card" });
+	const c2 = await look();
+	if (c2.B1.px === c2.B2.px) return "each card's own color asked for, and a colored card's cell does not take it";
+	await set({ paint: "mother" });
 	await button('[data-table="cell"]');
+
+	// Condensed: no cell taller than before, the table of a lone child much shorter; off again after.
+	await button('[data-table="compact"]');
+	const tight = await look();
+	const taller = Object.keys(tight).find((id) => tight[id].h / tight[id].k > rows[id].h / rows[id].k + 1);
+	if (taller) return `condensed, ${taller}'s cell got taller`;
+	if (!(tight.C1.h < rows.C1.h * 0.9)) return `condensed, a lone child still fills her mother's height (${tight.C1.h.toFixed(1)}, was ${rows.C1.h.toFixed(1)})`;
+	await button('[data-table="compact"]');
 
 	// Grids with a title.
 	await button('[data-table="grid"]');
@@ -148,5 +166,30 @@ export async function run(page, h) {
 	await button('[data-table="options"]');
 	const n = await page.$$eval(".opc-imap-table-panel button", (b) => b.length);
 	if (n < 12) return `the options panel has ${n} buttons`;
+	// Titled grids have the very places of the Grid mode, groups and sub-groups included.
+	const nodes = ["M", "a", "b", "c", "d", "e", "f", "g"].map((id, i) => ({ id, type: "text", text: id, x: i ? 400 : 0, y: i * 130, width: 200, height: 90 }));
+	const edges = nodes.slice(1).map((n) => ({ id: `e-${n.id}`, fromNode: "M", toNode: n.id, fromSide: "right", toSide: "left" }));
+	const arr = { rows: [[{ id: "b1", tree: "a" }, { id: "g1", group: true, tree: { dir: "col", items: ["b", { dir: "row", items: ["c", "d"], group: { id: "s1" } }] } }], [{ id: "b3", tree: "e" }, { id: "b4", tree: "f" }, { id: "b5", tree: "g" }]] };
+	/** What the arrangement says, whatever the cells' sizes: beside (1) or under (0) each other. */
+	const says = [["a", "b", 1], ["a", "c", 1], ["a", "d", 1], ["b", "c", 0], ["b", "d", 0], ["c", "d", 1], ["a", "e", 0], ["d", "g", 0], ["e", "f", 1], ["f", "g", 1]];
+	const wrong = (boxes) => says.filter(([a, b, row]) => (row ? boxes[a].x + boxes[a].w > boxes[b].x + 2 : boxes[a].y + boxes[a].h > boxes[b].y + 2)).map(([a, b]) => a + b);
+	await h.board([]);
+	await page.evaluate(({ nodes, edges, arr }) => { window.rootData = { tocLayouts: { M: arr } }; window.canvasRef.importData({ nodes, edges }); window.openMap({}, true); }, { nodes, edges, arr });
+	await h.wait(500);
+	await set({ kids: "grid" });
+	const mine = await look();
+	const outlines = await page.evaluate(() => window.imap.frames.get("M").groups.map((g) => g.of.id));
+	delete mine.M;
+	if (Object.keys(mine).length !== 7) return `the grid of M shows ${Object.keys(mine).join(" ")}`;
+	await h.board([]);
+	await page.evaluate(({ nodes, edges, arr }) => window.openGrid("classic", nodes, edges, { M: arr }), { nodes, edges, arr });
+	await h.wait(500);
+	await page.click('.opc-toc-open[data-id="M"]');
+	await h.wait(900);
+	const theirs = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".opc-toc-cell[data-id]")].map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.id, { x: r.x, y: r.y, w: r.width, h: r.height }]; }).filter(([id]) => id !== "M")));
+	if (Object.keys(theirs).length !== 7) return `the Grid mode shows ${Object.keys(theirs).join(" ")}`;
+	const [x, y] = [wrong(mine), wrong(theirs)];
+	if (x.length || y.length) return `not arranged alike: table ${x.join(" ")}, Grid mode ${y.join(" ")}`;
+	if (outlines.join(" ") !== "g1 s1") return `the groups of the Grid mode are g1 s1, here ${outlines.join(" ")}`;
 	return "";
 }

@@ -7,6 +7,7 @@ import type { ModuleContext } from "../../core/module";
 import type { CanvasLike } from "../../internals/types";
 import { addSubmenu } from "../../ui/submenu";
 import type { TocArrangement } from "../../data/schema";
+import { gridLookHost } from "../presentation/api";
 import { readPresets, swatchItem, type ColorChoice } from "../presentation/card-menu";
 import { mapModel } from "../presentation/map-model";
 import { cardsOf, findSub, groupCells, groupsAround, moveIn, normalize, restyle, styleOfGroup, ungroup, type Side, type TocGroupStyle, type TocMoving } from "../presentation/toc-layout";
@@ -25,7 +26,8 @@ export interface TableSpot {
 }
 
 type Ctx = ModuleContext<object>;
-const PER_ROW = 3;
+/** As the Grid mode counts them, for a level never arranged by hand. */
+const perRow = () => gridLookHost.look?.()?.perRow ?? 3;
 const newId = () => `b-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
 
 /** The arrangement of each card's children; `always` false: only where one was made by hand (rows need no other). */
@@ -74,7 +76,7 @@ function childrenOf(ctx: Ctx, canvas: CanvasLike, mother: string): string[] {
 function arrangementOf(ctx: Ctx, canvas: CanvasLike, mother: string): { arr: TocArrangement; children: string[]; stored: boolean } {
 	const stored = ctx.data.root(canvas).get().tocLayouts?.[mother];
 	const children = childrenOf(ctx, canvas, mother);
-	return { arr: normalize(stored, children, PER_ROW), children, stored: !!stored };
+	return { arr: normalize(stored, children, perRow()), children, stored: !!stored };
 }
 
 function write(ctx: Ctx, canvas: CanvasLike, mother: string, arr: TocArrangement): void {

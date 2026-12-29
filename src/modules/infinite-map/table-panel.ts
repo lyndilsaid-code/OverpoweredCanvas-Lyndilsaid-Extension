@@ -35,7 +35,9 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	choices("size", [["fit", "minimize-2"], ["real", "scan"]]);
 	title("infiniteMap.table.look");
 	choices("look", [["inside", "square-square"], ["cell", "square"]]);
-	if (o.look === "inside") slider("pad", " px", 2);
+	if (o.look === "inside" && !o.compact) slider("pad", " px", 2);
+	title("infiniteMap.table.compact");
+	choices("compact", [[false, "unfold-vertical"], [true, "fold-vertical"]]);
 	if (o.kids === "rows") {
 		title("infiniteMap.table.names");
 		choices("names", [[true, "heading"], [false, "ban"]]);
@@ -53,7 +55,11 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 			panel.press(b, () => host.set({ palette: name }));
 		}
 	}
-	if (o.paint !== "none") slider("strength", "%", 2);
+	if (o.paint !== "none" && o.look === "inside") {
+		title("infiniteMap.table.tint");
+		choices("tint", [[false, "square"], [true, "paint-bucket"]]);
+	}
+	if (o.paint !== "none" && (o.tint || o.look === "cell")) slider("strength", "%", 2);
 	title("infiniteMap.table.borders");
 	choices("over", [[true, "square-dashed-bottom"], [false, "square"]]);
 	slider("family", " px");
