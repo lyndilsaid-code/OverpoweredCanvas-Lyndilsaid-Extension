@@ -230,7 +230,7 @@ body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-group-fill :is(.opc-toc-
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
 	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) calc(var(--opc-zg-strength, 12%) + 8%), var(--background-primary));
 }
-body.opc-mod-grid-pages .opc-gp-panel {
+body.opc-mod-grid-pages .opc-gp .opc-gp-panel {
 	z-index: 97;
 }
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-picked-grid {
@@ -433,4 +433,89 @@ body.opc-mod-grid-pages .opc-gp-picker-cell.is-on {
 body.opc-mod-grid-pages .opc-gp-picker-add {
 	width: 100%;
 	margin-top: var(--size-4-2);
+}
+
+/* Splitting the map into sheets (29 Dec): the lines, the areas they make, and the panel. */
+body.opc-mod-grid-pages .opc-gp-cuts {
+	position: absolute;
+	inset: 0;
+	z-index: 94;
+	overflow: hidden;
+	cursor: crosshair;
+	touch-action: none;
+}
+body.opc-mod-grid-pages .opc-gp-area {
+	position: absolute;
+	box-sizing: border-box;
+	background-color: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+	pointer-events: none;
+}
+body.opc-mod-grid-pages .opc-gp-area[data-odd="1"] {
+	background-color: color-mix(in srgb, var(--color-orange, orange) 9%, transparent);
+}
+body.opc-mod-grid-pages .opc-gp-area-n {
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	min-width: 30px;
+	height: 30px;
+	padding: 0 6px;
+	box-sizing: border-box;
+	border-radius: 15px;
+	line-height: 30px;
+	text-align: center;
+	font-weight: var(--font-bold);
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-grid-pages .opc-gp-cut {
+	position: absolute;
+	height: 0;
+	border-top: 4px dashed var(--interactive-accent);
+	transform: translateY(-2px);
+	cursor: row-resize;
+}
+body.opc-mod-grid-pages .opc-gp-cut.is-down {
+	width: 0;
+	border-top: none;
+	border-left: 4px dashed var(--interactive-accent);
+	transform: translateX(-2px);
+	cursor: col-resize;
+}
+body.opc-mod-grid-pages .opc-gp-cut.is-new {
+	opacity: 0.6;
+}
+body.opc-mod-grid-pages .opc-gp-cut::before {
+	content: "";
+	position: absolute;
+	inset: -14px;
+}
+body.opc-mod-grid-pages .opc-gp-cut-x {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	display: flex;
+	padding: 5px;
+	border-radius: 50%;
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+	transform: translate(-50%, -50%);
+	--icon-size: 14px;
+}
+body.opc-mod-grid-pages .opc-gp.is-splitting :is(.opc-gp-dot, .opc-gp-plus, .opc-gp-corner, .opc-gp-head-tools, .opc-gp-ink) {
+	display: none;
+}
+body.opc-mod-grid-pages .opc-gp-split-result {
+	margin: 12px 0 8px;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-grid-pages .opc-gp-split-buttons {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	justify-content: flex-end;
+	padding: 6px 0;
+	background: var(--background-primary);
 }

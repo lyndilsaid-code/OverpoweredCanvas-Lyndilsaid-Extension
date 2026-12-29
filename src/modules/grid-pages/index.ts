@@ -59,6 +59,17 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 				return true;
 			},
 		});
+		ctx.addCommand({
+			id: "split",
+			name: ctx.t("gridPages.splitCommand"),
+			icon: "scissors",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas || canvas.readonly) return false;
+				if (!checking) (open.get(canvas) ?? show(canvas, selected(canvas)?.id ?? null)).split();
+				return true;
+			},
+		});
 		ctx.onNodeMenu((menu, node) => {
 			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("gridPages.menu")).setIcon("book-open-text").onClick(() => show(node.canvas, node.id)));
 		});
