@@ -33,7 +33,8 @@ export async function run(page) {
 	const menu = await page.evaluate(() => [...document.querySelectorAll(".opc-smd-pop.opc-smd-preset .opc-smd-choice")].map((r) => ({ id: r.className.match(/opc-smd-preset-(\w+)/)[1], pic: r.querySelectorAll(".opc-smd-preset-line").length, name: r.querySelector(".opc-smd-preset-name")?.textContent, about: r.querySelector(".opc-smd-preset-about")?.textContent, h: r.offsetHeight })));
 	if (menu.length < 9 || menu.some((m) => m.pic !== 6 || !m.name || !m.about || m.h < 40)) return `the presets' menu: ${JSON.stringify(menu)}`;
 	await page.screenshot({ path: "/tmp/preset-menu.png" });
-	for (const { id: p } of menu.slice(1)) {
+	// Flowing text joins lines: a check of its own (smd-paragraph).
+	for (const { id: p } of menu.slice(1).filter((m) => m.id !== "flow")) {
 		if (!(await page.evaluate(() => !!document.querySelector(".opc-smd-pop.opc-smd-preset")))) { await open(); await wait(150); }
 		await page.evaluate((c) => document.querySelector(`.opc-smd-pop .opc-smd-preset-${c}`).click(), p);
 		await wait();
