@@ -3,7 +3,7 @@
  * stacked from the top with a gap; a grid never lies across a sheet's edge (pushed past it, it
  * starts the next sheet, joined to its mother by a page link instead of a connector).
  */
-import type { GridPlace } from "../../data/schema";
+import type { GridPlace, SheetSide } from "../../data/schema";
 
 export type GridMode = "sheets" | "endless";
 
@@ -32,9 +32,12 @@ export function sheetAt(y: number, mode: GridMode, s: Sheet = A4): number {
 /** The top of a sheet. */
 export const sheetTop = (k: number, s: Sheet = A4): number => k * (s.h + s.gap);
 
+/** How much of a grid goes over a sheet's side before it is on the next sheet. */
+const PAST = 0.35;
+
 /**
- * A grid dropped at `b`: on sheets it stays inside one sheet's margins. Past the bottom or the
- * right edge it goes to the top left of the next sheet; above or left of the margins it is pushed in.
+ * A grid dropped at `b`: on sheets it stays inside one sheet's margins. Past the bottom edge, or for
+ * a good part past the right or left one, it goes to the next sheet; less than that, it is pushed in.
  */
 export function snap(b: Box, mode: GridMode, s: Sheet = A4): { x: number; y: number } {
 	if (mode === "endless") return { x: b.x, y: b.y };
@@ -44,14 +47,9 @@ export function snap(b: Box, mode: GridMode, s: Sheet = A4): { x: number; y: num
 	let y = Math.max(top + s.margin, b.y);
 	const right = s.w - s.margin;
 	const bottom = top + s.h - s.margin;
-	if (x + b.w > right + 1) {
-		// Past the right edge: the next sheet (a grid wider than the sheet stays at the left margin).
-		if (b.x > s.margin + 1 && b.w <= right - s.margin) {
-			k++;
-			return { x: s.margin, y: sheetTop(k, s) + s.margin };
-		}
-		x = s.margin;
-	}
+	// A grid wider than the sheet stays at the left margin.
+	if (b.w <= right - s.margin && (x + b.w - right > b.w * PAST || -b.x > b.w * PAST)) return { x: s.margin, y: sheetTop(k + 1, s) + s.margin };
+	if (x + b.w > right + 1) x = Math.max(s.margin, right - b.w);
 	if (y + b.h > bottom + 1 && y > top + s.margin + 1) {
 		k++;
 		y = sheetTop(k, s) + s.margin;
@@ -149,3 +147,125 @@ export function connector(cell: Box, mother: Box, child: Box, others: readonly B
 	const r = 8 * Math.sign(to.y - from.y || 1);
 	return { from, to, around: true, d: `M${from.x} ${from.y} H${side - 8 * out} Q${side} ${from.y} ${side} ${from.y + r} V${to.y - r} Q${side} ${to.y} ${side - 8 * out} ${to.y} H${to.x}` };
 }
+
+/** The sheet's own box. */
+export const sheetBox = (k: number, s: Sheet = A4): Box => ({ x: 0, y: sheetTop(k, s), w: s.w, h: s.h });
+
+export const OPPOSITE: Record<SheetSide, SheetSide> = { right: "left", left: "right", top: "bottom", bottom: "top" };
+const SIDES: readonly SheetSide[] = ["right", "bottom", "left", "top"];
+
+type Pt = { x: number; y: number };
+
+/** A connector's path (M L H V C Q) as points. */
+export function flatten(d: string): Pt[] {
+	const out: Pt[] = [];
+	for (const [, cmd, args] of d.matchAll(/([MLHVCQ])([^MLHVCQ]*)/g)) {
+		const n = (args!.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+		const at = out[out.length - 1] ?? { x: 0, y: 0 };
+		if (cmd === "H") out.push({ x: n[0]!, y: at.y });
+		else if (cmd === "V") out.push({ x: at.x, y: n[0]! });
+		else if (cmd === "M" || cmd === "L") out.push({ x: n[0]!, y: n[1]! });
+		else {
+			const [a, b, c] = cmd === "C" ? [{ x: n[0]!, y: n[1]! }, { x: n[2]!, y: n[3]! }, { x: n[4]!, y: n[5]! }] : [{ x: n[0]!, y: n[1]! }, { x: n[0]!, y: n[1]! }, { x: n[2]!, y: n[3]! }];
+			for (let i = 1; i <= 12; i++) {
+				const t = i / 12;
+				const u = 1 - t;
+				const v = (k: "x" | "y") => u * u * u * at[k] + 3 * u * u * t * a[k] + 3 * u * t * t * b[k] + t * t * t * c[k];
+				out.push({ x: v("x"), y: v("y") });
+			}
+		}
+	}
+	return out;
+}
+
+/** Two connectors cross (sharing an end is not crossing). */
+export function crosses(a: readonly Pt[], b: readonly Pt[]): boolean {
+	const side = (p: Pt, q: Pt, r: Pt) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+	for (let i = 1; i < a.length; i++)
+		for (let j = 1; j < b.length; j++) {
+			const [p, q, r, s] = [a[i - 1]!, a[i]!, b[j - 1]!, b[j]!];
+			if (side(p, q, r) * side(p, q, s) < 0 && side(r, s, p) * side(r, s, q) < 0) return true;
+		}
+	return false;
+}
+
+/**
+ * The part of a connector on one sheet, when it goes on on another (as in handwriting): from the
+ * edge of `box` (a grid) by `cell` to a link ON the sheet's edge. The side asked for comes first; a
+ * cell away from that side is left from its own edge of the grid, so it is clear which one the
+ * connector belongs to. Where other grids or connectors (`lines`) are in the way, a free way round
+ * them, else another side. Links already on that sheet (`used`) keep `room` between them.
+ */
+export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[], side: SheetSide, used: readonly Pt[], room: number, lines: readonly (readonly Pt[])[] = []): { side: SheetSide; at: Pt; d: string } {
+	const pad = room / 4;
+	const hit = (x1: number, y1: number, x2: number, y2: number, all: readonly Box[]) => {
+		const [l, r, t, b] = [Math.min(x1, x2) - pad, Math.max(x1, x2) + pad, Math.min(y1, y2) - pad, Math.max(y1, y2) + pad];
+		return all.some((o) => o.x < r && o.x + o.w > l && o.y < b && o.y + o.h > t);
+	};
+	type Way = "beside" | "straight" | "own" | "round";
+	const go = (want: SheetSide, how: Way) => {
+		// Worked out as if it left through a side; for the top and bottom, x and y change places.
+		const flat = want === "right" || want === "left";
+		const turn = (b: Box): Box => (flat ? b : { x: b.y, y: b.x, w: b.h, h: b.w });
+		const [c, g, p] = [turn(cell), turn(box), turn(sheet)];
+		const all = others.map(turn);
+		const out = want === "right" || want === "bottom" ? 1 : -1;
+		const x0 = out > 0 ? g.x + g.w : g.x;
+		const y0 = c.y + c.h / 2;
+		const x1 = out > 0 ? p.x + p.w : p.x;
+		const near = Math.max(room * 0.4, 6);
+		const beside = Math.abs((out > 0 ? c.x + c.w : c.x) - x0) < near;
+		const lanes = used.map((u) => (flat ? u : { x: u.y, y: u.x })).filter((u) => Math.abs(u.x - x1) < 1).map((u) => u.y);
+		const taken = (y: number) => y < p.y + room * 0.6 || y > p.y + p.h - room * 0.6 || lanes.some((l) => Math.abs(l - y) < room * 1.15);
+		const pt = (x: number, v: number) => (flat ? `${r2(x)} ${r2(v)}` : `${r2(v)} ${r2(x)}`);
+		const done = (y: number, d: string) => {
+			const pts = flatten(d);
+			return lines.some((l) => crosses(l, pts)) ? null : { side: want, at: flat ? { x: x1, y } : { x: y, y: x1 }, d };
+		};
+		if (how === "own") {
+			if (beside) return null;
+			const cx = c.x + c.w / 2;
+			for (const down of [1, -1]) {
+				const edge = down > 0 ? g.y + g.h : g.y;
+				if (Math.abs((down > 0 ? c.y + c.h : c.y) - edge) >= near) continue;
+				const r = room * 0.3;
+				for (let i = 0; i < 40; i++) {
+					const y = edge + down * room * (0.7 + i * 0.3);
+					if (taken(y)) continue;
+					if (hit(cx, edge + down * (pad + 1), cx, y, all) || hit(cx, y, x1, y, all)) continue;
+					const found = done(y, `M${pt(cx, edge)} L${pt(cx, y - down * r)} Q${pt(cx, y)} ${pt(cx + out * r, y)} L${pt(x1, y)}`);
+					if (found) return found;
+				}
+			}
+			return null;
+		}
+		if (how === "beside" && !beside) return null;
+		const gutter = x0 + out * room * 0.5;
+		const mid = (gutter + x1) / 2;
+		for (let i = 0; i < 80; i++) {
+			const y = y0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * room * (how === "round" ? 0.6 : 0.3);
+			if (taken(y)) continue;
+			const straight = Math.abs(y - y0) <= room * 3;
+			if (straight && hit(x0, y0, x1, y, all)) continue;
+			if (!straight && (how !== "round" || hit(gutter, y0, gutter, y, all) || hit(gutter, y, x1, y, all))) continue;
+			const found = done(y, straight ? `M${pt(x0, y0)} C${pt(mid, y0)} ${pt(mid, y)} ${pt(x1, y)}` : `M${pt(x0, y0)} L${pt(gutter, y0)} L${pt(gutter, y)} L${pt(x1, y)}`);
+			if (found) return found;
+		}
+		return null;
+	};
+	const order = [side, ...SIDES.filter((x) => x !== side)];
+	// First every way that leaves from the cell's own edge, then the others.
+	const tries: [SheetSide, Way][] = [...order.flatMap((x): [SheetSide, Way][] => [[x, "own"], [x, "beside"]]), ...order.flatMap((x): [SheetSide, Way][] => [[x, "straight"], [x, "round"]])];
+	for (const [want, how] of tries) {
+		const found = go(want, how);
+		if (found) return found;
+	}
+	// No free way: straight there, behind what is in between.
+	const flat = side === "right" || side === "left";
+	const m = { x: cell.x + cell.w / 2, y: cell.y + cell.h / 2 };
+	const at = flat ? { x: side === "right" ? sheet.x + sheet.w : sheet.x, y: m.y } : { x: m.x, y: side === "bottom" ? sheet.y + sheet.h : sheet.y };
+	const from = flat ? { x: side === "right" ? box.x + box.w : box.x, y: m.y } : { x: m.x, y: side === "bottom" ? box.y + box.h : box.y };
+	return { side, at, d: `M${r2(from.x)} ${r2(from.y)} L${r2(at.x)} ${r2(at.y)}` };
+}
+
+const r2 = (v: number): number => Math.round(v * 1000) / 1000;

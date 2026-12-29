@@ -16,7 +16,7 @@ import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { logTrace } from "../../core/log";
 import { inPolygon } from "../../geometry/ink";
-import { SCHEMA_KEY, type GridPlace, type TocArrangement } from "../../data/schema";
+import { SCHEMA_KEY, type GridPlace, type SheetSide, type TocArrangement } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { canvasDirection, mutate } from "../shared";
 import { nodeText } from "../canvas-markdown/structure";
@@ -28,7 +28,7 @@ import { createCard } from "../presentation/walker";
 import { TocView, type TocOptions } from "../presentation/toc";
 import { gridOptionsHost } from "../presentation/api";
 import { barButtonsHost } from "../bar-buttons/api";
-import { A4, borderOf, connector, fitGrid, placeNear, pushClear, sheetAt, sheetCount, sheetTop, snap, type Box, type GridMode } from "./layout";
+import { A4, OPPOSITE, borderOf, connector, edgeRoute, fitGrid, flatten, placeNear, pushClear, sheetAt, sheetBox, sheetCount, sheetTop, snap, type Box, type GridMode } from "./layout";
 
 export interface GridPagesOptions {
 	/** Lines of grids with none of their own (px); higher grids have thicker ones. */
@@ -51,6 +51,9 @@ const DRAG_PX = 6;
 const EDGE = 16;
 /** Columns (and rows) a card's new grid starts with, and the most that can be picked. */
 const START = 3;
+/** A connector's thickness and a page link's size, for a grid at its cards' own size (px of the page). */
+const LINE = 2;
+const LINK = 28;
 const MOST = 6;
 const STEP = 1.15;
 const SVG = "http://www.w3.org/2000/svg";
@@ -520,15 +523,33 @@ export class GridPagesView {
 		this.drawLinks();
 	}
 
-	/** A connector from a cell to its child's grid on the same sheet, else a page link at both ends; a corner on each grid. */
+	/**
+	 * A connector from a cell to its child's grid on the same sheet. On another sheet it goes on as in
+	 * handwriting: out to the edge of the mother's sheet, with a page link on the edge, and on the
+	 * other sheet from the link back, on its edge, to the grid. Lines and links are as big as the
+	 * mother grid is drawn. A corner on each grid.
+	 */
 	private drawLinks(): void {
-		const { mode } = this.stored();
+		const { mode, grids } = this.stored();
 		const z = this.zoom;
 		this.lines.empty();
 		this.marks.empty();
 		const at = this.layer.getBoundingClientRect();
 		const others = [...this.placed.values()].filter((p) => !p.inside);
+		const used: Point[][] = [];
+		const drawn: Point[][] = [];
+		/** Connectors to other sheets, after those of the same sheet; the cells nearest to their side first, so none crosses. */
+		const away: { far: number; run: () => void }[] = [];
 		let lane = 0;
+		const line = (d: string, s: number, cls = ""): SVGPathElement => {
+			const path = this.el.ownerDocument.createElementNS(SVG, "path");
+			path.setAttribute("d", d);
+			path.setAttribute("class", `opc-gp-line ${cls}`);
+			path.style.strokeWidth = String(LINE * s);
+			this.lines.appendChild(path);
+			drawn.push(flatten(d));
+			return path;
+		};
 		for (const [id, p] of this.placed) {
 			if (p.inside) continue;
 			this.corner(id, p);
@@ -537,28 +558,86 @@ export class GridPagesView {
 			if (!cell || !up) continue;
 			const r = cell.getBoundingClientRect();
 			const c = { x: (r.left - at.left) / z, y: (r.top - at.top) / z, w: r.width / z, h: r.height / z };
-			const outer = this.placed.get(this.outerId(up)) ?? c;
-			const { from, to, d, around } = connector(c, outer, p, others.filter((o) => o !== p && o !== outer), lane);
-			if (around) lane++;
-			if (mode === "sheets" && sheetAt(from.y, mode) !== sheetAt(to.y, mode)) {
-				const link = (cls: string, text: string, x: number, y: number, target: string) => {
-					const b = this.marks.createEl("button", { cls: `opc-gp-link ${cls}`, text, attr: { "data-to": target } });
-					// Small with the page, so links never cover the cards.
-					b.setCssStyles({ left: `${x * z}px`, top: `${y * z}px` });
-					b.setCssProps({ "--opc-gp-link": String(Math.min(1, Math.max(0.35, z))) });
-					b.addEventListener("pointerdown", (e) => e.stopPropagation());
-					b.addEventListener("click", () => this.scrollToGrid(target));
-				};
-				link("is-out", `→ ${this.t("gridPages.page", { n: String(sheetAt(to.y, mode) + 1) })}`, c.x + c.w, c.y + c.h, id);
-				link("is-back", `← ${this.t("gridPages.page", { n: String(sheetAt(from.y, mode) + 1) })}`, p.x, p.y, up);
+			const outer = this.placed.get(this.outerId(up)) ?? { ...p, ...c };
+			const s = outer.s;
+			const rest = others.filter((o) => o !== p && o !== outer);
+			// Dragged: the sheet it would be on if let go now.
+			const floating = this.floating.has(id) || this.floating.has(this.outerId(up));
+			const here = sheetAt(outer.y, mode);
+			const there = sheetAt(this.floating.has(id) ? snap(p, mode).y : p.y, mode);
+			if (here === there) {
+				const { d, around } = connector(c, outer, p, rest, lane);
+				if (around) lane++;
+				line(d, s).dataset.to = id;
 				continue;
 			}
-			const path = this.el.ownerDocument.createElementNS(SVG, "path");
-			path.setAttribute("d", d);
-			path.classList.add("opc-gp-line");
-			path.dataset.to = id;
-			this.lines.appendChild(path);
+			const side = (this.floating.has(id) ? this.sideOf(p, here) : grids[id]?.via) ?? "right";
+			const room = LINK * Math.min(1, s);
+			const route = (sheet: number, from: Box, box: Box, want: SheetSide) => {
+				const list = (used[sheet] ??= []);
+				const found = edgeRoute(from, box, sheetBox(sheet), rest, want, list, room, drawn);
+				list.push(found.at);
+				return found;
+			};
+			const link = (cls: string, page: number, spot: Point, target: string) => {
+				const b = this.marks.createEl("button", { cls: `opc-gp-link ${cls}`, text: String(page + 1), attr: { "data-to": target, "aria-label": this.t(cls === "is-out" ? "gridPages.linkOut" : "gridPages.linkBack", { n: String(page + 1) }) } });
+				b.setCssStyles({ left: `${spot.x * z}px`, top: `${spot.y * z}px` });
+				b.setCssProps({ "--opc-gp-link": `${room * z}px` });
+				b.addEventListener("pointerdown", (e) => e.stopPropagation());
+				b.addEventListener("click", () => this.scrollToGrid(target));
+			};
+			const far = { right: outer.x + outer.w - c.x, left: c.x - outer.x, bottom: outer.y + outer.h - c.y, top: c.y - outer.y }[side];
+			away.push({
+				far,
+				run: () => {
+					const out = route(here, c, outer, side);
+					line(out.d, s, "is-edge");
+					link("is-out", there, out.at, id);
+					if (floating) {
+						// Still in the hand: on from the edge to the grid.
+						line(`M${out.at.x} ${out.at.y} L${p.x} ${p.y + 20 * p.s}`, s, "is-edge is-loose");
+						return;
+					}
+					const back = route(there, { x: p.x, y: p.y, w: p.w, h: Math.min(p.h, 48 * p.s) }, p, OPPOSITE[out.side]);
+					line(back.d, s, "is-edge");
+					link("is-back", here, back.at, up);
+				},
+			});
 		}
+		for (const a of away.sort((x, y) => x.far - y.far)) a.run();
+	}
+
+	/** The side of its mother's sheet a grid is over (or past). */
+	private sideOf(p: Box, sheet: number): SheetSide {
+		const own = sheetBox(sheet);
+		if (p.x + p.w > own.w && p.x > own.w - p.w) return "right";
+		if (p.x < 0) return "left";
+		return p.y < own.y ? "top" : "bottom";
+	}
+
+	/** On another sheet (a new one after the last, too), with the links at both ends. */
+	private sendMenu(b: HTMLElement, id: string): void {
+		const m = new Menu();
+		const now = this.placed.get(this.outerId(id));
+		const last = Math.max(0, ...[...this.placed.values()].filter((p) => !p.inside).map((p) => sheetAt(p.y, "sheets")));
+		for (let k = 0; k <= last + 1; k++) {
+			if (now && sheetAt(now.y, "sheets") === k) continue;
+			m.addItem((i) => i.setTitle(k > last ? this.t("gridPages.newPage") : this.t("gridPages.page", { n: String(k + 1) })).setIcon(k > last ? "file-plus" : "file").onClick(() => this.sendTo(id, k)));
+		}
+		const r = b.getBoundingClientRect();
+		m.showAtPosition({ x: r.left, y: r.bottom });
+	}
+
+	sendTo(id: string, sheet: number): void {
+		const p = this.placed.get(id);
+		if (!p || this.canvas.readonly) return;
+		const s = this.stored();
+		const rest = [...this.placed].filter(([k, o]) => k !== id && !o.inside).map(([, o]) => o as Box);
+		const to = pushClear({ x: A4.margin, y: sheetTop(sheet) + A4.margin, w: p.w, h: p.h }, rest, s.mode);
+		const { inside: _in, ...own } = s.grids[id] ?? { x: 0, y: 0 };
+		s.grids[id] = { ...own, x: Math.round(to.x), y: Math.round(to.y), via: "right" };
+		this.save(s);
+		logTrace("grid pages: sent to a page", id, sheetAt(to.y, s.mode) + 1);
 	}
 
 	/** The corner of a grid: drag it to make the grid (and the others picked) bigger or smaller. */
@@ -675,6 +754,7 @@ export class GridPagesView {
 		const child = !this.tops.includes(id);
 		if (child && place?.inside) this.button(tools, "out", "log-out", this.t("gridPages.out"), () => this.takeOut(id));
 		else if (child) this.button(tools, "into", "log-in", this.t("gridPages.into"), () => this.setPlaces(new Map([[id, { inside: true }]])));
+		if (child && this.stored().mode === "sheets") this.button(tools, "send", "file-output", this.t("gridPages.send"), (b) => this.sendMenu(b, id));
 		this.button(tools, "look", "sliders-horizontal", this.t("gridPages.look"), (b) => this.lookMenu(b, id));
 		if (child)
 			this.button(tools, "remove", "x", this.t("gridPages.remove"), () => {
@@ -905,6 +985,9 @@ export class GridPagesView {
 					rest.push({ ...to, w: box.w, h: box.h });
 					const { inside: _in, ...own } = s.grids[k] ?? { x: 0, y: 0 };
 					s.grids[k] = { ...own, x: Math.round(to.x), y: Math.round(to.y) };
+					const up = this.mother.get(k);
+					const outer = up ? this.placed.get(this.outerId(up)) : undefined;
+					if (outer && s.mode === "sheets") s.grids[k].via = this.sideOf({ ...p, w: box.w, h: box.h }, sheetAt(outer.y, s.mode));
 				}
 				// Where the others are now stays where they are.
 				for (const [k, p] of this.placed) if (!p.inside && !floats.has(k) && s.grids[k]) s.grids[k] = { ...s.grids[k], x: Math.round(p.x), y: Math.round(p.y) };

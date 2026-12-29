@@ -146,8 +146,10 @@ dragged anywhere, also from one grid to another, or one level up. You start with
 whose card has children shows a round button: drag it where that card's grid goes (a tap places it beside its
 mother, **Place every grid** places all the missing ones). A cell with no children shows a **+** that adds them
 as a grid: 3 × 3 to start with, or any size up to 6 × 6. Child grids are joined to their cells by connectors. Drag
-a grid by its title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the
-connector becomes a page link at both ends. **Into the mother's grid** (or dropping it on its cell) shows a grid
+a grid by its title; past a sheet's edge it moves to the next sheet, and **Send to another page** on its title takes
+it to any page or a new one. Across sheets the connector works as in handwriting: it goes out to the sheet's edge,
+where a round page link sits, and on the other sheet it comes in from the link back; connectors and links are as big
+as the mother grid is drawn, and never run over a grid or each other. **Into the mother's grid** (or dropping it on its cell) shows a grid
 inside its cell. The lasso around several grids makes them bigger or smaller together, or their lines thicker;
 around cards it sizes the cards. Grids higher up have thicker lines, and groups thinner ones than their grid
 (**Size and lines** on a title; the default is in Settings → Grid pages). Places are saved with the map.

@@ -411,7 +411,11 @@ export interface GridPlace {
 	border?: number;
 	/** How big the grid is drawn (1 = its cards at their size on the board). */
 	scale?: number;
+	/** On another sheet than its mother: the side of her sheet its connector leaves through (absent: the right one). */
+	via?: SheetSide;
 }
+
+export type SheetSide = "right" | "bottom" | "left" | "top";
 
 export interface TocArrangement {
 	rows: TocBlock[][];
