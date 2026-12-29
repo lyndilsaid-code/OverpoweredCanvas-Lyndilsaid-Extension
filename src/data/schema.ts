@@ -264,8 +264,10 @@ export interface OpcRoot {
 	 * endless page, by the card it is the grid of. `x`/`y`: its top left in page px (sheets stacked
 	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `scale`/`border`:
 	 * its own look (absent: its mother grid's). `mode`: on sheets (default) or one endless page.
+	 * `paper`: the sheets' size and look (absent: plain A4). Handwriting on the sheets is ink on the
+	 * private page "~grid-pages" (pages/api.ts), placed in page px.
 	 */
-	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
+	gridPages?: GridPagesData;
 	/** Rooms of the 3D view: for each room (a card with children, "*" = the hall of several first cards), its 4 walls' cards in order. */
 	rooms?: Record<string, string[][]>;
 	/** Furnished rooms of the 3D view: which object, furniture and kind of room each card has, 9 letters a card (space-3d/loci.ts). */
@@ -401,6 +403,13 @@ export interface TocSeparator {
 	line?: TocLine;
 }
 
+/** Grid pages of a canvas (see OpcRoot.gridPages). */
+export interface GridPagesData {
+	mode?: "sheets" | "endless";
+	grids: Record<string, GridPlace>;
+	paper?: PaperSpec;
+}
+
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */
 export interface GridPlace {
 	x: number;
@@ -411,6 +420,8 @@ export interface GridPlace {
 	border?: number;
 	/** How big the grid is drawn (1 = its cards at their size on the board). */
 	scale?: number;
+	/** Inside its mother's cell: its size there, next to its mother grid's (absent: 1). */
+	fit?: number;
 	/** On another sheet than its mother: the side of her sheet its connector leaves through (absent: the right one). */
 	via?: SheetSide;
 }

@@ -6,7 +6,7 @@ import { CARRIER_TEXT, carrierFrame, refit, strokeBounds, type Frame } from "../
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mapRootOf, relayoutMap } from "../auto-layout/arrange";
 import { centerOn, mutate, nodeType, randomId, renderedZ, selectedNodes } from "../shared";
-import { pageSources, pagesHost, type PagesSource } from "./api";
+import { isPrivatePage, pageSources, pagesHost, type PagesSource } from "./api";
 import { renderPagesBar } from "./bar";
 import { boundsOf, branchOf, cardLink, freeRegion, indexMarkdown, pageChildren, pointLinksAt, titleOf, withLink, withoutLink, withoutPage, type PlanNode } from "./logic";
 import { logError, logTrace } from "../../core/log";
@@ -90,7 +90,7 @@ export const pagesModule = defineModule<PagesSettings>({
 		const hasPages = (canvas: CanvasLike) => pagesOf(canvas).length > 0;
 		const hiding = (canvas: CanvasLike) => ctx.settings.onePage && hasPages(canvas);
 		const isHidden = (node: CanvasNodeLike) => node.nodeEl.hasClass(HIDDEN);
-		const offPage = (node: CanvasNodeLike) => hiding(node.canvas) && !arriving.has(node) && pageOf(node) !== current(node.canvas);
+		const offPage = (node: CanvasNodeLike) => isPrivatePage(pageOf(node)) || (hiding(node.canvas) && !arriving.has(node) && pageOf(node) !== current(node.canvas));
 
 		const stateOf = (canvas: CanvasLike): ViewState => {
 			let s = views.get(canvas);
@@ -833,10 +833,12 @@ export const pagesModule = defineModule<PagesSettings>({
 		// A selection made elsewhere (search, a link to a card, the walk) that lies wholly on another
 		// page shows that page; otherwise cards of other pages are let go.
 		ctx.on("selection-change", (canvas) => {
-			if (!hiding(canvas)) return;
 			const nodes = selectedNodes(canvas);
 			const hidden = nodes.filter(isHidden);
 			if (hidden.length === 0) return;
+			// Handwriting of the grid pages is on no page that can be shown.
+			if (nodes.some((n) => isPrivatePage(pageOf(n)))) return void prune(canvas);
+			if (!hiding(canvas)) return;
 			const pages = new Set(nodes.map(pageOf));
 			if (hidden.length === nodes.length && pages.size === 1) show(canvas, [...pages][0]!, { keepView: true });
 			else prune(canvas);
@@ -868,7 +870,7 @@ export const pagesModule = defineModule<PagesSettings>({
 			const k = knownOf(canvas, node.id);
 			const seen = k.has(node.id);
 			k.add(node.id);
-			if (replaying > 0 || ours.has(node.id)) return;
+			if (replaying > 0 || ours.has(node.id) || isPrivatePage(pageOf(node))) return;
 			if (seen && (pageOf(node) === "" || pagesOf(canvas).some((p) => p.id === pageOf(node)))) {
 				logTrace("pages: card back with its own page", node.id, pageOf(node) || "main");
 				return;

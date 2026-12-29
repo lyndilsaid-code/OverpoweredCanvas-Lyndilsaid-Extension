@@ -6,6 +6,13 @@ import type { CanvasFileData } from "../../data/json-canvas";
 import type { PageInfo } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 
+/**
+ * Pages no list shows: what is on them belongs to another view of the canvas (the handwriting on the
+ * sheets of Grid pages) and is off the board and every page. Their ids start with "~".
+ */
+export const SHEET_INK_PAGE = "~grid-pages";
+export const isPrivatePage = (page: string | undefined): boolean => !!page?.startsWith("~");
+
 export interface PageLink {
 	/** The card left in the map, which leads to the page. */
 	anchor: string;

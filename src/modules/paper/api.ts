@@ -14,6 +14,10 @@ export interface PaperApi {
 	addSheet(canvas: CanvasLike, quiet?: boolean): Box | null;
 	/** Opens the page format dialog. */
 	setUp(canvas: CanvasLike): void;
+	/** The same dialog for the sheets of another view: `done` gets the format chosen (null: no sheets). */
+	pick(current: PaperSpec | undefined, done: (spec: PaperSpec | null) => void): void;
+	/** `spec` with the default look (Settings) where it has none of its own. */
+	look(spec: PaperSpec): PaperSpec;
 	/** The canvas's page format with the default look (Settings) where it has none of its own (ruling, desk). */
 	spec(canvas: CanvasLike): PaperSpec | undefined;
 	/** The sheets of any page (at least `count`), where its sheets were placed; none if never shown. */

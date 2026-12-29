@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { A4, borderOf, connector, crosses, edgeRoute, fitGrid, flatten, placeNear, pushClear, sheetAt, sheetBox, sheetCount, sheetTop, snap } from "./layout";
+import { A4, borderOf, connector, crosses, edgeRoute, fitGrid, flatten, mapPath, placeNear, pushClear, scaledConnector, sheetAt, sheetBox, sheetCount, sheetTop, snap } from "./layout";
 
 describe("grid pages layout", () => {
 	it("finds the sheet of a point and its top", () => {
@@ -83,5 +83,21 @@ describe("grid pages layout", () => {
 		const wall = { x: 500, y: 40, w: 200, h: 1000 };
 		const c = edgeRoute(last, box, sheetBox(0), [wall], "right", [], 28);
 		expect(flatten(c.d).some((p) => p.x > wall.x && p.x < wall.x + wall.w && p.y > wall.y && p.y < wall.y + wall.h)).toBe(false);
+	});
+});
+
+describe("grid pages at any zoom", () => {
+	it("moves and sizes a path with the camera", () => {
+		expect(mapPath("M10 20 H30 V40 L50 60", 2, { x: 10, y: 20 })).toBe("M0 0 H40 V40 L80 80");
+	});
+	it("a connector of small grids is the same one, smaller", () => {
+		const k = 0.01;
+		const b = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+		const small = (o: { x: number; y: number; w: number; h: number }) => b(o.x * k, o.y * k, o.w * k, o.h * k);
+		const [cell, mother, child] = [b(36, 100, 100, 40), b(36, 36, 300, 200), b(420, 36, 200, 100)];
+		const a = connector(cell, mother, child, []);
+		const s = scaledConnector(k, small(cell), small(mother), small(child), []);
+		const nums = (d: string) => (d.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+		nums(s.d).forEach((v, i) => expect(v / k).toBeCloseTo(nums(a.d)[i] ?? NaN, 3));
 	});
 });

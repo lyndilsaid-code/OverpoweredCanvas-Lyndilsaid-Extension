@@ -267,6 +267,12 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
 	const opts: GridPagesOptions = { border: 2, ...patch };
 	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start);
+	if (!(window as any).gp)
+		for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"])
+			ctx.on(ev, (n: any) => {
+				const x = extra.get(n.id);
+				if (x?.kind === "ink") (window as any).gp.inkChanged(x.anchor, !!x.page?.startsWith("~"));
+			});
 	(window as any).gp = view;
 	return view;
 };

@@ -3,6 +3,7 @@ import { canvasModes, textIn } from "../../core/canvas-modes";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
+import { isPrivatePage, SHEET_INK_PAGE } from "../pages/api";
 import { GridPagesView, type GridPagesOptions } from "./view";
 
 const DEFAULTS: GridPagesOptions = { border: 2 };
@@ -67,14 +68,33 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		ctx.onNodeMenu((menu, node) => {
 			menu.addItem((item) => item.setSection("canvas").setTitle(ctx.t("gridPages.menu")).setIcon("book-open-text").onClick(() => show(node.canvas, node.id)));
 		});
-		// The map changed under the open pages: drawn again a moment later.
+		// The map changed under the open pages: drawn again a moment later (ink: only the ink).
 		const soon = (canvas: CanvasLike) => open.get(canvas)?.changed();
-		ctx.on("node-set-data", (n) => soon(n.canvas));
-		ctx.on("node-added", (n) => soon(n.canvas));
-		ctx.on("node-removed", (n) => soon(n.canvas));
+		const card = (n: CanvasNodeLike) => {
+			const view = open.get(n.canvas);
+			if (!view) return;
+			const extra = ctx.data.node(n).get();
+			if (extra.kind === "ink") view.inkChanged(extra.anchor, isPrivatePage(extra.page));
+			else view.changed();
+		};
+		ctx.on("node-set-data", card);
+		ctx.on("node-added", card);
+		ctx.on("node-removed", card);
+		ctx.on("node-extra-change", card);
+		ctx.on("node-moved", (n) => {
+			if (ctx.data.node(n).get().kind === "ink") card(n);
+		});
+		// Handwriting on the sheets is never on the board (with the Pages module off, too).
+		ctx.decorateNodes({
+			apply: (n, extra) => {
+				if (extra.page === SHEET_INK_PAGE) n.nodeEl.addClass("opc-page-hidden");
+			},
+			clear: (n) => {
+				if (ctx.data.node(n).get().page === SHEET_INK_PAGE) n.nodeEl.removeClass("opc-page-hidden");
+			},
+		});
 		ctx.on("edge-added", (e) => soon(e.canvas));
 		ctx.on("edge-removed", (e) => soon(e.canvas));
-		ctx.on("node-extra-change", (n) => soon(n.canvas));
 		ctx.on("history-apply", (c) => soon(c));
 		ctx.onCanvas((canvas) => () => {
 			open.get(canvas)?.destroy();

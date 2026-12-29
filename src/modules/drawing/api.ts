@@ -61,6 +61,8 @@ export interface InkSurface {
 	 * `layerFrame` are then in these units, and ink is found, read and stored through this.
 	 */
 	space?: InkSpace;
+	/** The private page new ink goes on where the pen is now ("": the board's cards), see pages/api.ts; ink of other places is left alone. */
+	page?(): string;
 	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
 	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */

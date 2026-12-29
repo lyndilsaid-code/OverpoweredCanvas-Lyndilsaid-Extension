@@ -1,5 +1,5 @@
 import { Menu, Notice } from "obsidian";
-import { pagesHost } from "../pages/api";
+import { isPrivatePage, pagesHost } from "../pages/api";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { syncCanvasRect } from "../../core/canvas-rect";
 import { defineModule, type ModuleContext } from "../../core/module";
@@ -181,6 +181,7 @@ class InkSession {
 	lastPress: { x: number; y: number } | null = null;
 	/** Lasso selection: carrier → stroke ids. */
 	readonly selection = new Map<CanvasNodeLike, Set<string>>();
+	private pickedOn = "";
 
 	constructor(
 		private readonly ctx: Ctx,
@@ -232,7 +233,7 @@ class InkSession {
 			// put into a new card, which the other views would not show).
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
-			...(pagesHost.api ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
+			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
 		});
 		host.addClass("opc-drawing");
 		this.overlay.addEventListener("pointerdown", this.onDown);
@@ -320,6 +321,8 @@ class InkSession {
 			return;
 		}
 		if (this.tool === "select") {
+			// Strokes picked elsewhere (a card, the sheet round it) are in other units.
+			if (this.selection.size && this.pickedOn !== this.sheetHere()) this.clearSelection();
 			const box = this.selectionBox();
 			const handle = 12 / this.surface.scale();
 			if (box && Math.abs(p.x - box.maxX) < handle && Math.abs(p.y - box.maxY) < handle) return this.startTransform("scale", evt, p, box);
@@ -675,10 +678,20 @@ class InkSession {
 		return this.surface.inkScale?.() ?? 1;
 	}
 
+	/** The private page (sheets of another view) a drawing is on, and the one the pen is on. */
+	private sheetOf(n: CanvasNodeLike): string {
+		const page = this.ctx.data.node(n).get().page;
+		return page && isPrivatePage(page) ? page : "";
+	}
+
+	private sheetHere(): string {
+		return this.surface.page?.() ?? "";
+	}
+
 	private carriersNear(box: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): CanvasNodeLike[] {
 		const space = this.surface.space;
 		return (space ? space.near(box, margin) : this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }))
-			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~"));
+			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~") && this.sheetOf(n) === this.sheetHere());
 	}
 
 	private commitStroke(points: InkPoint[], recognized: ReturnType<typeof recognize>): void {
@@ -707,7 +720,7 @@ class InkSession {
 				const fit = refit([makeStroke(id, points, origin, stored)], origin)!;
 				const placed = this.place(fit);
 				const ex = placed.extra;
-				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...placed.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(ex.inkScale ? { inkScale: ex.inkScale, inkOffset: ex.inkOffset } : {}), ...(ex.inkFrame ? { inkFrame: ex.inkFrame, inkAt: ex.inkAt } : {}), ...(anchor ? { anchor } : {}) } }], edges: [] }, false);
+				const created = this.canvas.importData({ nodes: [{ id: randomId(), type: "text", text: CARRIER_TEXT, ...placed.box, "x-opc": { kind: "ink", strokes: fit.strokes, ...(ex.inkScale ? { inkScale: ex.inkScale, inkOffset: ex.inkOffset } : {}), ...(ex.inkFrame ? { inkFrame: ex.inkFrame, inkAt: ex.inkAt } : {}), ...(anchor ? { anchor } : {}), ...(this.sheetHere() ? { page: this.sheetHere() } : {}) } }], edges: [] }, false);
 				this.lastCarrier = created ? [...created][0] ?? null : null;
 			} else {
 				const origin = this.frame(carrier);
@@ -809,6 +822,7 @@ class InkSession {
 
 	private finishLasso(lasso: InkPoint[]): void {
 		if (lasso.length < 3) return;
+		this.pickedOn = this.sheetHere();
 		const box = bounds(lasso);
 		for (const carrier of this.carriersNear(box)) {
 			const origin = this.frame(carrier);

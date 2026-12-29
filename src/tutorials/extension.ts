@@ -1207,6 +1207,35 @@ const gridPages: TutorialDefinition = {
 				await rt.wait(400);
 			},
 		},
+		{
+			title: "tut.gp.sheet.title",
+			body: "tut.gp.sheet.body",
+			task: "tut.gp.sheet.task",
+			touch: "tut.gp.sheet.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-single") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-single.is-active"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-single.is-active")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-single")?.click();
+				await rt.wait(700);
+			},
+		},
+		{
+			title: "tut.gp.pen.title",
+			body: "tut.gp.pen.body",
+			task: "tut.gp.pen.task",
+			touch: "tut.gp.pen.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen") ?? null,
+			check: (rt) => !!gpEl(rt)?.hasClass("is-inking"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen")?.click();
+				await rt.wait(900);
+				// Off again, for the map to be used.
+				if (gpEl(rt)?.hasClass("is-inking")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen")?.click();
+				await rt.wait(200);
+			},
+		},
 		{ title: "tut.gp.end.title", body: "tut.gp.end.body" },
 	],
 };

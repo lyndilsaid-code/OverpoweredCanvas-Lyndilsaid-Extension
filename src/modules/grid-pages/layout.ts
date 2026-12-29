@@ -69,20 +69,23 @@ export function sheetCount(boxes: readonly Box[], mode: GridMode, s: Sheet = A4)
  * A place for a child grid with no place yet: to the right of its mother, below the children
  * already placed there; on sheets, when it does not fit to the right, under the mother.
  */
-export function placeNear(mother: Box, size: { w: number; h: number }, taken: readonly Box[], mode: GridMode, s: Sheet = A4): { x: number; y: number } {
-	const gapX = 56;
-	const gapY = 24;
-	const free = (b: Box) => !taken.some((t) => b.x < t.x + t.w + 8 && b.x + b.w + 8 > t.x && b.y < t.y + t.h + 8 && b.y + b.h + 8 > t.y);
+export function placeNear(mother: Box, size: { w: number; h: number }, taken: readonly Box[], mode: GridMode, s: Sheet = A4, k = 1): { x: number; y: number } {
+	// Small grids stand closer together (`k`: how big the grid is drawn).
+	const near = Math.min(1, k);
+	const gapX = 56 * near;
+	const gapY = 24 * near;
+	const by = 8 * near;
+	const free = (b: Box) => !taken.some((t) => b.x < t.x + t.w + by && b.x + b.w + by > t.x && b.y < t.y + t.h + by && b.y + b.h + by > t.y);
 	const right = { x: mother.x + mother.w + gapX, y: mother.y, w: size.w, h: size.h };
 	const fitsRight = mode === "endless" || right.x + size.w <= s.w - s.margin;
 	let b: Box = fitsRight ? right : { x: mother.x, y: mother.y + mother.h + gapY, w: size.w, h: size.h };
-	for (let i = 0; i < 400 && !free(b); i++) b = { ...b, y: b.y + gapY + 8 };
+	for (let i = 0; i < 400 && !free(b); i++) b = { ...b, y: b.y + gapY + by };
 	return snap(b, mode, s);
 }
 
 /** Pushed down (and on to the next sheet) until it covers no other grid. */
-export function pushClear(b: Box, taken: readonly Box[], mode: GridMode, s: Sheet = A4): { x: number; y: number } {
-	const gap = 24;
+export function pushClear(b: Box, taken: readonly Box[], mode: GridMode, s: Sheet = A4, k = 1): { x: number; y: number } {
+	const gap = 24 * Math.min(1, k);
 	let at = snap(b, mode, s);
 	for (let i = 0; i < 400; i++) {
 		const hit = taken.find((t) => at.x < t.x + t.w && at.x + b.w > t.x && at.y < t.y + t.h && at.y + b.h > t.y);
@@ -176,6 +179,22 @@ export function flatten(d: string): Pt[] {
 		}
 	}
 	return out;
+}
+
+/** A path (M L H V C Q) at another place and size: every point p becomes (p - from) * z. */
+export function mapPath(d: string, z: number, from: Pt = { x: 0, y: 0 }): string {
+	const n = (v: number) => String(Number(v.toPrecision(9)));
+	return d.replace(/([MLHVCQ])([^MLHVCQ]*)/g, (_all, cmd: string, args: string) => {
+		const v = (args.match(/-?[\d.]+(?:e-?\d+)?/g) ?? []).map(Number);
+		return `${cmd}${v.map((a, i) => n((a - (cmd === "V" || (cmd !== "H" && i % 2) ? from.y : from.x)) * z)).join(" ")} `;
+	}).trim();
+}
+
+/** A connector for grids drawn at `k` times their size: its bends and lanes as small as they are. */
+export function scaledConnector(k: number, cell: Box, mother: Box, child: Box, others: readonly Box[], lane = 0): { d: string; around: boolean } {
+	const small = (b: Box): Box => ({ x: b.x / k, y: b.y / k, w: b.w / k, h: b.h / k });
+	const { d, around } = connector(small(cell), small(mother), small(child), others.map(small), lane);
+	return { d: mapPath(d, k), around };
 }
 
 /** Two connectors cross (sharing an end is not crossing). */
