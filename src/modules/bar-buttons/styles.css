@@ -170,6 +170,105 @@ body.opc-mod-bar-buttons :is(.opc-gp-bar, .opc-reader-bar).is-bar-folded {
 body.opc-mod-bar-buttons :is([role="toolbar"], .opc-toc-controls, .opc-smd-bar, .opc-3d-tools, .opc-gp-bar, .opc-fc-tools, .opc-reader-bar, .opc-imap-bar) .opc-bar-hidden {
 	display: none !important;
 }
-body.opc-mod-bar-buttons .is-bar-ordered > :is([class*="-seg"], [class*="-tools"]) {
+body.opc-mod-bar-buttons .is-bar-ordered > :is([class*="-seg"], [class*="-tools"], .opc-3d-variants) {
 	display: contents;
+}
+/* Tools of one kind under one button. The tools stay where their button is, unseen, so the menus
+   and panels they open come beside it. */
+body.opc-mod-bar-buttons .opc-bar-in-family {
+	position: absolute !important;
+	visibility: hidden !important;
+	pointer-events: none !important;
+}
+body.opc-mod-bar-buttons button.opc-bar-own.opc-bar-family {
+	order: 0;
+	color: inherit;
+	position: static;
+}
+body.opc-mod-bar-buttons .is-bar-folded .opc-bar-family {
+	display: none !important;
+}
+.opc-family-panel,
+.opc-help {
+	position: fixed;
+	z-index: calc(var(--layer-menu, 65) + 1);
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-s);
+}
+.opc-family-panel {
+	display: flex;
+	flex-direction: column;
+	min-width: 200px;
+	max-width: min(340px, calc(100vw - 16px));
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+	padding: var(--size-2-3);
+}
+.opc-family-title {
+	padding: var(--size-2-1) var(--size-4-2);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+.opc-family-panel button.opc-family-item {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	width: 100%;
+	height: auto;
+	min-height: 34px;
+	padding: var(--size-2-3) var(--size-4-2);
+	background: none;
+	box-shadow: none;
+	border: none;
+	text-align: start;
+	white-space: normal;
+	font-size: var(--font-ui-small);
+	flex-shrink: 0;
+}
+.opc-family-panel button.opc-family-item svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+}
+.opc-family-panel button.opc-family-item:hover {
+	background-color: var(--background-modifier-hover);
+}
+.opc-family-panel button.opc-family-item.is-active {
+	color: var(--text-accent);
+	background-color: var(--background-modifier-active-hover);
+}
+.is-mobile .opc-family-panel button.opc-family-item {
+	min-height: 42px;
+}
+.opc-help {
+	width: max-content;
+	max-width: min(320px, calc(100vw - 16px));
+	padding: var(--size-4-2) var(--size-4-3);
+	font-size: var(--font-ui-small);
+	line-height: var(--line-height-tight);
+	-webkit-user-select: none;
+	user-select: none;
+	z-index: calc(var(--layer-tooltip, 70) + 1);
+}
+.opc-help-name {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	font-weight: var(--font-semibold);
+}
+.opc-help-name svg {
+	flex: none;
+	width: 18px;
+	height: 18px;
+}
+.opc-help-text {
+	margin-top: var(--size-2-3);
+}
+.opc-help-tap {
+	margin-top: var(--size-2-3);
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
 }

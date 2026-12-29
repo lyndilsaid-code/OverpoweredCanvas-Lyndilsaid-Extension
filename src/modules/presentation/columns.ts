@@ -705,6 +705,14 @@ export class ColumnView {
 		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
 	}
 
+	shownZoom(): number {
+		return this.view.zoom;
+	}
+
+	showZoom(zoom: number): void {
+		this.zoomBy(zoom / this.view.zoom);
+	}
+
 	/** Zooms by `factor` around a screen point (default: the middle). */
 	zoomBy(factor: number, at?: { x: number; y: number }, pinch = false): void {
 		if (this.zoomInto.step(this.view.zoom, MAX_ZOOM, factor, at, pinch)) return;

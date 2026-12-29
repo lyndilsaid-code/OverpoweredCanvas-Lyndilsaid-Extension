@@ -7,6 +7,7 @@
  * once; outline order or random; the previous and next deck; a small map of where the cards are.
  */
 import { Component, Menu, setIcon, type App } from "obsidian";
+import { numberIn, textIn } from "../../core/canvas-modes";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { logTrace } from "../../core/log";
@@ -100,6 +101,26 @@ export class FlashView {
 		this.destroyed = true;
 		this.owner.unload();
 		this.el.remove();
+	}
+
+	/** The deck and the card shown, to go on from there when the canvas reopens. */
+	place(): Record<string, unknown> {
+		return { start: this.start ?? "", deck: this.deck, card: this.queue[this.pos]?.id ?? "" };
+	}
+
+	showPlace(p: Record<string, unknown>): void {
+		const deck = numberIn(p.deck, 0, this.decks.length - 1);
+		if (deck !== null && deck !== this.deck) {
+			this.deck = Math.round(deck);
+			this.restart();
+		}
+		const card = textIn(p.card);
+		const at = card ? this.queue.findIndex((c) => c.id === card) : -1;
+		if (at < 0) return;
+		// In random order the cards already seen are not known any more: that card comes first.
+		if (this.options().order === "random") this.queue.unshift(...this.queue.splice(at, 1));
+		else this.pos = at;
+		this.render();
 	}
 
 	close(): void {

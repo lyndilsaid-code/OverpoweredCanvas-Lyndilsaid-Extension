@@ -845,7 +845,10 @@ Customize the bars applies them to the whole vault.
 screen, and opens it again: the board's two bars and those of the infinite map, the table, one card at a time, the grids,
 the columns, the 3D view, enhanced Markdown, grid pages, flash cards and the reader; each remembers it on this device.
 In those views **Customize this bar** beside it turns buttons off and puts them in another order, for each view apart
-(the board's bars: **Customize the bars**; the infinite paper: its own gear). Part of the Customize the bars module.
+(the board's bars: **Customize the bars**; the infinite paper: its own gear). Tools of one kind share a button there: a tap
+opens a panel with each tool and its name, and their menus open from it (**Tools of one kind under one button**, on by
+default). **Hold any tool** of a bar, a panel or a menu to read what it does: it does not run (**Hold a tool to read what
+it does**, on by default). Part of the Customize the bars module.
 
 **Emoji** — a bottom-bar button with every emoji (search in English and the plugin's language,
 categories, recently used, skin tones; bundled, works offline): into the card you're editing at
@@ -983,7 +986,9 @@ button that edits a canvas' properties (tags, aliases, `cssclasses`, which style
 PNG or SVG export of the whole canvas or the selection, with a transparent background, privacy
 mode or a watermark. Canvases and notes open again where you left them (a canvas on the same page,
 place and zoom, a note at the same place), after following a link and coming back, after closing
-the file and after restarting Obsidian; a link to a card or a heading still goes there.
+the file and after restarting Obsidian; a link to a card or a heading still goes there. A canvas left in one of its views
+(infinite paper, mind map, table, one card at a time, a grid, columns, 3D, flash cards, grid pages) opens in that view
+again, on the same card and at the same place (**In the view you left**, on by default).
 
 **Interaction and navigation** — a lasso that selects anything on the canvas (cards, groups,
 edges, ink strokes) and stays on: press inside the selection to move it, press a card that is not
@@ -1086,6 +1091,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ------------------------------------- | --------------------------------------------------------- |
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
+| Hold a tool (finger, pen or mouse)    | Every bar and menu: what the tool does, without running it |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |

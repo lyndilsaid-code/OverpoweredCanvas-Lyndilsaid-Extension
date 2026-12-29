@@ -592,6 +592,7 @@ export class InkToolbar {
 				if (active) this.openPop("pen", b, (el) => this.penPanel(el, i));
 				else this.takePen(i);
 			});
+			b.dataset.opcHold = "";
 			b.addEventListener("contextmenu", (e) => {
 				e.preventDefault();
 				e.stopPropagation();

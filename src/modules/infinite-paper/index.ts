@@ -4,6 +4,7 @@
  * it is being built; see view.ts.
  */
 import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
+import { canvasModes } from "../../core/canvas-modes";
 import { lassoHost } from "../lasso/api";
 import { autoResizeHost } from "../auto-resize/api";
 import { addIcon, Setting, setIcon, setTooltip, type EventRef, type Menu } from "obsidian";
@@ -141,6 +142,7 @@ export const infinitePaperModule = defineModule<Settings>({
 			paths.delete(canvas);
 			paper.destroy();
 			canvas.wrapperEl.removeClass("opc-paper-open");
+			canvasModes.changed(canvas);
 		};
 
 		const open = (canvas: CanvasLike) => {
@@ -166,12 +168,15 @@ export const infinitePaperModule = defineModule<Settings>({
 				// Page links that belong on a sheet's edge: back on it (older ones get their place there).
 				paper.snapEdgeSigns();
 				paths.set(canvas, canvas.view?.file?.path ?? "");
+				canvasModes.changed(canvas);
 			} catch (e) {
 				canvas.wrapperEl.removeClass("opc-paper-open");
 				logError("infinite-paper: open", e);
 			}
 		};
 
+		// Reopened in the view it was left in (the paper keeps its own place, see `key`).
+		ctx.register(canvasModes.register({ id: "paper", rank: 0, state: (c) => (papers.has(c) ? {} : null), open }));
 		const toggle = (canvas: CanvasLike) => (papers.has(canvas) ? close(canvas) : open(canvas));
 
 		// Marks left on a board with no paper behind them hide its bars or cover it (10 Dec): put right.

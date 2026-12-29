@@ -34,8 +34,8 @@ describe("buttonLabel", () => {
 
 describe("sanitizeBarSettings", () => {
 	it("starts empty", () => {
-		expect(sanitizeBarSettings(undefined)).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, menus: emptyMenus() });
-		expect(sanitizeBarSettings({ hidden: "x", custom: 3 })).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, menus: emptyMenus() });
+		expect(sanitizeBarSettings(undefined)).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, families: true, holdHelp: true, menus: emptyMenus() });
+		expect(sanitizeBarSettings({ hidden: "x", custom: 3 })).toEqual({ hidden: [], shown: [], custom: [], order: {}, views: {}, families: true, holdHelp: true, menus: emptyMenus() });
 	});
 	it("keeps good entries and drops the rest", () => {
 		const s = sanitizeBarSettings({

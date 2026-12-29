@@ -1,4 +1,5 @@
 import { Setting } from "obsidian";
+import { canvasModes, textIn } from "../../core/canvas-modes";
 import { sideButton } from "../../ui/side-button";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -45,9 +46,22 @@ export const flashcardsModule = defineModule<FlashSettings>({
 		const open = new Map<CanvasLike, FlashView>();
 		const study = (canvas: CanvasLike, start: CanvasNodeLike | null) => {
 			open.get(canvas)?.destroy();
-			const view = new FlashView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), () => open.delete(canvas), start?.id ?? null);
+			const view = new FlashView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), () => {
+				open.delete(canvas);
+				canvasModes.changed(canvas);
+			}, start?.id ?? null);
 			open.set(canvas, view);
+			canvasModes.changed(canvas);
+			return view;
 		};
+		ctx.register(
+			canvasModes.register({
+				id: "flash",
+				rank: 1,
+				state: (canvas) => open.get(canvas)?.place() ?? null,
+				open: (canvas, s) => study(canvas, canvas.nodes.get(textIn(s.start) ?? "") ?? null).showPlace(s),
+			}),
+		);
 		const selectedCard = (canvas: CanvasLike): CanvasNodeLike | null => {
 			const sel = [...canvas.selection];
 			const n = sel.length === 1 ? sel[0] : undefined;

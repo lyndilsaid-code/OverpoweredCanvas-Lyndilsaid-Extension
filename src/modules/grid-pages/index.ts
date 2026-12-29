@@ -1,4 +1,5 @@
 import { Setting } from "obsidian";
+import { canvasModes, textIn } from "../../core/canvas-modes";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
@@ -28,9 +29,22 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		const open = new Map<CanvasLike, GridPagesView>();
 		const show = (canvas: CanvasLike, start: string | null) => {
 			open.get(canvas)?.destroy();
-			const view = new GridPagesView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, () => open.delete(canvas), start);
+			const view = new GridPagesView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, () => {
+				open.delete(canvas);
+				canvasModes.changed(canvas);
+			}, start);
 			open.set(canvas, view);
+			canvasModes.changed(canvas);
+			return view;
 		};
+		ctx.register(
+			canvasModes.register({
+				id: "grid-pages",
+				rank: 1,
+				state: (canvas) => open.get(canvas)?.place() ?? null,
+				open: (canvas, s) => show(canvas, textIn(s.start)).showPlace(s),
+			}),
+		);
 		const selected = (canvas: CanvasLike): CanvasNodeLike | null => {
 			const sel = [...canvas.selection];
 			const n = sel.length === 1 ? sel[0] : undefined;

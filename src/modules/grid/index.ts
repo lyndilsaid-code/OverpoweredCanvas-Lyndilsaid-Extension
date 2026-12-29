@@ -121,6 +121,7 @@ export const gridModule = defineModule<GridSettings>({
 				setIcon(item, "grid");
 				setTooltip(item, ctx.t("grid.toggle.tooltip"), { placement: "left" });
 				item.addEventListener("click", toggle);
+				item.dataset.opcHold = "";
 				item.addEventListener("contextmenu", (evt) => {
 					evt.preventDefault();
 					sizeMenu(evt);

@@ -4102,6 +4102,26 @@ const bars: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.bars.hold.title",
+			body: "tut.bars.hold.body",
+			task: "tut.bars.hold.task",
+			touch: "tut.bars.hold.touch",
+			target: settingsButton,
+			// The step before folded the bar: its buttons are needed here.
+			enter: (rt) => {
+				if (rt.canvas.canvasControlsEl.hasClass("is-bar-folded")) rt.canvas.canvasControlsEl.querySelector<HTMLElement>(".opc-bar-fold")?.click();
+			},
+			check: () => !!activeDocument.querySelector(".opc-help"),
+			demo: (rt) => {
+				const b = settingsButton(rt);
+				if (!b) return;
+				const r = b.getBoundingClientRect();
+				const at = { bubbles: true, isPrimary: true, pointerId: 91, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+				b.dispatchEvent(new PointerEvent("pointerdown", at));
+				window.setTimeout(() => b.dispatchEvent(new PointerEvent("pointerup", at)), 900);
+			},
+		},
+		{
 			title: "tut.bars.s3.title",
 			body: "tut.bars.s3.body",
 			task: "tut.bars.s3.task",
