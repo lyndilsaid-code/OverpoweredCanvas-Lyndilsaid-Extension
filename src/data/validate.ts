@@ -414,6 +414,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 		{ due: finite, ivl: inRange(0, 36500), ease: inRange(1, 10), reps: inRange(0, 1e6), lapses: inRange(0, 1e6) },
 		{ required: ["due", "ivl", "ease", "reps", "lapses"] },
 	),
+	mapNear: objectOf<{ of: string; map?: Point; near?: Point }>({ of: nonEmptyStr, map: point, near: point }, { required: ["of"] }),
 	mapHang: objectOf<{ on: string; piece: 0 | 1 | 2; t: number }>(
 		{ on: nonEmptyStr, piece: (raw) => (raw === 0 || raw === 1 || raw === 2 ? raw : undefined), t: inRange(0, 1) },
 		{ required: ["on", "piece", "t"] },

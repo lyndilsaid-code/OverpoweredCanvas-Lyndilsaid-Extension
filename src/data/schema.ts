@@ -622,6 +622,8 @@ export interface OpcNode {
 	 * 2 = into the sibling), at `t` (0…1) along it, growing toward `mapDir` (across the piece).
 	 */
 	mapHang?: { on: string; piece: 0 | 1 | 2; t: number };
+	/** Infinite map, one card at a time: where the card was put by hand, its middle from the middle of its mother `of` (her units), for each way to place the cards. */
+	mapNear?: { of: string; map?: Point; near?: Point };
 	/** Infinite map: how this card's children are laid out (absent: as the map's layout says). */
 	mapKidsShape?: (typeof IMAP_SHAPES)[number];
 	/** Infinite map: the card also shows its children inside itself, as a table or a grid (one column per branch); the children still branch out. */

@@ -14,6 +14,8 @@
  *   branch re-links it (the same paste as the grid), text and ink are the board's own.
  */
 import { areaOf, firstTag, levelRatio, mapLooks, type Area, type Looks, type MapLook } from "./look";
+import { nextCard, walkLayout, walkWire, type WalkMap, type WalkOptions } from "./walk";
+import { renderWalkPanel } from "./walk-panel";
 import { spaceHost } from "../space-3d/host";
 import { renderLookPanel } from "./look-panel";
 import { SIZE_STRENGTHS, autoSizes, type SizeStrength } from "./auto-size";
@@ -142,6 +144,7 @@ type Press =
 	| { kind: "cell"; id: number; mother: string; kid: string; after: string | null | undefined }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
 	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null }
+	| { kind: "place"; id: number; card: string; dx: number; dy: number; at: [number, number]; moved: boolean }
 	| { kind: "plus"; id: number; card: string; add: "child" | "sibling"; dir?: MapDir }
 	| { kind: "scale"; id: number; ids: string[]; cx: number; cy: number; d0: number; box: { x: number; y: number; w: number; h: number }; factor: number };
 
@@ -286,7 +289,7 @@ export class InfiniteMap {
 	/** The whole map as a tree (for the saved views' index), as last built. */
 	private tree: MapTree = { roots: [], kids: () => [] };
 	/** Where the view was before each jump (a tap, Fit, a new card): the Back button returns there. */
-	private history: Camera[] = [];
+	private history: (Camera & { walk?: string })[] = [];
 	private backButton: HTMLElement | null = null;
 	private swallowClick = 0;
 	private picking = false;
@@ -303,6 +306,21 @@ export class InfiniteMap {
 	private cells: ReadonlyMap<string, TableCell> = new Map();
 	private frames: ReadonlyMap<string, TableFrame> = new Map();
 	private tablePanel: HTMLElement | null = null;
+	/** What the panel shows, while the map is not a table. */
+	private panelOf: "look" | "walk" = "look";
+	/** One card at a time: the card in hand (null: the whole map). */
+	private walk: string | null = null;
+	/** Cards round the card in hand can be dragged to another place. */
+	private walkMoving = false;
+	private walkMap: WalkMap | null = null;
+	/** The whole organic map (drawn faded round the few cards shown) and its cards in the units of the card in hand. */
+	private full: ReadonlyMap<string, Placed> = new Map();
+	private fullRels: { of: string; rels: ReadonlyMap<string, Rel> } | null = null;
+	/** From one card to the next: where each card was on screen. */
+	private glide: { t0: number; from: Map<string, ScreenRel> } | null = null;
+	/** Zooming changed the card in hand: the rest of this pinch (or wheel turn) does nothing. */
+	private zoomDone = 0;
+	private pathEl: HTMLElement | null = null;
 	/** Each card's generation (0: a root), as last laid out. */
 	private readonly depths = new Map<string, number>();
 	/** How families are told apart, and the areas round them (worked out when first drawn). */
@@ -405,6 +423,7 @@ export class InfiniteMap {
 
 	/** This map's layout (its own, else the settings'). */
 	shape(): MapShape {
+		if (this.walk) return "organic";
 		return this.ctx.data.root(this.canvas).get().imapShape ?? this.host.settings().shape;
 	}
 
@@ -536,9 +555,10 @@ export class InfiniteMap {
 		const menu = new Menu();
 		const add = (key: string, icon: string, on: boolean, run: () => void) => menu.addItem((i) => i.setTitle(t(key as never)).setIcon(icon).setChecked(on).onClick(run));
 		if (this.host.swap) {
-			add("infiniteMap.name", "network", !this.table, () => this.table && this.host.swap!());
+			add("infiniteMap.name", "network", !this.table && !this.walk, () => (this.table ? this.host.swap!() : this.setWalk(null)));
 			add("infiniteMap.table.name", "table-properties", this.table, () => !this.table && this.host.swap!());
 		}
+		if (!this.table) add("infiniteMap.walk.name", "waypoints", !!this.walk, () => this.setWalk(this.walk ? null : undefined));
 		if (superMdHost.mount) add("infiniteMap.text.button", "file-text", !!this.textView, () => void this.showAsText());
 		const open3d = spaceHost.open;
 		if (open3d) {
@@ -801,7 +821,7 @@ export class InfiniteMap {
 	 * whole map) that holds it.
 	 */
 	step(dir: MapDir): void {
-		const from = [this.focus, this.solo, this.cam.anchor].find((x): x is string => !!x && this.placed.has(x));
+		const from = this.walk ?? [this.focus, this.solo, this.cam.anchor].find((x): x is string => !!x && this.placed.has(x));
 		if (!from) return;
 		const p = this.placed.get(from)!;
 		const near = new Set<string>();
@@ -841,6 +861,7 @@ export class InfiniteMap {
 				return;
 			}
 		}
+		if (best && this.walk) return this.goWalk(best.id);
 		if (best) {
 			this.focus = best.id;
 			this.flyTo(best.id, undefined, true);
@@ -942,15 +963,17 @@ export class InfiniteMap {
 
 	/** The on-screen arrows: shown while the zoom tool is on or a branch is zoomed. */
 	private renderArrows(): void {
-		const want = this.soloTool || !!this.solo;
-		if (!want) {
+		this.renderPath();
+		const want = this.soloTool || !!this.solo || !!this.walk;
+		if (!want || (this.arrows && this.arrows.dataset.walk !== String(!!this.walk))) {
 			this.arrows?.remove();
 			this.arrows = null;
-			return;
+			if (!want) return;
 		}
 		if (this.arrows) return;
 		const pad = this.el.createDiv({ cls: "opc-imap-arrows" });
 		this.arrows = pad;
+		pad.dataset.walk = String(!!this.walk);
 		const t = this.ctx.t;
 		for (const [dir, icon] of [["up", "arrow-up"], ["left", "arrow-left"], ["right", "arrow-right"], ["down", "arrow-down"]] as [MapDir, string][]) {
 			const b = pad.createEl("button", { cls: `clickable-icon opc-imap-arrow is-${dir}`, attr: { "aria-label": t(`infiniteMap.step.${dir}` as never) } });
@@ -964,10 +987,18 @@ export class InfiniteMap {
 		}
 		// Between saved views (17 Dec 21:50): back out (start of this view, then the card where it
 		// starts in the view above, then that view's start…) and in (the next deeper view's start).
-		for (const [cls, icon, key, act] of [
+		for (const [cls, icon, key, act] of (this.walk ? [
+			// One card at a time: through the whole map in reading order, and back up.
+			["is-view-out", "corner-left-up", "infiniteMap.walk.up", () => {
+				const up = this.walk ? this.walkMap?.mother(this.walk) : null;
+				if (up) this.goWalk(up);
+			}],
+			["is-prev", "skip-back", "infiniteMap.walk.prev", () => this.walkBy(-1)],
+			["is-view-in", "skip-forward", "infiniteMap.walk.next", () => this.walkBy(1)],
+		] : [
 			["is-view-out", "arrow-up-to-line", "infiniteMap.step.viewOut", () => this.viewOut()],
 			["is-view-in", "arrow-down-to-line", "infiniteMap.step.viewIn", () => this.viewIn()],
-		] as [string, string, string, () => void][]) {
+		]) as [string, string, string, () => void][]) {
 			const b = pad.createEl("button", { cls: `clickable-icon opc-imap-arrow ${cls}`, attr: { "aria-label": t(key as never) } });
 			setIcon(b, icon);
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -1136,7 +1167,7 @@ export class InfiniteMap {
 			if (!kids.length) continue;
 			parents.add(id);
 			const node = this.canvas.nodes.get(id);
-			if (!node || nodeType(node) === "group" || !this.ctx.data.node(node).get().collapsed) continue;
+			if (this.walk || !node || nodeType(node) === "group" || !this.ctx.data.node(node).get().collapsed) continue;
 			const under = new Set<string>();
 			const stack = [...kids];
 			while (stack.length) {
@@ -1248,7 +1279,7 @@ export class InfiniteMap {
 		this.cellFonts.clear();
 		this.cardBorders.clear();
 		for (const [id, it] of [...items]) {
-			const show = this.table ? undefined : kidsShow(id);
+			const show = this.table || this.walk ? undefined : kidsShow(id);
 			const real = it.kids.filter((k) => items.has(k));
 			if (!show || !real.length) continue;
 			const vid = kidsCardId(id);
@@ -1305,6 +1336,28 @@ export class InfiniteMap {
 			this.placed = layoutTree(items, roots, this.sectors());
 			// The organic layout picks the ways itself.
 			for (const [id, p] of this.placed) if (p.smooth) items.get(id)!.dir = p.dir;
+			if (this.walk) {
+				// The card in hand is gone: its mother, if she is still there.
+				const last = this.walkMap;
+				let at: string | null = this.walk;
+				while (at && !items.has(at)) at = last?.mother(at) ?? null;
+				this.walk = at ?? roots[0] ?? null;
+				this.full = this.placed;
+				this.fullRels = null;
+				this.walkMap = {
+					size: (id) => items.get(id),
+					mother: (id) => parentOf.get(id) ?? null,
+					kids: (id) => kidsOf.get(id) ?? [],
+					place: (id, of) => this.wholeRels(of).get(id) ?? null,
+					byHand: (id) => {
+						const n = this.canvas.nodes.get(id);
+						const at = n && this.ctx.data.node(n).get().mapNear;
+						const p = at && at.of === parentOf.get(id) ? at[this.walkOptions().places] : undefined;
+						return p ?? null;
+					},
+				};
+				this.layoutWalk();
+			}
 		}
 		// The card the view is held on left the map (an empty new card dropped, an undo, a card
 		// moved away in another pane): the view stays where it is, held on a card still there.
@@ -1319,6 +1372,288 @@ export class InfiniteMap {
 		// Cards no longer on the map leave it.
 		for (const [id, c] of this.cards) if (!this.placed.has(id)) this.dropCard(id, c);
 		if (!this.placed.has(this.cam.anchor)) this.cam = this.startCamera();
+	}
+
+	// ---------- one card at a time ----------
+
+	walkOptions(): WalkOptions {
+		return this.host.settings().walk;
+	}
+
+	setWalkOptions(patch: Partial<WalkOptions>): void {
+		if (this.walk) this.startGlide();
+		this.host.updateSettings({ walk: { ...this.walkOptions(), ...patch } });
+		if (!this.walk) return;
+		this.build();
+		this.cam = this.walkCamera();
+		this.request();
+	}
+
+	/** The cards of the whole map in the units of one of them. */
+	private wholeRels(of: string): ReadonlyMap<string, Rel> {
+		if (this.fullRels?.of !== of) this.fullRels = { of, rels: this.full.has(of) ? relative(this.full, of, () => true) : new Map() };
+		return this.fullRels.rels;
+	}
+
+	/** Only the card in hand, its mother and its children are on the map. */
+	private layoutWalk(): void {
+		if (!this.walk || !this.walkMap) return;
+		this.placed = walkLayout(this.walkMap, this.walk, this.walkOptions());
+		this.areas.clear();
+	}
+
+	/** Every card shown, in view. */
+	private walkCamera(): Camera {
+		const root = this.walk && this.placed.has(this.walk) ? this.rootOf(this.walk) : this.roots[0]!;
+		const cam = this.fitCamera(root);
+		// The card in hand no bigger than its own 100%.
+		const k = cam.z * (this.walk && this.walk !== root ? (this.placed.get(this.walk)?.f ?? 1) : 1);
+		return k > 1 ? { ...cam, z: cam.z / k } : cam;
+	}
+
+	private startGlide(): void {
+		this.stopFly();
+		this.glide = { t0: performance.now(), from: new Map(this.shown.map((s) => [s.id, s.sr])) };
+	}
+
+	/** One card at a time on (undefined: from the card in hand) or off (null: the whole map again). */
+	setWalk(id: string | null | undefined): void {
+		if (this.table || (id === null && !this.walk)) return;
+		if (id === null) {
+			const last = this.walk!;
+			this.walk = null;
+			this.walkMap = null;
+			this.walkMoving = false;
+			this.glide = null;
+			this.full = new Map();
+			this.fullRels = null;
+			if (this.panelOf === "walk" && this.tablePanel) this.togglePanel("walk");
+			this.stopFly();
+			this.build();
+			if (this.placed.has(last)) this.cam = this.cardCamera(last);
+			this.focus = last;
+		} else {
+			if (this.soloTool) this.setSoloTool(false);
+			else if (this.solo || this.viewsMode) this.showAll();
+			if (this.picking) this.togglePicking();
+			const start = [id, this.focus, this.cam.anchor, this.roots[0]].map((x) => (x ? (this.kidsCards.get(x) ?? x) : x)).find((x) => !!x && this.canvas.nodes.has(x));
+			if (!start) return;
+			this.remember();
+			this.startGlide();
+			this.walk = start;
+			this.build();
+			this.cam = this.walkCamera();
+			this.focus = this.walk;
+		}
+		this.renderBar();
+		this.drawOverlay();
+		this.request();
+	}
+
+	/** The card in hand now (tests, tutorial). */
+	walkCard(): string | null {
+		return this.walk;
+	}
+
+	/** To another card: it takes the middle, its mother and children come near. */
+	goWalk(id: string, keep = true): void {
+		if (!this.walk || !this.walkMap?.size(id)) return;
+		if (this.modelDirty) this.build();
+		if (keep) this.remember();
+		this.startGlide();
+		this.walk = id;
+		this.focus = id;
+		this.layoutWalk();
+		this.cam = this.walkCamera();
+		if (this.table === false) this.renderBar();
+		this.drawPanel();
+		this.request();
+	}
+
+	/** The next or the previous card, in reading order (a presentation of the map). */
+	walkBy(by: 1 | -1): void {
+		if (!this.walk || !this.walkMap) return;
+		const to = nextCard(this.walkMap, this.tree.roots, this.walk, by);
+		if (to) this.goWalk(to);
+	}
+
+	/** Zooming into a card goes to it, zooming out of what is shown goes back to the mother. */
+	private walkZoom(factor: number): boolean {
+		if (!this.walk || !this.walkOptions().zoom || Math.abs(factor - 1) < 1e-4) return false;
+		const now = performance.now();
+		if (now < this.zoomDone) {
+			// Still the same turn of the wheel.
+			if (this.pointers.size < 2) this.zoomDone = now + 250;
+			return true;
+		}
+		const fit = this.walkCamera();
+		const rel = this.rels.get(this.walk);
+		if (!rel) return false;
+		const z = this.cam.z * rel.s;
+		const fitZ = fit.z * (this.placed.get(this.walk)!.parent === WORLD ? 1 : this.placed.get(this.walk)!.f);
+		let to: string | null = null;
+		if (factor < 1 && z < fitZ * 0.6) to = this.walkMap?.mother(this.walk) ?? null;
+		else if (factor > 1 && z > fitZ * 1.4) {
+			const scr = this.screen();
+			const on = this.shown.find((s) => s.id !== this.walk && s.x < scr.mx + scr.W * 0.2 && s.x + s.w > scr.mx - scr.W * 0.2 && s.y < scr.my + scr.H * 0.2 && s.y + s.h > scr.my - scr.H * 0.2 && Math.max(s.w / scr.W, s.h / scr.H) > 0.5);
+			to = on?.id ?? null;
+		}
+		if (!to) return false;
+		// Fingers: until they leave the screen.
+		this.zoomDone = this.pointers.size >= 2 ? Infinity : now + 250;
+		this.goWalk(to);
+		return true;
+	}
+
+	/** The faded card of the whole map under a point. */
+	private restAt(x: number, y: number): string | null {
+		const o = this.walkOptions();
+		const at = this.walk ? this.rels.get(this.walk) : undefined;
+		if (!at || o.places !== "map" || !o.rest) return null;
+		const q = onScreen(this.cam, this.screen(), at);
+		let best: { id: string; size: number } | null = null;
+		for (const [id, rel] of this.wholeRels(this.walk!)) {
+			if (this.placed.has(id)) continue;
+			const p = this.full.get(id)!;
+			const k = q.k * rel.s;
+			const left = q.ox + q.k * rel.tx;
+			const top = q.oy + q.k * rel.ty;
+			if (x >= left - 4 && y >= top - 4 && x <= left + p.w * k + 4 && y <= top + p.h * k + 4 && (!best || k * p.w < best.size)) best = { id, size: k * p.w };
+		}
+		return best?.id ?? null;
+	}
+
+	/** The rest of the map, faded, where it is round the card in hand. */
+	private drawRest(g: CanvasRenderingContext2D, scr: Screen & { W: number; H: number }, line: string, mark: string): void {
+		const o = this.walkOptions();
+		const at = this.walk ? this.rels.get(this.walk) : undefined;
+		if (!at || o.places !== "map" || !o.rest) return;
+		const q = onScreen(this.cam, scr, at);
+		const style = getComputedStyle(this.el);
+		const font = style.getPropertyValue("--font-interface").trim() || "sans-serif";
+		const ink = style.getPropertyValue("--text-normal").trim() || "#222";
+		const rels = this.wholeRels(this.walk!);
+		const near = (x: number, y: number, w: number, h: number) => x + w > 0 && y + h > 0 && x < scr.W && y < scr.H;
+		g.save();
+		g.globalAlpha = (o.rest / 100) * (this.glide ? Math.min(1, (performance.now() - this.glide.t0) / FLY_MS) : 1);
+		for (const [id, rel] of rels) {
+			const p = this.full.get(id)!;
+			const mother = p.parent === WORLD ? undefined : rels.get(p.parent);
+			if (mother && p.path && !this.placed.has(id)) {
+				const k = q.k * mother.s;
+				const pts = p.path.map(([x, y]) => [q.ox + q.k * mother.tx + k * x, q.oy + q.k * mother.ty + k * y] as const);
+				const xs = pts.map((c) => c[0]);
+				const ys = pts.map((c) => c[1]);
+				const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
+				if (near(x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0)) {
+					g.strokeStyle = this.shownColor(id) ?? line;
+					g.lineWidth = Math.max(0.5, Math.min(4, 3 * k * p.f));
+					g.beginPath();
+					pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+					g.stroke();
+				}
+			}
+			if (this.placed.has(id)) continue;
+			const k = q.k * rel.s;
+			const [x, y, w, h] = [q.ox + q.k * rel.tx, q.oy + q.k * rel.ty, k * p.w, k * p.h];
+			if (Math.max(w, h) < 1.5 || !near(x, y, w, h)) continue;
+			g.fillStyle = this.shownColor(id) ?? mark;
+			roundRect(g, x, y, Math.max(1, w), Math.max(1, h), Math.min(8, w / 6, h / 6));
+			g.fill();
+			// Its first line, where it can be read.
+			const fs = Math.min(16 * k, 40);
+			if (fs < 7) continue;
+			g.save();
+			g.beginPath();
+			g.rect(x, y, w, h);
+			g.clip();
+			g.fillStyle = ink;
+			g.font = `${fs}px ${font}`;
+			g.textBaseline = "middle";
+			g.textAlign = "center";
+			g.fillText(this.cardTitle(id).slice(0, 80), x + w / 2, y + h / 2);
+			g.restore();
+		}
+		g.restore();
+	}
+
+	/** On the way from one card to another: each card from where it was (a new one from its mother) to its place. */
+	private glideCards(shown: Shown[], scr: Screen): boolean {
+		const go = this.glide;
+		if (!go) return false;
+		const t = (performance.now() - go.t0) / FLY_MS;
+		if (t >= 1 || !this.walk) {
+			this.glide = null;
+			return false;
+		}
+		const e = ease(Math.max(0, t));
+		for (const s of shown) {
+			const p = this.placed.get(s.id)!;
+			let a = go.from.get(s.id);
+			if (!a) {
+				let up = p.parent;
+				while (up !== WORLD && !go.from.has(up)) up = this.placed.get(up)?.parent ?? WORLD;
+				const m = go.from.get(up) ?? go.from.get(this.walk);
+				const mp = this.placed.get(up) ?? this.placed.get(this.walk);
+				const k = s.sr.k * 0.3;
+				a = m && mp ? { k, ox: m.ox + (m.k * mp.w) / 2 - (k * p.w) / 2, oy: m.oy + (m.k * mp.h) / 2 - (k * p.h) / 2 } : { k, ox: scr.mx - (k * p.w) / 2, oy: scr.my - (k * p.h) / 2 };
+			}
+			s.sr = { k: a.k + (s.sr.k - a.k) * e, ox: a.ox + (s.sr.ox - a.ox) * e, oy: a.oy + (s.sr.oy - a.oy) * e };
+			s.x = s.sr.ox;
+			s.y = s.sr.oy;
+			s.w = s.sr.k * p.w;
+			s.h = s.sr.k * p.h;
+		}
+		return true;
+	}
+
+	/** A card dragged to its own place round the card in hand (its middle from the mother's, her units). */
+	private placeCard(id: string, at: readonly [number, number] | null): void {
+		const node = this.canvas.nodes.get(id);
+		const mother = this.walkMap?.mother(id);
+		if (!node || !mother) return;
+		const places = this.walkOptions().places;
+		const old = this.ctx.data.node(node).get().mapNear;
+		const next = { ...(old?.of === mother ? old : {}), of: mother };
+		if (at) next[places] = [Math.round(at[0] * 10) / 10, Math.round(at[1] * 10) / 10];
+		else delete next[places];
+		this.ctx.data.node(node).set({ mapNear: next.map || next.near ? next : undefined });
+	}
+
+	/** The children of the card in hand put by hand go back to the places the map gives them. */
+	private walkPutBack(): void {
+		const put = this.walkByHand();
+		this.startGlide();
+		mutate(this.ctx, this.canvas, () => put.forEach((k) => this.placeCard(k, null)));
+		this.boardChanged();
+		this.build();
+		this.drawPanel();
+	}
+
+	private walkByHand(): string[] {
+		return this.walk && this.walkMap ? this.walkMap.kids(this.walk).filter((k) => this.walkMap!.byHand(k)) : [];
+	}
+
+	/** Every ancestor of the card in hand, by name: a tap goes there. */
+	private renderPath(): void {
+		this.pathEl?.remove();
+		this.pathEl = null;
+		if (!this.walk || !this.walkMap) return;
+		const ids: string[] = [];
+		for (let id: string | null = this.walk; id && !ids.includes(id); id = this.walkMap.mother(id)) ids.unshift(id);
+		const el = (this.pathEl = this.el.createDiv({ cls: "opc-imap-path" }));
+		ids.forEach((id, i) => {
+			if (i) el.createSpan({ cls: "opc-imap-path-sep", text: "›" });
+			const b = el.createEl("button", { cls: "opc-imap-path-step", text: this.cardTitle(id) || "…", attr: { "data-card": id } });
+			b.toggleClass("is-active", id === this.walk);
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				if (id !== this.walk) this.goWalk(id);
+			});
+		});
+		el.scrollLeft = el.scrollWidth;
 	}
 
 	/**
@@ -1431,11 +1766,13 @@ export class InfiniteMap {
 		// The biggest cards are DOM cards; past the cap the smallest become marks.
 		const doms = shown.filter((s) => s.dom).sort((a, b) => b.w - a.w);
 		for (const s of doms.slice(MAX_DOM)) s.dom = false;
+		const gliding = this.glideCards(shown, scr);
+		if (gliding) this.request();
 		this.shown = shown;
 		this.drawMarks(scr, shown);
 		this.placeCards(shown);
 		this.drawOverlay();
-		this.rebaseCamera(scr);
+		if (!gliding) this.rebaseCamera(scr);
 		for (const w of this.settleWaiters.splice(0)) w();
 	}
 
@@ -1456,8 +1793,9 @@ export class InfiniteMap {
 		const style = getComputedStyle(this.el);
 		const line = style.getPropertyValue("--opc-imap-edge").trim() || "#999";
 		const mark = style.getPropertyValue("--opc-imap-mark").trim() || "#bbb";
+		if (this.walk) this.drawRest(g, scr, line, mark);
 		if (this.table) this.drawCells(g, scr);
-		else if (this.mapLook().area !== "none") this.drawAreas(g, scr);
+		else if (!this.glide && this.mapLook().area !== "none") this.drawAreas(g, scr);
 		const wires = this.mapLook().wires;
 		const byId = new Map(shown.map((s) => [s.id, s]));
 		// Edges: from every card drawn (or its parent) to its children drawn.
@@ -1467,6 +1805,19 @@ export class InfiniteMap {
 		if (!this.table) for (const id of this.rels.keys()) {
 			const p = this.placed.get(id);
 			if (!p || p.parent === WORLD) continue;
+			if (this.glide) {
+				// Cards on their way: from middle to middle, under them.
+				const a = byId.get(p.parent);
+				const b = byId.get(id);
+				if (!a || !b) continue;
+				g.strokeStyle = (wires ? this.shownColor(id) : this.cardColor(id)) ?? line;
+				g.lineWidth = this.wireWidth(id, b.sr.k);
+				g.beginPath();
+				g.moveTo(a.x + a.w / 2, a.y + a.h / 2);
+				g.lineTo(b.x + b.w / 2, b.y + b.h / 2);
+				g.stroke();
+				continue;
+			}
 			const w = this.wireOf(id, scr);
 			if (!w) continue;
 			const { ax, ay, bx, by, mx, my, across } = w;
@@ -2183,6 +2534,7 @@ export class InfiniteMap {
 
 	private zoomBy(factor: number, x?: number, y?: number): void {
 		this.stopFly();
+		if (this.walkZoom(factor)) return;
 		const s = this.screen();
 		this.setCamera(zoomAt(this.cam, s, x ?? s.mx, y ?? s.my, this.zoomRoom(this.cam, factor)));
 	}
@@ -2242,6 +2594,7 @@ export class InfiniteMap {
 		button("zoom-in", t("infiniteMap.zoomIn"), () => this.zoomBy(fasterFactor(1.6, navSpeed.z)));
 		navSpeedHost.mountChip?.(seg, "clickable-icon opc-imap-button");
 		button("maximize", t("infiniteMap.fit"), () => {
+			if (this.walk) return this.flyToCamera(this.walkCamera());
 			const root = this.placed.has(this.cam.anchor) ? this.rootOf(this.cam.anchor) : this.roots[0];
 			if (root) this.flyToCamera(this.fitCamera(root));
 		});
@@ -2250,7 +2603,7 @@ export class InfiniteMap {
 			const r = this.bar.getBoundingClientRect();
 			menu(r.left, r.bottom);
 		};
-		if (this.host.swap || superMdHost.mount) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView).addClass("opc-imap-swap");
+		if (this.host.swap || superMdHost.mount || !table) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView || !!this.walk).addClass("opc-imap-swap");
 		if (table) {
 			const pick = (id: string, icon: string, key: string, on: boolean, patch: Partial<TableOptions>) => (button(icon, t(key as never), () => this.setTable(patch), on).dataset.table = id);
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
@@ -2258,14 +2611,33 @@ export class InfiniteMap {
 			pick("cell", "square", "infiniteMap.table.look.cell", o.look === "cell", { look: o.look === "cell" ? "inside" : "cell" });
 			button("sliders-horizontal", t("infiniteMap.table.options"), () => this.togglePanel(), !!this.tablePanel).dataset.table = "options";
 		} else {
-			button("network", t("infiniteMap.shape.button"), below((x, y) => this.shapeMenu(x, y)));
-			button("palette", t("infiniteMap.look.name"), () => this.togglePanel(), !!this.tablePanel).dataset.look = "options";
+			if (!this.walk) button("network", t("infiniteMap.shape.button"), below((x, y) => this.shapeMenu(x, y)));
+			button("palette", t("infiniteMap.look.name"), () => this.togglePanel("look"), !!this.tablePanel && this.panelOf === "look").dataset.look = "options";
+		}
+		if (this.walk) {
+			const w = this.walkOptions();
+			group("walk");
+			const act = (name: string, icon: string, key: string, run: () => void, on = false) => (button(icon, t(key as never), run, on).dataset.walk = name);
+			act("places", w.places === "map" ? "map" : "sun", `infiniteMap.walk.places.${w.places}`, () => this.setWalkOptions({ places: w.places === "map" ? "near" : "map" }));
+			act("grand", "git-fork", "infiniteMap.walk.grand", () => this.setWalkOptions({ grand: !w.grand }), w.grand);
+			if (!this.canvas.readonly) {
+				const at = this.walk;
+				act("child", "corner-down-right", "infiniteMap.addChild", () => this.addCard(at, "child"));
+				if (this.walkMap?.mother(at)) act("sister", "list-plus", "infiniteMap.addSibling", () => this.addCard(at, "sibling"));
+			}
+			if (!this.canvas.readonly) act("move", "move", "infiniteMap.walk.move", () => {
+				this.walkMoving = !this.walkMoving;
+				this.el.toggleClass("is-placing", this.walkMoving);
+				this.renderBar();
+			}, this.walkMoving);
+			act("options", "sliders-horizontal", "infiniteMap.walk.options", () => this.togglePanel("walk"), !!this.tablePanel && this.panelOf === "walk");
+			act("leave", "maximize-2", "infiniteMap.walk.leave", () => this.setWalk(null));
 		}
 		if (!grid && !this.canvas.readonly) {
 			group("edit");
 			button("undo-2", t("infiniteMap.undo"), () => this.canvas.undo());
 			button("redo-2", t("infiniteMap.redo"), () => this.canvas.redo());
-			button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
+			if (!this.walk) button("lasso", t("infiniteMap.lasso"), () => this.togglePicking(), this.picking);
 			if (inkHost.api) button("pen-tool", t("drawing.command"), () => this.toggleInk(), this.inking);
 			if (marksHost.api) {
 				// One button for both ways to mark words; while one is on, it ends it.
@@ -2306,15 +2678,15 @@ export class InfiniteMap {
 			});
 		if (drawerHost.available) button("archive", t("drawer.toggle"), () => drawerHost.toggle());
 		button("x", t("infiniteMap.close"), () => this.host.close());
-		group("views");
-		button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
+		if (!this.walk) group("views");
+		if (!this.walk) button("scan-search", t("infiniteMap.solo.tool"), () => this.setSoloTool(!this.soloTool), this.soloTool);
 		if (this.solo) button("map", t("infiniteMap.solo.all"), () => this.showAll());
 		if (this.solo && !this.canvas.readonly)
 			button("bookmark-plus", t("infiniteMap.views.save"), () => {
 				const r = this.bar.getBoundingClientRect();
 				this.saveMenu(r.left, r.bottom);
 			});
-		if (!table) button("list-tree", t("infiniteMap.views.button"), below((x, y) => this.viewsMenu(x, y)), this.viewsMode);
+		if (!table && !this.walk) button("list-tree", t("infiniteMap.views.button"), below((x, y) => this.viewsMenu(x, y)), this.viewsMode);
 		this.renderArrows();
 		if (this.picking) {
 			group("picking");
@@ -2345,8 +2717,11 @@ export class InfiniteMap {
 	}
 
 	/** The table's options, beside it, open until closed. */
-	private togglePanel(): void {
-		if (this.tablePanel) {
+	private togglePanel(of: "look" | "walk" = this.panelOf): void {
+		const other = this.panelOf !== of;
+		this.panelOf = of;
+		if (this.tablePanel && other) this.drawPanel();
+		else if (this.tablePanel) {
 			this.tablePanel.remove();
 			this.tablePanel = null;
 		} else {
@@ -2359,6 +2734,16 @@ export class InfiniteMap {
 
 	private drawPanel(): void {
 		if (!this.tablePanel) return;
+		if (!this.table && this.panelOf === "walk") {
+			renderWalkPanel(this.tablePanel, {
+				t: this.ctx.t,
+				options: () => this.walkOptions(),
+				set: (patch) => this.setWalkOptions(patch),
+				putBack: !this.canvas.readonly && this.walkByHand().length ? () => this.walkPutBack() : null,
+				close: () => this.togglePanel(),
+			});
+			return;
+		}
 		if (!this.table) {
 			const root = this.ctx.data.root(this.canvas).get();
 			renderLookPanel(this.tablePanel, {
@@ -2402,15 +2787,25 @@ export class InfiniteMap {
 		if (!this.placed.has(this.cam.anchor)) return;
 		const last = this.history[this.history.length - 1];
 		if (last && last.anchor === this.cam.anchor && Math.abs(last.cx - this.cam.cx) < 1 && Math.abs(last.cy - this.cam.cy) < 1 && Math.abs(last.z / this.cam.z - 1) < 0.01) return;
-		this.history.push({ ...this.cam });
+		this.history.push({ ...this.cam, ...(this.walk ? { walk: this.walk } : {}) });
 		if (this.history.length > 60) this.history.shift();
 		this.backButton?.toggleClass("is-disabled", false);
 	}
 
 	/** Back to where the view was before the last jump. */
 	goBack(): void {
-		let cam: Camera | undefined;
-		while ((cam = this.history.pop()) && !this.placed.has(cam.anchor));
+		let cam: (Camera & { walk?: string }) | undefined;
+		while ((cam = this.history.pop()) && !(cam.walk ? this.canvas.nodes.has(cam.walk) : this.walk ? this.canvas.nodes.has(cam.anchor) : this.placed.has(cam.anchor)));
+		if (cam && this.walk && cam.walk && cam.walk !== this.walk) {
+			this.goWalk(cam.walk, false);
+			this.backButton?.toggleClass("is-disabled", !this.history.length);
+			return;
+		}
+		if (cam && this.walk && !cam.walk) {
+			this.setWalk(null);
+			if (!this.placed.has(cam.anchor)) return;
+		} else if (cam?.walk && !this.walk) return this.goBack();
+		if (cam && !this.placed.has(cam.anchor)) return;
 		this.backButton?.toggleClass("is-disabled", !this.history.length);
 		if (cam) this.flyToCamera(cam, false);
 	}
@@ -2481,6 +2876,7 @@ export class InfiniteMap {
 			// Two fingers: pinch and pan; whatever the first one started ends.
 			this.endPress();
 			const [a, b] = [...this.pointers.values()];
+			this.zoomDone = 0;
 			this.pinch = { d: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)), mx: (a!.x + b!.x) / 2, my: (a!.y + b!.y) / 2 };
 			return;
 		}
@@ -2541,6 +2937,13 @@ export class InfiniteMap {
 			else if (this.solo) this.showAll();
 			return;
 		}
+		if (this.walk && this.walkMoving && !this.canvas.readonly) {
+			const s = this.shown.find((v) => v.id === this.cardAt(x, y));
+			if (s && this.placed.get(s.id)?.parent === this.walk) {
+				this.press = { kind: "place", id: e.pointerId, card: s.id, dx: s.x + s.w / 2 - x, dy: s.y + s.h / 2 - y, at: [0, 0], moved: false };
+				return;
+			}
+		}
 		const card = this.cardAt(x, y) ?? (this.table && this.tableOptions().look === "cell" ? this.cellAt(x, y) : null);
 		// The pen moves a card's branch at once (fingers pan the view, or hold a card to move it).
 		// An entry of a table of children inside the card: held (or with the pen) and moved, it moves in the table.
@@ -2567,6 +2970,10 @@ export class InfiniteMap {
 			const mx = (a!.x + b!.x) / 2;
 			const my = (a!.y + b!.y) / 2;
 			let cam = panBy(this.cam, mx - this.pinch.mx, my - this.pinch.my);
+			if (this.walkZoom(d / this.pinch.d)) {
+				this.pinch = { d, mx, my };
+				return;
+			}
 			cam = zoomAt(cam, this.screen(), mx - box.left, my - box.top, this.zoomRoom(cam, d / this.pinch.d));
 			this.pinch = { d, mx, my };
 			this.setCamera(cam);
@@ -2580,6 +2987,25 @@ export class InfiniteMap {
 			return;
 		}
 		if (p.kind === "plus") return;
+		if (p.kind === "place") {
+			const m = this.walk ? this.shown.find((v) => v.id === this.walk) : undefined;
+			const q = this.placed.get(p.card);
+			const mother = this.walk ? this.placed.get(this.walk) : undefined;
+			const me = this.walk ? this.rels.get(this.walk) : undefined;
+			if (!q || !mother || !me || (!p.moved && !m)) return;
+			const sr = onScreen(this.cam, this.screen(), me);
+			const at: [number, number] = [(x + p.dx - sr.ox) / sr.k - mother.w / 2, (y + p.dy - sr.oy) / sr.k - mother.h / 2];
+			if (!p.moved && Math.hypot(at[0] - (q.x + (q.w * q.f) / 2 - mother.w / 2), at[1] - (q.y + (q.h * q.f) / 2 - mother.h / 2)) * sr.k < TAP_MOVE) return;
+			p.moved = true;
+			p.at = at;
+			this.glide = null;
+			q.x = mother.w / 2 + at[0] - (q.w * q.f) / 2;
+			q.y = mother.h / 2 + at[1] - (q.h * q.f) / 2;
+			q.path = walkWire(mother.w, mother.h, at[0], at[1], q.w * q.f, q.h * q.f);
+			this.areas.clear();
+			this.request();
+			return;
+		}
 		if (p.kind === "scale") {
 			p.factor = Math.min(20, Math.max(0.05, Math.hypot(x - p.cx, y - p.cy) / p.d0));
 			this.drawOverlay();
@@ -2608,7 +3034,7 @@ export class InfiniteMap {
 			p.moved = true;
 			this.el.win.clearTimeout(p.timer);
 			// A held card (finger, pen) or a card dragged with the mouse: its branch moves.
-			const canMove = p.kind === "card" && p.card && !this.gridMode() && !this.canvas.readonly && (p.held || p.now || p.type === "mouse") && (!this.kidsCards.has(p.card) || !!p.cell);
+			const canMove = p.kind === "card" && p.card && !this.walk && !this.gridMode() && !this.canvas.readonly && (p.held || p.now || p.type === "mouse") && (!this.kidsCards.has(p.card) || !!p.cell);
 			if (canMove && p.cell && this.kidsViews.has(p.card!)) {
 				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
 				this.press = { kind: "cell", id: p.id, mother: p.card!, kid: p.cell, after: undefined };
@@ -2633,7 +3059,10 @@ export class InfiniteMap {
 
 	private onUp = (e: PointerEvent) => {
 		this.pointers.delete(e.pointerId);
-		if (this.pointers.size < 2) this.pinch = null;
+		if (this.pointers.size < 2) {
+			this.pinch = null;
+			if (this.zoomDone === Infinity) this.zoomDone = 0;
+		}
 		const p = this.press;
 		if (!p || p.id !== e.pointerId) return;
 		this.press = null;
@@ -2658,6 +3087,15 @@ export class InfiniteMap {
 			this.swallowClick = performance.now() + 300;
 			return;
 		}
+		if (p.kind === "place") {
+			this.swallowClick = performance.now() + 300;
+			if (!p.moved) return this.goWalk(p.card);
+			this.startGlide();
+			mutate(this.ctx, this.canvas, () => this.placeCard(p.card, p.at));
+			this.boardChanged();
+			this.drawPanel();
+			return;
+		}
 		if (p.kind === "plus") {
 			this.swallowClick = performance.now() + 300;
 			this.addCard(p.card, p.add, p.dir);
@@ -2677,6 +3115,9 @@ export class InfiniteMap {
 		}
 		// A tap beside a card in its cell is a tap on the card.
 		if (p.kind === "pan" && this.table) p.card = this.cellAt(x, y);
+		// A faded card of the rest of the map: to it.
+		const rest = this.walk && !p.card ? this.restAt(x, y) : null;
+		if (rest) return this.goWalk(rest);
 		if ((p.kind !== "card" && !this.table) || !p.card) {
 			// A tap on the background: the "+" buttons go.
 			if (this.focus) {
@@ -2711,6 +3152,7 @@ export class InfiniteMap {
 			return;
 		}
 		this.lastTap = { id: p.card, at: now };
+		if (this.walk && p.card !== this.walk) return this.goWalk(p.card);
 		this.focus = p.card;
 		if (this.table) this.renderBar();
 		this.flyTo(p.card);
@@ -2806,6 +3248,7 @@ export class InfiniteMap {
 		if (e.key === "Escape") {
 			e.preventDefault();
 			if (this.picking) this.togglePicking();
+			else if (this.walk) this.setWalk(null);
 			else this.host.close();
 		} else if (e.key === "Backspace") {
 			e.preventDefault();
@@ -2813,9 +3256,11 @@ export class InfiniteMap {
 		}
 		else if (e.key === "PageUp") {
 			e.preventDefault();
+			if (this.walk) return this.walkBy(-1);
 			this.viewOut();
 		} else if (e.key === "PageDown") {
 			e.preventDefault();
+			if (this.walk) return this.walkBy(1);
 			this.viewIn();
 		}
 		else if (e.key.startsWith("Arrow") && !e.altKey && !e.metaKey && !e.ctrlKey) {
@@ -3097,7 +3542,7 @@ export class InfiniteMap {
 	 * the edge, the "+" dots past it, so the two never cover each other.
 	 */
 	private foldButtons(): { id: string; x: number; y: number; count: number | null }[] {
-		if (this.picking || this.inking || this.editing || this.canvas.readonly || this.press?.kind === "branch") return [];
+		if (this.walk || this.picking || this.inking || this.editing || this.canvas.readonly || this.press?.kind === "branch") return [];
 		const out: { id: string; x: number; y: number; count: number | null }[] = [];
 		for (const s of this.shown) {
 			if (!s.dom || !this.parents.has(s.id)) continue;
@@ -3136,7 +3581,8 @@ export class InfiniteMap {
 
 	private plusDots(): PlusDot[] {
 		const id = this.focus;
-		if (!id || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return [];
+		// One card at a time: cards all round, so the "+" are in the bar.
+		if (!id || this.walk || this.picking || this.inking || this.editing || this.gridMode() || this.canvas.readonly || this.press?.kind === "branch") return [];
 		const s = this.shown.find((v) => v.id === id && v.dom);
 		const p = this.placed.get(id);
 		const node = this.canvas.nodes.get(id);
@@ -3178,7 +3624,7 @@ export class InfiniteMap {
 	 */
 	private kidsDots(): { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] {
 		const id = this.focus;
-		if (!id || this.table || this.picking || this.inking || this.editing || this.gridMode() || this.press?.kind === "branch") return [];
+		if (!id || this.table || this.walk || this.picking || this.inking || this.editing || this.gridMode() || this.press?.kind === "branch") return [];
 		const s = this.shown.find((v) => v.id === id && v.dom);
 		if (!s) return [];
 		const out: { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] = [];
@@ -3840,6 +4286,8 @@ export class InfiniteMap {
 		});
 		this.boardChanged();
 		this.build();
+		// A sister of the card in hand, or a child of another card: from their mother, to see it.
+		if (this.walk && !this.placed.has(card.id)) this.goWalk(parent.id);
 		this.focus = card.id;
 		this.flyTo(card.id, () => this.edit(card.id, true));
 	}

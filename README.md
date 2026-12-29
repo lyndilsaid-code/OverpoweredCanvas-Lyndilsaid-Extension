@@ -339,6 +339,13 @@ colored **by mother** (sisters look the same, another mother's children differ),
 backgrounds or both, with four palettes, connectors included; borders dashed, dotted or a different line for each mother,
 and their thickness; a **dashed limit or a background around the children of one mother**; and the **size of each generation**.
 **Show this map as…** (the eye on the bar) turns the map into the indented table, text or 3D and back.
+**One card at a time** (same menu) shows only the card in hand, its mother and its children, as near as they fit. A tap on
+a child goes to it and brings its own children near, a tap on the mother goes back up; zooming in and out does the same.
+Children stay on the side they have in the whole organic map, which is seen very faded behind (tap a faded card to go
+there), or take an arrangement of their own round the card. The children's children can be shown too; sizes, room and how
+faded the rest is are set from the bar. Buttons go to the next and the previous card of the whole map, as in a
+presentation, and the names at the top say where you are. Children are moved by hand only while **Move the children by
+hand** is on, and stay where they are put.
 A tapped card with children shows two round signs over its corner: **table** turns its children into a table at once,
 **grid** into a grid, in a card of their own, the card's child (the children's branches start from it); with a table
 the same place shows a cross that takes it away. Every 3 children in order one column and one branch, at most 3 columns
@@ -1089,6 +1096,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Esc, wheel, (none: tap / pinch) | Enhanced Markdown: tap a picture to open it alone; pinch, wheel or + / − zoom without limit; double tap fits; ×, Esc or a tap beside it closes |
 | ← ↑ → ↓                               | Infinite mind map: move along the branches (also on-screen arrows while zooming) |
 | Page Up / Page Down                   | Infinite mind map: back / into saved views (also the arrows' corner buttons) |
+| Page Up / Page Down, arrows, Esc      | Infinite mind map, one card at a time: previous / next card, the card on that side, the whole map again (touch: the corner buttons, the bar) |
 | M                                     | Minimap on/off                                            |
 | ×1 chip on the side bar               | Navigation speed (also the commands Navigate faster / slower) |
 | Ctrl/Cmd+F                            | Search the canvas                                         |

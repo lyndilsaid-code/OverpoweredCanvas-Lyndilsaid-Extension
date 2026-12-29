@@ -548,3 +548,48 @@ body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back .canvas-node-co
 body.opc-mod-infinite-map .opc-imap .opc-imap-card.has-look-back .canvas-node-content > .markdown-embed-content {
 	background-color: transparent !important;
 }
+
+/* One card at a time: where the card in hand is, by name, and the previous / next buttons. */
+body.opc-mod-infinite-map .opc-imap-path {
+	position: absolute;
+	top: calc(var(--size-4-2) + env(safe-area-inset-top, 0px));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 3;
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-1);
+	max-width: calc(100% - 120px);
+	overflow-x: auto;
+	scrollbar-width: none;
+	padding: var(--size-2-1) var(--size-4-2);
+	border-radius: var(--radius-l);
+	background-color: var(--background-secondary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-infinite-map .opc-imap-path-step {
+	flex: none;
+	max-width: 180px;
+	min-height: 32px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	border: none;
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+body.opc-mod-infinite-map .opc-imap-path-step.is-active {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-infinite-map .opc-imap-path-sep {
+	flex: none;
+	color: var(--text-faint);
+}
+body.opc-mod-infinite-map .opc-imap-arrow.is-prev {
+	grid-area: 3 / 1;
+}
+body.opc-mod-infinite-map .opc-imap.is-placing .opc-imap-card {
+	cursor: move;
+}

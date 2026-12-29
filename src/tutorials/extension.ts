@@ -632,7 +632,7 @@ const infiniteMap: TutorialDefinition = {
 	title: "tut.imap.title",
 	summary: "tut.imap.summary",
 	modules: ["infinite-map", "presentation"],
-	restoreSettings: [{ module: "infinite-map", key: "look" }],
+	restoreSettings: [{ module: "infinite-map", key: "look" }, { module: "infinite-map", key: "walk" }],
 	board: (t) => ({
 		nodes: [
 			card("im-root", t("tut.imap.board.root"), 0, 120, 260, 90, { color: "5" }),
@@ -703,6 +703,28 @@ const infiniteMap: TutorialDefinition = {
 			target: (rt) => imapButton(rt, '[data-look="options"]'),
 			check: (rt) => imap(rt)?.mapLook().paint === "mother",
 			demo: (rt) => imap(rt)?.setLook({ paint: "mother" }),
+		},
+		{
+			title: "tut.imap.walk.title",
+			body: "tut.imap.walk.body",
+			task: "tut.imap.walk.task",
+			touch: "tut.imap.walk.touch",
+			target: (rt) => imapButton(rt, ".opc-imap-swap"),
+			check: (rt) => imap(rt)?.walkCard() === "im-b",
+			demo: async (rt) => {
+				imap(rt)?.setWalk("im-root");
+				await rt.wait(900);
+				imap(rt)?.goWalk("im-b");
+			},
+		},
+		{
+			title: "tut.imap.walk2.title",
+			body: "tut.imap.walk2.body",
+			task: "tut.imap.walk2.task",
+			touch: "tut.imap.walk2.touch",
+			target: (rt) => imapButton(rt, '[data-walk="leave"]'),
+			check: (rt) => !!imap(rt) && imap(rt)!.walkCard() === null,
+			demo: (rt) => imap(rt)?.setWalk(null),
 		},
 		{ title: "tut.imap.auto.title", body: "tut.imap.auto.body", touch: "tut.imap.auto.touch" },
 		{ title: "tut.imap.kids.title", body: "tut.imap.kids.body", touch: "tut.imap.kids.touch" },

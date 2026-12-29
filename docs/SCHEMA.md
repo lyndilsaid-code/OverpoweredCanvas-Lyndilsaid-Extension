@@ -128,6 +128,7 @@ interface OpcNode {
   mapKidsShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch
   flash?: { due: number; ivl: number; ease: number; reps: number; lapses: number }; // flash cards: due = local day number, ivl = days, ease ≥ 1.3, reps in a row, lapses (spaced repetition)
+  mapNear?: { of: string; map?: [x, y]; near?: [x, y] }; // infinite map, one card at a time: put by hand; its middle from the middle of its mother `of` (her units), per way to place the cards
   mapHang?: { on: string; piece: 0 | 1 | 2; t: number }; // infinite map: hangs on the connector to sibling `on` (piece 0 out of the parent, 1 stem, 2 into the sibling; t 0–1 along it)
   fontSize?: number;                      // text size in px (6–200); absent = the canvas's size
   fontWeight?: number;                    // 100 (thin) to 900 (black), steps of 100; absent = regular
