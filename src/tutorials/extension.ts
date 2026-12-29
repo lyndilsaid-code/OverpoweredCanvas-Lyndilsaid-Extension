@@ -1253,6 +1253,22 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.split.title",
+			body: "tut.gp.split.body",
+			task: "tut.gp.split.task",
+			touch: "tut.gp.split.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-split-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-split-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split")?.click();
+				await rt.wait(1600);
+				// Cancelled: the grids stay where the steps before put them.
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split-cancel")?.click();
+				await rt.wait(300);
+			},
+		},
+		{
 			title: "tut.gp.pen.title",
 			body: "tut.gp.pen.body",
 			task: "tut.gp.pen.task",
