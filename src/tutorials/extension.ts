@@ -624,12 +624,15 @@ const home: TutorialDefinition = {
 /** The infinite map open on the practice canvas, if any. */
 const imap = (rt: TutorialRuntime) => infiniteMapHost.map?.(rt.canvas) ?? null;
 
+const imapButton = (rt: TutorialRuntime, sel: string) => imap(rt)?.el.querySelector<HTMLElement>(sel) ?? null;
+
 const infiniteMap: TutorialDefinition = {
 	id: "infinite-map",
 	icon: "infinity",
 	title: "tut.imap.title",
 	summary: "tut.imap.summary",
 	modules: ["infinite-map", "presentation"],
+	restoreSettings: [{ module: "infinite-map", key: "look" }],
 	board: (t) => ({
 		nodes: [
 			card("im-root", t("tut.imap.board.root"), 0, 120, 260, 90, { color: "5" }),
@@ -692,6 +695,15 @@ const infiniteMap: TutorialDefinition = {
 		{ title: "tut.imap.edit.title", body: "tut.imap.edit.body", touch: "tut.imap.edit.touch" },
 		{ title: "tut.imap.lasso.title", body: "tut.imap.lasso.body", touch: "tut.imap.lasso.touch" },
 		{ title: "tut.imap.layout.title", body: "tut.imap.layout.body", touch: "tut.imap.layout.touch" },
+		{
+			title: "tut.imap.look.title",
+			body: "tut.imap.look.body",
+			task: "tut.imap.look.task",
+			touch: "tut.imap.look.touch",
+			target: (rt) => imapButton(rt, '[data-look="options"]'),
+			check: (rt) => imap(rt)?.mapLook().paint === "mother",
+			demo: (rt) => imap(rt)?.setLook({ paint: "mother" }),
+		},
 		{ title: "tut.imap.auto.title", body: "tut.imap.auto.body", touch: "tut.imap.auto.touch" },
 		{ title: "tut.imap.kids.title", body: "tut.imap.kids.body", touch: "tut.imap.kids.touch" },
 		{ title: "tut.imap.solo.title", body: "tut.imap.solo.body", touch: "tut.imap.solo.touch" },

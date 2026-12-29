@@ -220,6 +220,8 @@ export interface OpcRoot {
 	imapShape?: (typeof IMAP_SHAPES)[number];
 	/** Infinite mind map: each level's size against the level above, for cards without a size of their own (absent = 1). */
 	imapRatio?: number;
+	/** Infinite mind map: each generation's own size against its mother's, from the first under the start; the last goes on for deeper ones. Wins over `imapRatio`. */
+	imapLevels?: number[];
 	/** Infinite mind map, organic layout: how strongly whole branches shrink round their card, to be opened by zooming (absent = "medium"). */
 	imapSectors?: (typeof IMAP_SECTORS)[number];
 	/** Infinite mind map: saved views (a branch shown alone), in the order saved. See infinite-map/views.ts. */

@@ -1,5 +1,5 @@
 export const id = "imap-auto";
-export const bug = "Infinite mind map: large branches made smaller by themselves (whole branches, single cards keep their size, saved in the cards), the mix of small layouts covers no card and gives branches different layouts, the bar's button turns the spreading of many children off and on";
+export const bug = "Infinite mind map: large branches made smaller by themselves (whole branches, single cards keep their size, saved in the cards), the mix of small layouts covers no card and gives branches different layouts, Map layout turns the spreading of many children off and on";
 
 export async function run(page, h) {
 	const cards = [{ id: "A", text: "Root", x: 0, y: 0, width: 200, height: 60 }];
@@ -37,7 +37,10 @@ export async function run(page, h) {
 	const before = await state();
 	// Many children spread; the bar's button stops it, and starts it again.
 	if (new Set(before.b).size < 2) return "nine children do not spread";
-	const press = () => page.locator('.opc-imap [aria-label="Spread many children toward several sides"]').first().click();
+	const press = async () => {
+		await page.locator('.opc-imap [aria-label="Map layout"]').first().click();
+		await page.evaluate(() => window.lastMenu.click("Spread many children toward several sides"));
+	};
 	await press();
 	const flat = await state();
 	if (new Set(flat.b).size !== 1) return "the button does not stop the spreading";

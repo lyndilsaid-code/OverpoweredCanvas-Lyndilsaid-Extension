@@ -31,7 +31,7 @@ export async function run(page, h) {
 	if (saved !== "Dia,Pat,Gene,Gen,Lab,Str") return `views saved: ${saved}`;
 	await barButton("Saved views");
 	const menu = await page.evaluate(() => window.lastMenu.dump().filter((x) => typeof x === "string" && x !== "---").map((x) => x.replace(/\u2003/g, "  ").replace(/ ✓$/, "")));
-	const want = ["Generalità", "Patogenesi", "  └ Gene X", "Diagnosi", "  └ Esami strumentali", "  └ Esami di laboratorio", "Manage saved views…"];
+	const want = ["Go from view to view", "Generalità", "Patogenesi", "  └ Gene X", "Diagnosi", "  └ Esami strumentali", "  └ Esami di laboratorio", "Manage saved views…"];
 	if (JSON.stringify(menu) !== JSON.stringify(want)) return `index: ${JSON.stringify(menu)}`;
 	// Opening a view shows its branch.
 	await page.evaluate(() => window.imap.setSolo(null));
@@ -49,13 +49,15 @@ export async function run(page, h) {
 	const v = await page.evaluate(() => window.rootData.imapViews.find((x) => x.card === "Dia"));
 	if (v.looks?.length !== 2 || v.looks[1].shape !== "left" || v.look !== 1) return `second way not kept: ${JSON.stringify(v)}`;
 	// Back to the first way from the bar, then the second again.
-	await barButton("Ways to show this view");
+	await barButton("Saved views");
+	await page.evaluate(() => window.lastMenu.click("Ways to show this view"));
 	const looks = await page.evaluate(() => window.lastMenu.dump());
 	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items[0].title));
 	await h.wait(150);
 	let s = await shown(page);
 	if (!(s.Str.x > s.Dia.x)) return `first way (map's layout) not shown: ${JSON.stringify(looks)}`;
-	await barButton("Ways to show this view");
+	await barButton("Saved views");
+	await page.evaluate(() => window.lastMenu.click("Ways to show this view"));
 	await page.evaluate(() => window.lastMenu.click(window.lastMenu.items[1].title));
 	await h.wait(150);
 	s = await shown(page);

@@ -31,8 +31,9 @@ const SMALL = 3;
  * card without a size of its own has; `fixed`: cards that are not on the board (a table in a card), left alone
  * with their entries.
  */
-export function autoSizes(items: ReadonlyMap<string, MapItem>, roots: readonly string[], base: number, strength: SizeStrength, under: string | null = null, fixed: (id: string) => boolean = () => false): Map<string, number> {
+export function autoSizes(items: ReadonlyMap<string, MapItem>, roots: readonly string[], base: number | ((id: string) => number), strength: SizeStrength, under: string | null = null, fixed: (id: string) => boolean = () => false): Map<string, number> {
 	const rule = RULES[strength];
+	const baseOf = typeof base === "number" ? () => base : base;
 	const now = new Map([...items].map(([id, it]) => [id, { ...it }]));
 	const out = new Map<string, number>();
 	const levels: string[][] = [];
@@ -47,8 +48,8 @@ export function autoSizes(items: ReadonlyMap<string, MapItem>, roots: readonly s
 			for (const k of it.kids) {
 				const kid = now.get(k);
 				if (!kid || fixed(k) || seen.has(k)) continue;
-				kid.f = base;
-				out.set(k, base);
+				kid.f = baseOf(k);
+				out.set(k, baseOf(k));
 			}
 		}
 		for (const k of it.kids) walk(k, depth + 1, mine);
@@ -70,7 +71,7 @@ export function autoSizes(items: ReadonlyMap<string, MapItem>, roots: readonly s
 			const most = Math.max(SMALL * card, Math.min(sizes.length > 1 ? rule.mates * middle : Infinity, rule.card * card));
 			for (const b of branches) {
 				if (b.size <= most) continue;
-				const f = base * Math.max(rule.step, most / b.size);
+				const f = baseOf(b.k) * Math.max(rule.step, most / b.size);
 				now.get(b.k)!.f = f;
 				out.set(b.k, f);
 			}
@@ -89,8 +90,8 @@ export function autoSizes(items: ReadonlyMap<string, MapItem>, roots: readonly s
 				continue;
 			}
 			const least = rule.total / shrunk;
-			const by = Math.min(1, Math.max(f / base, least));
-			out.set(k, clampScale(Math.round(base * by * 100) / 100));
+			const by = Math.min(1, Math.max(f / baseOf(k), least));
+			out.set(k, clampScale(Math.round(baseOf(k) * by * 100) / 100));
 			limit(k, shrunk * by);
 		}
 	};
