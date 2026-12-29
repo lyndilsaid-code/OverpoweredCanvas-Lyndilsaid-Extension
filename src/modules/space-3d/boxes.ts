@@ -74,13 +74,13 @@ export function facePoint(p: Vec3, half: Half, face: number, a = 0.5, b = 0.5): 
 	return { x: p.x + n.x * hn + u.x * hu + v.x * hv, y: p.y + n.y * hn + u.y * hu + v.y * hv, z: p.z + n.z * hn + u.z * hu + v.z * hv };
 }
 
-/** Numbers per vertex of a block: place 3, normal 3, place on the face 2, size of the face 2, fill 3, edge 3, place in the texture 2. */
-export const BOX_STRIDE = 18;
+/** Numbers per vertex of a block: place 3, normal 3, place on the face 2, size of the face 2, fill 3, edge 3, place in the texture 2, width of the edge line 1. */
+export const BOX_STRIDE = 19;
 export const BOX_VERTS = 36;
 export type Rgb = readonly [number, number, number];
 
 /** Writes a block's 36 vertices at `at`; `uv(face)`: where the face's text is in the card's texture. */
-export function writeBox(out: Float32Array, at: number, p: Vec3, half: Half, fill: Rgb, edge: Rgb, uv: (face: number) => readonly [number, number, number, number]): void {
+export function writeBox(out: Float32Array, at: number, p: Vec3, half: Half, fill: Rgb, edge: Rgb, uv: (face: number) => readonly [number, number, number, number], line = 4): void {
 	let i = at;
 	for (let f = 0; f < 6; f++) {
 		const { n, u, v } = FACES[f]!;
@@ -88,7 +88,7 @@ export function writeBox(out: Float32Array, at: number, p: Vec3, half: Half, fil
 		const [u0, v0, u1, v1] = uv(f);
 		for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]] as const) {
 			const q = facePoint(p, half, f, a, b);
-			out.set([q.x, q.y, q.z, n.x, n.y, n.z, a, b, w, h, ...fill, ...edge, u0 + (u1 - u0) * a, v0 + (v1 - v0) * b], i);
+			out.set([q.x, q.y, q.z, n.x, n.y, n.z, a, b, w, h, ...fill, ...edge, u0 + (u1 - u0) * a, v0 + (v1 - v0) * b, line], i);
 			i += BOX_STRIDE;
 		}
 	}

@@ -222,6 +222,9 @@ wall, with the doors under them, each with a name plate; it keeps an order of it
 **Table as buildings** (the building) is the indented table in space: every card lies on the roof of a building as long as
 those of all its children, which stand beside it one step lower. Tap a card, or any side of its building, to go down to its
 level (the cards above come along beside it) and go back to go up; drag to move, turn and tilt as over the grid from above.
+Children shrink until together they are as long as their mother's building, so her name is as large as her whole branch:
+zoom over a roof to go into it without end, with the names of the mothers above always beside what you look at. **Size of
+the cards** in the options gives every card its own size again.
 Sisters share a color and families stand farther apart. The eye on the indented table's bar opens it on the card in hand.
 **Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
 middle of a room with its children round it, and the branch to a child with children of its own leaves through a

@@ -25,16 +25,16 @@ export interface Steps extends Model {
 }
 
 /** Height of a step, room between two columns, between sisters and round a roof, in widths of a card. */
-const STEP = 0.42;
-const AISLE = 0.09;
-const SISTERS = 0.05;
-const RIM = 0.05;
+export const STEP = 0.42;
+export const AISLE = 0.09;
+export const SISTERS = 0.05;
+export const RIM = 0.05;
 /** More room at the end of a family, for each level it closes. */
-const FAMILY = 0.13;
+export const FAMILY = 0.13;
 
 export function layoutSteps(tree: SpaceTree, o: StepsOptions): Steps {
 	const { kids, parent, depth, order } = walkTree(tree);
-	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [], tiles: [], family: new Map() };
+	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [], tiles: [], family: familiesOf(order, (id) => kids.get(id) ?? [], parent, depth) };
 	const mine = (id: string) => kids.get(id) ?? [];
 	const c = o.card;
 	const wide: number[] = [];
@@ -78,7 +78,6 @@ export function layoutSteps(tree: SpaceTree, o: StepsOptions): Steps {
 	const last = Math.max(0, wide.length - 1);
 	const me = o.current ? spans.get(o.current) : undefined;
 	const middle = me ? me.z + me.d / 2 : null;
-	const seen: number[] = [];
 	for (const id of order) {
 		const s = spans.get(id)!;
 		const l = depth.get(id)!;
@@ -94,16 +93,22 @@ export function layoutSteps(tree: SpaceTree, o: StepsOptions): Steps {
 		out.places.set(id, place);
 		out.pos.set(id, roof.pos);
 	}
-	// Families down each column: the next one never in the colors of the one before.
+	return out;
+}
+
+/** Families down each column: the next one never in the colors of the one before. */
+export function familiesOf(order: Iterable<string>, mine: (id: string) => readonly string[], parent: ReadonlyMap<string, string>, depth: ReadonlyMap<string, number>): Map<string, number> {
+	const family = new Map<string, number>();
+	const seen: number[] = [];
 	for (const id of order) {
 		const p = parent.get(id) ?? TOP;
 		const l = depth.get(id)!;
-		if (mine(p)[0] === id || !out.family.has(mine(p)[0]!)) {
+		if (mine(p)[0] === id || !family.has(mine(p)[0]!)) {
 			seen[l] = (seen[l] ?? l - 1) + 1;
-			for (const k of mine(p)) out.family.set(k, seen[l]!);
+			for (const k of mine(p)) family.set(k, seen[l]!);
 		}
 	}
-	return out;
+	return family;
 }
 
 export interface StepsColors {
@@ -113,23 +118,41 @@ export interface StepsColors {
 	ground: Rgb;
 }
 
+/** Where the picture is drawn from, and how large: the graphics card counts with few digits, so what is deep in the table is brought near first. */
+export interface Frame {
+	k: number;
+	x: number;
+	y: number;
+	z: number;
+}
+/** As far as buildings are drawn, in units of the picture. */
+const REACH = 60000;
+
 /** The buildings, on one ground. */
-export function stepsShapes(m: Steps, card: number, c: StepsColors): Float32Array {
+export function stepsShapes(m: Steps, card: number, c: StepsColors, f: Frame = { k: 1, x: 0, y: 0, z: 0 }): Float32Array {
 	const kit = new Kit();
+	const cut = (v: number) => Math.max(-REACH, Math.min(REACH, v));
 	const lots = [...m.places.values()].map((p) => p.lot);
+	const ground = cut(-f.y * f.k);
 	if (lots.length) {
 		const [x0, x1] = [Math.min(...lots.map((l) => l.x - l.w / 2)), Math.max(...lots.map((l) => l.x + l.w / 2))];
 		const [z0, z1] = [Math.min(...lots.map((l) => l.z - l.d / 2)), Math.max(...lots.map((l) => l.z + l.d / 2))];
-		const t = card * 0.04;
-		kit.place({ x: (x0 + x1) / 2, y: t, z: (z0 + z1) / 2 });
-		kit.box(0, 0, 0, x1 - x0 + card * 0.5, t, z1 - z0 + card * 0.5, c.ground, c.ground);
+		const t = card * 0.04 * f.k;
+		const [l, r] = [cut((x0 - card * 0.25 - f.x) * f.k), cut((x1 + card * 0.25 - f.x) * f.k)];
+		const [n, s] = [cut((z0 - card * 0.25 - f.z) * f.k), cut((z1 + card * 0.25 - f.z) * f.k)];
+		kit.place({ x: (l + r) / 2, y: ground + t, z: (n + s) / 2 });
+		kit.box(0, 0, 0, r - l, t, s - n, c.ground, c.ground);
 	}
 	for (const p of m.places.values()) {
-		const l = p.lot;
+		const [w, d] = [p.lot.w * f.k, p.lot.d * f.k];
+		const [x, z] = [(p.lot.x - f.x) * f.k, (p.lot.z - f.z) * f.k];
+		if (w < 0.02 || Math.abs(x) - w / 2 > REACH || Math.abs(z) - d / 2 > REACH) continue;
+		const [x0, x1, z0, z1] = [cut(x - w / 2), cut(x + w / 2), cut(z - d / 2), cut(z + d / 2)];
+		const l = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, up: ground - cut((-p.lot.up - f.y) * f.k) };
 		const color = c.building(p.id);
-		kit.place({ x: l.x, y: 0, z: l.z });
+		kit.place({ x: l.x, y: ground, z: l.z });
 		// A cornice under the roof, so the edge of each building shows from above too.
-		const rim = Math.min(card * 0.03, l.d * 0.1);
+		const rim = Math.min(w * 0.027, d * 0.1, card * 0.03 * f.k);
 		kit.box(0, 0, 0, l.w - rim, l.up - rim, l.d - rim, c.pale(color, 0.35), c.pale(color, 0.35));
 		kit.box(0, l.up - rim, 0, l.w, rim, l.d, color, c.pale(color, 0.72));
 	}
