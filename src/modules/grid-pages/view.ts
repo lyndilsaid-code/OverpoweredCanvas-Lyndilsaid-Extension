@@ -1,91 +1,167 @@
 /**
- * Grid pages (23 Dec spec, session 14): a map laid out as grids on sheets (or one endless page).
- * Each card with children is a grid: its text as the title, its children as cells, arranged as
- * the grid view arranges that level (the same stored arrangement, so arranging it in the grid
- * shows here). It starts with the first grid; a cell whose children have no grid yet has an
- * indicator: drag it where the child grid should go (or tap it for a place beside its mother).
- * Grids move freely by their title; pushed past a sheet's edge they start the next sheet and
- * are joined by page links instead of a connector. A child grid can be taken into its mother's
- * grid (shown under its cell, as a sub-group), which brings up indicators for its own cells.
- * Text size and border are inherited from the mother grid unless a grid has its own.
+ * Grid pages: a map laid out as grids on sheets (or one endless page). Each card with children is a
+ * grid of its own, and each grid is the Grid mode itself (a TocView placed on the sheet): cards at
+ * their size and in their colors, groups, sub-groups, names, moves between grids, one level up or
+ * down. This view keeps what is around the grids: the sheets, where each grid is and how big, the
+ * connectors and page links, the buttons that show or add a card's children, the lasso over
+ * several grids. It starts with the first grid; a cell whose children have no grid yet has a
+ * button: drag it where the child grid should go (or tap it for a place beside its mother). A cell
+ * with no children has a +: rows and columns of new cards become its grid. Grids move by their
+ * title; past a sheet's edge they go to the next sheet and page links take the connector's place.
+ * A child grid dropped on its own cell shows inside it.
  */
-import { Component, Menu, setIcon, type App } from "obsidian";
+import { Menu, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { logTrace } from "../../core/log";
-import { SCHEMA_KEY, type GridPlace, type TocArrangement, type TocTree } from "../../data/schema";
+import { inPolygon } from "../../geometry/ink";
+import { SCHEMA_KEY, type GridPlace, type TocArrangement } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { canvasDirection, mutate } from "../shared";
-import { CardFaces } from "../presentation/card-face";
+import { nodeText } from "../canvas-markdown/structure";
+import { plainTitle } from "../../ui/title-text";
+import { pagesHost } from "../pages/api";
 import { mapModel } from "../presentation/map-model";
 import { orderedChildren } from "../presentation/walk";
-import { isSep, normalize } from "../presentation/toc-layout";
-import { gridLookHost, gridOpenHost } from "../presentation/api";
-import { A4, lookOf, placeNear, sheetAt, sheetCount, sheetTop, snap, type Box, type GridMode } from "./layout";
+import { createCard } from "../presentation/walker";
+import { TocView, type TocOptions } from "../presentation/toc";
+import { gridOptionsHost } from "../presentation/api";
+import { A4, borderOf, connector, fitGrid, placeNear, pushClear, sheetAt, sheetCount, sheetTop, snap, type Box, type GridMode } from "./layout";
 
 export interface GridPagesOptions {
-	/** Text size of grids with no size of their own (px). */
-	font: number;
-	/** Border of grids with none of their own (px). */
+	/** Lines of grids with none of their own (px); higher grids have thicker ones. */
 	border: number;
-	/** Width of a cell (px). */
-	cellWidth: number;
 }
 
 type Places = Record<string, GridPlace>;
+type Point = { x: number; y: number };
+/** A grid on the page: its box, its scale, how deep it is, and whether it is inside its mother's cell. */
+interface Placed extends Box {
+	s: number;
+	depth: number;
+	inside: boolean;
+}
 
-const ZOOM_MIN = 0.2;
-const ZOOM_MAX = 3;
+const ZOOM_MIN = 0.1;
+const ZOOM_MAX = 6;
 const DRAG_PX = 6;
+/** Room around the sheets (screen px). */
+const EDGE = 16;
+/** Columns (and rows) a card's new grid starts with, and the most that can be picked. */
+const START = 3;
+const MOST = 6;
+const STEP = 1.15;
+const SVG = "http://www.w3.org/2000/svg";
+
+/** The grid's options where the grid's own are not at hand. */
+const PLAIN: TocOptions = {
+	mode: "free",
+	perRow: START,
+	cellWidth: 240,
+	actualSize: true,
+	fontSize: 0,
+	group: { width: 2, line: "solid", radius: 0 },
+	palette: [],
+	levels: [],
+	frame: { background: "", border: "", borderWidth: 2, radius: 0, padding: 0, minWidth: 0 },
+	rememberView: false,
+	openSize: 28,
+	cascade: false,
+	cascadeDir: "right",
+};
 
 export class GridPagesView {
 	readonly el: HTMLElement;
-	private scroller!: HTMLElement;
-	private world!: HTMLElement;
-	private owner = new Component();
-	private faces: CardFaces;
+	private readonly bar: HTMLElement;
+	private readonly pickBar: HTMLElement;
+	private readonly scroller: HTMLElement;
+	private readonly sizer: HTMLElement;
+	/** Sheets and connectors: scaled as a whole. */
+	private readonly world: HTMLElement;
+	private readonly sheets: HTMLElement;
+	private readonly lines: SVGSVGElement;
+	/** The grids: each scaled by itself, so its drags and menus work in screen px. */
+	private readonly layer: HTMLElement;
+	/** Page links and the corners that make grids bigger. */
+	private readonly marks: HTMLElement;
+	private readonly watcher: ResizeObserver;
+	private readonly page: string;
+	private readonly views = new Map<string, TocView>();
+	private placed = new Map<string, Placed>();
+	/** Shown but not placed yet: where it was dropped, or null for a place beside its mother. */
+	private readonly pending = new Map<string, Point | null>();
+	/** A drag going on: where the grids it moves are now, and the sizes a corner gives them. */
+	private readonly floating = new Map<string, Point>();
+	private readonly sizing = new Map<string, number>();
+	private readonly pickedGrids = new Set<string>();
+	private selecting = false;
+	private active = "";
 	private zoom = 1;
 	private destroyed = false;
-	private gen = 0;
+	private layoutTimer = 0;
+	private renderTimer = 0;
 	private kids: (id: string) => string[] = () => [];
-	private mother = new Map<string, string>();
+	private readonly mother = new Map<string, string>();
 	private tops: string[] = [];
-	private touches = new Map<number, { x: number; y: number }>();
-	private pinch: { d: number; z: number } | null = null;
+	private readonly touches = new Map<number, Point>();
+	private pinch: { d: number; z: number; mid: Point } | null = null;
+	/** Ends the gesture going on without a change (a second finger came down). */
+	private abort: (() => void) | null = null;
+	private picker: HTMLElement | null = null;
 
 	constructor(
 		private readonly app: App,
 		private readonly ctx: ModuleContext<object>,
 		readonly canvas: CanvasLike,
 		private readonly options: () => GridPagesOptions,
-		private readonly onClose: (reopen: boolean) => void,
+		private readonly onClose: () => void,
 		private readonly start: string | null,
 	) {
-		this.faces = new CardFaces(app, ctx, canvas);
-		this.owner.load();
+		this.page = pagesHost.api?.current(canvas) ?? "";
 		this.el = canvas.wrapperEl.createDiv({ cls: "opc-gp", attr: { dir: "ltr", tabindex: "-1" } });
-		this.el.addEventListener("keydown", (e) => {
-			if (e.key === "Escape") {
-				e.preventDefault();
-				this.close();
-			}
-		});
+		this.bar = this.el.createDiv({ cls: "opc-gp-bar" });
+		this.scroller = this.el.createDiv({ cls: "opc-gp-scroll" });
+		this.sizer = this.scroller.createDiv({ cls: "opc-gp-sizer" });
+		this.world = this.sizer.createDiv({ cls: "opc-gp-world" });
+		this.sheets = this.world.createDiv({ cls: "opc-gp-sheets" });
+		this.lines = this.el.ownerDocument.createElementNS(SVG, "svg");
+		this.lines.classList.add("opc-gp-lines");
+		this.world.appendChild(this.lines);
+		this.layer = this.sizer.createDiv({ cls: "opc-gp-layer" });
+		this.marks = this.sizer.createDiv({ cls: "opc-gp-marks" });
+		this.pickBar = this.el.createDiv({ cls: "opc-gp-pickbar" });
+		this.pickBar.hide();
+		this.watcher = new ResizeObserver(() => this.queueLayout());
+		this.el.addEventListener("keydown", this.onKey);
+		this.el.addEventListener("pointerdown", this.onFingerDown, true);
+		this.el.addEventListener("pointermove", this.onFingerMove, true);
+		this.el.addEventListener("pointerup", this.onFingerUp, true);
+		this.el.addEventListener("pointercancel", this.onFingerUp, true);
 		this.el.addEventListener("pointerdown", (e) => e.stopPropagation());
 		this.el.addEventListener("wheel", this.onWheel, { passive: false });
-		void this.render();
+		this.scroller.addEventListener("pointerdown", this.onPaper);
+		const room = this.scroller.clientWidth - 2 * EDGE;
+		if (room > 0) this.zoom = Math.min(1, room / A4.w);
+		this.render();
 		this.el.focus({ preventScroll: true });
 	}
 
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
-		this.owner.unload();
+		const win = this.el.win;
+		win.clearTimeout(this.layoutTimer);
+		win.clearTimeout(this.renderTimer);
+		this.abort?.();
+		this.watcher.disconnect();
+		for (const v of this.views.values()) v.destroy();
+		this.views.clear();
 		this.el.remove();
 	}
 
-	close(reopen = false): void {
+	close(): void {
 		this.destroy();
-		this.onClose(reopen);
+		this.onClose();
 	}
 
 	private t(key: I18nKey, vars?: Record<string, string>): string {
@@ -95,25 +171,28 @@ export class GridPagesView {
 	// ---------- data ----------
 
 	private stored(): { mode: GridMode; grids: Places } {
-		const g = (this.ctx.data.root(this.canvas).get() as { gridPages?: { mode?: GridMode; grids: Places } }).gridPages;
+		const g = this.ctx.data.root(this.canvas).get().gridPages;
 		return { mode: g?.mode ?? "sheets", grids: { ...(g?.grids ?? {}) } };
 	}
 
 	private save(next: { mode: GridMode; grids: Places }): void {
-		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ gridPages: next } as never));
-		void this.render();
+		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ gridPages: next }));
+		this.render();
 	}
 
-	private setPlace(id: string, patch: Partial<GridPlace> | null): void {
+	private setPlaces(patches: ReadonlyMap<string, Partial<GridPlace>>): void {
 		const s = this.stored();
-		if (patch === null) delete s.grids[id];
-		else s.grids[id] = { ...(s.grids[id] ?? { x: A4.margin, y: A4.margin }), ...patch };
-		logTrace("grid pages:", id, patch === null ? "removed" : JSON.stringify(patch));
+		for (const [id, patch] of patches) {
+			const at = this.placed.get(id);
+			const next: GridPlace = { ...(s.grids[id] ?? { x: at?.x ?? A4.margin, y: at?.y ?? A4.margin }), ...patch };
+			for (const k of ["inside", "border", "scale"] as const) if (next[k] === undefined || next[k] === false) delete next[k];
+			s.grids[id] = next;
+		}
 		this.save(s);
 	}
 
 	private readTree(): void {
-		const { nodes, edges, order } = mapModel(this.ctx, this.canvas);
+		const { nodes, edges, order } = mapModel(this.ctx, this.canvas, this.page);
 		const rtl = canvasDirection(this.canvas) === "rtl";
 		const cache = new Map<string, string[]>();
 		this.kids = (id) => {
@@ -123,37 +202,380 @@ export class GridPagesView {
 		};
 		this.mother.clear();
 		for (const e of edges) if (!this.mother.has(e.to)) this.mother.set(e.to, e.from);
-		const roots = [...nodes.values()].filter((n) => !edges.some((e) => e.to === n.id)).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
-		const start = this.start && nodes.has(this.start) ? [this.start] : roots;
-		this.tops = start.filter((id) => this.kids(id).length);
+		const roots = [...nodes.values()].filter((n) => !this.mother.has(n.id)).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
+		const first = this.start && nodes.has(this.start) ? [this.start] : roots;
+		this.tops = first.filter((id) => this.kids(id).length || id === this.start);
 	}
 
-	/** The grid's cells, arranged as the grid view arranges that level. */
-	private arrangement(id: string): TocArrangement {
-		const root = this.ctx.data.root(this.canvas).get() as { tocLayouts?: Record<string, TocArrangement> };
-		const perRow = gridLookHost.look?.()?.perRow ?? 3;
-		return normalize(root.tocLayouts?.[id], this.kids(id), perRow);
-	}
-
-	private node(id: string): CanvasNodeLike | undefined {
-		return this.canvas.nodes.get(id);
-	}
-
-	/** Grids shown on the page: the first ones, and every grid placed under one shown. */
+	/** Grids on the page: the first ones, and every grid placed under one shown (mothers first). */
 	private shown(places: Places): string[] {
 		const out: string[] = [];
 		const seen = new Set<string>();
-		const visit = (id: string) => {
-			if (seen.has(id)) return;
-			seen.add(id);
-			out.push(id);
-			for (const k of this.kids(id)) if (this.kids(k).length && places[k]) visit(k);
-		};
-		for (const t of this.tops) visit(t);
+		let level = this.tops;
+		while (level.length) {
+			const next: string[] = [];
+			for (const id of level) {
+				if (seen.has(id)) continue;
+				seen.add(id);
+				out.push(id);
+				for (const k of this.kids(id)) if (this.kids(k).length && (places[k] || this.pending.has(k))) next.push(k);
+			}
+			level = next;
+		}
 		return out;
 	}
 
-	// ---------- drawing ----------
+	private depthOf(id: string): number {
+		let d = 0;
+		for (let at = id; !this.tops.includes(at) && d < 64; d++) {
+			const up = this.mother.get(at);
+			if (!up) break;
+			at = up;
+		}
+		return d;
+	}
+
+	// ---------- grids ----------
+
+	private gridOptions(id: string): TocOptions {
+		const base = gridOptionsHost.get?.() ?? PLAIN;
+		return {
+			...base,
+			mode: "free",
+			perRow: START,
+			lassoMenu: false,
+			rememberView: false,
+			cascade: false,
+			cascadeAll: false,
+			frame: { ...base.frame, padding: 0, minWidth: 0 },
+			// The table look: cards at their size, the grid's lines thicker than the groups inside.
+			zoomGrid: { ...base.zoomGrid, actualSize: true, groupLook: "frames", paint: "fill", table: true, clear: false, reveal: "zoom", subSize: "real", order: "rows", tap: false, tapIn: false, line: borderOf(id, (x) => this.mother.get(x), this.stored().grids, this.options().border) },
+		};
+	}
+
+	private makeGrid(id: string): void {
+		const view = new TocView(
+			this.app,
+			this.ctx,
+			this.canvas,
+			() => this.gridOptions(id),
+			(patch) => {
+				// The look on the page is the page's own; the colors kept are the grid's.
+				if (patch.palette) gridOptionsHost.set?.({ palette: patch.palette });
+			},
+			() => this.close(),
+			{ page: this.page, parent: id },
+			"zoom",
+			{
+				parent: this.layer,
+				scale: () => this.zoom * (this.placed.get(id)?.s ?? 1),
+				depth: () => this.depthOf(id),
+				drawn: () => this.queueLayout(),
+				pan: (dx, dy) => this.panBy(dx, dy),
+				pressed: () => this.activate(id),
+				grab: (e) => this.dragGrid(e, id),
+				lasso: (e) => this.lasso(e),
+				head: (el) => this.headTools(el, id),
+				cell: (el, card, children) => this.cellTools(el, card, children),
+				select: () => this.setSelecting(!this.selecting),
+			},
+		);
+		view.element().dataset.grid = id;
+		view.paneAt = (x, y, from) => this.gridAt(x, y, from);
+		if (this.selecting) view.setSelecting(true);
+		this.views.set(id, view);
+		this.watcher.observe(view.sheetElement());
+	}
+
+	/** Another grid under a point, for cards dragged out of `from` (the innermost one). */
+	private gridAt(x: number, y: number, from: TocView): TocView | null {
+		let best: { v: TocView; depth: number } | null = null;
+		for (const [id, v] of this.views) {
+			const r = v.element().getBoundingClientRect();
+			if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+			const depth = this.placed.get(id)?.depth ?? 0;
+			if (!best || depth > best.depth) best = { v, depth };
+		}
+		return best && best.v !== from ? best.v : null;
+	}
+
+	private activate(id: string): void {
+		this.closePicker();
+		if (this.active === id) return;
+		this.active = id;
+		for (const [k, v] of this.views) v.element().toggleClass("is-active-grid", k === id);
+		this.renderBar();
+	}
+
+	/** Everything drawn again now. */
+	render(): void {
+		if (this.destroyed) return;
+		this.sync();
+		for (const v of this.views.values()) if (!v.isEditing()) v.refresh();
+		this.renderBar();
+		this.layout();
+	}
+
+	/** The board changed: drawn again soon. */
+	changed(): void {
+		for (const v of this.views.values()) v.schedule();
+		if (this.renderTimer) return;
+		this.renderTimer = this.el.win.setTimeout(() => {
+			this.renderTimer = 0;
+			if (this.destroyed) return;
+			this.sync();
+			this.renderBar();
+			this.layout();
+		}, 120);
+	}
+
+	/** A view for each grid on the page, none for those gone. */
+	private sync(): void {
+		this.readTree();
+		const ids = this.shown(this.stored().grids);
+		const on = new Set(ids);
+		for (const [id, v] of this.views)
+			if (!on.has(id)) {
+				this.watcher.unobserve(v.sheetElement());
+				v.destroy();
+				this.views.delete(id);
+				this.pickedGrids.delete(id);
+			}
+		for (const id of ids) if (!this.views.has(id)) this.makeGrid(id);
+		if (!this.views.has(this.active)) this.active = ids[0] ?? "";
+		for (const [k, v] of this.views) v.element().toggleClass("is-active-grid", k === this.active);
+		this.world.querySelector(".opc-gp-empty")?.remove();
+		if (!ids.length) this.world.createDiv({ cls: "opc-gp-empty", text: this.t("gridPages.empty") });
+	}
+
+	// ---------- where everything is ----------
+
+	private queueLayout(ms = 0): void {
+		if (this.layoutTimer || this.destroyed) return;
+		this.layoutTimer = this.el.win.setTimeout(() => {
+			this.layoutTimer = 0;
+			// While a card is dragged nothing moves: the places offered for a new frame make its grid
+			// bigger, and the grid it goes to would slide away under the finger.
+			if (this.layer.querySelector(":scope > .is-dragging-cell")) this.queueLayout(100);
+			else this.layout();
+		}, ms);
+	}
+
+	/** Measures the grids and puts each in its place. */
+	private layout(): void {
+		if (this.destroyed) return;
+		const { mode, grids } = this.stored();
+		const ids = this.shown(grids).filter((id) => this.views.has(id));
+		const isInside = (id: string) => !!grids[id]?.inside && !this.floating.has(id) && !this.tops.includes(id) && this.views.has(this.mother.get(id) ?? "");
+		const spots = new Map<string, Map<string, Point>>();
+		const sizes = new Map<string, { w: number; h: number }>();
+		// From the innermost out: a grid inside a cell makes that cell, and so its grid, bigger.
+		for (const id of [...ids].reverse()) {
+			const view = this.views.get(id)!;
+			const holes = new Map(this.kids(id).filter((k) => sizes.has(k) && isInside(k)).map((k) => [k, sizes.get(k)!] as const));
+			spots.set(id, view.hold(holes));
+			sizes.set(id, view.size());
+		}
+		const placed = new Map<string, Placed>();
+		const taken: Box[] = [];
+		const put = (id: string, at: Point, s: number, inside: boolean) => {
+			const n = sizes.get(id)!;
+			const p: Placed = { ...at, w: n.w * s, h: n.h * s, s, depth: this.depthOf(id), inside };
+			placed.set(id, p);
+			if (!inside) taken.push(p);
+		};
+		const settled = new Map<string, Point>();
+		let below = A4.margin;
+		// Grids with a place first, then those that look for one beside their mother.
+		const outer = ids.filter((id) => !isInside(id));
+		for (const id of outer) {
+			const n = sizes.get(id)!;
+			const up = this.mother.get(id);
+			const s = this.sizing.get(id) ?? grids[id]?.scale ?? fitGrid(n.w, n.h, (up && !this.tops.includes(id) ? this.outerOf(up, placed, isInside)?.s : undefined) ?? 1, mode);
+			const box = { w: n.w * s, h: n.h * s };
+			const float = this.floating.get(id);
+			const own = grids[id];
+			let at: Point;
+			if (float) at = float;
+			else if (this.pending.has(id)) {
+				const drop = this.pending.get(id);
+				const near = up ? this.outerOf(up, placed, isInside) : undefined;
+				// The grids placed further on in the list are in the way too.
+				const others = outer.flatMap((k) => (k !== id && !placed.has(k) && grids[k] && !this.pending.has(k) ? [{ x: grids[k].x, y: grids[k].y, w: this.placed.get(k)?.w ?? 0, h: this.placed.get(k)?.h ?? 0 }] : []));
+				at = drop ? pushClear({ ...drop, ...box }, [...taken, ...others], mode) : placeNear(near ?? { x: A4.margin, y: A4.margin, w: 0, h: 0 }, box, [...taken, ...others], mode);
+				settled.set(id, at);
+			} else if (own) at = this.sizing.has(id) || this.floating.size ? own : pushClear({ x: own.x, y: own.y, ...box }, taken, mode);
+			else {
+				at = snap({ x: A4.margin, y: below, ...box }, mode);
+				below = at.y + box.h + 40;
+			}
+			put(id, at, s, false);
+		}
+		for (const id of ids) {
+			if (!isInside(id)) continue;
+			const up = this.mother.get(id)!;
+			const m = placed.get(up);
+			const spot = spots.get(up)?.get(id);
+			if (m && spot) put(id, { x: m.x + spot.x * m.s, y: m.y + spot.y * m.s }, m.s, true);
+		}
+		this.placed = placed;
+		if (settled.size) {
+			for (const id of settled.keys()) this.pending.delete(id);
+			const s = this.stored();
+			for (const [id, at] of settled) s.grids[id] = { ...(s.grids[id] ?? {}), x: Math.round(at.x), y: Math.round(at.y) };
+			mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ gridPages: s }));
+			logTrace("grid pages: placed", [...settled.keys()].join(" "));
+			// Their cards' buttons lead there now.
+			for (const up of new Set([...settled.keys()].map((id) => this.mother.get(id) ?? ""))) {
+				const v = this.views.get(up);
+				if (v && !v.isEditing()) v.schedule();
+			}
+		}
+		this.drawSheets(mode);
+		this.apply();
+	}
+
+	/** The grid on the page a grid is in: itself, or the one it is inside of. */
+	private outerOf(id: string, placed: ReadonlyMap<string, Placed>, isInside: (id: string) => boolean): Placed | undefined {
+		let at = id;
+		for (let i = 0; isInside(at) && i < 64; i++) at = this.mother.get(at)!;
+		return placed.get(at);
+	}
+
+	/** The same, from what is on the page now. */
+	private outerId(id: string): string {
+		let at = id;
+		for (let i = 0; this.placed.get(at)?.inside && i < 64; i++) at = this.mother.get(at)!;
+		return at;
+	}
+
+	private drawSheets(mode: GridMode): void {
+		this.world.toggleClass("is-endless", mode === "endless");
+		const boxes = [...this.placed.values()].filter((p) => !p.inside);
+		const count = sheetCount(boxes, mode);
+		let w = mode === "endless" ? 0 : A4.w;
+		let h = mode === "endless" ? 0 : sheetTop(count) - A4.gap;
+		for (const b of boxes) {
+			w = Math.max(w, b.x + b.w + A4.margin);
+			h = Math.max(h, b.y + b.h + A4.margin);
+		}
+		// Room to drag a grid further out on the endless page.
+		if (mode === "endless") {
+			w += A4.w;
+			h += A4.h;
+		}
+		const want = mode === "sheets" ? count : 0;
+		if (this.sheets.childElementCount !== want) {
+			this.sheets.empty();
+			for (let k = 0; k < want; k++) {
+				const sheet = this.sheets.createDiv({ cls: "opc-gp-sheet" });
+				sheet.setCssStyles({ top: `${sheetTop(k)}px`, width: `${A4.w}px`, height: `${A4.h}px` });
+				sheet.createDiv({ cls: "opc-gp-sheet-n", text: String(k + 1) });
+			}
+		}
+		this.world.setCssStyles({ width: `${w}px`, height: `${h}px` });
+		this.lines.setAttribute("width", String(w));
+		this.lines.setAttribute("height", String(h));
+	}
+
+	/** Everything at the zoom it is now (nothing is measured). */
+	private apply(): void {
+		const z = this.zoom;
+		this.world.style.transform = `scale(${z})`;
+		this.sizer.setCssStyles({ width: `${this.world.offsetWidth * z}px`, height: `${this.world.offsetHeight * z}px` });
+		for (const [id, p] of this.placed) {
+			const v = this.views.get(id);
+			if (!v) continue;
+			const el = v.element();
+			el.setCssStyles({ left: `${p.x * z}px`, top: `${p.y * z}px`, width: `${p.w * z}px`, height: `${p.h * z}px`, zIndex: String(this.floating.has(id) ? 90 : 1 + p.depth) });
+			el.toggleClass("is-inside", p.inside);
+			el.toggleClass("is-picked-grid", this.pickedGrids.has(id));
+			el.toggleClass("is-floating", this.floating.has(id));
+			v.rescale();
+		}
+		this.drawLinks();
+	}
+
+	/** A connector from a cell to its child's grid on the same sheet, else a page link at both ends; a corner on each grid. */
+	private drawLinks(): void {
+		const { mode } = this.stored();
+		const z = this.zoom;
+		this.lines.empty();
+		this.marks.empty();
+		const at = this.layer.getBoundingClientRect();
+		const others = [...this.placed.values()].filter((p) => !p.inside);
+		let lane = 0;
+		for (const [id, p] of this.placed) {
+			if (p.inside) continue;
+			this.corner(id, p);
+			const up = this.mother.get(id);
+			const cell = up && !this.tops.includes(id) ? this.views.get(up)?.element().querySelector<HTMLElement>(`.opc-toc-frames .opc-toc-cell[data-id="${CSS.escape(id)}"]`) : null;
+			if (!cell || !up) continue;
+			const r = cell.getBoundingClientRect();
+			const c = { x: (r.left - at.left) / z, y: (r.top - at.top) / z, w: r.width / z, h: r.height / z };
+			const outer = this.placed.get(this.outerId(up)) ?? c;
+			const { from, to, d, around } = connector(c, outer, p, others.filter((o) => o !== p && o !== outer), lane);
+			if (around) lane++;
+			if (mode === "sheets" && sheetAt(from.y, mode) !== sheetAt(to.y, mode)) {
+				const link = (cls: string, text: string, x: number, y: number, target: string) => {
+					const b = this.marks.createEl("button", { cls: `opc-gp-link ${cls}`, text, attr: { "data-to": target } });
+					// Small with the page, so links never cover the cards.
+					b.setCssStyles({ left: `${x * z}px`, top: `${y * z}px` });
+					b.setCssProps({ "--opc-gp-link": String(Math.min(1, Math.max(0.35, z))) });
+					b.addEventListener("pointerdown", (e) => e.stopPropagation());
+					b.addEventListener("click", () => this.scrollToGrid(target));
+				};
+				link("is-out", `→ ${this.t("gridPages.page", { n: String(sheetAt(to.y, mode) + 1) })}`, c.x + c.w, c.y + c.h, id);
+				link("is-back", `← ${this.t("gridPages.page", { n: String(sheetAt(from.y, mode) + 1) })}`, p.x, p.y, up);
+				continue;
+			}
+			const path = this.el.ownerDocument.createElementNS(SVG, "path");
+			path.setAttribute("d", d);
+			path.classList.add("opc-gp-line");
+			path.dataset.to = id;
+			this.lines.appendChild(path);
+		}
+	}
+
+	/** The corner of a grid: drag it to make the grid (and the others picked) bigger or smaller. */
+	private corner(id: string, p: Placed): void {
+		if (this.canvas.readonly || !(id === this.active || this.pickedGrids.has(id))) return;
+		const b = this.marks.createDiv({ cls: "opc-gp-corner", attr: { "aria-label": this.t("gridPages.resize"), "data-id": id } });
+		setIcon(b, "move-diagonal-2");
+		b.setCssStyles({ left: `${(p.x + p.w) * this.zoom}px`, top: `${(p.y + p.h) * this.zoom}px` });
+		b.addEventListener("pointerdown", (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			const from = this.placed.get(id)!;
+			const ids = this.pickedGrids.has(id) ? this.outerPicked() : [id];
+			const was = new Map(ids.map((k) => [k, this.placed.get(k)!.s]));
+			const base = Math.hypot(from.w, from.h);
+			this.follow(e, {
+				move: (d) => {
+					const k = Math.max(0.05, Math.hypot(Math.max(1, from.w + d.x), Math.max(1, from.h + d.y)) / base);
+					for (const [g, s] of was) this.sizing.set(g, clampScale(s * k));
+					this.layout();
+				},
+				end: (moved) => {
+					const patches = new Map([...this.sizing].map(([g, s]) => [g, { scale: round(s) }]));
+					this.sizing.clear();
+					if (moved && patches.size) this.setPlaces(patches);
+					else this.layout();
+				},
+			});
+		});
+	}
+
+	private scrollToGrid(id: string): void {
+		const p = this.placed.get(id);
+		const v = this.views.get(id);
+		if (!p || !v) return;
+		this.scroller.scrollTo({ top: Math.max(0, p.y * this.zoom - 40), left: Math.max(0, p.x * this.zoom - 40), behavior: "smooth" });
+		v.element().addClass("is-flash");
+		this.el.win.setTimeout(() => v.element().removeClass("is-flash"), 900);
+	}
+
+	// ---------- buttons ----------
 
 	private button(parent: HTMLElement, cls: string, icon: string, label: string, run: (b: HTMLElement) => void, active = false): HTMLElement {
 		const b = parent.createEl("button", { cls: `clickable-icon opc-gp-${cls}`, attr: { "aria-label": label } });
@@ -168,416 +590,507 @@ export class GridPagesView {
 		return b;
 	}
 
-	async render(): Promise<void> {
-		if (this.destroyed) return;
-		const gen = ++this.gen;
-		const keepTop = this.scroller?.scrollTop ?? 0;
-		const keepLeft = this.scroller?.scrollLeft ?? 0;
-		this.owner.unload();
-		this.owner = new Component();
-		this.owner.load();
-		this.el.empty();
-		this.readTree();
+	private renderBar(): void {
 		const { mode, grids } = this.stored();
-		const o = this.options();
-		this.renderBar(mode, grids);
-		this.scroller = this.el.createDiv({ cls: "opc-gp-scroll" });
-		this.scroller.addEventListener("pointerdown", this.onPinchDown);
-		this.scroller.addEventListener("pointermove", this.onPinchMove);
-		this.scroller.addEventListener("pointerup", this.onPinchUp);
-		this.scroller.addEventListener("pointercancel", this.onPinchUp);
-		const sizer = this.scroller.createDiv({ cls: "opc-gp-sizer" });
-		this.world = sizer.createDiv({ cls: "opc-gp-world" });
-		this.world.toggleClass("is-endless", mode === "endless");
-		const sheetsEl = this.world.createDiv({ cls: "opc-gp-sheets" });
-		const svg = this.el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
-		svg.classList.add("opc-gp-lines");
-		this.world.appendChild(svg);
-		const layer = this.world.createDiv({ cls: "opc-gp-layer" });
-		const pending: Promise<void>[] = [];
-		const ids = this.shown(grids);
-		if (!ids.length) this.world.createDiv({ cls: "opc-gp-empty", text: this.t("gridPages.empty") });
-		// The first grids with no place yet: stacked at the top of the first sheet.
-		let nextY = A4.margin;
-		const outer = ids.filter((id) => !(grids[id]?.inside && this.mother.has(id) && ids.includes(this.mother.get(id)!)));
-		for (const id of outer) {
-			const place = grids[id] ?? { x: A4.margin, y: nextY };
-			const el = this.gridEl(layer, id, grids, ids, pending, o);
-			el.style.left = `${place.x}px`;
-			el.style.top = `${place.y}px`;
-			if (!grids[id]) {
-				el.addClass("is-unplaced");
-				nextY += 400;
-			}
+		this.bar.empty();
+		this.bar.createSpan({ cls: "opc-gp-title", text: this.t("gridPages.title") });
+		// The grid touched last: its own buttons (undo, add a card, bars, lasso, menu, lock).
+		const own = this.bar.createDiv({ cls: "opc-gp-tools is-grid" });
+		this.views.get(this.active)?.toolsInto(own);
+		const tools = this.bar.createDiv({ cls: "opc-gp-tools" });
+		this.button(tools, "mode", mode === "sheets" ? "file-text" : "infinity", this.t(mode === "sheets" ? "gridPages.toEndless" : "gridPages.toSheets"), () => this.save({ mode: mode === "sheets" ? "endless" : "sheets", grids }));
+		if (!this.canvas.readonly) {
+			this.button(tools, "place-all", "layout-dashboard", this.t("gridPages.placeAll"), () => this.placeAll());
+			this.button(tools, "restart", "eraser", this.t("gridPages.restart"), () => this.save({ mode, grids: {} }));
 		}
-		await Promise.all(pending);
-		if (gen !== this.gen || this.destroyed) return;
-		// Measured: the sheets, the world's size, connectors and page links.
-		const boxes = new Map<string, Box>();
-		for (const el of Array.from(layer.querySelectorAll<HTMLElement>(":scope > .opc-gp-grid"))) boxes.set(el.dataset.id!, { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
-		const count = sheetCount([...boxes.values()], mode);
-		let wide = mode === "endless" ? 0 : A4.w;
-		let tall = mode === "endless" ? 0 : sheetTop(count) - A4.gap;
-		for (const b of boxes.values()) {
-			wide = Math.max(wide, b.x + b.w + A4.margin);
-			tall = Math.max(tall, b.y + b.h + A4.margin);
-		}
-		if (mode === "sheets")
-			for (let k = 0; k < count; k++) {
-				const sh = sheetsEl.createDiv({ cls: "opc-gp-sheet" });
-				sh.setCssStyles({ top: `${sheetTop(k)}px`, width: `${A4.w}px`, height: `${A4.h}px` });
-				sh.createDiv({ cls: "opc-gp-sheet-n", text: String(k + 1) });
-			}
-		this.world.setCssStyles({ width: `${wide}px`, height: `${tall}px` });
-		svg.setAttribute("width", String(wide));
-		svg.setAttribute("height", String(tall));
-		this.drawLinks(svg, layer, boxes, mode);
-		this.applyZoom();
-		this.scroller.scrollTop = keepTop;
-		this.scroller.scrollLeft = keepLeft;
-	}
-
-	private renderBar(mode: GridMode, grids: Places): void {
-		const bar = this.el.createDiv({ cls: "opc-gp-bar" });
-		bar.createSpan({ cls: "opc-gp-title", text: this.t("gridPages.title") });
-		const tools = bar.createDiv({ cls: "opc-gp-tools" });
-		this.button(tools, "mode", mode === "sheets" ? "file-text" : "infinity", this.t(mode === "sheets" ? "gridPages.toEndless" : "gridPages.toSheets"), () => this.setMode(mode === "sheets" ? "endless" : "sheets"));
-		this.button(tools, "place-all", "layout-dashboard", this.t("gridPages.placeAll"), () => this.placeAll());
-		this.button(tools, "restart", "eraser", this.t("gridPages.restart"), () => this.save({ mode, grids: {} }), !Object.keys(grids).length);
 		this.button(tools, "zoom-out", "zoom-out", this.t("gridPages.zoomOut"), () => this.zoomBy(1 / 1.25));
 		this.button(tools, "zoom-in", "zoom-in", this.t("gridPages.zoomIn"), () => this.zoomBy(1.25));
 		this.button(tools, "close", "x", this.t("gridPages.close"), () => this.close());
+		this.renderPickBar();
 	}
 
-	/** On sheets or on one endless page: the grids keep their place on the page (moved off an edge on sheets). */
-	private setMode(mode: GridMode): void {
-		const s = this.stored();
-		if (mode === "sheets")
-			for (const [id, p] of Object.entries(s.grids)) {
-				if (p.inside) continue;
-				const el = this.world.querySelector<HTMLElement>(`.opc-gp-layer > .opc-gp-grid[data-id="${CSS.escape(id)}"]`);
-				s.grids[id] = { ...p, ...snap({ x: p.x, y: p.y, w: el?.offsetWidth ?? 200, h: el?.offsetHeight ?? 100 }, "sheets") };
-			}
-		this.save({ ...s, mode });
-	}
-
-	/** One grid: a title bar (drag it), its cells as the grid arranges them, nested grids inside cells. */
-	private gridEl(parent: HTMLElement, id: string, grids: Places, ids: string[], pending: Promise<void>[], o: GridPagesOptions, nested = false): HTMLElement {
-		const look = lookOf(id, (x) => (grids[x]?.inside || ids.includes(this.mother.get(x) ?? "") ? this.mother.get(x) : undefined), grids, { font: o.font, border: o.border });
-		const el = parent.createDiv({ cls: `opc-gp-grid${nested ? " is-nested" : ""}`, attr: { "data-id": id } });
-		el.style.setProperty("--opc-gp-font", `${look.font}px`);
-		el.style.setProperty("--opc-gp-border", `${look.border}px`);
-		el.style.setProperty("--opc-gp-cell", `${o.cellWidth}px`);
-		const head = el.createDiv({ cls: "opc-gp-head" });
-		const n = this.node(id);
-		if (n) {
-			const face = head.createDiv({ cls: "opc-columns-card opc-gp-face is-title", attr: { dir: "auto", "data-id": id } });
-			const f = this.faces.fill(face, n, { actual: false, font: look.font, canvasFont: this.faces.canvasFontSize() }, this.owner);
-			this.faces.tintBackground(face);
-			if (f) pending.push(f);
-		}
-		const tools = head.createDiv({ cls: "opc-gp-head-tools" });
-		const hasMother = this.mother.has(id) && ids.includes(this.mother.get(id)!);
-		if (nested) this.button(tools, "out", "log-out", this.t("gridPages.out"), () => this.takeOut(id));
-		else if (hasMother) this.button(tools, "into", "log-in", this.t("gridPages.into"), () => this.setPlace(id, { inside: true }));
-		this.button(tools, "arrange", "layout-grid", this.t("gridPages.arrange"), () => this.arrangeInGrid(id));
-		this.button(tools, "look", "type", this.t("gridPages.look"), (b) => this.lookMenu(b, id, look));
-		if (hasMother && !nested) this.button(tools, "remove", "x", this.t("gridPages.remove"), () => this.setPlace(id, null));
-		if (!nested) head.addEventListener("pointerdown", (e) => this.dragGrid(e, el, id));
-		const body = el.createDiv({ cls: "opc-gp-body" });
-		for (const row of this.arrangement(id).rows) {
-			const r = body.createDiv({ cls: "opc-gp-row" });
-			for (const block of row) this.treeEl(r, block.tree, grids, ids, pending, o);
-		}
-		return el;
-	}
-
-	private treeEl(parent: HTMLElement, tree: TocTree, grids: Places, ids: string[], pending: Promise<void>[], o: GridPagesOptions): void {
-		if (typeof tree !== "string") {
-			const box = parent.createDiv({ cls: `opc-gp-split is-${tree.dir}${tree.group ? " is-group" : ""}` });
-			for (const t of tree.items) this.treeEl(box, t, grids, ids, pending, o);
-			return;
-		}
-		if (isSep(tree)) return;
-		const n = this.node(tree);
-		if (!n) return;
-		const cell = parent.createDiv({ cls: "opc-gp-cell", attr: { "data-id": tree } });
-		const face = cell.createDiv({ cls: "opc-columns-card opc-gp-face", attr: { dir: "auto", "data-id": tree } });
-		const f = this.faces.fill(face, n, { actual: false, font: this.options().font, canvasFont: this.faces.canvasFontSize() }, this.owner);
-		this.faces.tintBackground(face);
-		if (f) pending.push(f);
-		if (!this.kids(tree).length) return;
-		cell.addClass("has-kids");
-		const place = grids[tree];
-		if (place?.inside) {
-			// Taken into its mother's grid: shown under its cell, as a sub-group.
-			cell.addClass("has-inside");
-			this.gridEl(cell, tree, grids, [...ids, tree], pending, o, true);
-		} else if (!place) {
-			const dot = cell.createDiv({ cls: "opc-gp-dot", attr: { "data-id": tree, "aria-label": this.t("gridPages.dot") } });
-			setIcon(dot, "arrow-right");
-			dot.addEventListener("pointerdown", (e) => this.dragDot(e, tree));
-		}
-	}
-
-	/** Connectors from a cell to its child grid (on the same sheet), else page links at both ends. */
-	private drawLinks(svg: SVGSVGElement, layer: HTMLElement, boxes: Map<string, Box>, mode: GridMode): void {
-		const wr = this.world.getBoundingClientRect();
-		const z = this.zoom || 1;
-		const at = (el: Element) => {
-			const r = el.getBoundingClientRect();
-			return { x: (r.left - wr.left) / z, y: (r.top - wr.top) / z, w: r.width / z, h: r.height / z };
+	/** What to do with what the lasso picked: sizes and lines of grids, sizes and menu of cards. */
+	private renderPickBar(): void {
+		this.pickBar.empty();
+		const cells = [...this.views.values()].reduce((n, v) => n + v.pickedCells().length, 0);
+		const grids = this.pickedGrids.size;
+		this.pickBar.toggle(this.selecting && cells + grids > 0);
+		if (!this.selecting || !(cells + grids)) return;
+		this.pickBar.createSpan({ cls: "opc-gp-count", text: grids ? this.t("gridPages.pickedGrids", { n: String(grids) }) : this.t("gridPages.pickedCards", { n: String(cells) }) });
+		const size = (k: number) => {
+			if (grids) this.scaleGrids(this.outerPicked(), k);
+			else for (const v of this.views.values()) v.resizePicked(k);
 		};
-		for (const [id, child] of boxes) {
-			const m = this.mother.get(id);
-			const cell = m ? layer.querySelector<HTMLElement>(`.opc-gp-grid[data-id="${CSS.escape(m)}"] .opc-gp-cell[data-id="${CSS.escape(id)}"]`) : null;
-			if (!cell) continue;
-			const c = at(cell);
-			const from = { x: c.x + c.w, y: c.y + c.h / 2 };
-			const to = { x: child.x, y: child.y + 18 };
-			if (mode === "sheets" && sheetAt(from.y, mode) !== sheetAt(to.y, mode)) {
-				// Another sheet: a link at each end (a tap goes to the other end).
-				const pa = sheetAt(to.y, mode) + 1;
-				const pb = sheetAt(from.y, mode) + 1;
-				const out = cell.createDiv({ cls: "opc-gp-link is-out", text: `→ ${this.t("gridPages.page", { n: String(pa) })}`, attr: { "data-to": id } });
-				out.addEventListener("pointerdown", (e) => e.stopPropagation());
-				out.addEventListener("click", () => this.scrollToGrid(id));
-				const head = layer.querySelector<HTMLElement>(`:scope > .opc-gp-grid[data-id="${CSS.escape(id)}"] .opc-gp-head`);
-				const back = head?.createDiv({ cls: "opc-gp-link is-back", text: `← ${this.t("gridPages.page", { n: String(pb) })}`, attr: { "data-to": m! } });
-				back?.addEventListener("pointerdown", (e) => e.stopPropagation());
-				back?.addEventListener("click", () => this.scrollToGrid(m!));
-				continue;
-			}
-			const p = this.el.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
-			const dx = Math.max(24, (to.x - from.x) / 2);
-			p.setAttribute("d", `M${from.x} ${from.y} C${from.x + dx} ${from.y} ${to.x - dx} ${to.y} ${to.x} ${to.y}`);
-			p.classList.add("opc-gp-line");
-			p.dataset.to = id;
-			svg.appendChild(p);
-		}
+		this.button(this.pickBar, "smaller", "minimize-2", this.t("gridPages.smaller"), () => size(1 / STEP));
+		this.button(this.pickBar, "bigger", "maximize-2", this.t("gridPages.bigger"), () => size(STEP));
+		if (grids) {
+			this.button(this.pickBar, "thinner", "minus", this.t("gridPages.thinner"), () => this.thicken([...this.pickedGrids], -1));
+			this.button(this.pickBar, "thicker", "equal", this.t("gridPages.thicker"), () => this.thicken([...this.pickedGrids], 1));
+		} else
+			this.button(this.pickBar, "picked-menu", "more-horizontal", this.t("gridPages.pickedMenu"), (b) => {
+				const r = b.getBoundingClientRect();
+				[...this.views.values()].find((v) => v.pickedCells().length)?.pickedMenu(r.left, r.top);
+			});
+		this.button(this.pickBar, "unpick", "x", this.t("gridPages.unpick"), () => this.unpick());
 	}
 
-	private scrollToGrid(id: string): void {
-		const el = this.world.querySelector<HTMLElement>(`.opc-gp-grid[data-id="${CSS.escape(id)}"]`);
-		if (!el) return;
-		this.scroller.scrollTo({ top: Math.max(0, el.offsetTop * this.zoom - 40), left: Math.max(0, el.offsetLeft * this.zoom - 40), behavior: "smooth" });
-		el.addClass("is-flash");
-		window.setTimeout(() => el.removeClass("is-flash"), 900);
+	private scaleGrids(ids: readonly string[], k: number): void {
+		this.setPlaces(new Map(ids.map((id) => [id, { scale: round(clampScale((this.placed.get(id)?.s ?? 1) * k)) }])));
 	}
 
-	private lookMenu(b: HTMLElement, id: string, look: { font: number; border: number }): void {
+	private thicken(ids: readonly string[], by: number): void {
+		const { grids } = this.stored();
+		this.setPlaces(new Map(ids.map((id) => [id, { border: Math.min(12, Math.max(1, borderOf(id, (x) => this.mother.get(x), grids, this.options().border) + by)) }])));
+	}
+
+	/** On a grid's title: into its mother's cell (or out), its size and lines, off the page. */
+	private headTools(head: HTMLElement, id: string): void {
+		if (this.canvas.readonly) return;
+		const tools = head.createDiv({ cls: "opc-gp-head-tools" });
+		const place = this.stored().grids[id];
+		const child = !this.tops.includes(id);
+		if (child && place?.inside) this.button(tools, "out", "log-out", this.t("gridPages.out"), () => this.takeOut(id));
+		else if (child) this.button(tools, "into", "log-in", this.t("gridPages.into"), () => this.setPlaces(new Map([[id, { inside: true }]])));
+		this.button(tools, "look", "sliders-horizontal", this.t("gridPages.look"), (b) => this.lookMenu(b, id));
+		if (child)
+			this.button(tools, "remove", "x", this.t("gridPages.remove"), () => {
+				const s = this.stored();
+				delete s.grids[id];
+				this.save(s);
+			});
+	}
+
+	private lookMenu(b: HTMLElement, id: string): void {
 		const m = new Menu();
 		const own = this.stored().grids[id];
-		m.addItem((i) => i.setTitle(`${this.t("gridPages.font")}: ${look.font}px  +`).setIcon("plus").onClick(() => this.setPlace(id, { ...(own ?? this.placeOf(id)), font: Math.min(72, look.font + 2) })));
-		m.addItem((i) => i.setTitle(`${this.t("gridPages.font")}: ${look.font}px  −`).setIcon("minus").onClick(() => this.setPlace(id, { ...(own ?? this.placeOf(id)), font: Math.max(6, look.font - 2) })));
-		m.addItem((i) => i.setTitle(`${this.t("gridPages.border")}: ${look.border}px  +`).setIcon("plus").onClick(() => this.setPlace(id, { ...(own ?? this.placeOf(id)), border: Math.min(12, look.border + 1) })));
-		m.addItem((i) => i.setTitle(`${this.t("gridPages.border")}: ${look.border}px  −`).setIcon("minus").onClick(() => this.setPlace(id, { ...(own ?? this.placeOf(id)), border: Math.max(0, look.border - 1) })));
-		if (own && (own.font !== undefined || own.border !== undefined))
-			m.addItem((i) => i.setTitle(this.t("gridPages.lookInherit")).setIcon("rotate-ccw").onClick(() => {
-				const st = this.stored();
-				const { font: _f, border: _b, ...rest } = own;
-				st.grids[id] = rest;
-				this.save(st);
-			}));
+		const item = (key: I18nKey, icon: string, run: () => void) => m.addItem((i) => i.setTitle(this.t(key)).setIcon(icon).onClick(run));
+		if (!own?.inside) {
+			item("gridPages.bigger", "maximize-2", () => this.scaleGrids([id], STEP));
+			item("gridPages.smaller", "minimize-2", () => this.scaleGrids([id], 1 / STEP));
+		}
+		item("gridPages.thicker", "equal", () => this.thicken([id], 1));
+		item("gridPages.thinner", "minus", () => this.thicken([id], -1));
+		if (own?.scale !== undefined || own?.border !== undefined) item("gridPages.lookInherit", "rotate-ccw", () => this.setPlaces(new Map([[id, { scale: undefined, border: undefined }]])));
 		const r = b.getBoundingClientRect();
 		m.showAtPosition({ x: r.left, y: r.bottom });
 	}
 
-	/** Where a grid is now on the page (also one with no place stored yet). */
-	private placeOf(id: string): GridPlace {
-		const el = this.world.querySelector<HTMLElement>(`.opc-gp-layer > .opc-gp-grid[data-id="${CSS.escape(id)}"]`);
-		return { x: el?.offsetLeft ?? A4.margin, y: el?.offsetTop ?? A4.margin };
-	}
-
-	/** Out of the mother's grid: back where it was before (or beside its mother). */
+	/** Out of its mother's cell: beside her. */
 	private takeOut(id: string): void {
 		const s = this.stored();
-		const p = s.grids[id];
-		if (!p) return;
-		const { inside: _i, ...rest } = p;
+		const { inside: _in, ...rest } = s.grids[id] ?? { x: 0, y: 0 };
 		s.grids[id] = rest;
+		this.pending.set(id, null);
 		this.save(s);
 	}
 
-	/** The grid view at this level (its arrangement, groups and columns are what this page shows). */
-	private arrangeInGrid(id: string): void {
-		const n = this.node(id);
-		if (!n || !gridOpenHost.open) return;
-		this.close(true);
-		gridOpenHost.open(this.canvas, n);
+	/** On a cell: go to its children's grid, or place it, or (no children yet) add some. */
+	private cellTools(cell: HTMLElement, id: string, children: number): void {
+		const place = this.stored().grids[id];
+		if (children) {
+			cell.addClass("has-children");
+			if (place?.inside) return;
+			const dot = cell.createEl("button", { cls: `opc-gp-dot${place ? " is-placed" : ""}`, attr: { "data-id": id, "aria-label": this.t(place ? "gridPages.goTo" : "gridPages.dot") } });
+			setIcon(dot.createSpan(), "arrow-right");
+			if (!place) dot.createSpan({ cls: "opc-gp-dot-n", text: String(children) });
+			dot.addEventListener("pointerdown", (e) => {
+				e.stopPropagation();
+				if (place || this.canvas.readonly) return;
+				e.preventDefault();
+				this.dragDot(e, id);
+			});
+			if (place) dot.addEventListener("click", () => this.scrollToGrid(id));
+			return;
+		}
+		// A card that leads to a page of its own has its children there.
+		if (this.canvas.readonly || (this.ctx.data.root(this.canvas).get().pages ?? []).some((p) => p.anchor === id)) return;
+		const plus = cell.createEl("button", { cls: "opc-gp-plus", attr: { "data-id": id, "aria-label": this.t("gridPages.addChildren") } });
+		setIcon(plus, "plus");
+		plus.addEventListener("pointerdown", (e) => e.stopPropagation());
+		plus.addEventListener("click", (e) => {
+			e.stopPropagation();
+			this.pickSize(plus, id);
+		});
 	}
 
-	/** Places every child grid that has none, each beside its mother (breadth first). */
+	// ---------- children: a grid of new cards ----------
+
+	private closePicker(): void {
+		this.picker?.remove();
+		this.picker = null;
+	}
+
+	/** Rows and columns of the new grid, as in a table's picker: 3 x 3 to start with. */
+	private pickSize(from: HTMLElement, id: string): void {
+		this.closePicker();
+		const box = this.el.createDiv({ cls: "opc-gp-picker", attr: { "data-id": id } });
+		this.picker = box;
+		box.addEventListener("pointerdown", (e) => e.stopPropagation());
+		const label = box.createDiv({ cls: "opc-gp-picker-size" });
+		const table = box.createDiv({ cls: "opc-gp-picker-table" });
+		const cells: HTMLElement[] = [];
+		const show = (cols: number, rows: number) => {
+			label.setText(this.t("gridPages.size", { cols: String(cols), rows: String(rows) }));
+			for (const c of cells) c.toggleClass("is-on", Number(c.dataset.col) <= cols && Number(c.dataset.row) <= rows);
+		};
+		for (let r = 1; r <= MOST; r++)
+			for (let c = 1; c <= MOST; c++) {
+				const b = table.createEl("button", { cls: "opc-gp-picker-cell", attr: { "data-col": String(c), "data-row": String(r), "aria-label": this.t("gridPages.size", { cols: String(c), rows: String(r) }) } });
+				b.addEventListener("pointerenter", () => show(c, r));
+				b.addEventListener("click", () => this.addGrid(id, c, r));
+				cells.push(b);
+			}
+		show(START, START);
+		const add = box.createEl("button", { cls: "mod-cta opc-gp-picker-add", text: this.t("gridPages.addStart", { cols: String(START), rows: String(START) }) });
+		add.addEventListener("click", () => this.addGrid(id, START, START));
+		const r = from.getBoundingClientRect();
+		const own = this.el.getBoundingClientRect();
+		box.setCssStyles({ left: `${Math.max(8, Math.min(own.width - box.offsetWidth - 8, r.left - own.left))}px`, top: `${Math.max(8, Math.min(own.height - box.offsetHeight - 8, r.bottom - own.top + 6))}px` });
+	}
+
+	/** New cards under `id`, arranged in `cols` columns and `rows` rows, as a grid beside its mother. */
+	addGrid(id: string, cols: number, rows: number): void {
+		this.closePicker();
+		const mother = this.canvas.nodes.get(id);
+		if (!mother || this.canvas.readonly) return;
+		const ok = mutate(this.ctx, this.canvas, () => {
+			const made: string[] = [];
+			let last: CanvasNodeLike | null = null;
+			for (let i = 0; i < cols * rows; i++) {
+				last = createCard(this.ctx, this.canvas, mother, [], last);
+				if (!last) return;
+				made.push(last.id);
+			}
+			const arrangement: TocArrangement = { rows: [] };
+			for (let r = 0; r < rows; r++) arrangement.rows.push(made.slice(r * cols, (r + 1) * cols).map((k) => ({ id: `b-${k}`, tree: k })));
+			const root = this.ctx.data.root(this.canvas);
+			root.set({ tocLayouts: { ...(root.get().tocLayouts ?? {}), [id]: arrangement } });
+		});
+		if (!ok) return;
+		logTrace("grid pages: new grid", id, `${cols}x${rows}`);
+		this.pending.set(id, null);
+		this.active = id;
+		this.render();
+	}
+
+	/** Every child grid that has no place yet, each beside its mother. */
 	placeAll(): void {
-		const s = this.stored();
-		const boxes: Box[] = [];
-		const sizeOf = (id: string) => ({ w: Math.min(A4.w - 2 * A4.margin, 40 + Math.min(this.kids(id).length, gridLookHost.look?.()?.perRow ?? 3) * this.options().cellWidth), h: 60 + Math.ceil(this.kids(id).length / (gridLookHost.look?.()?.perRow ?? 3)) * 70 });
-		const queue = [...this.tops];
-		const boxOf = new Map<string, Box>();
-		let y = A4.margin;
-		for (const t of this.tops) {
-			const el = this.world.querySelector<HTMLElement>(`.opc-gp-layer > .opc-gp-grid[data-id="${CSS.escape(t)}"]`);
-			const p = s.grids[t] ?? { x: A4.margin, y };
-			s.grids[t] = { ...p };
-			const b = { x: p.x, y: p.y, w: el?.offsetWidth ?? sizeOf(t).w, h: el?.offsetHeight ?? sizeOf(t).h };
-			boxOf.set(t, b);
-			boxes.push(b);
-			y = b.y + b.h + 40;
-		}
-		while (queue.length) {
-			const id = queue.shift()!;
+		const { grids } = this.stored();
+		const seen = new Set<string>();
+		const visit = (id: string) => {
+			if (seen.has(id)) return;
+			seen.add(id);
 			for (const k of this.kids(id)) {
 				if (!this.kids(k).length) continue;
-				queue.push(k);
-				const el = this.world.querySelector<HTMLElement>(`.opc-gp-layer > .opc-gp-grid[data-id="${CSS.escape(k)}"]`);
-				if (s.grids[k]) {
-					const p = s.grids[k];
-					if (!p.inside) {
-						const b = { x: p.x, y: p.y, w: el?.offsetWidth ?? sizeOf(k).w, h: el?.offsetHeight ?? sizeOf(k).h };
-						boxOf.set(k, b);
-						boxes.push(b);
-					}
-					continue;
-				}
-				const mb = boxOf.get(id);
-				if (!mb) continue;
-				const size = sizeOf(k);
-				const at = placeNear(mb, size, boxes, this.stored().mode);
-				s.grids[k] = at;
-				const b = { ...at, ...size };
-				boxOf.set(k, b);
-				boxes.push(b);
+				if (!grids[k]) this.pending.set(k, null);
+				visit(k);
 			}
-		}
-		this.save(s);
+		};
+		for (const t of this.tops) visit(t);
+		this.render();
 	}
 
-	// ---------- pointer ----------
+	// ---------- gestures ----------
 
-	private toWorld(e: PointerEvent): { x: number; y: number } {
-		const r = this.world.getBoundingClientRect();
-		return { x: (e.clientX - r.left) / this.zoom, y: (e.clientY - r.top) / this.zoom };
-	}
-
-	/** Drags a grid by its title; let go, it keeps its place (on sheets, inside one sheet). */
-	private dragGrid(e: PointerEvent, el: HTMLElement, id: string): void {
-		if (e.button > 0 || this.touches.size > 1) return;
-		e.stopPropagation();
-		const start = this.toWorld(e);
-		const x0 = el.offsetLeft;
-		const y0 = el.offsetTop;
+	/** Follows a press to its release: how far it went (px of the page), and where it is (screen px). */
+	private follow(e: PointerEvent, on: { move: (d: Point, at: PointerEvent) => void; end: (moved: boolean, at: PointerEvent | null) => void }): void {
+		const win = this.el.win;
+		const from = { x: e.clientX + this.scroller.scrollLeft, y: e.clientY + this.scroller.scrollTop };
 		let moved = false;
-		const move = (ev: PointerEvent) => {
-			if (ev.pointerId !== e.pointerId) return;
-			const p = this.toWorld(ev);
-			if (!moved && Math.hypot(p.x - start.x, p.y - start.y) * this.zoom < DRAG_PX) return;
-			moved = true;
-			el.addClass("is-dragging");
-			el.style.left = `${x0 + p.x - start.x}px`;
-			el.style.top = `${y0 + p.y - start.y}px`;
-		};
-		const up = (ev: PointerEvent) => {
-			if (ev.pointerId !== e.pointerId) return;
+		const stop = () => {
 			win.removeEventListener("pointermove", move, true);
 			win.removeEventListener("pointerup", up, true);
 			win.removeEventListener("pointercancel", up, true);
-			if (!moved) return;
-			const at = snap({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight }, this.stored().mode);
-			this.setPlace(id, at);
+			if (this.abort === abort) this.abort = null;
 		};
-		const win = this.el.ownerDocument.defaultView!;
+		const move = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			const d = { x: ev.clientX + this.scroller.scrollLeft - from.x, y: ev.clientY + this.scroller.scrollTop - from.y };
+			if (!moved && Math.hypot(d.x, d.y) < DRAG_PX) return;
+			moved = true;
+			on.move({ x: d.x / this.zoom, y: d.y / this.zoom }, ev);
+		};
+		const up = (ev: PointerEvent) => {
+			if (ev.pointerId !== e.pointerId) return;
+			stop();
+			on.end(moved && ev.type !== "pointercancel", ev);
+		};
+		const abort = () => {
+			stop();
+			on.end(false, null);
+		};
+		// A press whose release never came gives way to this one.
+		this.abort?.();
+		this.abort = abort;
 		win.addEventListener("pointermove", move, true);
 		win.addEventListener("pointerup", up, true);
 		win.addEventListener("pointercancel", up, true);
 	}
 
-	/** An indicator: dragged, the child grid goes where it is let go; tapped, beside its mother. */
-	private dragDot(e: PointerEvent, id: string): void {
-		e.stopPropagation();
+	private outerPicked(): string[] {
+		return [...this.pickedGrids].filter((id) => this.placed.get(id) && !this.placed.get(id)!.inside);
+	}
+
+	/** The cell of a grid's own card under a point. */
+	private ownCellAt(id: string, x: number, y: number): boolean {
+		const cell = this.views.get(this.mother.get(id) ?? "")?.element().querySelector<HTMLElement>(`.opc-toc-frames .opc-toc-cell[data-id="${CSS.escape(id)}"]`);
+		const r = cell?.getBoundingClientRect();
+		return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+	}
+
+	/** A grid (with the others picked) dragged by its title; on its own card's cell it goes inside. */
+	private dragGrid(e: PointerEvent, id: string): void {
+		if (e.button > 0) return;
 		e.preventDefault();
-		const start = this.toWorld(e);
+		const many = this.pickedGrids.has(id) && this.outerPicked().length > 1;
+		const ids = many ? this.outerPicked() : [id];
+		const from = new Map(ids.map((k) => [k, { x: this.placed.get(k)?.x ?? 0, y: this.placed.get(k)?.y ?? 0 }]));
+		let first = true;
+		this.follow(e, {
+			move: (d, at) => {
+				if (this.canvas.readonly) return this.panBy(at.movementX, at.movementY);
+				for (const [k, p] of from) this.floating.set(k, { x: p.x + d.x, y: p.y + d.y });
+				if (first) {
+					// Taken out of a cell: that cell closes up.
+					first = false;
+					this.layout();
+				} else {
+					for (const [k, p] of this.floating) Object.assign(this.placed.get(k) ?? {}, p);
+					for (const [k, p] of this.placed) if (p.inside && !this.floating.has(k)) return this.layout();
+					this.apply();
+				}
+			},
+			end: (moved, at) => {
+				const floats = new Map(this.floating);
+				this.floating.clear();
+				if (!at || !moved || !floats.size) {
+					this.layout();
+					if (at && !moved && this.selecting) this.pickGrid(id);
+					return;
+				}
+				const s = this.stored();
+				if (!many && !this.tops.includes(id) && this.ownCellAt(id, at.clientX, at.clientY)) {
+					s.grids[id] = { ...(s.grids[id] ?? { x: 0, y: 0 }), inside: true };
+					return this.save(s);
+				}
+				const rest = [...this.placed].filter(([k, p]) => !floats.has(k) && !p.inside).map(([, p]) => p as Box);
+				for (const [k, p] of floats) {
+					const box = this.placed.get(k);
+					if (!box) continue;
+					const to = pushClear({ x: p.x, y: p.y, w: box.w, h: box.h }, rest, s.mode);
+					rest.push({ ...to, w: box.w, h: box.h });
+					const { inside: _in, ...own } = s.grids[k] ?? { x: 0, y: 0 };
+					s.grids[k] = { ...own, x: Math.round(to.x), y: Math.round(to.y) };
+				}
+				// Where the others are now stays where they are.
+				for (const [k, p] of this.placed) if (!p.inside && !floats.has(k) && s.grids[k]) s.grids[k] = { ...s.grids[k], x: Math.round(p.x), y: Math.round(p.y) };
+				this.save(s);
+			},
+		});
+	}
+
+	/** The button of a child grid with no place: dragged, the grid goes where it is let go; tapped, beside its mother. */
+	private dragDot(e: PointerEvent, id: string): void {
 		let ghost: HTMLElement | null = null;
-		const move = (ev: PointerEvent) => {
-			if (ev.pointerId !== e.pointerId) return;
-			const p = this.toWorld(ev);
-			if (!ghost && Math.hypot(p.x - start.x, p.y - start.y) * this.zoom < DRAG_PX) return;
-			ghost ??= this.world.createDiv({ cls: "opc-gp-ghost", text: this.title(id) });
-			ghost.style.left = `${p.x}px`;
-			ghost.style.top = `${p.y}px`;
+		const place = (at: PointerEvent) => {
+			const r = this.layer.getBoundingClientRect();
+			return { x: (at.clientX - r.left) / this.zoom, y: (at.clientY - r.top) / this.zoom };
 		};
-		const up = (ev: PointerEvent) => {
-			if (ev.pointerId !== e.pointerId) return;
-			win.removeEventListener("pointermove", move, true);
-			win.removeEventListener("pointerup", up, true);
-			win.removeEventListener("pointercancel", up, true);
-			const size = { w: 40 + Math.min(this.kids(id).length, gridLookHost.look?.()?.perRow ?? 3) * this.options().cellWidth, h: 140 };
-			const mode = this.stored().mode;
-			if (ghost) {
-				const p = this.toWorld(ev);
-				ghost.remove();
-				this.setPlace(id, snap({ x: p.x, y: p.y, ...size }, mode));
-				return;
-			}
-			const m = this.mother.get(id);
-			const mel = m ? this.world.querySelector<HTMLElement>(`.opc-gp-layer > .opc-gp-grid[data-id="${CSS.escape(m)}"]`) ?? this.world.querySelector<HTMLElement>(`.opc-gp-grid[data-id="${CSS.escape(m)}"]`)?.closest<HTMLElement>(".opc-gp-layer > .opc-gp-grid") : null;
-			const taken = Array.from(this.world.querySelectorAll<HTMLElement>(".opc-gp-layer > .opc-gp-grid")).map((g) => ({ x: g.offsetLeft, y: g.offsetTop, w: g.offsetWidth, h: g.offsetHeight }));
-			const mb = mel ? { x: mel.offsetLeft, y: mel.offsetTop, w: mel.offsetWidth, h: mel.offsetHeight } : { x: A4.margin, y: A4.margin, w: 0, h: 0 };
-			this.setPlace(id, placeNear(mb, size, taken, mode));
-		};
-		const win = this.el.ownerDocument.defaultView!;
-		win.addEventListener("pointermove", move, true);
-		win.addEventListener("pointerup", up, true);
-		win.addEventListener("pointercancel", up, true);
+		this.follow(e, {
+			move: (_d, at) => {
+				ghost ??= this.marks.createDiv({ cls: "opc-gp-ghost", text: this.title(id) });
+				const p = place(at);
+				ghost.setCssStyles({ left: `${p.x * this.zoom}px`, top: `${p.y * this.zoom}px` });
+			},
+			end: (moved, at) => {
+				ghost?.remove();
+				if (!at || (!moved && at.type === "pointercancel")) return;
+				if (moved && this.ownCellAt(id, at.clientX, at.clientY)) return this.setPlaces(new Map([[id, { inside: true }]]));
+				this.pending.set(id, moved ? place(at) : null);
+				this.active = id;
+				this.render();
+			},
+		});
 	}
 
 	private title(id: string): string {
-		const n = this.node(id);
-		const text = (n?.getData() as { text?: string } | undefined)?.text ?? "";
-		return text.replace(/[#*_=[\]]/g, "").trim().slice(0, 40) || "…";
+		const n = this.canvas.nodes.get(id);
+		const text = n ? plainTitle(nodeText(n.getData())) : "";
+		return text.length > 40 ? `${text.slice(0, 39)}…` : text || "…";
 	}
 
-	private applyZoom(): void {
-		const w = this.world.offsetWidth;
-		const h = this.world.offsetHeight;
-		this.world.style.transform = `scale(${this.zoom})`;
-		const sizer = this.world.parentElement;
-		sizer?.setCssStyles({ width: `${w * this.zoom}px`, height: `${h * this.zoom}px` });
+	/** A press beside the grids: moves the page, or draws the lasso. */
+	private readonly onPaper = (e: PointerEvent): void => {
+		if (e.button > 0 || (e.target as HTMLElement).closest(".opc-toc, .opc-gp-marks > *")) return;
+		this.closePicker();
+		e.preventDefault();
+		if (this.selecting) return this.lasso(e);
+		let last = { x: e.clientX, y: e.clientY };
+		this.follow(e, {
+			move: (_d, at) => {
+				this.panBy(at.clientX - last.x, at.clientY - last.y);
+				last = { x: at.clientX, y: at.clientY };
+			},
+			end: () => undefined,
+		});
+	};
+
+	private panBy(dx: number, dy: number): void {
+		this.scroller.scrollLeft -= dx;
+		this.scroller.scrollTop -= dy;
 	}
 
-	private zoomBy(f: number): void {
-		this.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * f));
-		this.applyZoom();
+	// ---------- lasso: cards of any grid, or whole grids ----------
+
+	private setSelecting(on: boolean): void {
+		this.selecting = on;
+		this.pickedGrids.clear();
+		for (const v of this.views.values()) v.setSelecting(on);
+		this.el.toggleClass("is-selecting", on);
+		this.apply();
+		this.renderBar();
+	}
+
+	private unpick(): void {
+		this.pickedGrids.clear();
+		for (const v of this.views.values()) v.clearPicks();
+		this.apply();
+		this.renderBar();
+	}
+
+	private pickGrid(id: string): void {
+		if (!this.pickedGrids.delete(id)) this.pickedGrids.add(id);
+		for (const v of this.views.values()) v.clearPicks();
+		this.apply();
+		this.renderBar();
+	}
+
+	/** A tap picks a card; a lasso picks the grids wholly inside it, or else the cards. */
+	private lasso(e: PointerEvent): void {
+		const own = this.el.getBoundingClientRect();
+		const points: Point[] = [{ x: e.clientX, y: e.clientY }];
+		let svg: SVGSVGElement | null = null;
+		let line: SVGPolylineElement | null = null;
+		this.follow(e, {
+			move: (_d, at) => {
+				if (!svg) {
+					svg = this.el.ownerDocument.createElementNS(SVG, "svg");
+					svg.classList.add("opc-gp-lasso");
+					line = this.el.ownerDocument.createElementNS(SVG, "polyline");
+					svg.appendChild(line);
+					this.el.appendChild(svg);
+				}
+				points.push({ x: at.clientX, y: at.clientY });
+				line?.setAttribute("points", points.map((p) => `${Math.round(p.x - own.left)},${Math.round(p.y - own.top)}`).join(" "));
+			},
+			end: (moved, at) => {
+				svg?.remove();
+				if (!at) return;
+				if (!moved) {
+					const hit = (this.el.ownerDocument.elementFromPoint(at.clientX, at.clientY) as HTMLElement | null)?.closest<HTMLElement>(".opc-toc[data-grid]");
+					const v = hit ? this.views.get(hit.dataset.grid ?? "") : undefined;
+					if (!v) return this.unpick();
+					this.pickedGrids.clear();
+					v.pickAt(at.clientX, at.clientY);
+				} else if (points.length > 2) {
+					const whole = [...this.views].filter(([, v]) => {
+						const r = v.element().getBoundingClientRect();
+						return [r.left, r.right].every((x) => [r.top, r.bottom].every((y) => inPolygon({ x, y }, points)));
+					});
+					if (whole.length) {
+						for (const [id] of whole) this.pickedGrids.add(id);
+						for (const v of this.views.values()) v.clearPicks();
+					} else {
+						this.pickedGrids.clear();
+						for (const v of this.views.values()) v.pickInside(points);
+					}
+				}
+				this.apply();
+				this.renderBar();
+			},
+		});
+	}
+
+	// ---------- zoom ----------
+
+	private zoomBy(f: number, at?: Point): void {
+		const r = this.scroller.getBoundingClientRect();
+		const p = at ? { x: at.x - r.left, y: at.y - r.top } : { x: r.width / 2, y: r.height / 2 };
+		const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, this.zoom * f));
+		const k = next / this.zoom;
+		if (k === 1) return;
+		// The point under the fingers stays there.
+		const left = (this.scroller.scrollLeft + p.x - EDGE) * k + EDGE - p.x;
+		const top = (this.scroller.scrollTop + p.y - EDGE) * k + EDGE - p.y;
+		this.zoom = next;
+		this.closePicker();
+		this.apply();
+		this.scroller.scrollLeft = left;
+		this.scroller.scrollTop = top;
 	}
 
 	private readonly onWheel = (e: WheelEvent): void => {
+		e.stopPropagation();
 		if (!(e.ctrlKey || e.metaKey)) return;
 		e.preventDefault();
-		this.zoomBy(Math.exp(-e.deltaY / 300));
+		this.zoomBy(Math.exp(-e.deltaY / 300), { x: e.clientX, y: e.clientY });
 	};
 
-	private readonly onPinchDown = (e: PointerEvent): void => {
+	/** Two fingers zoom and move the page, wherever they land (before any grid takes the second one). */
+	private readonly onFingerDown = (e: PointerEvent): void => {
 		if (e.pointerType !== "touch") return;
-		this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		if (this.touches.size === 2) {
-			const [a, b] = [...this.touches.values()];
-			this.pinch = { d: Math.hypot(a!.x - b!.x, a!.y - b!.y), z: this.zoom };
+		if (e.isPrimary) {
+			this.touches.clear();
+			this.pinch = null;
 		}
+		this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (this.touches.size < 2) return;
+		e.stopPropagation();
+		e.preventDefault();
+		if (this.touches.size > 2) return;
+		this.abort?.();
+		for (const v of this.views.values()) v.letGo();
+		const [a, b] = [...this.touches.values()] as [Point, Point];
+		this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: this.zoom, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
 	};
 
-	private readonly onPinchMove = (e: PointerEvent): void => {
+	private readonly onFingerMove = (e: PointerEvent): void => {
 		if (!this.touches.has(e.pointerId)) return;
 		this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-		if (!this.pinch || this.touches.size < 2) return;
-		const [a, b] = [...this.touches.values()];
-		this.zoom = this.pinch.z;
-		this.zoomBy(Math.hypot(a!.x - b!.x, a!.y - b!.y) / Math.max(1, this.pinch.d));
+		if (!this.pinch) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const [a, b] = [...this.touches.values()] as [Point, Point | undefined];
+		if (!b) return;
+		const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+		this.panBy(mid.x - this.pinch.mid.x, mid.y - this.pinch.mid.y);
+		this.pinch.mid = mid;
+		this.zoomBy((this.pinch.z * Math.hypot(a.x - b.x, a.y - b.y)) / this.pinch.d / this.zoom, mid);
 	};
 
-	private readonly onPinchUp = (e: PointerEvent): void => {
-		this.touches.delete(e.pointerId);
+	private readonly onFingerUp = (e: PointerEvent): void => {
+		if (!this.touches.delete(e.pointerId) || !this.pinch) return;
+		e.stopPropagation();
 		if (this.touches.size < 2) this.pinch = null;
 	};
+
+	private readonly onKey = (e: KeyboardEvent): void => {
+		if ((e.target as HTMLElement).closest("textarea, input, [contenteditable=true]")) return;
+		const mod = e.ctrlKey || e.metaKey;
+		if (e.key === "Escape") {
+			if (this.picker) this.closePicker();
+			else if (this.selecting) this.setSelecting(false);
+			else this.close();
+		} else if (mod && e.key.toLowerCase() === "z") this.views.get(this.active)?.undo(e.shiftKey);
+		else if (mod && e.key.toLowerCase() === "y") this.views.get(this.active)?.undo(true);
+		else return;
+		e.preventDefault();
+		e.stopPropagation();
+	};
 }
+
+const clampScale = (s: number): number => Math.min(20, Math.max(0.05, s));
+const round = (s: number): number => Math.round(s * 1000) / 1000;
 
 /** For the tutorial: whether a card's grid has a place on the grid pages of this canvas. */
 export function gridPlaced(raw: Record<string, unknown>, id: string): boolean {

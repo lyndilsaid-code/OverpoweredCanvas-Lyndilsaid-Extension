@@ -11,6 +11,7 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { PalmGuard } from "../../ui/palm-guard";
 import { penSamples } from "../../core/pen-samples";
 import { openMapPeek } from "./map-peek";
 import { textareaBox, type EditBox } from "./edit-box";
@@ -362,6 +363,9 @@ function linkText(el: HTMLElement, index: LinkIndex, seen: Set<string> | null): 
 	}
 }
 
+/** What sits over the paper: a press there is not one on the page. */
+const NOT_PAPER = ".opc-smd-bar, .opc-smd-nav, .opc-smd-editor, .opc-smd-pop";
+
 export class MdSurface {
 	readonly el: HTMLElement;
 	private readonly desk: HTMLElement;
@@ -514,6 +518,12 @@ export class MdSurface {
 		this.paintDesk();
 		this.renderBar();
 		this.renderNav();
+		this.guard = new PalmGuard(
+			this.el,
+			{ get: () => ({ ...this.cam }), set: (cam) => ((this.cam = { ...(cam as SmdCamera) }), this.draw()) },
+			false,
+			(target) => this.drawTool() && !(target as HTMLElement | null)?.closest?.(NOT_PAPER),
+		);
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -539,6 +549,8 @@ export class MdSurface {
 	}
 
 	private unwatchWindows: () => void;
+	/** While a pen draws: the hand resting on the page (28 Dec: it ended strokes and moved the page). */
+	private readonly guard: PalmGuard;
 
 	/**
 	 * The page moves by the camera only. But a box that hides what is outside it can still be
@@ -563,6 +575,7 @@ export class MdSurface {
 
 	destroy(): void {
 		this.destroyed = true;
+		this.guard.destroy();
 		cancelAnimationFrame(this.selScroll);
 		this.unwatchWindows();
 		this.closeNote();
@@ -2497,7 +2510,9 @@ export class MdSurface {
 
 	private readonly onDown = (e: PointerEvent): void => {
 		const target = e.target as HTMLElement;
-		if (target.closest(".opc-smd-bar, .opc-smd-nav, .opc-smd-editor, .opc-smd-pop")) return;
+		if (target.closest(NOT_PAPER)) return;
+		if (this.guard.down(e)) return;
+		if (e.pointerType === "touch") this.guard.pass(e);
 		this.stopFling();
 		const at = this.viewPoint(e);
 		// 26 Dec: a handle of the selected text is dragged.
@@ -2608,6 +2623,7 @@ export class MdSurface {
 	}
 
 	private readonly onMove = (e: PointerEvent): void => {
+		this.guard.move(e);
 		const p = this.pointers.get(e.pointerId);
 		if (!p) return;
 		const at = this.viewPoint(e);
@@ -2783,6 +2799,7 @@ export class MdSurface {
 	}
 
 	private readonly onUp = (e: PointerEvent): void => {
+		this.guard.up(e);
 		const g = this.gesture;
 		const known = this.pointers.has(e.pointerId);
 		this.pointers.delete(e.pointerId);
@@ -2833,6 +2850,7 @@ export class MdSurface {
 	};
 
 	private readonly onCancel = (e: PointerEvent): void => {
+		this.guard.up(e);
 		this.pointers.delete(e.pointerId);
 		const g = this.gesture;
 		if (g.kind === "tap") window.clearTimeout(g.hold);

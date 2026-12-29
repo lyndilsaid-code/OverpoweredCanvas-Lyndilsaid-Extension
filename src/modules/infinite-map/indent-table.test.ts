@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { layoutTable, readTableOptions, TABLE_DEFAULTS, type TableLayout, type TableOptions } from "./indent-table";
+import type { MapItem } from "./layout";
+
+const tree = (t: Record<string, string[]>, size: Record<string, [number, number]> = {}) => {
+	const ids = new Set([...Object.keys(t), ...Object.values(t).flat()]);
+	return new Map([...ids].map((id): [string, MapItem] => [id, { id, w: size[id]?.[0] ?? 200, h: size[id]?.[1] ?? 60, f: 1, dir: "right", kids: t[id] ?? [] }]));
+};
+const o = (p: Partial<TableOptions>): TableOptions => ({ ...TABLE_DEFAULTS, ...p });
+/** Every cell in the root's units. */
+const all = (l: TableLayout) => {
+	const out = new Map<string, { x: number; y: number; w: number; h: number; s: number }>();
+	const abs = (id: string): { s: number; x: number; y: number } => {
+		const p = l.placed.get(id)!;
+		if (!p.parent) return { s: 1, x: p.x, y: p.y };
+		const m = abs(p.parent);
+		return { s: m.s * p.f, x: m.x + m.s * p.x, y: m.y + m.s * p.y };
+	};
+	for (const [id, c] of l.cells) {
+		const a = abs(id);
+		out.set(id, { x: a.x + a.s * c.x, y: a.y + a.s * c.y, w: a.s * c.w, h: a.s * c.h, s: a.s });
+	}
+	return out;
+};
+const T = { r: ["a", "b", "c"], a: ["a1", "a2"], b: ["b1", "b2", "b3", "b4"], b2: ["x", "y"] };
+
+describe("indented table", () => {
+	it("children's cells add up to their mother's height, at every level", () => {
+		for (const align of [false, true])
+			for (const size of ["fit", "real"] as const) {
+				const c = all(layoutTable(tree(T, { a2: [300, 200] }), ["r"], o({ align, size })));
+				for (const [m, kids] of Object.entries(T)) {
+					expect(kids.reduce((s, k) => s + c.get(k)!.h, 0)).toBeCloseTo(c.get(m)!.h, 6);
+					expect(c.get(kids[0]!)!.y).toBeCloseTo(c.get(m)!.y, 6);
+					for (const k of kids) expect(c.get(k)!.x).toBeCloseTo(c.get(m)!.x + c.get(m)!.w, 6);
+				}
+			}
+	});
+	it("fitted cards get smaller, real ones keep their size and the mother's cell grows", () => {
+		const fit = all(layoutTable(tree(T), ["r"], o({})));
+		expect(fit.get("r")!.h).toBe(60 + 36);
+		expect(fit.get("a")!.s).toBeCloseTo(1 / 3);
+		expect(fit.get("b1")!.s).toBeCloseTo(1 / 12);
+		const real = all(layoutTable(tree(T), ["r"], o({ size: "real" })));
+		expect([...real.values()].every((c) => c.s === 1)).toBe(true);
+		expect(real.get("r")!.h).toBe(8 * 96);
+	});
+	it("a card never gets bigger than its mother, and its cell takes the room left", () => {
+		const c = all(layoutTable(tree({ r: ["a"] }, { r: [200, 400] }), ["r"], o({})));
+		expect(c.get("a")!.s).toBe(1);
+		expect(c.get("a")!.h).toBe(436);
+	});
+	it("lined up columns start at the same place, however small their cells", () => {
+		const c = all(layoutTable(tree({ ...T, a1: ["p"], b1: ["q"] }, { b1: [900, 60] }), ["r"], o({ align: true })));
+		expect(c.get("p")!.x).toBeCloseTo(c.get("q")!.x, 6);
+	});
+	it("mothers of one column are numbered in turn", () => {
+		const l = layoutTable(tree(T), ["r"], o({}));
+		expect(l.cells.get("a1")!.mother).toBe(0);
+		expect(l.cells.get("b1")!.mother).toBe(1);
+	});
+	it("as grids: titled, as tall as the grid before, no cell over another", () => {
+		for (const size of ["fit", "real"] as const) {
+			const l = layoutTable(tree(T), ["r"], o({ kids: "grid", size }), (_id, kids) => ({ dir: "row", items: [kids[0]!, { dir: "col", items: kids.slice(1), group: { id: "g", color: null } }] }));
+			expect([...l.placed.keys()].sort()).toEqual([...tree(T).keys()].sort());
+			expect([...l.frames.values()].every((f) => f.title > 0)).toBe(true);
+			const c = [...all(l).values()];
+			for (const a of c) for (const b of c) if (a !== b) expect(Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-6 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1e-6).toBe(false);
+			// The grids of a and b (in their units) together are as tall as the grid they come from.
+			const h = (id: string) => l.frames.get(id)!.h * l.placed.get(id)!.f;
+			expect(h("a") + h("b")).toBeCloseTo(l.frames.get("r")!.h, 6);
+		}
+	});
+	it("rows: a group's cards stand together, its outline round them and its sub-group's inside it", () => {
+		const l = layoutTable(tree({ r: ["a", "b", "c", "d"] }), ["r"], o({ size: "real" }), () => ({ dir: "col", items: ["b", { dir: "col", group: { id: "g", color: null }, items: ["a", { dir: "col", group: { id: "s", color: null }, items: ["c", "d"] }] }] }));
+		expect(l.placed.get("r")!.kids).toEqual(["b", "a", "c", "d"]);
+		const [g, s] = l.frames.get("r")!.groups;
+		expect([g!.of.id, g!.depth, s!.of.id, s!.depth]).toEqual(["g", 0, "s", 1]);
+		const a = all(l).get("a")!;
+		const top = a.y - l.placed.get("r")!.y;
+		expect(g!.y > top && s!.y > top + a.h && s!.y + s!.h < g!.y + g!.h && s!.x > g!.x).toBe(true);
+	});
+	it("hundreds of levels, a loop and several trees are laid out", () => {
+		const deep: Record<string, string[]> = {};
+		for (let i = 0; i < 300; i++) deep[`n${i}`] = [`n${i + 1}`, `m${i}`];
+		const l = layoutTable(tree({ ...deep, z: ["w"], w: ["z"] }), ["n0", "z"], o({}));
+		expect(l.placed.size).toBe(603);
+		expect([...l.placed.values()].every((p) => [p.x, p.y, p.f, p.sub.maxX].every(Number.isFinite) && p.f > 0)).toBe(true);
+	});
+	it("kept options are read back whole", () => {
+		expect(readTableOptions(null)).toEqual(TABLE_DEFAULTS);
+		expect(readTableOptions({ size: "real", line: 99, palette: "no" })).toEqual({ ...TABLE_DEFAULTS, size: "real", line: 10 });
+	});
+});

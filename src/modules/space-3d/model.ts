@@ -10,6 +10,7 @@
  * and each card grows to fill its own, so none stands alone far from the others (28 Dec). Pure math
  * (y grows downward, as in the whole view; heights here are given upward).
  */
+import type { TocLine } from "../../data/schema";
 import type { Half, Rgb } from "./boxes";
 import { TOP, walkTree, type Placed, type SpaceTree, type Vec3 } from "./layout";
 import { Kit } from "./shapes";
@@ -18,7 +19,7 @@ import { Kit } from "./shapes";
 export interface ModelSplit {
 	dir: "row" | "col";
 	items: (string | ModelSplit)[];
-	group?: { id: string; color: Rgb | null; name?: string };
+	group?: { id: string; color: Rgb | null; name?: string; width?: number; line?: TocLine };
 }
 
 export interface ModelOptions {

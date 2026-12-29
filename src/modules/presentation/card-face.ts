@@ -248,7 +248,7 @@ export class CardFaces {
 		// Its background when it has one; else a light tint of its color, as on the board.
 		const tint = fill ? "var(--opc-card-fill)" : "color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary))";
 		const container = card.querySelector<HTMLElement>(":scope > .opc-columns-replica > .canvas-node-container");
-		(container ?? card).style.setProperty("background-color", tint, "important");
+		(container ?? card).style.setProperty("background-color", `var(--opc-cell-paint, ${tint})`, "important");
 		if (container) for (const el of Array.from(container.querySelectorAll<HTMLElement>(":scope > .canvas-node-content, :scope > .canvas-node-content > .markdown-embed-content"))) el.style.setProperty("background-color", "transparent", "important");
 	}
 

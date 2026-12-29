@@ -50,8 +50,9 @@ interface OpcRoot {                       // file root "x-opc"
   frameOrder?: string[];                  // group ids, Frames panel order
   layers?: { id: string; name: string; hidden?: boolean; locked?: boolean }[];  // bottom to top
   activeLayer?: string;                   // layer id that new items go to
-  imapShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // Infinite mind map: this map's layout (absent = the settings')
+  imapShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "organic", "fan", "shelves", "mix"…); // Infinite mind map: this map's layout (absent = the settings')
   imapRatio?: number; // Infinite mind map: each level this much of the level above, for cards without their own mapScale (0.05-1; absent = 1)
+  imapSectors?: "off" | "light" | "medium" | "strong"; // Infinite mind map, organic layout: how much whole branches shrink round their card (absent = "medium")
   imapViews?: { id: string; card: string; name?: string; looks?: { name?: string; shape?: <imapShape>; mode?: "alone" | "hide" }[]; look?: number }[]; // Infinite mind map: saved views (a card's branch shown alone; `looks` = ways to show it, `look` = the one used last); the index orders them by the map's outline
   mapLayouts?: Record<string, MapLayout>; // root card id → layout last applied to its map (Auto layout,
                                           // or built from a note); a card dropped into the map re-arranges it
@@ -97,7 +98,7 @@ interface OpcRoot {                       // file root "x-opc"
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
-  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; font?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own text size / border (absent: the mother grid's)
+  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; scale?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own scale (absent: as its mother grid, never wider or taller than a sheet) and line thickness (absent: the mother grid's); `font` of older versions is kept but not used
   rooms?: Record<cardId | "*", cardId[][]>; // 3D view rooms: for each room (a card with children; "*" = the hall holding several first cards) the cards on its 4 walls (front, right, back, left), in order; cards not listed go on the emptiest wall
   roomsOneWall?: Record<cardId | "*", cardId[][]>; // the same with all cards on the front wall (option roomWalls "one"): only the first list is used
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step
@@ -120,6 +121,8 @@ interface OpcNode {
   align?: "start" | "center" | "end" | "justify";
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
+  cellColor?: string;                     // indented table: background of the card's cell (canvas color or #rrggbb); absent = the table's colors
+  cellKidsColor?: string;                 // indented table: background of the cells of the card's children
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
   mapKidsShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch

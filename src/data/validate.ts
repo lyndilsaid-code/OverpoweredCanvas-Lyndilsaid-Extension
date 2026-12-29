@@ -46,6 +46,7 @@ import {
 	type PaperSpec,
 	PAPER_FORMAT_IDS,
 	PAPER_PATTERNS,
+	IMAP_SECTORS,
 	IMAP_SHAPES,
 	type ImapView,
 	type ImapViewLook,
@@ -281,6 +282,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
+	imapSectors: oneOf(IMAP_SECTORS),
 	imapRatio: inRange(0.05, 1),
 	imapViews: arrayOf(
 		objectOf<ImapView>(
@@ -308,7 +310,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	gridPages: objectOf<{ mode?: "sheets" | "endless"; grids: Record<string, GridPlace> }>(
 		{
 			mode: oneOf(["sheets", "endless"] as const),
-			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12) }, { required: ["x", "y"] })),
+			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(0.02, 50) }, { required: ["x", "y"] })),
 		},
 		{ required: ["grids"] },
 	),
@@ -400,6 +402,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	revealLayers: arrayOf(nonEmptyStr, { min: 1 }),
 	smartGroup: nonEmptyStr,
 	mapScale: inRange(0.001, 1000),
+	cellColor: (raw) => tocColor(raw),
+	cellKidsColor: (raw) => tocColor(raw),
 	mapDir: oneOf(["right", "left", "up", "down"] as const),
 	mapKidsShape: oneOf(IMAP_SHAPES),
 	mapKidsShow: oneOf(IMAP_KIDS_SHOW),

@@ -1,0 +1,384 @@
+/**
+ * The indented table (29 Dec), pure and unit-tested: the infinite map's cards as a table. A card's
+ * children are cells to its right, made small enough that together they are as tall as its own
+ * cell, and so on for ever; the map's zoom has no limit, so nothing is too small to reach. As in
+ * layout.ts every card has units of its own, and only the way from a card to its child is kept.
+ *
+ * As grids: a card's children are one cell to its right, a grid with the card's name as title,
+ * arranged as the Grid mode has them; the grids of those children are stacked in the next column.
+ */
+import type { ModelSplit } from "../space-3d/model";
+import { WORLD, type Box, type MapItem, type Placed } from "./layout";
+
+export interface TableOptions {
+	/** Children made small to fit their mother's height, or every card at its real size (the mother's cell grows). */
+	size: "fit" | "real";
+	/** The card inside its cell, or the card is the cell. */
+	look: "inside" | "cell";
+	/** A card's children as rows of the table, or as one titled grid. */
+	kids: "rows" | "grid";
+	/** Every column as wide as its widest cell in the whole table, or only among sisters. */
+	align: boolean;
+	/** What colors the cells: a color for each mother's children, each card's own, one a level, none. */
+	paint: "mother" | "card" | "level" | "none";
+	/** Colors given in turn. */
+	palette: TablePalette;
+	/** How strong a cell's color is (%). */
+	strength: number;
+	/** Lines (px at a card's 100%). */
+	line: number;
+	/** Line color ("" = the theme's). */
+	lineColor: string;
+	/** Room round a card in its cell. */
+	pad: number;
+	/** The outline round one mother's children, the limit between hers and another's (px at a card's 100%). */
+	family: number;
+	/** The outline of a group that has no thickness of its own (its sub-groups' are thinner). */
+	group: number;
+}
+
+export const TABLE_PALETTES = {
+	soft: ["#7aa2f7", "#e0af68", "#9ece6a", "#f7768e", "#bb9af7", "#73daca"],
+	bright: ["#2f80ed", "#f2994a", "#27ae60", "#eb5757", "#9b51e0", "#00b8d9"],
+	earth: ["#a47148", "#6b8f71", "#c9a227", "#8d6a9f", "#b5533c", "#4f7c8a"],
+	gray: ["#8a8f98", "#b4b8bf", "#6b7079", "#a0a5ad"],
+} as const;
+export type TablePalette = keyof typeof TABLE_PALETTES;
+
+export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, group: 4 };
+export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 16], group: [1, 12] } as const;
+
+/** Options as kept in the settings, or anything else: always whole and in their limits. */
+export function readTableOptions(raw: unknown): TableOptions {
+	const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+	const d = TABLE_DEFAULTS;
+	const one = <V extends string>(v: unknown, of: readonly V[], or: V): V => ((of as readonly unknown[]).includes(v) ? (v as V) : or);
+	const num = (v: unknown, [min, max]: readonly [number, number], or: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : or);
+	return {
+		size: one(r.size, ["fit", "real"], d.size),
+		look: one(r.look, ["inside", "cell"], d.look),
+		kids: one(r.kids, ["rows", "grid"], d.kids),
+		align: typeof r.align === "boolean" ? r.align : d.align,
+		paint: one(r.paint, ["mother", "card", "level", "none"], d.paint),
+		palette: one(r.palette, Object.keys(TABLE_PALETTES) as TablePalette[], d.palette),
+		strength: num(r.strength, TABLE_LIMITS.strength, d.strength),
+		line: num(r.line, TABLE_LIMITS.line, d.line),
+		lineColor: typeof r.lineColor === "string" && /^#[0-9a-f]{6}$/i.test(r.lineColor) ? r.lineColor : "",
+		pad: num(r.pad, TABLE_LIMITS.pad, d.pad),
+		family: num(r.family, TABLE_LIMITS.family, d.family),
+		group: num(r.group, TABLE_LIMITS.group, d.group),
+	};
+}
+
+export interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+/** A card's cell, in the card's own units. */
+export interface TableCell extends Rect {
+	/** How deep its card is (a root is 0), and which mother of that column it belongs to (in order). */
+	depth: number;
+	mother: number;
+}
+
+export interface TableGroup extends Rect {
+	/** 0 a group, 1 a sub-group in it, and so on. */
+	depth: number;
+	of: NonNullable<ModelSplit["group"]>;
+}
+
+/** The frame round a card's children, in the children's units moved to the card's (see `f`). */
+export interface TableFrame extends Rect {
+	/** Its children's size against the card's. */
+	f: number;
+	/** Height of the title (0: no title), in the card's units. */
+	title: number;
+	/** The Grid mode's groups and sub-groups, in the card's units, outermost first. */
+	groups: TableGroup[];
+}
+
+export interface TableLayout {
+	placed: Map<string, Placed>;
+	cells: Map<string, TableCell>;
+	/** By the card whose children it holds. */
+	frames: Map<string, TableFrame>;
+}
+
+/** Height of a grid's title, in its cards' units. */
+export const TITLE = 46;
+/** Room between a grid group's outline and its cells. */
+const GROUP_PAD = 10;
+/** Room between two trees. */
+const TREE_GAP = 80;
+
+type Leaf = { id: string; w: number; h: number };
+interface Knot {
+	dir: "row" | "col";
+	items: (Leaf | Knot)[];
+	w: number;
+	h: number;
+	group?: NonNullable<ModelSplit["group"]>;
+}
+const isLeaf = (n: Leaf | Knot): n is Leaf => "id" in n;
+
+/** The Grid mode's arrangement with only these cards, each once, those it does not have in rows of their own at the end. */
+function knots(split: ModelSplit | null, kids: readonly string[], leaf: (id: string) => Leaf): Knot {
+	const left = new Set(kids);
+	const take = (id: string): Leaf | null => (left.delete(id) ? leaf(id) : null);
+	const walk = (s: ModelSplit): Leaf | Knot | null => {
+		const items: (Leaf | Knot)[] = [];
+		// A group named after a card: the card itself comes first (what is under it has a grid of its own).
+		const name = s.group?.name ? take(s.group.name) : null;
+		if (name) items.push(name);
+		for (const i of s.items) {
+			const n = typeof i === "string" ? take(i) : walk(i);
+			if (n) items.push(n);
+		}
+		if (!items.length) return null;
+		if (items.length === 1 && (!s.group || name)) return items[0]!;
+		return sized({ dir: s.dir, items, w: 0, h: 0, ...(s.group ? { group: s.group } : {}) });
+	};
+	const top = split ? walk(split) : null;
+	const items: (Leaf | Knot)[] = top ? (isLeaf(top) || top.group || top.dir === "row" ? [top] : top.items) : [];
+	const rest = [...left].map(leaf);
+	for (let i = 0; i < rest.length; i += 3) items.push(sized({ dir: "row", items: rest.slice(i, i + 3), w: 0, h: 0 }));
+	return sized({ dir: "col", items, w: 0, h: 0 });
+}
+
+function sized(k: Knot): Knot {
+	const ws = k.items.map((i) => i.w);
+	const hs = k.items.map((i) => i.h);
+	const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
+	const o = k.group ? GROUP_PAD * 2 : 0;
+	k.w = (k.dir === "row" ? sum(ws) : Math.max(0, ...ws)) + o;
+	k.h = (k.dir === "col" ? sum(hs) : Math.max(0, ...hs)) + o;
+	return k;
+}
+
+/** The cards of an arrangement in reading order, and which run of them each group holds. */
+function runs(k: Knot): { ids: string[]; groups: { from: number; to: number; depth: number; of: TableGroup["of"] }[] } {
+	const ids: string[] = [];
+	const groups: { from: number; to: number; depth: number; of: TableGroup["of"] }[] = [];
+	const walk = (n: Leaf | Knot, depth: number) => {
+		if (isLeaf(n)) return void ids.push(n.id);
+		const g = n.group ? { from: ids.length, to: 0, depth, of: n.group } : null;
+		if (g) groups.push(g);
+		for (const i of n.items) walk(i, depth + (g ? 1 : 0));
+		if (g) g.to = ids.length;
+	};
+	walk(k, 0);
+	return { ids, groups };
+}
+
+/** Gives every cell its place in `box`: cells share what room is left over, so there are no holes. */
+function spread(n: Leaf | Knot, box: Rect, cell: (id: string, r: Rect) => void, group: (k: Knot, r: Rect, depth: number) => void, depth = 0): void {
+	if (isLeaf(n)) return cell(n.id, box);
+	const o = n.group ? GROUP_PAD : 0;
+	if (n.group) group(n, { x: box.x + o / 2, y: box.y + o / 2, w: box.w - o, h: box.h - o }, depth);
+	const inner = { x: box.x + o, y: box.y + o, w: box.w - 2 * o, h: box.h - 2 * o };
+	const row = n.dir === "row";
+	const total = n.items.reduce((a, i) => a + (row ? i.w : i.h), 0) || 1;
+	let at = row ? inner.x : inner.y;
+	for (const i of n.items) {
+		const len = ((row ? i.w : i.h) / total) * (row ? inner.w : inner.h);
+		spread(i, row ? { x: at, y: inner.y, w: len, h: inner.h } : { x: inner.x, y: at, w: inner.w, h: len }, cell, group, depth + (n.group ? 1 : 0));
+		at += len;
+	}
+}
+
+/** `grid`: how the Grid mode arranges a card's children (null: rows of three). */
+export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly string[], o: TableOptions, grid: (id: string, kids: readonly string[]) => ModelSplit | null = () => null): TableLayout {
+	const placed = new Map<string, Placed>();
+	const cells = new Map<string, TableCell>();
+	const frames = new Map<string, TableFrame>();
+	// Always room for the outlines beside the words: the family's, then one for each group round the card.
+	const pad = (o.look === "cell" ? 2 : o.pad) + o.family;
+	const step = o.group + 3;
+	const extra = new Map<string, number>();
+	const padOf = (id: string) => pad + (extra.get(id) ?? 0);
+	// Each card once, a tree even if the board has a loop.
+	const kidsOf = new Map<string, string[]>();
+	const seen = new Set<string>(roots);
+	const order: string[] = [];
+	const stack = [...roots].reverse();
+	while (stack.length) {
+		const id = stack.pop()!;
+		const it = items.get(id);
+		if (!it) continue;
+		order.push(id);
+		const kids = it.kids.filter((k) => items.has(k) && !seen.has(k));
+		for (const k of kids) seen.add(k);
+		kidsOf.set(id, kids);
+		stack.push(...[...kids].reverse());
+	}
+	const kidsIn = (id: string) => kidsOf.get(id) ?? [];
+	const nw = (id: string) => items.get(id)!.w + 2 * padOf(id);
+	const nh = (id: string) => items.get(id)!.h + 2 * padOf(id);
+	const leaf = (id: string): Leaf => ({ id, w: nw(id), h: nh(id) });
+	const asGrid = o.kids === "grid";
+	const trees = new Map<string, Knot>();
+	const rowGroups = new Map<string, ReturnType<typeof runs>["groups"]>();
+	for (const id of order) {
+		const kids = kidsIn(id);
+		if (!kids.length) continue;
+		const split = grid(id, kids);
+		if (asGrid) trees.set(id, knots(split, kids, leaf));
+		else if (split) {
+			// Rows: a group's cards stand together, as they do in the grid.
+			const r = runs(knots(split, kids, leaf));
+			if (!r.groups.length) continue;
+			kidsOf.set(id, r.ids);
+			rowGroups.set(id, r.groups);
+			for (const g of r.groups) for (const k of r.ids.slice(g.from, g.to)) extra.set(k, Math.max(extra.get(k) ?? 0, (g.depth + 1) * step));
+		}
+	}
+	const gridH = (id: string) => trees.get(id)!.h + TITLE;
+
+	// Real sizes: how tall a cell (a grid) must be for all that is to its right.
+	const need = new Map<string, number>();
+	if (o.size === "real")
+		for (const id of [...order].reverse()) {
+			const kids = kidsIn(id);
+			if (!asGrid) need.set(id, Math.max(nh(id), kids.reduce((a, k) => a + need.get(k)!, 0)));
+			else need.set(id, kids.length ? Math.max(gridH(id), kids.reduce((a, k) => a + need.get(k)!, 0)) : 0);
+		}
+
+	const put = (id: string, parent: string, x: number, y: number, f: number, cell: TableCell) => {
+		const it = items.get(id)!;
+		placed.set(id, { parent, x, y, f, sub: { minX: cell.x, minY: cell.y, maxX: cell.x + cell.w, maxY: cell.y + cell.h }, w: it.w, h: it.h, dir: "right", kids: kidsIn(id) });
+		cells.set(id, cell);
+	};
+	/** Puts card `id` in cell `r` (its mother's units), `f` as big as her: at the left, in the middle of its height. */
+	const putIn = (id: string, parent: string, r: Rect, f: number, depth: number, mother: number) => {
+		const it = items.get(id)!;
+		const w = r.w / f;
+		const h = r.h / f;
+		const left = padOf(id);
+		const top = Math.max(0, (h - it.h) / 2);
+		put(id, parent, r.x + left * f, r.y + top * f, f, { x: -left, y: -top, w, h, depth, mother });
+	};
+	const mothers: number[] = [];
+	const motherAt = (depth: number) => (mothers[depth] = (mothers[depth] ?? -1) + 1);
+
+	/** Rows, the sizes first (they do not depend on the columns' widths): each cell's height and size. */
+	const heights = new Map<string, { f: number; h: number; abs: number; depth: number }>();
+	const measure = (root: string, H: number) => {
+		heights.set(root, { f: 1, h: H, abs: 1, depth: 0 });
+		const todo = [root];
+		while (todo.length) {
+			const id = todo.pop()!;
+			const me = heights.get(id)!;
+			const kids = kidsIn(id);
+			if (!kids.length) continue;
+			const tall = (k: string) => need.get(k) ?? nh(k);
+			const sum = kids.reduce((a, k) => a + tall(k), 0);
+			const f = o.size === "real" ? 1 : Math.min(1, me.h / sum);
+			for (const k of kids) {
+				heights.set(k, { f, h: (tall(k) * me.h) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
+				todo.push(k);
+			}
+		}
+	};
+
+	let y0 = 0;
+	for (const root of roots) {
+		if (!items.has(root)) continue;
+		const mine: string[] = [];
+		const walk = [root];
+		while (walk.length) {
+			const id = walk.pop()!;
+			mine.push(id);
+			walk.push(...[...kidsIn(id)].reverse());
+		}
+		const H = o.size === "real" ? Math.max(nh(root), need.get(root) ?? 0) : nh(root);
+		putIn(root, WORLD, { x: 0, y: y0, w: nw(root), h: H }, 1, 0, asGrid ? 0 : motherAt(0));
+		if (!asGrid) {
+			measure(root, H);
+			const cols: number[] = [];
+			if (o.align)
+				for (const id of mine) {
+					const m = heights.get(id)!;
+					cols[m.depth] = Math.max(cols[m.depth] ?? 0, m.abs * nw(id));
+				}
+			for (const id of mine) {
+				const kids = kidsIn(id);
+				if (!kids.length) continue;
+				const c = cells.get(id)!;
+				const me = heights.get(id)!;
+				const f = heights.get(kids[0]!)!.f;
+				const x = c.x + c.w;
+				const w = o.align ? cols[me.depth + 1]! / me.abs : f * Math.max(...kids.map(nw));
+				const n = motherAt(me.depth + 1);
+				let y = c.y;
+				const at: number[] = [];
+				for (const k of kids) {
+					at.push(y);
+					const h = heights.get(k)!.h * f;
+					putIn(k, id, { x, y, w, h }, f, me.depth + 1, n);
+					y += h;
+				}
+				at.push(y);
+				// Each outline a little inside the one round it, so both are seen.
+				const groups = (rowGroups.get(id) ?? []).map((g): TableGroup => {
+					const i = (o.family * 1.3 + 1 + g.depth * step) * f;
+					return { x: x + i, y: at[g.from]! + i, w: w - 2 * i, h: at[g.to]! - at[g.from]! - 2 * i, depth: g.depth, of: g.of };
+				});
+				frames.set(id, { x, y: c.y, w, h: c.h, f, title: 0, groups });
+			}
+		} else if (kidsIn(root).length) {
+			const c = cells.get(root)!;
+			// The grids of a column wait in `next`, each with its box in its own card's units.
+			const next: { id: string; box: Rect; f: number; depth: number }[] = [];
+			const t = trees.get(root)!;
+			const f0 = o.size === "real" ? 1 : Math.min(1, c.h / gridH(root));
+			next.push({ id: root, box: { x: c.x + c.w, y: c.y, w: t.w * f0, h: c.h }, f: f0, depth: 1 });
+			while (next.length) {
+				const { id, box, f, depth } = next.shift()!;
+				const n = motherAt(depth);
+				const title = TITLE * f;
+				const frame: TableFrame = { ...box, f, title, groups: [] };
+				frames.set(id, frame);
+				spread(
+					trees.get(id)!,
+					{ x: box.x, y: box.y + title, w: box.w, h: box.h - title },
+					(k, r) => putIn(k, id, r, f, depth, n),
+					(k, r, d) => frame.groups.push({ ...r, depth: d, of: k.group! }),
+				);
+				const under = kidsIn(id).filter((k) => kidsIn(k).length);
+				if (!under.length) continue;
+				const tall = (k: string) => (o.size === "real" ? need.get(k)! : gridH(k));
+				const sum = under.reduce((a, k) => a + tall(k), 0);
+				// In this card's units: no grid's cards bigger than their mother is here.
+				const g = o.size === "real" ? f : Math.min(f, box.h / sum);
+				const w = g * Math.max(...under.map((k) => trees.get(k)!.w));
+				let y = box.y;
+				for (const k of under) {
+					const h = (tall(k) / sum) * box.h;
+					const p = placed.get(k)!;
+					next.push({ id: k, box: { x: (box.x + box.w - p.x) / p.f, y: (y - p.y) / p.f, w: w / p.f, h: h / p.f }, f: g / p.f, depth: depth + 1 });
+					y += h;
+				}
+			}
+		}
+		// What each branch covers, from the last cards up.
+		for (const id of [...mine].reverse()) {
+			const p = placed.get(id)!;
+			const fr = frames.get(id);
+			if (fr) join(p.sub, fr.x, fr.y, fr.x + fr.w, fr.y + fr.h);
+			const up = p.parent === WORLD ? null : placed.get(p.parent);
+			if (up) join(up.sub, p.x + p.f * p.sub.minX, p.y + p.f * p.sub.minY, p.x + p.f * p.sub.maxX, p.y + p.f * p.sub.maxY);
+		}
+		y0 += H + TREE_GAP;
+	}
+	return { placed, cells, frames };
+}
+
+function join(b: Box, x1: number, y1: number, x2: number, y2: number): void {
+	b.minX = Math.min(b.minX, x1);
+	b.minY = Math.min(b.minY, y1);
+	b.maxX = Math.max(b.maxX, x2);
+	b.maxY = Math.max(b.maxY, y2);
+}

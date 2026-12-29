@@ -94,7 +94,8 @@ export const EDGE_SIDES = ["top", "right", "bottom", "left"] as const satisfies 
 
 /** How a mind map is arranged (auto layout); "right"/"left" are logical (mirrored in RTL). */
 /** Infinite mind map layouts: one way, both sides, above and below, compact (pseudo-radial). */
-export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "fan", "shelves", "org", "chain-down", "chain-right", "chain-left", "snake", "table", "mix"] as const;
+export const IMAP_SECTORS = ["off", "light", "medium", "strong"] as const;
+export const IMAP_SHAPES = ["right", "left", "down", "up", "both", "vertical", "compact", "fishbone-right", "fishbone-left", "timeline", "timeline-h", "outline", "radial", "organic", "fan", "shelves", "org", "chain-down", "chain-right", "chain-left", "snake", "table", "mix"] as const;
 
 /** One way to show a saved view: its branch's layout and whether it is shown alone or only the rest hidden. */
 export interface ImapViewLook {
@@ -217,6 +218,8 @@ export interface OpcRoot {
 	imapShape?: (typeof IMAP_SHAPES)[number];
 	/** Infinite mind map: each level's size against the level above, for cards without a size of their own (absent = 1). */
 	imapRatio?: number;
+	/** Infinite mind map, organic layout: how strongly whole branches shrink round their card, to be opened by zooming (absent = "medium"). */
+	imapSectors?: (typeof IMAP_SECTORS)[number];
 	/** Infinite mind map: saved views (a branch shown alone), in the order saved. See infinite-map/views.ts. */
 	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
@@ -255,7 +258,7 @@ export interface OpcRoot {
 	/**
 	 * Grid pages (23 Dec, session 14): a card's grid (it and its children) placed on sheets or an
 	 * endless page, by the card it is the grid of. `x`/`y`: its top left in page px (sheets stacked
-	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `font`/`border`:
+	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `scale`/`border`:
 	 * its own look (absent: its mother grid's). `mode`: on sheets (default) or one endless page.
 	 */
 	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
@@ -399,8 +402,11 @@ export interface GridPlace {
 	x: number;
 	y: number;
 	inside?: boolean;
+	/** Text size of earlier versions (cards now show at their own size). */
 	font?: number;
 	border?: number;
+	/** How big the grid is drawn (1 = its cards at their size on the board). */
+	scale?: number;
 }
 
 export interface TocArrangement {
@@ -596,6 +602,9 @@ export interface OpcNode {
 	smartGroup?: string;
 	/** Infinite map: size of this card and its branch relative to the level above (absent: 1, the same size). */
 	mapScale?: number;
+	/** Indented table: the background of this card's cell, and of its children's cells (a canvas color or "#rrggbb"; absent: the table's own colors). */
+	cellColor?: string;
+	cellKidsColor?: string;
 	/** Infinite map: where this card's branch grows from its parent (absent: as its parent's branch). */
 	mapDir?: "right" | "left" | "up" | "down";
 	/**

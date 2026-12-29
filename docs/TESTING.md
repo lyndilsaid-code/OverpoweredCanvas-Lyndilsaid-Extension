@@ -189,7 +189,8 @@ Automated runtime checks of every item below were run in an isolated Obsidian 1.
 1. Open a canvas, tap the pen button in the bottom bar. Draw with the Pencil: pressing harder
    makes the line thicker; with the *Pencil* tool, tilting the Pencil widens the stroke.
 2. Rest your palm on the screen while drawing: no stray marks (touches are ignored while the
-   Pencil is active and for a moment after).
+   Pencil is active; just after, they wait until they act like fingers). Rest it between two words
+   and slide it along: the view stays. Pinch right after writing: it zooms.
 3. Hand button on (palm navigation): the Pencil draws, one or two fingers pan and pinch-zoom.
    Four-arrows button on: the Pencil and fingers both drag the view; pick a tool to draw again.
 4. Hover the Pencil above the screen (M2 iPad and newer): a circle previews the brush.

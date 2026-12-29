@@ -38,6 +38,8 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			splits: number[];
 			active: number;
 			lines: HTMLElement[];
+			/** Shown as an indented table. */
+			table: boolean;
 		}
 		const sets = new Map<CanvasLike, MapSet>();
 		const allMaps = () => [...sets.values()].flatMap((s) => s.maps);
@@ -142,10 +144,14 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		};
 
 		const makeMap = (canvas: CanvasLike): InfiniteMap => {
+			const table = !!sets.get(canvas)?.table;
 			const map = new InfiniteMap(ctx.app, ctx as unknown as ModuleContext<object>, canvas, {
 				settings: () => ctx.settings,
 				updateSettings: (patch) => void ctx.updateSettings(patch),
 				close: () => close(canvas),
+				table,
+				// The bar's button is still handling its click: the map goes away after it.
+				swap: () => void window.setTimeout(() => show(canvas, !table), 0),
 				panesMenu: (_from, at) => panesMenu(canvas, at),
 				paneAt: (x, y, from) => {
 					const set = sets.get(canvas);
@@ -200,11 +206,11 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			if (set) showPanesMenu((k) => ctx.t(k), set.layout, at, (layout) => setLayout(canvas, layout, [], defaultSplits(layout)));
 		};
 
-		const open = (canvas: CanvasLike) => {
+		const open = (canvas: CanvasLike, table = false) => {
 			if (sets.has(canvas)) return;
 			try {
 				canvas.wrapperEl.addClass("opc-imap-open");
-				const set: MapSet = { maps: [], layout: "1", splits: [], active: 0, lines: [] };
+				const set: MapSet = { maps: [], layout: "1", splits: [], active: 0, lines: [], table };
 				sets.set(canvas, set);
 				set.maps.push(makeMap(canvas));
 				const kept = loadPanes(canvas);
@@ -216,7 +222,17 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			}
 		};
 
-		const toggle = (canvas: CanvasLike) => (sets.has(canvas) ? close(canvas) : open(canvas));
+		/** The map or the table, whichever is open now. */
+		const show = (canvas: CanvasLike, table: boolean) => {
+			close(canvas, false);
+			open(canvas, table);
+		};
+		const toggle = (canvas: CanvasLike, table = false) => {
+			const now = sets.get(canvas);
+			if (!now) open(canvas, table);
+			else if (now.table === table) close(canvas);
+			else show(canvas, table);
+		};
 
 		// Board changes: the map is laid out again (on the next frame, once for many changes).
 		const changed = (canvas: CanvasLike | undefined, id?: string) => {
@@ -280,16 +296,31 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			},
 		});
 
+		ctx.addCommand({
+			id: "indent-table",
+			name: ctx.t("infiniteMap.table.toggle"),
+			icon: "table-properties",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas) return false;
+				if (!checking) toggle(canvas, true);
+				return true;
+			},
+		});
+
 		// A button in the canvas's side bar (touch). Registered last: it runs at once for open canvases.
 		ctx.onCanvas((canvas) => {
 			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
 			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-imap-control" });
-			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("infiniteMap.toggle"), "data-tooltip-position": "left" } });
-			if (item) {
-				setIcon(item, "infinity");
-				setTooltip(item, ctx.t("infiniteMap.toggle"), { placement: "left" });
-				item.addEventListener("click", () => toggle(canvas));
-			}
+			const add = (icon: string, label: string, table: boolean) => {
+				const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": label, "data-tooltip-position": "left", ...(table ? { "data-opc-table": "" } : {}) } });
+				if (!item) return;
+				setIcon(item, icon);
+				setTooltip(item, label, { placement: "left" });
+				item.addEventListener("click", () => toggle(canvas, table));
+			};
+			add("infinity", ctx.t("infiniteMap.toggle"), false);
+			add("table-properties", ctx.t("infiniteMap.table.toggle"), true);
 			return () => {
 				group?.remove();
 				close(canvas, false);

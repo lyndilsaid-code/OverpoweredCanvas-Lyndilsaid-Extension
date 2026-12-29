@@ -478,3 +478,39 @@ body.opc-mod-infinite-map .opc-imap-text-body {
 	flex: 1 1 auto;
 	min-height: 0;
 }
+
+/* The indented table: the cells are drawn under the cards. When the card is the cell, the card keeps
+   only its words and ink (laid out as ever): its color and outline are the cell's. */
+body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card:not(.is-editing),
+body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card .opc-columns-replica,
+body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card .opc-columns-replica .canvas-node-container {
+	background: transparent !important;
+	border-color: transparent !important;
+	outline-color: transparent !important;
+	box-shadow: none !important;
+}
+body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card:not(.is-editing) {
+	--opc-cell-paint: transparent;
+}
+body.opc-mod-infinite-map .opc-imap-table-bar {
+	fill: var(--interactive-accent);
+	stroke: var(--background-primary);
+	stroke-width: 1;
+}
+body.opc-mod-infinite-map .opc-imap-table-panel {
+	bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+}
+body.opc-mod-infinite-map .opc-imap-table-palettes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-2);
+	margin: var(--size-2-2) 0;
+}
+body.opc-mod-infinite-map .opc-imap-table-palettes button.opc-zg-choice {
+	width: auto;
+	gap: 0;
+}
+body.opc-mod-infinite-map .opc-imap-table-palettes span {
+	width: 14px;
+	height: 18px;
+}

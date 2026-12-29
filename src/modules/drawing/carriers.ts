@@ -123,7 +123,8 @@ export function shiftStroke(s: Stroke, dx: number, dy: number): Stroke {
 export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform">): Stroke {
 	const k = scaleOf(origin);
 	const rel = points.map((p) => ({ ...p, x: (p.x - origin.x) / k, y: (p.y - origin.y) / k }));
-	const packed = pack(rel);
+	// Without smoothing the line goes through every sample: a tenth of a pixel would show.
+	const packed = pack(rel, style.smoothing === 0 ? 2 : 1);
 	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...packed };
 }
 

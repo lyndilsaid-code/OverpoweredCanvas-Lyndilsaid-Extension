@@ -140,16 +140,17 @@ again as many times as wanted, at its end or from the round arrow: in order, shu
 finished deck can also start again by itself. A card already known today keeps its day.
 
 **Grid pages** (Lyndilsaid Extension) — **Lay out as grids on pages** (card menu or command palette) lays a
-map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid: the card is its
-title, its children its cells, in the order, groups and columns of the grid view (**Arrange in the grid** on a
-grid's title opens the grid view on it). You start with the first grid only; a cell whose card has children
-shows an indicator: drag it where that card's grid goes (a tap places it beside its mother, **Place every
-grid** places all the missing ones). Child grids are joined to their cells by connectors. Drag a grid by its
-title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the connector becomes
-a page link at both ends. **Into the mother's grid** shows a grid inside its cell as a subgroup, with
-indicators for its own cells (**Out of the mother's grid** puts it back). A grid takes its mother grid's text
-size and border unless given its own (**Text size and border**); defaults in Settings → Grid pages. Places
-are saved with the map.
+map out by hand, on A4 sheets or on one endless page. Each card with its children is a grid that works as the
+grid view does: cells as big as their cards, with their text and colors, groups and sub-groups, cards and groups
+dragged anywhere, also from one grid to another, or one level up. You start with the first grid only; a cell
+whose card has children shows a round button: drag it where that card's grid goes (a tap places it beside its
+mother, **Place every grid** places all the missing ones). A cell with no children shows a **+** that adds them
+as a grid: 3 × 3 to start with, or any size up to 6 × 6. Child grids are joined to their cells by connectors. Drag
+a grid by its title; past a sheet's bottom or right edge it moves to the next sheet, and across sheets the
+connector becomes a page link at both ends. **Into the mother's grid** (or dropping it on its cell) shows a grid
+inside its cell. The lasso around several grids makes them bigger or smaller together, or their lines thicker;
+around cards it sizes the cards. Grids higher up have thicker lines, and groups thinner ones than their grid
+(**Size and lines** on a title; the default is in Settings → Grid pages). Places are saved with the map.
 
 **3D view** (Lyndilsaid Extension) — **Open the 3D view** (the box in the canvas's side bar, or the command palette), or **Show in 3D** on a card's
 menu to fly straight to it, shows the map's cards in space as solid blocks, with their colors and their text on
@@ -323,7 +324,11 @@ below), timeline (downward with children right and left, or to the right with th
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
 columns, each card in a cell as tall as its rows), fan (a small cluster round the side the card grows to) and shelves
-(rows hung from a trunk, lists under them). **Mix of small layouts** picks for each card the one that suits its branches
+(rows hung from a trunk, lists under them). **Organic** is a radial map without empty rings: curved branches leave in every direction and each slides
+into the free room nearest its card, hollows between other branches included; very many children stand along a trunk. Whole
+branches are also drawn smaller round their card, as a sector you open by zooming in (Map layout → **Organic: make whole
+branches smaller**: no, a little, medium, a lot); the first card's children and sizes set by hand stay as they are.
+**Mix of small layouts** picks for each card the one that suits its branches
 and takes the least room; every layout, the mix too, can be given to one card's children only. The **split** button on the
 bar turns the spreading of many children off and on. Branch sizes work with every layout; the **branch sizes** button
 on the bar sets how much smaller each level is, for the whole map or for one card's children, and can **make large
@@ -374,6 +379,24 @@ zoom), the ink shows as soon as the pen lifts, and two fingers zoom while writin
 in the canvas (`mapScale`, `mapDir`). The panes button in the map's bar shows the same map in several
 panes of the tab, as the grid does, each with its own view; a branch dragged from one pane into
 another lands there by the same rules; each note remembers its panes and their views on this device.
+
+**Indented table with infinite zoom** (Lyndilsaid Extension) — the same map as one table (the table
+button under ∞ in the side bar, **Indented table with infinite zoom: open or close**, or the first button after
+the zoom ones in the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
+on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
+limit. Everything is set from its own bar:
+- **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their
+  mother's name, arranged as in the Grid mode.
+- **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
+- **Card inside the cell** or **The card is the cell** (the whole cell takes the card's color).
+- **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
+  palettes and their strength, room round the cards, columns lined up in the whole table, the lines and the
+  thickness of the outlines: families thickest, then groups, sub-groups and cells. A card's menu gives one cell, or its
+  children's cells, a color of their own.
+- **Groups and sub-groups** (the Grid mode's own, shown in both): lasso some cells and tap the group button; the card's
+  menu sets the outline's thickness, line and color, chooses the group whole or undoes it.
+- **Editing**: tap a card and the bar has edit, add a child or a sibling, up, down, one level out, inside the
+  cell above; or drag a cell to the edge of another (beside it) or to its middle (inside it).
 
 **Infinite paper** (Lyndilsaid Extension, preview, off until turned on in the settings) — a view of the
 canvas made for drawing (the board-with-∞ button of the side bar, or **Infinite paper: open or close**), with a zoom
@@ -816,9 +839,9 @@ highlight / select connected edges, draggable bend points and labels.
 
 **Drawing** — pen, fountain pen (the line swells with pressure and direction, like a nib), ballpoint
 (an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
-palm rejection (a resting palm never draws or moves the board under the pen, also with
-Scribble on), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
-move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing stays clean when zoomed into), a size slider with an exact
+palm rejection (a resting palm never draws or moves the board under the pen, also between two words and with
+Scribble on; a pinch right after writing still zooms), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
+move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card.
 The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in
@@ -1040,7 +1063,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
-| (none: drag / tap) | Grid pages: drag a cell's indicator to place its card's grid (tap: beside its mother), drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
+| (none: drag / tap) | Grid pages: drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, the lasso picks grids or cards to size together, a grid's corner sizes it, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
 | Drag, Shift+drag, wheel | 3D view, grid from above: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
@@ -1088,6 +1111,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
+The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option and every edit of the card you tap; hold a cell to drag it.
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
 **Make new cards like this one (look and size)** has no key: it is in the card's menu (long-press on touch) and in the command palette.

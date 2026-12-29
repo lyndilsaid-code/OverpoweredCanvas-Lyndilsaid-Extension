@@ -71,13 +71,13 @@ export function unpack(pts: number[], tilt?: number[]): InkPoint[] {
 
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 
-/** Points → flat arrays (rounded to keep files small). */
-export function pack(points: InkPoint[]): { pts: number[]; tilt?: number[] } {
+/** Points → flat arrays (rounded to keep files small; `digits` after the point for the positions). */
+export function pack(points: InkPoint[], digits = 1): { pts: number[]; tilt?: number[] } {
 	const pts: number[] = [];
 	const tilt: number[] = [];
 	let hasTilt = false;
 	for (const p of points) {
-		pts.push(round(p.x), round(p.y), round(Math.min(1, Math.max(0, p.p)), 2));
+		pts.push(round(p.x, digits), round(p.y, digits), round(Math.min(1, Math.max(0, p.p)), 2));
 		tilt.push(round(p.tiltX ?? 0, 0), round(p.tiltY ?? 0, 0));
 		if (p.tiltX || p.tiltY) hasTilt = true;
 	}
@@ -132,44 +132,68 @@ export function sampleGrid(points: readonly { x: number; y: number }[], size: nu
 	return on >= steps.length * 0.85 ? g : 0;
 }
 
+/** How many samples on either side the pixel steps are evened out over. */
+const REACH = 5;
+/**
+ * Weights that fit a parabola to the samples around one (Savitzky-Golay), from the sample outwards, for
+ * 0 to REACH samples on either side. A plain average pulls every bend inwards: small letters came out
+ * smaller and their points rounded (28 Dec). A parabola keeps the bend.
+ */
+const FIT = Array.from({ length: REACH + 1 }, (_, m) =>
+	// With one neighbor on either side a parabola goes through all three: nothing would change.
+	m === 1 ? [0.5, 0.25] : Array.from({ length: m + 1 }, (_, i) => (3 * (3 * m * m + 3 * m - 1 - 5 * i * i)) / ((2 * m + 3) * (2 * m + 1) * (2 * m - 1))),
+);
+/** The two halves around a sample turning more than this (radians): the pen turned back there. */
+const TURN_BACK = 1.6;
+
 /**
  * Takes the pixel steps out of a stroke as drawn: tablets report the pen in whole pixels, a staircase
  * that shows as many small strokes once zoomed into. Each point may move only as far as that rounding
  * did (half a pixel), so the line stays the one that was drawn and its corners stay corners. Where the
  * pen went fast the samples are far apart and there is no staircase: those stay exactly where they are.
+ * A point depends only on the few samples around it (what is drawn stays while the pen goes on), and
+ * no sample is left out.
  */
 export function withoutSteps(points: InkPoint[], size: number): InkPoint[] {
 	const grid = sampleGrid(points, size);
 	if (!grid) return points;
-	const pts: InkPoint[] = [];
+	const from: InkPoint[] = [];
 	for (const p of points) {
-		const last = pts[pts.length - 1];
+		const last = from[from.length - 1];
 		if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) last.p = Math.max(last.p, p.p);
-		else pts.push({ ...p });
+		else from.push({ ...p });
 	}
-	const n = pts.length;
-	if (n < 3) return pts;
-	const from = pts.map((p) => [p.x, p.y] as const);
-	const apart = (i: number) => Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
-	const room = pts.map((_, i) => (i && i < n - 1 && Math.min(apart(i), apart(i + 1)) > grid * 3 ? 0 : grid * 0.5));
-	const keep = (v: number, at: number, room: number) => Math.max(at - room, Math.min(at + room, v));
-	for (let pass = 0; pass < 24; pass++) {
-		// There and back, so that nothing is pulled along the line.
-		for (let k = 1; k < n - 1; k++) {
-			const i = pass % 2 ? n - 1 - k : k;
-			const [a, p, b] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
-			p.x = keep((a.x + 2 * p.x + b.x) / 4, from[i]![0], room[i]!);
-			p.y = keep((a.y + 2 * p.y + b.y) / 4, from[i]![1], room[i]!);
-			if (pass < 2) p.p = (a.p + 2 * p.p + b.p) / 4;
+	const n = from.length;
+	if (n < 3) return from;
+	const half = grid * 0.5;
+	/** From one sample to the next is a pixel step or two (not a stretch written fast). */
+	const near = from.map((p, i) => i > 0 && Math.hypot(p.x - from[i - 1]!.x, p.y - from[i - 1]!.y) <= grid * 3);
+	/** How many samples on either side count, for each one: as many on both, and not past a turn back. */
+	const reach = from.map((p, i) => {
+		let r = 0;
+		while (r < REACH && i - r > 0 && i + r < n - 1 && near[i - r] && near[i + r + 1]) r++;
+		for (; r > 1; r--) {
+			const [a, b] = [from[i - r]!, from[i + r]!];
+			const [ux, uy, vx, vy] = [p.x - a.x, p.y - a.y, b.x - p.x, b.y - p.y];
+			if (Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) < TURN_BACK) break;
 		}
-	}
-	// Samples a pixel apart may still go back and forth: the outline turned over there, a gap in the line.
-	const out = [pts[0]!];
-	for (let i = 1; i < n - 1; i++) if (Math.hypot(pts[i]!.x - out[out.length - 1]!.x, pts[i]!.y - out[out.length - 1]!.y) >= grid * 1.5) out.push(pts[i]!);
-	const end = pts[n - 1]!;
-	if (out.length > 1 && Math.hypot(end.x - out[out.length - 1]!.x, end.y - out[out.length - 1]!.y) < grid * 1.5) out.pop();
-	out.push(end);
-	return out;
+		return r;
+	});
+	const even = (src: InkPoint[]) =>
+		src.map((p, i) => {
+			const r = reach[i]!;
+			if (!r) return p;
+			const w = FIT[r]!;
+			let x = p.x * w[0]!;
+			let y = p.y * w[0]!;
+			for (let k = 1; k <= r; k++) {
+				x += (src[i - k]!.x + src[i + k]!.x) * w[k]!;
+				y += (src[i - k]!.y + src[i + k]!.y) * w[k]!;
+			}
+			const at = from[i]!;
+			return { ...p, x: Math.max(at.x - half, Math.min(at.x + half, x)), y: Math.max(at.y - half, Math.min(at.y + half, y)) };
+		});
+	return even(even(from));
 }
 
 /** A turn sharper than this (radians) is a corner somebody drew: the line goes straight into it. */
@@ -183,7 +207,8 @@ const CORNER = Math.PI / 3;
 export function throughSamples(points: InkPoint[], size: number): InkPoint[] {
 	const n = points.length;
 	if (n < 3) return points;
-	const step = Math.max(size / 3, 1e-6);
+	// How far the drawn line may pass from the curve: far less than anybody sees.
+	const off = Math.max(size / 60, 1e-6);
 	const len = (a: InkPoint, b: InkPoint) => Math.hypot(b.x - a.x, b.y - a.y);
 	/** The way the line goes at a sample (a unit vector), or null at an end or a corner. */
 	const way = points.map((p, i) => {
@@ -203,7 +228,9 @@ export function throughSamples(points: InkPoint[], size: number): InkPoint[] {
 		const [a, b] = [points[i - 1]!, points[i]!];
 		const l = len(a, b);
 		const [ta, tb] = [way[i - 1], way[i]];
-		const parts = Math.min(12, Math.ceil(l / step));
+		// Straight on, nothing is added; the sharper the bend, the more points it takes.
+		const turn = (t: readonly [number, number] | null | undefined) => (t && l ? Math.abs((t[0] * (b.y - a.y) - t[1] * (b.x - a.x)) / l) : 0);
+		const parts = Math.min(12, Math.ceil(Math.sqrt((l * Math.max(turn(ta), turn(tb))) / (4 * off))));
 		if (parts > 1 && (ta || tb)) {
 			const [ax, ay] = ta ? [ta[0] * l, ta[1] * l] : [b.x - a.x, b.y - a.y];
 			const [bx, by] = tb ? [tb[0] * l, tb[1] * l] : [b.x - a.x, b.y - a.y];

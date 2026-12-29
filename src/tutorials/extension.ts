@@ -711,6 +711,84 @@ const infiniteMap: TutorialDefinition = {
 	],
 };
 
+/** The indented table open on the practice canvas, if any. */
+const itab = (rt: TutorialRuntime) => {
+	const m = imap(rt);
+	return m?.el.hasClass("is-table") ? m : null;
+};
+const itabButton = (rt: TutorialRuntime, sel: string) => itab(rt)?.el.querySelector<HTMLElement>(sel) ?? null;
+const openItab = async (rt: TutorialRuntime) => {
+	if (itab(rt)) return;
+	rt.command("infinite-map:indent-table");
+	await rt.wait(900);
+};
+
+const indentTable: TutorialDefinition = {
+	id: "indent-table",
+	icon: "table-properties",
+	title: "tut.itab.title",
+	summary: "tut.itab.summary",
+	modules: ["infinite-map", "presentation"],
+	restoreSettings: [{ module: "infinite-map", key: "table" }],
+	board: (t) => ({
+		nodes: [
+			card("it-root", t("tut.toc.board.root"), 0, 200, 260, 160),
+			card("it-cells", t("tut.toc.board.cells"), 380, 60, 220, 70),
+			card("it-gen", t("tut.toc.board.genetics"), 380, 260, 220, 70),
+			card("it-eco", t("tut.toc.board.ecology"), 380, 420, 220, 70),
+			card("it-nuc", t("tut.toc.board.nucleus"), 720, -60, 300, 80),
+			card("it-mem", t("tut.toc.board.membrane"), 720, 50, 220, 60),
+			card("it-mit", t("tut.toc.board.mito"), 720, 140, 220, 60),
+			card("it-dna", t("tut.autoHeaders.board.dna"), 720, 260, 220, 60),
+		],
+		edges: [
+			edge("it-e1", "it-root", "right", "it-cells", "left"),
+			edge("it-e2", "it-root", "right", "it-gen", "left"),
+			edge("it-e3", "it-root", "right", "it-eco", "left"),
+			edge("it-e4", "it-cells", "right", "it-nuc", "left"),
+			edge("it-e5", "it-cells", "right", "it-mem", "left"),
+			edge("it-e6", "it-cells", "right", "it-mit", "left"),
+			edge("it-e7", "it-gen", "right", "it-dna", "left"),
+		],
+	}),
+	steps: [
+		{
+			title: "tut.itab.open.title",
+			body: "tut.itab.open.body",
+			task: "tut.itab.open.task",
+			touch: "tut.itab.open.touch",
+			target: (rt) => rt.canvas.wrapperEl.querySelector<HTMLElement>("[data-opc-table]"),
+			check: (rt) => !!itab(rt),
+			demo: openItab,
+		},
+		{
+			title: "tut.itab.grid.title",
+			body: "tut.itab.grid.body",
+			task: "tut.itab.grid.task",
+			touch: "tut.itab.grid.touch",
+			target: (rt) => itabButton(rt, '[data-table="grid"]'),
+			check: (rt) => !!itabButton(rt, '[data-table="grid"].is-active'),
+			demo: async (rt) => {
+				await openItab(rt);
+				if (!itabButton(rt, '[data-table="grid"].is-active')) itabButton(rt, '[data-table="grid"]')?.click();
+			},
+		},
+		{ title: "tut.itab.look.title", body: "tut.itab.look.body", touch: "tut.itab.look.touch", target: (rt) => itabButton(rt, '[data-table="options"]') },
+		{
+			title: "tut.itab.group.title",
+			body: "tut.itab.group.body",
+			task: "tut.itab.group.task",
+			touch: "tut.itab.group.touch",
+			check: (rt) => (itab(rt)?.groupsOf("it-cells") ?? 0) > 0,
+			demo: async (rt) => {
+				await openItab(rt);
+				itab(rt)?.groupCards(["it-mem", "it-mit"]);
+			},
+		},
+		{ title: "tut.itab.edit.title", body: "tut.itab.edit.body", touch: "tut.itab.edit.touch" },
+	],
+};
+
 const paperOf = (rt: TutorialRuntime) => infinitePaperHost.paper?.(rt.canvas) ?? null;
 /** Ink drawn deep in the paper (stored at its own scale). */
 const deepInk = (rt: TutorialRuntime) => (rt.now().nodes ?? []).some((n) => ((n as Record<string, unknown>)[SCHEMA_KEY] as { kind?: string; inkScale?: number } | undefined)?.inkScale !== undefined);
@@ -1041,7 +1119,7 @@ const gridPages: TutorialDefinition = {
 			task: "tut.gp.place.task",
 			touch: "tut.gp.place.touch",
 			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]') ?? null,
-			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"]'),
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-toc[data-grid="gp-a"]'),
 			demo: async (rt) => {
 				await openGp(rt);
 				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-dot[data-id="gp-a"]')?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true }));
@@ -1050,15 +1128,30 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.add.title",
+			body: "tut.gp.add.body",
+			task: "tut.gp.add.task",
+			touch: "tut.gp.add.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-picker-add") ?? gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-plus[data-id="gp-c"]') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-layer > .opc-toc[data-grid="gp-c"]'),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-plus[data-id="gp-c"]')?.click();
+				await rt.wait(500);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-picker-add")?.click();
+				await rt.wait(500);
+			},
+		},
+		{
 			title: "tut.gp.move.title",
 			body: "tut.gp.move.body",
 			task: "tut.gp.move.task",
 			touch: "tut.gp.move.touch",
-			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into') ?? null,
-			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-grid.is-nested[data-id="gp-a"]'),
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-into') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-toc.is-inside[data-grid="gp-a"]'),
 			demo: async (rt) => {
 				await openGp(rt);
-				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-gp-grid[data-id="gp-a"] .opc-gp-into')?.click();
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-into')?.click();
 				await rt.wait(400);
 			},
 		},
@@ -1360,4 +1453,4 @@ const space3d: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, space3d, home];
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, indentTable, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, space3d, home];
