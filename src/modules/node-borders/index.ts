@@ -85,6 +85,8 @@ export function paintFill(nodeEl: HTMLElement, css: string | null): void {
 	if (!box) return;
 	// A shaped card: its shape takes the color (styles.css), the box around it stays clear.
 	if (nodeEl.hasAttribute("data-opc-shape")) css = null;
+	// (The indented table, where the card is its cell, clears it with this variable: the cell has the color.)
+	if (css) css = `var(--opc-cell-paint, ${css})`;
 	if (css) box.style.setProperty("background-color", css, "important");
 	else box.style.removeProperty("background-color");
 	// The content gets the same color (a theme or snippet may paint that layer instead of the box),

@@ -599,6 +599,9 @@ export interface OpcNode {
 	smartGroup?: string;
 	/** Infinite map: size of this card and its branch relative to the level above (absent: 1, the same size). */
 	mapScale?: number;
+	/** Indented table: the background of this card's cell, and of its children's cells (a canvas color or "#rrggbb"; absent: the table's own colors). */
+	cellColor?: string;
+	cellKidsColor?: string;
 	/** Infinite map: where this card's branch grows from its parent (absent: as its parent's branch). */
 	mapDir?: "right" | "left" | "up" | "down";
 	/**

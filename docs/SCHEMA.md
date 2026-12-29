@@ -120,6 +120,8 @@ interface OpcNode {
   align?: "start" | "center" | "end" | "justify";
   valign?: "top" | "middle" | "bottom";   // absent = top (stickies: middle)
   mapScale?: number;                      // infinite map: branch size vs the level above (0.001–4); absent = 1
+  cellColor?: string;                     // indented table: background of the card's cell (canvas color or #rrggbb); absent = the table's colors
+  cellKidsColor?: string;                 // indented table: background of the cells of the card's children
   mapDir?: "right" | "left" | "up" | "down"; // infinite map: where the branch grows; absent = as its parent
   mapKidsShape?: one of IMAP_SHAPES (src/data/schema.ts: "right", "both", "outline", "fan", "shelves", "mix"…); // infinite map: this card's children laid out so (over the map's layout)
   mapKidsShow?: "table" | "grid";        // infinite map: the card also shows its children inside, one column per branch

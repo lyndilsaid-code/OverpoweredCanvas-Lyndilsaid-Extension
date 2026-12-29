@@ -1,3 +1,4 @@
+import { readTableOptions, TABLE_DEFAULTS, type TableOptions } from "./indent-table";
 import { MAP_SHAPES, shapeBase, type MapDir, type MapShape } from "./layout";
 
 export interface InfiniteMapSettings {
@@ -31,6 +32,8 @@ export interface InfiniteMapSettings {
 	soloMode: "alone" | "hide";
 	/** A saved view stops where a deeper saved view starts (a sign there opens it). */
 	viewLinks: boolean;
+	/** The indented table: how it looks (chosen from its own bar). */
+	table: TableOptions;
 }
 
 export type MapEdges = "board" | "curve" | "elbow" | "straight";
@@ -52,6 +55,7 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	edges: "board",
 	soloMode: "alone",
 	viewLinks: true,
+	table: TABLE_DEFAULTS,
 };
 
 const DIRS: readonly MapDir[] = ["right", "left", "up", "down"];
@@ -94,5 +98,6 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 		edges: MAP_EDGES.includes(s.edges as MapEdges) ? (s.edges as MapEdges) : d.edges,
 		soloMode: s.soloMode === "hide" ? "hide" : "alone",
 		viewLinks: typeof s.viewLinks === "boolean" ? s.viewLinks : d.viewLinks,
+		table: readTableOptions(s.table),
 	};
 }

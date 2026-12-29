@@ -21,7 +21,7 @@ export function gridOf(ctx: ModuleContext<object>, canvas: CanvasLike, kidsOf: (
 		const group = (own: TocGroupStyle, gid: string, level: number): ModelSplit["group"] => {
 			// A color picked by hand wins; an automatic one gives way to the level's preset, as in the grid.
 			const c = (own.colorSet ? own.color : undefined) ?? look?.levels[level]?.color ?? own.color;
-			return { id: gid, color: c ? color(c) : null, ...(own.card && named.has(own.card) ? { name: own.card } : {}) };
+			return { id: gid, color: c ? color(c) : null, ...(own.card && named.has(own.card) ? { name: own.card } : {}), ...(own.width !== undefined ? { width: own.width } : {}), ...(own.line ? { line: own.line } : {}) };
 		};
 		const walk = (t: TocTree, level: number): string | ModelSplit | null => {
 			if (typeof t === "string") return isSep(t) ? null : t;
