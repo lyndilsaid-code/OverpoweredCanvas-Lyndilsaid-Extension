@@ -1,5 +1,6 @@
 import { readTableOptions, TABLE_DEFAULTS, type TableOptions } from "./indent-table";
 import { LOOK_DEFAULTS, readLook, type MapLook } from "./look";
+import { readWalk, WALK_DEFAULTS, type WalkOptions } from "./walk";
 import { MAP_SHAPES, shapeBase, type MapDir, type MapShape } from "./layout";
 
 export interface InfiniteMapSettings {
@@ -37,6 +38,8 @@ export interface InfiniteMapSettings {
 	table: TableOptions;
 	/** How the map tells families apart: colors, dashes, areas (chosen from its own bar). */
 	look: MapLook;
+	/** One card at a time: its mother and children near it (chosen from the map's bar). */
+	walk: WalkOptions;
 }
 
 export type MapEdges = "board" | "curve" | "elbow" | "straight";
@@ -60,6 +63,7 @@ export const INFINITE_MAP_DEFAULTS: InfiniteMapSettings = {
 	viewLinks: true,
 	table: TABLE_DEFAULTS,
 	look: LOOK_DEFAULTS,
+	walk: WALK_DEFAULTS,
 };
 
 const DIRS: readonly MapDir[] = ["right", "left", "up", "down"];
@@ -104,5 +108,6 @@ export function sanitizeInfiniteMap(raw: unknown, d: InfiniteMapSettings): Infin
 		viewLinks: typeof s.viewLinks === "boolean" ? s.viewLinks : d.viewLinks,
 		table: readTableOptions(s.table),
 		look: readLook(s.look),
+		walk: readWalk(s.walk),
 	};
 }
