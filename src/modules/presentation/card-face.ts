@@ -261,6 +261,24 @@ export class CardFaces {
 	}
 
 	/**
+	 * Free ink lying mostly past a card's edge (a circle round its last word, 29 Dec): of no card by its
+	 * middle, it was in no view but the board. It belongs to the card it covers most.
+	 */
+	private straysOver(ink: CanvasNodeLike, node: CanvasNodeLike): boolean {
+		const over = (c: CanvasNodeLike) => Math.max(0, Math.min(c.x + c.width, ink.x + ink.width) - Math.max(c.x, ink.x)) * Math.max(0, Math.min(c.y + c.height, ink.y + ink.height) - Math.max(c.y, ink.y));
+		const mine = over(node);
+		if (mine < 0.1 * ink.width * ink.height) return false;
+		const [cx, cy] = [ink.x + ink.width / 2, ink.y + ink.height / 2];
+		for (const c of this.canvas.nodes.values()) {
+			if (c === node || c === ink || nodeType(c) === "group" || this.ctx.data.node(c).get().kind === "ink") continue;
+			if (cx >= c.x && cx <= c.x + c.width && cy >= c.y && cy <= c.y + c.height) return false;
+			const other = over(c);
+			if (other > mine || (other === mine && c.id < node.id)) return false;
+		}
+		return true;
+	}
+
+	/**
 	 * Ink drawn on the card (stuck to it, or lying on it) at its place on the card. `fit`: the
 	 * card's box scaled to the view's width instead (a drawing card shown smaller than on the board).
 	 */
@@ -272,7 +290,8 @@ export class CardFaces {
 			if (extra.anchor) return extra.anchor === node.id;
 			const cx = n.x + n.width / 2;
 			const cy = n.y + n.height / 2;
-			return cx >= node.x && cx <= node.x + node.width && cy >= node.y && cy <= node.y + node.height;
+			if (cx >= node.x && cx <= node.x + node.width && cy >= node.y && cy <= node.y + node.height) return true;
+			return this.straysOver(n, node);
 		});
 		if (!carriers.length) return;
 		const frames = new Map(carriers.map((c) => [c, carrierFrame(c, this.ctx.data.node(c).get())]));

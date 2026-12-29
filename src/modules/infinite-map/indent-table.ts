@@ -33,6 +33,10 @@ export interface TableOptions {
 	pad: number;
 	/** The outline round one mother's children, the limit between hers and another's (px at a card's 100%). */
 	family: number;
+	/** Empty room between the children of one mother and the next's (px at a card's 100%). */
+	gap: number;
+	/** Cell lines are always thicker than the borders of the cards in them, and a family's outline than both. */
+	over: boolean;
 	/** The outline of a group that has no thickness of its own (its sub-groups' are thinner). */
 	group: number;
 }
@@ -45,8 +49,8 @@ export const TABLE_PALETTES = {
 } as const;
 export type TablePalette = keyof typeof TABLE_PALETTES;
 
-export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, group: 4 };
-export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 16], group: [1, 12] } as const;
+export const TABLE_DEFAULTS: TableOptions = { size: "fit", look: "inside", kids: "rows", align: false, paint: "mother", palette: "soft", strength: 22, line: 2, lineColor: "", pad: 12, family: 6, gap: 14, over: true, group: 4 };
+export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 24], gap: [0, 60], group: [1, 12] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
 export function readTableOptions(raw: unknown): TableOptions {
@@ -66,8 +70,18 @@ export function readTableOptions(raw: unknown): TableOptions {
 		lineColor: typeof r.lineColor === "string" && /^#[0-9a-f]{6}$/i.test(r.lineColor) ? r.lineColor : "",
 		pad: num(r.pad, TABLE_LIMITS.pad, d.pad),
 		family: num(r.family, TABLE_LIMITS.family, d.family),
+		gap: num(r.gap, TABLE_LIMITS.gap, d.gap),
+		over: typeof r.over === "boolean" ? r.over : d.over,
 		group: num(r.group, TABLE_LIMITS.group, d.group),
 	};
+}
+
+/** The options as drawn round cards whose thickest border is `border` (29 Dec: thick cards hid the cells' lines). */
+export function withBorders(o: TableOptions, border: number): TableOptions {
+	if (!o.over || o.look === "cell" || !(border > 0)) return o;
+	const line = Math.max(o.line, Math.min(24, border * 1.35));
+	const family = Math.max(o.family, line * 1.7);
+	return { ...o, line, family, pad: Math.max(o.pad, line * 0.5 + 4), gap: Math.max(o.gap, o.gap && family) };
 }
 
 export interface Rect {
@@ -242,8 +256,9 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	if (o.size === "real")
 		for (const id of [...order].reverse()) {
 			const kids = kidsIn(id);
-			if (!asGrid) need.set(id, Math.max(nh(id), kids.reduce((a, k) => a + need.get(k)!, 0)));
-			else need.set(id, kids.length ? Math.max(gridH(id), kids.reduce((a, k) => a + need.get(k)!, 0)) : 0);
+			const under = kids.reduce((a, k) => a + need.get(k)!, 0);
+			if (!asGrid) need.set(id, Math.max(nh(id), kids.length ? under + o.gap : 0));
+			else need.set(id, kids.length ? Math.max(gridH(id), under) + o.gap : 0);
 		}
 
 	const put = (id: string, parent: string, x: number, y: number, f: number, cell: TableCell) => {
@@ -275,9 +290,10 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			if (!kids.length) continue;
 			const tall = (k: string) => need.get(k) ?? nh(k);
 			const sum = kids.reduce((a, k) => a + tall(k), 0);
-			const f = o.size === "real" ? 1 : Math.min(1, me.h / sum);
+			// A little empty room above and below them: where one mother's children end is seen at once.
+			const f = o.size === "real" ? 1 : Math.min(1, me.h / (sum + o.gap));
 			for (const k of kids) {
-				heights.set(k, { f, h: (tall(k) * me.h) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
+				heights.set(k, { f, h: (tall(k) * (me.h - o.gap * f)) / (sum * f), abs: me.abs * f, depth: me.depth + 1 });
 				todo.push(k);
 			}
 		}
@@ -312,7 +328,8 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				const x = c.x + c.w;
 				const w = o.align ? cols[me.depth + 1]! / me.abs : f * Math.max(...kids.map(nw));
 				const n = motherAt(me.depth + 1);
-				let y = c.y;
+				const top = c.y + (o.gap * f) / 2;
+				let y = top;
 				const at: number[] = [];
 				for (const k of kids) {
 					at.push(y);
@@ -326,15 +343,15 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 					const i = (o.family * 1.3 + 1 + g.depth * step) * f;
 					return { x: x + i, y: at[g.from]! + i, w: w - 2 * i, h: at[g.to]! - at[g.from]! - 2 * i, depth: g.depth, of: g.of };
 				});
-				frames.set(id, { x, y: c.y, w, h: c.h, f, title: 0, groups });
+				frames.set(id, { x, y: top, w, h: y - top, f, title: 0, groups });
 			}
 		} else if (kidsIn(root).length) {
 			const c = cells.get(root)!;
 			// The grids of a column wait in `next`, each with its box in its own card's units.
 			const next: { id: string; box: Rect; f: number; depth: number }[] = [];
 			const t = trees.get(root)!;
-			const f0 = o.size === "real" ? 1 : Math.min(1, c.h / gridH(root));
-			next.push({ id: root, box: { x: c.x + c.w, y: c.y, w: t.w * f0, h: c.h }, f: f0, depth: 1 });
+			const f0 = o.size === "real" ? 1 : Math.min(1, c.h / (gridH(root) + o.gap));
+			next.push({ id: root, box: { x: c.x + c.w, y: c.y + (o.gap * f0) / 2, w: t.w * f0, h: c.h - o.gap * f0 }, f: f0, depth: 1 });
 			while (next.length) {
 				const { id, box, f, depth } = next.shift()!;
 				const n = motherAt(depth);
@@ -349,7 +366,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				);
 				const under = kidsIn(id).filter((k) => kidsIn(k).length);
 				if (!under.length) continue;
-				const tall = (k: string) => (o.size === "real" ? need.get(k)! : gridH(k));
+				const tall = (k: string) => (o.size === "real" ? need.get(k)! : gridH(k) + o.gap);
 				const sum = under.reduce((a, k) => a + tall(k), 0);
 				// In this card's units: no grid's cards bigger than their mother is here.
 				const g = o.size === "real" ? f : Math.min(f, box.h / sum);
@@ -358,7 +375,7 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				for (const k of under) {
 					const h = (tall(k) / sum) * box.h;
 					const p = placed.get(k)!;
-					next.push({ id: k, box: { x: (box.x + box.w - p.x) / p.f, y: (y - p.y) / p.f, w: w / p.f, h: h / p.f }, f: g / p.f, depth: depth + 1 });
+					next.push({ id: k, box: { x: (box.x + box.w - p.x) / p.f, y: (y + (o.gap * g) / 2 - p.y) / p.f, w: w / p.f, h: (h - o.gap * g) / p.f }, f: g / p.f, depth: depth + 1 });
 					y += h;
 				}
 			}

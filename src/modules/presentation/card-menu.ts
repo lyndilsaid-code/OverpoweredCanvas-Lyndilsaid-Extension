@@ -14,6 +14,7 @@ import { FONT_ICONS } from "../text-align";
 import { addSubmenu } from "../../ui/submenu";
 import { BORDER_WIDTHS } from "../node-borders";
 import { deleteCards, gridClip, pasteClip, styleCards, type CardLook } from "./grid-actions";
+import { inkTextHost } from "../drawing/ink-text";
 import { parentOf } from "../mindmap/tree";
 
 export const COLOR_NAMES = { "1": "drawing.color.red", "2": "drawing.color.orange", "3": "drawing.color.yellow", "4": "drawing.color.green", "5": "drawing.color.blue", "6": "drawing.color.purple" } as const;
@@ -105,6 +106,7 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 		host.extra(menu);
 		menu.addSeparator();
 	}
+	inkTextHost.menu?.(menu, canvas, ids, host.el, () => host.done());
 	menu.addItem((i) =>
 		i
 			.setTitle(t("presentation.toc.lasso.cut", { n: count }))

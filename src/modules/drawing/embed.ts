@@ -13,6 +13,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mutate, nodeType, randomId } from "../shared";
 import { anchorOf, isInk, stickyTargets } from "./anchors";
 import { absolutePoints, CARRIER_TEXT, CARRIER_PAD, carrierFrame, refit, strokeBounds, type Box, type Fit } from "./carriers";
+import { inkTextHost } from "./ink-text";
 import { cardUnder, cardUnderMost } from "./stick";
 import type { DrawingSettings } from "./toolbar";
 
@@ -237,6 +238,7 @@ export function enableEmbed(ctx: Ctx, lasso: (canvas: CanvasLike) => InkPick[], 
 			if (!anchorOf(ctx, node)) menu.addItem((i) => i.setSection("opc-ink").setTitle(t("drawing.embedCard.under")).setIcon("pin").onClick(() => (select(), embed(canvas, "under"))));
 		}
 		if (inked || anchorOf(ctx, node)) menu.addItem((i) => i.setSection("opc-ink").setTitle(t("drawing.embedCard.out")).setIcon("pin-off").onClick(() => (select(), takeOut(canvas))));
+		if (inked) inkTextHost.menu?.(menu, canvas, [node.id], null);
 	});
 
 	return { menu, embed, takeOut };

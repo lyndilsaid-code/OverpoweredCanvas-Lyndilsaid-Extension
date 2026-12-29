@@ -355,6 +355,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	autoWrap: bool,
 	sizedByHand: bool,
 	anchor: str,
+	inkText: objectOf<{ card: number; text: number }>({ card: inRange(1, 100000), text: inRange(1, 100000) }, { required: ["card", "text"] }),
 	drawingCard: bool,
 	linkSign: bool,
 	edgeAt: str,

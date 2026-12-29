@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { layoutTable, readTableOptions, TABLE_DEFAULTS, type TableLayout, type TableOptions } from "./indent-table";
+import { layoutTable, readTableOptions, TABLE_DEFAULTS, withBorders, type TableLayout, type TableOptions } from "./indent-table";
 import type { MapItem } from "./layout";
 
 const tree = (t: Record<string, string[]>, size: Record<string, [number, number]> = {}) => {
 	const ids = new Set([...Object.keys(t), ...Object.values(t).flat()]);
 	return new Map([...ids].map((id): [string, MapItem] => [id, { id, w: size[id]?.[0] ?? 200, h: size[id]?.[1] ?? 60, f: 1, dir: "right", kids: t[id] ?? [] }]));
 };
-const o = (p: Partial<TableOptions>): TableOptions => ({ ...TABLE_DEFAULTS, ...p });
+const o = (p: Partial<TableOptions>): TableOptions => ({ ...TABLE_DEFAULTS, gap: 0, ...p });
 /** Every cell in the root's units. */
 const all = (l: TableLayout) => {
 	const out = new Map<string, { x: number; y: number; w: number; h: number; s: number }>();
@@ -25,6 +25,25 @@ const all = (l: TableLayout) => {
 const T = { r: ["a", "b", "c"], a: ["a1", "a2"], b: ["b1", "b2", "b3", "b4"], b2: ["x", "y"] };
 
 describe("indented table", () => {
+	it("leaves empty room between two mothers' children, in rows and in grids", () => {
+		for (const kids of ["rows", "grid"] as const)
+			for (const size of ["fit", "real"] as const) {
+				const l = layoutTable(tree(T), ["r"], o({ kids, size, gap: 20 }));
+				const [a, b] = ["a", "b"].map((id) => {
+					const f = l.frames.get(id)!;
+					const at = l.placed.get(id)!;
+					return { from: at.y + at.f * f.y, to: at.y + at.f * (f.y + f.h) };
+				});
+				expect(b!.from - a!.to).toBeGreaterThan(2);
+			}
+	});
+	it("cell lines are thicker than the cards' borders, a family's outline than both", () => {
+		const w = withBorders(TABLE_DEFAULTS, 8);
+		expect(w.line).toBeGreaterThan(8);
+		expect(w.family).toBeGreaterThan(w.line);
+		expect(withBorders({ ...TABLE_DEFAULTS, over: false }, 8).line).toBe(TABLE_DEFAULTS.line);
+		expect(withBorders({ ...TABLE_DEFAULTS, look: "cell" }, 8).line).toBe(TABLE_DEFAULTS.line);
+	});
 	it("children's cells add up to their mother's height, at every level", () => {
 		for (const align of [false, true])
 			for (const size of ["fit", "real"] as const) {

@@ -42,7 +42,7 @@ import { between, cameraOn, ease, onScreen, panBy, rebase, toAnchor, zoomAt, typ
 import { afterForDir, clampScale, crossGap, layoutTree, MENU_SHAPES, RUN, OPPOSITE, pathOf, relative, shapeBase, shapeDirs, WORLD, type Ext, type MapShape, type Hang, type MapDir, type MapItem, type Placed, type Rel } from "./layout";
 import { routingState } from "../edge-routing";
 import { INFINITE_MAP_DEFAULTS, type InfiniteMapSettings } from "./settings";
-import { layoutTable, type TableCell, type TableFrame, type TableOptions } from "./indent-table";
+import { layoutTable, type TableCell, type TableFrame, type TableOptions, withBorders } from "./indent-table";
 import { cellColors, drawTable } from "./table-draw";
 import { groupItems, groupSisters, tableDrop, tableMove, tableSplit, type TableSpot } from "./table-edit";
 import { renderTablePanel } from "./table-panel";
@@ -56,6 +56,8 @@ import type { Sectors } from "./organic";
 
 /** A group is shown as its name: a box of this size (card units). */
 const GROUP_BOX = { w: 260, h: 64 };
+/** How far outside a card (screen px) a stroke may start and still be that card's. */
+const INK_REACH = 28;
 /** Most DOM cards on screen at once (the smallest ones beyond it are marks). */
 const MAX_DOM = 220;
 /** Most DOM cards kept while off screen. */
@@ -981,6 +983,19 @@ export class InfiniteMap {
 		return this.host.settings().table;
 	}
 
+	/** The options as this table is drawn: its lines thicker than the thickest border of its cards. */
+	private drawnTable(ids: Iterable<string> = this.items.keys()): TableOptions {
+		let border = 0;
+		for (const id of ids) border = Math.max(border, this.borderOf(id));
+		return withBorders(this.tableOptions(), border);
+	}
+
+	/** How thick a card's border is (px at its 100%). */
+	private borderOf(id: string): number {
+		const n = this.canvas.nodes.get(id);
+		return (n && this.ctx.data.node(n).get().borderWidth) ?? 2;
+	}
+
 	setTable(patch: Partial<TableOptions>): void {
 		this.host.updateSettings({ table: { ...this.tableOptions(), ...patch } });
 		if (patch.kids || patch.size || patch.align !== undefined) {
@@ -1174,7 +1189,7 @@ export class InfiniteMap {
 		}
 		this.kidsViews = kidsViews;
 		if (this.table) {
-			const o = this.tableOptions();
+			const o = this.drawnTable(items.keys());
 			const laid = layoutTable(items, roots, o, tableSplit(this.ctx, this.canvas, (id) => kidsOf.get(id) ?? [], o.kids === "grid"));
 			this.placed = laid.placed;
 			this.cells = laid.cells;
@@ -1348,7 +1363,7 @@ export class InfiniteMap {
 			const { ax, ay, bx, by, mx, my, across } = w;
 			if (!byId.has(id) && !byId.has(p.parent) && !this.wirePieces(w).some(([x1, y1, x2, y2]) => segmentNear(x1, y1, x2, y2, scr.W, scr.H))) continue;
 			g.strokeStyle = this.cardColor(id) ?? line;
-			g.lineWidth = Math.min(8, Math.max(0.4, 2.2 * w.k));
+			g.lineWidth = this.wireWidth(id, w.k);
 			g.beginPath();
 			g.moveTo(ax, ay);
 			if (w.pts && w.smooth && w.pts.length > 2) {
@@ -1388,7 +1403,7 @@ export class InfiniteMap {
 
 	/** The table's cells, the frames round each mother's children, their titles and groups. */
 	private drawCells(g: CanvasRenderingContext2D, scr: Screen & { W: number; H: number }): void {
-		const o = this.tableOptions();
+		const o = this.drawnTable();
 		const style = getComputedStyle(this.el);
 		const css = (v: string) => style.getPropertyValue(v).trim();
 		const colors = cellColors(o, {
@@ -1565,6 +1580,16 @@ export class InfiniteMap {
 			});
 		}
 		return best?.target ?? null;
+	}
+
+	/**
+	 * How thick the connector to `id` is on screen: in proportion to the card it leaves (its size here
+	 * and its border), never so thick that it hides the card it reaches (`k`: that card's size).
+	 */
+	private wireWidth(id: string, k: number): number {
+		const p = this.placed.get(id)!;
+		const from = k / p.f;
+		return Math.max(0.8, Math.min(Math.max(5, this.borderOf(p.parent) * 0.9) * from, Math.min(p.w, p.h) * k * 0.22));
 	}
 
 	/** How connectors are drawn: the setting, or as the board draws its own by default. */
@@ -3756,6 +3781,19 @@ export class InfiniteMap {
 		return s?.dom && node && nodeType(node) === "text" ? id : null;
 	}
 
+	/** The card whose edge a stroke starts just outside of (a circle round its first word). */
+	private cardNear(x: number, y: number): string | null {
+		const box = this.el.getBoundingClientRect();
+		let best: { id: string; d: number } | null = null;
+		for (const s of this.shown) {
+			const node = s.dom ? this.canvas.nodes.get(s.id) : undefined;
+			if (!node || nodeType(node) !== "text") continue;
+			const d = Math.hypot(Math.max(s.x - (x - box.left), 0, x - box.left - s.x - s.w), Math.max(s.y - (y - box.top), 0, y - box.top - s.y - s.h));
+			if (d <= Math.min(INK_REACH, s.h / 2) && (!best || d < best.d)) best = { id: s.id, d };
+		}
+		return best?.id ?? null;
+	}
+
 	/**
 	 * Where the pen draws: on the cards at their own size, in board units, so a stroke lands on the
 	 * board exactly where it shows here. Its width: as the pen's size on the card's own scale (a
@@ -3766,10 +3804,13 @@ export class InfiniteMap {
 			host: this.el,
 			inkOnly: true,
 			toCanvas: (x, y, press) => {
-				if (press) this.inkCard = this.cardAtClient(x, y);
+				if (press) this.inkCard = this.cardAtClient(x, y) ?? this.cardNear(x, y);
 				const id = this.inkCard;
 				return id ? this.toBoard(id, x, y) : null;
 			},
+			// The ink is that card's, however much of it runs past its edge (29 Dec: circles and
+			// underlines at a card's edge stuck to nothing and were gone from the map).
+			card: () => this.inkCard,
 			scale: () => {
 				const s = this.inkCard ? this.shown.find((v) => v.id === this.inkCard) : null;
 				return s?.sr.k ?? this.cam.z;
