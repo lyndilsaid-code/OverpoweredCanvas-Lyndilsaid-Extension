@@ -27,7 +27,8 @@ import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
 import { entersSubGrid, fitScale, inView, LEAVE_AT, leavesGrid, levelLine, showsSubGrid, zoomPasses, type ScreenRect } from "./zoom-reveal";
 import { readZoomGrid, renderZoomPanel } from "./zoom-panel";
-import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, sharesCell, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { divideRows, type Box, type LineDir } from "./toc-divide";
+import { cardsOf, isDouble, normalize, rowFrame, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, sharesCell, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -158,6 +159,8 @@ export interface TocEmbed {
 	cell(el: HTMLElement, id: string, children: number): void;
 	/** The lasso button. */
 	select(): void;
+	/** The double line button. */
+	divide(): void;
 	/** How the surface wants its cells colored: by their card, all in the grid's own color, or not at all. */
 	cells?(): "card" | "grid" | "none";
 	/** Its place among the grids there (its color, when its card has none). */
@@ -304,6 +307,8 @@ function inkOn(doc: Document, color: string): string {
 	return ink;
 }
 
+/** A press on a handle or a button of the grid stays theirs while double lines are drawn. */
+const onHandle = (el: HTMLElement): boolean => !!el.closest(".opc-toc-grip, button, a, .opc-toc-branch-panel, .opc-toc-trail-panel");
 /** How thick a group's line is next to the line of what it is in (table look). */
 const GROUP_THIN = 0.6;
 /** A drop in the middle part of a cell (this share of its width and height) makes a sub-group. */
@@ -480,6 +485,10 @@ export class TocView {
 	private lastInkCard: string | null = null;
 	/** The lasso is on (it stays on until turned off): taps and lassos pick cells. */
 	private selecting = false;
+	/** Double lines are drawn by a stroke (button); the stroke under way and its preview. */
+	private dividing = false;
+	private stroke: { id: number; x: number; y: number; to: { x: number; y: number }; cell: string | null; frame: number } | null = null;
+	private lineEl: HTMLElement | null = null;
 	/** The cells picked with the lasso. */
 	private picked = new Set<string>();
 	/** The lasso being drawn (screen points) and its line. */
@@ -680,6 +689,7 @@ export class TocView {
 
 	/** Whatever a press or drag was doing here ends without a trace (a second finger zooms instead). */
 	letGo(): void {
+		this.dropStroke();
 		this.clearLongPress();
 		this.cancelDrag();
 		this.press = null;
@@ -687,7 +697,77 @@ export class TocView {
 		this.el.removeClass("is-panning");
 	}
 
+	/** Double lines: a stroke over the grid draws one, across or down, dividing it into panels. */
+	setDividing(on: boolean): void {
+		if (this.dividing === on) return;
+		this.dividing = on;
+		this.dropStroke();
+		if (on && !this.embed) this.setSelecting(false);
+		this.el.toggleClass("is-dividing", on);
+		this.renderControls(this.options());
+	}
+
+	isDividing(): boolean {
+		return this.dividing;
+	}
+
+	private dropStroke(): void {
+		this.stroke = null;
+		this.lineEl?.remove();
+		this.lineEl = null;
+	}
+
+	/** The double line a stroke draws: the rows it makes, where it goes, its frame's rows. */
+	private lineOf(s: { x: number; y: number; to: { x: number; y: number }; frame: number }): { arr: TocArrangement; line: Box; dir: LineDir; frame: number; added: string[] } | null {
+		const { x, y, to } = s;
+		const dir: LineDir = Math.abs(to.x - x) >= Math.abs(to.y - y) ? "row" : "col";
+		const cells = new Map<string, Box>();
+		for (const el of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell"))) {
+			if (!el.dataset.id || el.closest(".opc-zg-sub, .opc-zg-context, .opc-toc-branch-panel")) continue;
+			const r = el.getBoundingClientRect();
+			cells.set(el.dataset.id, { l: r.left, t: r.top, r: r.right, b: r.bottom });
+		}
+		const { rows } = this.arrangement;
+		const mine = new Set(rows.filter((row) => rowFrame(row, this.frames) === s.frame));
+		const made = divideRows([...mine], dir, { l: Math.min(x, to.x), r: Math.max(x, to.x), t: Math.min(y, to.y), b: Math.max(y, to.y) }, (c) => cells.get(c) ?? null, randomId);
+		if (!made) return null;
+		// The frame's rows stay where its first one was; the others keep their place.
+		const first = rows.findIndex((r) => mine.has(r));
+		const others = (from: number, end: number) => rows.slice(from, end).filter((r) => !mine.has(r));
+		const had = new Set(rows.flat().flatMap((b) => cardsOf(b.tree)));
+		return { arr: { rows: [...others(0, first), ...made.rows, ...others(first, rows.length)] }, line: made.line, dir, frame: s.frame, added: made.rows.flat().flatMap((b) => cardsOf(b.tree)).filter((c) => !had.has(c)) };
+	}
+
+	private moveStroke(evt: PointerEvent): void {
+		const s = this.stroke!;
+		s.to = { x: evt.clientX, y: evt.clientY };
+		if (Math.hypot(s.to.x - s.x, s.to.y - s.y) < 14) return void this.lineEl?.hide();
+		const at = this.lineOf(s);
+		this.lineEl ??= this.el.createDiv({ cls: "opc-toc-line-guide" });
+		this.lineEl.toggle(!!at);
+		if (!at) return;
+		const root = this.el.getBoundingClientRect();
+		const down = at.dir === "col";
+		this.lineEl.toggleClass("is-down", down);
+		this.lineEl.setCssStyles({ left: `${at.line.l - root.left}px`, top: `${at.line.t - root.top}px`, width: down ? "" : `${at.line.r - at.line.l}px`, height: down ? `${at.line.b - at.line.t}px` : "" });
+	}
+
+	private endStroke(evt: PointerEvent): void {
+		const s = this.stroke!;
+		s.to = { x: evt.clientX, y: evt.clientY };
+		this.dropStroke();
+		if (Math.hypot(s.to.x - s.x, s.to.y - s.y) < 14) {
+			// A tap: the menu of the line there (to take it away).
+			if (s.cell && isDouble(s.cell)) this.sepMenu(s.cell, evt);
+			return;
+		}
+		const at = this.lineOf(s);
+		if (!at) return void new Notice(this.ctx.t("presentation.toc.double.none"));
+		this.save(at.arr, Object.keys(this.frames).length ? withFrame(at.arr, this.frames, at.added, at.frame) : undefined);
+	}
+
 	setSelecting(on: boolean): void {
+		if (on && this.dividing && !this.embed) this.setDividing(false);
 		if (this.selecting !== on) this.toggleSelect();
 	}
 
@@ -1368,6 +1448,8 @@ export class TocView {
 				// A sub-group: an outline of its own (its own color), a handle to move it or open its menu.
 				split.addClass("is-subgroup");
 				split.toggleClass("is-plain-group", !!tree.group.plain);
+				// A group in a cell of the grid that holds more (a panel between double lines): a cell of its own.
+				split.toggleClass("is-cell-group", !env.depth && !tree.group.plain);
 				split.dataset.sub = tree.group.id;
 				this.paintGroup(split, tree.group, env.depth ?? 0);
 				const grip = env.free ? split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } }) : null;
@@ -1454,6 +1536,7 @@ export class TocView {
 			if (opts.mode === "free" && !this.locked()) {
 				button("bar", "separator-horizontal", t("presentation.toc.addBar"), (b) => this.addSepFrom(false, b));
 				button("arrow", "move-right", t("presentation.toc.addArrow"), (b) => this.addSepFrom(true, b));
+				if (this.kind === "zoom") button("double", "equal", t("presentation.toc.double"), () => (this.embed ? this.embed.divide() : this.setDividing(!this.dividing)), this.dividing);
 			}
 			button("select", "lasso", t("presentation.toc.select"), () => (this.embed ? this.embed.select() : this.toggleSelect()), this.selecting);
 			if (this.picked.size || this.selecting)
@@ -2341,10 +2424,22 @@ export class TocView {
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
 			logTrace("grid: PINCH (two presses)", [...this.pointers.keys()].map((id) => `#${id}`).join(" "));
+			this.dropStroke();
 			this.startPinch(a!, b!);
 			return;
 		}
 		if (this.pointers.size > 2 || (evt.pointerType === "mouse" && evt.button !== 0)) return;
+		if (this.dividing && !onHandle(target) && this.sheet.contains(target) && this.editable() && !this.locked()) {
+			evt.preventDefault();
+			try {
+				this.el.setPointerCapture(evt.pointerId);
+			} catch {
+				// Gone already: the moves over the grid are enough.
+			}
+			this.press = null;
+			this.stroke = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, to: { x: evt.clientX, y: evt.clientY }, cell: target.closest<HTMLElement>(".opc-toc-cell")?.dataset.id ?? null, frame: Number(target.closest<HTMLElement>(".opc-toc-sheet")?.querySelector<HTMLElement>(".opc-toc-grid")?.dataset.frame ?? 0) };
+			return;
+		}
 		// A child frame of the all-frames cascade: a drag moves the view, a tap makes it the current frame.
 		const branchPanel = target.closest<HTMLElement>(".opc-toc-branch-panel");
 		if (branchPanel) {
@@ -2424,6 +2519,7 @@ export class TocView {
 		}
 		// The other finger of a pinch is still down: no pan from this one.
 		if (this.fingers.size >= 2) return;
+		if (this.stroke?.id === evt.pointerId) return this.moveStroke(evt);
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < DRAG_START) return;
@@ -2455,6 +2551,7 @@ export class TocView {
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		this.clearLongPress();
+		if (this.stroke?.id === evt.pointerId) return this.endStroke(evt);
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		this.press = null;
@@ -2504,6 +2601,7 @@ export class TocView {
 	};
 
 	private onCancel = (evt: PointerEvent) => {
+		if (this.stroke?.id === evt.pointerId) this.dropStroke();
 		this.clearLongPress();
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
@@ -3717,6 +3815,12 @@ export class TocView {
 	private renderSep(parentEl: HTMLElement, id: string, axis: "row" | "col"): void {
 		const style = this.sepStyle(id);
 		const cell = parentEl.createDiv({ cls: `opc-toc-cell is-sep is-along-${axis}`, attr: { "data-id": id } });
+		if (isDouble(id)) {
+			// Two of the grid's own lines: nothing of its own to look after.
+			cell.addClass("is-double");
+			parentEl.closest(".opc-toc-sheet")?.addClass("has-doubles");
+			return;
+		}
 		const color = this.colorOf(style.color);
 		if (color) cell.setCssProps({ "--opc-sep-color": color });
 		cell.setCssProps({ "--opc-sep-width": `${style.width ?? 3}px`, "--opc-sep-line": style.line ?? "solid" });
@@ -3792,6 +3896,12 @@ export class TocView {
 	/** A tap on a separator: its color, thickness and line, bar or arrow, the arrow's way, delete. */
 	private sepMenu(cell: string, evt: PointerEvent): void {
 		const t = this.ctx.t;
+		if (isDouble(cell)) {
+			const menu = new Menu();
+			menu.addItem((i) => i.setTitle(t("presentation.toc.double.delete")).setIcon("trash-2").onClick(() => this.save(normalize(withoutCells(this.arrangement, new Set([cell])), this.children, Number.POSITIVE_INFINITY))));
+			menu.showAtPosition({ x: evt.clientX, y: evt.clientY }, this.el.doc);
+			return;
+		}
 		const style = this.sepStyle(cell);
 		const set = (patch: TocSeparator) =>
 			this.save(() => {

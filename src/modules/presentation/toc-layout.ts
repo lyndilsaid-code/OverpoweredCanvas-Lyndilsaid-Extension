@@ -57,6 +57,17 @@ export const GROUP_COLORS = ["5", "4", "1", "6", "3", "2"];
 /** Separators (bars and arrows) are cells "sep:<id>" of the arrangement, not cards. */
 export const SEP_PREFIX = "sep:";
 export const isSep = (cell: string): boolean => cell.startsWith(SEP_PREFIX);
+/** Double lines dividing the grid into panels (toc-divide.ts): separators drawn with the grid's own lines. */
+export const DOUBLE_PREFIX = "sep:=";
+export const isDouble = (cell: TocTree): boolean => typeof cell === "string" && cell.startsWith(DOUBLE_PREFIX);
+
+/** A double line at the ends of its row or column, or next to another one, divides nothing: left out. */
+export function withoutLoose<T>(items: readonly T[], isLine: (item: T) => boolean): T[] {
+	const out: T[] = [];
+	for (const item of items) if (!isLine(item) || (out.length && !isLine(out[out.length - 1]!))) out.push(item);
+	while (out.length && isLine(out[out.length - 1]!)) out.pop();
+	return out;
+}
 
 export function cardsOf(tree: TocTree): string[] {
 	return typeof tree === "string" ? [tree] : tree.items.flatMap(cardsOf);
@@ -144,13 +155,14 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>, keep
 		seen.add(tree);
 		return tree;
 	}
-	const items: TocTree[] = [];
+	let items: TocTree[] = [];
 	for (const item of tree.items) {
 		const kept = prune(item, keep, seen, keepSingles);
 		if (kept === null) continue;
 		if (typeof kept !== "string" && kept.dir === tree.dir && !kept.group) items.push(...kept.items);
 		else items.push(kept);
 	}
+	if (!keepSingles) items = withoutLoose(items, isDouble);
 	if (items.length === 0) return null;
 	if (items.length === 1) {
 		const only = items[0]!;
@@ -183,7 +195,7 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 		ids.add(id);
 		return id;
 	};
-	const rows: TocBlock[][] = [];
+	let rows: TocBlock[][] = [];
 	for (const row of stored.rows) {
 		const out: TocBlock[] = [];
 		for (const block of row) {
@@ -198,8 +210,10 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 			}
 			out.push({ id: unique(block.id), tree, ...meta });
 		}
-		if (out.length) rows.push(out);
+		const whole = row.length > 1 ? withoutLoose(out, (b) => isDouble(b.tree)) : out;
+		if (whole.length) rows.push(whole);
 	}
+	rows = withoutLoose(rows, (row) => row.length === 1 && isDouble(row[0]!.tree));
 	// Sub-group ids are unique too (a copy pasted twice, an edit by hand).
 	const reid = (tree: TocTree): TocTree => (typeof tree === "string" ? tree : { dir: tree.dir, items: tree.items.map(reid), ...(tree.group ? { group: { ...tree.group, id: unique(tree.group.id) } } : {}) });
 	for (const row of rows) for (const block of row) block.tree = reid(block.tree);
