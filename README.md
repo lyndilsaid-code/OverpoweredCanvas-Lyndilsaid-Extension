@@ -324,7 +324,11 @@ below), timeline (downward with children right and left, or to the right with th
 (every level indented under its card), radial (children on a circle), org chart (a row below, tree lists under
 it), sequence (down, right or left, each card joined to the one before) snake (rows back and forth) and table (levels in
 columns, each card in a cell as tall as its rows), fan (a small cluster round the side the card grows to) and shelves
-(rows hung from a trunk, lists under them). **Mix of small layouts** picks for each card the one that suits its branches
+(rows hung from a trunk, lists under them). **Organic** is a radial map without empty rings: curved branches leave in every direction and each slides
+into the free room nearest its card, hollows between other branches included; very many children stand along a trunk. Whole
+branches are also drawn smaller round their card, as a sector you open by zooming in (Map layout → **Organic: make whole
+branches smaller**: no, a little, medium, a lot); the first card's children and sizes set by hand stay as they are.
+**Mix of small layouts** picks for each card the one that suits its branches
 and takes the least room; every layout, the mix too, can be given to one card's children only. The **split** button on the
 bar turns the spreading of many children off and on. Branch sizes work with every layout; the **branch sizes** button
 on the bar sets how much smaller each level is, for the whole map or for one card's children, and can **make large

@@ -36,7 +36,7 @@ export async function run(page, h) {
 	}, map);
 	await page.evaluate((f) => { window.FOCUS = f; window.openMap({}); }, process.env.FOCUS ?? null);
 	await h.wait(200);
-	const shapes = (process.env.SHAPES ?? "right,left,down,up,both,vertical,compact,fishbone-right,timeline,radial,org,outline").split(",");
+	const shapes = (process.env.SHAPES ?? "right,left,down,up,both,vertical,compact,fishbone-right,timeline,radial,organic,org,outline").split(",");
 	const out = [];
 	for (const shape of shapes) {
 		const probs = await page.evaluate(async (shape) => {
