@@ -815,6 +815,13 @@ after it. An arrow let go in the empty page leaves a **small square**: arrows go
 it (to more squares, on other pages too, or to highlights), and so does a stroke started on an
 arrow's line; every highlight reached that way is a child of the first mother. A tap on a square
 shows the mother's words for a few seconds (a finger tap or a hold too); the eraser removes squares too (Undo brings them back).
+**Text that fits the screen** (a PDF's reflow, the arrow that turns back) puts the text of a PDF in lines again, with your own
+size, font, line height and width. Titles, paragraphs and bullets are told apart, and pictures, tables and drawings stay
+between the same paragraphs. It is only another view of the same places: highlights, underlines, areas, arrows and links
+(PDF++'s too) show and are made in both, nothing in the PDF is changed, and the button brings the printed pages back as
+they were. It needs a PDF with real text (a scanned page shows as its picture); words colored inside a line may lose their
+color.
+
 The **arrow box** (the arrow in a square) keeps arrows at hand for mothers and children on pages far apart: tap an arrow
 (pen or finger), or a highlight, and choose **Keep in the arrow box**. The box is a small panel over the book that stays put
 while the pages move; each arrow there has its own color (its arrows in the book take it too) and number, with a few words
@@ -1198,7 +1205,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

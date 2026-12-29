@@ -1,4 +1,5 @@
 import type { EpubLook } from "./epub-surface";
+import { FLOW_LOOK, type FlowLook } from "./reflow-page";
 import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
 
 export interface ReaderSettings {
@@ -26,6 +27,9 @@ export interface ReaderSettings {
 	pdfDefault: boolean;
 	/** EPUB look. */
 	look: EpubLook;
+	/** PDFs as flowing text instead of their printed pages, and its look. */
+	flowOn: boolean;
+	flow: FlowLook;
 	/** PDF zoom (1 = page width). */
 	pdfZoom: number;
 	/** The highlights panel is open. */
@@ -61,6 +65,8 @@ export const READER_DEFAULTS: ReaderSettings = {
 	toDrawer: true,
 	pdfDefault: false,
 	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false, margin: 0 },
+	flowOn: false,
+	flow: FLOW_LOOK,
 	pdfZoom: 1,
 	panel: false,
 	pdfDark: false,
@@ -78,6 +84,7 @@ const num = (v: unknown, min: number, max: number, d: number) => (typeof v === "
 export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings {
 	const s = (raw ?? {}) as Partial<ReaderSettings>;
 	const look = (s.look ?? {}) as Partial<EpubLook>;
+	const flow = (s.flow ?? {}) as Partial<FlowLook>;
 	const colors = Array.isArray(s.colors) ? s.colors.filter((c): c is string => typeof c === "string" && HEX.test(c)).slice(0, 16) : d.colors;
 	return {
 		folder: typeof s.folder === "string" && s.folder.trim() ? s.folder.trim().replace(/^\/+|\/+$/g, "") : d.folder,
@@ -101,6 +108,14 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 			justify: typeof look.justify === "boolean" ? look.justify : d.look.justify,
 			paged: typeof look.paged === "boolean" ? look.paged : d.look.paged,
 			margin: num(look.margin, 0, 35, d.look.margin),
+		},
+		flowOn: typeof s.flowOn === "boolean" ? s.flowOn : d.flowOn,
+		flow: {
+			size: Math.round(num(flow.size, 10, 60, d.flow.size)),
+			font: typeof flow.font === "string" && !/[;{}<>]/.test(flow.font) ? flow.font : d.flow.font,
+			lineHeight: num(flow.lineHeight, 1, 3, d.flow.lineHeight),
+			width: flow.width === 0 ? 0 : num(flow.width, 20, 120, d.flow.width),
+			justify: typeof flow.justify === "boolean" ? flow.justify : d.flow.justify,
 		},
 		pdfZoom: num(s.pdfZoom, 0.4, 5, d.pdfZoom),
 		panel: typeof s.panel === "boolean" ? s.panel : d.panel,
