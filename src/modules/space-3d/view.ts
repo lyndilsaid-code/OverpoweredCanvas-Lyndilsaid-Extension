@@ -11,6 +11,7 @@
  * and both stop by themselves).
  */
 import { Component, setIcon, type App } from "obsidian";
+import { numberIn, textIn } from "../../core/canvas-modes";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -253,6 +254,26 @@ export class SpaceView {
 		this.reader?.unload();
 		this.owner.unload();
 		this.el.remove();
+	}
+
+	/** Where the eye is, to stand there again when the canvas reopens. */
+	place(): Record<string, unknown> {
+		return { focus: this.focus ?? "", here: this.here, cam: { ...this.cam, target: { ...this.cam.target } } };
+	}
+
+	showPlace(p: Record<string, unknown>): void {
+		const here = textIn(p.here);
+		const focus = textIn(p.focus);
+		if (here && this.inside?.sites.has(here)) this.enterRoom(here, false);
+		if (focus && this.placed.pos.has(focus)) this.focusOn(focus, false);
+		const cam = p.cam as Partial<Camera> | undefined;
+		const [yaw, pitch, dist, x, y, z] = [cam?.yaw, cam?.pitch, cam?.dist, cam?.target?.x, cam?.target?.y, cam?.target?.z].map((v) => numberIn(v));
+		// In a room that is gone, or on a card that is gone, the view stays where it opened.
+		if ((here && here !== this.here) || (focus && focus !== this.focus)) return;
+		if (yaw == null || pitch == null || dist == null || x == null || y == null || z == null) return;
+		this.cam = { ...this.cam, yaw, pitch, dist, target: { x, y, z } };
+		this.syncBar();
+		this.later();
 	}
 
 	close(): void {

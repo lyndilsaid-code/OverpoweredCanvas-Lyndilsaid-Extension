@@ -11,6 +11,7 @@
  * `rooms`; text is not edited here. Nothing runs while nothing moves.
  */
 import { setIcon, type App } from "obsidian";
+import { numberIn, textIn } from "../../core/canvas-modes";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -206,6 +207,25 @@ export class RoomsView {
 		this.scene.destroy();
 		this.opening?.scene.destroy();
 		this.el.remove();
+	}
+
+	/** The room and where one stands in it, to come back to when the canvas reopens. */
+	place(): Record<string, unknown> {
+		return { room: this.roomId, me: { ...this.me }, yaw: this.yaw, pitch: this.pitch };
+	}
+
+	showPlace(p: Record<string, unknown>): void {
+		const room = textIn(p.room);
+		if (!room || (room !== this.roomId && !(this.parent.has(room) && this.kidsOf(room).length))) return;
+		if (room !== this.roomId) this.enter(room, null, false);
+		const me = p.me as Partial<Vec3> | undefined;
+		const [x, y, z, yaw, pitch] = [me?.x, me?.y, me?.z, p.yaw, p.pitch].map((v) => numberIn(v));
+		if (x == null || y == null || z == null || yaw == null || pitch == null) return;
+		this.me = this.inRoom({ x, y, z });
+		this.yaw = yaw;
+		this.pitch = pitch;
+		this.fresh = false;
+		this.draw();
 	}
 
 	close(): void {

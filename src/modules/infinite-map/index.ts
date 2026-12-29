@@ -4,6 +4,7 @@
  * canvas, like the grid and the columns: everything it changes is written to the board.
  */
 import { Menu, Setting, setIcon, setTooltip } from "obsidian";
+import { canvasModes, textIn } from "../../core/canvas-modes";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -142,6 +143,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			for (const line of set.lines) line.remove();
 			for (const m of set.maps) m.destroy();
 			canvas.wrapperEl.removeClass("opc-imap-open");
+			canvasModes.changed(canvas);
 		};
 
 		const makeMap = (canvas: CanvasLike, at: string | null = null): InfiniteMap => {
@@ -218,12 +220,33 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 				set.maps.push(makeMap(canvas, at));
 				const kept = view === "cards" ? null : loadPanes(canvas);
 				if (kept) setLayout(canvas, kept.layout, kept.cams, kept.splits);
+				canvasModes.changed(canvas);
 			} catch (e) {
 				close(canvas);
 				canvas.wrapperEl.removeClass("opc-imap-open");
 				logError("infinite-map: open", e);
 			}
 		};
+
+		// The map, the table or one card at a time, with the card in hand and the place looked at.
+		ctx.register(
+			canvasModes.register({
+				id: "map",
+				rank: 1,
+				state: (canvas) => {
+					const m = activeOf(canvas);
+					return m ? { view: sets.get(canvas)!.view, card: m.cardInHand() ?? "", cam: m.camera() } : null;
+				},
+				open: (canvas, s) => {
+					const view: MapView = s.view === "table" || s.view === "cards" ? s.view : "map";
+					const card = textIn(s.card);
+					open(canvas, view, view === "cards" && card && canvas.nodes.has(card) ? card : null);
+					const set = sets.get(canvas);
+					const cam = s.cam as Partial<Camera> | undefined;
+					if (set && set.layout === "1" && view !== "cards" && textIn(cam?.anchor)) set.maps[0]?.showCamera(cam as Camera);
+				},
+			}),
+		);
 
 		/** Another view of the canvas instead of the one open now. */
 		const show = (canvas: CanvasLike, view: MapView, at: string | null = null) => {

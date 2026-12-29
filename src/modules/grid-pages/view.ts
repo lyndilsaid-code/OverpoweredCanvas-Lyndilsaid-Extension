@@ -11,6 +11,7 @@
  * A child grid dropped on its own cell shows inside it.
  */
 import { Menu, setIcon, type App } from "obsidian";
+import { numberIn, textIn } from "../../core/canvas-modes";
 import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { logTrace } from "../../core/log";
@@ -162,6 +163,24 @@ export class GridPagesView {
 		for (const v of this.views.values()) v.destroy();
 		this.views.clear();
 		this.el.remove();
+	}
+
+	/** The first card, the grid in use, the zoom and the part looked at. */
+	place(): Record<string, unknown> {
+		return { start: this.start ?? "", grid: this.active, zoom: this.zoom, x: this.scroller.scrollLeft / this.zoom, y: this.scroller.scrollTop / this.zoom };
+	}
+
+	showPlace(p: Record<string, unknown>): void {
+		const grid = textIn(p.grid);
+		if (grid && this.views.has(grid)) this.activate(grid);
+		const zoom = numberIn(p.zoom, ZOOM_MIN, ZOOM_MAX);
+		const x = numberIn(p.x);
+		const y = numberIn(p.y);
+		if (zoom === null || x === null || y === null) return;
+		this.zoom = zoom;
+		for (const v of this.views.values()) v.refresh();
+		this.layout();
+		this.scroller.scrollTo(x * zoom, y * zoom);
 	}
 
 	close(): void {

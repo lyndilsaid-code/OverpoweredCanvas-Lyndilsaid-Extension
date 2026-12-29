@@ -345,3 +345,34 @@ import { barButtonsModule } from "../../../src/modules/bar-buttons";
 	void barButtonsModule.enable(own);
 	document.body.classList.add("opc-mod-bar-buttons");
 };
+
+// Every view of a canvas as its real module opens it, and what view memory keeps of them (session 2 of the 29 Dec plan).
+import { canvasModes } from "../../../src/core/canvas-modes";
+import { viewMemory } from "../../../src/core/view-memory";
+import { infiniteMapModule } from "../../../src/modules/infinite-map/index";
+import { infinitePaperModule } from "../../../src/modules/infinite-paper/index";
+import { space3dModule } from "../../../src/modules/space-3d/index";
+import { flashcardsModule } from "../../../src/modules/flashcards/index";
+import { gridPagesModule } from "../../../src/modules/grid-pages/index";
+import { presentationModule } from "../../../src/modules/presentation/index";
+import { viewMemoryModule } from "../../../src/modules/view-memory/index";
+(window as any).enableModes = (path = "Map.canvas") => {
+	const store = ((window as any).kept ??= new Map<string, any>());
+	const app = withDeep({
+		vault: withDeep({ getName: () => "v", on: noop }),
+		workspace: withDeep({ on: noop, getLeavesOfType: () => [], trigger() {} }),
+		loadLocalStorage: (k: string) => store.get(k) ?? null,
+		saveLocalStorage: (k: string, v: any) => (v === null ? store.delete(k) : store.set(k, JSON.parse(JSON.stringify(v)))),
+	});
+	canvas.setReadonly ??= (v: boolean) => void (canvas.readonly = v);
+	canvas.view ??= {};
+	canvas.view.file = { path };
+	document.body.classList.add("opc-mod-presentation", "opc-mod-flashcards", "opc-mod-grid-pages", "opc-mod-space-3d", "opc-mod-infinite-map");
+	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
+	const extras: any = { register: noop, registerEvent: noop, registerInterval: noop, registerDomEvent: noop, addCommand: noop, onSettingsChange: noop, decorateNodes: noop, patch: noop, onCanvas: (f: any) => void f(canvas), canvases: () => [canvas], menus: withDeep({}) };
+	for (const m of [viewMemoryModule, infinitePaperModule, infiniteMapModule, space3dModule, flashcardsModule, gridPagesModule, presentationModule] as any[]) {
+		const own: any = new Proxy({ ...extras, app, moduleId: m.id, settings: structuredClone(m.defaultSettings), updateSettings: async (p: any) => void Object.assign(own.settings, p) }, { get: (o: any, k: string) => (k in o ? o[k] : ctx[k]) });
+		m.enable(own);
+	}
+	Object.assign(window as any, { canvasModes, viewMemory, readModes: () => canvasModes.read(canvas), openModes: (kept: any) => canvasModes.open(canvas, kept) });
+};

@@ -97,6 +97,7 @@ export async function run(page, h) {
 	if (dir(hd) !== dir(back)) return `hide only: the directions changed (${dir(back)} -> ${dir(hd)})`;
 	// The card menu path (no pen): show only this branch / the whole map.
 	await page.evaluate(() => window.imap.setSoloTool(false));
+	await h.wait(150);
 	if (ids(await shown(page)) !== "A,B,C,D,E,F") return "turning the tool off left the zoom on";
 	// Branch sizes from the bar: the whole map at 50% each level.
 	await page.evaluate(async () => {

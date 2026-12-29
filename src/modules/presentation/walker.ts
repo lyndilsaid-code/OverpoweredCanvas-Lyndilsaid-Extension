@@ -1,4 +1,5 @@
 import { Notice, setIcon, type EventRef } from "obsidian";
+import { canvasModes, numberIn, textIn } from "../../core/canvas-modes";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -596,6 +597,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		const node = canvas.nodes.get(walk.current);
 		if (node) canvas.selectOnly(node);
 		ctx.events.emit("map-walk-ended", canvas);
+		canvasModes.changed(canvas);
 	};
 
 	/** A view of the column view (one per pane): what the user does in it happens in its pane. */
@@ -705,6 +707,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		// The panes this note had last time on this device.
 		const kept = walk.columns ? loadPanes(canvas) : null;
 		if (kept) setLayout(canvas, kept.layout, kept.cards, kept.splits);
+		canvasModes.changed(canvas);
 	};
 
 	const start = (canvas: CanvasLike, from?: CanvasNodeLike, inColumns = false) => {
@@ -846,6 +849,22 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		go(canvas, walk, id);
 		if (inColumns) toggleColumns(canvas);
 	};
+	// Walking on the board itself is a moment's reading: only the column view is opened again.
+	ctx.register(
+		canvasModes.register({
+			id: "columns",
+			rank: 1,
+			state: (canvas) => {
+				const walk = walks.get(canvas);
+				return walk?.columns ? { card: walk.current, zoom: walk.columns.shownZoom() } : null;
+			},
+			open: (canvas, s) => {
+				start(canvas, canvas.nodes.get(textIn(s.card) ?? ""), true);
+				const zoom = numberIn(s.zoom, 0.05, 20);
+				if (zoom !== null) walks.get(canvas)?.columns?.showZoom(zoom);
+			},
+		}),
+	);
 
 	ctx.register(() => {
 		for (const canvas of [...walks.keys()]) stop(canvas);

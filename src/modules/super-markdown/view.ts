@@ -7,6 +7,7 @@ import { liveBox } from "./edit-box";
 import { Component, FileView, MarkdownRenderer, Notice, TFile, normalizePath, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
+import { viewMemory } from "../../core/view-memory";
 import { packedHost } from "../canvas-markdown/packed-view";
 import { looksPacked } from "./blocks";
 import { FontPickerModal } from "../text-align/fonts";
@@ -39,6 +40,7 @@ export function inkFolderOf(ctx: SmdCtx, ownSetting = true): string {
 export class SuperMdView extends FileView {
 	override navigation = true;
 	surface: MdSurface | null = null;
+	private placeOf = "";
 	private startCam: Partial<SmdCamera> | null = null;
 
 	constructor(
@@ -107,6 +109,7 @@ export class SuperMdView extends FileView {
 
 	override getState(): Record<string, unknown> {
 		const cam = this.surface?.cam;
+		this.keepPlace();
 		return { ...super.getState(), ...(cam ? { cam: { x: cam.x, y: cam.y, z: cam.z } } : {}) };
 	}
 
@@ -118,7 +121,7 @@ export class SuperMdView extends FileView {
 	override async onLoadFile(file: TFile): Promise<void> {
 		this.surface?.destroy();
 		this.names = null;
-		const surface = new MdSurface(this.contentEl, this.surfaceHost(), this.startCam);
+		const surface = new MdSurface(this.contentEl, this.surfaceHost(), this.startCam ?? viewMemory.note(file.path)?.cam ?? null);
 		this.startCam = null;
 		this.surface = surface;
 		try {
@@ -126,12 +129,21 @@ export class SuperMdView extends FileView {
 			surface.packed = await this.isPacked(file, text);
 			await surface.setText(text);
 			surface.setInk(await this.readInk(file));
+			this.placeOf = file.path;
 		} catch (error) {
 			logError("[overpowered-canvas] enhanced Markdown: could not open the note", error);
 		}
 	}
 
+	/** Where the sheets are, for the next time this note opens (also after closing its tab). */
+	private keepPlace(): void {
+		const cam = this.surface?.cam;
+		if (cam && this.file && this.placeOf === this.file.path) viewMemory.setNote(this.file.path, { cam: { x: cam.x, y: cam.y, z: cam.z } });
+	}
+
 	override async onUnloadFile(): Promise<void> {
+		this.keepPlace();
+		this.placeOf = "";
 		this.surface?.destroy();
 		this.surface = null;
 		this.contentEl.empty();

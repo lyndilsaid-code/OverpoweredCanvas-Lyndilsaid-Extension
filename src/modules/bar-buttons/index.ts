@@ -9,6 +9,8 @@ import { isNode } from "../../core/canvas-ui";
 import { barButtonsHost } from "./api";
 import { dragToOrder } from "./drag-order";
 import { OWN, ViewBars } from "./view-bar";
+import { HoldHelp, helpEntries, type HelpEntry } from "./help";
+import { LOCALES, type I18nKey } from "../../i18n";
 import { addSeen, BARS, buttonKeys, buttonLabel, customKey, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, itemTitle, MENU_KEYS, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type Bar, type BarButtonsSettings, type CustomButton, type MenuChoice, type MenuKey } from "./logic";
 
 type Ctx = ModuleContext<BarButtonsSettings>;
@@ -549,7 +551,7 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 	description: "barButtons.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus(), views: {} },
+	defaultSettings: { hidden: [], shown: [], custom: [], order: {}, menus: emptyMenus(), views: {}, families: true, holdHelp: true },
 	sanitizeSettings: (raw) => sanitizeBarSettings(raw),
 
 	enable(ctx) {
@@ -565,6 +567,12 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 			barButtonsHost.viewBar = null;
 		});
 		ctx.onSettingsChange(() => views.refresh());
+
+		// Holding a tool says what it does.
+		let entries: HelpEntry[] | null = null;
+		const helpKeys = (Object.keys(LOCALES.en) as I18nKey[]).filter((k) => k.startsWith("help."));
+		const help = new HoldHelp(window, ctx.t, () => (entries ??= helpEntries(helpKeys.map((k) => ({ label: ctx.t(k.slice(5) as I18nKey), help: ctx.t(k) })))), () => ctx.settings.holdHelp);
+		ctx.register(() => help.destroy());
 
 		// The right-click and ⋮ menus: where the choices apply, and the items taken off.
 		const syncScope = () => {
@@ -669,5 +677,13 @@ export const barButtonsModule = defineModule<BarButtonsSettings>({
 					else new Notice(ctx.t("barButtons.noCanvas"));
 				}),
 			);
+		new Setting(el)
+			.setName(ctx.t("barButtons.view.families"))
+			.setDesc(ctx.t("barButtons.view.families.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.families).onChange((families) => void ctx.updateSettings({ families })));
+		new Setting(el)
+			.setName(ctx.t("barButtons.hold.name"))
+			.setDesc(ctx.t("barButtons.hold.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.holdHelp).onChange((holdHelp) => void ctx.updateSettings({ holdHelp })));
 	},
 });

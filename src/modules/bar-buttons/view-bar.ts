@@ -8,15 +8,18 @@ import type { ModuleContext } from "../../core/module";
 import type { ViewBarOptions } from "./api";
 import { buttonLabel, orderOf, sortKeys, viewButtonKeys, viewChoice, type BarButtonsSettings, type ViewChoice } from "./logic";
 import { dragToOrder } from "./drag-order";
+import { FAMILIES, familiesOf, type Family } from "./families";
 
 type Ctx = ModuleContext<BarButtonsSettings>;
 
 const HIDDEN = "opc-bar-hidden";
 /** Our own two buttons: never listed, hidden or moved. */
 export const OWN = "opc-bar-own";
+/** Buttons shown by the button of their family. */
+const IN_FAMILY = "opc-bar-in-family";
 const FOLDED = "is-bar-folded";
 /** Parts of a bar that hold buttons; anything else in a bar stays as it is. */
-const BOXES = "[class*='-seg'], [class*='-tools']";
+const BOXES = "[class*='-seg'], [class*='-tools'], .opc-3d-variants";
 
 /** Buttons each bar has shown in this session: some come only with a card in hand. */
 const seen = new Map<string, Map<string, { label: string; icon: Element | null }>>();
@@ -80,12 +83,68 @@ export class ViewBars {
 		const parts = holder ? [holder] : edit ? [edit, fold] : [fold];
 		const spot = o.edge ?? "left";
 		let icon = "";
+		let panel: HTMLElement | null = null;
+		const closePanel = () => {
+			panel?.remove();
+			panel = null;
+			el.win.removeEventListener("pointerdown", outside, true);
+		};
+		const outside = (e: PointerEvent) => {
+			if (!panel?.contains(e.target as Node) && !(e.target as HTMLElement | null)?.closest?.(".opc-help")) closePanel();
+		};
+		/** The tools of a family, each with its name. A tap works as a tap on the button itself. */
+		const openPanel = (from: HTMLElement, members: () => HTMLElement[], title: string) => {
+			const again = panel?.dataset.family === from.dataset.family;
+			closePanel();
+			if (again) return;
+			panel = el.ownerDocument.body.createDiv({ cls: "opc-family-panel", attr: { role: "menu", "aria-label": title, "data-family": from.dataset.family ?? "" } });
+			panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+			panel.createDiv({ cls: "opc-family-title", text: title });
+			for (const b of members()) {
+				const item = panel.createEl("button", { cls: "opc-family-item", attr: { role: "menuitem", "aria-label": b.getAttribute("aria-label") ?? "" } });
+				const svg = b.querySelector("svg");
+				if (svg) item.appendChild(svg.cloneNode(true));
+				item.createSpan({ text: b.getAttribute("aria-label") ?? "" });
+				item.toggleClass("is-active", b.hasClass("is-active"));
+				(item as HTMLButtonElement).disabled = b.hasClass("is-disabled") || !!(b as HTMLButtonElement).disabled;
+				item.addEventListener("click", (e) => {
+					e.stopPropagation();
+					closePanel();
+					// Menus and panels it opens come where the family's button is.
+					const r = from.getBoundingClientRect();
+					const p = (b.offsetParent ?? el).getBoundingClientRect();
+					b.setCssStyles({ left: `${r.left - p.left}px`, top: `${r.top - p.top}px` });
+					b.click();
+				});
+			}
+			const r = from.getBoundingClientRect();
+			const { innerWidth: w, innerHeight: h } = el.win;
+			const pw = panel.offsetWidth;
+			const ph = panel.offsetHeight;
+			const below = r.bottom + 6 + ph <= h - 8;
+			panel.setCssStyles({ left: `${Math.max(8, Math.min(w - pw - 8, r.left + r.width / 2 - pw / 2))}px`, top: `${below ? r.bottom + 6 : Math.max(8, r.top - ph - 6)}px` });
+			el.win.addEventListener("pointerdown", outside, true);
+		};
+		const heads = new Map<string, HTMLElement>();
+		const headOf = (f: Family): HTMLElement => {
+			let b = heads.get(f.id);
+			if (!b) {
+				b = make("opc-bar-family", () => openPanel(b!, () => membersOf.get(f.id) ?? [], ctx.t(f.label)));
+				b.dataset.family = `${id}:${f.id}`;
+				setIcon(b, f.icon);
+				b.setAttribute("aria-label", ctx.t(f.label));
+				b.setAttribute("aria-haspopup", "menu");
+				heads.set(f.id, b);
+			}
+			return b;
+		};
+		const membersOf = new Map<string, HTMLElement[]>();
 
 		const bar = {
 			apply: () => {
 				const all = kids(el);
 				if (!all.length) {
-					for (const p of parts) p.remove();
+					for (const p of [...parts, ...heads.values()]) p.remove();
 					el.removeClass(FOLDED);
 					return;
 				}
@@ -111,7 +170,24 @@ export class ViewBars {
 					b.toggleClass(HIDDEN, k !== undefined && choice.hidden.includes(k));
 					b.style.order = choice.order ? String(k === undefined ? natural : orderOf(k, natural, choice.order)) : "";
 				});
-				for (const box of Array.from(el.querySelectorAll<HTMLElement>(BOXES))) box.toggleClass(HIDDEN, box.childElementCount > 0 && Array.from(box.children).every((c) => c.hasClass(HIDDEN)));
+				// Tools of one kind: only the button of their family shows (a tutorial shows them all).
+				const used = new Set<HTMLElement>();
+				const grouped = new Set<HTMLElement>();
+				if (ctx.settings.families && !tutorialOn()) {
+					const there = buttons.filter((b) => !b.hasClass(HIDDEN));
+					for (const { family, at } of familiesOf(id, there, (b, sel) => b.matches(sel))) {
+						const head = headOf(family);
+						const list = at.map((i) => there[i]!);
+						membersOf.set(family.id, list);
+						list.forEach((b) => grouped.add(b));
+						if (head.nextElementSibling !== list[0]) list[0]!.before(head);
+						head.style.order = list[0]!.style.order;
+						used.add(head);
+					}
+				}
+				for (const b of all) if (b.hasClass(IN_FAMILY) !== grouped.has(b)) b.toggleClass(IN_FAMILY, grouped.has(b));
+				for (const h of heads.values()) if (!used.has(h)) h.remove();
+				for (const box of Array.from(el.querySelectorAll<HTMLElement>(BOXES))) box.toggleClass(HIDDEN, box.childElementCount > 0 && Array.from(box.children).every((c) => c.hasClass(HIDDEN) || c.hasClass(IN_FAMILY)));
 			},
 		};
 		const observer = new MutationObserver(() => bar.apply());
@@ -121,11 +197,13 @@ export class ViewBars {
 		return () => {
 			observer.disconnect();
 			this.bars.delete(bar);
-			for (const p of parts) p.remove();
+			closePanel();
+			for (const p of [...parts, ...heads.values()]) p.remove();
 			el.removeClass(FOLDED);
 			el.removeClass("is-bar-ordered");
 			el.removeClass(`is-fold-${spot}`);
 			for (const b of Array.from(el.querySelectorAll<HTMLElement>(`.${HIDDEN}`))) b.removeClass(HIDDEN);
+			for (const b of Array.from(el.querySelectorAll<HTMLElement>(`.${IN_FAMILY}`))) b.removeClass(IN_FAMILY);
 		};
 	}
 }
@@ -160,6 +238,11 @@ export class ViewBarModal extends Modal {
 			return ctx.updateSettings({ views });
 		};
 		new Setting(contentEl).setDesc(ctx.t("barButtons.view.hint"));
+		if (id in FAMILIES)
+			new Setting(contentEl)
+				.setName(ctx.t("barButtons.view.families"))
+				.setDesc(ctx.t("barButtons.view.families.desc"))
+				.addToggle((t) => t.setValue(ctx.settings.families).onChange((families) => void ctx.updateSettings({ families })));
 		const known = seen.get(id) ?? new Map<string, { label: string; icon: Element | null }>();
 		const list = contentEl.createDiv({ cls: "opc-bars-list" });
 		for (const key of sortKeys([...new Set([...known.keys(), ...choice().hidden])], choice().order)) {

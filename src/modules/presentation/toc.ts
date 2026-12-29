@@ -1,4 +1,5 @@
 import { levelLayout } from "./level-layout";
+import { canvasModes, numberIn } from "../../core/canvas-modes";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -598,6 +599,23 @@ export class TocView {
 
 	isEditing(): boolean {
 		return !!this.editing;
+	}
+
+	/** The zoom and the part of the grid looked at. */
+	shownView(): { zoom: number; x: number; y: number } {
+		return { ...this.view };
+	}
+
+	/** Back at a zoom and place kept; out of sight there (another screen), the grid stays as it opened. */
+	showView(v: { zoom?: unknown; x?: unknown; y?: unknown } | undefined): void {
+		const [zoom, x, y] = [numberIn(v?.zoom, 0.01, 200), numberIn(v?.x), numberIn(v?.y)];
+		if (zoom === null || x === null || y === null) return;
+		const was = this.view;
+		this.view = { zoom, x, y };
+		this.applyView();
+		if (this.frameInSight()) return void this.el.toggleClass("is-zoomed", Math.abs(zoom - 1) > 0.01);
+		this.view = was;
+		this.applyView();
 	}
 
 	/** The level shown (its page and the card whose grid it is). */
@@ -4428,7 +4446,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 
 	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => showPanesMenu((k) => ctx.t(k), paneSets.get(canvas)?.layout ?? "1", at, (layout) => setLayout(canvas, layout));
 
-	const open = (canvas: CanvasLike, from?: CanvasNodeLike, kind: TocKind = "classic") => {
+	const open = (canvas: CanvasLike, from?: CanvasNodeLike, kind: TocKind = "classic", level?: string) => {
 		if (views.has(canvas)) return;
 		beforeOpen(canvas);
 		const page = pagesHost.api?.current(canvas) ?? "";
@@ -4441,6 +4459,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 			// A named group's box is shown inside its parent's frame.
 			for (let i = 0; parent && nameBox(canvas, parent) && i < 64; i++) parent = treeParent(nodes, edges, parent, new Map()) ?? "";
 		}
+		if (level && nodes.has(level)) parent = level;
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");
 		try {
@@ -4455,7 +4474,23 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		// The panes this note had last time (on this device), the first one at the level just opened.
 		const stored = loadPanes(canvas);
 		if (stored && stored.layout !== "1") setLayout(canvas, stored.layout, stored);
+		canvasModes.changed(canvas);
 	};
+	ctx.register(
+		canvasModes.register({
+			id: "grid",
+			rank: 1,
+			state: (canvas) => {
+				const v = activeOf(canvas);
+				return v ? { kind: v.kind, ...v.shownLevel(), view: v.shownView() } : null;
+			},
+			open: (canvas, s) => {
+				const parent = typeof s.parent === "string" ? s.parent : "";
+				open(canvas, undefined, s.kind === "zoom" ? "zoom" : "classic", parent && canvas.nodes.has(parent) ? parent : undefined);
+				if (!paneSets.has(canvas) && (!parent || canvas.nodes.has(parent))) views.get(canvas)?.showView(s.view as object | undefined);
+			},
+		}),
+	);
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
 	/** Session 10: the zoom grid on or off (the classic grid, if open, gives way to it). */
