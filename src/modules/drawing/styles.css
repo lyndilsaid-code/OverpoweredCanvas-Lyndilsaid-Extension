@@ -506,3 +506,7 @@ body.theme-dark.opc-mod-drawing .opc-ink-pen[style*="#1e1e1e"] .opc-ink-pen-line
 	line-height: 1.5;
 	resize: vertical;
 }
+
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink, svg.opc-ink-sample) .opc-ink-grain.is-default-ink {
+	filter: invert(1);
+}

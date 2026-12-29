@@ -37,7 +37,7 @@ import java.util.List;
  */
 final class PaperInk {
 	/** After a finger, the page glides on a little. */
-	private static final long FINGER_MS = 350;
+	private static final long FINGER_MS = 600;
 	/** A finger this soon after the pen is the hand that holds it. */
 	private static final long HAND_MS = 900;
 	/** The firmware reports a stroke well within this. */
@@ -67,7 +67,16 @@ final class PaperInk {
 	private boolean fast;
 	private float maxPressure = 4096;
 	private String error = "";
-	private String notes = "";
+	final InkLog log = new InkLog();
+	/** Age of the pen's positions when they reach the app; from the press to the firmware's word; between two positions. */
+	private final InkLog.Times late = new InkLog.Times();
+	private final InkLog.Times answer = new InkLog.Times();
+	private final InkLog.Times gap = new InkLog.Times();
+	private long penDownAt;
+	private long lastMove;
+	private int shown;
+	private int byPage;
+	private int quick;
 	/** Pen presses the page got from Android, and strokes the firmware read. */
 	private int seen;
 	private int seenAtStart;
@@ -77,9 +86,6 @@ final class PaperInk {
 	private int missed;
 	private int missedInRow;
 	private int opened;
-	private int moves;
-	private long lateSum;
-	private long lateMost;
 	private boolean replaying;
 	private final List<float[]> stroke = new ArrayList<>();
 
@@ -89,7 +95,7 @@ final class PaperInk {
 		this.page = page;
 		slop = 10 * context.getResources().getDisplayMetrics().density;
 		boox = force || OnyxInk.isBoox();
-		way = boox ? context.getSharedPreferences("ink", 0).getInt("way", 1) : 0;
+		way = boox ? context.getSharedPreferences("ink", 0).getInt("method", 1) : 0;
 		if (!boox) return;
 		guard("hidden api", () -> HiddenApiBypass.addHiddenApiExemptions(""));
 		guard("rx", () -> RxManager.Builder.initAppContext(context.getApplicationContext()));
@@ -97,9 +103,15 @@ final class PaperInk {
 			float max = EpdController.getMaxTouchPressure();
 			if (max > 1) maxPressure = max;
 		});
-		// The page's own changes come without the slow full refresh.
+		log.add("avvio, metodo " + way);
+		page.post(this::quietScreen);
+	}
+
+	/** The page's own changes come without the slow, flashing full refresh. */
+	private void quietScreen() {
 		guard("screen", () -> {
 			EpdController.setViewDefaultUpdateMode(page, UpdateMode.HAND_WRITING_REPAINT_MODE);
+			EpdController.setViewDefaultUpdateMode(over, UpdateMode.HAND_WRITING_REPAINT_MODE);
 			EpdController.enablePost(page, 1);
 		});
 	}
@@ -116,10 +128,12 @@ final class PaperInk {
 		return way;
 	}
 
-	/** Another way of doing the fast ink, kept for the next start. */
-	void setMethod(int next, String why) {
-		if (!boox || next == way) return;
-		notes += "Metodo " + way + " -> " + next + " (" + why + ")\n";
+	/** Another way of doing the fast ink; kept for the next start only when the person chose it. */
+	void setMethod(int next, boolean chosen) {
+		if (!boox) return;
+		if (chosen) context.getSharedPreferences("ink", 0).edit().putInt("method", next).apply();
+		if (next == way) return;
+		log.add("metodo " + way + " -> " + next + (chosen ? ", scelto a mano" : ", perché il Boox non disegnava"));
 		off();
 		guard("way", () -> {
 			if (helper != null) helper.closeRawDrawing();
@@ -127,18 +141,40 @@ final class PaperInk {
 		});
 		way = next;
 		missedInRow = 0;
-		context.getSharedPreferences("ink", 0).edit().putInt("way", next).apply();
 		apply();
 	}
 
-	/** What to look at when something is wrong. */
+	/** Why the page, and not the firmware, draws now. */
+	private String why() {
+		if (!boox) return "non è un Boox";
+		if (way == 0) return "inchiostro veloce spento";
+		if (state == null || !state.optBoolean("on")) return "la pagina non lo chiede: altro strumento, menu aperto o tratto troppo largo";
+		if (finger) return "un dito muoveva il foglio";
+		if (asleep) return "app in pausa";
+		return "in attesa di ripartire";
+	}
+
+	/** What was measured, what it probably means, and the last events. */
 	String report() {
-		return android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE
-				+ "\nTratti: pagina " + seen + ", Boox " + raw + ", solo Boox " + replayed + ", mancati " + missed
-				+ "\nInchiostro veloce acceso " + opened + " volte"
-				+ "\nRitardo della penna: medio " + (moves == 0 ? 0 : lateSum / moves) + " ms, massimo " + lateMost + " ms"
-				+ "\nErrori: " + (error.isEmpty() ? "nessuno" : error)
-				+ (notes.isEmpty() ? "" : "\n" + notes.trim());
+		StringBuilder b = new StringBuilder();
+		b.append("Dispositivo: ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(", ").append(android.os.Build.DISPLAY);
+		b.append("\nMetodo in uso: ").append(way == 0 ? "spento (disegna la pagina)" : way == 1 ? "1 (Boox, lettore completo)" : "2 (Boox, solo firmware)").append(live ? ", acceso ora" : ", non acceso ora: " + why());
+		b.append("\n\nTRATTI\nPenna appoggiata: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed);
+		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
+		b.append("\nRitardo delle posizioni della penna: ").append(late);
+		b.append("\nDistanza tra due posizioni: ").append(gap);
+		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPassaggi a schermo rapido e ritorno: ").append(quick);
+		b.append("\n\nPOSSIBILI CAUSE");
+		int causes = b.length();
+		if (boox && way > 0 && seen > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
+		if (boox && way == 0) b.append("\n- L'inchiostro veloce è spento.");
+		if (raw > 0 && missed * 10 > raw) b.append("\n- Il Boox salta più di un tratto su dieci: quelli compaiono in ritardo.");
+		if (raw > 0 && byPage * 5 > raw) b.append("\n- Molti tratti iniziano mentre l'inchiostro veloce è spento: vedi il motivo negli eventi.");
+		if (late.count() > 0 && late.share(0.95) > 25) b.append("\n- Le posizioni della penna arrivano tardi all'app: il tablet o la pagina sono occupati.");
+		if (gap.count() > 0 && gap.share(0.99) > 40) b.append("\n- Ci sono pause tra le posizioni della penna: tratto a scatti.");
+		if (!error.isEmpty()) b.append("\n- Errori del Boox: ").append(error);
+		if (b.length() == causes) b.append("\n- Nessuna trovata in queste misure.");
+		return b.toString();
 	}
 
 	/** What the page asks for (ink-bridge.ts). */
@@ -194,6 +230,7 @@ final class PaperInk {
 			on = true;
 			live = true;
 			opened++;
+			log.add("inchiostro veloce acceso: " + state);
 		});
 	}
 
@@ -201,6 +238,7 @@ final class PaperInk {
 		live = false;
 		if (!on) return;
 		on = false;
+		log.add("inchiostro veloce spento" + (finger ? ": dito sul foglio" : asleep ? ": app in pausa" : ""));
 		guard("off", () -> {
 			helper.setRawDrawingEnabled(false);
 			helper.closeRawDrawing();
@@ -211,8 +249,9 @@ final class PaperInk {
 
 	private static int style(String pen) {
 		switch (pen) {
-			case "ballpoint":
 			case "pencil":
+				return TouchHelper.STROKE_STYLE_CHARCOAL_V2;
+			case "ballpoint":
 				return TouchHelper.STROKE_STYLE_PENCIL;
 			case "marker":
 				return TouchHelper.STROKE_STYLE_MARKER;
@@ -236,6 +275,8 @@ final class PaperInk {
 	/** Shows the page as it is now, and goes on with the fast ink after. */
 	void refresh() {
 		if (!on) return;
+		shown++;
+		log.add("pagina mostrata dopo un pulsante");
 		live = false;
 		guard("show", () -> helper.setRawDrawingEnabled(false));
 		page.invalidate();
@@ -289,15 +330,23 @@ final class PaperInk {
 		if (isPen(e)) {
 			lastPen = now;
 			if (!replaying && action == MotionEvent.ACTION_MOVE) {
-				long late = now - e.getEventTime();
-				moves++;
-				lateSum += late;
-				lateMost = Math.max(lateMost, late);
+				late.add(now - e.getEventTime());
+				if (lastMove > 0) {
+					gap.add(now - lastMove);
+					if (now - lastMove > 60) log.add("penna ferma " + (now - lastMove) + " ms durante un tratto");
+				}
+				lastMove = now;
 			}
 			if (action == MotionEvent.ACTION_DOWN) {
 				penStarts();
 				if (!replaying) {
 					seen++;
+					penDownAt = now;
+					lastMove = 0;
+					if (!live) {
+						byPage++;
+						log.add("tratto disegnato dalla pagina (" + why() + ")");
+					}
 					if (live) main.postDelayed(() -> checkDrawn(now), MISSED_MS);
 				}
 			}
@@ -329,6 +378,7 @@ final class PaperInk {
 			return;
 		}
 		missed++;
+		log.add("tratto non disegnato dal Boox: lo mostra la pagina");
 		missedInRow++;
 		live = false;
 		guard("missed", () -> helper.setRawDrawingEnabled(false));
@@ -336,7 +386,7 @@ final class PaperInk {
 		main.removeCallbacks(again);
 		main.postDelayed(again, SHOW_MS);
 		if (missedInRow >= 4) main.postDelayed(() -> {
-			if (!penDown) setMethod(way == 1 ? 2 : 0, "il Boox non disegnava");
+			if (!penDown) setMethod(way == 1 ? 2 : 0, false);
 		}, 700);
 	}
 
@@ -352,6 +402,8 @@ final class PaperInk {
 	private void setFast(boolean want) {
 		if (fast == want) return;
 		fast = want;
+		if (want) quick++;
+		log.add(want ? "schermo rapido: il foglio si muove" : "schermo normale");
 		guard("fast " + want, () -> {
 			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
 			else EpdController.clearTransientUpdate(true);
@@ -367,7 +419,10 @@ final class PaperInk {
 			main.removeCallbacksAndMessages(null);
 			setFast(false);
 			off();
-		} else if (boox) apply();
+		} else if (boox) {
+			quietScreen();
+			apply();
+		}
 	}
 
 	void close() {
@@ -420,6 +475,7 @@ final class PaperInk {
 			main.post(() -> {
 				raw++;
 				rawAt = SystemClock.uptimeMillis();
+				if (penDown && rawAt - penDownAt < 1000) answer.add(rawAt - penDownAt);
 				stroke.clear();
 				seenAtStart = penDown ? seen - 1 : seen;
 				penStarts();
@@ -472,6 +528,7 @@ final class PaperInk {
 		} catch (Throwable t) {
 			Log.w(PaperActivity.TAG, what, t);
 			String line = what + ": " + t.getClass().getSimpleName() + " " + t.getMessage();
+			log.add("errore " + line);
 			if (!error.contains(line) && error.length() < 400) error += line + "; ";
 		}
 	}

@@ -213,6 +213,7 @@ const stroke: Sanitizer<Stroke> = (raw) => {
 			smoothing: unit,
 			locked: bool,
 			uniform: bool,
+			grain: inRange(1e-4, 1000),
 			pts: flatTuples(3),
 			tilt: flatTuples(2),
 		},

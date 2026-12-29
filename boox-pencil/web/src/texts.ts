@@ -30,13 +30,13 @@ const en = {
 	failSave: "The sheet could not be saved on the tablet. Free some space.",
 	failOpen: "This file is not a canvas note.",
 	linked: "in Obsidian: {name}",
-	check: "Speed on this Boox",
-	checkText: "Write a few strokes, move a sheet, then come back here and take a photo.",
+	check: "Diagnostics",
+	checkText: "Write and move a sheet as usual, then share the log: it tells which method drew, the delays and their likely causes.",
+	shareLog: "Share the log",
 	inkWay: "Fast ink",
 	way1: "Way 1",
 	way2: "Way 2",
 	way0: "Off",
-	frames: "Sheet drawn: {n} times, {ms} ms on average, longest {max} ms",
 	elsewhere: "“{name}” is another note of Obsidian: open it from the list of sheets.",
 };
 const it: typeof en = {
@@ -70,13 +70,13 @@ const it: typeof en = {
 	failSave: "Non sono riuscito a salvare il foglio sul tablet. Libera un po' di spazio.",
 	failOpen: "Questo file non è una nota canvas.",
 	linked: "in Obsidian: {name}",
-	check: "Velocità su questo Boox",
-	checkText: "Fai qualche tratto, sposta un foglio, poi torna qui e fai una foto.",
+	check: "Diagnosi",
+	checkText: "Scrivi e sposta un foglio come al solito, poi condividi il log: dice con quale metodo si è scritto, i ritardi e le possibili cause.",
+	shareLog: "Condividi il log",
 	inkWay: "Inchiostro veloce",
 	way1: "Metodo 1",
 	way2: "Metodo 2",
 	way0: "Spento",
-	frames: "Foglio ridisegnato: {n} volte, in media {ms} ms, il più lento {max} ms",
 	elsewhere: "“{name}” è un'altra nota di Obsidian: aprila dall'elenco dei fogli.",
 };
 const table = navigator.language.toLowerCase().startsWith("it") ? it : en;

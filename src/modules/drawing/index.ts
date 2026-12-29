@@ -17,6 +17,8 @@ import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStr
 import { renderInk } from "./render";
 import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, upgradeBar, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError, logTrace } from "../../core/log";
+import { grainAreas } from "../../geometry/grain";
+import { GrainSvg } from "./grain";
 import { inkHost, type InkSurface } from "./api";
 import { enableInkTools } from "./ink-tools";
 import { enableEmbed } from "./embed";
@@ -490,9 +492,16 @@ class InkSession {
 	 * another card of another view: the copy doesn't follow the preview).
 	 */
 	private holdUntilSettled(): void {
+		// The pencil's drawing goes with it: the next stroke starts one of its own.
+		this.grain?.el.addClass("opc-ink-live");
+		this.grain = null;
 		const live = Array.from(this.layer.querySelectorAll(".opc-ink-live"));
 		const parent = this.preview.parentElement;
-		if (!live.length || !parent) return;
+		if (!live.length || !parent) {
+			// Shown elsewhere (a Boox's own ink): the surface still does what follows a stroke.
+			void this.surface.settled?.();
+			return;
+		}
 		const ghost = this.preview.cloneNode(false) as SVGSVGElement;
 		ghost.addClass("opc-ink-settling");
 		const layer = this.layer.cloneNode(false) as SVGGElement;
@@ -581,9 +590,17 @@ class InkSession {
 		return { ...r, box: { minX: a.x, minY: a.y, maxX: b.x, maxY: b.y } };
 	}
 
+	/** The pencil under the pen, kept while it moves. */
+	private grain: GrainSvg | null = null;
+
 	private drawPreview(): void {
 		const cur = this.current;
 		this.layer.querySelectorAll(".opc-ink-live").forEach((el) => el.remove());
+		const pencil = cur?.mode === "draw" && this.tool === "pencil" && !cur.recognized && !inkHost.shownElsewhere?.();
+		if (!pencil) {
+			this.grain?.el.remove();
+			this.grain = null;
+		}
 		if (!cur) return;
 		const s = this.ctx.settings;
 		if (cur.mode === "lasso") {
@@ -611,11 +628,23 @@ class InkSession {
 		}
 		if (inkHost.shownElsewhere?.()) return;
 		const tool = this.tool as PenTool;
+		if (pencil) {
+			const k = this.layerScale();
+			const pts = cur.points.map((p) => ({ ...p, ...this.toLayer(p) }));
+			this.grain ??= new GrainSvg(this.layer);
+			this.grain.set(grainAreas(pts, this.size(tool) / k, s.smoothing, !s.pressure), s.color, this.grainSize() / k, pts[0]!.x, pts[0]!.y);
+			return;
+		}
 		const path = this.layer.createSvg("path", { cls: tool === "highlighter" ? ["opc-ink-live", "is-highlighter"] : "opc-ink-live" });
 		const ls = this.layerScale();
 		path.setAttribute("d", strokePath(cur.points.map((p) => ({ ...p, ...this.toLayer(p) })), tool, this.size(tool) / ls, s.smoothing, !s.pressure));
 		path.setAttribute("fill", s.color);
 		path.style.opacity = tool === "highlighter" ? "0.35" : tool === "pencil" ? "0.85" : "1";
+	}
+
+	/** One point of the paper is one pixel of the screen at the zoom the stroke is drawn at (board units). */
+	private grainSize(): number {
+		return 1 / (this.surface.scale() * (this.surface.host.win.devicePixelRatio || 1));
 	}
 
 	// ---------- committing ----------
@@ -656,7 +685,7 @@ class InkSession {
 		const tool = this.tool as PenTool;
 		if (recognized) return this.commitShape(recognized);
 		if (points.length === 1) points.push({ ...points[0]!, x: points[0]!.x + 0.1 });
-		const style = { tool, color: s.color, size: this.size(tool), smoothing: s.smoothing, uniform: !s.pressure };
+		const style = { tool, color: s.color, size: this.size(tool), smoothing: s.smoothing, uniform: !s.pressure, ...(tool === "pencil" ? { grain: this.grainSize() } : {}) };
 		const box = bounds(points, style.size);
 		// Drawn on a card: the stroke sticks to it, in that card's own ink.
 		const own = this.surface.card?.() ?? null;
@@ -667,7 +696,7 @@ class InkSession {
 			// Each stroke is its own drawing, unless strokes are set to join the drawing nearby.
 			// Ink drawn at another zoom joins only ink of the same scale.
 			const k = this.inkScale();
-			const stored = { ...style, size: style.size / k };
+			const stored = { ...style, size: style.size / k, ...(style.grain ? { grain: Number((style.grain / k).toPrecision(4)) } : {}) };
 			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k) : [];
 			const carrier = this.lastCarrier && near.includes(this.lastCarrier) ? this.lastCarrier : near.sort((a, b) => b.zIndex - a.zIndex)[0];
 			const id = randomId(8);

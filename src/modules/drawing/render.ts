@@ -3,7 +3,9 @@ import type { OpcNode, Stroke } from "../../data/schema";
 import { strokePath, unpack } from "../../geometry/ink";
 import type { CanvasNodeLike } from "../../internals/types";
 import { carrierFrame } from "./carriers";
+import { GrainSvg } from "./grain";
 
+const grains = new WeakMap<Element, { svg: GrainSvg; of?: Stroke }>();
 const pathCache = new WeakMap<Stroke, string>();
 
 export function strokeD(s: Stroke): string {
@@ -42,18 +44,37 @@ export function renderInk(node: CanvasNodeLike, strokes: Stroke[] | undefined, s
 	const off: [number, number] = f ? [f.x - node.x, f.y - node.y] : (scaled?.inkOffset ?? [0, 0]);
 	svg.setAttribute("viewBox", `${-off[0] / k} ${-off[1] / k} ${(view?.width ?? node.width) / k} ${(view?.height ?? node.height) / k}`);
 	svg.setAttribute("preserveAspectRatio", "none");
-	const existing = new Map<string, SVGPathElement>();
-	for (const p of Array.from(svg.children) as SVGPathElement[]) existing.set(p.dataset.id ?? "", p);
+	const existing = new Map<string, SVGElement>();
+	for (const p of Array.from(svg.children) as SVGElement[]) existing.set(p.dataset.id ?? "", p);
 	const keep = new Set<string>();
 	strokes.forEach((s, i) => {
 		keep.add(s.id);
 		let path = existing.get(s.id);
+		if (path && !!s.grain !== grains.has(path)) {
+			path.remove();
+			path = undefined;
+		}
 		if (!path) {
-			path = createSvg("path");
+			if (s.grain) {
+				const grain = new GrainSvg(svg);
+				path = grain.el;
+				grains.set(path, { svg: grain });
+			} else path = createSvg("path");
 			path.dataset.id = s.id;
 		}
 		// Keep document order = stroke order.
 		if (svg.children[i] !== path) svg.insertBefore(path, svg.children[i] ?? null);
+		const grain = grains.get(path);
+		if (grain) {
+			if (grain.of !== s) grain.svg.stroke(s);
+			grain.of = s;
+			path.style.opacity = String(s.opacity ?? 1);
+			path.querySelectorAll("path").forEach((p) => {
+				p.classList.toggle("is-selected", selected.has(s.id));
+				p.classList.toggle("is-locked", !!s.locked);
+			});
+			return;
+		}
 		const d = strokeD(s);
 		if (path.getAttribute("d") !== d) path.setAttribute("d", d);
 		path.setAttribute("fill", s.color);

@@ -196,6 +196,8 @@ export interface Stroke {
 	locked?: boolean;
 	/** Drawn without pressure sensitivity: the same width all along. */
 	uniform?: boolean;
+	/** Pencil with grain: side of one point of the paper, stored units. Absent: the plain pencil of older drawings. */
+	grain?: number;
 	/** Flat [x, y, pressure, x, y, pressure, …] relative to the carrier node, rounded. */
 	pts: number[];
 	/** Optional flat [tiltX, tiltY, …], one pair per point. */

@@ -838,7 +838,7 @@ thickness and arrowheads, routing (curved, straight, right-angle, A\* around car
 highlight / select connected edges, draggable bend points and labels.
 
 **Drawing** — pen, fountain pen (the line swells with pressure and direction, like a nib), ballpoint
-(an even, thin line), pencil, marker and highlighter with pressure and tilt (perfect-freehand),
+(an even, thin line), pencil (with the grain of the paper: pressing darkens it, tilting shades with its side; pencil strokes drawn before keep their look), marker and highlighter with pressure and tilt (perfect-freehand),
 palm rejection (a resting palm never draws or moves the board under the pen, also between two words and with
 Scribble on; a pinch right after writing still zooms), palm navigation and a drag button, the pen's eraser end, whole-stroke and partial eraser, lasso to
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
