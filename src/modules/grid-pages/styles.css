@@ -210,6 +210,29 @@ body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell.has-fill {
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell:is(.has-color, .has-fill) > .opc-toc-card {
 	background: none;
 }
+/* All the cards of a grid in its color, faintly (29 Dec), or without any color. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-grid .opc-toc-sheet {
+	--opc-cell-bg: color-mix(in srgb, var(--opc-zg-own, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-none .opc-toc-sheet {
+	--opc-cell-bg: var(--background-primary);
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none) .opc-toc-cell.opc-toc-cell {
+	background-color: var(--opc-cell-bg);
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none, .is-look-colors) .opc-toc-card.opc-toc-card {
+	background-color: transparent;
+}
+/* Groups by color win over their cards' own. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) calc(var(--opc-zg-strength, 12%) + 8%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp-panel {
+	z-index: 97;
+}
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-picked-grid {
 	outline: 3px solid var(--interactive-accent);
 	outline-offset: 3px;

@@ -153,6 +153,12 @@ as the mother grid is drawn, and never run over a grid or each other. **Into the
 inside its cell. The lasso around several grids makes them bigger or smaller together, or their lines thicker;
 around cards it sizes the cards. Grids higher up have thicker lines, and groups thinner ones than their grid
 (**Size and lines** on a title; the default is in Settings → Grid pages). Places are saved with the map.
+A card dropped on another goes below it, in a group with it; with **Cards share a cell without a group** on, it shares
+the cell and no group is made, unless it is dropped on the group sign at the card's right. (The zoom grid has the same
+choice in its options, and on every view a card added to a card to make a group goes below it.) Lines go from thick to
+thin: cells, group, sub-group, card, and a sub-group's outline stays inside its group's. **Look of the grids** offers
+other looks: one faint color for all the cards of a grid with lines to match, no color, groups filled with their color
+with or without an outline, how strong the colors are, and the lines' thickness, style and color.
 The sheets are those of handwriting: **Page size, squares and colors** sets their size and direction, squares, lines or
 dots with their color and the color around them; **One page at a time** shows a single sheet, turned with the arrows;
 **Center the page** shows all of it (again: as wide as the view). The zoom has no practical limit, so tiny grids can be
@@ -1105,7 +1111,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
-| (none: drag / tap) | Grid pages: drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, the lasso picks grids or cards to size together, a grid's corner sizes it, the pen writes on cells and on the page, Page Up / Page Down or the arrows at the bottom turn the page, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
+| (none: drag / tap) | Grid pages: drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, onto a card = below it (group sign = a group, card elsewhere = same cell when that is on), the lasso picks grids or cards to size together, a grid's corner sizes it, the pen writes on cells and on the page, Page Up / Page Down or the arrows at the bottom turn the page, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
 | Drag, Shift+drag, wheel | 3D view, grid from above and table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |

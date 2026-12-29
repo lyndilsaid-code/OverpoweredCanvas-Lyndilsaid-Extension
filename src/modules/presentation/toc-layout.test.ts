@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, readingOrder, frameLine, groupCells, type TocArrangement } from "./toc-layout";
+import { sharesCell, cardsOf, findSub, groupsAround, isGroup, levelCells, moveIn, namedGroups, parentsIn, placeNamed, setGroupName, normalize, recolor, restyle, simpleArrangement, styleOfGroup, subGroupsOf, ungroup, withoutCells, isSep, insertCells, framedRows, frameOfDrop, withFrame, readingOrder, frameLine, groupCells, type TocArrangement } from "./toc-layout";
 
 const kids = ["B", "C", "D", "E", "F"];
 const shape = (arr: TocArrangement) => arr.rows.map((row) => row.map((b) => b.tree));
 
 describe("table of contents arrangement", () => {
+	it("cards sharing a cell are no group, until one is made of them", () => {
+		const own: TocArrangement = { rows: [["A", "B", "C", "D"].map((c) => ({ id: `b${c}`, tree: c }))] };
+		const kids = ["A", "B", "C", "D"];
+		let arr = moveIn(own, { kind: "card", card: "B" }, { kind: "cell", card: "A", side: "bottom", plain: true }, kids, "n1");
+		let b = arr.rows[0]![0]!;
+		expect(b).toMatchObject({ plain: true, tree: { dir: "col", items: ["A", "B"] } });
+		expect(b.color).toBeUndefined();
+		expect(groupsAround(arr, "A")).toEqual([]);
+		expect(sharesCell(b, "A")).toBe(true);
+		arr = moveIn(arr, { kind: "card", card: "C" }, { kind: "sub", card: "A", side: "bottom" }, kids, "n2");
+		b = arr.rows[0]![0]!;
+		expect(groupsAround(arr, "A")).toEqual(["n2"]);
+		expect(sharesCell(b, "A")).toBe(false);
+		expect(sharesCell(b, "B")).toBe(true);
+	});
+
 	it("lays the simple grid out in rows of N", () => {
 		expect(shape(simpleArrangement(["a", "b", "c", "d", "e", "f", "g"], 3))).toEqual([["a", "b", "c"], ["d", "e", "f"], ["g"]]);
 		expect(shape(simpleArrangement([], 3))).toEqual([]);

@@ -30,8 +30,8 @@ const DEFAULTS: NamedGroupsSettings = { defaultName: "■" };
 function unnamed(arr: TocArrangement, isBox: (id: string) => boolean): { id: string; cells: string[] }[] {
 	const out: { id: string; cells: string[] }[] = [];
 	for (const block of arr.rows.flat()) {
-		if (isGroup(block) && !(block.card && isBox(block.card))) out.push({ id: block.id, cells: cardsOf(block.tree) });
-		for (const split of subGroupsOf(block.tree)) if (split.group && !(split.group.card && isBox(split.group.card))) out.push({ id: split.group.id, cells: cardsOf(split) });
+		if (isGroup(block) && !block.plain && !(block.card && isBox(block.card))) out.push({ id: block.id, cells: cardsOf(block.tree) });
+		for (const split of subGroupsOf(block.tree)) if (split.group && !split.group.plain && !(split.group.card && isBox(split.group.card))) out.push({ id: split.group.id, cells: cardsOf(split) });
 	}
 	return out;
 }

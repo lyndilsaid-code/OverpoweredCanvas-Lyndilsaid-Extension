@@ -2,11 +2,9 @@ import { Setting } from "obsidian";
 import { canvasModes, textIn } from "../../core/canvas-modes";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
-import { mergeWithDefaults } from "../../settings/settings";
 import { isPrivatePage, SHEET_INK_PAGE } from "../pages/api";
-import { GridPagesView, type GridPagesOptions } from "./view";
-
-const DEFAULTS: GridPagesOptions = { border: 2 };
+import { GRID_PAGES_DEFAULTS as DEFAULTS, readGridPages, type GridPagesOptions } from "./look";
+import { GridPagesView } from "./view";
 
 /**
  * Grid pages (23 Dec spec, session 14): the map as grids placed by hand on sheets or one endless
@@ -20,11 +18,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 	defaultEnabled: true,
 	defaultSettings: DEFAULTS,
 	dependsOn: ["presentation"],
-	sanitizeSettings: (raw, defaults) => {
-		const s = mergeWithDefaults(raw, defaults);
-		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
-		return { border: num(s.border, 1, 12, defaults.border) };
-	},
+	sanitizeSettings: (raw) => readGridPages(raw),
 
 	enable(ctx) {
 		const open = new Map<CanvasLike, GridPagesView>();
@@ -33,7 +27,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 			const view = new GridPagesView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, () => {
 				open.delete(canvas);
 				canvasModes.changed(canvas);
-			}, start);
+			}, start, (patch) => void ctx.updateSettings(patch));
 			open.set(canvas, view);
 			canvasModes.changed(canvas);
 			return view;

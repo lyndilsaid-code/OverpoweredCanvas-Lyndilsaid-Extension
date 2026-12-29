@@ -31,8 +31,11 @@ export const ZG_DEFAULTS: Required<ZoomGridOptions> = {
 	clear: true,
 	table: true,
 	tapIn: true,
+	loose: false,
+	groupFill: false,
+	strength: 12,
 };
-export const ZG_LIMITS = { line: [1, 12], groupLine: [1, 12], per: [1, 12], threshold: [0.4, 4] } as const;
+export const ZG_LIMITS = { line: [1, 12], groupLine: [1, 12], per: [1, 12], threshold: [0.4, 4], strength: [4, 50] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
 export function readZoomGrid(raw: Partial<Record<keyof ZoomGridOptions, unknown>> | undefined): Required<ZoomGridOptions> {
@@ -59,6 +62,9 @@ export function readZoomGrid(raw: Partial<Record<keyof ZoomGridOptions, unknown>
 		clear: yes(r.clear, d.clear),
 		table: yes(r.table, d.table),
 		tapIn: yes(r.tapIn, d.tapIn),
+		loose: yes(r.loose, d.loose),
+		groupFill: yes(r.groupFill, d.groupFill),
+		strength: num(r.strength, ZG_LIMITS.strength, d.strength),
 	};
 }
 
@@ -82,7 +88,7 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 	const { press } = panel;
 	const title = (key: Key, info?: Key) => panel.title(t(key), info && t(info));
 	const choices = (items: { id: string; icon: string; key: Key; on: boolean; patch: Partial<ZoomGridOptions> }[]) => panel.choices(items.map((it) => ({ id: it.id, icon: it.icon, label: t(it.key), on: it.on, run: () => change(it.patch) })));
-	const slider = (id: "line" | "groupLine" | "per" | "threshold", key: Key, step: number, show: (v: number) => string) => {
+	const slider = (id: "line" | "groupLine" | "per" | "threshold" | "strength", key: Key, step: number, show: (v: number) => string) => {
 		const [min, max] = ZG_LIMITS[id];
 		panel.slider({ id, label: t(key), min, max, step, value: z[id], show, change: (v) => change({ [id]: v }) });
 	};
@@ -165,12 +171,19 @@ export function renderZoomPanel(el: HTMLElement, host: ZoomPanelHost): void {
 
 	title("presentation.zoomGrid.look");
 	choices([
-		{ id: "frames", icon: "square-dashed", key: "presentation.zoomGrid.frames", on: z.groupLook === "frames", patch: { groupLook: "frames" } },
+		{ id: "frames", icon: "square-dashed", key: "presentation.zoomGrid.frames", on: z.groupLook === "frames" && !z.groupFill, patch: { groupLook: "frames", groupFill: false } },
+		{ id: "both", icon: "palette", key: "presentation.zoomGrid.both", on: z.groupLook === "frames" && z.groupFill, patch: { groupLook: "frames", groupFill: true } },
 		{ id: "fill", icon: "paint-bucket", key: "presentation.zoomGrid.fill", on: z.groupLook === "colors" && z.paint === "fill", patch: { groupLook: "colors", paint: "fill" } },
 		{ id: "text", icon: "baseline", key: "presentation.zoomGrid.text", on: z.groupLook === "colors" && z.paint === "text", patch: { groupLook: "colors", paint: "text" } },
 	]);
 	// In the table look a group's line always follows the cells' (thinner than it).
 	if (z.groupLook === "frames" && !z.table) slider("groupLine", "presentation.zoomGrid.groupLine", 1, (v) => `${v} px`);
+	if (z.groupLook === "frames" && z.groupFill) slider("strength", "presentation.zoomGrid.strength", 2, (v) => `${v}%`);
+	title("presentation.zoomGrid.loose", "presentation.zoomGrid.loose.info");
+	choices([
+		{ id: "loose-off", icon: "group", key: "presentation.zoomGrid.loose.off", on: !z.loose, patch: { loose: false } },
+		{ id: "loose", icon: "square", key: "presentation.zoomGrid.loose.on", on: z.loose, patch: { loose: true } },
+	]);
 	title("presentation.zoomGrid.arrange", "presentation.zoomGrid.order.desc");
 	choices([
 		{ id: "rows", icon: "rows-3", key: "presentation.zoomGrid.order.rows", on: z.order === "rows", patch: { order: "rows" } },

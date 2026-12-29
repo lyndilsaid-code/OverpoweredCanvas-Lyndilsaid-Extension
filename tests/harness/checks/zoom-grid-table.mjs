@@ -48,10 +48,10 @@ export async function run(page, h) {
 		const sheet = q(".opc-toc-sheet").getBoundingClientRect();
 		const last = cell.getBoundingClientRect();
 		const z = window.grid.view.zoom;
-		return { edge: px(q(".opc-toc-sheet"), "::after"), cell: px(cell), groupCell: px(group), group: px(group, "::before"), inner: px(q('.opc-toc-cell[data-id="B"]')), over: [(sheet.right - last.right) / z, (sheet.bottom - last.bottom) / z], color: getComputedStyle(group, "::before").borderLeftColor };
+		return { edge: px(q(".opc-toc-sheet"), "::after"), cell: px(cell), groupCell: px(group), group: px(group, "::before"), inner: px(q('.opc-toc-cell[data-id="A"]')), sub: px(q('.opc-toc-cell[data-id="B"]')), over: [(sheet.right - last.right) / z, (sheet.bottom - last.bottom) / z], color: getComputedStyle(group, "::before").borderLeftColor };
 	});
 	if (first.edge !== first.cell || first.groupCell !== first.cell) return `lines of one box differ: ${JSON.stringify(first)}`;
-	if (!(first.group < first.cell) || first.inner !== first.group) return `the group's outline and divisions should be alike and thinner than the cells' lines: ${JSON.stringify(first)}`;
+	if (!(first.group < first.cell) || first.inner !== first.group || !(first.sub < first.group && first.sub > 0)) return `the group's outline and divisions should be alike and thinner than the cells' lines, a sub-group's thinner still: ${JSON.stringify(first)}`;
 	if (first.color !== "rgb(224, 49, 49)") return `the group lost its color: ${first.color}`;
 	if (first.over.some((d) => Math.abs(d) > 0.6)) return `the last cell's line and the box's are two lines: ${first.over.join()}`;
 	await press(card("A"));
