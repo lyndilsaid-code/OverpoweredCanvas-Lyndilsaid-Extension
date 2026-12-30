@@ -65,7 +65,7 @@ The pencil works like those of Procreate ("Texturized" grain) and Krita ("Height
 belongs to the paper and stays still, pressure decides how deep the graphite goes into it.
 `PencilEngine`, `Paper`, `Stroke` and `PencilSettings` have no Android in them.
 
-Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `foglio-infinito.apk`, not zipped. Onyx's code only
+Built by `.github/workflows/boox-pencil.yml`; the APK is the run's `foglio-infinito-<version>.apk`, not zipped. Onyx's code only
 runs on a real Boox. The app keeps nothing: closing it loses the drawing.
 
 Every build is signed with one test key, kept in the workflow's cache (`pencil-debug-key`). GitHub
