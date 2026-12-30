@@ -24,6 +24,21 @@ says() {
 	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 	echo "SAYS: $(adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*"' | grep "$1")"
 }
+# How many dark pixels each stroke's band has on screen: the pictures cannot be read from the log.
+dark() {
+	adb exec-out screencap > /tmp/raw.bin
+	python3 - "$@" <<'PY'
+import struct, sys
+b = open("/tmp/raw.bin", "rb").read()
+w, h = struct.unpack("<II", b[:8])
+px = b[len(b) - w * h * 4:]
+out = []
+for band in sys.argv[2:]:
+    t, d = map(int, band.split("-"))
+    out.append("%s=%d" % (band, sum(1 for i in range(t * w, d * w) if px[i * 4 + 1] < 128)))
+print("DARK:", sys.argv[1], *out)
+PY
+}
 adb shell wm size
 adb install -r apk/*.apk
 adb logcat -c
@@ -57,6 +72,7 @@ where
 pen 40 280 280 400 900
 sleep 1
 shot 7-boox-fast
+dark before 190-250 270-410 415-435 436-455 456-475 495-515
 says Schermo
 # The way without waiting, then the ordinary one: the same strokes must be on screen in both.
 for i in 1 2 3; do
@@ -65,18 +81,21 @@ for i in 1 2 3; do
 	pen 40 $((400 + i * 20)) 280 $((410 + i * 20)) 700
 	sleep 1
 	shot 7-way-$i
+	dark way-$i 190-250 270-410 415-435 436-455 456-475 495-515
 done
 tap "Vecchio 1"
 sleep 1
 pen 40 500 280 510 700
 sleep 1
 shot 7-way-old
+dark way-old 190-250 270-410 415-435 436-455 456-475 495-515
 says Vecchio
 adb shell input keyevent 3
 sleep 2
 adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 3
 shot 7-way-back
+dark way-back 190-250 270-410 415-435 436-455 456-475 495-515
 tap Ridisegna
 says Ridisegnato
 tap Info
