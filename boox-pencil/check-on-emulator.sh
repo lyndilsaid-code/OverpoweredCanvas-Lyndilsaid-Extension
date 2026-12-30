@@ -58,11 +58,31 @@ pen 40 280 280 400 900
 sleep 1
 shot 7-boox-fast
 says Schermo
+# The way without waiting, then the ordinary one: the same strokes must be on screen in both.
+for i in 1 2 3; do
+	tap "Nuovo $i"
+	sleep 1
+	pen 40 $((400 + i * 20)) 280 $((410 + i * 20)) 700
+	sleep 1
+	shot 7-way-$i
+done
+tap "Vecchio 1"
+sleep 1
+pen 40 500 280 510 700
+sleep 1
+shot 7-way-old
+says Vecchio
+adb shell input keyevent 3
+sleep 2
+adb shell am start -W -n $APP/.MainActivity --ez boox true
+sleep 3
+shot 7-way-back
 tap Ridisegna
 says Ridisegnato
 tap Info
 says Android
-# Screens F, G and K and modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
+# Modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
+# (Before 0.13: screens F, G and K did too.)
 # The sheets: a new one, a stroke, a zoom with two taps on +, out of the app and back.
 adb shell am start -W -n $APP/.PaperActivity
 sleep 8

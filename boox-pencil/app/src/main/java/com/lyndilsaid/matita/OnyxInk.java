@@ -1,12 +1,10 @@
 package com.lyndilsaid.matita;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.Log;
@@ -41,28 +39,19 @@ final class OnyxInk {
 	}
 
 	private static final String TAG = "Matita";
-	/** The update modes to compare for our own live drawing; null = the tablet's default. */
-	private static final String[] SCREENS = {
-		"HAND_WRITING_REPAINT_MODE", "DU", "ANIMATION_MONO", null,
-		"ANIMATION_X", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE",
-		"HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE"
-	};
-	/** From here to G: the whole panel in its fastest state while the pen is in use. */
-	private static final int FAST = 4;
-	/** F and G: the pen is read straight from the digitizer, not through Android. */
-	private static final int DIRECT = 5;
-	/** Our stroke is given to the layer where the firmware draws its own ink. */
-	private static final int LAYER = 6;
-	/** K: the firmware draws the tip and our page follows a moment later, during the stroke. */
-	private static final int FOLLOW = 7;
+	/** How the panel refreshes our own live drawing, for each of Texts.SCREENS. */
+	private static final String[] SCREENS = { "HAND_WRITING_REPAINT_MODE", "ANIMATION_X", "DU", "HAND_WRITING_REPAINT_MODE", "ANIMATION_X" };
+	/** Our page on the buffer the screen already shows (FrontPage). The others post it the ordinary way. */
+	private static final int FRONT = 3;
+	/** The whole panel in this mode while the pen is in use; null = only the page's own. */
+	private static final UpdateMode[] WHOLE = { null, UpdateMode.ANIMATION_X, UpdateMode.DU, null, UpdateMode.ANIMATION_X };
 
 	private final View view;
 	private final Listener listener;
 	private TouchHelper helper;
 	private float maxPressure = 4096;
 	private volatile boolean open;
-	private boolean fast;
-	private String layer = "";
+	private UpdateMode fast;
 	private String error = "";
 
 	static boolean isBoox() {
@@ -84,24 +73,11 @@ final class OnyxInk {
 	}
 
 	static boolean isFast(int screen) {
-		return screen >= FAST && screen <= LAYER;
+		return WHOLE[screen] != null;
 	}
 
-	static boolean isDirect(int screen) {
-		return screen == DIRECT || screen == LAYER || screen == FOLLOW;
-	}
-
-	static boolean isLayer(int screen) {
-		return screen == LAYER;
-	}
-
-	static boolean isFollow(int screen) {
-		return screen == FOLLOW;
-	}
-
-	/** What the firmware answered to our own ink; empty before the first try. */
-	String layer() {
-		return layer;
+	static boolean isFront(int screen) {
+		return screen < FRONT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
 	}
 
 	float maxPressure() {
@@ -123,37 +99,19 @@ final class OnyxInk {
 
 	/**
 	 * The panel's fastest state. It holds for the whole tablet and buttons may stop refreshing, so
-	 * it must end whenever the page is left.
+	 * it must end whenever the page is left. screen: -1 to end it.
 	 */
-	void setFast(boolean on) {
-		if (fast == on) return;
-		fast = on;
+	void setFast(int screen) {
+		UpdateMode mode = screen < 0 ? null : WHOLE[screen];
+		if (fast == mode) return;
+		boolean on = mode != null;
+		fast = mode;
 		guard("scheme " + on, () -> EpdController.setDisplayScheme(on ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
 		guard("turbo " + on, () -> EpdController.setEpdTurbo(on ? 100 : 0));
-		guard("transient " + on, () -> {
-			if (on) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
+		guard("transient " + mode, () -> {
+			if (on) EpdController.applyTransientUpdate(mode);
 			else EpdController.clearTransientUpdate(true);
 		});
-	}
-
-	/** Lets a post through while the pen is read directly: the panel may ignore it otherwise. */
-	void letThrough() {
-		guard("post", () -> {
-			EpdController.enablePost(view, 0);
-			EpdController.enablePost(view, 1);
-		});
-	}
-
-	/** Puts a piece of our stroke where the firmware draws; false when it does not take it. */
-	boolean drawOnLayer(Bitmap piece, int x, int y) {
-		boolean[] done = new boolean[1];
-		guard("layer", () -> {
-			int[] at = new int[2];
-			view.getLocationOnScreen(at);
-			done[0] = EpdController.drawScreenHandWritingBitmap(piece, new Point(at[0] + x, at[1] + y));
-		});
-		layer = done[0] ? "sì" : "no";
-		return done[0];
 	}
 
 	/**
