@@ -257,7 +257,7 @@ import { FlashView, type FlashOptions } from "../../../src/modules/flashcards/vi
 
 // Grid pages (session 14): grids placed on sheets.
 import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-pages/view";
-(window as any).openGridPages = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null, patch: Partial<GridPagesOptions> = {}) => {
+(window as any).openGridPages = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null, patch: Partial<GridPagesOptions> = {}, whole = false) => {
 	const c = (window as any).setup(spec);
 	for (const ed of edges) {
 		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
@@ -267,7 +267,7 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 	document.body.addClass("opc-mod-presentation", "opc-mod-grid-pages");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
 	const opts: GridPagesOptions = readGridPages({ border: 2, ...patch });
-	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start, (p) => void Object.assign(opts, p));
+	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start, (p) => void Object.assign(opts, p), whole);
 	if (!(window as any).gp)
 		for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"])
 			ctx.on(ev, (n: any) => {

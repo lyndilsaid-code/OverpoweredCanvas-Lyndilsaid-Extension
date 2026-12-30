@@ -515,6 +515,19 @@ body.opc-mod-grid-pages .opc-gp-split-result {
 	margin: 12px 0 8px;
 	font-weight: var(--font-semibold);
 }
+body.opc-mod-grid-pages .opc-gp-split-lines {
+	display: flex;
+	gap: 6px;
+	margin: 4px 0 8px;
+}
+body.opc-mod-grid-pages .opc-gp-split-lines button {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 36px;
+}
 body.opc-mod-grid-pages .opc-gp-split-buttons {
 	position: sticky;
 	bottom: 0;

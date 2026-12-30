@@ -2,7 +2,8 @@ import { Setting } from "obsidian";
 import { canvasModes, textIn } from "../../core/canvas-modes";
 import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
-import { isPrivatePage, SHEET_INK_PAGE } from "../pages/api";
+import { isPrivatePage } from "../pages/api";
+import { sideButton } from "../../ui/side-button";
 import { GRID_PAGES_DEFAULTS as DEFAULTS, readGridPages, type GridPagesOptions } from "./look";
 import { GridPagesView } from "./view";
 
@@ -22,12 +23,12 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 
 	enable(ctx) {
 		const open = new Map<CanvasLike, GridPagesView>();
-		const show = (canvas: CanvasLike, start: string | null) => {
+		const show = (canvas: CanvasLike, start: string | null, whole = false) => {
 			open.get(canvas)?.destroy();
 			const view = new GridPagesView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, () => {
 				open.delete(canvas);
 				canvasModes.changed(canvas);
-			}, start, (patch) => void ctx.updateSettings(patch));
+			}, start, (patch) => void ctx.updateSettings(patch), whole);
 			open.set(canvas, view);
 			canvasModes.changed(canvas);
 			return view;
@@ -37,7 +38,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 				id: "grid-pages",
 				rank: 1,
 				state: (canvas) => open.get(canvas)?.place() ?? null,
-				open: (canvas, s) => show(canvas, textIn(s.start)).showPlace(s),
+				open: (canvas, s) => show(canvas, textIn(s.start), s.whole === true).showPlace(s),
 			}),
 		);
 		const selected = (canvas: CanvasLike): CanvasNodeLike | null => {
@@ -59,6 +60,23 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 				return true;
 			},
 		});
+		// The whole map as grids on one endless page: its own icon on the canvas.
+		const showMap = (canvas: CanvasLike) => {
+			const view = open.get(canvas);
+			if (view) view.showWhole(true);
+			else show(canvas, null, true);
+		};
+		ctx.addCommand({
+			id: "map",
+			name: ctx.t("gridPages.mapCommand"),
+			icon: "network",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas) return false;
+				if (!checking) showMap(canvas);
+				return true;
+			},
+		});
 		ctx.addCommand({
 			id: "split",
 			name: ctx.t("gridPages.splitCommand"),
@@ -66,7 +84,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 			checkCallback: (checking) => {
 				const canvas = ctx.activeCanvas();
 				if (!canvas || canvas.readonly) return false;
-				if (!checking) (open.get(canvas) ?? show(canvas, selected(canvas)?.id ?? null)).split();
+				if (!checking) (open.get(canvas) ?? show(canvas, null, true)).split();
 				return true;
 			},
 		});
@@ -92,18 +110,22 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		// Handwriting on the sheets is never on the board (with the Pages module off, too).
 		ctx.decorateNodes({
 			apply: (n, extra) => {
-				if (extra.page === SHEET_INK_PAGE) n.nodeEl.addClass("opc-page-hidden");
+				if (isPrivatePage(extra.page)) n.nodeEl.addClass("opc-page-hidden");
 			},
 			clear: (n) => {
-				if (ctx.data.node(n).get().page === SHEET_INK_PAGE) n.nodeEl.removeClass("opc-page-hidden");
+				if (isPrivatePage(ctx.data.node(n).get().page)) n.nodeEl.removeClass("opc-page-hidden");
 			},
 		});
 		ctx.on("edge-added", (e) => soon(e.canvas));
 		ctx.on("edge-removed", (e) => soon(e.canvas));
 		ctx.on("history-apply", (c) => soon(c));
-		ctx.onCanvas((canvas) => () => {
-			open.get(canvas)?.destroy();
-			open.delete(canvas);
+		ctx.onCanvas((canvas) => {
+			const remove = sideButton(canvas, { cls: "opc-gp-control", icon: "network", label: ctx.t("gridPages.mapCommand"), run: () => showMap(canvas) });
+			return () => {
+				remove();
+				open.get(canvas)?.destroy();
+				open.delete(canvas);
+			};
 		});
 		ctx.register(() => {
 			for (const v of open.values()) v.destroy();

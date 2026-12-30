@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { A4, sheetAt, sheetTop } from "./layout";
-import { autoSplit, besideGrids, regions, sheetsOf, tidy, type Item } from "./split";
+import { autoSplit, besideGrids, regions, sheetsOf, type Item } from "./split";
+import { arrange } from "./arrange";
 
 /** A mother with 5 children of 3 children each. */
 const items: Item[] = [{ id: "r", w: 500, h: 260, s: 1 }];
@@ -63,7 +64,7 @@ describe("split into sheets", () => {
 	});
 
 	it("each area is a sheet: arranged as it was, smaller when too big, or going on", () => {
-		const at = tidy(items);
+		const at = arrange(items, "right");
 		const placed = items.map((i) => ({ ...i, ...at.get(i.id)! }));
 		const page = { x: -50, y: -50, w: 4000, h: 8000 };
 		const all = sheetsOf(placed, [page], A4, true);

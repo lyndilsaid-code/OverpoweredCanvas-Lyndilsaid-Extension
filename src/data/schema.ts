@@ -413,6 +413,33 @@ export interface GridPagesData {
 	mode?: "sheets" | "endless";
 	grids: Record<string, GridPlace>;
 	paper?: PaperSpec;
+	/** How the grids were last split into sheets, to take it up again. */
+	split?: GridSplit;
+	/** The whole map on one endless page: which way it goes, and the places once some were changed by hand (absent: all by itself). */
+	map?: { flow?: GridFlow; grids?: Record<string, GridPlace> };
+}
+
+/** Which way the children's grids go from their mother's ("both": right and down, filling the page). */
+export type GridFlow = "right" | "both" | "down" | "sides" | "left" | "up";
+
+/** A cut line: down at x = `at`, or across at y = `at`, through the areas it was drawn over. */
+export interface GridCut {
+	dir: "row" | "col";
+	at: number;
+	from: number;
+	to: number;
+}
+
+export interface GridSplit {
+	kind: "auto" | "hand";
+	/** By itself: how many sheets (0: as needed), the grids' size in %, children under their mother too. */
+	count?: number;
+	size?: number;
+	both?: boolean;
+	/** Along lines: over the map laid out this way, and what is too big for a sheet keeps its size. */
+	flow?: GridFlow;
+	cuts?: GridCut[];
+	real?: boolean;
 }
 
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */
