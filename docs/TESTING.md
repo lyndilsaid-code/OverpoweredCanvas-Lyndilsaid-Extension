@@ -127,11 +127,9 @@ Automated runtime checks of every item below were run in an isolated Obsidian 1.
 4. **Focus mode:** select a card → command *Toggle focus mode* → the rest blurs.
 5. **Encapsulate:** select cards → right-click → *Move selection to new canvas* → a card linking to
    the new canvas takes their place; outside edges now attach to it; Ctrl+Z restores the cards.
-6. **PDF:** command *Insert PDF for annotation…* → one pinned card per page (aspect ratio locked).
-   Right-click a regular PDF card → *Pin PDF page* pins the page it shows.
-7. **Style attributes:** create a snippet with an `/* @opc-node-style … */` block (see the module
+6. **Style attributes:** create a snippet with an `/* @opc-node-style … */` block (see the module
    description) and enable it → a new toolbar button sets `data-<key>` on the card.
-8. **Events:** see docs/EVENTS.md; in the console:
+7. **Events:** see docs/EVENTS.md; in the console:
    `app.workspace.on("overpowered-canvas:node-created", (c, n) => console.log(n.id))`, then add a card.
 
 ## Manual — Phase 4 (mind map)
@@ -465,8 +463,6 @@ Automated runtime checks of every item below were run in an isolated Obsidian 1.
    - *Big boards*: open the Details portal; move the three Step cards to a new canvas.
    - *Right-to-left*: fix a card to right to left; the canvas command flips menus, controls and the
      coach panel to the other side; Tab on the map card adds a child on the left.
-   - *PDF pages*: pin the practice PDF card (shows one page); insert it for annotation (two pinned
-     pages beside it); draw a mark on a page.
    Closing each one deletes the board, its practice files and the canvas split off the board; a
    reload with a tutorial open cleans up on start.
 

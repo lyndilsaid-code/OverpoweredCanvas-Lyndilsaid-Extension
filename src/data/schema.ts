@@ -613,6 +613,7 @@ export interface OpcNode {
 	line?: LineData;
 	sticky?: StickyData;
 	crop?: CropRect;
+	/** Left by PDF annotation (docs/REMOVED.md): kept, so putting it back finds its pages. */
 	pdf?: { pinned: boolean };
 	portal?: { open: boolean };
 	kanban?: KanbanBinding;

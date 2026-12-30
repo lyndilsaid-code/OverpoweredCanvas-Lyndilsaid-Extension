@@ -95,7 +95,7 @@ export function layoutCity(tree: SpaceTree, o: TowerOptions): City {
 			{ at: foot(end, o.card * 0.05), way: down, room: t.id, bend: true },
 		]);
 	}
-	return { pos: all.pos, parent, depth, angle: new Map(), rooms, windows: [], ways, roomOf: all.roomOf, blocks: all.blocks, side, order: inOrder(all), buildings, bridges };
+	return { pos: all.pos, parent, depth, angle: new Map(), rooms, ways, roomOf: all.roomOf, blocks: all.blocks, side, order: inOrder(all), buildings, bridges };
 }
 
 /** Colors of the branches whose cards have none; the first cards have none of these. */

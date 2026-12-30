@@ -3,14 +3,13 @@ import type { I18nKey } from "../../i18n";
 import { setIcon } from "obsidian";
 import { optionsPanel } from "../../ui/options-panel";
 import { SPACE_THEMES, type SpaceTheme } from "./themes";
-import { COLUMN_SPLITS, type ColumnSplit } from "./columns";
 import { SPACE_LAYOUTS, type SpaceLayout } from "./layout";
 
-/** The map in space, the column view in space, the grid as a model from above, the indented table as buildings, its rooms, its branches going through rooms, a tower of cards in every room, a city of buildings, or furnished rooms. */
-export type SpaceMode = "map" | "columns" | "model" | "steps" | "rooms" | "house" | "towers" | "city" | "furnished";
-export const SPACE_MODES: readonly SpaceMode[] = ["map", "columns", "model", "steps", "rooms", "house", "towers", "city", "furnished"];
-const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", columns: "columns-3", model: "map", steps: "building", rooms: "door-open", house: "git-fork", towers: "building-2", city: "castle", furnished: "armchair" };
-const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", columns: "space.toColumns", model: "space.toModel", steps: "space.toSteps", rooms: "space.toRooms", house: "space.toHouse", towers: "space.toTowers", city: "space.toCity", furnished: "space.toFurnished" };
+/** The map in space, the indented table as buildings, its rooms, a city of buildings, or furnished rooms (four more were taken out: docs/REMOVED.md). */
+export type SpaceMode = "map" | "steps" | "rooms" | "city" | "furnished";
+export const SPACE_MODES: readonly SpaceMode[] = ["map", "steps", "rooms", "city", "furnished"];
+const MODE_ICONS: Record<SpaceMode, string> = { map: "orbit", steps: "building", rooms: "door-open", city: "castle", furnished: "armchair" };
+const MODE_LABELS: Record<SpaceMode, I18nKey> = { map: "space.toMap", steps: "space.toSteps", rooms: "space.toRooms", city: "space.toCity", furnished: "space.toFurnished" };
 
 export interface SpaceOptions {
 	/** Which way the view opens. */
@@ -20,14 +19,9 @@ export interface SpaceOptions {
 	/** Width of a card in the view (world units at scale 1). */
 	cardWidth: number;
 	levelGap: number;
-	/** Columns: the levels one below the other instead of side by side. */
-	columnsDown: boolean;
-	/** Columns: the cards of a column in one row, or in several, one behind the other; and how many cards in each. */
-	columnsSplit: ColumnSplit;
-	perRow: number;
 	/** One finger moves the view and keeps its tilt, instead of turning it. */
 	slide: boolean;
-	/** Model: seen straight from above instead of a little from the front. */
+	/** Table as buildings: seen straight from above instead of a little from the front. */
 	modelAbove: boolean;
 	/** Table as buildings: children shrink to fit beside their mother, with infinite zoom (else every card keeps its size). */
 	stepsFit: boolean;
@@ -54,8 +48,8 @@ export interface SpaceOptions {
 	nav: boolean;
 }
 
-export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, columnsDown: false, columnsSplit: "one", perRow: 3, slide: false, modelAbove: false, stepsFit: true, texts: "near", faces: false, reading: false, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", tones: "calm", condensed: false, theme: "mixed", nav: true };
-export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300], perRow: [2, 8] } as const;
+export const SPACE_DEFAULTS: SpaceOptions = { mode: "map", layout: "tree", autoSpin: false, cardWidth: 220, levelGap: 260, slide: false, modelAbove: false, stepsFit: true, texts: "near", faces: false, reading: false, turnSpeed: 100, walkSpeed: 100, roomWalls: "four", furnishedAs: "doors", tones: "calm", condensed: false, theme: "mixed", nav: true };
+export const SPACE_LIMITS = { cardWidth: [120, 480], levelGap: [120, 800], turnSpeed: [40, 300], walkSpeed: [40, 300] } as const;
 
 /** Saved options, made whole (pure). Before 26 Dec there was no "tree": it becomes the layout once. */
 export function readSpace(raw: unknown): SpaceOptions {
@@ -66,7 +60,7 @@ export function readSpace(raw: unknown): SpaceOptions {
 		const [min, max] = SPACE_LIMITS[k];
 		return typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : d[k];
 	};
-	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "columnsDown" | "modelAbove" | "stepsFit" | "slide") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
+	const flag = (k: "autoSpin" | "faces" | "reading" | "nav" | "condensed" | "modelAbove" | "stepsFit" | "slide") => (typeof r[k] === "boolean" ? (r[k] as boolean) : d[k]);
 	const faces = flag("faces");
 	const layout = "texts" in r && SPACE_LAYOUTS.includes(r.layout as SpaceLayout) ? (r.layout as SpaceLayout) : d.layout;
 	return {
@@ -75,9 +69,6 @@ export function readSpace(raw: unknown): SpaceOptions {
 		autoSpin: flag("autoSpin"),
 		cardWidth: num("cardWidth"),
 		levelGap: num("levelGap"),
-		columnsDown: flag("columnsDown"),
-		columnsSplit: COLUMN_SPLITS.includes(r.columnsSplit as ColumnSplit) ? (r.columnsSplit as ColumnSplit) : d.columnsSplit,
-		perRow: num("perRow"),
 		slide: flag("slide"),
 		modelAbove: flag("modelAbove"),
 		stepsFit: flag("stepsFit"),
@@ -110,13 +101,6 @@ const FURNISHED = [
 ] as const;
 const THEME_ICONS: Record<SpaceTheme, string> = { mixed: "shapes", medieval: "swords", future: "rocket", magic: "wand-sparkles", gardens: "flower-2" };
 
-const COLUMNS = [
-	{ id: "across", icon: "columns-3", label: "space.columns.across", down: false },
-	{ id: "down", icon: "rows-3", label: "space.columns.down", down: true },
-] as const;
-
-const SPLIT_ICONS: Record<ColumnSplit, string> = { one: "square", count: "layers", color: "palette", grid: "layout-grid" };
-
 const MODEL = [
 	{ id: "tilted", icon: "box", label: "space.model.tilted", above: false },
 	{ id: "above", icon: "square-dashed", label: "space.model.above", above: true },
@@ -129,14 +113,7 @@ const STEPS = [
 
 /** The variants of a mode, as icons beside it: which are on, and what a tap sets. */
 function variants(o: SpaceOptions): { id: string; icon: string; label: I18nKey; on: boolean; patch: Partial<SpaceOptions> }[] {
-	if (o.mode === "columns") {
-		const split = o.columnsSplit !== "one";
-		return [
-			...COLUMNS.map((c) => ({ id: `columns-${c.id}`, icon: c.icon, label: c.label, on: o.columnsDown === c.down, patch: { columnsDown: c.down } })),
-			{ id: "columns-split", icon: "layers", label: "space.columns.split" as const, on: split, patch: { columnsSplit: split ? ("one" as const) : ("count" as const) } },
-		];
-	}
-	if (o.mode === "model" || o.mode === "steps") return MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: m.label, on: o.modelAbove === m.above, patch: { modelAbove: m.above } }));
+	if (o.mode === "steps") return MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: m.label, on: o.modelAbove === m.above, patch: { modelAbove: m.above } }));
 	if (o.mode === "rooms") return ROOM_WALLS.map((w) => ({ id: `walls-${w.id}`, icon: w.icon, label: w.label, on: o.roomWalls === w.id, patch: { roomWalls: w.id } }));
 	if (o.mode === "furnished")
 		return [
@@ -245,18 +222,11 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 			{ id: "faces-kids", icon: "boxes", label: t("space.faces.kids"), on: o.faces, run: () => host.set({ faces: true, layout: "tree" }) },
 		]);
 	}
-	if (o.mode === "columns") {
-		panel.title(t("space.columns"));
-		panel.choices(COLUMNS.map((c) => ({ id: `columns-${c.id}`, icon: c.icon, label: t(c.label), on: o.columnsDown === c.down, run: () => host.set({ columnsDown: c.down }) })));
-		panel.title(t("space.columns.split"), t("space.columns.split.info"));
-		panel.choices(COLUMN_SPLITS.map((s) => ({ id: `split-${s}`, icon: SPLIT_ICONS[s], label: t(`space.columns.split.${s}`), on: o.columnsSplit === s, run: () => host.set({ columnsSplit: s }) })));
-		if (o.columnsSplit !== "one") slider("perRow", "space.columns.perRow", 1);
-	}
 	if (o.mode === "steps") {
 		panel.title(t("space.steps"));
 		panel.choices(STEPS.map((s) => ({ id: `steps-${s.id}`, icon: s.icon, label: t(s.label), on: o.stepsFit === s.fit, run: () => host.set({ stepsFit: s.fit }) })));
 	}
-	if (o.mode === "model" || o.mode === "steps") {
+	if (o.mode === "steps") {
 		panel.title(t("space.model"));
 		panel.choices(MODEL.map((m) => ({ id: `model-${m.id}`, icon: m.icon, label: t(m.label), on: o.modelAbove === m.above, run: () => host.set({ modelAbove: m.above }) })));
 	}
@@ -294,6 +264,6 @@ export function renderSpacePanel(el: HTMLElement, host: { t(key: I18nKey): strin
 	if (inside) slider("walkSpeed", "space.walkSpeed", 10, "%");
 	panel.title(t("space.sizes"));
 	slider("cardWidth", "space.cardWidth", 10);
-	if (["map", "columns", "house"].includes(o.mode)) slider("levelGap", "space.levelGap", 10);
+	if (o.mode === "map") slider("levelGap", "space.levelGap", 10);
 	panel.done();
 }

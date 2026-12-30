@@ -205,19 +205,6 @@ more from above or from the front. The **hand** on the bar makes one finger move
 turning it; a tap then goes to a card with the same tilt. Under
 the card you look at, two arrows lead to its mother and its first child. In the modes with rooms a tap on the floor takes
 you there, still looking at the card before you.
-**Columns in space** (the columns) follow the rules of the column view: a level is a column, the way to the card you look
-at runs straight through the middle, its children stand beside it, centered on it. No card is ever cut and none is left
-out: the children of the other cards have columns of their own, faded, further back beside their mothers; a tap brings
-one to the front. The levels go side by side or one below the other (the two buttons beside the mode). The layers button
-puts the cards of a long column in **several rows, one behind the other**, with numbered buttons over them that bring a
-row to the front: so many cards in each (2 to 8), by card color, or by the groups of the grid (in the options).
-**The grid from above** (the map icon) is your grid as a model on a table: a card with children is a room with low walls, laid
-out inside like its grid, and its card is the lid. Zoom in and the lid lifts and lies down at the entrance as a sign, with the
-cards standing in the room; zoom out and it shuts. The taller the block, the more cards are in it. A **group** is a raised
-quarter with a wall in its color and its name at the entrance, a **sub-group** a courtyard in it, with a lower wall. Drag to
-move over it, pinch to zoom where your fingers are, twist two fingers to turn it, move them up or down side by side to tilt
-it, all the way to straight from above. The floor shows the grid's cells, and each card grows to fill its own; tap a shut room to go in, or the floor of an open
-one to see it whole. It is seen a little from the front or straight from above.
 **Rooms** is another way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
@@ -230,19 +217,11 @@ here). Several first cards make a hall. **One grid on the front wall** (beside t
 wall, with the doors under them, each with a name plate; it keeps an order of its own. The sliders button sets turning speed, walking speed and card width.
 **Table as buildings** (the building) is the indented table in space: every card lies on the roof of a building as long as
 those of all its children, which stand beside it one step lower. Tap a card, or any side of its building, to go down to its
-level (the cards above come along beside it) and go back to go up; drag to move, turn and tilt as over the grid from above.
+level (the cards above come along beside it) and go back to go up; drag to move over it, twist two fingers to turn it, move them up or down side by side to tilt it, all the way to straight from above.
 Children shrink until together they are as long as their mother's building, so her name is as large as her whole branch:
 zoom over a roof to go into it without end, with the names of the mothers above always beside what you look at. **Size of
 the cards** in the options gives every card its own size again.
 Sisters share a color and families stand farther apart. The eye on the indented table's bar opens it on the card in hand.
-**Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
-middle of a room with its children round it, and the branch to a child with children of its own leaves through a
-window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
-free. From far away the walls are like glass; tap a card and you look into its room, without the rooms before it.
-**A tower in every room** (the building): a structure of blocks in the middle of each room with a different card on
-each outer face, in order down one side and on to the next. The rooms of the children stand right behind the wall
-their card looks at, side by side in the same order, so near cards have near rooms; each room has one opening, and
-branches leave a card at its border, never over a text.
 **The citadel** (the castle): the map as one connected place in the air, made to be remembered. Every card with
 children is a building on an island of its own, its children on the four sides, and bridges lead to the buildings of
 those with children. Each branch has its own color and corner towers, each building another roof (spires, domes,
@@ -264,8 +243,7 @@ The options hold the **style**: mixed, medieval, science fiction, magic, gardens
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
-for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower,
-a building or a furnished room is shown side by side, then along each branch or bridge.
+for the next cards. With rooms the eye walks through the doors; a building or a furnished room is shown side by side, then along each branch or bridge.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
@@ -1072,8 +1050,7 @@ replacing the one before; base layers stay visible; per step the view stays, fit
 layers fade in and out; the order is set in a sequence editor or from the Layers panel and saved in the canvas; the layers
 come back exactly as they were when it ends), slides and frames that reveal layers when a presentation reaches them, a
 presenter's bar (‹ counter › ✕) for touch screens that folds down to the counter, portals into
-other canvases, collapsible groups, focus mode, move a selection to a new canvas, PDF pages as
-cards for annotation, custom style attributes from CSS snippets, a public events API, a minimap,
+other canvases, collapsible groups, focus mode, move a selection to a new canvas, custom style attributes from CSS snippets, a public events API, a minimap,
 one navigation speed for everything (a ×1 chip on every bar, a slider in the settings: the wheel,
 the trackpad, a pinch, two fingers and one finger on the empty board zoom and pan faster on the
 board, in the grid and its panes, the infinite map, the column view and the reader; a separate
@@ -1170,7 +1147,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: drag / tap) | Grid pages (icon beside the canvas: the whole map; card menu: from one card): drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, onto a card = below it (group sign = a group, card elsewhere = same cell when that is on), with **Double line** on a stroke across or down divides the grid, with **Split into sheets** on a stroke over the map draws a cut (drag: move it, tap: delete it, Esc: cancel), the lasso picks grids or cards to size together, a grid's corner sizes it, the pen writes on cells and on the page, Page Up / Page Down or the arrows at the bottom turn the page, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
-| Drag, Shift+drag, wheel | 3D view, grid from above and table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
+| Drag, Shift+drag, wheel | 3D view, table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a building to go to its card) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |

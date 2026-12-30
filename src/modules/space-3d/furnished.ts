@@ -196,7 +196,7 @@ export function layoutFurnished(tree: SpaceTree, o: { card: number; high(id: str
 			return { at, way, room: i <= out.length ? mother : id, bend: true };
 		}));
 	}
-	return { pos, parent, depth, angle: new Map(), rooms, windows: [], ways, roomOf, blocks, side, order: inOrder({ ofRoom, roomed }), sites, bridges, loci };
+	return { pos, parent, depth, angle: new Map(), rooms, ways, roomOf, blocks, side, order: inOrder({ ofRoom, roomed }), sites, bridges, loci };
 }
 
 export function needsNear(f: Furnished): boolean {
