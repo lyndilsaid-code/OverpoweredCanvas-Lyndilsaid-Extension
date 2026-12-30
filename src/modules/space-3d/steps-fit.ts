@@ -21,7 +21,7 @@ const PLATE = 0.34;
 
 export function layoutFit(tree: SpaceTree, o: StepsOptions, seen: ((at: Steps) => Seen | null) | null = null): Steps {
 	const { kids, parent, depth, order } = walkTree(tree);
-	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [], tiles: [], family: familiesOf(order, (id) => kids.get(id) ?? [], parent, depth) };
+	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), family: familiesOf(order, (id) => kids.get(id) ?? [], parent, depth) };
 	const c = o.card;
 	const width = (id: string) => c * (o.wide(id) + 2 * RIM);
 	const length = (id: string) => c * (o.wide(id) * o.high(id) + 2 * RIM);
@@ -79,7 +79,7 @@ export function layoutFit(tree: SpaceTree, o: StepsOptions, seen: ((at: Steps) =
 function roofOf(out: Steps, id: string, lot: Lot, wide: number, high: number, at: { x: number; z: number } | null): void {
 	const half: Vec3 = { x: wide / 2, y: wide * 0.02, z: (wide * high) / 2 };
 	const roof = { pos: { x: at?.x ?? lot.x, y: -(lot.up + half.y), z: at?.z ?? lot.z }, half };
-	const place: Place = { id, room: TOP, lot, opens: false, tall: lot.up, lid: roof, sign: roof, wall: 0 };
+	const place: Place = { id, lot, lid: roof };
 	out.places.set(id, place);
 	out.pos.set(id, roof.pos);
 }

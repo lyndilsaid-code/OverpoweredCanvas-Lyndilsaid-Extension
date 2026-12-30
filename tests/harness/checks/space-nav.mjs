@@ -22,7 +22,7 @@ export async function run(page) {
 	};
 	const focus = () => page.evaluate(() => window.space.focus);
 
-	await open({ mode: "towers" });
+	await open({ mode: "city" });
 	// What stands before the card is left out only over the card.
 	const seen = await page.evaluate(() => {
 		const v = window.space;
@@ -67,11 +67,20 @@ export async function run(page) {
 	await click(".opc-3d-nav-on");
 	if ((await focus()) !== "k1") return "forward again does not go on";
 
-	// The floor: the eye goes there and looks at the card.
+	// The floor of a furnished room on its island: the eye goes there and looks at the card.
+	await open({ mode: "furnished", furnishedAs: "islands" });
+	await page.evaluate(() => (window.space.focusOn("k1", false), window.space.draw()));
+	await rest();
 	const spot = await page.evaluate(() => {
 		const v = window.space;
 		const r = v.stage.getBoundingClientRect();
-		for (let y = r.bottom - 150; y > r.top + r.height / 2; y -= 20) for (let x = r.left + 60; x < r.right - 60; x += 60) if (!v.at(x, y) && document.elementFromPoint(x, y)?.closest(".opc-3d-stage")) return { x, y };
+		for (let y = r.bottom - 150; y > r.top + r.height / 2; y -= 20) for (let x = r.left + 60; x < r.right - 60; x += 60) {
+			if (v.at(x, y) || !document.elementFromPoint(x, y)?.closest(".opc-3d-stage")) continue;
+			// Over the island of a building that is not left out.
+			const { e, dir } = v.ray(x, y);
+			const on = [...v.house.rooms.values()].some((m) => { const t = (m.max.y - e.y) / dir.y; const [px, pz] = [e.x + dir.x * t, e.z + dir.z * t]; return t > 0 && !v.gone.has(m.id) && px > m.min.x && px < m.max.x && pz > m.min.z && pz < m.max.z; });
+			if (on) return { x, y };
+		}
 		return null;
 	});
 	if (!spot) return "no floor in view";
@@ -99,6 +108,18 @@ export async function run(page) {
 	await page.click(".opc-3d-variant-close");
 	await rest();
 	if ((await page.evaluate(() => window.space.options().layout)) !== "close") return "the variants of the map do not work";
+
+	// The hand: one finger moves the view, and a tap goes to a card, both with the same tilt.
+	await open({ mode: "map", slide: true });
+	await rest();
+	const hold = await page.evaluate(() => { const v = window.space; v.cam = { ...v.cam, yaw: 0.5, pitch: 0.4 }; v.stale = true; v.draw(); const p = v.screenOf("k2"); return { x: p.x, y: p.y }; });
+	await page.mouse.move(hold.x, hold.y);
+	await page.mouse.down();
+	await page.mouse.move(hold.x - 90, hold.y + 40, { steps: 5 });
+	await page.mouse.up();
+	await rest();
+	const slid = await page.evaluate(() => { const p = window.space.screenOf("k2"); return { yaw: window.space.cam.yaw, pitch: window.space.cam.pitch, x: p.x }; });
+	if (slid.yaw !== 0.5 || slid.pitch !== 0.4 || Math.abs(slid.x - hold.x) < 40) return `with the hand on, a drag should move the view and keep its tilt: ${JSON.stringify(slid)}`;
 
 	// Rooms: the same pad and arrows.
 	await page.evaluate(([s, e]) => window.space.destroy() ?? (window.space = window.openRooms(s, e)), [spec, edges]);

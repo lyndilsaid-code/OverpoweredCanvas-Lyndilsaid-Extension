@@ -161,7 +161,7 @@ interface OpcNode {
   line?: { points: [number, number][]; from?: Attach; to?: Attach; startArrow?: ArrowStyle; endArrow?: ArrowStyle };
   sticky?: { author?: string; created?: number; footer?: boolean };
   crop?: { x: number; y: number; w: number; h: number };   // normalized 0–1
-  pdf?: { pinned: boolean };              // the page itself is the standard `subpath`
+  pdf?: { pinned: boolean };              // left by PDF annotation (docs/REMOVED.md): kept as it is, nothing reads it; the page itself is the standard `subpath`
   portal?: { open: boolean };
   kanban?: { key: string; value: string };
   query?: { tags?: string[]; folder?: string; properties?: { key: string; value?: string }[]; linksTo?: string[]; auto?: boolean };

@@ -1461,42 +1461,6 @@ const space3d: TutorialDefinition = {
 			},
 		},
 		{
-			title: "tut.sp.columns.title",
-			body: "tut.sp.columns.body",
-			task: "tut.sp.columns.task",
-			touch: "tut.sp.columns.touch",
-			target: (rt) => spMode(rt, "columns"),
-			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-columns.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
-			demo: async (rt) => {
-				await openSp(rt);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-columns")?.click();
-				await rt.wait(1200);
-				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
-				for (let i = 0; i < 2; i++) {
-					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
-					await rt.wait(1300);
-				}
-			},
-		},
-		{
-			title: "tut.sp.model.title",
-			body: "tut.sp.model.body",
-			task: "tut.sp.model.task",
-			touch: "tut.sp.model.touch",
-			target: (rt) => spMode(rt, "model"),
-			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-model.is-active") && (spEl(rt)?.querySelectorAll(".opc-3d-crumb").length ?? 0) > 1,
-			demo: async (rt) => {
-				await openSp(rt);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-model")?.click();
-				await rt.wait(1400);
-				if (!spEl(rt)?.querySelector(".opc-3d-nav")) spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-toggle")?.click();
-				for (let i = 0; i < 2; i++) {
-					spEl(rt)?.querySelector<HTMLElement>(".opc-3d-nav-child")?.click();
-					await rt.wait(1400);
-				}
-			},
-		},
-		{
 			title: "tut.sp.steps.title",
 			body: "tut.sp.steps.body",
 			task: "tut.sp.steps.task",
@@ -1554,40 +1518,6 @@ const space3d: TutorialDefinition = {
 				el.dispatchEvent(new PointerEvent("pointerdown", at));
 				activeWindow.dispatchEvent(new PointerEvent("pointerup", at));
 				await rt.wait(2600);
-			},
-		},
-		{
-			title: "tut.sp.house.title",
-			body: "tut.sp.house.body",
-			task: "tut.sp.house.task",
-			touch: "tut.sp.house.touch",
-			target: (rt) => spMode(rt, "house"),
-			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-house.is-active"),
-			demo: async (rt) => {
-				await openSp(rt);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-house")?.click();
-				await rt.wait(1200);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
-				await rt.wait(1200);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
-				await rt.wait(2200);
-			},
-		},
-		{
-			title: "tut.sp.towers.title",
-			body: "tut.sp.towers.body",
-			task: "tut.sp.towers.task",
-			touch: "tut.sp.towers.touch",
-			target: (rt) => spMode(rt, "towers"),
-			check: (rt) => !!spEl(rt)?.querySelector(".opc-3d-to-towers.is-active"),
-			demo: async (rt) => {
-				await openSp(rt);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-to-towers")?.click();
-				await rt.wait(1200);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present")?.click();
-				await rt.wait(1200);
-				spEl(rt)?.querySelector<HTMLElement>(".opc-3d-present-next")?.click();
-				await rt.wait(2200);
 			},
 		},
 		{

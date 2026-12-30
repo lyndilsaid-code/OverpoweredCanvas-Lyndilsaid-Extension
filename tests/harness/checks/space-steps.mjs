@@ -72,6 +72,34 @@ async function one(page, h, fit) {
 	await page.keyboard.up("Shift");
 	await rest();
 	if (Math.abs((await now()).cam.yaw - 0.2) < 0.02) return "Shift and a drag did not turn it";
+
+	// The pad tilts it, two fingers side by side too, all the way to straight from above; the next flight keeps the tilt.
+	await page.evaluate(() => { if (!document.querySelector(".opc-3d-nav")) window.space.change({ nav: true }); });
+	await page.click(".opc-3d-variant-model-above");
+	await rest();
+	if ((await now()).cam.pitch < 1.55) return "not seen straight from above";
+	await page.click(".opc-3d-nav-lower");
+	await rest();
+	s = await now();
+	if (s.cam.pitch > 1.4) return "the button did not tilt the view";
+	await page.evaluate(() => {
+		const el = document.querySelector(".opc-3d-stage");
+		const ev = (type, id, x, y) => (type === "pointerdown" ? el : window).dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true }));
+		ev("pointerdown", 91, 500, 300);
+		ev("pointerdown", 92, 640, 310);
+		for (let i = 1; i <= 12; i++) { ev("pointermove", 91, 500, 300 + i * 10); ev("pointermove", 92, 640, 310 + i * 10); }
+		ev("pointerup", 91, 500, 420);
+		ev("pointerup", 92, 640, 430);
+	});
+	await rest();
+	const tilted = (await now()).cam;
+	if (tilted.pitch < 1.55 || Math.abs(tilted.yaw - s.cam.yaw) > 0.001) return `two fingers down should end straight above: ${tilted.pitch}`;
+	await page.click(".opc-3d-nav-lower");
+	await rest();
+	const kept = (await now()).cam.pitch;
+	await page.click(".opc-3d-home");
+	await rest();
+	if (Math.abs((await now()).cam.pitch - kept) > 0.01) return "the tilt given by hand was not kept";
 	await page.evaluate(() => window.space.destroy());
 
 	// From the table's own bar.
