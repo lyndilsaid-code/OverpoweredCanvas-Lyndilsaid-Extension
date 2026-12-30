@@ -142,4 +142,47 @@ describe("indented table", () => {
 		expect(readTableOptions(null)).toEqual(TABLE_DEFAULTS);
 		expect(readTableOptions({ size: "real", line: 99, palette: "no" })).toEqual({ ...TABLE_DEFAULTS, size: "real", line: 10 });
 	});
+	it("grid and list: the cards with children once more in their mother's cell, each as tall as her children's cell beside it", () => {
+		const D = { ...T, a: ["a1", "a2", "a3", "a4"], a1: ["p", "q"], a3: ["s", "t", "u"], c: ["c1"] };
+		for (const size of ["fit", "real"] as const)
+			for (const compact of [false, true]) {
+				const l = layoutTable(tree(D, { a: [300, 200] }), ["r"], o({ kids: "both", size, compact, gap: 20, names: true }));
+				for (const [m, kids] of Object.entries(D)) {
+					const f = l.frames.get(m)!;
+					const deep = kids.filter((k) => k in D);
+					expect((f.strip?.slots ?? []).map((s) => s.id)).toEqual(deep);
+					if (!f.strip) continue;
+					const { bar, slots } = f.strip;
+					// One cell: bar and list inside its frame, below the title, past every cell of the grid.
+					expect(bar.y).toBeCloseTo(f.y + f.title, 6);
+					for (const k of kids) {
+						const p = l.placed.get(k)!;
+						const c = l.cells.get(k)!;
+						expect(p.x + p.f * (c.x + c.w)).toBeLessThanOrEqual(bar.x + 1e-6);
+					}
+					let y = bar.y;
+					for (const s of slots) {
+						expect(s.y).toBeCloseTo(y, 6);
+						y += s.h;
+						expect(s.x + s.w).toBeCloseTo(f.x + f.w, 6);
+						const p = l.placed.get(s.id)!;
+						// The card shown again fits in its place, and is never bigger than in the grid.
+						expect(s.at.f).toBeLessThanOrEqual(p.f + 1e-9);
+						expect(s.at.x).toBeGreaterThanOrEqual(s.x - 1e-6);
+						expect(s.at.y).toBeGreaterThanOrEqual(s.y - 1e-6);
+						expect(s.at.x + s.at.f * p.w).toBeLessThanOrEqual(s.x + s.w + 1e-6);
+						expect(s.at.y + s.at.f * p.h).toBeLessThanOrEqual(s.y + s.h + 1e-6);
+						// Her children's cell starts where hers ends, and stays in her height.
+						const kf = l.frames.get(s.id)!;
+						expect(p.x + p.f * kf.x).toBeCloseTo(f.x + f.w, 6);
+						expect(p.y + p.f * kf.y).toBeGreaterThanOrEqual(s.y - 1e-6);
+						expect(p.y + p.f * (kf.y + kf.h)).toBeLessThanOrEqual(s.y + s.h + 1e-6);
+						// No card of hers is bigger than she is in the grid.
+						expect(l.placed.get(D[s.id as keyof typeof D]![0]!)!.f).toBeLessThanOrEqual(1 + 1e-9);
+						if (size === "real") expect(s.at.f).toBeCloseTo(p.f, 9);
+					}
+					expect(y).toBeLessThanOrEqual(f.y + f.h + 1e-6);
+				}
+			}
+	});
 });

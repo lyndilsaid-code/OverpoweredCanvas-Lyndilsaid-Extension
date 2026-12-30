@@ -6,6 +6,9 @@
  *
  * As grids: a card's children are one cell to its right, a grid with the card's name as title,
  * arranged as the Grid mode has them; the grids of those children are stacked in the next column.
+ *
+ * Both (30 Dec): the same grid, then a bar and, in the same cell, the cards that have children once
+ * more, one under the other; each has its children's cell right beside it, as tall as its own place.
  */
 import type { ModelSplit } from "../space-3d/model";
 import { WORLD, type Box, type MapItem, type Placed } from "./layout";
@@ -15,8 +18,8 @@ export interface TableOptions {
 	size: "fit" | "real";
 	/** The card inside its cell, or the card is the cell. */
 	look: "inside" | "cell";
-	/** A card's children as rows of the table, or as one titled grid. */
-	kids: "rows" | "grid";
+	/** A card's children as rows of the table, as one titled grid, or as that grid and a list of those with children. */
+	kids: "rows" | "grid" | "both";
 	/** Rows: the mother's name above her children, to know whose they are once she is out of view (grids always have it). */
 	names: boolean;
 	/** Every column as wide as its widest cell in the whole table, or only among sisters. */
@@ -67,7 +70,7 @@ export function readTableOptions(raw: unknown): TableOptions {
 	return {
 		size: one(r.size, ["fit", "real"], d.size),
 		look: one(r.look, ["inside", "cell"], d.look),
-		kids: one(r.kids, ["rows", "grid"], d.kids),
+		kids: one(r.kids, ["rows", "grid", "both"], d.kids),
 		names: typeof r.names === "boolean" ? r.names : d.names,
 		align: typeof r.align === "boolean" ? r.align : d.align,
 		paint: one(r.paint, ["mother", "card", "level", "none"], d.paint),
@@ -124,6 +127,14 @@ export interface TableFrame extends Rect {
 	span: { from: number; to: number };
 	/** The Grid mode's groups and sub-groups, in the card's units, outermost first. */
 	groups: TableGroup[];
+	/** The second part of the cell: the bar before it, and the cards with children shown again, in the card's units. */
+	strip?: { bar: Rect; slots: TableSlot[] };
+}
+
+/** Where a card with children is shown a second time: its place, and the card in it (`f` as big as its mother). */
+export interface TableSlot extends Rect {
+	id: string;
+	at: { x: number; y: number; f: number };
 }
 
 export interface TableLayout {
@@ -139,6 +150,10 @@ export const TITLE = 46;
 export const titleRoom = (o: TableOptions): number => TITLE + o.family * 1.2;
 /** Room between a grid group's outline and its cells. */
 const GROUP_PAD = 10;
+/** Width of the bar between a cell's grid and its list. */
+export const barRoom = (o: TableOptions): number => 8 + o.family * 1.2;
+/** A card shown again is never bigger than this against itself in the grid. */
+const AGAIN = 0.75;
 /** Room between two trees. */
 const TREE_GAP = 80;
 
@@ -247,7 +262,9 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	const nw = (id: string) => items.get(id)!.w + 2 * padOf(id);
 	const nh = (id: string) => items.get(id)!.h + 2 * padOf(id);
 	const leaf = (id: string): Leaf => ({ id, w: nw(id), h: nh(id) });
-	const asGrid = o.kids === "grid";
+	const asGrid = o.kids !== "rows";
+	const both = o.kids === "both";
+	const BAR = barRoom(o);
 	/** What is above and between families in rows, in the children's units: the name and the empty room. */
 	const name = o.names ? TITLED : 0;
 	const trees = new Map<string, Knot>();
@@ -273,9 +290,9 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 	if (o.size === "real")
 		for (const id of [...order].reverse()) {
 			const kids = kidsIn(id);
-			const under = kids.reduce((a, k) => a + need.get(k)!, 0);
+			const under = kids.reduce((a, k) => a + (both && kidsIn(k).length ? Math.max(nh(k), need.get(k)!) : need.get(k)!), 0);
 			if (!asGrid) need.set(id, Math.max(nh(id), kids.length ? under + o.gap + name : 0));
-			else need.set(id, kids.length ? Math.max(gridH(id), under) + o.gap : 0);
+			else need.set(id, kids.length ? Math.max(gridH(id), under + (both ? TITLED : 0)) + o.gap : 0);
 		}
 
 	const put = (id: string, parent: string, x: number, y: number, f: number, cell: TableCell) => {
@@ -315,6 +332,25 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 				todo.push(k);
 			}
 		}
+	};
+
+	/** The cards with children under `id`: each one's share of `room` (its children's cell is as tall), and their size `g`. */
+	const share = (id: string, room: number, f: number): { g: number; w: number; list: { id: string; h: number; c: number }[] } => {
+		const under = kidsIn(id).filter((k) => kidsIn(k).length);
+		const tall = (k: string) => (o.size === "real" ? Math.max(both ? nh(k) : 0, need.get(k)!) : gridH(k) + o.gap);
+		const sum = under.reduce((a, k) => a + tall(k), 0);
+		// In this card's units: no grid's cards bigger than their mother is here.
+		const g = o.size === "real" ? f : Math.min(f, room / (sum || 1));
+		const list = under.map((k) => {
+			const h = o.compact ? tall(k) * g : (tall(k) / sum) * room;
+			return { id: k, h, c: o.size === "real" ? f : Math.min(f * AGAIN, h / nh(k)) };
+		});
+		return { g, w: both ? Math.max(0, ...list.map((s) => s.c * nw(s.id))) : 0, list };
+	};
+	/** A grid's cell: its height is given, its width is what its grid (and its list) take. */
+	const cellOf = (id: string, h: number, f: number) => {
+		const s = share(id, both ? h - TITLED * f : h, f);
+		return { s, w: trees.get(id)!.w * f + (both && s.list.length ? BAR * f + s.w : 0) };
 	};
 
 	let y0 = 0;
@@ -369,34 +405,39 @@ export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly
 			const c = cells.get(root)!;
 			// The grids of a column wait in `next`, each with its box in its own card's units.
 			const next: { id: string; box: Rect; f: number; depth: number }[] = [];
-			const t = trees.get(root)!;
 			const f0 = o.size === "real" ? 1 : Math.min(1, c.h / (gridH(root) + o.gap));
-			next.push({ id: root, box: { x: c.x + c.w, y: c.y + (o.gap * f0) / 2, w: t.w * f0, h: o.compact ? Math.min(c.h - o.gap * f0, gridH(root) * f0) : c.h - o.gap * f0 }, f: f0, depth: 1 });
+			// Condensed: only as tall as its grid, unless the list beside it needs more.
+			const h0 = o.compact ? Math.min(c.h - o.gap * f0, (both && o.size === "real" ? need.get(root)! - o.gap : gridH(root)) * f0) : c.h - o.gap * f0;
+			next.push({ id: root, box: { x: c.x + c.w, y: c.y + (o.gap * f0) / 2, w: cellOf(root, h0, f0).w, h: h0 }, f: f0, depth: 1 });
 			while (next.length) {
 				const { id, box, f, depth } = next.shift()!;
 				const n = motherAt(depth);
 				const title = TITLED * f;
 				const frame: TableFrame = { ...box, f, title, groups: [], span: { from: box.y - (o.gap * f) / 2, to: box.y + box.h + (o.gap * f) / 2 } };
 				frames.set(id, frame);
+				const { s } = cellOf(id, box.h, f);
+				const side = both && s.list.length ? s.w + BAR * f : 0;
 				spread(
 					trees.get(id)!,
-					{ x: box.x, y: box.y + title, w: box.w, h: box.h - title },
+					{ x: box.x, y: box.y + title, w: box.w - side, h: box.h - title },
 					(k, r) => putIn(k, id, r, f, depth, n),
 					(k, r, d) => frame.groups.push({ ...r, depth: d, of: k.group! }),
 				);
-				const under = kidsIn(id).filter((k) => kidsIn(k).length);
-				if (!under.length) continue;
-				const tall = (k: string) => (o.size === "real" ? need.get(k)! : gridH(k) + o.gap);
-				const sum = under.reduce((a, k) => a + tall(k), 0);
-				// In this card's units: no grid's cards bigger than their mother is here.
-				const g = o.size === "real" ? f : Math.min(f, box.h / sum);
-				const w = g * Math.max(...under.map((k) => trees.get(k)!.w));
-				let y = box.y;
-				for (const k of under) {
-					const h = o.compact ? tall(k) * g : (tall(k) / sum) * box.h;
-					const p = placed.get(k)!;
-					next.push({ id: k, box: { x: (box.x + box.w - p.x) / p.f, y: (y + (o.gap * g) / 2 - p.y) / p.f, w: w / p.f, h: (h - o.gap * g) / p.f }, f: g / p.f, depth: depth + 1 });
-					y += h;
+				if (!s.list.length) continue;
+				const inner = s.list.map((k) => ({ ...k, h: k.h - o.gap * s.g }));
+				const w = Math.max(...inner.map((k) => cellOf(k.id, k.h, s.g).w));
+				const top = box.y + (both ? title : 0);
+				const x = box.x + box.w - s.w;
+				if (both) frame.strip = { bar: { x: x - BAR * f, y: top, w: BAR * f, h: box.h - title }, slots: [] };
+				let y = top;
+				for (const [i, k] of s.list.entries()) {
+					const p = placed.get(k.id)!;
+					if (frame.strip) {
+						const it = items.get(k.id)!;
+						frame.strip.slots.push({ id: k.id, x, y, w: s.w, h: k.h, at: { x: x + padOf(k.id) * k.c, y: y + (k.h - it.h * k.c) / 2, f: k.c } });
+					}
+					next.push({ id: k.id, box: { x: (box.x + box.w - p.x) / p.f, y: (y + (o.gap * s.g) / 2 - p.y) / p.f, w: w / p.f, h: inner[i]!.h / p.f }, f: s.g / p.f, depth: depth + 1 });
+					y += k.h;
 				}
 			}
 		}

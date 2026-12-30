@@ -136,6 +136,29 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			outline(r, w, css, 0, DASH[gr.of.line ?? "solid"](w));
 		}
 		const w = px(o.family, k, box.h);
+		if (f.strip) {
+			// The bar has the title's color: one frame with two parts, not two cells.
+			const bar = on(t, f.strip.bar);
+			g.save();
+			g.beginPath();
+			g.rect(box.x, box.y, box.w, box.h);
+			g.clip();
+			for (const slot of f.strip.slots) {
+				const r = on(t, slot);
+				const c = s.cell(slot.id);
+				if (!c || !seen(r)) continue;
+				paint(r, s.color.fill(slot.id, id, c));
+				outline(r, px(o.line, k, r.h), line, -px(o.line, k, r.h) / 2);
+				// Toward its children's cell, in that cell's color.
+				const kid = s.cell(s.kids(slot.id)[0] ?? "");
+				const css = kid ? s.color.frame(slot.id, kid) : null;
+				const tab = Math.min(r.w * 0.12, (o.family + 6) * k);
+				if (css) paint({ x: r.x + r.w - w - tab, y: r.y + r.h * 0.12, w: tab, h: r.h * 0.76 }, { css, a: 1 });
+			}
+			g.restore();
+			paint(bar, { css: s.theme.paper, a: 1 });
+			paint(bar, { css: own, a: 0.5 });
+		}
 		if (f.title > 0) {
 			const h = t.k * f.title;
 			const bar = { x: box.x, y: box.y, w: box.w, h };
