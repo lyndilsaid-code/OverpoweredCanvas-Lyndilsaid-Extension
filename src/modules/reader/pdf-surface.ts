@@ -138,6 +138,8 @@ export class PdfSurface implements Surface {
 	private pages: PageView[] = [];
 	/** The pages that can be scrolled to: all of them, but in a window. */
 	private near: PageView[] = [];
+	/** Counts the places asked of a window: only the last one is kept. */
+	private placing = 0;
 	private base = { width: 612, height: 792 };
 	zoom = 1;
 	/** Dark pages: light text on black, pictures as they are. */
@@ -318,9 +320,26 @@ export class PdfSurface implements Surface {
 		return { page: p.n, x, y };
 	}
 
+	/** A window has its page and the two beside it: those of another page, when it goes far. */
+	private around(page: number): void {
+		const near = this.pages.slice(Math.max(0, page - 2), page + 1);
+		if (near[0] === this.near[0] && near.length === this.near.length) return;
+		for (const p of this.near) {
+			if (near.includes(p)) continue;
+			this.wanted.delete(p);
+			this.release(p, false);
+			p.el.remove();
+		}
+		this.near = near;
+		this.pagesEl.append(...near.map((p) => p.el));
+		this.relayout(null);
+	}
+
 	/** A window: that point at the top left corner, at this scale. */
 	async place(at: PagePoint, scale = this.scale): Promise<void> {
 		if (!this.doc || !this.win) return;
+		const turn = ++this.placing;
+		this.around(at.page);
 		if (scale !== this.scale) {
 			this.win.scale = scale;
 			this.relayout(null);
@@ -328,7 +347,7 @@ export class PdfSurface implements Surface {
 		// The real sizes first: the place does not wait for the drawing.
 		for (const p of this.near) {
 			const vp = (await this.doc.getPage(p.n)).getViewport({ scale: this.scale });
-			if (this.destroyed || this.win.scale !== scale) return;
+			if (this.destroyed || turn !== this.placing) return;
 			p.viewport = vp;
 			p.el.style.width = `${Math.round(vp.width)}px`;
 			p.el.style.height = `${Math.round(vp.height)}px`;

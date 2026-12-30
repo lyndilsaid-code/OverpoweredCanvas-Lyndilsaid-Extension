@@ -211,7 +211,7 @@ import { Books } from "../../../src/modules/reader/books";
 		modify: async (f: any, text: string) => { files.set(f.path, text); writes.push(text); },
 	};
 	const app: any = { vault, metadataCache: { fileToLinktext: (f: any) => f.path, getFirstLinkpathDest: (t: string) => books.get(t)?.file ?? null, resolvedLinks: {} }, workspace: { on: noop } };
-	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); (window as any).outside?.settingsChanged(); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {}, books: new Books(app), openPlace: (b: any, sub: string) => (window as any).openedPlaces.push([b.path, sub]) };
 	(window as any).openedPlaces = [];
 	const dragged: any[] = [];
@@ -224,10 +224,17 @@ import { Books } from "../../../src/modules/reader/books";
 	view.file = file;
 	view.onload();
 	await view.onLoadFile(file);
-	Object.assign(window as any, { reader: view, readerFiles: files, readerWrites: writes, dragged, viewTargets });
+	// The saved windows over another view: the same books and settings.
+	(window as any).openOutside = () => ((window as any).outside = new OutsideWindows({ ctx: rctx, books: host.books, openPlace: host.openPlace, readerInFront: () => false }));
+	(window as any).outside?.destroy();
+	(window as any).outside = null;
+	Object.assign(window as any, { readerSettings: rctx.settings, reader: view, readerFiles: files, readerWrites: writes, dragged, viewTargets });
 	return true;
 };
 import { TFile as TFileShim } from "obsidian";
+import { OutsideWindows } from "../../../src/modules/reader/outside";
+import { readerWindowsHost } from "../../../src/modules/reader/api";
+(window as any).readerWindowsHost = readerWindowsHost;
 
 // Session 10: the grid (classic or zoom) on the fake board, with the presentation module's options.
 import { TocView, type TocKind, type TocOptions } from "../../../src/modules/presentation/toc";

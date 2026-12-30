@@ -13,6 +13,17 @@ export interface OwnColors {
 	solid?: boolean;
 }
 
+/** The strength options start at: what each kind of cell looked like there stays as it was. */
+const START = 0.22;
+
+/**
+ * How strong a cell's color is (0–1) at strength `a`, for a kind of cell that has `at` where the
+ * option starts: from nothing to full, with no part of the slider that changes nothing (30 Dec).
+ */
+export function strengthOf(a: number, at: number): number {
+	return a <= START ? (a / START) * at : at + ((a - START) / (1 - START)) * (1 - at);
+}
+
 export interface TableColors {
 	/** A cell's background (null: none) and how strong it is (0–1). */
 	fill(id: string, mother: string, cell: TableCell): { css: string; a: number } | null;
@@ -29,11 +40,11 @@ export function cellColors(o: TableOptions, from: { own(id: string): OwnColors }
 		fill: (id, mother, c) => {
 			const own = from.own(id);
 			const hand = own.cell ?? (mother === WORLD ? null : from.own(mother).kids);
-			if (hand) return { css: hand, a: Math.max(a, 0.45) };
+			if (hand) return { css: hand, a: strengthOf(a, 0.45) };
 			const css = o.paint === "card" ? own.card : base(c);
 			if (!css) return null;
 			// The card is the cell: always in color, and sisters in the same one (29 Dec), unless each card's own was asked for.
-			if (o.look === "cell") return { css, a: o.paint === "card" && own.solid ? 1 : Math.max(a, 0.3) };
+			if (o.look === "cell") return { css, a: o.paint === "card" && own.solid ? 1 : strengthOf(a, 0.3) };
 			return o.tint ? { css, a } : null;
 		},
 		frame: (mother, c) => from.own(mother).kids ?? (o.paint === "card" ? from.own(mother).card : base(c)),

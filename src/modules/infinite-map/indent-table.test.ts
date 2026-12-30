@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { layoutTable, readTableOptions, TABLE_DEFAULTS, titleRoom, withBorders, type TableLayout, type TableOptions } from "./indent-table";
 import type { MapItem } from "./layout";
+import { strengthOf } from "./table-draw";
 
 const tree = (t: Record<string, string[]>, size: Record<string, [number, number]> = {}) => {
 	const ids = new Set([...Object.keys(t), ...Object.values(t).flat()]);
@@ -244,5 +245,26 @@ describe("indented table", () => {
 			expect(c.get("b2")!.x).toBeGreaterThan(c.get("b1")!.x);
 			expect(c.get("b4")!.y).toBeGreaterThan(c.get("b1")!.y);
 		});
+	});
+});
+
+describe("one family as a grid, in a table of rows", () => {
+	it("what is under a card of the grid keeps its size and its place across", () => {
+		for (const flow of ["right", "down"] as const)
+			for (const size of ["fit", "real"] as const) {
+				const [rows, one] = [new Set<string>(), new Set(["b"])].map((s) => all(layoutTable(tree(T), ["r"], o({ flow, size }), () => null, s)));
+				const [at, len] = flow === "down" ? (["x", "w"] as const) : (["y", "h"] as const);
+				for (const id of ["r", "a", "b"]) expect(one!.get(id)).toEqual(rows!.get(id));
+				for (const kid of T.b)
+					for (const k of (T as Record<string, string[]>)[kid] ?? []) {
+						expect(one!.get(k)![at]).toBeCloseTo(rows!.get(k)![at], 6);
+						expect(one!.get(k)![len]).toBeCloseTo(rows!.get(k)![len], 6);
+					}
+			}
+	});
+	it("the strength of a color goes from nothing to full, always up, and starts as it was", () => {
+		expect(strengthOf(0.22, 0.3)).toBeCloseTo(0.3, 9);
+		expect([strengthOf(0, 0.3), strengthOf(1, 0.3)]).toEqual([0, 1]);
+		for (let v = 0; v < 1; v += 0.05) expect(strengthOf(v + 0.05, 0.45)).toBeGreaterThan(strengthOf(v, 0.45));
 	});
 });

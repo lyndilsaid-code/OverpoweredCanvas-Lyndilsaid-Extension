@@ -649,7 +649,7 @@ export class ReaderView extends FileView {
 			this.box?.render();
 			if (next.box.open !== prev.box.open) this.renderBar();
 		}
-		if (next.windowEdge !== prev.windowEdge || next.windowList !== prev.windowList || next.windowsKept !== prev.windowsKept) {
+		if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.windowList !== prev.windowList || next.windowsKept !== prev.windowsKept) {
 			this.windows?.render();
 			if (next.windowList.open !== prev.windowList.open) this.renderBar();
 		}
@@ -2156,6 +2156,10 @@ export class ReaderView extends FileView {
 		void this.ctx.updateSettings({ windowList: { ...this.ctx.settings.windowList, ...patch } });
 	}
 
+	toggleWindowList(): void {
+		this.changeWindowList({ open: !this.ctx.settings.windowList.open });
+	}
+
 	private mountWindows(): void {
 		this.windows?.destroy();
 		this.windows = new PageWindows(this.contentEl, {
@@ -2171,6 +2175,10 @@ export class ReaderView extends FileView {
 			others: (e) => void this.otherWindows(e),
 			edge: () => this.ctx.settings.windowEdge,
 			setEdge: (windowEdge) => void this.ctx.updateSettings({ windowEdge }),
+			many: () => this.ctx.settings.windowsMany,
+			setMany: (windowsMany) => void this.ctx.updateSettings({ windowsMany }),
+			spot: () => this.ctx.settings.windowSpot,
+			setSpot: (windowSpot) => void this.ctx.updateSettings({ windowSpot }),
 			list: () => (this.surface instanceof PdfSurface ? this.ctx.settings.windowList : { ...this.ctx.settings.windowList, open: false }),
 			changeList: (patch) => this.changeWindowList(patch),
 			surface: (parent, w) => {

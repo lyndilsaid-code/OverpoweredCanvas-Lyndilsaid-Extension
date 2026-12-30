@@ -7,7 +7,7 @@ const hl = (id, page, line) => ({ id, anchor: `page=${page}&selection=${line - 1
 
 export async function run(page, h) {
 	const saved = { version: 1, highlights: [hl("A", 2, 2), hl("F", 30, 3), hl("G", 30, 5)] };
-	await page.evaluate(([b, s]) => window.openReader(b, {}, s), [makePdf(40, 14), saved]);
+	await page.evaluate(([b, s]) => window.openReader(b, { windowsMany: true }, s), [makePdf(40, 14), saved]);
 	await h.wait(900);
 	const button = (cls) => page.evaluate((c) => document.querySelector(`.opc-reader-bar .${c}`)?.click(), cls);
 	const send = (type, x, y, how) => page.evaluate(([type, x, y, how]) => {
@@ -134,7 +134,7 @@ export async function run(page, h) {
 
 	// Saved with the book: back when it opens again.
 	const file = await page.evaluate(() => JSON.parse(window.readerFiles.get("Book.pdf.highlights.json")));
-	await page.evaluate(([b, s]) => window.openReader(b, {}, s), [makePdf(40, 14), file]);
+	await page.evaluate(([b, s]) => window.openReader(b, { windowsMany: true }, s), [makePdf(40, 14), file]);
 	await h.wait(900);
 	if ((await count(".opc-reader-window canvas")) < 1) return "the window is not back when the book opens again";
 }

@@ -15,9 +15,10 @@ import { buildStructure } from "../canvas-markdown/structure";
 import type { OutlineItem } from "../canvas-markdown/outline";
 import type { MdBlock } from "./blocks";
 import { blockAnchor, resolveAnchor, type InkAnchor } from "./ink";
+import type { TableOptions } from "../infinite-map/indent-table";
 import { subtreeEnd } from "./outline-edit";
 
-export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "zgrid", "mermaid", "para"] as const;
+export const CONV_KINDS = ["map", "radial", "fishbone", "tree", "diagram", "table", "columns", "grid", "zgrid", "itable", "mermaid", "para"] as const;
 export type ConvKind = (typeof CONV_KINDS)[number];
 /**
  * 23 Dec (session 7): conversions that draw nothing of their own, only change how the lines look:
@@ -77,6 +78,9 @@ export interface ConvStyle {
 	reveal: ZgReveal;
 	/** 29 Dec (session 8), one paragraph: the mother line above it as it is, or opening it in bold. */
 	lead: "line" | "bold";
+	/** 30 Dec, indented table: a line's children as rows, as a titled grid, or as that grid and a list; beside her or under her. */
+	kids: TableOptions["kids"];
+	flow: TableOptions["flow"];
 }
 
 /** How a zoom grid part shows a box's sub-grid (as the zoom grid view's choice). */
@@ -92,7 +96,7 @@ export const REST_MODES = ["outline", "headings", "symbol", "color", "indent", "
 export type RestMode = (typeof REST_MODES)[number];
 
 /** What every kind has the same (23 Dec: the text as the note's, colors as cell backgrounds). */
-const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", backMark: "", heads: "next", reveal: "zoom", lead: "line" } as const;
+const COMMON = { size: 100, zoomCell: false, shrink: true, start: "indent", paint: "fill", by: "family", border: 1.5, depth: 0, rest: "outline", perColumn: 5, perRow: 5, linkMark: "↘", backMark: "", heads: "next", reveal: "zoom", lead: "line", kids: "rows", flow: "right" } as const;
 
 export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	map: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
@@ -104,6 +108,7 @@ export const DEFAULT_STYLES: Record<ConvKind, ConvStyle> = {
 	columns: { ...COMMON, boxWidth: 12, gapX: 0.6, gapY: 0.4, shape: "rect", line: "straight", colors: true, fit: "fit", by: "column", border: 1 },
 	grid: { ...COMMON, boxWidth: 14, gapX: 0.8, gapY: 0.6, shape: "rounded", line: "straight", colors: true, fit: "fit" },
 	zgrid: { ...COMMON, boxWidth: 12, gapX: 0, gapY: 0, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1, perRow: 4, shrink: false },
+	itable: { ...COMMON, boxWidth: 14, gapX: 0.5, gapY: 0.8, shape: "rect", line: "straight", colors: true, fit: "fit", border: 1.5, perRow: 3, shrink: false },
 	mermaid: { ...COMMON, boxWidth: 14, gapX: 3, gapY: 0.8, shape: "rounded", line: "curve", colors: true, fit: "fit" },
 	para: { ...COMMON, boxWidth: 60, gapX: 0, gapY: 0, shape: "plain", line: "straight", colors: false, paint: "text", fit: "fit", shrink: false, start: "margin" },
 };
@@ -192,6 +197,8 @@ export function readStyle(raw: unknown): Partial<ConvStyle> {
 	if (typeof r.backMark === "string" && r.backMark.length <= 40) out.backMark = r.backMark;
 	if (r.heads === "next" || r.heads === "top") out.heads = r.heads;
 	if (r.lead === "line" || r.lead === "bold") out.lead = r.lead;
+	if (r.kids === "rows" || r.kids === "grid" || r.kids === "both") out.kids = r.kids;
+	if (r.flow === "right" || r.flow === "down") out.flow = r.flow;
 	if (ZG_REVEALS.includes(r.reveal as ZgReveal)) out.reveal = r.reveal as ZgReveal;
 	return out;
 }
@@ -763,7 +770,7 @@ export function plainText(md: string): string {
 
 /** The part as a Mermaid flowchart (top-down for the diagram, left to right otherwise). */
 export function mermaidOf(tree: ConvNode, text: (i: number) => string, kind: ConvKind): string {
-	const dir = kind === "diagram" || kind === "tree" || kind === "table" || kind === "columns" || kind === "grid" || kind === "zgrid" ? "TD" : "LR";
+	const dir = kind === "diagram" || kind === "tree" || kind === "table" || kind === "columns" || kind === "grid" || kind === "zgrid" || kind === "itable" ? "TD" : "LR";
 	const lines = [`flowchart ${dir}`];
 	const id = new Map<ConvNode, string>();
 	let k = 0;

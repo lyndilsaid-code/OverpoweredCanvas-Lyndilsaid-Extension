@@ -24,9 +24,9 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	const title = (key: Key) => panel.title(t(key), t(`${key}.info` as Key));
 	const choices = <K extends keyof TableOptions>(key: K, items: [TableOptions[K], string][]) =>
 		panel.choices(items.map(([v, icon]) => ({ id: `${key}-${String(v)}`, icon, label: t(`infiniteMap.table.${key}.${String(v)}` as Key), on: o[key] === v, run: () => host.set({ [key]: v }) })));
-	const slider = (id: keyof typeof TABLE_LIMITS, unit: string, step = 1) => {
+	const slider = (id: keyof typeof TABLE_LIMITS, unit: string, step = 1, also: Partial<TableOptions> = {}) => {
 		const [min, max] = TABLE_LIMITS[id];
-		panel.slider({ id, label: t(`infiniteMap.table.${id}` as Key), min, max, step, value: o[id], show: (v) => `${v}${unit}`, change: (v) => host.set({ [id]: v }) });
+		panel.slider({ id, label: t(`infiniteMap.table.${id}` as Key), min, max, step, value: o[id], show: (v) => `${v}${unit}`, change: (v) => host.set({ [id]: v, ...also }) });
 	};
 
 	title("infiniteMap.table.flow");
@@ -43,6 +43,8 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	if (o.kids === "rows") {
 		title("infiniteMap.table.names");
 		choices("names", [[true, "heading"], [false, "ban"]]);
+		title("infiniteMap.table.signs");
+		choices("signs", [[true, "grid-2x2"], [false, "ban"]]);
 		title("infiniteMap.table.align");
 		choices("align", [[false, "align-left"], [true, "columns-3"]]);
 	}
@@ -61,7 +63,8 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 		title("infiniteMap.table.tint");
 		choices("tint", [[false, "square"], [true, "paint-bucket"]]);
 	}
-	if (o.paint !== "none" && (o.tint || o.look === "cell")) slider("strength", "%", 2);
+	// (Chosen while the background is off: it comes on, or nothing would be seen to change.)
+	if (o.paint !== "none") slider("strength", "%", 2, o.look === "inside" && !o.tint ? { tint: true } : {});
 	title("infiniteMap.table.borders");
 	choices("over", [[true, "square-dashed-bottom"], [false, "square"]]);
 	slider("family", " px");
