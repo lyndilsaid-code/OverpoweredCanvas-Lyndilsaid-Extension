@@ -1,6 +1,6 @@
 /**
  * Handwriting on the sheets of Grid pages: drawings (ink carriers) on a private page of the canvas
- * (SHEET_INK_PAGE), placed in px of the sheets, drawn here over the grids at any zoom. Ink written
+ * (pages/api.ts), placed in px of the sheets, drawn here over the grids at any zoom. Ink written
  * on a card of a grid is that card's own and is drawn by its grid.
  */
 import type { ModuleContext } from "../../core/module";
@@ -10,7 +10,6 @@ import { carrierFrame, type Frame } from "../drawing/carriers";
 import type { InkSpace } from "../drawing/api";
 import { GrainSvg } from "../drawing/grain";
 import { strokeD } from "../drawing/render";
-import { SHEET_INK_PAGE } from "../pages/api";
 import type { Box } from "./layout";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -32,6 +31,8 @@ export class SheetInk {
 		parent: HTMLElement,
 		private readonly ctx: ModuleContext<object>,
 		private readonly canvas: CanvasLike,
+		/** The private page of what is shown: the sheets, or the whole map. */
+		private readonly page: () => string,
 	) {
 		const doc = parent.ownerDocument;
 		this.svg = doc.createElementNS(SVG, "svg");
@@ -46,7 +47,7 @@ export class SheetInk {
 	carriers(): CanvasNodeLike[] {
 		return [...this.canvas.nodes.values()].filter((n) => {
 			const x = this.ctx.data.node(n).get();
-			return x.kind === "ink" && x.page === SHEET_INK_PAGE;
+			return x.kind === "ink" && x.page === this.page();
 		});
 	}
 

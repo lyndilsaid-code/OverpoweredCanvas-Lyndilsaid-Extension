@@ -59,7 +59,10 @@ import {
 	type TocSubGroup,
 	type TocTree,
 	type GridPagesData,
+	type GridCut,
+	type GridFlow,
 	type GridPlace,
+	type GridSplit,
 } from "./schema";
 
 /** Returns the cleaned value, or undefined when the input is unusable. */
@@ -271,6 +274,9 @@ const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
 };
 const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && typeof raw.kind === "string" && raw.kind in SCHEMA_SHAPES ? SCHEMA_SHAPES[raw.kind as SchemaShape["kind"]](raw) : undefined);
 
+const gridFlow = oneOf(["right", "both", "down", "sides", "left", "up"] as const);
+const gridPlaces = recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(1e-6, 1e3), fit: inRange(1e-4, 100), via: oneOf(["right", "bottom", "left", "top"] as const) }, { required: ["x", "y"] }));
+
 export const ROOT_SHAPE: Shape<OpcRoot> = {
 	v: (raw) => {
 		const n = finite(raw);
@@ -314,7 +320,12 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 		{
 			mode: oneOf(["sheets", "endless"] as const),
 			paper: paperSpec,
-			grids: recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(1e-6, 1e3), fit: inRange(1e-4, 100), via: oneOf(["right", "bottom", "left", "top"] as const) }, { required: ["x", "y"] })),
+			grids: gridPlaces,
+			split: objectOf<GridSplit>(
+				{ kind: oneOf(["auto", "hand"] as const), count: inRange(0, 1000), size: inRange(1, 100), both: bool, flow: gridFlow, cuts: arrayOf(objectOf<GridCut>({ dir: oneOf(["row", "col"] as const), at: finite, from: finite, to: finite }, { required: ["dir", "at", "from", "to"] })), real: bool },
+				{ required: ["kind"] },
+			),
+			map: objectOf<{ flow?: GridFlow; grids?: Record<string, GridPlace> }>({ flow: gridFlow, grids: gridPlaces }),
 		},
 		{ required: ["grids"] },
 	),

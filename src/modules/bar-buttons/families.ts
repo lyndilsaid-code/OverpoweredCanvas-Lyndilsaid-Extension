@@ -29,7 +29,7 @@ export const FAMILIES: Readonly<Record<string, readonly Family[]>> = {
 	],
 	grid: [add, gridLook],
 	"zoom-grid": [add, gridLook],
-	"grid-pages": [add, { id: "pages", icon: "file-stack", label: "barButtons.family.pages", members: ".opc-gp-mode, .opc-gp-paper, .opc-gp-single, .opc-gp-fit, .opc-gp-place-all, .opc-gp-split, .opc-gp-restart, .opc-gp-look, .opc-toc-lock" }],
+	"grid-pages": [add, { id: "pages", icon: "file-stack", label: "barButtons.family.pages", members: ".opc-gp-mode, .opc-gp-paper, .opc-gp-single, .opc-gp-fit, .opc-gp-place-all, .opc-gp-restart, .opc-gp-look, .opc-toc-lock" }],
 	sheets: [
 		{ id: "text", icon: "type-outline", label: "barButtons.family.text", members: ".opc-smd-preset-button, .opc-smd-colors-button, .opc-smd-indent-button, .opc-smd-scale-button, .opc-smd-font-button, .opc-smd-justify-button" },
 		{ id: "pages", icon: "columns-2", label: "barButtons.family.pages", members: ".opc-smd-page-button, .opc-smd-width-button, .opc-smd-margins-button, .opc-smd-desk-button, .opc-smd-breaks-button" },

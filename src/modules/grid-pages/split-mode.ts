@@ -5,9 +5,10 @@
  */
 import { setIcon } from "obsidian";
 import type { ModuleContext } from "../../core/module";
-import { optionsPanel } from "../../ui/options-panel";
+import type { GridCut as Cut, GridFlow, GridSplit } from "../../data/schema";
+import { optionsPanel, type PanelChoice } from "../../ui/options-panel";
 import type { Box, Sheet } from "./layout";
-import { areaOf, autoSplit, besideGrids, regions, sheetsOf, tidy, type Cut, type Item, type Put } from "./split";
+import { areaOf, autoSplit, besideGrids, regions, sheetsOf, type Item, type Put } from "./split";
 
 type Point = { x: number; y: number };
 
@@ -16,17 +17,23 @@ export interface SplitHost {
 	stage: HTMLElement;
 	t: ModuleContext<object>["t"];
 	paper(): Sheet;
-	/** Every grid of the map (mothers first, each branch together) at its own size, and where it is now. */
-	items(): (Item & Point)[];
-	/** Whether the grids already have places on the endless page, to be cut as they are. */
-	placed: boolean;
+	/** Every grid of the map (mothers first, each branch together) at its own size. */
+	items(): Item[];
+	/** Where they are on one endless page, to draw the lines over: as the map lies there, or by itself (`flow`). */
+	places(items: readonly Item[], flow: GridFlow): ReadonlyMap<string, Point>;
+	/** The map lies on its page as it was put by hand: the lines go over it as it is. */
+	byHand: boolean;
+	/** How it was split the last time, or how to start. */
+	from: GridSplit & { flow: GridFlow };
+	/** The endless page's layouts, to choose one. */
+	flows(now: GridFlow, pick: (f: GridFlow) => void): PanelChoice[];
 	show(puts: readonly Omit<Put, "sheet">[], mode: "sheets" | "endless"): void;
 	fit(): void;
 	zoom(): number;
 	cam(): Point;
 	toPage(x: number, y: number): Point;
 	follow(e: PointerEvent, on: { move: (d: Point, at: PointerEvent) => void; end: (moved: boolean, at: PointerEvent | null) => void }): void;
-	finish(puts: readonly Omit<Put, "sheet">[] | null): void;
+	finish(puts: readonly Omit<Put, "sheet">[] | null, how: GridSplit | null): void;
 }
 
 /** Room around the map on the endless page (px of the page). */
@@ -38,6 +45,8 @@ export class SplitMode {
 	private kind: "auto" | "hand" = "auto";
 	private count = 0;
 	private size = 100;
+	private both = false;
+	private flow: GridFlow;
 	private shrink = true;
 	private cuts: Cut[] = [];
 	/** The map on one page, for the lines. */
@@ -50,6 +59,14 @@ export class SplitMode {
 	private checks = 0;
 
 	constructor(private readonly host: SplitHost) {
+		const { from } = host;
+		this.kind = from.kind;
+		this.count = from.count ?? 0;
+		this.size = from.size ?? 100;
+		this.both = !!from.both;
+		this.flow = from.flow;
+		this.shrink = !from.real;
+		this.cuts = [...(from.cuts ?? [])];
 		this.layer = host.stage.createDiv({ cls: "opc-gp-cuts" });
 		this.layer.addEventListener("pointerdown", this.onDown);
 		this.panel = host.el.createDiv({ cls: "opc-zg-panel opc-gp-panel opc-gp-split-panel" });
@@ -65,7 +82,11 @@ export class SplitMode {
 	}
 
 	cancel(): void {
-		this.host.finish(null);
+		this.host.finish(null, null);
+	}
+
+	private done(): void {
+		this.host.finish(this.made.puts, { kind: this.kind, count: this.count, size: this.size, both: this.both, flow: this.flow, cuts: this.cuts, real: !this.shrink });
 	}
 
 	/** Cards that finish drawing change the grids' sizes: worked out again until they rest. */
@@ -86,11 +107,11 @@ export class SplitMode {
 		const items = this.host.items();
 		this.sizes = this.sizesNow();
 		if (this.kind === "auto") {
-			this.made = autoSplit(items, this.host.paper(), this.count, this.size / 100);
+			this.made = autoSplit(items, this.host.paper(), this.count, this.size / 100, this.both);
 			this.host.show(this.made.puts, "sheets");
 		} else {
-			const at = this.host.placed ? null : tidy(items);
-			this.map = items.map((i) => ({ ...i, ...(at?.get(i.id) ?? { x: i.x, y: i.y }) }));
+			const at = this.host.places(items, this.flow);
+			this.map = items.map((i) => ({ ...i, ...(at.get(i.id) ?? { x: 0, y: 0 }) }));
 			const x = Math.min(...this.map.map((i) => i.x)) - AROUND;
 			const y = Math.min(...this.map.map((i) => i.y)) - AROUND;
 			this.page = { x, y, w: Math.max(...this.map.map((i) => i.x + i.w)) + AROUND - x, h: Math.max(...this.map.map((i) => i.y + i.h)) + AROUND - y };
@@ -111,7 +132,7 @@ export class SplitMode {
 
 	private fill(): void {
 		const { t } = this.host;
-		const p = optionsPanel(this.panel, { title: t("gridPages.split"), closeLabel: t("gridPages.split.cancel"), close: () => this.host.finish(null) });
+		const p = optionsPanel(this.panel, { title: t("gridPages.split"), closeLabel: t("gridPages.split.cancel"), close: () => this.cancel() });
 		const kind = (k: "auto" | "hand") => () => {
 			if (this.kind === k) return;
 			this.kind = k;
@@ -123,11 +144,35 @@ export class SplitMode {
 		]);
 		if (this.kind === "auto") {
 			p.title(t("gridPages.split.auto.title"), t("gridPages.split.auto.info"));
+			const way = (both: boolean) => () => ((this.both = both), this.work());
+			p.choices([
+				{ id: "split-beside", icon: "arrow-right", label: t("gridPages.split.beside"), on: !this.both, run: way(false) },
+				{ id: "split-both", icon: "move-diagonal-2", label: t("gridPages.split.both"), on: this.both, run: way(true) },
+			]);
 			const most = Math.max(2, Math.min(40, this.host.items().length));
 			p.slider({ id: "split-count", label: t("gridPages.split.count"), min: 0, max: most, step: 1, value: this.count, show: (v) => (v ? String(v) : t("gridPages.split.needed", { n: String(this.made.needed) })), change: (v) => ((this.count = v), this.work()) });
 			p.slider({ id: "split-size", label: t("gridPages.split.size"), min: 10, max: 100, step: 5, value: this.size, show: (v) => `${v}%`, change: (v) => ((this.size = v), this.work()) });
 		} else {
 			p.title(t("gridPages.split.hand.title"), t("gridPages.split.hand.info"));
+			// Or put there to be dragged.
+			const lines = this.panel.createDiv({ cls: "opc-gp-split-lines" });
+			for (const dir of ["col", "row"] as const) {
+				const b = lines.createEl("button", { cls: `opc-gp-split-${dir}` });
+				setIcon(b.createSpan(), dir === "col" ? "separator-vertical" : "separator-horizontal");
+				b.createSpan({ text: t(dir === "col" ? "gridPages.split.down" : "gridPages.split.across") });
+				p.press(b, () => this.addLine(dir));
+			}
+			if (!this.host.byHand) {
+				p.title(t("gridPages.flow"));
+				p.choices(
+					this.host.flows(this.flow, (f) => {
+						// Lines drawn over another layout part nothing sensible.
+						if (f !== this.flow) this.cuts = [];
+						this.flow = f;
+						this.work(true);
+					}),
+				);
+			}
 			p.title(t("gridPages.split.big"));
 			const big = (shrink: boolean) => () => {
 				this.shrink = shrink;
@@ -149,11 +194,31 @@ export class SplitMode {
 			p.press(b, run);
 		};
 		if (this.kind === "hand") button("opc-gp-split-back", t("gridPages.split.undo"), () => (this.cuts.pop(), this.changed()), !this.cuts.length);
-		button("opc-gp-split-cancel", t("gridPages.split.cancel"), () => this.host.finish(null));
-		button("mod-cta opc-gp-split-done", t("gridPages.split.done"), () => this.host.finish(this.made.puts));
+		button("opc-gp-split-cancel", t("gridPages.split.cancel"), () => this.cancel());
+		button("mod-cta opc-gp-split-done", t("gridPages.split.done"), () => this.done());
 		p.done();
 		// What was pressed is gone: Esc still has to reach the pages.
 		this.host.el.focus({ preventScroll: true });
+	}
+
+	/** A line through the middle of what is seen, there to be dragged. */
+	private addLine(dir: "row" | "col"): void {
+		const r = this.host.stage.getBoundingClientRect();
+		const p = this.host.toPage(r.left + r.width / 2, r.top + r.height / 2);
+		const { page } = this;
+		const down = dir === "col";
+		const [lo, size, from, wide] = down ? [page.x, page.w, page.y, page.h] : [page.y, page.h, page.x, page.w];
+		const mid = down ? p.x : p.y;
+		const now = regions(page, this.cuts).areas.length;
+		// Another line there already: a little further on.
+		for (const by of [0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36]) {
+			const at = Math.min(lo + size * 0.96, Math.max(lo + size * 0.04, mid)) + size * by;
+			const c = besideGrids({ dir, at, from, to: from + wide }, this.map, 70 / this.host.zoom());
+			if (this.cuts.some((o) => o.dir === dir && Math.abs(o.at - c.at) < size * 0.03) || regions(page, [...this.cuts, c]).areas.length <= now) continue;
+			this.cuts.push(c);
+			break;
+		}
+		this.changed();
 	}
 
 	private changed(): void {

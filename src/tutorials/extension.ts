@@ -1272,6 +1272,22 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.map.title",
+			body: "tut.gp.map.body",
+			task: "tut.gp.map.task",
+			touch: "tut.gp.map.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map") ?? gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-flows") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-flows"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map")?.click();
+				await rt.wait(1500);
+				// The steps after this one work on the sheets.
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-sheets")?.click();
+				await rt.wait(500);
+			},
+		},
+		{
 			title: "tut.gp.pen.title",
 			body: "tut.gp.pen.body",
 			task: "tut.gp.pen.task",

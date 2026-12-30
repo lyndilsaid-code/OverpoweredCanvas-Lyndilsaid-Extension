@@ -6,6 +6,7 @@
  * - `regions`: cut lines drawn over the map on one endless page divide it into areas; `sheetsOf`
  *   makes each area a sheet, smaller when it does not fit, or going on to another sheet.
  */
+import type { GridCut as Cut } from "../../data/schema";
 import type { Box, Sheet } from "./layout";
 import { sheetTop } from "./layout";
 
@@ -34,9 +35,10 @@ const sized = (i: Item, k: number): Item => ({ ...i, w: i.w * k, h: i.h * k, s: 
 
 /**
  * Puts the grids on one area in their order, each near its mother (or, `near` off, in the first free
- * place), as long as they fit: the boxes of the first ones, in order.
+ * place), as long as they fit: the boxes of the first ones, in order. `both`: under their mother is
+ * as good as beside her, and what keeps the page compact is better.
  */
-function fill(items: readonly Item[], w: number, h: number, k: number, near: boolean): Box[] {
+function fill(items: readonly Item[], w: number, h: number, k: number, near: boolean, both: boolean): Box[] {
 	const gx = GAP_X * Math.min(1, k);
 	const gy = GAP_Y * Math.min(1, k);
 	const out: Box[] = [];
@@ -49,7 +51,8 @@ function fill(items: readonly Item[], w: number, h: number, k: number, near: boo
 		let cost = Number.POSITIVE_INFINITY;
 		for (const { x, y } of spots) {
 			if (x + it.w > w + 0.01 || y + it.h > h + 0.01) continue;
-			const c = m ? Math.abs(x - (m.x + m.w + gx)) + Math.abs(y - m.y) : y * 1e4 + x;
+			const beside = m ? Math.abs(x - (m.x + m.w + gx)) + Math.abs(y - m.y) : y * 1e4 + x;
+			const c = m && both ? Math.min(beside, Math.abs(x - m.x) + Math.abs(y - (m.y + m.h + gy))) + 0.5 * (y + it.h) : beside;
 			if (c >= cost || out.some((b) => x < b.x + b.w + gx - 0.01 && x + it.w + gx - 0.01 > b.x && y < b.y + b.h + gy - 0.01 && y + it.h + gy - 0.01 > b.y)) continue;
 			best = { x, y, w: it.w, h: it.h };
 			cost = c;
@@ -62,7 +65,7 @@ function fill(items: readonly Item[], w: number, h: number, k: number, near: boo
 }
 
 /** The grids shared out: `count` sheets (0: as few as they need), at `size` times their own size. */
-export function autoSplit(all: readonly Item[], paper: Sheet, count = 0, size = 1): { puts: Put[]; sheets: number; needed: number; size: number } {
+export function autoSplit(all: readonly Item[], paper: Sheet, count = 0, size = 1, both = false): { puts: Put[]; sheets: number; needed: number; size: number } {
 	if (!all.length) return { puts: [], sheets: 0, needed: 0, size };
 	const room = inner(paper);
 	const plan = (k: number) => {
@@ -73,7 +76,7 @@ export function autoSplit(all: readonly Item[], paper: Sheet, count = 0, size = 
 		});
 		const n = items.length;
 		// The grids that fit on a sheet starting from each: one filling tells all the shorter ones too.
-		const ways = items.map((_, i) => [true, false].map((near) => fill(items.slice(i), room.w, room.h, k, near)));
+		const ways = items.map((_, i) => [true, false].map((near) => fill(items.slice(i), room.w, room.h, k, near, both)));
 		const chunk = (i: number, j: number): Box[] | null => ways[i]!.find((w) => w.length >= j - i) ?? null;
 		/** The first grid the sheet that ends before `j` can start from. */
 		const from: number[] = [0];
@@ -146,33 +149,6 @@ export function autoSplit(all: readonly Item[], paper: Sheet, count = 0, size = 
 	return { puts: puts.reverse(), sheets, needed, size: k };
 }
 
-/** The map on one endless page: each grid's children in a column at its right, one under the other. */
-export function tidy(items: readonly Item[]): Map<string, { x: number; y: number }> {
-	const by = new Map(items.map((i) => [i.id, i]));
-	const kids = new Map<string, Item[]>();
-	for (const i of items) if (i.mother && by.has(i.mother)) kids.set(i.mother, [...(kids.get(i.mother) ?? []), i]);
-	const out = new Map<string, { x: number; y: number }>();
-	/** Places a branch from `y` down; where it ends. */
-	const branch = (i: Item, x: number, y: number): number => {
-		const own = kids.get(i.id) ?? [];
-		let to = y;
-		for (const c of own) to = branch(c, x + i.w + GAP_X * 1.6, to) + GAP_Y * 1.6;
-		const high = own.length ? to - GAP_Y * 1.6 - y : 0;
-		out.set(i.id, { x, y: y + Math.max(0, (high - i.h) / 2) });
-		return y + Math.max(i.h, high);
-	};
-	let y = 0;
-	for (const i of items) if (!i.mother || !by.has(i.mother)) y = branch(i, 0, y) + GAP_Y * 3;
-	return out;
-}
-
-/** A cut line: down at x = `at`, or across at y = `at`, through the areas it was drawn over. */
-export interface Cut {
-	dir: "row" | "col";
-	at: number;
-	from: number;
-	to: number;
-}
 /** A part of a cut line, as it is drawn: from edge to edge of an area. */
 export interface Segment extends Box {
 	cut: number;

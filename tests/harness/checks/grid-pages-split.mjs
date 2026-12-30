@@ -60,6 +60,8 @@ export async function run(page) {
 		}, [k, v]);
 		await wait();
 	};
+	// The panel at the right, where Obsidian's sizes put it.
+	await page.addStyleTag({ content: ":root { --size-4-4: 16px; }" });
 	await page.evaluate(([s, e]) => window.openGridPages(s, e), [spec, edges]);
 	await wait(800);
 	const before = await kept();

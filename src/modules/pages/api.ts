@@ -11,6 +11,7 @@ import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
  * sheets of Grid pages) and is off the board and every page. Their ids start with "~".
  */
 export const SHEET_INK_PAGE = "~grid-pages";
+export const MAP_INK_PAGE = "~grid-map";
 export const isPrivatePage = (page: string | undefined): boolean => !!page?.startsWith("~");
 
 export interface PageLink {
