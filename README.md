@@ -892,6 +892,17 @@ that stays open while you try each one, left to right or top to bottom:
 
 A zoom set by hand stays while you go from card to card; a tap on the card you are on brings the whole grid into view.
 
+**Column view: flash cards in place** (Lyndilsaid Extension) — the button with stacked cards at the bottom left goes
+through the branches right in the columns, or grids, mother first. What is highlighted, underlined or framed on the cards
+in sight is covered; **Show the answer** or a tap on the card uncovers it (a tap on one covered word shows only that),
+then the four answers are kept as in the flash cards. The pin chooses where to start: the card you are on, a branch or
+the whole map. At the end: again in order, shuffled, or only the ones missed.
+
+**Column view: move cards by dragging** (Lyndilsaid Extension) — with the four-arrows button on, drag a card. Held for a
+moment over another card, the levels open there, so you can go anywhere in the map without letting go. The card under
+the finger shows two places, child or next to it, and the mother the card would get is lit. It moves with its whole
+branch, in one undo step; let go beside the cards and nothing changes. With the lasso, drag one picked card to move all.
+
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
 (it no longer grows back to fit its text). **Column view: longest card** cuts cards longer than
 the limit (taller ones in columns, wider ones top to bottom; the card you are on shows whole), and
@@ -1192,6 +1203,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: tap) | Column view: the sign in the top right corner shows the children as a grid, and back (turn it on with the grid button at the bottom left) |
+| Space / Enter, 1–4 | Column view, flash cards on: show the card and go on, answer Again / Hard / Good / Easy (all are buttons too) |
+| (none: drag) | Column view: with the four-arrows button on, drag a card onto another (child or next to it); hold it over a card to open the levels there |
 | (none: tap) | Column view: the button with a divided page at the bottom left lists the ways to show the levels (in a line, the last as a grid…) |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |

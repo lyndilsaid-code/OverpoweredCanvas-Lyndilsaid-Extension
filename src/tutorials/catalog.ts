@@ -1728,6 +1728,46 @@ export const columns: TutorialDefinition = {
 				await rt.wait(900);
 			},
 		},
+		{
+			title: "tut.columns.study.title",
+			body: "tut.columns.study.body",
+			task: "tut.columns.study.task",
+			touch: "tut.columns.study.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>('[data-study="show"]') ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="study"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.querySelector(".opc-columns-card.is-current.is-revealed"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (!columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="study"]')?.click();
+				await rt.wait(900);
+				columnsEl(rt)?.querySelector<HTMLElement>('[data-study="show"]')?.click();
+				await rt.wait(900);
+			},
+		},
+		{
+			title: "tut.columns.move.title",
+			body: "tut.columns.move.body",
+			task: "tut.columns.move.task",
+			touch: "tut.columns.move.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="move"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				if (columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('[data-study="end"]')?.click();
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.hasClass("is-moving-cards"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				// The flash cards of the step before take the editing buttons away.
+				if (columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('[data-study="end"]')?.click();
+				await rt.wait(400);
+				if (!columnsEl(rt)?.hasClass("is-moving-cards")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="move"]')?.click();
+				await rt.wait(700);
+			},
+		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },
 	],
 };

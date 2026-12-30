@@ -146,16 +146,16 @@ body.opc-mod-flashcards .opc-fc.is-plain .opc-fc-card {
 	background: var(--background-primary) !important;
 }
 /* What is covered: a bar the size of the words, shown by a tap. */
-body.opc-mod-flashcards .opc-fc-card:not(.is-revealed) .opc-fc-hide:not(.is-shown) {
+body.opc-mod-flashcards :is(.opc-fc-card, .opc-columns.is-studying .opc-columns-card):not(.is-revealed) .opc-fc-hide:not(.is-shown) {
 	color: transparent !important;
 	background: var(--text-normal) !important;
 	border-radius: 3px;
 	cursor: pointer;
 }
-body.opc-mod-flashcards .opc-fc-card:not(.is-revealed) .opc-fc-hide:not(.is-shown) * {
+body.opc-mod-flashcards :is(.opc-fc-card, .opc-columns.is-studying .opc-columns-card):not(.is-revealed) .opc-fc-hide:not(.is-shown) * {
 	visibility: hidden;
 }
-body.opc-mod-flashcards .opc-fc-card.is-revealed .opc-fc-hide,
+body.opc-mod-flashcards :is(.opc-fc-card, .opc-columns-card).is-revealed .opc-fc-hide,
 body.opc-mod-flashcards .opc-fc-hide.is-shown {
 	outline: 2px solid var(--interactive-accent);
 	border-radius: 3px;

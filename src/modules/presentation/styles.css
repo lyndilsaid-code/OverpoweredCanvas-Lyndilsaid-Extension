@@ -575,6 +575,92 @@ body.opc-mod-presentation .opc-columns-way-desc {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 }
+/* Flash cards in place: the bar at the top, the cards covered by the flash cards module. */
+body.opc-mod-presentation .opc-columns-card.is-veiling > * {
+	visibility: hidden;
+}
+body.opc-mod-presentation .opc-columns-study {
+	position: absolute;
+	top: var(--size-4-2);
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 20;
+	box-sizing: border-box;
+	max-width: calc(100% - 2 * var(--size-4-2));
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	padding: var(--size-2-3);
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-study-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-2-3);
+}
+body.opc-mod-presentation .opc-columns-study-count {
+	min-width: 72px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-presentation .opc-columns-study-word {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-width: 72px;
+	min-height: 44px;
+	height: auto;
+	padding: var(--size-2-2) var(--size-4-3);
+}
+body.opc-mod-presentation .opc-columns-study-when {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+/* Moving cards: what is dragged, and the family it would join. */
+body.opc-mod-presentation .opc-columns.is-moving-cards .opc-columns-card {
+	cursor: grab;
+}
+body.opc-mod-presentation .opc-columns-card.is-carried {
+	outline: 2px dashed var(--text-faint);
+	opacity: 0.35;
+}
+body.opc-mod-presentation .opc-columns .opc-columns-card.is-drop-mother {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns.is-carrying .opc-columns-card.opc-columns-drop {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-ghost {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 30;
+	max-width: 280px;
+	padding: var(--size-4-2) var(--size-4-3);
+	pointer-events: none;
+	background-color: var(--background-primary);
+	border: 2px solid var(--interactive-accent);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-presentation .opc-columns-ghost-name {
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-presentation .opc-columns-ghost-to {
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+}
 body.opc-mod-presentation .opc-columns-signs {
 	position: absolute;
 	top: var(--size-4-4);
