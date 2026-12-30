@@ -1403,6 +1403,7 @@ export const columns: TutorialDefinition = {
 		{ module: "presentation", key: "columnActualSize" },
 		{ module: "presentation", key: "columnFontSize" },
 		{ module: "presentation", key: "columnWidth" },
+		{ module: "presentation", key: "columnGridSign" },
 	],
 	board: (t) => {
 		const weeks = Array.from({ length: 16 }, (_, i) => `- ${t("tut.columns.board.week", { n: i + 1 })}`).join("\n");
@@ -1683,6 +1684,26 @@ export const columns: TutorialDefinition = {
 					right()?.querySelector<HTMLElement>(`.opc-columns-card[data-id="${id}"]`)?.click();
 					await rt.wait(500);
 				}
+			},
+		},
+		{
+			title: "tut.columns.grid.title",
+			body: "tut.columns.grid.body",
+			task: "tut.columns.grid.task",
+			touch: "tut.columns.grid.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign") ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="gridSign"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				rt.setSetting("presentation", "columnGridSign", false);
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.querySelector(".opc-columns-grid"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (rt.setting("presentation", "columnGridSign") !== true) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="gridSign"]')?.click();
+				await rt.wait(600);
+				if (!columnsEl(rt)?.querySelector(".opc-columns-grid")) columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign")?.click();
+				await rt.wait(700);
 			},
 		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },

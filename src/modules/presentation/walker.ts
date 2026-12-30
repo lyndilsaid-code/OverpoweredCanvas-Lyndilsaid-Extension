@@ -15,6 +15,8 @@ import { childPosition, childrenOf, directionBetween, type Dir, type TNode } fro
 import { pagesHost } from "../pages/api";
 import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { marksHost, type MarkMode } from "../text-highlight/api";
+import { tableSplit } from "../infinite-map/table-edit";
+import { PER_COLUMN } from "./column-grid";
 import { ColumnView, type ColumnOptions, type ColumnTool } from "./columns";
 import { mapModel, shownInMap as shown } from "./map-model";
 import { clampSplits, columnPanesHost, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
@@ -160,7 +162,7 @@ const LABELS = { up: "presentation.walk.up", down: "presentation.walk.down", lef
 /** Top to bottom columns: down goes to the children, up to the parent, left and right along the siblings. */
 const DOWNWARD: Record<Dir, Dir> = { up: "left", down: "right", left: "up", right: "down" };
 
-export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void, keepColor: (hex: string) => void) {
+export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void, keepColor: (hex: string) => void, setColumnOption: (name: "bright" | "gridSign", on: boolean) => void) {
 	const walks = new Map<CanvasLike, Walk>();
 
 	const pageOf = (node: CanvasNodeLike | undefined) => (node && pagesHost.api ? pagesHost.api.pageOf(node) : "");
@@ -656,6 +658,12 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				const { nodes, edges } = model(canvas, pageOf(canvas.nodes.get(current)));
 				return treeParent(nodes, edges, id, visited);
 			},
+			arrangement: (id, kids) => {
+				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(id)));
+				const rtl = canvasDirection(canvas) === "rtl";
+				return tableSplit(ctx, canvas, (of) => orderedChildren(nodes, edges, of, rtl, order).map((n) => n.id), () => true, PER_COLUMN)(id, kids);
+			},
+			setOption: (name, on) => setColumnOption(name, on),
 			palette: () => options().palette,
 			keepColor,
 			panesMenu: (at) => {

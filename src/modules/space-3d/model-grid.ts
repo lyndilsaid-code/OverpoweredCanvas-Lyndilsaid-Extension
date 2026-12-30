@@ -9,14 +9,14 @@ import { TOP } from "./layout";
 import type { ModelSplit } from "./model";
 
 /** `color`: a group's color (a canvas color's number, or "#rrggbb") as the view shows it. */
-export function gridOf(ctx: ModuleContext<object>, canvas: CanvasLike, kidsOf: (id: string) => string[], color: (c: string) => Rgb | null): (id: string, kids: readonly string[]) => ModelSplit {
+export function gridOf(ctx: ModuleContext<object>, canvas: CanvasLike, kidsOf: (id: string) => string[], color: (c: string) => Rgb | null, columns: number | null = null): (id: string, kids: readonly string[]) => ModelSplit {
 	const look = gridLookHost.look?.();
 	return (id, kids) => {
 		const { arrangement, frames, named } = levelLayout(ctx, canvas, id === TOP ? "page:" : id, kids, kidsOf, {
 			simple: look?.simple ?? false,
 			perRow: look?.perRow ?? 3,
 			presetColor: (d) => !!look?.levels[d]?.color,
-			columns: null,
+			columns,
 		});
 		const group = (own: TocGroupStyle, gid: string, level: number): ModelSplit["group"] => {
 			// A color picked by hand wins; an automatic one gives way to the level's preset, as in the grid.
