@@ -840,6 +840,13 @@ beside it if wanted. A tap shows its whole text (gone at a tap outside or after 
 to take the arrow out of the box, which changes nothing in the book. Dragged onto any page it makes a small square of that
 mother, to draw new arrows from; on a highlight, that one becomes the child. The list goes down or sideways in one to three
 columns or rows, and the panel is moved by its top and sized by its corner. It is saved with the book's highlights.
+
+**Windows on the page** (a small window inside a larger one, PDFs) keep a part of a page in sight while you read on: draw round
+it with the pen or the mouse, or tap it. There can be several, also on one page, each moved by its top; a button on them
+chooses whether dragging an edge shows more or less of the page or makes all of it larger or smaller (two fingers do that
+too). Words can be highlighted and underlined inside, and with the arrows on an arrow goes from an underline in a window to
+one on the page or in another window, and back. Closed windows stay in the **list of windows** by page number, to open again
+or delete. They are saved with the book's highlights; the PDF is never changed.
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1216,7 +1223,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
