@@ -41,3 +41,17 @@ export function zoomAround(view: View, zoom: number, at: { x: number; y: number 
 	const ly = (at.y - view.y) / view.zoom;
 	return { zoom, x: at.x - zoom * lx, y: at.y - zoom * ly };
 }
+
+export interface Box {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+/** The view that shows the whole of `box` (layout points), its middle in the middle, at `most` zoom at most and `least` at least. */
+export function fitBox(box: Box, size: { width: number; height: number }, most: number, least: number, margin: number): View {
+	const room = (len: number, of: number) => Math.max(40, len - 2 * margin) / Math.max(1, of);
+	const zoom = Math.max(least, Math.min(most, room(size.width, box.w), room(size.height, box.h)));
+	return { zoom, x: size.width / 2 - (box.x + box.w / 2) * zoom, y: size.height / 2 - (box.y + box.h / 2) * zoom };
+}

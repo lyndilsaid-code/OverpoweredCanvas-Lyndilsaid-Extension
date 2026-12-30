@@ -400,6 +400,102 @@ body.opc-mod-presentation .opc-columns-card.is-current {
 	box-shadow: 0 0 0 2px var(--color-accent);
 	background-color: var(--background-primary);
 }
+/* The children of the card in hand, and the mother of the one in hand, in full color (setting, on). */
+body.opc-mod-presentation .opc-columns.is-bright .opc-columns-card:is(.is-child, .is-mother) {
+	opacity: 1;
+}
+/*
+ * The children as a grid (30 Dec): the outline of the grid is the thickest line, then the lines between
+ * its cells, then groups and sub-groups (column-grid.ts), then the cards' own borders.
+ */
+body.opc-mod-presentation .opc-columns .opc-columns-column.has-grid:not(.is-clipped) {
+	width: max-content;
+}
+body.opc-mod-presentation .opc-columns-grid {
+	--opc-grid-line: color-mix(in srgb, var(--text-normal) 55%, var(--background-primary));
+	flex-shrink: 0;
+	width: max-content;
+	border: 6px solid var(--opc-grid-line);
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary);
+}
+body.opc-mod-presentation .opc-columns-grid-name {
+	/* As wide as the cells, never wider. */
+	box-sizing: border-box;
+	width: 0;
+	min-width: 100%;
+	padding: var(--size-4-2) var(--size-4-3);
+	border-bottom: 4px solid var(--opc-grid-line);
+	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 1.15);
+	font-weight: var(--font-semibold);
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+body.opc-mod-presentation :is(.opc-columns-grid-cells, .opc-columns-grid-split, .opc-columns-grid-group) {
+	display: flex;
+	align-items: stretch;
+}
+body.opc-mod-presentation :is(.opc-columns-grid-split, .opc-columns-grid-group, .opc-columns-grid-cell, .opc-columns-grid-item) {
+	flex: 1 0 auto;
+}
+body.opc-mod-presentation :is(.opc-columns-grid-split, .opc-columns-grid-group).is-col {
+	flex-direction: column;
+}
+/* The lines between cells are the ground showing through. */
+body.opc-mod-presentation .opc-columns-grid-split:not(.is-inner) {
+	gap: 4px;
+	background-color: var(--opc-grid-line);
+}
+body.opc-mod-presentation .opc-columns-grid-cell {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 12px;
+	background-color: var(--background-primary);
+}
+body.opc-mod-presentation .opc-columns-grid-item {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-presentation .opc-columns-grid-split.is-inner {
+	gap: 10px;
+}
+body.opc-mod-presentation .opc-columns-grid-group {
+	gap: 10px;
+	padding: 10px;
+	border: 3px solid var(--text-muted);
+	border-radius: var(--radius-l);
+}
+body.opc-mod-presentation .opc-columns-grid .opc-columns-card:not(.is-actual) {
+	width: var(--opc-columns-width, 340px);
+	flex-shrink: 0;
+}
+body.opc-mod-presentation .opc-columns-signs {
+	position: absolute;
+	top: var(--size-4-4);
+	right: var(--size-4-4);
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+body.opc-mod-presentation .opc-columns-sign {
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-sign.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
 body.opc-mod-presentation .opc-columns-card:not(.has-color).is-current {
 	border-color: var(--color-accent);
 }

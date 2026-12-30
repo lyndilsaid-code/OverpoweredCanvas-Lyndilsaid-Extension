@@ -398,7 +398,9 @@ import { viewMemoryModule } from "../../../src/modules/view-memory/index";
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
 	const extras: any = { register: noop, registerEvent: noop, registerInterval: noop, registerDomEvent: noop, addCommand: noop, onSettingsChange: noop, decorateNodes: noop, patch: noop, onCanvas: (f: any) => void f(canvas), canvases: () => [canvas], menus: withDeep({}) };
 	for (const m of [viewMemoryModule, infinitePaperModule, infiniteMapModule, space3dModule, flashcardsModule, gridPagesModule, presentationModule] as any[]) {
-		const own: any = new Proxy({ ...extras, app, moduleId: m.id, settings: structuredClone(m.defaultSettings), updateSettings: async (p: any) => void Object.assign(own.settings, p) }, { get: (o: any, k: string) => (k in o ? o[k] : ctx[k]) });
+		const heard: any[] = [];
+		const own: any = new Proxy({ ...extras, app, moduleId: m.id, settings: structuredClone(m.defaultSettings), onSettingsChange: (f: any) => void heard.push(f), updateSettings: async (p: any) => { const prev = { ...own.settings }; Object.assign(own.settings, p); for (const f of heard) f(own.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : ctx[k]) });
+		(((window as any).moduleSettings ??= {}) as any)[m.id] = own;
 		m.enable(own);
 	}
 	Object.assign(window as any, { canvasModes, viewMemory, readModes: () => canvasModes.read(canvas), openModes: (kept: any) => canvasModes.open(canvas, kept) });

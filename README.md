@@ -874,6 +874,13 @@ drawer land in the pane they are dropped on. While drawing or highlighting, a ha
 another pane does nothing there. Drag the line between panes to resize them. Each note remembers
 its panes and their cards on this device.
 
+**Column view: children in full color, and as a grid** (Lyndilsaid Extension) — left to right or top to bottom, the
+children of the card you are on are not faded; on a child her sisters fade and the mother stays clear (the **sun**
+button at the bottom left, on by default). The **grid** button beside it (off by default) puts a sign in the top right
+corner: it shows the children as a grid under their mother's name, placed and grouped as in the grid, or three a column
+when never arranged there, and back. The grid's outline is the thickest line, then the lines between cells, groups and
+sub-groups. The whole grid is brought into view, and it stays while you go through its cards.
+
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
 (it no longer grows back to fit its text). **Column view: longest card** cuts cards longer than
 the limit (taller ones in columns, wider ones top to bottom; the card you are on shows whole), and
@@ -1173,6 +1180,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: an **indented table** part is read by zooming in; its menu has rows, grids, grid and list, right or down |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
+| (none: tap) | Column view: the sign in the top right corner shows the children as a grid, and back (turn it on with the grid button at the bottom left) |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
