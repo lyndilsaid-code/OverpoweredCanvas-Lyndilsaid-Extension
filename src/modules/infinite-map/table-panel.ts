@@ -30,7 +30,7 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 	};
 
 	title("infiniteMap.table.kids");
-	choices("kids", [["rows", "rows-3"], ["grid", "layout-grid"]]);
+	choices("kids", [["rows", "rows-3"], ["grid", "layout-grid"], ["both", "layout-panel-left"]]);
 	title("infiniteMap.table.size");
 	choices("size", [["fit", "minimize-2"], ["real", "scan"]]);
 	title("infiniteMap.table.look");

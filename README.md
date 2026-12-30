@@ -435,8 +435,9 @@ button under ∞ in the side bar, **Indented table with infinite zoom: open or c
 the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
 on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
 limit. Everything is set from its own bar:
-- **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their
-  mother's name, arranged as in the Grid mode.
+- **Rows**, **Titled grids** or **Grid and list**: the children under each other; or together in a grid that carries their
+  mother's name, arranged as in the Grid mode; or that grid and, after a bar in the same cell, the cards that have
+  children once more, one under the other, each with its own children's cell right beside it and as tall as its place.
 - **Mother's name above her children** (on, the heading button): a colored heading says whose children a group is, when
   their mother is out of view.
 - **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.

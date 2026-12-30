@@ -810,6 +810,18 @@ const indentTable: TutorialDefinition = {
 				if (!itabButton(rt, '[data-table="grid"].is-active')) itabButton(rt, '[data-table="grid"]')?.click();
 			},
 		},
+		{
+			title: "tut.itab.both.title",
+			body: "tut.itab.both.body",
+			task: "tut.itab.both.task",
+			touch: "tut.itab.both.touch",
+			target: (rt) => itabButton(rt, '[data-table="both"]'),
+			check: (rt) => !!itabButton(rt, '[data-table="both"].is-active'),
+			demo: async (rt) => {
+				await openItab(rt);
+				if (!itabButton(rt, '[data-table="both"].is-active')) itabButton(rt, '[data-table="both"]')?.click();
+			},
+		},
 		{ title: "tut.itab.names.title", body: "tut.itab.names.body", touch: "tut.itab.names.touch", target: (rt) => itabButton(rt, '[data-table="names"]') },
 		{ title: "tut.itab.look.title", body: "tut.itab.look.body", touch: "tut.itab.look.touch", target: (rt) => itabButton(rt, '[data-table="options"]') },
 		{
