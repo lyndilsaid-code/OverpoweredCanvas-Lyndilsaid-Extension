@@ -1553,7 +1553,7 @@ export const tutorialsEn = {
 	"tut.gp.lines.task": "Turn on the double line.",
 	"tut.gp.lines.touch": "No keyboard? Tap the two parallel lines on the bar, then draw with the pen or a finger; two fingers still zoom.",
 	"tut.gp.page.title": "To another page",
-	"tut.gp.page.body": "Drag a grid by its title past the edge of its sheet: the connector goes out to the edge, a **round link** sits on the edge, and when you let go the grid is on the next sheet. There the connector comes in from the link back. **Send to another page** on a grid's title takes it to any page, or a new one. Tap a link to go to the other end.\n\nMake the mother grid smaller and its connectors and links get smaller with it.",
+	"tut.gp.page.body": "Drag a grid by its title past the edge of its sheet: the connector goes out to the edge, a **round link** sits on the edge, and when you let go the grid is on the next sheet. There the connector comes in from the link back. **Send to another page** on a grid's title takes it to any page, or a new one. Tap a link to go to the other end.\n\nMake the mother grid smaller and its connectors and links get smaller with it.\n\nConnectors are as thick as the lines of the grid they leave call for, and they **never cross** each other or run over a grid: they go round. Where there is no room left, a numbered link on the cell and one on the grid take the connector's place.",
 	"tut.gp.page.task": "Send the grid of Valves to another page.",
 	"tut.gp.page.touch": "No keyboard? Drag the title with a finger or the pen, or tap **Send to another page** on it.",
 	"tut.gp.sheet.title": "Sheets, squares and zoom",

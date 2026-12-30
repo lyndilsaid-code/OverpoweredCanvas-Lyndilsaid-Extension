@@ -40,6 +40,7 @@ import { SplitMode } from "./split-mode";
 import type { Item, Put } from "./split";
 import { renderLookPanel, type GridPagesOptions } from "./look";
 import { A4, OPPOSITE, borderOf, edgeRoute, fitGrid, flatten, mapPath, placeNear, pushClear, scaledConnector, sheetAt, sheetBox, sheetCount, sheetTop, snap, type Box, type GridMode, type Sheet } from "./layout";
+import { edgeFar, lengthOf, portsEdge, portsIn, portsOut, Ways, type Port } from "./route";
 
 export type { GridPagesOptions };
 
@@ -52,6 +53,43 @@ interface Placed extends Box {
 	inside: boolean;
 	/** The sheet it is on (with the grid it is inside of). */
 	sheet: number;
+}
+
+/** A connector as worked out (px of the page): `w` thick, on one sheet. */
+interface PlannedLine {
+	d: string;
+	w: number;
+	sheet: number;
+	to?: string;
+	/** It leaves a cell here (and does not come in from a link). */
+	start?: boolean;
+	edge?: boolean;
+	loose?: boolean;
+}
+
+/** A connector to work out: from the cell `c` of the grid `outer` to the grid `p`. */
+interface LinkJob {
+	id: string;
+	up: string;
+	p: Placed;
+	c: Box;
+	outer: Placed;
+	s: number;
+	w: number;
+	floating: boolean;
+	here: number;
+	there: number;
+	via: SheetSide | undefined;
+}
+
+/** A page link on the edge of sheet `on`. */
+interface PlannedLink {
+	out: boolean;
+	on: number;
+	page: number;
+	at: Point;
+	target: string;
+	room: number;
 }
 
 /** What is kept of the page: its sheets or not, their look, where each grid is. */
@@ -67,9 +105,13 @@ const DRAG_PX = 6;
 const EDGE = 16;
 /** Columns (and rows) a card's new grid starts with, and the most that can be picked. */
 const START = 3;
-/** A connector's thickness and a page link's size, for a grid at its cards' own size (px of the page). */
-const LINE = 2;
+/** A connector's thickness next to the lines of the grid it leaves. */
+const LINE = 1.5;
+/** A page link's size, for a grid at its cards' own size (px of the page). */
 const LINK = 28;
+/** However small the grids are, connectors and links can still be seen (screen px). */
+const LINE_SEEN = 1.75;
+const LINK_SEEN = 16;
 const MOST = 6;
 const STEP = 1.15;
 const SVG = "http://www.w3.org/2000/svg";
@@ -131,6 +173,7 @@ export class GridPagesView {
 	private area: Box = { x: 0, y: 0, w: A4.w, h: A4.h };
 	/** Each card's cell that leads to a grid, from its own grid's top left (px of the page). */
 	private readonly cells = new Map<string, Box>();
+	private planned: { key: string; lines: PlannedLine[]; links: PlannedLink[] } | null = null;
 	/** What follows the camera: connectors, links, corners. */
 	private followers: (() => void)[] = [];
 	private readonly sheetEls = new Map<number, HTMLElement>();
@@ -899,12 +942,11 @@ export class GridPagesView {
 	/**
 	 * A connector from a cell to its child's grid on the same sheet. On another sheet it goes on as in
 	 * handwriting: out to the edge of the mother's sheet, with a page link on the edge, and on the
-	 * other sheet from the link back, on its edge, to the grid. Lines and links are as big as the
-	 * mother grid is drawn. A corner on each grid.
+	 * other sheet from the link back, on its edge, to the grid. None crosses another or runs over a
+	 * grid (route.ts). Lines and links are as big as the mother grid's lines are drawn, and still
+	 * seen when it is tiny. A corner on each grid.
 	 */
 	private drawLinks(): void {
-		const { mode, grids } = this.stored();
-		const paper = this.paper;
 		this.lines.empty();
 		this.marks.empty();
 		this.followers = [];
@@ -914,80 +956,181 @@ export class GridPagesView {
 			if (alone >= 0 && sheet >= 0 && sheet !== alone) return el.remove();
 			this.followers.push(at);
 		};
-		const others = [...this.placed.values()].filter((p) => !p.inside);
-		const used: Point[][] = [];
-		const drawn: Point[][] = [];
-		/** Connectors to other sheets, after those of the same sheet; the cells nearest to their side first, so none crosses. */
-		const away: { far: number; run: () => void }[] = [];
-		let lane = 0;
-		const line = (d: string, s: number, sheet: number, cls = ""): SVGPathElement => {
-			const path = this.el.ownerDocument.createElementNS(SVG, "path");
-			path.setAttribute("class", `opc-gp-line ${cls}`);
-			this.lines.appendChild(path);
-			follow(path, sheet, () => {
-				path.setAttribute("d", mapPath(d, this.zoom, this.cam));
-				path.style.strokeWidth = String(LINE * s * this.zoom);
+		const path = (d: string, w: number, sheet: number, cls: string): SVGPathElement => {
+			const el = this.el.ownerDocument.createElementNS(SVG, "path");
+			el.setAttribute("class", cls);
+			this.lines.appendChild(el);
+			follow(el, sheet, () => {
+				el.setAttribute("d", mapPath(d, this.zoom, this.cam));
+				el.style.strokeWidth = String(Math.max(LINE_SEEN, w * this.zoom) * (cls === "opc-gp-start" ? 2.6 : 1));
 			});
-			drawn.push(flatten(d));
-			return path;
+			return el;
 		};
-		for (const [id, p] of this.placed) {
-			this.corner(id, p, follow);
-			if (p.inside) continue;
+		for (const [id, p] of this.placed) this.corner(id, p, follow);
+		const { lines, links } = this.planLinks();
+		this.lines.style.setProperty("--opc-gp-line-color", this.options().lineColor || "var(--text-normal)");
+		for (const l of lines) {
+			const el = path(l.d, l.w, l.sheet, `opc-gp-line${l.edge ? " is-edge" : ""}${l.loose ? " is-loose" : ""}`);
+			if (l.to) el.dataset.to = l.to;
+			// A dot where it leaves the cell.
+			const { x, y } = flatten(l.d)[0]!;
+			if (l.start) path(`M${x} ${y} L${x} ${y}`, l.w, l.sheet, "opc-gp-start");
+		}
+		for (const k of links) {
+			const near = Math.min(...links.filter((o) => o !== k && o.on === k.on).map((o) => Math.hypot(o.at.x - k.at.x, o.at.y - k.at.y)));
+			const b = this.marks.createEl("button", { cls: `opc-gp-link ${k.out ? "is-out" : "is-back"}`, text: String(k.page + 1), attr: { "data-to": k.target, "aria-label": this.t(k.out ? "gridPages.linkOut" : "gridPages.linkBack", { n: String(k.page + 1) }) } });
+			follow(b, k.on, () => {
+				b.setCssStyles({ left: `${(k.at.x - this.cam.x) * this.zoom}px`, top: `${(k.at.y - this.cam.y) * this.zoom}px` });
+				b.setCssProps({ "--opc-gp-link": `${Math.min(near * this.zoom * 0.9, Math.max(k.room * this.zoom, LINK_SEEN))}px` });
+			});
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", () => this.scrollToGrid(k.target));
+		}
+	}
+
+	/** The connectors and page links for where everything is; worked out again only when that changes. */
+	private planLinks(): { lines: PlannedLine[]; links: PlannedLink[] } {
+		const { mode, grids } = this.stored();
+		const paper = this.paper;
+		const border = this.options().border;
+		const jobs = [...this.placed].flatMap(([id, p]): LinkJob[] => {
 			const up = this.mother.get(id);
 			const rel = this.cells.get(id);
 			const home = up ? this.placed.get(up) : undefined;
-			if (!up || !rel || !home) continue;
-			const c = { x: home.x + rel.x, y: home.y + rel.y, w: rel.w, h: rel.h };
-			const outer = this.placed.get(this.outerId(up)) ?? { ...p, ...c };
-			const s = outer.s;
-			const rest = others.filter((o) => o !== p && o !== outer);
+			if (p.inside || !up || !rel || !home) return [];
+			const c: Box = { x: home.x + rel.x, y: home.y + rel.y, w: rel.w, h: rel.h };
+			const outer: Placed = this.placed.get(this.outerId(up)) ?? { ...p, ...c };
 			// Dragged: the sheet it would be on if let go now.
-			const floating = this.floating.has(id) || this.floating.has(this.outerId(up));
-			const here = sheetAt(outer.y, mode, paper);
-			const there = sheetAt(this.floating.has(id) ? snap(p, mode, paper).y : p.y, mode, paper);
-			if (here === there) {
-				const { d, around } = scaledConnector(Math.min(1, s), c, outer, p, rest, lane);
-				if (around) lane++;
-				line(d, s, here).dataset.to = id;
+			const held = this.floating.has(id);
+			return [{
+				id, up, p, c, outer,
+				s: outer.s,
+				w: LINE * borderOf(up, (x) => this.mother.get(x), grids, border) * outer.s,
+				floating: held || this.floating.has(this.outerId(up)),
+				here: sheetAt(outer.y, mode, paper),
+				there: sheetAt(held ? snap(p, mode, paper).y : p.y, mode, paper),
+				via: held ? undefined : grids[id]?.via,
+			}];
+		});
+		const others = [...this.placed.values()].filter((p) => !p.inside);
+		const b4 = (b: Box) => [b.x, b.y, b.w, b.h].map((v) => v.toPrecision(7)).join(",");
+		const key = [mode, paper.w, paper.h, ...others.map(b4), ...jobs.map((j) => `${j.id}:${b4(j.c)}:${j.w}:${j.via ?? ""}:${j.floating ? 1 : 0}:${j.here}>${j.there}`)].join("|");
+		if (this.planned?.key === key) return this.planned;
+		// While something is dragged only the quick ways are looked for.
+		const until = performance.now() + (this.floating.size ? 10 : 900);
+		// Connectors far from each other first; where one finds no way, all of them again, closer together.
+		let made: ReturnType<typeof solve> | null = null;
+		const solve = (close: number) => this.solveLinks({ jobs, others, mode, paper, close, until });
+		for (let close = 0; close < 4 && !(made && (!made.lost || performance.now() > until)); close++) {
+			const next = solve(close);
+			if (!made || next.lost < made.lost) made = next;
+		}
+		if (made!.lost) logTrace("grid pages: connectors with no free way", made!.lost);
+		this.planned = { key, lines: made!.lines, links: made!.links };
+		return this.planned;
+	}
+
+	/** One try at planLinks: `close` 0 to 3, how near each other they may go from the start. `lost`: how many cross something. */
+	private solveLinks({ jobs, others, mode, paper, close, until }: { jobs: readonly LinkJob[]; others: readonly Placed[]; mode: GridMode; paper: Sheet; close: number; until: number }): { lines: PlannedLine[]; links: PlannedLink[]; lost: number } {
+		let lost = 0;
+		const ways = new Map<number, Ways>();
+		const on = (sheet: number): Ways => {
+			let w = ways.get(sheet);
+			if (!w) ways.set(sheet, (w = new Ways(others.filter((o) => sheetAt(o.y, mode, paper) === sheet))));
+			return w;
+		};
+		const round = (sheet: number, from: (g: number) => Port[], to: (g: number) => Port[], s: number, w: number, most: number): string | null => {
+			for (const g of [Math.max(14 * s, w * 3), 7 * s, 3.5 * s, 1.7 * s, 0.8 * s].slice(close)) {
+				if (performance.now() > until) return null;
+				const d = on(sheet).round(from(g), to(g), g, mode === "sheets" ? sheetBox(sheet, paper) : undefined);
+				// A very long way round says less than a link at both ends.
+				if (d) return lengthOf(d) <= most ? d : null;
+			}
+			return null;
+		};
+		/** A link with no line, on the cell itself: its top right corner. */
+		const onCell = ({ c, s }: LinkJob): Point => ({ x: c.x + c.w - Math.min(c.w / 2, LINK * Math.min(1, s) * 0.7), y: c.y + LINK * Math.min(1, s) * 0.6 });
+		const lines: PlannedLine[] = [];
+		const links: PlannedLink[] = [];
+		const add = (l: PlannedLine) => {
+			lines.push(l);
+			on(l.sheet).add(l.d);
+		};
+		const reach = (j: LinkJob) => Math.hypot(j.p.x - j.c.x - j.c.w, j.p.y - j.c.y);
+		const same = jobs.filter((j) => j.here === j.there).sort((a, b) => reach(a) - reach(b));
+		const simple = (j: LinkJob): string | null => {
+			const { c, outer, p, s, w } = j;
+			let first: string | null = null;
+			for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8, 0.1, 0.9]) {
+				const spot = { x: c.x + c.w * k, y: c.y + c.h * k, w: 0, h: 0 };
+				const { d } = scaledConnector(Math.min(1, s), spot, outer, p, others.filter((o) => o !== p && o !== outer));
+				first ??= d;
+				if (on(j.here).free(d, w * 3)) return d;
+			}
+			// Held in the hand: any will do for the moment.
+			return j.floating ? first : null;
+		};
+		const line = (j: LinkJob, d: string) => add({ d, w: j.w, sheet: j.here, to: j.id, start: true });
+		const left = same.filter((j) => {
+			const d = simple(j);
+			if (d) line(j, d);
+			return !d;
+		});
+		for (const j of left) {
+			const straight = Math.abs(j.p.x - j.c.x) + Math.abs(j.p.y - j.c.y);
+			const d = round(j.here, (g) => portsOut(j.c, j.outer, g), (g) => portsIn(j.p, 18 * j.p.s, g), j.s, j.w, straight * 2.5 + 500 * j.s);
+			if (d) {
+				line(j, d);
 				continue;
 			}
-			const side = (this.floating.has(id) ? this.sideOf(p, here) : grids[id]?.via) ?? "right";
-			const room = LINK * Math.min(1, s);
-			const route = (sheet: number, from: Box, box: Box, want: SheetSide) => {
-				const list = (used[sheet] ??= []);
-				const found = edgeRoute(from, box, sheetBox(sheet, paper), rest, want, list, room, drawn);
-				list.push(found.at);
-				return found;
-			};
-			const link = (cls: string, on: number, page: number, spot: Point, target: string) => {
-				const b = this.marks.createEl("button", { cls: `opc-gp-link ${cls}`, text: String(page + 1), attr: { "data-to": target, "aria-label": this.t(cls === "is-out" ? "gridPages.linkOut" : "gridPages.linkBack", { n: String(page + 1) }) } });
-				follow(b, on, () => {
-					b.setCssStyles({ left: `${(spot.x - this.cam.x) * this.zoom}px`, top: `${(spot.y - this.cam.y) * this.zoom}px` });
-					b.setCssProps({ "--opc-gp-link": `${room * this.zoom}px` });
-				});
-				b.addEventListener("pointerdown", (e) => e.stopPropagation());
-				b.addEventListener("click", () => this.scrollToGrid(target));
-			};
-			const far = { right: outer.x + outer.w - c.x, left: c.x - outer.x, bottom: outer.y + outer.h - c.y, top: c.y - outer.y }[side];
-			away.push({
-				far,
-				run: () => {
-					const out = route(here, c, outer, side);
-					line(out.d, s, here, "is-edge");
-					link("is-out", here, there, out.at, id);
-					if (floating) {
-						// Still in the hand: on from the edge to the grid.
-						line(`M${out.at.x} ${out.at.y} L${p.x} ${p.y + 20 * p.s}`, s, here, "is-edge is-loose");
-						return;
-					}
-					const back = route(there, { x: p.x, y: p.y, w: p.w, h: Math.min(p.h, 48 * p.s) }, p, OPPOSITE[out.side]);
-					line(back.d, s, there, "is-edge");
-					link("is-back", there, here, back.at, up);
-				},
-			});
+			// No free way: a link at each end instead of a line across the others.
+			lost++;
+			const room = LINK * Math.min(1, j.s);
+			links.push({ out: true, on: j.here, page: j.here, at: onCell(j), target: j.id, room }, { out: false, on: j.here, page: j.here, at: { x: j.p.x, y: j.p.y + 18 * j.p.s }, target: j.up, room });
 		}
-		for (const a of away.sort((x, y) => x.far - y.far)) a.run();
+		// Connectors to other sheets, after those of the same sheet; the cells nearest to their side first.
+		const used: Point[][] = [];
+		const toEdge = (sheet: number, from: Box, box: Box, want: SheetSide, j: LinkJob, ports: (g: number) => Port[], bare: Point) => {
+			const list = (used[sheet] ??= []);
+			const own = sheetBox(sheet, paper);
+			const room = LINK * Math.min(1, j.s);
+			const rest = others.filter((o) => o !== box && sheetAt(o.y, mode, paper) === sheet);
+			let found: { side: SheetSide; at: Point; d: string; free?: boolean } = edgeRoute(from, box, own, rest, want, list, room, on(sheet).points());
+			if (!found.free || !on(sheet).free(found.d, j.w * 3)) {
+				const d = round(sheet, ports, (g) => portsEdge(own, want, list, Math.min(room, g * 2), g), j.s, j.w, own.w * 0.9);
+				if (d) {
+					const at = flatten(d).pop()!;
+					const side = (["right", "bottom", "left", "top"] as const).reduce((a, b) => (edgeFar(at, own, b) < edgeFar(at, own, a) ? b : a));
+					found = { side, at, d };
+				} else {
+					// No free way to the edge: the link on the grid itself.
+					lost++;
+					found = { side: want, at: bare, d: "" };
+				}
+			}
+			list.push(found.at);
+			return { ...found, room };
+		};
+		const away = jobs.filter((j) => j.here !== j.there).map((j) => {
+			const side = (this.floating.has(j.id) ? this.sideOf(j.p, j.here) : j.via) ?? "right";
+			const { c, outer } = j;
+			return { j, side, far: { right: outer.x + outer.w - c.x, left: c.x - outer.x, bottom: outer.y + outer.h - c.y, top: c.y - outer.y }[side] };
+		});
+		for (const { j, side } of away.sort((x, y) => x.far - y.far)) {
+			const { c, outer, p, s, w, here, there, id, up } = j;
+			const out = toEdge(here, c, outer, side, j, (g) => portsOut(c, outer, g), onCell(j));
+			if (out.d) add({ d: out.d, w, sheet: here, edge: true, start: true });
+			links.push({ out: true, on: here, page: there, at: out.at, target: id, room: out.room });
+			if (j.floating) {
+				// Still in the hand: on from the edge to the grid.
+				lines.push({ d: `M${out.at.x} ${out.at.y} L${p.x} ${p.y + 20 * p.s}`, w, sheet: here, edge: true, loose: true });
+				continue;
+			}
+			const back = toEdge(there, { x: p.x, y: p.y, w: p.w, h: Math.min(p.h, 48 * p.s) }, p, OPPOSITE[out.side], { ...j, s, w }, (g) => portsIn(p, 18 * p.s, g), { x: p.x, y: p.y + 18 * p.s });
+			if (back.d) add({ d: back.d, w, sheet: there, edge: true });
+			links.push({ out: false, on: there, page: here, at: back.at, target: up, room: back.room });
+		}
+		return { lines, links, lost };
 	}
 
 	/** The side of its mother's sheet a grid is over (or past). */
