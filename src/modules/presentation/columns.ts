@@ -15,6 +15,9 @@ import { barButtonsHost } from "../bar-buttons/api";
 import { plainTitle } from "../../ui/title-text";
 import type { ModelSplit } from "../space-3d/model";
 import { COLUMN_WAYS, drawGridParts, EXTRA_WAYS, gridParts, gridScale, threes, WAY_ICONS, type ColumnWay } from "./column-grid";
+import { ColumnStudy } from "./column-study";
+import { DropZones, dropKind, type DropKind } from "./column-drop";
+import { studyHost } from "./study-host";
 import { columnClips, columnPositions, fitBox, keepZoom, zoomAround, type Box, type View } from "./column-layout";
 
 export { firstStrongDir, wrapBlocks } from "./card-face";
@@ -80,6 +83,14 @@ export interface ColumnHost {
 	arrangement(id: string, kids: readonly string[]): ModelSplit | null;
 	/** The children of any card, in order (the map is read once, for a whole drawing). */
 	childrenOf(near: string): (id: string) => string[];
+	/** Every card from `start` down (null: the whole map of the card `near`), mothers before their children. */
+	outline(near: string, start: string | null): string[];
+	/** The roots of that map and their children. */
+	branches(near: string): string[];
+	/** Cards moved with their branches: under `target`, or right after it. False: that can't be. */
+	move(ids: string[], target: string, kind: DropKind): boolean;
+	/** The cards under `id`, at any depth. */
+	below(id: string): string[];
 	/** One of the view's own options was changed in its bar. */
 	setOption(change: Partial<Pick<ColumnOptions, "bright" | "gridSign" | "ways">>): void;
 	/** Your own colors (shared with the grid). */
@@ -119,6 +130,13 @@ const LEAST_FIT = 0.35;
 const FIT_MARGIN = 56;
 /** Names of children written in a cell; the rest is a number. */
 const MOST_NAMES = 8;
+/** A dragged card held this long over another one opens it: the levels go there. */
+const OPEN_MS = 550;
+/** After that the levels lie differently: nothing opens until the drag has gone this far (px). */
+const OPEN_AGAIN = 14;
+/** A drag this near an edge (px) moves the view that way, this much a frame. */
+const EDGE = 48;
+const EDGE_STEP = 9;
 /** The overlays of the drawing tools and the highlighter / text color tool. */
 export const TOOL_OVERLAYS = ".opc-ink-overlay, .opc-hl-overlay";
 
@@ -162,7 +180,7 @@ export class ColumnView {
 	/** Extra vertical shift of each column, from dragging it (px at zoom 1). */
 	private shifts: number[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
-	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean } | null = null;
+	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean; carried: string | null } | null = null;
 	private pinch: { dist: number; zoom: number } | null = null;
 	/** The last tap on a card, for a second tap that edits it. */
 	private lastTap = { id: "", at: 0 };
@@ -205,6 +223,12 @@ export class ColumnView {
 	private shownWay: ColumnWay | null = null;
 	/** The list of ways, while it is open. */
 	private waysEl: HTMLElement | null = null;
+	/** Flash cards in place, while they are on. */
+	private study: ColumnStudy | null = null;
+	/** Moving is on: a card dragged goes elsewhere in the map. */
+	private moving = false;
+	private carry: { ids: string[]; under: Set<string>; from: string; ghost: HTMLElement; x: number; y: number; over: string; timer: number; frame: number; still: { x: number; y: number } | null; spot: { id: string; kind: DropKind } | null } | null = null;
+	private readonly zones = new DropZones((k) => this.ctx.t(k));
 	/** Size of each level along the way down, as last measured (top to bottom only). */
 	private actualLevels = false;
 
@@ -273,7 +297,7 @@ export class ColumnView {
 		const columnFont = opts.fontSize > 0 ? opts.fontSize : canvasFont;
 		this.el.setCssProps({ "--opc-columns-font-size": `${columnFont}px`, "--opc-columns-width": `${opts.width}px`, "--opc-columns-max-height": opts.maxHeight ? `${opts.maxHeight}px` : "none" });
 		this.renderTools();
-		const editable = this.host.editable();
+		const editable = this.host.editable() && !this.study;
 		const onPath = new Set(path);
 		const pending: Promise<void>[] = [];
 		this.placed = [];
@@ -301,6 +325,7 @@ export class ColumnView {
 				const width = actual ? node.width * unscale(this.ctx, node) : opts.width;
 				const filled = this.faces.fill(card, node, { actual: opts.actualSize, font: columnFont, canvasFont }, this.component);
 				if (filled) pending.push(filled);
+				if (this.study) this.veil(card, id, id === current, filled ?? null);
 				if (id === current && editable) this.addButtons(card, path.length > 1);
 				if (id === current && editable && actual) this.addResizer(card, node);
 				widest = Math.max(widest, width);
@@ -314,10 +339,11 @@ export class ColumnView {
 			if (scale) {
 				grid = columnEl.createDiv({ cls: "opc-columns-grid" });
 				const name = this.nameOf(mother);
-				if (name) grid.createDiv({ cls: "opc-columns-grid-name", text: name, attr: { dir: "auto" } });
+				// Asked by the cards themselves: no title that gives a covered word away.
+				if (name && !this.study) grid.createDiv({ cls: "opc-columns-grid-name", text: name, attr: { dir: "auto" } });
 				drawGridParts(grid.createDiv({ cls: "opc-columns-grid-cells" }), gridParts(this.host.arrangement(mother, column.ids), column.ids), (cell, id) => {
 					draw(cell, id);
-					if (way === "names") this.drawNames(cell, childrenOf(id));
+					if (way === "names" && !this.study) this.drawNames(cell, childrenOf(id));
 				});
 				if (scale !== 1) {
 					grid.addClass("is-small");
@@ -354,6 +380,7 @@ export class ColumnView {
 			if (!grids) this.zoomBefore = null;
 		}
 		this.markPicked();
+		this.study?.at(current);
 		if (opts.actualSize) this.settleSizes(columns);
 		this.layout(!keep);
 		this.settle();
@@ -449,6 +476,190 @@ export class ColumnView {
 			});
 		}
 		box.scrollTop = top;
+	}
+
+	// ---------- flash cards in place ----------
+
+	/** Covers what is marked on a card just drawn (it stays hidden until then). */
+	private veil(card: HTMLElement, id: string, asked: boolean, filled: Promise<void> | null): void {
+		if (this.study?.isOpen(id)) card.addClass("is-revealed");
+		card.addClass("is-veiling");
+		const cover = () => {
+			studyHost.api?.cover(card.querySelector<HTMLElement>(".opc-columns-body") ?? card, id, asked);
+			card.removeClass("is-veiling");
+		};
+		if (filled) void filled.then(cover, cover);
+		else cover();
+	}
+
+	/** Flash cards on or off; they start from the card in hand. */
+	toggleStudy(): void {
+		if (this.study) {
+			this.study.destroy();
+			this.study = null;
+			this.el.removeClass("is-studying");
+			this.redraw(true);
+			return;
+		}
+		const near = this.last?.current;
+		if (!near || !studyHost.api) return;
+		if (this.tool) this.host.useTool(this.tool);
+		if (this.picking) this.endPicking();
+		if (this.waysEl) this.toggleWays();
+		this.setMoving(false);
+		this.el.addClass("is-studying");
+		this.study = new ColumnStudy(this.el, this.ctx, this.canvas, {
+			order: (start) => this.host.outline(near, start),
+			starts: () => this.host.branches(near),
+			name: (id) => this.nameOf(id),
+			go: (id) => (id === this.last?.current ? this.redraw() : this.host.open(id)),
+			redraw: () => this.redraw(true),
+			end: () => this.toggleStudy(),
+		});
+		this.study.from(near);
+	}
+
+	/** A key for the flash cards in place; false: not one of theirs. */
+	studyKey(evt: KeyboardEvent): boolean {
+		return !!this.last && !!this.study?.key(evt, this.last.current);
+	}
+
+	// ---------- moving cards ----------
+
+	private setMoving(on: boolean): void {
+		this.moving = on;
+		this.el.toggleClass("is-moving-cards", on);
+		if (!on) this.endCarry(false);
+	}
+
+	/** Does a drag from this card move cards? With moving on, or from a card picked with the lasso. */
+	private carries(x: number, y: number): string | null {
+		if (!this.host.editable() || this.study || this.tool) return null;
+		const id = this.cardElAt(x, y)?.dataset.id;
+		if (!id || (this.picking ? !this.picked.has(id) : !this.moving)) return null;
+		const n = this.canvas.nodes.get(id);
+		return n && nodeType(n) !== "group" ? id : null;
+	}
+
+	/** The card in sight under a screen point (nothing under the bars). */
+	private cardElAt(x: number, y: number): HTMLElement | null {
+		const hit = this.el.doc.elementFromPoint(x, y);
+		return hit && this.el.contains(hit) ? hit.closest<HTMLElement>(".opc-columns-card") : null;
+	}
+
+	private startCarry(id: string, x: number, y: number): void {
+		const all = this.picked.has(id) ? [id, ...[...this.picked].filter((i) => i !== id)] : [id];
+		const there = all.filter((i) => this.canvas.nodes.has(i));
+		const below = new Set(there.flatMap((i) => this.host.below(i)));
+		// A card picked together with one above it goes along with that one.
+		const ids = there.filter((i) => !below.has(i));
+		if (!ids.length) return;
+		const ghost = this.el.createDiv({ cls: "opc-columns-ghost" });
+		ghost.createDiv({ cls: "opc-columns-ghost-name", text: `${this.nameOf(ids[0]!) || "…"}${ids.length > 1 ? ` +${ids.length - 1}` : ""}`, attr: { dir: "auto" } });
+		ghost.createDiv({ cls: "opc-columns-ghost-to", attr: { dir: "auto" } });
+		this.carry = { ids, under: new Set([...ids, ...below]), from: this.last?.current ?? id, ghost, x, y, over: "", timer: 0, frame: 0, still: null, spot: null };
+		this.el.addClass("is-carrying");
+		this.markCarried();
+		this.moveCarry(x, y);
+		const edge = () => {
+			const c = this.carry;
+			if (!c) return;
+			const r = this.el.getBoundingClientRect();
+			const push = (at: number, from: number, to: number) => (at < from + EDGE ? EDGE_STEP : at > to - EDGE ? -EDGE_STEP : 0);
+			const dx = push(c.x, r.left, r.right);
+			const dy = push(c.y, r.top, r.bottom);
+			if (dx || dy) {
+				this.fit = false;
+				this.el.removeClass("is-settling");
+				this.view = { ...this.view, x: this.view.x + dx, y: this.view.y + dy };
+				this.applyView();
+				this.aimCarry();
+			}
+			c.frame = this.el.win.requestAnimationFrame(edge);
+		};
+		this.carry.frame = this.el.win.requestAnimationFrame(edge);
+	}
+
+	private moveCarry(x: number, y: number): void {
+		const c = this.carry;
+		if (!c) return;
+		c.x = x;
+		c.y = y;
+		const r = this.el.getBoundingClientRect();
+		c.ghost.style.transform = `translate(${Math.round(x - r.left + 14)}px, ${Math.round(y - r.top + 14)}px)`;
+		if (c.still && Math.hypot(x - c.still.x, y - c.still.y) > OPEN_AGAIN) c.still = null;
+		this.aimCarry();
+	}
+
+	/** What the drag is over: its card lit with the two places, the mother it would get lit too; held there, it opens. */
+	private aimCarry(): void {
+		const c = this.carry;
+		if (!c) return;
+		const card = this.cardElAt(c.x, c.y);
+		const id = card?.dataset.id ?? "";
+		const node = this.canvas.nodes.get(id);
+		const able = !!card && !!node && !c.under.has(id) && nodeType(node) !== "group";
+		// Held over a card, it opens: its sisters and its children come into sight.
+		const wait = able && !c.still && id !== this.last?.current ? id : "";
+		if (wait !== c.over) {
+			this.el.win.clearTimeout(c.timer);
+			c.over = wait;
+			if (wait)
+				c.timer = this.el.win.setTimeout(() => {
+					if (this.carry !== c || c.over !== wait) return;
+					c.over = "";
+					c.still = { x: c.x, y: c.y };
+					this.host.open(wait);
+					this.markCarried();
+					// Where the levels come to rest under the finger.
+					c.timer = this.el.win.setTimeout(() => this.aimCarry(), 220);
+				}, OPEN_MS);
+		}
+		for (const el of Array.from(this.track.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
+		const to = c.ghost.querySelector<HTMLElement>(".opc-columns-ghost-to")!;
+		if (!able) {
+			c.spot = null;
+			this.zones.clear();
+			to.setText("");
+			return;
+		}
+		const mother = this.host.parentOf(id);
+		const kind = mother ? dropKind(card.getBoundingClientRect(), this.vertical, c.x, c.y) : "child";
+		c.spot = { id, kind };
+		this.zones.show(card, this.vertical, !!mother, kind);
+		if (kind === "sibling" && mother) this.cardEl(mother)?.addClass("is-drop-mother");
+		to.setText(kind === "child" ? this.ctx.t("presentation.columns.move.child", { name: this.nameOf(id) }) : this.ctx.t("presentation.columns.move.sibling", { name: this.nameOf(id), mother: this.nameOf(mother ?? "") }));
+	}
+
+	private markCarried(): void {
+		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-carried", !!this.carry?.ids.includes(card.dataset.id!));
+	}
+
+	/** Let go: the cards go where the light is; elsewhere all stays, back where the drag began. */
+	private endCarry(drop: boolean): void {
+		const c = this.carry;
+		if (!c) return;
+		if (drop) this.aimCarry();
+		this.carry = null;
+		this.el.win.clearTimeout(c.timer);
+		this.el.win.cancelAnimationFrame(c.frame);
+		c.ghost.remove();
+		this.zones.clear();
+		this.el.removeClass("is-carrying");
+		this.markCarried();
+		for (const el of Array.from(this.track.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
+		if (drop && c.spot) {
+			if (this.host.move(c.ids, c.spot.id, c.spot.kind)) {
+				if (this.picking) {
+					this.picked.clear();
+					this.markPicked();
+					this.renderTools();
+				}
+				return;
+			}
+			new Notice(this.ctx.t("presentation.toc.lasso.cannotMove"));
+		}
+		if (this.last && this.last.current !== c.from && this.canvas.nodes.has(c.from)) this.host.open(c.from);
 	}
 
 	private signEl: HTMLElement | null = null;
@@ -554,6 +765,27 @@ export class ColumnView {
 				this.host.setOption({ [name]: !this.host.options()[name] });
 			});
 		}
+		const own = (name: string, icon: string, label: string, on: boolean, run: () => void) => {
+			const b = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": label, "data-tool": name } });
+			setIcon(b, icon);
+			b.toggleClass("is-active", on);
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				run();
+			});
+		};
+		if (studyHost.api) own("study", "gallery-vertical-end", this.ctx.t("presentation.columns.study"), !!this.study, () => this.toggleStudy());
+		if (this.host.editable() && !this.study)
+			own("move", "move", this.ctx.t("presentation.columns.move"), this.moving, () => {
+				if (!this.moving) {
+					if (this.tool) this.host.useTool(this.tool);
+					if (this.picking) this.endPicking();
+				}
+				this.setMoving(!this.moving);
+				this.renderTools();
+			});
 		const panesMenu = this.host.panesMenu;
 		if (panesMenu) {
 			const panes = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool opc-columns-panes", attr: { "aria-label": this.ctx.t("presentation.columns.panes") } });
@@ -566,7 +798,7 @@ export class ColumnView {
 				panesMenu.call(this.host, { x: r.left, y: r.top });
 			});
 		}
-		if (this.host.editable()) {
+		if (this.host.editable() && !this.study) {
 			const lasso = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t("presentation.columns.pick"), "data-tool": "pick" } });
 			setIcon(lasso, "lasso-select");
 			lasso.toggleClass("is-active", this.picking);
@@ -589,7 +821,7 @@ export class ColumnView {
 				});
 			}
 		}
-		for (const tool of tools) {
+		for (const tool of this.study ? [] : tools) {
 			const b = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool", attr: { "aria-label": this.ctx.t(TOOL_LABELS[tool]), "data-tool": tool } });
 			setIcon(b, TOOL_ICONS[tool]);
 			b.toggleClass("is-active", this.tool === tool);
@@ -607,6 +839,7 @@ export class ColumnView {
 		this.tool = tool;
 		// Tools take turns: a drawing tool ends the lasso.
 		if (tool && this.picking) this.endPicking();
+		if (tool) this.setMoving(false);
 		this.el.toggleClass("has-tool", !!tool);
 		this.el.toggleClass("is-marking", tool === "highlight" || tool === "color");
 		const force = tool === "ink" && !this.host.options().actualSize;
@@ -978,8 +1211,9 @@ export class ColumnView {
 		const size = this.size();
 		const list = this.waysEl ? this.waysEl.offsetLeft + this.waysEl.offsetWidth : 0;
 		const taken = list * 2 < size.width ? list : 0;
-		const view = fitBox(box, { width: size.width - taken, height: size.height }, Math.min(1, this.zoomBefore ?? 1), LEAST_FIT, taken ? FIT_MARGIN / 2 : FIT_MARGIN);
-		this.view = { ...view, x: view.x + taken };
+		const over = this.study?.height() ?? 0;
+		const view = fitBox(box, { width: size.width - taken, height: size.height - over }, Math.min(1, this.zoomBefore ?? 1), LEAST_FIT, taken || over ? FIT_MARGIN / 2 : FIT_MARGIN);
+		this.view = { ...view, x: view.x + taken, y: view.y + over };
 	}
 
 	private applyView(): void {
@@ -1040,6 +1274,7 @@ export class ColumnView {
 		this.pointers.set(evt.pointerId, { x: evt.clientX, y: evt.clientY });
 		if (this.pointers.size === 2) {
 			// A second finger: pinch to zoom.
+			this.endCarry(false);
 			const [a, b] = [...this.pointers.values()];
 			this.pinch = { dist: Math.hypot(a!.x - b!.x, a!.y - b!.y) || 1, zoom: this.view.zoom };
 			if (this.press) this.press.pinch = true;
@@ -1047,12 +1282,15 @@ export class ColumnView {
 		}
 		if (this.pointers.size > 2) return;
 		if (evt.pointerType === "mouse" && evt.button !== 0) return;
+		// A press whose release never came: its cards stay where they were.
+		this.endCarry(false);
+		const carried = this.carries(evt.clientX, evt.clientY);
 		// A finger on a tool's overlay (it moves the view, or taps a card: see onUp): no emulated
 		// mouse press after it, which would take the focus from a card opened for editing by the tap.
 		if (evt.pointerType === "touch" && (evt.target as HTMLElement).closest(TOOL_OVERLAYS)) evt.preventDefault();
 		const inColumn = this.columnAt(evt.target);
 		this.clearLongPress();
-		if (evt.pointerType !== "mouse" && this.host.editable() && !this.tool) {
+		if (evt.pointerType !== "mouse" && this.host.editable() && !this.tool && !this.moving && !this.study) {
 			const at = { x: evt.clientX, y: evt.clientY };
 			this.longPress = this.el.win.setTimeout(() => {
 				this.longPress = 0;
@@ -1066,7 +1304,7 @@ export class ColumnView {
 				this.cardMenu(id, at.x, at.y);
 			}, LONG_PRESS_MS);
 		}
-		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, column: inColumn >= 0 ? inColumn : this.columnAtPoint(evt.clientX, evt.clientY), moved: false, pinch: false };
+		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, column: inColumn >= 0 ? inColumn : this.columnAtPoint(evt.clientX, evt.clientY), moved: false, pinch: false, carried };
 	};
 
 	private onMove = (evt: PointerEvent) => {
@@ -1094,9 +1332,10 @@ export class ColumnView {
 		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < TAP_MOVE) return;
 		if (!press.moved) {
 			press.moved = true;
-			if (!this.picking) this.fit = false;
+			if (!this.picking && !press.carried) this.fit = false;
 			this.clearLongPress();
-			if (this.picking) this.startLasso(press.x, press.y);
+			if (press.carried) this.startCarry(press.carried, now.x, now.y);
+			else if (this.picking) this.startLasso(press.x, press.y);
 			this.el.addClass("is-dragging");
 			this.el.removeClass("is-settling");
 			try {
@@ -1106,6 +1345,7 @@ export class ColumnView {
 			}
 		}
 		evt.preventDefault();
+		if (press.carried) return this.moveCarry(now.x, now.y);
 		if (this.lasso) {
 			this.moveLasso(now.x, now.y);
 			return;
@@ -1132,6 +1372,11 @@ export class ColumnView {
 		if (press?.id !== evt.pointerId) return;
 		this.press = null;
 		this.el.removeClass("is-dragging");
+		if (this.carry) {
+			this.swallowUntil = performance.now() + 300;
+			this.endCarry(true);
+			return;
+		}
 		if (this.lasso) {
 			this.endLasso();
 			this.swallowUntil = performance.now() + 300;
@@ -1173,6 +1418,7 @@ export class ColumnView {
 		this.el.removeClass("is-dragging");
 		this.clearLongPress();
 		this.dropLasso();
+		this.endCarry(false);
 	};
 
 	private onWheel = (evt: WheelEvent) => {
@@ -1223,10 +1469,16 @@ export class ColumnView {
 			return;
 		}
 		if (!card || !id) return;
+		if (this.study && !this.study.isOpen(id)) {
+			// A covered word shows by itself; the rest of the card in hand shows all of it.
+			const piece = target.closest<HTMLElement>(".opc-fc-hide:not(.is-shown)");
+			if (piece) return piece.addClass("is-shown");
+			if (card.hasClass("is-current")) return this.study.reveal(id);
+		}
 		const now = Date.now();
 		const twice = this.lastTap.id === id && now - this.lastTap.at < DOUBLE_TAP_MS;
 		this.lastTap = { id, at: now };
-		if (twice && card.hasClass("is-current")) {
+		if (twice && card.hasClass("is-current") && !this.study) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(id);
 		} else if (card.hasClass("is-current")) this.recenter();
@@ -1316,6 +1568,7 @@ export class ColumnView {
 		}
 		// Tools take turns: the lasso ends a drawing tool.
 		if (this.tool) this.host.useTool(this.tool);
+		this.setMoving(false);
 		this.picking = true;
 		this.el.addClass("is-picking");
 		this.renderTools();
@@ -1446,6 +1699,11 @@ export class ColumnView {
 	destroy(): void {
 		this.offBar?.();
 		this.clearLongPress();
+		if (this.carry) {
+			this.el.win.clearTimeout(this.carry.timer);
+			this.el.win.cancelAnimationFrame(this.carry.frame);
+			this.carry = null;
+		}
 		this.resizer.disconnect();
 		this.editing?.input.blur();
 		this.component.unload();
