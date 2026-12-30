@@ -42,7 +42,7 @@ PY
 adb shell wm size
 adb install -r apk/*.apk
 adb logcat -c
-adb shell am start -W -n $APP/.MainActivity
+timeout 40 adb shell am start -W -n $APP/.MainActivity
 sleep 4
 shot 1-start
 pen 40 200 280 240 600
@@ -62,7 +62,7 @@ tap Info
 shot 5-info
 says Android
 adb shell am force-stop $APP
-adb shell am start -W -n $APP/.MainActivity --ez boox true
+timeout 40 adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 4
 pen 40 200 280 240 600
 sleep 1
@@ -74,6 +74,12 @@ sleep 1
 shot 7-boox-fast
 dark before 190-250 270-410 415-435 436-455 456-475 495-515
 says Schermo
+# Out of the app and back: the page in front must be whole again.
+adb shell input keyevent 3
+sleep 2
+timeout 40 adb shell am start -W -n $APP/.MainActivity --ez boox true
+sleep 3
+dark front-back 190-250 270-410
 # The way without waiting, then the ordinary one: the same strokes must be on screen in both.
 for i in 1 2 3; do
 	tap "Nuovo $i"
@@ -92,7 +98,7 @@ dark way-old 190-250 270-410 415-435 436-455 456-475 495-515
 says Vecchio
 adb shell input keyevent 3
 sleep 2
-adb shell am start -W -n $APP/.MainActivity --ez boox true
+timeout 40 adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 3
 shot 7-way-back
 dark way-back 190-250 270-410 415-435 436-455 456-475 495-515
@@ -103,7 +109,7 @@ says Android
 # Modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
 # (Before 0.13: screens F, G and K did too.)
 # The sheets: a new one, a stroke, a zoom with two taps on +, out of the app and back.
-adb shell am start -W -n $APP/.PaperActivity
+timeout 40 adb shell am start -W -n $APP/.PaperActivity
 sleep 8
 shot 8-sheets
 where
@@ -120,7 +126,7 @@ pen 60 400 240 380 700
 sleep 2
 shot 10-sheet-strokes
 adb shell am force-stop $APP
-adb shell am start -W -n $APP/.PaperActivity
+timeout 40 adb shell am start -W -n $APP/.PaperActivity
 sleep 6
 shot 11-sheets-again
 where
@@ -128,7 +134,7 @@ adb shell run-as $APP sh -c "'cat files/notes/*.canvas'" | tr -d ' \t' | grep -o
 # As on a Boox, without its ink (it cannot run here): the sheet moves, is tidied up, and closed.
 adb shell am force-stop $APP
 adb shell run-as $APP sh -c "'mkdir -p shared_prefs; echo \"<map><int name=\\\"method\\\" value=\\\"0\\\" /></map>\" > shared_prefs/ink.xml; cat shared_prefs/ink.xml'"
-adb shell am start -W -n $APP/.PaperActivity --ez boox true
+timeout 40 adb shell am start -W -n $APP/.PaperActivity --ez boox true
 sleep 6
 tap "New sheet"
 sleep 2
