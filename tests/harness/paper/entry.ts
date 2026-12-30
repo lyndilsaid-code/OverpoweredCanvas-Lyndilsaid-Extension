@@ -204,7 +204,7 @@ import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {} };
 	const dragged: any[] = [];
-	(noteBlocksHost as any).drag = (texts: string[], _x: number, _y: number, _id: any, done: any, opts: any) => { dragged.push({ texts, opts }); done?.(null); };
+	(noteBlocksHost as any).drag = (texts: string[], _x: number, _y: number, _id: any, done: any, opts: any) => { dragged.push({ texts, opts }); (window as any).endDrag = done; if (!(window as any).dragHeld) done?.(null); };
 	const view: any = new ReaderView({} as any, host);
 	view.app = app;
 	view.containerEl = wrapper;

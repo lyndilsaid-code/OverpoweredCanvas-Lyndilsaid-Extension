@@ -1037,6 +1037,7 @@ export const en = {
 	"reader.arrows.otherBook": "This entry is not a highlight of this book: no arrow made.",
 	"reader.box": "Arrow box: arrows kept at hand, to draw from their mother on any page",
 	"reader.box.keep": "Keep in the arrow box",
+	"reader.box.keepMother": "Keep its mother's arrow in the arrow box",
 	"reader.box.remove": "Take out of the arrow box (the arrows in the book stay)",
 	"reader.box.empty": "No arrows here yet. With the arrows button on, tap an arrow (or tap a highlight) and choose “Keep in the arrow box”. Then drag it from here onto any page.",
 	"reader.box.text": "Words beside the arrows",

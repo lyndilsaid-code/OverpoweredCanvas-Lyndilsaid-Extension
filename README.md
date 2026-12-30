@@ -833,7 +833,8 @@ they were. It needs a PDF with real text (a scanned page shows as its picture); 
 color.
 
 The **arrow box** (the arrow in a square) keeps arrows at hand for mothers and children on pages far apart: tap an arrow
-(pen or finger), or a highlight, and choose **Keep in the arrow box**. The box is a small panel over the book that stays put
+(pen or finger), or a highlight, and choose **Keep in the arrow box**. A highlight or underline held a moment (pen or finger, linked or not, with
+any tool on) opens its menu with that choice first, and its mother's arrow can be kept too. The box is a small panel over the book that stays put
 while the pages move; each arrow there has its own color (its arrows in the book take it too) and number, with a few words
 beside it if wanted. A tap shows its whole text (gone at a tap outside or after a while), with buttons to go to the mother and
 to take the arrow out of the box, which changes nothing in the book. Dragged onto any page it makes a small square of that
