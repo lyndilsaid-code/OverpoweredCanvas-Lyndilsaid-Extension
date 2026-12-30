@@ -10,7 +10,7 @@ const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const built = process.env.APP_DIR ?? join(here, "../app/src/main/assets/web");
 const browser = await chromium.launch();
-const context = await browser.newContext({ viewport: { width: 936, height: 702 }, hasTouch: true, locale: "it-IT" });
+const context = await browser.newContext({ viewport: { width: 936, height: 702 }, deviceScaleFactor: 2, hasTouch: true, locale: "it-IT" });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
 const errors = [];
@@ -154,7 +154,7 @@ await step("a pencil stroke is shown with the Boox's own pencil, once made", asy
 	const shown = await look();
 	const p = await page.evaluate(() => window.pencils?.filter((o) => o.pen === "pencil").at(-1));
 	const made = await page.evaluate(() => window.pencils?.filter((o) => o.pen === "pencil").length ?? 0);
-	const near = p && Math.hypot(p.pts[0] - 600, p.pts[1] - 250) < 2 && p.width > 0;
+	const near = p && Math.hypot(p.pts[0] - 1200, p.pts[1] - 500) < 2 && p.width > 0;
 	const last = await page.evaluate(() => window.inkSaid.at(-1));
 	await page.evaluate(() => window.appTest.paper().refresh());
 	await page.waitForTimeout(200);
