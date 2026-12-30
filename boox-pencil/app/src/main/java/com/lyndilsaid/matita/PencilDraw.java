@@ -63,6 +63,7 @@ final class PencilDraw {
 	private int turn;
 	private int same;
 	private int fromSaved;
+	private int strayed;
 	private String error = "";
 	private String tilts = "";
 
@@ -150,6 +151,9 @@ final class PencilDraw {
 			if (own == null) {
 				fromSaved++;
 				for (float[] p : s) turned(p, turn);
+				// Onyx's pen evens out sample by sample: with the page's, fewer than the firmware's, small
+				// waves of the handwriting went flat (seen after a zoom, 0.9).
+				if (!pen.equals("ballpoint") && !pen.equals("pencil")) s = Samples.dense(s, 1.5f);
 			} else {
 				same++;
 				float[] p = s.get(s.size() / 2);
@@ -160,7 +164,7 @@ final class PencilDraw {
 			}
 			boolean first = tried.add(pen);
 			if (first) kept.edit().putBoolean("trying." + pen, true).commit();
-			String out = picture(pen, s, width);
+			String out = picture(pen, s, width, own == null && !pen.equals("ballpoint") && !pen.equals("pencil"));
 			if (pen.equals("pencil") && own != null && checks < CHECKS) checkGrain(s, width);
 			if (first) kept.edit().putBoolean("trying." + pen, false).apply();
 			drawn.merge(pen, 1, Integer::sum);
@@ -241,6 +245,7 @@ final class PencilDraw {
 					blackOnly(a);
 					blackOnly(b);
 					blackOnly(c);
+					if (checks == 1) grain += sensitive(s, width, box, a);
 					grain += "\n  spessore " + Math.round(width) + " px: ridisegnato uguale, granelli diversi " + different(a, b) + "%; con l'immagine spostata " + different(a, c)
 							+ "%; punti grigi in origine " + (all == 0 ? 0 : 100 * grey / all) + "%";
 				}
@@ -249,6 +254,36 @@ final class PencilDraw {
 				grain += "\n  controllo non riuscito: " + t.getClass().getSimpleName();
 			}
 		}).start(), 1500);
+	}
+
+	/** How much the grain minds each small change of what it is given: the live stroke had slightly other data. */
+	private static String sensitive(List<float[]> s, float width, int[] box, int[] a) {
+		StringBuilder b = new StringBuilder("\n  lo stesso tratto altre 4 volte:");
+		for (int i = 0; i < 4; i++) b.append(' ').append(against(a, s, width, box)).append('%');
+		String[] names = { "tempi regolari", "inclinazione +1°", "pressione a 2 cifre", "posizioni a 1 cifra", "spostato di mezzo punto", "senza il primo punto" };
+		for (int k = 0; k < names.length; k++) {
+			List<float[]> t = new ArrayList<>();
+			for (int i = k == 5 ? 1 : 0; i < s.size(); i++) {
+				float[] p = s.get(i).clone();
+				if (k == 0) p[5] = i * 4;
+				if (k == 1) p[3] += 1;
+				if (k == 2) p[2] = Math.round(p[2] * 100) / 100f;
+				if (k == 3) {
+					p[0] = Math.round(p[0] * 10) / 10f;
+					p[1] = Math.round(p[1] * 10) / 10f;
+				}
+				if (k == 4) p[0] += 0.5f;
+				t.add(p);
+			}
+			b.append("\n  ").append(names[k]).append(": ").append(against(a, t, width, box)).append('%');
+		}
+		return b.toString();
+	}
+
+	private static int against(int[] a, List<float[]> s, float width, int[] box) {
+		int[] b = ink("pencil", s, width, box);
+		blackOnly(b);
+		return different(a, b);
 	}
 
 	/** Black in only one of the two, out of the black in either, in hundredths. */
@@ -281,12 +316,18 @@ final class PencilDraw {
 		return new int[] { left, top, w, h };
 	}
 
-	private static String picture(String pen, List<float[]> s, float width) {
+	private String picture(String pen, List<float[]> s, float width, boolean check) {
 		int[] box = box(pen, s, width);
 		int w = box[2];
 		int h = box[3];
 		if (w <= 0 || h <= 0 || (long) w * h > LARGEST) return "";
-		return cut(ink(pen, s, width, box), w, h, box[0], box[1]);
+		int[] px = ink(pen, s, width, box);
+		// Handwriting must stay what was written: a line that leaves its points is not shown, the page's own pen draws it.
+		if (check && Samples.astray(s, px, box, 3) > 0.03f) {
+			strayed++;
+			return "";
+		}
+		return cut(px, w, h, box[0], box[1]);
 	}
 
 	/** How black each pixel of the box is, 0 to 255. */
@@ -402,7 +443,7 @@ final class PencilDraw {
 	}
 
 	synchronized String report() {
-		return "Disegnati con le penne del Boox: " + drawn + "\nDisegnati dal plugin perché la penna del Boox dà errore: " + (broken.isEmpty() ? "nessuna penna" : broken) + "\nTratti con i punti del Boox: " + same + ", con i punti salvati: " + fromSaved
+		return "Disegnati con le penne del Boox: " + drawn + "\nDisegnati dal plugin perché la penna del Boox dà errore: " + (broken.isEmpty() ? "nessuna penna" : broken) + "\nTratti con i punti del Boox: " + same + ", con i punti salvati: " + fromSaved + "\nLasciati alla penna del plugin perché la forma cambiava: " + strayed
 				+ "\nTempo per disegnarne uno: " + times + (grain.isEmpty() ? "" : "\nGrana della matita del Boox:" + grain) + (tilts.isEmpty() ? "" : "\nInclinazione dell'ultimo: " + tilts) + (error.isEmpty() ? "" : "\nErrore: " + error);
 	}
 }

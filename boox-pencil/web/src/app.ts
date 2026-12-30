@@ -200,7 +200,7 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 	if (!manage && (native as unknown as Partial<NativeInk>).fastInk?.()) {
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(say("hand")).setIcon("hand").onClick(() => speedCheck(native as unknown as Partial<NativeInk>)));
-		menu.addItem((i) => i.setTitle(say("clean")).setIcon("refresh-cw").onClick(() => window.setTimeout(() => (native as unknown as Partial<NativeInk>).clean?.(), 200)));
+		menu.addItem((i) => i.setTitle(say("clean")).setIcon("refresh-cw").onClick(() => window.setTimeout(() => (native as unknown as Partial<NativeInk>).clean?.(), 60)));
 		menu.addItem((i) => i.setTitle(say("shareLog")).setIcon("gauge").onClick(shareLog));
 	}
 	if (manage) {

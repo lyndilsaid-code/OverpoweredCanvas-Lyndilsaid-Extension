@@ -855,6 +855,8 @@ export class InfinitePaper {
 
 	/** On a slow screen: the camera last drawn, when, and the timer that draws sharp once it rests. */
 	private lastCam = "";
+	private lastZoom: { z: number; f?: string } = { z: 0 };
+	private zooming = false;
 	private lastFrame = 0;
 	private sharpAt = 0;
 	private waiting = 0;
@@ -972,12 +974,15 @@ export class InfinitePaper {
 				this.el.win.clearTimeout(this.sharpAt);
 				this.sharpAt = this.el.win.setTimeout(() => {
 					this.sharpAt = 0;
+					this.zooming = false;
 					this.request();
 				}, 160);
 			}
 			this.lastCam = cam;
+			if (this.sharpAt && (this.cam.z !== this.lastZoom.z || this.cam.f !== this.lastZoom.f)) this.zooming = true;
+			this.lastZoom = { z: this.cam.z, f: this.cam.f };
 			slowScreen.moving = this.sharpAt !== 0;
-			if (this.sharpAt) dpr = Math.min(dpr, slowScreen.movingDpr);
+			if (this.sharpAt && (this.zooming || !slowScreen.sharpPan)) dpr = Math.min(dpr, slowScreen.movingDpr);
 		}
 		const w = Math.max(1, Math.round(box.width));
 		const h = Math.max(1, Math.round(box.height));

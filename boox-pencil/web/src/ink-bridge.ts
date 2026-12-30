@@ -45,6 +45,8 @@ export interface NativeInk {
 }
 export interface InkState {
 	on: boolean;
+	/** No sheet is open: the page is the list of sheets. */
+	home?: boolean;
 	/** Why not, for the report. */
 	why?: string;
 	/** A pen draws, but too wide for the fast ink. */
@@ -80,8 +82,9 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	if (!native?.ink) return;
 	// The Boox's screen takes long to show a change: less to draw while the sheet moves.
 	if (native.fastInk?.()) {
-		slowScreen.movingDpr = 0.75;
+		slowScreen.movingDpr = 1.25;
 		slowScreen.frameMs = 70;
+		slowScreen.sharpPan = true;
 		inkHost.shownElsewhere = () => native.drawing?.() ?? false;
 		inkHost.noRing = true;
 		document.body.addClass("is-boox");
@@ -116,7 +119,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		startOnyxPencil(native);
 		inkHost.onShape = () => {
 			showSheet("forma riconosciuta");
-			window.setTimeout(() => native.refresh?.(), 90);
+			window.setTimeout(() => native.refresh?.(), 30);
 		};
 	}
 	let last = "";
@@ -124,7 +127,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		const c = canvas();
 		const s = settings();
 		const no = (why: string): InkState => ({ on: false, why });
-		if (!c || !s) return no("nessun foglio aperto");
+		if (!c || !s) return { ...no("nessun foglio aperto"), home: true };
 		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit")) return no("menu o finestra aperta");
 		if (c.readonly || !inkHost.api?.active(c)) return no("penna non attiva");
 		if (!PENS.includes(s.tool)) return no(`altro strumento (${s.tool})`);
@@ -163,7 +166,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) showSheet("pulsante");
 			window.setTimeout(tell, 0);
 			// After what the button does is drawn.
-			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 90);
+			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 30);
 		}, true);
 }
 

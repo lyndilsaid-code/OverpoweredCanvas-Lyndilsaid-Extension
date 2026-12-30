@@ -10,6 +10,7 @@ import android.util.Log;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
+import android.webkit.WebView;
 
 import com.onyx.android.sdk.api.device.epd.EpdController;
 import com.onyx.android.sdk.api.device.epd.UpdateMode;
@@ -46,6 +47,9 @@ final class PaperInk {
 	private static final long LOST_MS = 1200;
 	/** The firmware reports a stroke well within this. */
 	private static final long MISSED_MS = 120;
+	/** The panel tidies up what is left of old ink: nothing of the firmware may start before it is over. */
+	private static final long TIDY_MS = 350;
+	private static final long FULL_MS = 1100;
 	/** Time for the page to reach the panel before the firmware takes it again. */
 	private static final long SHOW_MS = 140;
 
@@ -64,6 +68,9 @@ final class PaperInk {
 	/** On, and not held back for the moment. */
 	private volatile boolean live;
 	private boolean asleep;
+	private long tidyUntil;
+	private int tidied, tidiedFull;
+	private boolean home = true;
 	/** The sheet moves. */
 	private boolean moving;
 	private long movedAt = -100000;
@@ -138,9 +145,72 @@ final class PaperInk {
 		page.post(this::quietScreen);
 	}
 
+	/**
+	 * Runs this once the page has really drawn what it was told so far. Without waiting, the fast ink
+	 * went away before the page showed the same strokes, and they blinked.
+	 */
+	private void shown(long most, Runnable then) {
+		boolean[] done = new boolean[1];
+		Runnable once = () -> {
+			if (done[0]) return;
+			done[0] = true;
+			then.run();
+		};
+		main.postDelayed(once, most);
+		if (page instanceof WebView) guard("shown", () -> ((WebView) page).postVisualStateCallback(1, new WebView.VisualStateCallback() {
+			@Override
+			public void onComplete(long id) {
+				main.postDelayed(once, 20);
+			}
+		}));
+	}
+
+	/**
+	 * Takes away what the fast ink and the fast screen left behind: with the panel's flashless way, or
+	 * with one full refresh. The firmware stays off meanwhile: armed at once, it kept the panel to
+	 * itself and the refresh was only partial (0.11).
+	 */
+	private void tidy(boolean full) {
+		tidyUntil = SystemClock.uptimeMillis() + (full ? FULL_MS : TIDY_MS) + 300;
+		live = false;
+		if (full) tidiedFull++;
+		else tidied++;
+		shown(300, () -> {
+			// The pen came first, or the app went away.
+			if (tidyUntil == 0) return;
+			off();
+			long rest = full ? FULL_MS : TIDY_MS;
+			tidyUntil = Math.min(tidyUntil, SystemClock.uptimeMillis() + rest);
+			guard("tidy", () -> {
+				UpdateMode mode = full ? UpdateMode.GC : EpdController.supportRegal() ? UpdateMode.REGAL : UpdateMode.GU;
+				EpdController.enablePost(page, 1);
+				EpdController.setViewDefaultUpdateMode(page, mode);
+				EpdController.setViewDefaultUpdateMode(over, mode);
+				if (full) EpdController.repaintEveryThing(mode);
+				else EpdController.invalidate(page, mode);
+				page.invalidate();
+			});
+			main.removeCallbacks(tidyOver);
+			main.postDelayed(tidyOver, rest);
+		});
+	}
+
+	private final Runnable tidyOver = () -> {
+		tidyUntil = 0;
+		quietScreen();
+		apply();
+	};
+
 	/** The page's own changes come without the slow, flashing full refresh. */
 	private void quietScreen() {
 		guard("screen", () -> {
+			if (home) {
+				// The list of sheets is an ordinary page.
+				EpdController.resetViewUpdateMode(page);
+				EpdController.resetViewUpdateMode(over);
+				EpdController.enablePost(page, 1);
+				return;
+			}
 			EpdController.setViewDefaultUpdateMode(page, UpdateMode.HAND_WRITING_REPAINT_MODE);
 			EpdController.setViewDefaultUpdateMode(over, UpdateMode.HAND_WRITING_REPAINT_MODE);
 			EpdController.enablePost(page, 1);
@@ -199,7 +269,7 @@ final class PaperInk {
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
 		b.append("\nArresti mentre la penna si muove: ").append(halts);
-		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick);
+		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
 		if (boox && way > 0 && seen > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
@@ -222,6 +292,13 @@ final class PaperInk {
 		} catch (org.json.JSONException e) {
 			state = null;
 		}
+		boolean atHome = state == null || state.optBoolean("home");
+		if (atHome != home) {
+			home = atHome;
+			// Another page altogether: nothing of the last one may stay on the panel.
+			if (home) tidy(true);
+			else if (tidyUntil == 0) quietScreen();
+		}
 		apply();
 	}
 
@@ -239,8 +316,16 @@ final class PaperInk {
 			return;
 		}
 		if (!wanted()) {
-			off();
+			live = false;
+			if (on) shown(200, () -> {
+				if (!wanted()) off();
+			});
 			deafen();
+			return;
+		}
+		long wait = tidyUntil - SystemClock.uptimeMillis();
+		if (wait > 0) {
+			main.postDelayed(applyLater, wait + 10);
 			return;
 		}
 		List<Rect> area = new ArrayList<>();
@@ -261,6 +346,10 @@ final class PaperInk {
 			// Another pen or width: no need to stop, which would show the page.
 			if (!pen.equals(openPen)) guard("pen", this::setPen);
 			openPen = pen;
+			if (!live) {
+				main.removeCallbacks(again);
+				main.postDelayed(again, SHOW_MS);
+			}
 			return;
 		}
 		if (open && within(out, openOut) && SystemClock.uptimeMillis() - lastPen < CALM_MS) {
@@ -390,8 +479,12 @@ final class PaperInk {
 		if (moving) return;
 		moving = true;
 		if (on) shownForMove++;
-		off();
-		setFast(true);
+		live = false;
+		shown(120, () -> {
+			if (!moving) return;
+			off();
+			setFast(true);
+		});
 	}
 
 	private final Runnable stopped = this::stopped;
@@ -402,20 +495,15 @@ final class PaperInk {
 		moving = false;
 		strokes.moved(SystemClock.uptimeMillis());
 		setFast(false);
-		apply();
+		tidy(false);
 	}
 
 	/** One full refresh, asked for by the person: it takes away what is left of old ink. */
 	void clean() {
 		if (!boox) return;
 		log.add("pulizia dello schermo chiesta a mano");
-		boolean was = live;
-		live = false;
-		if (was) guard("clean off", () -> helper.setRawDrawingEnabled(false));
-		page.invalidate();
-		main.postDelayed(() -> guard("clean", () -> EpdController.repaintEveryThing(UpdateMode.GC)), 120);
 		main.removeCallbacks(again);
-		if (was) main.postDelayed(again, 900);
+		tidy(true);
 	}
 
 	private void off() {
@@ -458,7 +546,8 @@ final class PaperInk {
 
 	/** Shows the page as it is now, and goes on with the fast ink after. */
 	void refresh() {
-		if (!on) return;
+		// (A refresh of the panel under way shows the page anyway.)
+		if (!on || tidyUntil > 0) return;
 		main.removeCallbacks(refreshLater);
 		if (penDown && onSheet) {
 			// Not under a stroke: once the pen lifts.
@@ -469,10 +558,14 @@ final class PaperInk {
 		strokes.button(SystemClock.uptimeMillis());
 		log.add("pagina mostrata dopo un pulsante");
 		live = false;
-		guard("show", () -> helper.setRawDrawingEnabled(false));
-		page.invalidate();
 		main.removeCallbacks(again);
-		main.postDelayed(again, SHOW_MS);
+		shown(300, () -> {
+			if (!on || live) return;
+			guard("show", () -> helper.setRawDrawingEnabled(false));
+			page.invalidate();
+			main.removeCallbacks(again);
+			main.postDelayed(again, SHOW_MS);
+		});
 	}
 
 	private final Runnable refreshLater = this::refresh;
@@ -503,6 +596,11 @@ final class PaperInk {
 	void onHover(MotionEvent e) {
 		if (!boox || !isPen(e)) return;
 		lastPen = SystemClock.uptimeMillis();
+		if (tidyUntil > 0 && tidyUntil - lastPen < FULL_MS / 2 && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
+			// Nearly over, and the pen is here: it comes first.
+			main.removeCallbacks(tidyOver);
+			tidyOver.run();
+		}
 		if (moving) {
 			if (e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && lastPen - movedAt > 250) stopped();
 		} else deafenSoon();
@@ -638,11 +736,7 @@ final class PaperInk {
 		log.add(want ? "schermo rapido: il foglio si muove" : "schermo normale");
 		guard("fast " + want, () -> {
 			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
-			else {
-				EpdController.clearTransientUpdate(false);
-				// The fast screen leaves only black and white: greys again, without a flash.
-				EpdController.invalidate(page, EpdController.supportRegal() ? UpdateMode.REGAL : UpdateMode.GU);
-			}
+			else EpdController.clearTransientUpdate(true);
 		});
 	}
 
@@ -653,6 +747,7 @@ final class PaperInk {
 			finishCut(null);
 			penDown = false;
 			moving = false;
+			tidyUntil = 0;
 			main.removeCallbacksAndMessages(null);
 			setFast(false);
 			off();

@@ -241,6 +241,28 @@ await step("a pen's stroke is shown with the Boox's own pen too, and made again 
 	const back = await zoom(1 / 1.2, 4);
 	return little[0] + little[1] + large[0] + back[0] === 0 && large[1] <= all && back[1] <= all && large[1] > 0 ? "" : JSON.stringify({ all, little, large, back });
 });
+await step("moving the sheet keeps it as sharp as at rest, only zooming draws coarser", async () => {
+	const width = () => page.evaluate(() => document.querySelector(".opc-paper canvas").width);
+	const rest = await width();
+	const cam = await camera();
+	const at = await page.evaluate(async (c) => {
+		const p = window.paperOf();
+		const w = [];
+		for (let i = 1; i < 4; i++) {
+			p.setCamera({ ...c, cx: c.cx + i * 5 });
+			p.draw();
+			w.push(document.querySelector(".opc-paper canvas").width);
+		}
+		p.setCamera(c);
+		p.zoomAt(1.1, 400, 300);
+		p.draw();
+		w.push(document.querySelector(".opc-paper canvas").width);
+		p.zoomAt(1 / 1.1, 400, 300);
+		return w;
+	}, cam);
+	await page.waitForTimeout(500);
+	return at.slice(0, 3).every((w) => w === rest) && at[3] < rest && (await width()) === rest ? "" : JSON.stringify({ rest, at });
+});
 await step("very deep zoom keeps drawing", async () => {
 	await page.mouse.click(600, 600);
 	const before = (await camera()).z;

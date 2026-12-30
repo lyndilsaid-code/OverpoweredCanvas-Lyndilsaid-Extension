@@ -29,6 +29,14 @@ ink shows on the panel.
 picture (`slowScreen.hold`, `ink-bridge.ts`) until a button, a move, a missed stroke or another tool needs it: a page
 frame at every pen-up was seen as a refresh.
 
+**0.12: the panel is tidied up with the firmware off.** After a move (flashless, REGAL), on "Pulisci lo schermo" and when a
+sheet is closed (one full GC) `PaperInk.tidy` closes the raw drawing first and arms it again only when the panel is done:
+armed at once, the refresh stayed partial. The fast ink goes only after the page has drawn the same strokes
+(`postVisualStateCallback`).
+A pen's saved samples are made denser before Onyx's pen draws them (`Samples.dense`): it evens out sample by sample, and small
+waves of the handwriting went flat after a zoom. A picture that still leaves its samples is dropped (`Samples.astray`) and the
+plugin's pen draws the stroke.
+
 **0.10: no more app-fed ink.** On a Note Air 2 `EpdController.moveTo(view, …)` starts each line from a wrong place (it loses y),
 one command costs about 0.7 ms, `drawScreenHandWritingBitmap` is refused, and a session with posts held off (`enablePost` 0)
 hung the tablet until a forced restart. All of it was taken out: do not bring it back without a release by timer.

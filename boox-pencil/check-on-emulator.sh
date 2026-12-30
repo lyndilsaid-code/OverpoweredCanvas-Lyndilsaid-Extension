@@ -86,6 +86,25 @@ sleep 6
 shot 11-sheets-again
 where
 adb shell run-as $APP sh -c "'cat files/notes/*.canvas'" | tr -d ' \t' | grep -oE '"tool":"[a-z]*"|"nodes"' | sort | uniq -c | sed 's/^/KEPT: /'
+# As on a Boox, without its ink (it cannot run here): the sheet moves, is tidied up, and closed.
+adb shell am force-stop $APP
+adb shell run-as $APP sh -c "'mkdir -p shared_prefs; echo \"<map><int name=\\\"method\\\" value=\\\"0\\\" /></map>\" > shared_prefs/ink.xml; cat shared_prefs/ink.xml'"
+adb shell am start -W -n $APP/.PaperActivity --ez boox true
+sleep 6
+tap "New sheet"
+sleep 2
+pen 60 300 240 330 500
+sleep 2
+adb shell input touchscreen swipe 200 450 90 350 700
+sleep 2
+shot 12-as-boox
+adb shell input keyevent 4
+sleep 3
+shot 13-as-boox-home
+where
+tap Diagnos
+sleep 1
+where_all | grep -iE "pulizie|redrawn|Foglio" | head
 adb logcat -d > shots/log.txt
 grep -E " [IWE] Fogli|chromium" shots/log.txt | cut -c1-300 | head -30
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
