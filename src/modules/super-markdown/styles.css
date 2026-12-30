@@ -233,6 +233,27 @@ body.opc-mod-super-markdown .opc-smd-sheet .opc-smd-block.has-font :is(h1, h2, h
 body.opc-mod-super-markdown .opc-smd.has-head-font .opc-smd-sheet .opc-smd-block:not(.has-font) :is(h1, h2, h3, h4, h5, h6) {
 	font-family: var(--opc-smd-head-font);
 }
+/* 30 Dec: themes give paragraphs, lists or Obsidian's own reading view a font of their own, which kept
+   the chosen one off the text (only the headings changed). A font chosen here reaches all the words;
+   code, formulas and headings keep theirs. */
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet {
+	--font-text: var(--opc-smd-font);
+}
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet .opc-smd-block:not(.has-font) :not(:is(h1, h2, h3, h4, h5, h6, code, pre, .math, mjx-container, .katex, svg, .opc-smd-symbol), :is(h1, h2, h3, h4, h5, h6, code, pre, .math, mjx-container, .katex, svg) *),
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet .opc-smd-conv :not(:is(code, pre, .math, mjx-container, .katex, svg), :is(code, pre, .math, mjx-container, .katex, svg) *) {
+	font-family: var(--opc-smd-font) !important;
+}
+body.opc-mod-super-markdown .opc-smd-sheet .opc-smd-block.has-font :not(:is(code, pre, .math, mjx-container, .katex, svg, .opc-smd-symbol), :is(code, pre, .math, mjx-container, .katex, svg) *) {
+	font-family: var(--opc-smd-line-font) !important;
+}
+body.opc-mod-super-markdown .opc-smd-own-format .opc-smd-opt-label {
+	flex: 1;
+}
+body.opc-mod-super-markdown .opc-smd-own-format input {
+	width: 64px;
+	min-height: 32px;
+	text-align: center;
+}
 body.opc-mod-super-markdown .opc-smd-font-list {
 	display: flex;
 	flex-direction: column;
@@ -990,8 +1011,8 @@ body.opc-mod-super-markdown .opc-smd-rule {
 }
 body.opc-mod-super-markdown .opc-smd-rule.is-section {
 	height: 0;
-	border-top: 3px solid var(--opc-smd-rule);
-	transform: translateY(-1.5px);
+	border-top: var(--opc-smd-rule-size, 3px) solid var(--opc-smd-rule);
+	transform: translateY(-50%);
 }
 body.opc-mod-super-markdown .opc-smd-rule.is-row {
 	height: 0;

@@ -621,7 +621,11 @@ under it goes in columns from left to right up to a chosen column height, then o
 the blocks of text, thin lines the columns and rows, all in the heading's color; a block that does not fit goes on in
 the next column); **from page … on** changes the format from one page onward, like a
 section in a word processor. A note's own choices are kept with its ink, never in its text. The same menu switches
-between **pages** and **continuous** (the whole note on one sheet, no page breaks) and left or **justified** text.
+between **pages** and **continuous** (the whole note on one sheet, no page breaks; also the **scroll** button on the
+bar) and left or **justified** text, and has the **page size**: the paper sizes, or **My own**, a width and height in
+millimeters. **Lines above headings** (its own button) draws a line in each heading's color above it, however the pages
+stand, as thick as you choose, in this note or in every note. **Font** with no line selected changes the whole note;
+**Select the whole note** (list with check marks, or Ctrl/Cmd+A) takes every line at once.
 **Page width** (bar button; also in the settings): *fit the screen* (default: the page fills the screen's width and the
 view moves only up and down; a table or list wider than the page slides sideways on its own), *text fits the screen*
 (the page is as wide as the screen at the text's own size) or *move freely*. A quick swipe glides on; the navigation
@@ -1145,6 +1149,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
 | Ctrl/Cmd + scroll                     | A4 sheets: zoom (also − / + under the sheet, or a pinch)  |
 | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z, Esc    | Enhanced Markdown: undo / redo (also on its bar); Esc keeps a block's edit |
+| Ctrl/Cmd+A                            | Enhanced Markdown: select the whole note (touch: the list with check marks on the bar) |
 | Enter / Shift+Enter, Backspace / Delete, arrows, Tab | Enhanced Markdown, while a block is open: next line or item / line break, join with the line above / below, go on into the next block, item in / out |
 | Space / Enter, 1–4, ← / →, Page Up / Page Down, Esc | Flash cards: show the answer (at a deck's end, Enter does it again in order), answer Again / Hard / Good / Easy, previous / next card, previous / next deck, close (all are buttons too: **Show the answer**, the answers, the arrows and × on the bar) |
 | (none: drag / tap) | Grid pages (icon beside the canvas: the whole map; card menu: from one card): drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, onto a card = below it (group sign = a group, card elsewhere = same cell when that is on), with **Double line** on a stroke across or down divides the grid, with **Split into sheets** on a stroke over the map draws a cut (drag: move it, tap: delete it, Esc: cancel), the lasso picks grids or cards to size together, a grid's corner sizes it, the pen writes on cells and on the page, Page Up / Page Down or the arrows at the bottom turn the page, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
