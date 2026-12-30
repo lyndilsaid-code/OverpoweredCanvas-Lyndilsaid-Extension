@@ -1,4 +1,5 @@
 import { levelLayout } from "./level-layout";
+import { canvasModes, numberIn } from "../../core/canvas-modes";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -26,7 +27,8 @@ import { pasteClip } from "./grid-actions";
 import { COLOR_NAMES, MAX_SLOT, colorChoices, pickColor, showCardMenu, swatchItem, type ColorChoice } from "./card-menu";
 import { entersSubGrid, fitScale, inView, LEAVE_AT, leavesGrid, levelLine, showsSubGrid, zoomPasses, type ScreenRect } from "./zoom-reveal";
 import { readZoomGrid, renderZoomPanel } from "./zoom-panel";
-import { cardsOf, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
+import { divideRows, type Box, type LineDir } from "./toc-divide";
+import { cardsOf, isDouble, normalize, rowFrame, findSub, groupCells, insertCells, isGroup, isSep, SEP_PREFIX, withoutCells, moveIn, sharesCell, namedGroups, restyle, setGroupName, styleOf, styleOfGroup, subGroupsOf, ungroup, framedRows, frameOfDrop, withFrame, frameLine, FRAME_LINE, MAX_FRAME_LINES, readingOrder, type TocFrames, type TocGroupStyle, type Side, type TocArrangement, type TocBlock, type TocDrop, type TocMoving, type TocTree, type TocSplit } from "./toc-layout";
 import { orderedChildren, treeParent } from "./walk";
 import { inkHost, type InkSurface } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
@@ -73,6 +75,11 @@ export interface ZoomGridOptions {
 	table?: boolean;
 	/** 28 Dec: a tap on a card with children goes into its sub-grid (when they show by zooming). */
 	tapIn?: boolean;
+	/** 29 Dec: a card dropped on another shares its cell without making a group; only the group sign makes one. */
+	loose?: boolean;
+	/** Groups with their outline: their color behind their cards too, this strong (%). */
+	groupFill?: boolean;
+	strength?: number;
 }
 
 export interface TocOptions {
@@ -152,6 +159,12 @@ export interface TocEmbed {
 	cell(el: HTMLElement, id: string, children: number): void;
 	/** The lasso button. */
 	select(): void;
+	/** The double line button. */
+	divide(): void;
+	/** How the surface wants its cells colored: by their card, all in the grid's own color, or not at all. */
+	cells?(): "card" | "grid" | "none";
+	/** Its place among the grids there (its color, when its card has none). */
+	order?(): number;
 }
 
 /** Panes of a canvas's grid: the panes after the first, the layout and the lines between panes. */
@@ -294,10 +307,12 @@ function inkOn(doc: Document, color: string): string {
 	return ink;
 }
 
+/** A press on a handle or a button of the grid stays theirs while double lines are drawn. */
+const onHandle = (el: HTMLElement): boolean => !!el.closest(".opc-toc-grip, button, a, .opc-toc-branch-panel, .opc-toc-trail-panel");
+/** How thick a group's line is next to the line of what it is in (table look). */
+const GROUP_THIN = 0.6;
 /** A drop in the middle part of a cell (this share of its width and height) makes a sub-group. */
 const SUB_ZONE = 0.5;
-/** A single card held over this central share of another card goes into that card's frame. */
-const INTO_ZONE = 0.3;
 /** All-frames cascade: how deep it goes and how many frames it shows at most. */
 const BRANCH_DEPTH = 6;
 const BRANCH_FRAMES = 60;
@@ -470,6 +485,10 @@ export class TocView {
 	private lastInkCard: string | null = null;
 	/** The lasso is on (it stays on until turned off): taps and lassos pick cells. */
 	private selecting = false;
+	/** Double lines are drawn by a stroke (button); the stroke under way and its preview. */
+	private dividing = false;
+	private stroke: { id: number; x: number; y: number; to: { x: number; y: number }; cell: string | null; frame: number } | null = null;
+	private lineEl: HTMLElement | null = null;
 	/** The cells picked with the lasso. */
 	private picked = new Set<string>();
 	/** The lasso being drawn (screen points) and its line. */
@@ -600,6 +619,23 @@ export class TocView {
 		return !!this.editing;
 	}
 
+	/** The zoom and the part of the grid looked at. */
+	shownView(): { zoom: number; x: number; y: number } {
+		return { ...this.view };
+	}
+
+	/** Back at a zoom and place kept; out of sight there (another screen), the grid stays as it opened. */
+	showView(v: { zoom?: unknown; x?: unknown; y?: unknown } | undefined): void {
+		const [zoom, x, y] = [numberIn(v?.zoom, 0.01, 200), numberIn(v?.x), numberIn(v?.y)];
+		if (zoom === null || x === null || y === null) return;
+		const was = this.view;
+		this.view = { zoom, x, y };
+		this.applyView();
+		if (this.frameInSight()) return void this.el.toggleClass("is-zoomed", Math.abs(zoom - 1) > 0.01);
+		this.view = was;
+		this.applyView();
+	}
+
 	/** The level shown (its page and the card whose grid it is). */
 	shownLevel(): Level {
 		return { ...this.level };
@@ -653,6 +689,7 @@ export class TocView {
 
 	/** Whatever a press or drag was doing here ends without a trace (a second finger zooms instead). */
 	letGo(): void {
+		this.dropStroke();
 		this.clearLongPress();
 		this.cancelDrag();
 		this.press = null;
@@ -660,7 +697,77 @@ export class TocView {
 		this.el.removeClass("is-panning");
 	}
 
+	/** Double lines: a stroke over the grid draws one, across or down, dividing it into panels. */
+	setDividing(on: boolean): void {
+		if (this.dividing === on) return;
+		this.dividing = on;
+		this.dropStroke();
+		if (on && !this.embed) this.setSelecting(false);
+		this.el.toggleClass("is-dividing", on);
+		this.renderControls(this.options());
+	}
+
+	isDividing(): boolean {
+		return this.dividing;
+	}
+
+	private dropStroke(): void {
+		this.stroke = null;
+		this.lineEl?.remove();
+		this.lineEl = null;
+	}
+
+	/** The double line a stroke draws: the rows it makes, where it goes, its frame's rows. */
+	private lineOf(s: { x: number; y: number; to: { x: number; y: number }; frame: number }): { arr: TocArrangement; line: Box; dir: LineDir; frame: number; added: string[] } | null {
+		const { x, y, to } = s;
+		const dir: LineDir = Math.abs(to.x - x) >= Math.abs(to.y - y) ? "row" : "col";
+		const cells = new Map<string, Box>();
+		for (const el of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-cell"))) {
+			if (!el.dataset.id || el.closest(".opc-zg-sub, .opc-zg-context, .opc-toc-branch-panel")) continue;
+			const r = el.getBoundingClientRect();
+			cells.set(el.dataset.id, { l: r.left, t: r.top, r: r.right, b: r.bottom });
+		}
+		const { rows } = this.arrangement;
+		const mine = new Set(rows.filter((row) => rowFrame(row, this.frames) === s.frame));
+		const made = divideRows([...mine], dir, { l: Math.min(x, to.x), r: Math.max(x, to.x), t: Math.min(y, to.y), b: Math.max(y, to.y) }, (c) => cells.get(c) ?? null, randomId);
+		if (!made) return null;
+		// The frame's rows stay where its first one was; the others keep their place.
+		const first = rows.findIndex((r) => mine.has(r));
+		const others = (from: number, end: number) => rows.slice(from, end).filter((r) => !mine.has(r));
+		const had = new Set(rows.flat().flatMap((b) => cardsOf(b.tree)));
+		return { arr: { rows: [...others(0, first), ...made.rows, ...others(first, rows.length)] }, line: made.line, dir, frame: s.frame, added: made.rows.flat().flatMap((b) => cardsOf(b.tree)).filter((c) => !had.has(c)) };
+	}
+
+	private moveStroke(evt: PointerEvent): void {
+		const s = this.stroke!;
+		s.to = { x: evt.clientX, y: evt.clientY };
+		if (Math.hypot(s.to.x - s.x, s.to.y - s.y) < 14) return void this.lineEl?.hide();
+		const at = this.lineOf(s);
+		this.lineEl ??= this.el.createDiv({ cls: "opc-toc-line-guide" });
+		this.lineEl.toggle(!!at);
+		if (!at) return;
+		const root = this.el.getBoundingClientRect();
+		const down = at.dir === "col";
+		this.lineEl.toggleClass("is-down", down);
+		this.lineEl.setCssStyles({ left: `${at.line.l - root.left}px`, top: `${at.line.t - root.top}px`, width: down ? "" : `${at.line.r - at.line.l}px`, height: down ? `${at.line.b - at.line.t}px` : "" });
+	}
+
+	private endStroke(evt: PointerEvent): void {
+		const s = this.stroke!;
+		s.to = { x: evt.clientX, y: evt.clientY };
+		this.dropStroke();
+		if (Math.hypot(s.to.x - s.x, s.to.y - s.y) < 14) {
+			// A tap: the menu of the line there (to take it away).
+			if (s.cell && isDouble(s.cell)) this.sepMenu(s.cell, evt);
+			return;
+		}
+		const at = this.lineOf(s);
+		if (!at) return void new Notice(this.ctx.t("presentation.toc.double.none"));
+		this.save(at.arr, Object.keys(this.frames).length ? withFrame(at.arr, this.frames, at.added, at.frame) : undefined);
+	}
+
 	setSelecting(on: boolean): void {
+		if (on && this.dividing && !this.embed) this.setDividing(false);
 		if (this.selecting !== on) this.toggleSelect();
 	}
 
@@ -713,6 +820,7 @@ export class TocView {
 
 	hideGuide(): void {
 		this.guide.hide();
+		this.dropIcons.hide();
 	}
 
 	/** The board changed: draw again soon (not while a card is edited or a cell dragged). */
@@ -912,6 +1020,11 @@ export class TocView {
 			this.el.toggleClass("is-table", z.table);
 			this.el.toggleClass("is-paint-fill", z.paint === "fill");
 			this.el.toggleClass("is-paint-text", z.paint === "text");
+			this.el.toggleClass("is-group-fill", z.groupFill && z.groupLook === "frames");
+			const cells = this.embed?.cells?.() ?? "card";
+			this.el.toggleClass("is-cells-grid", cells === "grid");
+			this.el.toggleClass("is-cells-none", cells === "none");
+			this.el.setCssProps({ "--opc-zg-strength": `${z.strength}%` });
 		}
 		this.el.toggleClass("is-free", free);
 		this.el.toggleClass("is-locked", this.locked());
@@ -1072,7 +1185,10 @@ export class TocView {
 			if (current && this.embed) {
 				// On a page the title wears its card's own color, like the cells.
 				const mother = level.parent ? this.canvas.nodes.get(level.parent) : undefined;
-				const own = this.colorOf(mother ? this.ctx.data.node(mother).get().background || mother.color : undefined);
+				const paint = this.embed.cells?.() ?? "card";
+				const mine = this.colorOf(mother ? this.ctx.data.node(mother).get().background || mother.color : undefined);
+				const own = paint === "grid" ? (mine ?? ZG_TINTS[(this.embed.order?.() ?? 0) % ZG_TINTS.length]!) : paint === "none" ? null : mine;
+				if (own && paint === "grid") sheetEl.setCssProps({ "--opc-zg-line-color": own, "--opc-zg-own": own });
 				if (own) {
 					head.addClass("is-colored");
 					head.setCssProps({ "--opc-toc-head-color": own });
@@ -1090,12 +1206,13 @@ export class TocView {
 					if (typeof block.tree === "string" && isSep(block.tree)) blockEl.addClass("is-sep-block");
 					if (isGroup(block)) {
 						blockEl.addClass("is-group");
+						blockEl.toggleClass("is-plain-group", !!block.plain);
 						this.paintGroup(blockEl, block, 0);
 						const grip = env.free ? blockEl.createEl("button", { cls: "clickable-icon opc-toc-grip", attr: { "aria-label": this.ctx.t("presentation.toc.group"), "data-block": block.id } }) : null;
 						if (grip) setIcon(grip, "grip-horizontal");
-						this.renderName(blockEl, grip, block.id, block.card, env.free);
+						if (!block.plain) this.renderName(blockEl, grip, block.id, block.card, env.free);
 					}
-					this.renderTree(blockEl, block.tree, { ...env, depth: isGroup(block) ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
+					this.renderTree(blockEl, block.tree, { ...env, depth: isGroup(block) && !block.plain ? 1 : 0, axis: row.length === 1 ? "col" : "row" });
 				}
 			}
 		}
@@ -1330,13 +1447,16 @@ export class TocView {
 			if (tree.group) {
 				// A sub-group: an outline of its own (its own color), a handle to move it or open its menu.
 				split.addClass("is-subgroup");
+				split.toggleClass("is-plain-group", !!tree.group.plain);
+				// A group in a cell of the grid that holds more (a panel between double lines): a cell of its own.
+				split.toggleClass("is-cell-group", !env.depth && !tree.group.plain);
 				split.dataset.sub = tree.group.id;
 				this.paintGroup(split, tree.group, env.depth ?? 0);
 				const grip = env.free ? split.createEl("button", { cls: "clickable-icon opc-toc-grip is-sub", attr: { "aria-label": this.ctx.t("presentation.toc.subgroup"), "data-sub": tree.group.id } }) : null;
 				if (grip) setIcon(grip, "grip-horizontal");
-				this.renderName(split, grip, tree.group.id, tree.group.card, env.free);
+				if (!tree.group.plain) this.renderName(split, grip, tree.group.id, tree.group.card, env.free);
 			}
-			const inner = { ...env, depth: (env.depth ?? 0) + (tree.group ? 1 : 0), axis: tree.dir };
+			const inner = { ...env, depth: (env.depth ?? 0) + (tree.group && !tree.group.plain ? 1 : 0), axis: tree.dir };
 			for (const item of tree.items) this.renderTree(split, item, inner);
 			return;
 		}
@@ -1416,6 +1536,7 @@ export class TocView {
 			if (opts.mode === "free" && !this.locked()) {
 				button("bar", "separator-horizontal", t("presentation.toc.addBar"), (b) => this.addSepFrom(false, b));
 				button("arrow", "move-right", t("presentation.toc.addArrow"), (b) => this.addSepFrom(true, b));
+				if (this.kind === "zoom") button("double", "equal", t("presentation.toc.double"), () => (this.embed ? this.embed.divide() : this.setDividing(!this.dividing)), this.dividing);
 			}
 			button("select", "lasso", t("presentation.toc.select"), () => (this.embed ? this.embed.select() : this.toggleSelect()), this.selecting);
 			if (this.picked.size || this.selecting)
@@ -2303,10 +2424,22 @@ export class TocView {
 		if (this.pointers.size === 2) {
 			const [a, b] = [...this.pointers.values()];
 			logTrace("grid: PINCH (two presses)", [...this.pointers.keys()].map((id) => `#${id}`).join(" "));
+			this.dropStroke();
 			this.startPinch(a!, b!);
 			return;
 		}
 		if (this.pointers.size > 2 || (evt.pointerType === "mouse" && evt.button !== 0)) return;
+		if (this.dividing && !onHandle(target) && this.sheet.contains(target) && this.editable() && !this.locked()) {
+			evt.preventDefault();
+			try {
+				this.el.setPointerCapture(evt.pointerId);
+			} catch {
+				// Gone already: the moves over the grid are enough.
+			}
+			this.press = null;
+			this.stroke = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, to: { x: evt.clientX, y: evt.clientY }, cell: target.closest<HTMLElement>(".opc-toc-cell")?.dataset.id ?? null, frame: Number(target.closest<HTMLElement>(".opc-toc-sheet")?.querySelector<HTMLElement>(".opc-toc-grid")?.dataset.frame ?? 0) };
+			return;
+		}
 		// A child frame of the all-frames cascade: a drag moves the view, a tap makes it the current frame.
 		const branchPanel = target.closest<HTMLElement>(".opc-toc-branch-panel");
 		if (branchPanel) {
@@ -2386,6 +2519,7 @@ export class TocView {
 		}
 		// The other finger of a pinch is still down: no pan from this one.
 		if (this.fingers.size >= 2) return;
+		if (this.stroke?.id === evt.pointerId) return this.moveStroke(evt);
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < DRAG_START) return;
@@ -2417,6 +2551,7 @@ export class TocView {
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
 		this.clearLongPress();
+		if (this.stroke?.id === evt.pointerId) return this.endStroke(evt);
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
 		this.press = null;
@@ -2466,6 +2601,7 @@ export class TocView {
 	};
 
 	private onCancel = (evt: PointerEvent) => {
+		if (this.stroke?.id === evt.pointerId) this.dropStroke();
 		this.clearLongPress();
 		this.pointers.delete(evt.pointerId);
 		if (this.pointers.size < 2) this.pinch = null;
@@ -2567,25 +2703,15 @@ export class TocView {
 		// Over the middle of a card two icons show: the left half takes what moves into that
 		// card's frame, the right half groups a single card with it. A group or sub-group only
 		// goes into the frame (the whole middle).
-		const card = d.moving.kind === "card";
-		d.into = d.moving.kind === "card" && isSep(d.moving.card) ? null : this.intoAt(x, y, d.moving, SUB_ZONE);
-		if (d.into && card) {
-			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(d.into)}"]`);
-			const r = cell?.getBoundingClientRect();
-			const left = !!r && x < r.left + r.width / 2;
-			if (cell) this.showDropIcons(cell, left ? "into" : "group", true);
-			if (!left) d.into = null;
-		} else if (d.into) {
-			const cell = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(d.into)}"]`);
-			if (cell) this.showDropIcons(cell, "into", false);
-		}
+		const over = this.overCard(x, y, d.moving);
+		d.into = over.into;
 		if (d.into) {
 			d.drop = null;
 			d.name = null;
 			return this.showIntoGuide(d.into);
 		}
 		d.name = d.moving.kind === "card" ? this.nameAt(x, y, d.moving.card) : null;
-		d.drop = d.name ? null : this.dropAt(x, y, d.moving);
+		d.drop = d.name ? null : this.dropAt(x, y, d.moving, over.group);
 		if (d.name) this.showNameGuide(d.name);
 		else this.showGuide(d.drop);
 	}
@@ -2618,6 +2744,45 @@ export class TocView {
 		// Never next to one of the cells being moved, never a group made of them.
 		d.drop = drop && (drop.kind === "cell" || drop.kind === "sub") && many.has(drop.card) ? null : drop?.kind === "sub" ? { kind: "cell", card: drop.card, side: drop.side } : drop;
 		this.showGuide(d.drop);
+	}
+
+	/**
+	 * The signs over a card something is held over (shown here): into its frame, or a group with it (a
+	 * single card only). Normally the left and right half of its middle; when cards may share a cell,
+	 * only the signs themselves, at the cell's right: anywhere else on it no group is made.
+	 */
+	private overCard(x: number, y: number, moving: TocMoving, shape = this.el.hasClass("is-free")): { into: string | null; group: boolean } {
+		const none = { into: null, group: false };
+		const card = moving.kind === "card";
+		if (card && isSep(moving.card)) return none;
+		const loose = this.loose() && card && shape;
+		const id = this.intoAt(x, y, moving, loose ? 1 : SUB_ZONE);
+		const cell = id ? this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`) : null;
+		if (!id || !cell) return none;
+		const both = card && shape;
+		if (!loose) {
+			const r = cell.getBoundingClientRect();
+			const into = !both || x < r.left + r.width / 2;
+			this.showDropIcons(cell, into ? "into" : "group", both);
+			return { into: into ? id : null, group: !into };
+		}
+		const s = this.signsOf(cell);
+		const on = Math.abs(y - s.y) > s.r ? null : Math.abs(x - s.into) <= s.r ? "into" : Math.abs(x - s.group) <= s.r ? "group" : null;
+		this.showDropIcons(cell, on, true, s);
+		return { into: on === "into" ? id : null, group: on === "group" };
+	}
+
+	/** Where a cell's two signs are (screen px): at its right, clear of the edge that places beside it. */
+	private signsOf(cell: HTMLElement): { into: number; group: number; y: number; r: number } {
+		const c = cell.getBoundingClientRect();
+		const r = Math.max(9, Math.min(22, c.height * 0.32, c.width * 0.13));
+		const group = c.right - c.width * 0.12 - r;
+		return { group, into: group - 2 * r - 5, y: c.top + c.height / 2, r };
+	}
+
+	/** Cards dropped on a card share its cell; only the sign makes a group (an option of the grid). */
+	private loose(): boolean {
+		return this.kind === "zoom" && this.zgOpts().loose;
 	}
 
 	/** The cards go into the frame of card `into` (they become its children, with their branches). */
@@ -2746,14 +2911,14 @@ export class TocView {
 
 	/** The outline around a card the picked cells go into. */
 	/** The two drop icons over the middle of `cell` (only "into" when `both` is off), `on` lit. */
-	private showDropIcons(cell: HTMLElement, on: "into" | "group", both: boolean): void {
+	private showDropIcons(cell: HTMLElement, on: "into" | "group" | null, both: boolean, at?: { into: number; group: number; y: number; r: number }): void {
 		const r = cell.getBoundingClientRect();
 		const root = this.el.getBoundingClientRect();
 		const icons = this.dropIcons;
 		icons.toggleClass("is-single", !both);
-		icons.dataset.on = on;
+		icons.dataset.on = on ?? "";
 		icons.show();
-		icons.setCssProps({ "--opc-drop-x": `${Math.round(r.left + r.width / 2 - root.left)}px`, "--opc-drop-y": `${Math.round(r.top + r.height / 2 - root.top)}px` });
+		icons.setCssProps({ "--opc-drop-size": at ? `${2 * at.r}px` : "", "--opc-drop-gap": at ? "5px" : "", "--opc-drop-x": `${Math.round((at ? (at.into + at.group) / 2 : r.left + r.width / 2) - root.left)}px`, "--opc-drop-y": `${Math.round(r.top + r.height / 2 - root.top)}px` });
 	}
 
 	private showIntoGuide(id: string): void {
@@ -2801,7 +2966,7 @@ export class TocView {
 	 * cell or sub-group in there, at every level. Elsewhere: a cell of the grid of its own. Over the
 	 * moved item itself: nowhere (a tap or a short slip leaves everything where it was).
 	 */
-	private dropAt(x: number, y: number, moving: TocMoving): TocDrop | null {
+	private dropAt(x: number, y: number, moving: TocMoving, sign = false): TocDrop | null {
 		const movedTree = moving.kind === "card" ? moving.card : moving.kind === "sub" ? findSub(this.arrangement, moving.sub)?.split : this.arrangement.rows.flat().find((b) => b.id === moving.block)?.tree;
 		const moved = new Set(movedTree ? cardsOf(movedTree) : []);
 		const hit = this.el.doc.elementFromPoint(x, y);
@@ -2816,12 +2981,24 @@ export class TocView {
 			const r = cell.getBoundingClientRect();
 			const fx = (x - r.left) / Math.max(1, r.width);
 			const fy = (y - r.top) / Math.max(1, r.height);
-			const side = nearestSide(fx, fy);
+			const inner = (1 - SUB_ZONE) / 2;
+			const inMiddle = fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner;
+			const loose = this.loose();
+			// On a card (not at an edge of it): below it, never beside it (29 Dec).
+			const side = sign || inMiddle ? "bottom" : nearestSide(fx, fy);
 			const block = this.blockOfCard(id);
 			// A separator never makes a group: it stands beside or below what it is dropped on.
 			if (isSep(id) || (moving.kind === "card" && isSep(moving.card))) return { kind: "cell", card: id, side, ...(block && !isGroup(block) ? { stack: true } : {}) };
-			const inner = (1 - SUB_ZONE) / 2;
-			const middle = fx > inner && fx < 1 - inner && fy > inner && fy < 1 - inner;
+			const shares = !!block && sharesCell(block, id);
+			if (loose && moving.kind !== "block") {
+				// The sign: a group. Elsewhere on the card: in its cell with it, no group. Its edges: a place of its own.
+				if (sign) return !block || (typeof block.tree === "string" && !isGroup(block)) ? { kind: "cell", card: id, side } : { kind: "sub", card: id, side };
+				if (shares) return { kind: "cell", card: id, side };
+				if (inMiddle) return !block || (typeof block.tree === "string" && !isGroup(block)) ? { kind: "cell", card: id, side, plain: true } : { kind: "sub", card: id, side, plain: true };
+			}
+			const middle = !loose && inMiddle;
+			// Cards that only share a cell: a group is made of the two, not of all in the cell.
+			if (middle && shares && moving.kind !== "block") return { kind: "sub", card: id, side };
 			if (block && !isGroup(block)) {
 				// A cell of its own (or of a stack): only a drop on its middle makes a group; near
 				// its edges the moved cell is placed beside or below it, without an outline.
@@ -2936,7 +3113,7 @@ export class TocView {
 		const T = 4;
 		let box: { x: number; y: number; w: number; h: number } | null = null;
 		const moving = this.drag?.moving;
-		let what: "sub" | "join" | "group" | "move" | "row" | "stack" | "under" | "over" | "inside" | "frame" = "move";
+		let what: "sub" | "join" | "group" | "move" | "row" | "stack" | "under" | "over" | "inside" | "frame" | "share" = "move";
 		g.toggleClass("is-sub", drop.kind === "sub");
 		if (drop.kind === "block") {
 			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-block[data-block="${CSS.escape(drop.block)}"]`)?.getBoundingClientRect();
@@ -2946,7 +3123,7 @@ export class TocView {
 			const r = this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`)?.getBoundingClientRect();
 			if (r) box = { x: r.left - T, y: r.top - T, w: r.width + 2 * T, h: r.height + 2 * T };
 			g.toggleClass("is-join", false);
-			what = "sub";
+			what = drop.plain ? "share" : "sub";
 		} else if (drop.kind === "cell" || drop.kind === "beside") {
 			const cell =
 				drop.kind === "cell" ? this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(drop.card)}"]`) : this.sheet.querySelector<HTMLElement>(`.opc-toc-split[data-sub="${CSS.escape(drop.sub)}"]`);
@@ -2963,7 +3140,7 @@ export class TocView {
 			}
 			g.toggleClass("is-join", true);
 			const block = drop.kind === "cell" ? this.blockOfCard(drop.card) : (findSub(this.arrangement, drop.sub)?.block ?? null);
-			what = drop.kind === "cell" && drop.stack ? "stack" : moving && block === this.sourceBlock(moving) ? "move" : block && isGroup(block) ? "join" : "group";
+			what = "plain" in drop && drop.plain ? "share" : drop.kind === "cell" && drop.stack ? "stack" : moving && block === this.sourceBlock(moving) ? "move" : block && isGroup(block) ? "join" : "group";
 		} else {
 			g.toggleClass("is-join", false);
 			const grids = Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-grid"));
@@ -3049,7 +3226,7 @@ export class TocView {
 	 */
 	crossSpot(x: number, y: number, ids: string[], page: string, group: CrossGroup | null = null): (() => void) | null {
 		const none = () => {
-			this.guide.hide();
+			this.hideGuide();
 			return null;
 		};
 		if (!ids.length || !this.editable() || this.locked() || page !== this.level.page) return none();
@@ -3057,15 +3234,18 @@ export class TocView {
 		if (!hit || !this.el.contains(hit) || hit.closest(".opc-toc-controls, .opc-toc-back")) return none();
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
 		const moved = new Set(ids);
-		let into = this.intoAt(x, y, moving, ids.length === 1 && !group ? INTO_ZONE : SUB_ZONE);
+		// The same signs as for a card of this grid.
+		this.dropIcons.hide();
+		const over = this.overCard(x, y, moving, ids.length === 1 && !group && this.el.hasClass("is-free"));
+		let into = over.into;
 		if (into && moved.has(into)) into = null;
-		let drop = into || !this.el.hasClass("is-free") ? null : this.dropAt(x, y, moving);
+		let drop = into || !this.el.hasClass("is-free") ? null : this.dropAt(x, y, moving, over.group);
 		if (drop && "card" in drop && moved.has(drop.card)) drop = null;
-		if (drop?.kind === "sub") drop = { kind: "cell", card: drop.card, side: drop.side };
+		if (drop?.kind === "sub" && (ids.length > 1 || group)) drop = { kind: "cell", card: drop.card, side: drop.side };
 		if (into) this.showIntoGuide(into);
 		else this.showGuide(drop);
 		return () => {
-			this.guide.hide();
+			this.hideGuide();
 			// A group (or sub-group) keeps its shape, outlines and names in the other pane too.
 			if (group) {
 				if (into) group.into(into);
@@ -3208,16 +3388,13 @@ export class TocView {
 		// As for a card moved in the grid: over the middle of a card two icons show, the left half
 		// takes the blocks into its frame, the right half makes a group with it (free layout).
 		const free = this.options().mode === "free";
-		let into = this.intoAt(x, y, moving, SUB_ZONE);
-		const cell = into ? this.sheet.querySelector<HTMLElement>(`.opc-toc-cell[data-id="${CSS.escape(into)}"]`) : null;
-		const r = cell?.getBoundingClientRect();
-		const left = !free || (!!r && x < r.left + r.width / 2);
-		if (into && !left) into = null;
-		const drop = into || !free ? null : this.dropAt(x, y, moving);
+		this.dropIcons.hide();
+		const { into, group } = this.overCard(x, y, moving, free);
+		const drop = into || !free ? null : this.dropAt(x, y, moving, group);
 		return {
 			show: () => {
-				if (cell) this.showDropIcons(cell, into ? "into" : "group", free);
-				else this.dropIcons.hide();
+				this.dropIcons.hide();
+				this.overCard(x, y, moving, free);
 				if (into) this.showIntoGuide(into);
 				else this.showGuide(drop);
 			},
@@ -3389,6 +3566,14 @@ export class TocView {
 
 	/** Draws a group's or sub-group's outline: its color and, when it has them, its own thickness, line and corners. */
 	private paintGroup(el: HTMLElement, own: TocGroupStyle, depth: number): void {
+		if (own.plain) return;
+		// The table look: a group's line is thinner than its cells', a sub-group's thinner than its
+		// group's, whatever thickness each was given (29 Dec).
+		if (this.kind === "zoom" && this.zgOpts().table) {
+			const width = own.width ?? this.options().levels[depth]?.width;
+			const most = `calc(var(--opc-zg-line, 2px) * ${GROUP_THIN ** (depth + 1)})`;
+			el.setCssProps({ "--opc-zg-inner": `max(${depth ? 0.6 : 1}px, ${width === undefined ? most : `min(${width}px, ${most})`})` });
+		}
 		// The group's own outline first, then the preset of its depth (settings), then the defaults.
 		const preset = this.options().levels[depth] ?? {};
 		// A color picked by hand wins; an automatic one gives way to the level's preset.
@@ -3442,6 +3627,8 @@ export class TocView {
 			m.addItem((i) => i.setTitle(t("presentation.toc.style.radiusDefault", { px: defaults.radius })).setIcon("square-round-corner").setChecked(style.radius === undefined).onClick(() => set({ radius: undefined })));
 			for (const px of RADII) m.addItem((i) => i.setTitle(t("presentation.toc.style.radius", { px })).setIcon("square-round-corner").setChecked(style.radius === px).onClick(() => set({ radius: px })));
 		});
+		if (this.kind === "zoom" && !style.card && this.editable())
+			menu.addItem((i) => i.setTitle(t(style.plain ? "presentation.toc.plain.off" : "presentation.toc.plain.on")).setIcon(style.plain ? "group" : "square").onClick(() => set({ plain: style.plain ? undefined : true })));
 		menu.addSeparator();
 		if (this.level.parent && this.editable() && !this.locked()) {
 			const moving: TocMoving = findSub(this.arrangement, id) ? { kind: "sub", sub: id } : { kind: "block", block: id };
@@ -3628,6 +3815,12 @@ export class TocView {
 	private renderSep(parentEl: HTMLElement, id: string, axis: "row" | "col"): void {
 		const style = this.sepStyle(id);
 		const cell = parentEl.createDiv({ cls: `opc-toc-cell is-sep is-along-${axis}`, attr: { "data-id": id } });
+		if (isDouble(id)) {
+			// Two of the grid's own lines: nothing of its own to look after.
+			cell.addClass("is-double");
+			parentEl.closest(".opc-toc-sheet")?.addClass("has-doubles");
+			return;
+		}
 		const color = this.colorOf(style.color);
 		if (color) cell.setCssProps({ "--opc-sep-color": color });
 		cell.setCssProps({ "--opc-sep-width": `${style.width ?? 3}px`, "--opc-sep-line": style.line ?? "solid" });
@@ -3703,6 +3896,12 @@ export class TocView {
 	/** A tap on a separator: its color, thickness and line, bar or arrow, the arrow's way, delete. */
 	private sepMenu(cell: string, evt: PointerEvent): void {
 		const t = this.ctx.t;
+		if (isDouble(cell)) {
+			const menu = new Menu();
+			menu.addItem((i) => i.setTitle(t("presentation.toc.double.delete")).setIcon("trash-2").onClick(() => this.save(normalize(withoutCells(this.arrangement, new Set([cell])), this.children, Number.POSITIVE_INFINITY))));
+			menu.showAtPosition({ x: evt.clientX, y: evt.clientY }, this.el.doc);
+			return;
+		}
 		const style = this.sepStyle(cell);
 		const set = (patch: TocSeparator) =>
 			this.save(() => {
@@ -4428,7 +4627,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 
 	const panesMenu = (canvas: CanvasLike, at: { x: number; y: number }) => showPanesMenu((k) => ctx.t(k), paneSets.get(canvas)?.layout ?? "1", at, (layout) => setLayout(canvas, layout));
 
-	const open = (canvas: CanvasLike, from?: CanvasNodeLike, kind: TocKind = "classic") => {
+	const open = (canvas: CanvasLike, from?: CanvasNodeLike, kind: TocKind = "classic", level?: string) => {
 		if (views.has(canvas)) return;
 		beforeOpen(canvas);
 		const page = pagesHost.api?.current(canvas) ?? "";
@@ -4441,6 +4640,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 			// A named group's box is shown inside its parent's frame.
 			for (let i = 0; parent && nameBox(canvas, parent) && i < 64; i++) parent = treeParent(nodes, edges, parent, new Map()) ?? "";
 		}
+		if (level && nodes.has(level)) parent = level;
 		canvas.deselectAll();
 		canvas.wrapperEl.addClass("opc-in-toc");
 		try {
@@ -4455,7 +4655,23 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		// The panes this note had last time (on this device), the first one at the level just opened.
 		const stored = loadPanes(canvas);
 		if (stored && stored.layout !== "1") setLayout(canvas, stored.layout, stored);
+		canvasModes.changed(canvas);
 	};
+	ctx.register(
+		canvasModes.register({
+			id: "grid",
+			rank: 1,
+			state: (canvas) => {
+				const v = activeOf(canvas);
+				return v ? { kind: v.kind, ...v.shownLevel(), view: v.shownView() } : null;
+			},
+			open: (canvas, s) => {
+				const parent = typeof s.parent === "string" ? s.parent : "";
+				open(canvas, undefined, s.kind === "zoom" ? "zoom" : "classic", parent && canvas.nodes.has(parent) ? parent : undefined);
+				if (!paneSets.has(canvas) && (!parent || canvas.nodes.has(parent))) views.get(canvas)?.showView(s.view as object | undefined);
+			},
+		}),
+	);
 
 	const toggle = (canvas: CanvasLike) => (views.has(canvas) ? close(canvas) : open(canvas));
 	/** Session 10: the zoom grid on or off (the classic grid, if open, gives way to it). */

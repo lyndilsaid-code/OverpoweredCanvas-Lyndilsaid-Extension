@@ -1,4 +1,5 @@
 import { COLUMN_SPLITS, type ColumnSplit } from "./columns";
+import { canvasModes } from "../../core/canvas-modes";
 import { Setting } from "obsidian";
 import { sideButton } from "../../ui/side-button";
 import { defineModule, type ModuleContext } from "../../core/module";
@@ -33,15 +34,34 @@ export const space3dModule = defineModule<SpaceSettings>({
 			open.get(canvas)?.destroy();
 			if (mode !== ctx.settings.mode) void ctx.updateSettings({ mode });
 			const c = ctx as unknown as ModuleContext<object>;
-			const closed = () => open.delete(canvas);
+			const closed = () => {
+				open.delete(canvas);
+				canvasModes.changed(canvas);
+			};
 			const go = (to: SpaceMode, focus: string | null) => show(canvas, focus, to);
 			const view =
 				mode === "rooms"
 					? new RoomsView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, go, start)
 					: new SpaceView(ctx.app, c, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), closed, start, go);
 			open.set(canvas, view);
+			canvasModes.changed(canvas);
+			return view;
 		};
-		spaceHost.open = show;
+		ctx.register(
+			canvasModes.register({
+				id: "space",
+				rank: 1,
+				state: (canvas) => {
+					const v = open.get(canvas);
+					return v ? { mode: v instanceof RoomsView ? "rooms" : ctx.settings.mode, at: v.place() } : null;
+				},
+				open: (canvas, s) => {
+					const mode = SPACE_MODES.find((m) => m === s.mode) ?? ctx.settings.mode;
+					show(canvas, null, mode).showPlace((s.at ?? {}) as Record<string, unknown>);
+				},
+			}),
+		);
+		spaceHost.open = (canvas, start, mode) => void show(canvas, start, mode);
 		ctx.register(() => {
 			spaceHost.open = null;
 		});

@@ -68,12 +68,15 @@ interface OpcRoot {                       // file root "x-opc"
                                           // the Markdown export. Children it doesn't name keep their board place.
                                           // Not copied into a note's data block (the outline is the order).
   tocLayouts?: Record<string, {           // Table of contents, free arrangement: parent card id (or
-    rows: { id: string; tree: TocTree; stack?: true; color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number; card?: string }[][];
+    rows: { id: string; tree: TocTree; stack?: true; color?: string; width?: number; line?: "solid" | "dashed" | "dotted"; radius?: number; card?: string; plain?: true }[][];
+                                          // (plain: no group, only cards sharing one cell: no outline, color or name)
+                                          // Cells "sep:<id>" are separators (`tocSeparators`); "sep:=<id>" double lines, drawn
+                                          // with the grid's own lines, with no entry in `tocSeparators`
                                           // ("page:<id>", "page:" = main page's top level). Outline: color = canvas color
                                           // "1"–"6", theme slot "7"–"32" or "#rrggbb"; width / radius px (absent: settings)
   }>;                                     // → rows of cells; a block is one cell or a cell group (outline color
                                           // "1"–"6" or "#rrggbb"). TocTree = card id | { dir: "row" | "col";
-                                          // items: TocTree[]; group?: { id; color?; width?; line?; radius?; card? } } (cells
+                                          // items: TocTree[]; group?: { id; color?; width?; line?; radius?; card?; plain? } } (cells
                                           // beside / below each other; with `group`: a sub-group, its own
                                           // outline inside the block's group, nested at any depth). stack: cells
                                           // placed beside / below a cell of its own, no group and no outline.
@@ -99,7 +102,7 @@ interface OpcRoot {                       // file root "x-opc"
   };
   paperView?: boolean;                    // the canvas opens straight in the Infinite paper
   paperFolded?: string[];                // infinite paper: collapsed frames ("card#2") and groups (grid group id)
-  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; scale?: number; border?: number }> }; // grid pages: where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own scale (absent: as its mother grid, never wider or taller than a sheet) and line thickness (absent: the mother grid's); `font` of older versions is kept but not used
+  gridPages?: { mode?: "sheets" | "endless"; grids: Record<cardId, { x: number; y: number; inside?: boolean; scale?: number; fit?: number; border?: number }>; paper?: PaperSpec; split?: GridSplit; map?: { flow?: GridFlow; grids? }; all?: boolean; saved?: SavedGridView[] }; // grid pages (`split`: how the sheets were last made, cut lines included; `map`: the whole map on one endless page, its layout and, once moved by hand, its places; `all`: later grids find a place by themselves; `saved`: named views, each the same data plus id, name and `whole`, their page ink on `~grid-pages:<id>` / `~grid-map:<id>`; `paper`: the sheets' look, as root `paper`, absent = plain A4; `fit`: size of a grid inside its mother's cell, next to hers; ink on the sheets is on the private page "~grid-pages", never shown on the board): where each card's grid is (page px, sheets stacked with a gap), shown inside its mother's grid, its own scale (absent: as its mother grid, never wider or taller than a sheet) and line thickness (absent: the mother grid's); `font` of older versions is kept but not used
   rooms?: Record<cardId | "*", cardId[][]>; // 3D view rooms: for each room (a card with children; "*" = the hall holding several first cards) the cards on its 4 walls (front, right, back, left), in order; cards not listed go on the emptiest wall
   roomsOneWall?: Record<cardId | "*", cardId[][]>; // the same with all cards on the front wall (option roomWalls "one"): only the first list is used
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step

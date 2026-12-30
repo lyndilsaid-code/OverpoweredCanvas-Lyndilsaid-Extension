@@ -9,6 +9,8 @@ import { loadPdfJs, type App, type TFile } from "obsidian";
 import { pickNearSpan, snapToWords, textRects } from "./text-rects";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
+import { bodySize, type FlowItem } from "./reflow";
+import { buildFlow, type FlowFigure, type FlowLook } from "./reflow-page";
 import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
 
 interface PdfViewport {
@@ -30,6 +32,7 @@ interface TextItem {
 interface PdfPage {
 	getViewport(opts: { scale: number }): PdfViewport;
 	render(opts: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): { promise: Promise<void>; cancel(): void };
+	commonObjs?: { has(id: string): boolean; get(id: string): { name?: string; bold?: boolean; black?: boolean } | null };
 	getTextContent(): Promise<{ items: TextItem[]; styles: Record<string, { fontFamily?: string; ascent?: number; descent?: number; vertical?: boolean }> }>;
 }
 interface PdfDoc {
@@ -51,8 +54,16 @@ interface PageView {
 	spans: HTMLElement[];
 	drawn: boolean;
 	drawing: Promise<void> | null;
+	/** Counts the times it was let go: a drawing begun before is not the one wanted any more. */
+	turn: number;
+	/** Its picture at the size before, stretched, until the new one is ready (never a white page). */
+	old: HTMLCanvasElement | null;
+	task: { cancel(): void } | null;
 	/** Highlights drawn on it: key and box in page px. */
 	boxes: { key: string; x: number; y: number; w: number; h: number }[];
+	/** As flowing text: its figures, and how tall it was when last drawn. */
+	figures: FlowFigure[];
+	tall: number;
 }
 
 const mul = (a: number[], b: number[]) => [a[0]! * b[0]! + a[2]! * b[1]!, a[1]! * b[0]! + a[3]! * b[1]!, a[0]! * b[2]! + a[2]! * b[3]!, a[1]! * b[2]! + a[3]! * b[3]!, a[0]! * b[4]! + a[2]! * b[5]! + a[4]!, a[1]! * b[4]! + a[3]! * b[5]! + a[5]!];
@@ -68,6 +79,29 @@ const MAX_PAGE_PX = 12e6;
 const DRAWN_BUDGET_PX = 40e6;
 const GAP = 12;
 
+/** Where PDF.js paints pictures on a page's canvas (its px), told as it draws. */
+function watchPictures(ctx: CanvasRenderingContext2D): Box[] {
+	const boxes: Box[] = [];
+	const paint = ctx.drawImage;
+	ctx.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
+		try {
+			const m = this.getTransform();
+			const img = a[0] as { width: number; height: number };
+			const [dx, dy, dw, dh] = (a.length >= 9 ? a.slice(5, 9) : a.length >= 5 ? a.slice(1, 5) : [a[1], a[2], img.width, img.height]) as number[];
+			const pts = [[dx!, dy!], [dx! + dw!, dy!], [dx!, dy! + dh!], [dx! + dw!, dy! + dh!]].map(([x, y]) => [m.a * x! + m.c * y! + m.e, m.b * x! + m.d * y! + m.f] as const);
+			const xs = pts.map((q) => q[0]);
+			const ys = pts.map((q) => q[1]);
+			const x = Math.floor(Math.min(...xs));
+			const y = Math.floor(Math.min(...ys));
+			boxes.push({ x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y });
+		} catch {
+			// A picture not found is taken for a part of the page.
+		}
+		return (paint as (...args: unknown[]) => void).apply(this, a);
+	} as typeof ctx.drawImage;
+	return boxes;
+}
+
 export class PdfSurface implements Surface {
 	readonly el: HTMLElement;
 	private readonly pagesEl: HTMLElement;
@@ -78,6 +112,9 @@ export class PdfSurface implements Surface {
 	/** Dark pages: light text on black, pictures as they are. */
 	private dark = false;
 	private scale = 1;
+	/** Pages as flowing text, in this look (null: as they are printed). Places stay the same. */
+	private flow: FlowLook | null = null;
+	private flowBody = 0;
 	private observer: IntersectionObserver | null = null;
 	private shown: readonly ShownHighlight[] = [];
 	private measure = document.createElement("canvas").getContext("2d");
@@ -86,6 +123,10 @@ export class PdfSurface implements Surface {
 	marking = false;
 	private resizeObs: ResizeObserver;
 	private lastWidth = 0;
+	private sizeTimer = 0;
+	/** Pages near the view, still to be drawn. */
+	private readonly wanted = new Set<PageView>();
+	private pumping = false;
 	private cleanups: (() => void)[] = [];
 	private lastRange: Range | null = null;
 	/** Arrows between highlights (null while their button is off: nothing drawn, nothing done). */
@@ -118,6 +159,7 @@ export class PdfSurface implements Surface {
 			},
 			{ passive: true },
 		);
+		for (const ev of ["wheel", "touchmove", "pointerdown"] as const) this.el.addEventListener(ev, () => (this.anchoring = null), { passive: true });
 		// Selecting with the system: a point between the words stays near the last word instead of
 		// running to the end of the page (the way PDF.js keeps its selections tidy).
 		const onSelection = () => this.keepSelectionTidy();
@@ -130,9 +172,14 @@ export class PdfSurface implements Surface {
 			window.removeEventListener("pointerup", up);
 			window.removeEventListener("pointercancel", up);
 		});
+		// Once the size is settled: full screen and the side bars change it in several steps, and each
+		// one drew every page in sight again.
 		this.resizeObs = new ResizeObserver(() => {
-			const w = this.el.clientWidth;
-			if (this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
+			window.clearTimeout(this.sizeTimer);
+			this.sizeTimer = window.setTimeout(() => {
+				const w = this.el.clientWidth;
+				if (!this.destroyed && this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
+			}, this.lastWidth ? 90 : 0);
 		});
 		this.resizeObs.observe(this.el);
 	}
@@ -148,31 +195,309 @@ export class PdfSurface implements Surface {
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
 			textEl.addEventListener("pointerdown", () => textEl.addClass("is-selecting"));
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
-			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, boxes: [] });
+			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, turn: 0, old: null, task: null, boxes: [], figures: [], tall: 0 });
 		}
 		this.observer = new IntersectionObserver((entries) => {
-			for (const e of entries) if (e.isIntersecting) void this.draw(this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!);
+			for (const e of entries) {
+				const p = this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!;
+				if (e.isIntersecting) this.wanted.add(p);
+				else this.wanted.delete(p);
+			}
+			void this.pump();
 		}, { root: this.el, rootMargin: "120% 0px" });
 		for (const p of this.pages) this.observer.observe(p.el);
 		this.relayout();
 	}
 
+	/**
+	 * Draws the pages near the view one at a time, the one being read first. (Pages passed over by a
+	 * quick scroll are not drawn at all; all of them at once kept the screen waiting.)
+	 */
+	private async pump(): Promise<void> {
+		if (this.pumping) return;
+		this.pumping = true;
+		try {
+			while (this.wanted.size && !this.destroyed) {
+				const at = this.currentPageNumber();
+				let next: PageView | null = null;
+				// The page at the top, the ones after it, then the ones before.
+				const cost = (p: PageView) => (p.n >= at ? p.n - at : at - p.n + 0.5);
+				for (const p of this.wanted) if (!next || cost(p) < cost(next)) next = p;
+				if (!next) break;
+				this.wanted.delete(next);
+				await this.draw(next);
+			}
+		} finally {
+			this.pumping = false;
+		}
+	}
+
 	/** The page sizes for the view's width and the zoom; pages drawn again as they come in sight. */
 	private relayout(keep = this.position()): void {
 		this.lastWidth = this.el.clientWidth;
+		const at = this.currentPageNumber();
 		const fit = Math.max(0.2, (this.el.clientWidth - 2 * GAP) / this.base.width);
 		this.scale = fit * this.zoom;
+		if (this.flow) return this.relayoutFlow(at, keep);
 		for (const p of this.pages) {
 			const ratio = p.viewport ? p.viewport.height / p.viewport.width : this.base.height / this.base.width;
 			const w = (p.viewport ? p.viewport.width / p.viewport.scale : this.base.width) * this.scale;
 			p.el.style.width = `${Math.round(w)}px`;
 			p.el.style.height = `${Math.round(w * ratio)}px`;
-			this.release(p);
+			this.release(p, Math.abs(p.n - at) <= 1);
 		}
 		if (keep) void this.restore(keep);
-		// Pages in sight now are drawn again (the observer only tells changes).
+		this.watch();
+	}
+
+	/** Pages in sight now are drawn again (the observer only tells changes). */
+	private watch(): void {
 		this.observer?.disconnect();
 		for (const p of this.pages) this.observer?.observe(p.el);
+	}
+
+	/** Flowing text or the printed pages; what is at the top of the view stays there. */
+	setFlow(look: FlowLook | null): void {
+		if (JSON.stringify(look) === JSON.stringify(this.flow)) return;
+		const at = this.topWord();
+		this.flow = look;
+		this.el.toggleClass("is-flow", !!look);
+		if (!this.doc) return;
+		this.anchoring = null;
+		for (const p of this.pages) {
+			this.release(p);
+			p.tall = 0;
+			if (!look) for (const s of ["height", "width", "minHeight"] as const) p.el.style[s] = "";
+		}
+		this.relayout();
+		if (at) void this.bringWord(at);
+	}
+
+	get flowing(): boolean {
+		return !!this.flow;
+	}
+
+	/** The first word in sight, and how far under the top of the view it is. */
+	private topWord(): { n: number; i: number; dy: number } | null {
+		const top = this.el.getBoundingClientRect().top;
+		const c = this.currentPage();
+		if (!c) return null;
+		let best: { n: number; i: number; dy: number } | null = null;
+		// (The page at the top may only have its empty foot in sight.)
+		for (const p of this.pages.slice(c.p.n - 1, c.p.n + 2)) {
+			if (p.drawn) for (const s of p.spans) {
+				if (!s.textContent?.trim()) continue;
+				const dy = s.getBoundingClientRect().top - top;
+				if (dy > -4 && (!best || dy < best.dy - 1)) best = { n: p.n, i: Number(s.dataset.idx), dy };
+			}
+			if (best) break;
+		}
+		return best && best.dy < this.el.clientHeight ? best : null;
+	}
+
+	/** Kept at the top until the reader moves, while the pages before it take their real height. */
+	private anchoring: { n: number; i: number; dy: number } | null = null;
+
+	private async bringWord(at: { n: number; i: number; dy: number }): Promise<void> {
+		const p = this.pages[at.n - 1];
+		if (!p) return;
+		this.anchoring = at;
+		this.goToPage(at.n);
+		await this.draw(p);
+		if (this.anchoring === at) this.holdWord();
+	}
+
+	private holdWord(): void {
+		const a = this.anchoring;
+		const s = a && this.pages[a.n - 1]?.spans[a.i];
+		if (!a || !s?.isConnected) return;
+		this.el.scrollTop += s.getBoundingClientRect().top - this.el.getBoundingClientRect().top - Math.min(a.dy, this.el.clientHeight / 2);
+	}
+
+	/** Flowing pages: as wide as a line, each as tall as its text (a guess until it is drawn). */
+	private relayoutFlow(at: number, keep: string | null): void {
+		const look = this.flow!;
+		const view = this.el.clientWidth - 2 * GAP;
+		const width = Math.max(200, Math.min(view, look.width ? look.width * look.size * 0.5 + 64 : view));
+		this.pagesEl.style.setProperty("--opc-flow-size", `${look.size}px`);
+		this.pagesEl.style.setProperty("--opc-flow-line", String(look.lineHeight || 1.5));
+		this.pagesEl.style.setProperty("--opc-flow-font", look.font || "Georgia, 'Times New Roman', serif");
+		this.pagesEl.style.setProperty("--opc-flow-align", look.justify ? "justify" : "start");
+		for (const p of this.pages) {
+			this.release(p, Math.abs(p.n - at) <= 1);
+			p.el.style.width = `${Math.round(width)}px`;
+			p.el.style.height = "";
+			p.el.style.minHeight = `${Math.round(p.tall || width * 1.1)}px`;
+		}
+		if (keep) void this.restore(keep);
+		this.watch();
+	}
+
+	/** One page as flowing text: read from the PDF, its picture only made to cut the figures from. */
+	private async drawFlow(p: PageView, page: PdfPage, turn: number): Promise<void> {
+		const gone = () => this.destroyed || p.turn !== turn;
+		const one = page.getViewport({ scale: 1 });
+		p.viewport = one;
+		const dpr = Math.min(2, window.devicePixelRatio || 1);
+		const k = Math.min(3, Math.max(1.5, (p.el.clientWidth * dpr) / one.width));
+		const canvas = createEl("canvas");
+		canvas.width = Math.floor(one.width * k);
+		canvas.height = Math.floor(one.height * k);
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return;
+		const pictures = watchPictures(ctx);
+		const task = page.render({ canvasContext: ctx, viewport: one, transform: [k, 0, 0, k, 0, 0] });
+		p.task = task;
+		await task.promise;
+		if (gone()) return this.forget(canvas);
+		p.task = null;
+		const content = await page.getTextContent();
+		if (gone()) return this.forget(canvas);
+		p.items = content.items.filter((i) => typeof i.str === "string");
+		const bold = new Map<string, boolean>();
+		const isBold = (font: string): boolean => {
+			let b = bold.get(font);
+			if (b === undefined) {
+				const f = page.commonObjs?.has(font) ? page.commonObjs.get(font) : null;
+				b = !!f && (!!f.bold || !!f.black || /bold|black|heavy|semibold/i.test(f.name ?? ""));
+				bold.set(font, b);
+			}
+			return b;
+		};
+		const items = p.items.map((it, i): FlowItem => {
+			const t = mul(one.transform, it.transform);
+			return { i, str: it.str ?? "", x: t[4]!, y: t[5]!, w: it.width, size: Math.hypot(t[2]!, t[3]!) || it.height || 10, bold: isBold(it.fontName), turned: Math.abs(Math.atan2(t[1]!, t[0]!)) > 0.2 };
+		});
+		const letters = items.reduce((n, it) => n + it.str.trim().length, 0);
+		if (!this.flowBody && letters > 500) this.flowBody = bodySize(items);
+		// Pages above the view changing their height must not move what is read.
+		const before = p.el.offsetHeight;
+		const above = p.el.offsetTop + before <= this.el.scrollTop + 1;
+		p.textEl.addClass("is-flow");
+		const built = buildFlow(p.textEl, { items, page: { w: one.width, h: one.height }, canvas, k, pictures }, items.length, p.n, letters < 300 && this.flowBody ? this.flowBody : undefined);
+		this.forget(canvas);
+		p.spans = built.spans;
+		p.figures = built.figures;
+		p.el.style.minHeight = "";
+		p.tall = p.el.offsetHeight;
+		this.forget(p.old);
+		p.old = null;
+		p.drawn = true;
+		if (this.anchoring) this.holdWord();
+		else if (above) this.el.scrollTop += p.tall - before;
+		this.drawHighlights(p);
+		this.keepFew(p);
+	}
+
+	/** Where an area of the PDF page is in the view of it now, in the page's px (flowing: round its words). */
+	private areaBoxes(p: PageView, rect: readonly number[]): Box[] {
+		const vp = p.viewport!;
+		const [x1, y1] = vp.convertToViewportPoint(rect[0]!, rect[1]!);
+		const [x2, y2] = vp.convertToViewportPoint(rect[2]!, rect[3]!);
+		const r = { x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) };
+		if (!this.flow) return [r];
+		const page = p.el.getBoundingClientRect();
+		const z = page.width / Math.max(1, p.el.offsetWidth);
+		const out: Box[] = [];
+		for (const f of p.figures) {
+			const [x, y] = [Math.max(r.x, f.area.x), Math.max(r.y, f.area.y)];
+			const [w, h] = [Math.min(r.x + r.w, f.area.x + f.area.w) - x, Math.min(r.y + r.h, f.area.y + f.area.h) - y];
+			if (w <= 0 || h <= 0 || w * h < Math.min(r.w * r.h, f.area.w * f.area.h) * 0.2) continue;
+			const b = f.el.getBoundingClientRect();
+			const k = b.width / z / f.area.w;
+			out.push({ x: (b.left - page.left) / z + (x - f.area.x) * k, y: (b.top - page.top) / z + (y - f.area.y) * k, w: w * k, h: h * k });
+		}
+		const words = this.wordsIn(p, r).filter((i) => !p.spans[i]?.closest(".opc-flow-figure"));
+		let u: Box | null = null;
+		for (const i of words) for (const q of Array.from(p.spans[i]!.getClientRects())) {
+			const b = { x: (q.left - page.left) / z, y: (q.top - page.top) / z, w: q.width / z, h: q.height / z };
+			u = u ? unionBox([u, b]) : b;
+		}
+		if (u) out.push(u);
+		if (!out.length) {
+			const at = this.pointOn(p, r.x + r.w / 2, r.y + r.h / 2);
+			out.push({ x: at.x - 8, y: at.y - 8, w: 16, h: 16 });
+		}
+		return out;
+	}
+
+	/** An item's box on the PDF page (px of its viewport). */
+	private itemBox(p: PageView, i: number): Box {
+		const it = p.items![i]!;
+		const t = mul(p.viewport!.transform, it.transform);
+		const size = Math.hypot(t[2]!, t[3]!);
+		return { x: t[4]!, y: t[5]! - size * 0.85, w: it.width * p.viewport!.scale, h: size * 1.1 };
+	}
+
+	private wordsIn(p: PageView, r: Box): number[] {
+		const out: number[] = [];
+		for (let i = 0; i < (p.items?.length ?? 0); i++) {
+			if (!p.items![i]!.str?.trim()) continue;
+			const b = this.itemBox(p, i);
+			const [w, h] = [Math.min(r.x + r.w, b.x + b.w) - Math.max(r.x, b.x), Math.min(r.y + r.h, b.y + b.h) - Math.max(r.y, b.y)];
+			if (w > 0 && h > b.h * 0.4) out.push(i);
+		}
+		return out;
+	}
+
+	/** Flowing: a point of the PDF page, in the page's px now (in a figure, or by the nearest word). */
+	private pointOn(p: PageView, x: number, y: number): { x: number; y: number } {
+		if (!this.flow) return { x, y };
+		const page = p.el.getBoundingClientRect();
+		const z = page.width / Math.max(1, p.el.offsetWidth);
+		const f = p.figures.find((q) => x >= q.area.x && x <= q.area.x + q.area.w && y >= q.area.y && y <= q.area.y + q.area.h);
+		if (f) {
+			const b = f.el.getBoundingClientRect();
+			const k = b.width / z / f.area.w;
+			return { x: (b.left - page.left) / z + (x - f.area.x) * k, y: (b.top - page.top) / z + (y - f.area.y) * k };
+		}
+		let near: { d: number; b: Box; i: number } | null = null;
+		for (let i = 0; i < (p.items?.length ?? 0); i++) {
+			if (!p.items![i]!.str?.trim()) continue;
+			const b = this.itemBox(p, i);
+			const d = Math.hypot(Math.max(b.x - x, 0, x - b.x - b.w), 3 * Math.max(b.y - y, 0, y - b.y - b.h));
+			if (!near || d < near.d) near = { d, b, i };
+		}
+		const rects = near ? Array.from(p.spans[near.i]?.getClientRects() ?? []) : [];
+		if (!near || !rects.length) return { x: p.el.offsetWidth / 2, y: 20 };
+		// Before the word, after it, or as far along it.
+		const along = Math.max(0, Math.min(1, (x - near.b.x) / Math.max(1, near.b.w)));
+		const q = rects[Math.min(rects.length - 1, Math.floor(along * rects.length))]!;
+		const part = along * rects.length - Math.min(rects.length - 1, Math.floor(along * rects.length));
+		const aside = x < near.b.x ? x - near.b.x : x > near.b.x + near.b.w ? x - near.b.x - near.b.w : 0;
+		const left = (q.left - page.left + q.width * part) / z + Math.max(-60, Math.min(60, aside));
+		const down = y > near.b.y + near.b.h ? Math.min(20, y - near.b.y - near.b.h) : y < near.b.y ? Math.max(-20, y - near.b.y) : 0;
+		return { x: Math.max(6, Math.min(p.el.offsetWidth - 6, left)), y: (q.top - page.top + q.height / 2) / z + down };
+	}
+
+	/** Flowing: the point of the PDF page (its viewport's px) shown at a point of the page now. */
+	private pointFrom(p: PageView, x: number, y: number): { x: number; y: number } {
+		if (!this.flow) return { x, y };
+		const page = p.el.getBoundingClientRect();
+		const z = page.width / Math.max(1, p.el.offsetWidth);
+		const [sx, sy] = [page.left + x * z, page.top + y * z];
+		for (const f of p.figures) {
+			const b = f.el.getBoundingClientRect();
+			if (sx < b.left || sx > b.right || sy < b.top || sy > b.bottom) continue;
+			const k = f.area.w / b.width;
+			return { x: f.area.x + (sx - b.left) * k, y: f.area.y + (sy - b.top) * k };
+		}
+		let near: { d: number; i: number; along: number; dx: number; dy: number } | null = null;
+		p.spans.forEach((s, i) => {
+			if (!s.textContent?.trim()) return;
+			const rects = Array.from(s.getClientRects());
+			rects.forEach((q, n) => {
+				const [dx, dy] = [sx < q.left ? sx - q.left : sx > q.right ? sx - q.right : 0, sy < q.top ? sy - q.top : sy > q.bottom ? sy - q.bottom : 0];
+				const d = Math.hypot(dx, 3 * dy);
+				if (near && d >= near.d) return;
+				near = { d, i, along: (n + Math.max(0, Math.min(1, (sx - q.left) / Math.max(1, q.width)))) / rects.length, dx, dy };
+			});
+		});
+		const at = near as { i: number; along: number; dx: number; dy: number } | null;
+		if (!at) return { x: 20, y: 20 };
+		const b = this.itemBox(p, at.i);
+		const kind = (v: number, most: number) => Math.max(-most, Math.min(most, v / z));
+		return { x: b.x + b.w * at.along + kind(at.dx, 60), y: b.y + b.h / 2 + (at.dy ? Math.sign(at.dy) * (b.h / 2) + kind(at.dy, 20) : 0) };
 	}
 
 	setZoom(zoom: number): void {
@@ -188,29 +513,56 @@ export class PdfSurface implements Surface {
 		if (this.doc) this.relayout();
 	}
 
-	private release(p: PageView): void {
-		// A canvas's memory is given back at once only when it is emptied first (iPad).
-		for (const c of [p.canvas, p.pictures]) {
-			if (!c) continue;
-			c.width = 0;
-			c.height = 0;
-			c.remove();
+	/** Lets a page go. `keep`: its picture stays, stretched, until it is drawn again. */
+	private release(p: PageView, keep = false): void {
+		p.turn++;
+		p.task?.cancel();
+		p.task = null;
+		if (keep && p.drawn && p.canvas) {
+			this.forget(p.old);
+			p.old = p.canvas;
+			p.old.style.width = p.old.style.height = "100%";
+			p.canvas = null;
+		} else if (!keep) {
+			this.forget(p.old);
+			p.old = null;
 		}
+		this.forget(p.canvas);
+		this.forget(p.pictures);
 		p.canvas = null;
 		p.pictures = null;
 		p.textEl.empty();
 		p.hlEl.empty();
+		p.textEl.removeClass("is-flow");
 		p.spans = [];
+		p.figures = [];
+		if (this.flow && p.drawn && p.tall) p.el.style.minHeight = `${p.tall}px`;
 		p.boxes = [];
 		p.drawn = false;
 		if (this.arrows) this.arrowsSoon();
 	}
 
+	/** A canvas's memory is given back at once only when it is emptied first (iPad). */
+	private forget(c: HTMLCanvasElement | null): void {
+		if (!c) return;
+		c.width = 0;
+		c.height = 0;
+		c.remove();
+	}
+
 	private async draw(p: PageView): Promise<void> {
-		if (p.drawn || p.drawing || !this.doc) return p.drawing ?? undefined;
+		if (p.drawn || !this.doc || this.destroyed) return;
+		if (p.drawing) {
+			// Let go and wanted again meanwhile (the size changed): drawn once more, at the size now.
+			const turn = p.turn;
+			await p.drawing;
+			return p.drawn || p.turn !== turn ? undefined : this.draw(p);
+		}
+		const turn = p.turn;
 		p.drawing = (async () => {
 			const page = await this.doc!.getPage(p.n);
-			if (this.destroyed) return;
+			if (this.destroyed || p.turn !== turn) return;
+			if (this.flow) return this.drawFlow(p, page, turn);
 			const vp = page.getViewport({ scale: this.scale });
 			p.viewport = vp;
 			p.el.style.width = `${Math.round(vp.width)}px`;
@@ -228,27 +580,14 @@ export class PdfSurface implements Surface {
 			p.el.prepend(canvas);
 			p.canvas = canvas;
 			// Where PDF.js paints pictures (dark pages show them as they are).
-			const boxes: { x: number; y: number; w: number; h: number }[] = [];
-			if (this.dark) {
-				const paint = ctx.drawImage;
-				ctx.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
-					try {
-						const m = this.getTransform();
-						const img = a[0] as { width: number; height: number };
-						const [dx, dy, dw, dh] = (a.length >= 9 ? a.slice(5, 9) : a.length >= 5 ? a.slice(1, 5) : [a[1], a[2], img.width, img.height]) as number[];
-						const pts = [[dx!, dy!], [dx! + dw!, dy!], [dx!, dy! + dh!], [dx! + dw!, dy! + dh!]].map(([x, y]) => [m.a * x! + m.c * y! + m.e, m.b * x! + m.d * y! + m.f] as const);
-						const xs = pts.map((q) => q[0]);
-						const ys = pts.map((q) => q[1]);
-						const x = Math.floor(Math.min(...xs));
-						const y = Math.floor(Math.min(...ys));
-						boxes.push({ x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y });
-					} catch {
-						// A picture not found is inverted with the page.
-					}
-					return (paint as (...args: unknown[]) => void).apply(this, a);
-				} as typeof ctx.drawImage;
-			}
-			await page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined }).promise;
+			const boxes: Box[] = this.dark ? watchPictures(ctx) : [];
+			const task = page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined });
+			p.task = task;
+			await task.promise;
+			if (p.turn !== turn) return;
+			p.task = null;
+			this.forget(p.old);
+			p.old = null;
 			if (this.dark && boxes.length && p.canvas === canvas) {
 				const pics = createEl("canvas", { cls: "opc-pdf-pictures" });
 				pics.width = canvas.width;
@@ -281,11 +620,13 @@ export class PdfSurface implements Surface {
 		return p.drawing;
 	}
 
-	/** Only the pages near the one just drawn stay drawn (as many as the memory budget allows). */
-	private keepFew(near: PageView): void {
+	/** Only the pages near the one being read stay drawn (as many as the memory budget allows). */
+	private keepFew(last: PageView): void {
+		// Around the page being read: the one drawn last can be two pages further on.
+		const near = this.pages[this.currentPageNumber() - 1] ?? last;
 		const drawn = this.pages.filter((p) => p.drawn);
 		const px = (p: PageView) => (p.canvas ? p.canvas.width * p.canvas.height : 0) + (p.pictures ? p.pictures.width * p.pictures.height : 0);
-		const each = Math.max(1, px(near));
+		const each = Math.max(1, px(last));
 		const keep = Math.max(3, Math.min(KEEP_DRAWN, Math.floor(DRAWN_BUDGET_PX / each)));
 		if (drawn.length <= keep) return;
 		drawn.sort((a, b) => Math.abs(b.n - near.n) - Math.abs(a.n - near.n));
@@ -386,11 +727,13 @@ export class PdfSurface implements Surface {
 			for (const span of p.spans) {
 				const text = span.firstChild;
 				if (!text?.textContent?.trim()) continue;
-				const r = span.getBoundingClientRect();
-				if (r.width < 0.5 || r.height < 0.5) continue;
-				const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-				const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-				boxes.push({ span, r, dy, dx });
+				// (Flowing text: an item can run over several lines, each a box of its own.)
+				for (const r of this.flow ? Array.from(span.getClientRects()) : [span.getBoundingClientRect()]) {
+					if (r.width < 0.5 || r.height < 0.5) continue;
+					const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+					const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+					boxes.push({ span, r, dy, dx });
+				}
 			}
 			const best = pickNearSpan(boxes);
 			if (!best) return null;
@@ -405,6 +748,11 @@ export class PdfSurface implements Surface {
 				range.setEnd(text, i + 1);
 				const r = range.getBoundingClientRect();
 				if (r.width <= 0) continue;
+				if (this.flow) {
+					const mid = (r.top + r.bottom) / 2;
+					if (mid < best.r.top || mid > best.r.bottom) continue;
+					offset = i + 1;
+				}
 				if (x < r.left + r.width / 2) {
 					offset = i;
 					break;
@@ -433,16 +781,12 @@ export class PdfSurface implements Surface {
 			const sel = anchorSelection(h.anchor);
 			const rect = anchorRect(h.anchor);
 			if (sel) {
-				const range = this.rangeOf(p, sel);
-				if (!range) continue;
-				for (const r of textRects(range)) {
+				for (const r of this.selRects(p, sel)) {
 					if (r.width < 0.5 || r.height < 0.5) continue;
 					boxes.push({ x: (r.left - pageBox.left) / k, y: (r.top - pageBox.top) / k, w: r.width / k, h: r.height / k });
 				}
 			} else if (rect) {
-				const [x1, y1] = vp.convertToViewportPoint(rect[0], rect[1]);
-				const [x2, y2] = vp.convertToViewportPoint(rect[2], rect[3]);
-				boxes.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1) });
+				boxes.push(...this.areaBoxes(p, rect));
 			}
 			for (const b of boxes) {
 				const div = p.hlEl.createDiv({ cls: `opc-reader-hl${rect ? " is-area" : ""}${h.linked ? " is-linked" : ""}${h.picked ? " is-picked" : ""}${h.underline ? " is-underline" : ""}${h.underline && h.arrowed ? " is-arrowed" : ""}`, attr: { "data-key": h.key } });
@@ -523,7 +867,7 @@ export class PdfSurface implements Surface {
 			const p = this.pages[(anchorPage(q.anchor) ?? 0) - 1];
 			const pt = anchorRelay(q.anchor);
 			if (!p?.drawn || !p.viewport || !pt) continue;
-			const [vx, vy] = p.viewport.convertToViewportPoint(pt[0], pt[1]);
+			const { x: vx, y: vy } = this.pointOn(p, ...p.viewport.convertToViewportPoint(pt[0], pt[1]));
 			const box = { x: p.el.offsetLeft + vx - SQUARE, y: p.el.offsetTop + vy - SQUARE, w: SQUARE * 2, h: SQUARE * 2 };
 			union.set(q.key, box);
 			this.squareBoxes.push({ key: q.key, box });
@@ -552,7 +896,8 @@ export class PdfSurface implements Surface {
 			const box = p.el.getBoundingClientRect();
 			if (x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
 			const k = box.width / Math.max(1, p.el.offsetWidth);
-			const [px, py] = p.viewport.convertToPdfPoint((x - box.left) / k, (y - box.top) / k);
+			const at = this.pointFrom(p, (x - box.left) / k, (y - box.top) / k);
+			const [px, py] = p.viewport.convertToPdfPoint(at.x, at.y);
 			return `page=${p.n}&relay=${Math.round(px)},${Math.round(py)}`;
 		}
 		return null;
@@ -563,6 +908,25 @@ export class PdfSurface implements Surface {
 		const r = this.pagesEl.getBoundingClientRect();
 		const k = r.width / Math.max(1, this.pagesEl.offsetWidth);
 		return arrowNear(this.arrowHits, (x - r.left) / k, (y - r.top) / k, 12 / k);
+	}
+
+	/** The screen boxes of a selection's words. */
+	private selRects(p: PageView, sel: [number, number, number, number]): DOMRect[] {
+		if (!this.flow) {
+			const range = this.rangeOf(p, sel);
+			return range ? textRects(range) : [];
+		}
+		// Item by item: a figure's words may stand elsewhere than between those before and after.
+		const out: DOMRect[] = [];
+		for (let i = sel[0]; i <= Math.min(sel[2], p.spans.length - 1); i++) {
+			const s = p.spans[i]!;
+			const len = s.textContent?.length ?? 0;
+			const range = this.rangeOf(p, [i, i === sel[0] ? sel[1] : 0, i, i === sel[2] ? sel[3] : len]);
+			if (range && !range.collapsed) out.push(...textRects(range));
+			const gap = s.nextElementSibling;
+			if (i < sel[2] && gap?.hasClass("opc-flow-gap") && gap.nextElementSibling === p.spans[i + 1]) out.push(...Array.from(gap.getClientRects()));
+		}
+		return out;
 	}
 
 	private rangeOf(p: PageView, sel: [number, number, number, number]): Range | null {
@@ -591,13 +955,21 @@ export class PdfSurface implements Surface {
 		let el: Node | null = node;
 		if (node.nodeType === 3) {
 			const span = node.parentElement?.closest<HTMLElement>("span[data-idx]");
-			return span ? [Number(span.dataset.idx), offset] : null;
+			if (span) return [Number(span.dataset.idx), offset];
+			// The space between two words of flowing text.
+			const gap = node.parentElement?.hasClass("opc-flow-gap") ? node.parentElement : null;
+			const by = (isEnd ? gap?.previousElementSibling : gap?.nextElementSibling) as HTMLElement | null | undefined;
+			return by?.dataset.idx ? [Number(by.dataset.idx), isEnd ? (by.textContent?.length ?? 0) : 0] : null;
 		}
 		// An element: the nearest word before the offset (an end) or after it (a start); the page's
 		// "end" block and other things in between are skipped.
 		const kids = node.childNodes;
 		const spanOf = (k: Node | undefined): HTMLElement | null => {
 			const h = k instanceof HTMLElement ? k : null;
+			if (this.flow && h && !h.matches("span[data-idx]")) {
+				const own = h.querySelectorAll<HTMLElement>("span[data-idx]");
+				return own[isEnd ? own.length - 1 : 0] ?? null;
+			}
 			return (h?.matches("span[data-idx]") ? h : (h?.closest("span[data-idx]") as HTMLElement | null)) ?? null;
 		};
 		if (isEnd) {
@@ -690,6 +1062,7 @@ export class PdfSurface implements Surface {
 			if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) continue;
 			const k = box.width / Math.max(1, p.el.offsetWidth);
 			const local = (x: number, y: number) => p.viewport!.convertToPdfPoint((x - box.left) / k, (y - box.top) / k);
+			if (this.flow) return this.flowArea(p, r);
 			const [x1, y1] = local(Math.max(r.left, box.left), Math.min(r.bottom, box.bottom));
 			const [x2, y2] = local(Math.min(r.right, box.right), Math.max(r.top, box.top));
 			const [l, rr] = [Math.min(x1, x2), Math.max(x1, x2)];
@@ -698,6 +1071,29 @@ export class PdfSurface implements Surface {
 			return `page=${p.n}&rect=${Math.round(l)},${Math.round(b)},${Math.round(rr)},${Math.round(t)}`;
 		}
 		return null;
+	}
+
+	/** Flowing text: the area of the PDF page that the words and figures in a screen rectangle take there. */
+	private flowArea(p: PageView, r: { left: number; top: number; right: number; bottom: number }): Anchor | null {
+		let u: Box | null = null;
+		const add = (b: Box) => (u = u ? unionBox([u, b]) : b);
+		for (const f of p.figures) {
+			const b = f.el.getBoundingClientRect();
+			const [x, y] = [Math.max(r.left, b.left), Math.max(r.top, b.top)];
+			const [w, h] = [Math.min(r.right, b.right) - x, Math.min(r.bottom, b.bottom) - y];
+			if (w < 4 || h < 4) continue;
+			const k = f.area.w / b.width;
+			add({ x: f.area.x + (x - b.left) * k, y: f.area.y + (y - b.top) * k, w: w * k, h: h * k });
+		}
+		p.spans.forEach((s, i) => {
+			if (!s.textContent?.trim() || s.closest(".opc-flow-figure")) return;
+			for (const q of Array.from(s.getClientRects())) if (q.right > r.left && q.left < r.right && (q.top + q.bottom) / 2 > r.top && (q.top + q.bottom) / 2 < r.bottom) return void add(this.itemBox(p, i));
+		});
+		const box = u as Box | null;
+		if (!box) return null;
+		const [x1, y1] = p.viewport!.convertToPdfPoint(box.x, box.y + box.h);
+		const [x2, y2] = p.viewport!.convertToPdfPoint(box.x + box.w, box.y);
+		return `page=${p.n}&rect=${Math.round(Math.min(x1, x2))},${Math.round(Math.min(y1, y2))},${Math.round(Math.max(x1, x2))},${Math.round(Math.max(y1, y2))}`;
 	}
 
 	highlightAt(x: number, y: number): string | null {
@@ -759,6 +1155,7 @@ export class PdfSurface implements Surface {
 		const n = anchorPage(anchor);
 		const p = n ? this.pages[n - 1] : undefined;
 		if (!p) return;
+		this.anchoring = null;
 		this.el.scrollTop = p.el.offsetTop - GAP;
 		await this.draw(p);
 		if (!flash) return;
@@ -769,22 +1166,21 @@ export class PdfSurface implements Surface {
 		const marks: HTMLElement[] = [];
 		const vp = p.viewport;
 		if (sel && p.items) {
-			const range = this.rangeOf(p, sel);
 			const box = p.el.getBoundingClientRect();
 			const k = box.width / Math.max(1, p.el.offsetWidth);
-			for (const r of range ? textRects(range) : []) {
+			for (const r of this.selRects(p, sel)) {
 				const m = p.el.createDiv({ cls: "opc-reader-flash" });
 				Object.assign(m.style, { left: `${(r.left - box.left) / k}px`, top: `${(r.top - box.top) / k}px`, width: `${r.width / k}px`, height: `${r.height / k}px` });
 				marks.push(m);
 				y ??= (r.top - box.top) / k;
 			}
 		} else if (rect && vp) {
-			const [x1, y1] = vp.convertToViewportPoint(rect[0], rect[1]);
-			const [x2, y2] = vp.convertToViewportPoint(rect[2], rect[3]);
-			const m = p.el.createDiv({ cls: "opc-reader-flash" });
-			Object.assign(m.style, { left: `${Math.min(x1, x2)}px`, top: `${Math.min(y1, y2)}px`, width: `${Math.abs(x2 - x1)}px`, height: `${Math.abs(y2 - y1)}px` });
-			marks.push(m);
-			y = Math.min(y1, y2);
+			for (const b of this.areaBoxes(p, rect)) {
+				const m = p.el.createDiv({ cls: "opc-reader-flash" });
+				Object.assign(m.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` });
+				marks.push(m);
+				y = y === null ? b.y : Math.min(y, b.y);
+			}
 		}
 		if (y !== null) this.el.scrollTop = p.el.offsetTop + y - this.el.clientHeight / 3;
 		window.setTimeout(() => marks.forEach((m) => m.remove()), 1800);
@@ -801,7 +1197,9 @@ export class PdfSurface implements Surface {
 
 	goToPage(n: number): void {
 		const p = this.pages[Math.min(this.pages.length, Math.max(1, n)) - 1];
-		if (p) this.el.scrollTop = p.el.offsetTop - GAP;
+		if (!p) return;
+		if (this.anchoring?.n !== p.n) this.anchoring = null;
+		this.el.scrollTop = p.el.offsetTop - GAP;
 	}
 
 	order(anchor: Anchor): number {
@@ -813,6 +1211,8 @@ export class PdfSurface implements Surface {
 
 	destroy(): void {
 		this.destroyed = true;
+		window.clearTimeout(this.sizeTimer);
+		this.wanted.clear();
 		if (this.arrowFrame) window.cancelAnimationFrame(this.arrowFrame);
 		for (const c of this.cleanups) c();
 		this.cleanups = [];

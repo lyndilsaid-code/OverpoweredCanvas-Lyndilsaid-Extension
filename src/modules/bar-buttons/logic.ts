@@ -60,6 +60,10 @@ export interface BarButtonsSettings {
 	menus: Record<MenuKey, MenuChoice>;
 	/** The views' own bars, by view. */
 	views: Record<string, ViewChoice>;
+	/** In the views' bars, tools of one kind share a button (families.ts). */
+	families: boolean;
+	/** Holding a tool shows what it does. */
+	holdHelp: boolean;
 }
 
 /** What is taken off a view's bar, and the order chosen for it (absent: as it comes). */
@@ -231,5 +235,6 @@ export function sanitizeBarSettings(raw: unknown): BarButtonsSettings {
 		const own = Array.isArray(v?.order) ? keys(v.order) : undefined;
 		if (off.length || own) views[id] = { hidden: off, ...(own ? { order: own } : {}) };
 	}
-	return { hidden, shown, custom, order, views, menus: { context: sanitizeMenuChoice(menus.context), more: sanitizeMenuChoice(menus.more) } };
+	const on = (k: "families" | "holdHelp") => (r as Partial<Record<typeof k, unknown>>)[k] !== false;
+	return { hidden, shown, custom, order, views, families: on("families"), holdHelp: on("holdHelp"), menus: { context: sanitizeMenuChoice(menus.context), more: sanitizeMenuChoice(menus.more) } };
 }

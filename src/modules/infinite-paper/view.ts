@@ -31,7 +31,7 @@ import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, sca
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, randomId } from "../shared";
-import { pagesHost } from "../pages/api";
+import { isPrivatePage, pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
 import { logError, logTrace, noteSpan, timed } from "../../core/log";
@@ -573,7 +573,7 @@ export class InfinitePaper {
 			const extra = this.ctx.data.node(n).get();
 			// The card zoomed into from the grid or the column view (and its drawings) is drawn even when the board hides it.
 			const into = this.over && (n.id === this.over.id || extra.anchor === this.over.id || extra.innerOf === this.over.id);
-			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl)) && !into) continue;
+			if (isOffBoard(n) && !(this.allPages && onlyOtherPage(n.nodeEl) && !isPrivatePage(extra.page)) && !into) continue;
 			const type = nodeType(n);
 			// In the map of all pages a copy of another page's card is not drawn: its connectors start at the card itself.
 			if (this.allPages && extra.ghostOf && this.canvas.nodes.has(extra.ghostOf)) {

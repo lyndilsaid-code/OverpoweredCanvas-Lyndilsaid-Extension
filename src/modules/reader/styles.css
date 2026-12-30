@@ -733,7 +733,7 @@ body.opc-mod-reader.opc-reader-full-on .status-bar {
 /* A transform, filter or containment on a parent (the mobile drawers, the panes) makes "fixed"
    relative to that parent instead of the screen: the tabs above stayed visible. Lift them while
    reading. */
-body.opc-mod-reader.opc-reader-full-on :has(.opc-reader-full) {
+body.opc-mod-reader .opc-reader-full-holder {
 	transform: none !important;
 	filter: none !important;
 	contain: none !important;
@@ -898,4 +898,264 @@ body.opc-mod-reader .opc-reader-under-width::after {
 body.opc-mod-reader .opc-reader-under-width.is-active {
 	background: var(--background-modifier-active-hover);
 	outline: 2px solid var(--interactive-accent);
+}
+
+/* The arrow box: arrows kept at hand over the book */
+body.opc-mod-reader .opc-reader-box {
+	position: absolute;
+	z-index: 22;
+	display: flex;
+	flex-direction: column;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-reader .opc-reader-box-head {
+	flex: 0 0 auto;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	padding: 2px 4px;
+	border-bottom: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	touch-action: none;
+	cursor: grab;
+}
+body.opc-mod-reader .opc-reader-box-head button.clickable-icon {
+	width: 30px;
+	height: 30px;
+	padding: 4px;
+	box-shadow: none;
+	background: transparent;
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-reader .opc-reader-box-head button.clickable-icon.is-active {
+	color: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-box-grip {
+	display: inline-flex;
+	color: var(--text-faint);
+}
+body.opc-mod-reader .opc-reader-box-title {
+	flex: 1 1 auto;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+body.opc-mod-reader .opc-reader-box-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden auto;
+	touch-action: pan-y;
+	overscroll-behavior: contain;
+	-webkit-overflow-scrolling: touch;
+	display: grid;
+	grid-template-columns: repeat(var(--opc-lines, 1), minmax(0, 1fr));
+	grid-auto-rows: 34px;
+	gap: 4px;
+	padding: 4px;
+	align-content: start;
+}
+body.opc-mod-reader .opc-reader-box.is-sideways .opc-reader-box-list {
+	overflow: auto hidden;
+	touch-action: pan-x;
+	grid-template-columns: none;
+	grid-template-rows: repeat(var(--opc-lines, 1), 34px);
+	grid-auto-flow: column;
+	grid-auto-columns: 58px;
+	justify-content: start;
+}
+body.opc-mod-reader .opc-reader-box.is-sideways.has-text .opc-reader-box-list {
+	grid-auto-columns: 190px;
+}
+body.opc-mod-reader .opc-reader-box-empty {
+	grid-column: 1 / -1;
+	grid-row: 1 / -1;
+	padding: 6px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
+}
+body.opc-mod-reader .opc-reader-box.is-empty .opc-reader-box-list {
+	display: block;
+	overflow: auto;
+}
+body.opc-mod-reader .opc-reader-box-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 0 6px;
+	border-radius: var(--radius-s);
+	border-left: 4px solid var(--opc-color);
+	background: color-mix(in srgb, var(--opc-color) 12%, transparent);
+	font-size: var(--font-ui-small);
+	cursor: grab;
+	touch-action: inherit;
+}
+body.opc-mod-reader .opc-reader-box-sign {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	color: var(--opc-color);
+	font-weight: 700;
+}
+body.opc-mod-reader .opc-reader-box-sign svg {
+	width: 18px;
+	height: 18px;
+	stroke-width: 3;
+}
+body.opc-mod-reader .opc-reader-box-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-reader .opc-reader-box-page {
+	flex: 0 0 auto;
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+body.opc-mod-reader .opc-reader-box-size {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 26px;
+	height: 26px;
+	touch-action: none;
+	cursor: nwse-resize;
+	background: linear-gradient(135deg, transparent 60%, var(--text-faint) 60% 68%, transparent 68% 78%, var(--text-faint) 78% 86%, transparent 86%);
+}
+body.opc-mod-reader .opc-reader-box-ghost {
+	position: absolute;
+	left: -30px;
+	top: -30px;
+	z-index: 30;
+	pointer-events: none;
+	color: var(--opc-color);
+}
+body.opc-mod-reader .opc-reader-box-ghost svg {
+	width: 30px;
+	height: 30px;
+	stroke-width: 3;
+}
+body.opc-mod-reader .opc-reader-tip-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 6px;
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-reader .opc-reader-tip-row > span {
+	flex: 1 1 auto;
+}
+
+/* A PDF as flowing text: the same words, put in lines for this screen. */
+body.opc-mod-reader .opc-pdf-scroll.is-flow .opc-pdf-page {
+	background: var(--background-primary);
+	color: var(--text-normal);
+	max-width: calc(100% - 16px);
+}
+body.opc-mod-reader .opc-pdf-scroll.is-flow .opc-pdf-pages {
+	min-width: 0;
+	width: 100%;
+}
+body.opc-mod-reader .opc-pdf-scroll.is-flow.is-dark .opc-pdf-page {
+	background: #111;
+	color: #ddd;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow {
+	position: relative;
+	inset: auto;
+	overflow: visible;
+	box-sizing: border-box;
+	padding: 12px 32px 24px;
+	font-family: var(--opc-flow-font);
+	font-size: var(--opc-flow-size);
+	line-height: var(--opc-flow-line);
+	text-align: var(--opc-flow-align);
+	hyphens: manual;
+	overflow-wrap: anywhere;
+}
+body.opc-mod-reader .is-phone .opc-pdf-text.is-flow {
+	padding: 8px 14px 16px;
+}
+/* Words are picked as in the printed page (or not at all, with a tool on). */
+body.opc-mod-reader .opc-pdf-text.is-flow span {
+	user-select: inherit;
+	-webkit-user-select: inherit;
+}
+body.opc-mod-reader .opc-flow-number {
+	font: 0.6em/1 var(--font-interface);
+	color: var(--text-faint);
+	text-align: end;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-flow-text {
+	margin: 0 0 0.7em;
+	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em);
+}
+body.opc-mod-reader .opc-flow-text.is-bullet {
+	margin-bottom: 0.35em;
+	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em + 1.2em);
+	text-indent: -1.2em;
+}
+body.opc-mod-reader .opc-flow-title {
+	margin: 1.2em 0 0.5em;
+	font-weight: 700;
+	line-height: 1.25;
+	text-align: start;
+	font-size: 1.15em;
+}
+body.opc-mod-reader .opc-flow-title[data-level="1"] {
+	font-size: 1.6em;
+}
+body.opc-mod-reader .opc-flow-title[data-level="2"] {
+	font-size: 1.35em;
+}
+body.opc-mod-reader .opc-flow-edge {
+	margin: 0 0 0.6em;
+	font-size: 0.7em;
+	opacity: 0.6;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow .is-bold {
+	font-weight: 700;
+}
+body.opc-mod-reader .opc-flow-figure {
+	position: relative;
+	margin: 0.8em auto;
+	min-width: min(100%, var(--opc-flow-w));
+	line-height: 1;
+	text-indent: 0;
+}
+body.opc-mod-reader .opc-flow-figure > canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-flow-figure > span {
+	position: absolute;
+	white-space: pre;
+	color: transparent;
+	transform-origin: 0 0;
+	font-family: sans-serif;
+}
+/* The marks' layer lies over words and figures as one, so it tints the paper and not the letters. */
+body.opc-mod-reader .opc-pdf-scroll.is-flow .opc-pdf-page .opc-reader-hl-layer {
+	z-index: 3;
+	mix-blend-mode: multiply;
+}
+body.theme-dark.opc-mod-reader .opc-pdf-scroll.is-flow .opc-pdf-page .opc-reader-hl-layer,
+body.opc-mod-reader .opc-pdf-scroll.is-flow.is-dark .opc-pdf-page .opc-reader-hl-layer {
+	mix-blend-mode: screen;
 }

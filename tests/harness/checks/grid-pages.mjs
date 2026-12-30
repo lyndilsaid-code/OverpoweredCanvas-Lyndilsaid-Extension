@@ -97,7 +97,8 @@ export async function run(page) {
 		const g = window.rootData.gridPages;
 		g.grids.B = { ...g.grids.B, y: 1000 };
 		window.gp.render();
-		document.querySelector('.opc-toc[data-grid="B"] .opc-toc-head').scrollIntoView({ block: "center" });
+		window.gp.cam = { x: window.gp.cam.x, y: 800 };
+		window.gp.moved();
 	});
 	await wait();
 	from = await box(`${grid("B")} .opc-toc-head`);
@@ -115,7 +116,7 @@ export async function run(page) {
 		for (let i = 0; i < 3; i++) document.querySelector(".opc-gp-zoom-out").click();
 	});
 	await wait(700);
-	await page.evaluate(() => (document.querySelector(".opc-gp-scroll").scrollTop = 200));
+	await page.evaluate(() => { window.gp.cam = { x: 0, y: 200 / window.gp.zoom }; window.gp.moved(); });
 	await page.click(".opc-gp-tools .opc-toc-select");
 	await wait(300);
 	const ga = await box(grid("A"));

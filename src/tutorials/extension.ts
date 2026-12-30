@@ -509,6 +509,8 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.mark.title", body: "tut.reader.mark.body", touch: "tut.reader.mark.touch" },
 		{ title: "tut.reader.highlighter.title", body: "tut.reader.highlighter.body", touch: "tut.reader.highlighter.touch" },
 		{ title: "tut.reader.arrows.title", body: "tut.reader.arrows.body", touch: "tut.reader.arrows.touch" },
+		{ title: "tut.reader.box.title", body: "tut.reader.box.body", touch: "tut.reader.box.touch" },
+		{ title: "tut.reader.flow.title", body: "tut.reader.flow.body", touch: "tut.reader.flow.touch" },
 		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
 		{ title: "tut.reader.back.title", body: "tut.reader.back.body" },
@@ -569,6 +571,7 @@ const superMarkdown: TutorialDefinition = {
 		{ title: "tut.smd.write.title", body: "tut.smd.write.body", touch: "tut.smd.write.touch" },
 		{ title: "tut.smd.lines.title", body: "tut.smd.lines.body", touch: "tut.smd.lines.touch" },
 		{ title: "tut.smd.convert.title", body: "tut.smd.convert.body", touch: "tut.smd.convert.touch" },
+		{ title: "tut.smd.para.title", body: "tut.smd.para.body", touch: "tut.smd.para.touch" },
 		{ title: "tut.smd.zgrid.title", body: "tut.smd.zgrid.body", touch: "tut.smd.zgrid.touch" },
 		{ title: "tut.smd.links.title", body: "tut.smd.links.body", touch: "tut.smd.links.touch" },
 		{ title: "tut.smd.marks.title", body: "tut.smd.marks.body", touch: "tut.smd.marks.touch" },
@@ -1178,6 +1181,55 @@ const gridPages: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.gp.groups.title",
+			body: "tut.gp.groups.body",
+			task: "tut.gp.groups.task",
+			touch: "tut.gp.groups.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style")?.click();
+				await rt.wait(1200);
+				// Closed again: it covers the grids of the next steps.
+				if (gpEl(rt)?.querySelector(".opc-gp-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-style")?.click();
+				await rt.wait(200);
+			},
+		},
+		{
+			title: "tut.gp.lines.title",
+			body: "tut.gp.lines.body",
+			task: "tut.gp.lines.task",
+			touch: "tut.gp.lines.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-toc.is-dividing"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-toc.is-dividing")) gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double")?.click();
+				await rt.wait(1000);
+				// Off again: the next steps drag grids.
+				if (gpEl(rt)?.querySelector(".opc-toc.is-dividing")) gpEl(rt)?.querySelector<HTMLElement>(".opc-toc-double")?.click();
+				await rt.wait(200);
+			},
+		},
+		{
+			title: "tut.gp.page.title",
+			body: "tut.gp.page.body",
+			task: "tut.gp.page.task",
+			touch: "tut.gp.page.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-send') ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector('.opc-gp-link.is-out[data-to="gp-a"]') && !gpEl(rt)?.querySelector(".opc-gp-line.is-loose"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-send')?.click();
+				await rt.wait(700);
+				// The last choice: a new page.
+				const all = activeDocument.querySelectorAll<HTMLElement>(".menu .menu-item");
+				all[all.length - 1]?.click();
+				await rt.wait(700);
+			},
+		},
+		{
 			title: "tut.gp.move.title",
 			body: "tut.gp.move.body",
 			task: "tut.gp.move.task",
@@ -1188,6 +1240,83 @@ const gridPages: TutorialDefinition = {
 				await openGp(rt);
 				gpEl(rt)?.querySelector<HTMLElement>('.opc-gp-layer > .opc-toc[data-grid="gp-a"] .opc-gp-into')?.click();
 				await rt.wait(400);
+			},
+		},
+		{
+			title: "tut.gp.sheet.title",
+			body: "tut.gp.sheet.body",
+			task: "tut.gp.sheet.task",
+			touch: "tut.gp.sheet.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-single") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-single.is-active"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-single.is-active")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-single")?.click();
+				await rt.wait(700);
+			},
+		},
+		{
+			title: "tut.gp.split.title",
+			body: "tut.gp.split.body",
+			task: "tut.gp.split.task",
+			touch: "tut.gp.split.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-split-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				if (!gpEl(rt)?.querySelector(".opc-gp-split-panel")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split")?.click();
+				await rt.wait(1600);
+				// Cancelled: the grids stay where the steps before put them.
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-split-cancel")?.click();
+				await rt.wait(300);
+			},
+		},
+		{
+			title: "tut.gp.map.title",
+			body: "tut.gp.map.body",
+			task: "tut.gp.map.task",
+			touch: "tut.gp.map.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map") ?? gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-flows") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-flows"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map")?.click();
+				await rt.wait(1500);
+				// The steps after this one work on the sheets.
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-sheets")?.click();
+				await rt.wait(500);
+			},
+		},
+		{
+			title: "tut.gp.views.title",
+			body: "tut.gp.views.body",
+			task: "tut.gp.views.task",
+			touch: "tut.gp.views.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-views") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-views-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				const press = () => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-views")?.click();
+				if (!gpEl(rt)?.querySelector(".opc-gp-views-panel")) press();
+				await rt.wait(1400);
+				if (gpEl(rt)?.querySelector(".opc-gp-views-panel")) press();
+				await rt.wait(200);
+			},
+		},
+		{
+			title: "tut.gp.pen.title",
+			body: "tut.gp.pen.body",
+			task: "tut.gp.pen.task",
+			touch: "tut.gp.pen.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen") ?? null,
+			check: (rt) => !!gpEl(rt)?.hasClass("is-inking"),
+			demo: async (rt) => {
+				await openGp(rt);
+				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen")?.click();
+				await rt.wait(900);
+				// Off again, for the map to be used.
+				if (gpEl(rt)?.hasClass("is-inking")) gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-pen")?.click();
+				await rt.wait(200);
 			},
 		},
 		{ title: "tut.gp.end.title", body: "tut.gp.end.body" },

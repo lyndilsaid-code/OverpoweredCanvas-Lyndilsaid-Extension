@@ -1677,3 +1677,45 @@ body.opc-mod-super-markdown .opc-smd-peek-kinds .is-active {
 .opc-wm.is-divider.at-start:not(.opc-smd .opc-wm) {
 	box-shadow: -0.12em 0 0 -0.02em var(--opc-wm-color);
 }
+
+/* 29 Dec (session 8): the lines under a line as one paragraph. */
+body.opc-mod-super-markdown .opc-smd-conv.is-para {
+	padding-top: 0;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-para .opc-smd-conv-node.is-sentence,
+body.opc-mod-super-markdown .opc-smd-conv.is-para .opc-smd-conv-node.is-sentence > :is(p, h1, h2, h3, h4, h5, h6) {
+	display: inline;
+	margin: 0;
+	padding: 0;
+	border: none;
+	font-size: inherit;
+	font-weight: inherit;
+	background: none;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-para .opc-smd-conv-node.is-sentence.is-apart {
+	display: block;
+	margin-block: 0.5em;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-para .opc-smd-conv-node[data-end]::after {
+	content: attr(data-end);
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-para .opc-smd-conv-node.is-sentence.is-lead {
+	font-weight: 700;
+}
+body.opc-mod-super-markdown .opc-smd-cap {
+	text-transform: capitalize;
+}
+body.opc-mod-super-markdown .opc-smd.is-justified .opc-smd-conv.is-para > .opc-smd-conv-inner {
+	text-align: justify;
+	hyphens: auto;
+}
+/* Its menu stands in the margin: the text keeps the whole column. */
+body.opc-mod-super-markdown .opc-smd-conv.is-para > .opc-smd-conv-icon {
+	right: -1.7em;
+	opacity: 0.55;
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-para:is(.is-own, .opc-smd-piece) > .opc-smd-conv-icon {
+	display: none;
+}

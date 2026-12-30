@@ -46,50 +46,98 @@ body.opc-mod-grid-pages .opc-gp-tools button.is-active {
 	color: var(--text-on-accent);
 	background-color: var(--interactive-accent);
 }
-body.opc-mod-grid-pages .opc-gp-scroll {
+/* The part of the page in view: the camera moves what is in it, nothing scrolls. */
+body.opc-mod-grid-pages .opc-gp-stage {
 	position: relative;
 	flex: 1;
 	min-height: 0;
-	overflow: auto;
+	overflow: hidden;
+	overflow: clip;
 	touch-action: none;
 }
-body.opc-mod-grid-pages .opc-gp-sizer {
-	position: relative;
-	margin: 16px;
-}
-body.opc-mod-grid-pages .opc-gp-world {
-	position: absolute;
-	left: 0;
-	top: 0;
-	transform-origin: 0 0;
-}
-body.opc-mod-grid-pages .opc-gp-sheet {
-	position: absolute;
-	left: 0;
+body.opc-mod-grid-pages .opc-gp-stage.is-endless {
 	background: var(--background-primary);
-	box-shadow: var(--shadow-s);
+}
+body.opc-mod-grid-pages .opc-gp :is(.opc-gp-sheet, .opc-gp-ground) {
+	position: absolute;
+	box-sizing: border-box;
+	pointer-events: none;
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-sheet {
+	background-color: var(--background-primary);
+	border: none;
+	outline: 1px solid var(--background-modifier-border);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-ground {
+	border: none;
+	box-shadow: none;
 }
 body.opc-mod-grid-pages .opc-gp-sheet-n {
 	position: absolute;
-	right: 8px;
-	bottom: 6px;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-faint);
 }
-body.opc-mod-grid-pages .opc-gp-world.is-endless {
-	background: var(--background-primary);
-}
-body.opc-mod-grid-pages .opc-gp-lines {
+body.opc-mod-grid-pages :is(.opc-gp-lines, .opc-gp-ink) {
 	position: absolute;
 	left: 0;
 	top: 0;
+	width: 100%;
+	height: 100%;
 	pointer-events: none;
-	overflow: visible;
+}
+body.opc-mod-grid-pages .opc-gp-ink {
+	z-index: 2;
+}
+body.theme-dark.opc-mod-grid-pages .opc-gp-ink .is-default-ink {
+	fill: #e8e8e8;
+}
+body.opc-mod-grid-pages .canvas-node.opc-page-hidden {
+	display: none;
 }
 body.opc-mod-grid-pages .opc-gp-line {
 	fill: none;
-	stroke: var(--text-muted);
+	stroke: var(--opc-gp-line-color, var(--text-normal));
 	stroke-width: 2;
+	stroke-linejoin: round;
+}
+body.opc-mod-grid-pages .opc-gp-start {
+	fill: none;
+	stroke: var(--opc-gp-line-color, var(--text-normal));
+	stroke-linecap: round;
+}
+/* The page bar of the sheets. */
+body.opc-mod-grid-pages .opc-gp-nav {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--size-4-3) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	z-index: 4;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-grid-pages .opc-gp-nav button {
+	width: 36px;
+	height: 36px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+body.opc-mod-grid-pages .opc-gp-nav button:disabled {
+	opacity: 0.35;
+}
+body.opc-mod-grid-pages .opc-gp-nav-n {
+	min-width: 48px;
+	text-align: center;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
 }
 body.opc-mod-grid-pages .opc-gp-layer,
 body.opc-mod-grid-pages .opc-gp-marks {
@@ -167,6 +215,29 @@ body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell.has-fill {
 }
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell:is(.has-color, .has-fill) > .opc-toc-card {
 	background: none;
+}
+/* All the cards of a grid in its color, faintly (29 Dec), or without any color. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-grid .opc-toc-sheet {
+	--opc-cell-bg: color-mix(in srgb, var(--opc-zg-own, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-none .opc-toc-sheet {
+	--opc-cell-bg: var(--background-primary);
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none) .opc-toc-cell.opc-toc-cell {
+	background-color: var(--opc-cell-bg);
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none, .is-look-colors) .opc-toc-card.opc-toc-card {
+	background-color: transparent;
+}
+/* Groups by color win over their cards' own. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) calc(var(--opc-zg-strength, 12%) + 8%), var(--background-primary));
+}
+body.opc-mod-grid-pages .opc-gp .opc-gp-panel {
+	z-index: 97;
 }
 body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-picked-grid {
 	outline: 3px solid var(--interactive-accent);
@@ -246,25 +317,39 @@ body.opc-mod-grid-pages .opc-gp-ghost {
 	font-size: var(--font-ui-small);
 	white-space: nowrap;
 }
+/* A page link: a circle on the sheet's edge, as big as its mother grid is drawn. */
 body.opc-mod-grid-pages .opc-gp-link {
 	position: absolute;
-	height: 24px;
-	padding: 0 8px;
-	border: none;
-	border-radius: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--opc-gp-link, 28px);
+	height: var(--opc-gp-link, 28px);
+	min-height: 0;
+	padding: 0;
+	transform: translate(-50%, -50%);
+	border: calc(var(--opc-gp-link, 28px) / 14) solid var(--interactive-accent);
+	border-radius: 50%;
+	box-shadow: none;
 	background: var(--interactive-accent);
 	color: var(--text-on-accent);
-	font-size: var(--font-ui-smaller);
-	white-space: nowrap;
+	font-size: calc(var(--opc-gp-link, 28px) * 0.5);
+	font-weight: var(--font-semibold);
+	line-height: 1;
 	cursor: pointer;
 }
-body.opc-mod-grid-pages .opc-gp-link.is-out {
-	transform: translate(-100%, -50%) scale(var(--opc-gp-link, 1));
-	transform-origin: 100% 50%;
-}
 body.opc-mod-grid-pages .opc-gp-link.is-back {
-	transform: translateY(-100%) scale(var(--opc-gp-link, 1));
-	transform-origin: 0 100%;
+	background: var(--background-primary);
+	color: var(--text-accent);
+}
+/* Small on screen, still easy to tap. */
+body.opc-mod-grid-pages .opc-gp-link::after {
+	content: "";
+	position: absolute;
+	inset: min(0px, calc((var(--opc-gp-link, 28px) - 34px) / 2));
+}
+body.opc-mod-grid-pages .opc-gp-line.is-loose {
+	stroke-dasharray: 6 5;
 }
 body.opc-mod-grid-pages .opc-gp-corner {
 	position: absolute;
@@ -302,7 +387,7 @@ body.opc-mod-grid-pages .opc-gp-lasso polyline {
 body.opc-mod-grid-pages .opc-gp-pickbar {
 	position: absolute;
 	left: 50%;
-	bottom: var(--size-4-4);
+	bottom: 64px;
 	transform: translateX(-50%);
 	display: flex;
 	align-items: center;
@@ -354,4 +439,131 @@ body.opc-mod-grid-pages .opc-gp-picker-cell.is-on {
 body.opc-mod-grid-pages .opc-gp-picker-add {
 	width: 100%;
 	margin-top: var(--size-4-2);
+}
+
+/* Splitting the map into sheets (29 Dec): the lines, the areas they make, and the panel. */
+body.opc-mod-grid-pages .opc-gp-cuts {
+	position: absolute;
+	inset: 0;
+	z-index: 94;
+	overflow: hidden;
+	cursor: crosshair;
+	touch-action: none;
+}
+body.opc-mod-grid-pages .opc-gp-area {
+	position: absolute;
+	box-sizing: border-box;
+	background-color: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+	pointer-events: none;
+}
+body.opc-mod-grid-pages .opc-gp-area[data-odd="1"] {
+	background-color: color-mix(in srgb, var(--color-orange, orange) 9%, transparent);
+}
+body.opc-mod-grid-pages .opc-gp-area-n {
+	position: absolute;
+	left: 8px;
+	top: 8px;
+	min-width: 30px;
+	height: 30px;
+	padding: 0 6px;
+	box-sizing: border-box;
+	border-radius: 15px;
+	line-height: 30px;
+	text-align: center;
+	font-weight: var(--font-bold);
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+body.opc-mod-grid-pages .opc-gp-cut {
+	position: absolute;
+	height: 0;
+	border-top: 4px dashed var(--interactive-accent);
+	transform: translateY(-2px);
+	cursor: row-resize;
+}
+body.opc-mod-grid-pages .opc-gp-cut.is-down {
+	width: 0;
+	border-top: none;
+	border-left: 4px dashed var(--interactive-accent);
+	transform: translateX(-2px);
+	cursor: col-resize;
+}
+body.opc-mod-grid-pages .opc-gp-cut.is-new {
+	opacity: 0.6;
+}
+body.opc-mod-grid-pages .opc-gp-cut::before {
+	content: "";
+	position: absolute;
+	inset: -14px;
+}
+body.opc-mod-grid-pages .opc-gp-cut-x {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	display: flex;
+	padding: 5px;
+	border-radius: 50%;
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+	transform: translate(-50%, -50%);
+	--icon-size: 14px;
+}
+body.opc-mod-grid-pages .opc-gp.is-splitting :is(.opc-gp-dot, .opc-gp-plus, .opc-gp-corner, .opc-gp-head-tools, .opc-gp-ink) {
+	display: none;
+}
+body.opc-mod-grid-pages .opc-gp-split-result {
+	margin: 12px 0 8px;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-grid-pages .opc-gp-view-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 4px;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .opc-gp-view-open {
+	flex: 1;
+	min-width: 0;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .opc-gp-view-open > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .clickable-icon {
+	flex: none;
+	min-width: 36px;
+	min-height: 36px;
+	gap: 4px;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .is-sure {
+	color: var(--text-on-accent);
+	background: var(--background-modifier-error, #d04848);
+}
+body.opc-mod-grid-pages .opc-gp-view-save {
+	width: 100%;
+	min-height: 36px;
+	margin-top: 10px;
+}
+body.opc-mod-grid-pages .opc-gp-split-lines {
+	display: flex;
+	gap: 6px;
+	margin: 4px 0 8px;
+}
+body.opc-mod-grid-pages .opc-gp-split-lines button {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 36px;
+}
+body.opc-mod-grid-pages .opc-gp-split-buttons {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	justify-content: flex-end;
+	padding: 6px 0;
+	background: var(--background-primary);
 }

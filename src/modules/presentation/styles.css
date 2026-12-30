@@ -929,7 +929,7 @@ body.opc-mod-presentation .opc-toc-drop-icons {
 	left: var(--opc-drop-x);
 	top: var(--opc-drop-y);
 	display: flex;
-	gap: 8px;
+	gap: var(--opc-drop-gap, 8px);
 	transform: translate(-50%, -50%);
 	pointer-events: none;
 }
@@ -940,8 +940,8 @@ body.opc-mod-presentation .opc-toc-drop-icon {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 44px;
-	height: 44px;
+	width: var(--opc-drop-size, 44px);
+	height: var(--opc-drop-size, 44px);
 	border-radius: 50%;
 	border: 2px solid var(--interactive-accent);
 	background-color: var(--background-primary);
@@ -1154,6 +1154,68 @@ body.opc-mod-presentation .opc-toc-sep-arrow svg {
 	width: var(--icon-size);
 	height: var(--icon-size);
 	stroke-width: var(--icon-stroke);
+}
+/* A double line (29 Dec): two of the grid's own lines, from border to border, a little apart. */
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double {
+	--opc-double: calc(var(--opc-zg-line, 2px) + max(3px, var(--opc-zg-line, 2px) * 1.2));
+	position: relative;
+	z-index: 1;
+	flex: 0 0 auto;
+	align-self: stretch;
+	min-width: 0;
+	min-height: 0;
+	padding: 0;
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
+	border: 0 var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	background-color: var(--background-secondary);
+}
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double.is-along-row {
+	width: calc(var(--opc-double) + var(--opc-zg-line, 2px));
+	box-sizing: border-box;
+	border-width: 0 var(--opc-zg-line, 2px);
+}
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-sep.is-double.is-double.is-double.is-along-col {
+	height: calc(var(--opc-double) + var(--opc-zg-line, 2px));
+	box-sizing: border-box;
+	border-width: var(--opc-zg-line, 2px) 0;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-block.is-sep-block:has(> .is-double) {
+	flex: 0 0 auto;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-row > .opc-toc-block.is-sep-block:only-child:has(> .is-double) {
+	flex: 1 1 auto;
+	flex-direction: column;
+}
+/* Easy to press, however thin. */
+body.opc-mod-presentation .opc-toc .opc-toc-cell.is-double::after {
+	content: "";
+	position: absolute;
+	inset: -8px;
+}
+/* The panels fill the grid: no room left empty beside a double line. */
+body.opc-mod-presentation .opc-toc .has-doubles :is(.opc-toc-split, .opc-toc-block:not(.is-sep-block)) > :is(.opc-toc-split, .opc-toc-cell:not(.is-sep)) {
+	flex: 1 1 auto;
+}
+body.opc-mod-presentation .opc-toc.is-dividing .opc-toc-sheet {
+	cursor: crosshair;
+	touch-action: none;
+}
+body.opc-mod-presentation .opc-toc.is-dividing .opc-toc-sheet .opc-toc-cell {
+	cursor: crosshair;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-line-guide {
+	position: absolute;
+	z-index: 30;
+	height: 8px;
+	transform: translateY(-50%);
+	border: solid var(--interactive-accent);
+	border-width: 3px 0;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-toc .opc-toc-line-guide.is-down {
+	width: 8px;
+	transform: translateX(-50%);
+	border-width: 0 3px;
 }
 /* A long card wraps at the grid's widest row. */
 body.opc-mod-presentation .opc-toc .opc-toc-card.is-wrapped {
@@ -1855,6 +1917,74 @@ body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc
 body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-cell {
 	border-width: var(--opc-zg-inner);
 	border-color: var(--opc-toc-group, var(--color-accent));
+}
+/* A group between double lines: in a cell of the grid's lines, as a group of the grid. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames .opc-toc-split.is-subgroup.is-cell-group {
+	position: relative;
+	padding: 14px calc(4px + var(--opc-zg-inner)) calc(4px + var(--opc-zg-inner)) 4px;
+	border: var(--opc-zg-line, 2px) var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames .opc-toc-split.is-subgroup.is-cell-group::before {
+	inset: 4px;
+}
+/* A sub-group stands inside its group, clear of the group's line, which stays whole (29 Dec). */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) .opc-toc-split.is-subgroup:not(.is-plain-group) {
+	margin: calc(var(--opc-zg-line, 2px) * 0.6 + 3px);
+}
+/* Cards that share a cell and are no group: one cell with its line, the cards one under the other. */
+body.opc-mod-presentation .opc-toc :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group {
+	padding: 0;
+	border: none;
+	background: none;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group {
+	position: relative;
+	padding: 12px 0 0;
+	background-color: var(--opc-cell-bg, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group,
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group {
+	padding: 12px var(--opc-zg-line, 2px) var(--opc-zg-line, 2px) 0;
+	border: var(--opc-zg-line, 2px) var(--opc-zg-line-style, solid) var(--opc-zg-line-color, var(--text-normal));
+	margin: 0 calc(-1 * var(--opc-zg-line, 2px)) calc(-1 * var(--opc-zg-line, 2px)) 0;
+	box-shadow: none;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-split.is-subgroup.is-plain-group {
+	padding: 12px var(--opc-zg-inner, 1px) var(--opc-zg-inner, 1px) 0;
+	border: var(--opc-zg-inner, 1px) var(--opc-zg-line-style, solid) var(--opc-toc-group, var(--color-accent));
+	margin: 0 calc(-1 * var(--opc-zg-inner, 1px)) calc(-1 * var(--opc-zg-inner, 1px)) 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group::before {
+	display: none;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group > .opc-toc-cell,
+body.opc-mod-presentation .opc-toc.is-zoom-grid :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group > .opc-toc-split:not(.is-subgroup) > .opc-toc-cell,
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup) :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group > .opc-toc-cell,
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group .opc-toc-split:not(.is-subgroup) > .opc-toc-cell,
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-table.is-look-frames :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup).is-plain-group > .opc-toc-cell {
+	border: none;
+	margin: 0;
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid .is-plain-group > .opc-toc-grip {
+	top: 1px;
+	left: 3px;
+	width: 26px;
+	height: 12px;
+	border-radius: 6px;
+	color: var(--text-muted);
+	background-color: var(--background-modifier-border);
+}
+/* Groups with their outline and their color behind their cards. */
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) {
+	--opc-cell-bg: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+	background-color: var(--opc-cell-bg);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell {
+	background-color: var(--opc-cell-bg);
+}
+body.opc-mod-presentation .opc-toc.is-zoom-grid.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-card.opc-toc-card {
+	background-color: transparent;
 }
 /* Zoom grid with the button (session 12): a card's sub-grid button, and the way back to a card. */
 body.opc-mod-presentation .opc-toc.is-zoom-grid .opc-zg-pin {

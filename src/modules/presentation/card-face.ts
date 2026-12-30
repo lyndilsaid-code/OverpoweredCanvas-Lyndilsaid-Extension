@@ -1,3 +1,4 @@
+import { isPrivatePage } from "../pages/api";
 import { MarkdownRenderer, setIcon, type App, type Component } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import type { CropRect } from "../../data/schema";
@@ -286,7 +287,7 @@ export class CardFaces {
 		const carriers = [...this.canvas.nodes.values()].filter((n) => {
 			if (nodeType(n) !== "text") return false;
 			const extra = this.ctx.data.node(n).get();
-			if (extra.kind !== "ink" || !extra.strokes?.length) return false;
+			if (extra.kind !== "ink" || !extra.strokes?.length || isPrivatePage(extra.page)) return false;
 			if (extra.anchor) return extra.anchor === node.id;
 			const cx = n.x + n.width / 2;
 			const cy = n.y + n.height / 2;

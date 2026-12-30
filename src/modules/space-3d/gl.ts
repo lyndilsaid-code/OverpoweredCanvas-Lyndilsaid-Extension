@@ -7,20 +7,20 @@ import { BOX_STRIDE, BOX_VERTS, TUBE_STRIDE, type Rgb } from "./boxes";
 import { axes, eye, type Camera } from "./camera";
 
 const VERT = `
-attribute vec3 aPos; attribute vec3 aNor; attribute vec2 aUv; attribute vec2 aSize; attribute vec3 aFill; attribute vec3 aEdge; attribute vec2 aTex; attribute float aDim;
+attribute vec3 aPos; attribute vec3 aNor; attribute vec2 aUv; attribute vec2 aSize; attribute vec3 aFill; attribute vec3 aEdge; attribute vec2 aTex; attribute float aDim; attribute float aLine;
 uniform mat4 uView; uniform vec2 uFog;
-varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld;
+varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld; varying float vLine;
 void main() {
 	gl_Position = uView * vec4(aPos, 1.0);
 	vUv = aUv; vSize = aSize; vFill = aFill; vEdge = aEdge; vTex = aTex; vDim = aDim;
 	vLight = 0.84 + 0.16 * dot(aNor, normalize(vec3(0.35, -0.8, 0.55)));
 	vFade = clamp((gl_Position.w - uFog.x) / (uFog.y - uFog.x), 0.0, 0.72);
-	vWorld = gl_Position.w;
+	vWorld = gl_Position.w; vLine = aLine;
 }`;
 const FRAG = `
 precision mediump float;
 uniform sampler2D uTex; uniform float uText; uniform vec3 uBg; uniform float uPixel; uniform float uRound; uniform float uCut; uniform vec4 uHole; uniform float uAlpha;
-varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld;
+varying vec2 vUv; varying vec2 vSize; varying vec3 vFill; varying vec3 vEdge; varying vec2 vTex; varying float vLight; varying float vFade; varying float vDim; varying float vWorld; varying float vLine;
 void main() {
 	if (vDim > 1.5 || (vDim > 0.005 && vWorld < uCut && all(greaterThan(gl_FragCoord.xy, uHole.xy)) && all(lessThan(gl_FragCoord.xy, uHole.zw)))) discard;
 	float hide = max(vFade, vDim * 0.78);
@@ -28,13 +28,13 @@ void main() {
 	if (uRound > 0.5) { gl_FragColor = vec4(mix(vFill * (vLight * 1.15 - 0.15), uBg, hide), 1.0) * uAlpha; return; }
 	vec2 d = min(vUv, 1.0 - vUv) * vSize;
 	float soft = max(0.4, vWorld * uPixel);
-	float edge = 1.0 - smoothstep(4.0 - soft, 4.0 + soft, min(d.x, d.y));
+	float edge = 1.0 - smoothstep(vLine - soft, vLine + soft, min(d.x, d.y));
 	gl_FragColor = vec4(mix(mix(vFill, vEdge, edge) * vLight, uBg, hide), 1.0);
 }`;
-const ATTRS = ["aPos", "aNor", "aUv", "aSize", "aFill", "aEdge", "aTex", "aDim"] as const;
+const ATTRS = ["aPos", "aNor", "aUv", "aSize", "aFill", "aEdge", "aTex", "aDim", "aLine"] as const;
 
 /** Where each number of a vertex is, for blocks and for branches (count, offset). */
-const BOX_AT: Partial<Record<(typeof ATTRS)[number], [number, number]>> = { aPos: [3, 0], aNor: [3, 3], aUv: [2, 6], aSize: [2, 8], aFill: [3, 10], aEdge: [3, 13], aTex: [2, 16] };
+const BOX_AT: Partial<Record<(typeof ATTRS)[number], [number, number]>> = { aPos: [3, 0], aNor: [3, 3], aUv: [2, 6], aSize: [2, 8], aFill: [3, 10], aEdge: [3, 13], aTex: [2, 16], aLine: [1, 18] };
 const TUBE_AT: typeof BOX_AT = { aPos: [3, 0], aNor: [3, 3], aFill: [3, 6] };
 
 /** The least fading that lets a branch be cut before the card looked at. */

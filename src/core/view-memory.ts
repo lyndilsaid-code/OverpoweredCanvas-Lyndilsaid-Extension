@@ -5,6 +5,7 @@
  * main page, as files open without it.
  */
 import type { App } from "obsidian";
+import { readModes, type StoredMode } from "./canvas-modes";
 
 export interface CanvasSpot {
 	/** "" for the main page. */
@@ -12,6 +13,8 @@ export interface CanvasSpot {
 	x: number;
 	y: number;
 	zoom: number;
+	/** The views open on it (infinite paper, grid, 3D…) and where the user was in them. */
+	modes?: StoredMode[];
 }
 
 export interface NoteSpot {
@@ -19,6 +22,8 @@ export interface NoteSpot {
 	page?: string;
 	/** Reading position, as Obsidian's own view state gives it. */
 	scroll?: number;
+	/** Where the enhanced view of the note was. */
+	cam?: { x: number; y: number; z: number };
 }
 
 interface Stored {
@@ -27,6 +32,8 @@ interface Stored {
 }
 
 const KEY = "overpowered-canvas:view-memory";
+/** The file whose views are being opened: still there at the next start, opening them broke Obsidian. */
+const OPENING = "overpowered-canvas:view-opening";
 /** Files remembered at most (the ones looked at longest ago go first). */
 const LIMIT = 400;
 const SAVE_DELAY = 800;
@@ -44,6 +51,8 @@ export class ViewMemory {
 	/** Canvases and notes (each can be turned off in the module's settings). */
 	canvases = false;
 	notes = false;
+	modes = false;
+	private broke = "";
 
 	attach(app: App): void {
 		if (this.app === app) return;
@@ -54,6 +63,9 @@ export class ViewMemory {
 		} catch {
 			this.stored = { canvases: {}, notes: {} };
 		}
+		const broke = app.loadLocalStorage(OPENING) as unknown;
+		this.broke = typeof broke === "string" ? broke : "";
+		if (this.broke) app.saveLocalStorage(OPENING, null);
 	}
 
 	private save(): void {
@@ -77,8 +89,36 @@ export class ViewMemory {
 		if (!this.canvases) return;
 		const prev = this.stored.canvases[path];
 		if (prev && prev.page === spot.page && prev.x === spot.x && prev.y === spot.y && prev.zoom === spot.zoom) return;
-		this.stored.canvases[path] = { ...spot, at: Date.now() };
+		this.stored.canvases[path] = { ...spot, ...(prev?.modes ? { modes: prev.modes } : {}), at: Date.now() };
 		this.save();
+	}
+
+	/** The views a canvas was left in, the ones underneath first. */
+	modesOf(path: string): StoredMode[] {
+		if (!this.modes) return [];
+		if (this.broke && this.broke === path) {
+			// Opening them ended Obsidian last time: this once the canvas opens as it is.
+			this.broke = "";
+			const spot = this.stored.canvases[path];
+			if (spot) delete spot.modes;
+			this.save();
+			return [];
+		}
+		return readModes(this.stored.canvases[path]?.modes);
+	}
+
+	setModes(path: string, modes: StoredMode[]): void {
+		const spot = this.stored.canvases[path];
+		if (!this.modes || !spot || JSON.stringify(spot.modes ?? []) === JSON.stringify(modes)) return;
+		if (modes.length) spot.modes = modes;
+		else delete spot.modes;
+		spot.at = Date.now();
+		this.save();
+	}
+
+	/** Around opening the kept views: see OPENING. */
+	opening(path: string | null): void {
+		this.app?.saveLocalStorage(OPENING, path);
 	}
 
 	note(path: string): NoteSpot | null {
@@ -89,7 +129,7 @@ export class ViewMemory {
 		if (!this.notes) return;
 		const prev = this.stored.notes[path];
 		const next = { ...prev, ...spot };
-		if (prev && prev.page === next.page && prev.scroll === next.scroll) return;
+		if (prev && prev.page === next.page && prev.scroll === next.scroll && JSON.stringify(prev.cam) === JSON.stringify(next.cam)) return;
 		this.stored.notes[path] = { ...next, at: Date.now() };
 		this.save();
 	}

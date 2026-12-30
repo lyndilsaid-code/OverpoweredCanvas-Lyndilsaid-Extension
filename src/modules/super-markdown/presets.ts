@@ -15,10 +15,12 @@ import type { MdBlock } from "./blocks";
  * - textbook: a title, then paragraphs, deeper ones a little in, in a quieter tone;
  * - essay: every line a paragraph (first line indented);
  * - notes: small dashes, tighter, less indent;
+ * - flow (29 Dec): long lines run on as paragraphs, their mother opening them in bold; short ones
+ *   stay a list (which lines: `flowParts` in paragraph.ts; here, those left as lines);
  * - deep (24 Dec): the deeper a section's outline goes, the more of its first levels stay at the
  *   edge; a shallow section (three levels or fewer) stays as written.
  */
-export const TEXT_PRESETS = ["none", "headings", "paper", "numbered", "lines", "textbook", "essay", "notes", "deep"] as const;
+export const TEXT_PRESETS = ["none", "headings", "paper", "numbered", "lines", "textbook", "essay", "notes", "deep", "flow"] as const;
 export type TextPreset = (typeof TEXT_PRESETS)[number];
 
 export interface PresetContext {
@@ -74,6 +76,9 @@ export function presetLook(preset: TextPreset, depth: number, ctx: PresetContext
 			return { role: head && depth === 0 ? "numhead" : "num", indent: 0 };
 		case "lines":
 			return { role: head && depth === 0 ? "linehead" : "line", indent: 0 };
+		case "flow":
+			if (head) return { role: long ? "flat" : depth < 3 ? `h${Math.min(6, Math.max(2, under + 1) + depth)}` : "p2", indent: 0 };
+			return { role: "list", indent: depth ? 0.6 : 0 };
 		case "textbook":
 			return depth === 0 ? { role: "title", indent: 0 } : depth === 1 ? { role: "para", indent: 0 } : { role: "aside", indent: (depth - 1) * 0.6 };
 		case "essay":

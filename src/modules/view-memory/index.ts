@@ -1,12 +1,15 @@
 import { MarkdownView, Setting, TFile, type EventRef } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { viewMemory } from "../../core/view-memory";
+import { canvasModes } from "../../core/canvas-modes";
 import type { CanvasLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { pagesHost } from "../pages/api";
 
 interface ViewMemorySettings {
 	canvases: boolean;
+	/** Reopen in the view (grid, 3D, infinite paper…) and at the card it was left on. */
+	modes: boolean;
 	notes: boolean;
 }
 
@@ -33,10 +36,10 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 	description: "viewMemory.desc",
 	group: "navigation",
 	defaultEnabled: true,
-	defaultSettings: { canvases: true, notes: true },
+	defaultSettings: { canvases: true, modes: true, notes: true },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
-		return { canvases: typeof s.canvases === "boolean" ? s.canvases : defaults.canvases, notes: typeof s.notes === "boolean" ? s.notes : defaults.notes };
+		return { canvases: typeof s.canvases === "boolean" ? s.canvases : defaults.canvases, modes: typeof s.modes === "boolean" ? s.modes : defaults.modes, notes: typeof s.notes === "boolean" ? s.notes : defaults.notes };
 	},
 
 	enable(ctx) {
@@ -44,6 +47,7 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 		viewMemory.attach(app);
 		const apply = () => {
 			viewMemory.canvases = ctx.settings.canvases;
+			viewMemory.modes = ctx.settings.canvases && ctx.settings.modes;
 			viewMemory.notes = ctx.settings.notes;
 		};
 		apply();
@@ -51,6 +55,7 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 		ctx.register(() => {
 			viewMemory.flush();
 			viewMemory.canvases = false;
+			viewMemory.modes = false;
 			viewMemory.notes = false;
 		});
 		ctx.registerEvent(app.vault.on("rename", (file, oldPath) => viewMemory.renamed(oldPath, file.path)));
@@ -72,6 +77,53 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 			const page = pagesHost.api ? pagesHost.api.current(canvas) : (viewMemory.canvas(path)?.page ?? "");
 			viewMemory.setCanvas(path, { page, x: Math.round(canvas.tx), y: Math.round(canvas.ty), zoom: Math.round(canvas.tZoom * 1000) / 1000 });
 		};
+		// ---------- the views of a canvas ----------
+
+		/** Canvases just opened whose views are still to open: hidden tabs wait until they show. */
+		const waiting = new Map<CanvasLike, { path: string; tries: number }>();
+		const recordModes = (canvas: CanvasLike) => {
+			const path = pathOf(canvas);
+			if (!viewMemory.modes || !path || waiting.has(canvas) || pending.has(canvas) || !canvas.wrapperEl.isConnected || canvas.nodes.size === 0 || Date.now() - (loaded.get(canvas) ?? 0) < 600) return;
+			record(canvas);
+			viewMemory.setModes(path, canvasModes.read(canvas));
+		};
+		const openModes = (canvas: CanvasLike) => {
+			const w = waiting.get(canvas);
+			if (!w) return;
+			if (w.path !== pathOf(canvas) || !canvas.wrapperEl.isConnected) return void waiting.delete(canvas);
+			if (!canvas.wrapperEl.clientWidth || canvas.nodes.size === 0) return;
+			const kept = viewMemory.modesOf(w.path);
+			// Starting Obsidian, the views' modules may come a moment later.
+			if (kept.some((m) => !canvasModes.has(m.id)) && w.tries++ < 20) return void window.setTimeout(() => openModes(canvas), 150);
+			waiting.delete(canvas);
+			if (!kept.length) return;
+			viewMemory.opening(w.path);
+			window.setTimeout(() => viewMemory.opening(null), 2000);
+			canvasModes.open(canvas, kept);
+		};
+		const expect = (canvas: CanvasLike) => {
+			if (viewMemory.canvas(pathOf(canvas))?.modes?.length) waiting.set(canvas, { path: pathOf(canvas), tries: 0 });
+			else waiting.delete(canvas);
+		};
+		const shownNow = () => [...waiting.keys()].forEach(openModes);
+		const touched = new Map<CanvasLike, number>();
+		canvasModes.onChange = (canvas) => {
+			if (touched.has(canvas)) return;
+			touched.set(
+				canvas,
+				window.setTimeout(() => {
+					touched.delete(canvas);
+					recordModes(canvas);
+				}, 300),
+			);
+		};
+		ctx.register(() => {
+			canvasModes.onChange = null;
+			for (const t of touched.values()) window.clearTimeout(t);
+		});
+		ctx.registerEvent(app.workspace.on("active-leaf-change", shownNow));
+		ctx.registerEvent(app.workspace.on("layout-change", shownNow));
+
 		const restore = (canvas: CanvasLike, tries = 0): boolean => {
 			const spot = viewMemory.canvas(pathOf(canvas));
 			if (!spot) return false;
@@ -112,18 +164,22 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 			loaded.set(canvas, Date.now());
 			if (!viewMemory.canvas(pathOf(canvas))) return;
 			pending.set(canvas, { path: pathOf(canvas), until: Date.now() + SETTLE_MS });
+			expect(canvas);
 			window.setTimeout(() => {
 				if (pending.has(canvas)) restore(canvas);
+				openModes(canvas);
 			}, 0);
 		};
 
 		ctx.on("data-load", (canvas) => {
 			loaded.set(canvas, Date.now());
+			expect(canvas);
 			if (!viewMemory.canvas(pathOf(canvas))) return;
 			pending.set(canvas, { path: pathOf(canvas), until: Date.now() + SETTLE_MS });
 			// After the core and the Pages module have framed the board for this load.
 			window.setTimeout(() => {
 				if (pending.has(canvas)) restore(canvas);
+				openModes(canvas);
 			}, 0);
 		});
 		const patched = new WeakSet<object>();
@@ -143,13 +199,16 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 			}
 			atStartup(canvas);
 			// Anything the user does (or a link to a card selecting it) ends the waiting.
-			const settle = () => pending.delete(canvas);
+			const settle = () => {
+				pending.delete(canvas);
+				waiting.delete(canvas);
+			};
 			const wrapper = canvas.wrapperEl;
 			wrapper.addEventListener("pointerdown", settle, true);
 			wrapper.addEventListener("wheel", settle, { capture: true, passive: true });
 			wrapper.addEventListener("keydown", settle, true);
 			return () => {
-				pending.delete(canvas);
+				settle();
 				wrapper.removeEventListener("pointerdown", settle, true);
 				wrapper.removeEventListener("wheel", settle, true);
 				wrapper.removeEventListener("keydown", settle, true);
@@ -161,16 +220,21 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 		const workspace = app.workspace as unknown as { on(name: string, cb: (canvas: CanvasLike) => void): EventRef };
 		ctx.registerEvent(
 			workspace.on("overpowered-canvas:page-shown", (canvas) => {
-				if (!restoring) pending.delete(canvas);
+				if (restoring) return;
+				pending.delete(canvas);
+				waiting.delete(canvas);
 			}),
 		);
 		ctx.on("selection-change", (canvas) => {
 			// A link to a card selects it: that card is where the view goes.
-			if (canvas.selection.size) pending.delete(canvas);
+			if (!canvas.selection.size) return;
+			pending.delete(canvas);
+			waiting.delete(canvas);
 		});
 		const frames = new WeakMap<CanvasLike, number>();
 		ctx.on("canvas-frame", (canvas) => {
 			atStartup(canvas);
+			if (waiting.has(canvas)) openModes(canvas);
 			const p = pending.get(canvas);
 			if (p && Date.now() > p.until) pending.delete(canvas);
 			if (frames.has(canvas)) return;
@@ -224,7 +288,10 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 		});
 		const remember = () => {
 			for (const leaf of app.workspace.getLeavesOfType("markdown")) if (leaf.view instanceof MarkdownView) saveNote(leaf.view);
-			for (const canvas of ctx.canvases()) record(canvas);
+			for (const canvas of ctx.canvases()) {
+				record(canvas);
+				recordModes(canvas);
+			}
 			viewMemory.flush();
 		};
 		// Reading positions change all the time: kept every few seconds and when the tab changes.
@@ -238,6 +305,10 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 			.setName(ctx.t("viewMemory.canvases.name"))
 			.setDesc(ctx.t("viewMemory.canvases.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.canvases).onChange((v) => ctx.updateSettings({ canvases: v })));
+		new Setting(el)
+			.setName(ctx.t("viewMemory.modes.name"))
+			.setDesc(ctx.t("viewMemory.modes.desc"))
+			.addToggle((t) => t.setValue(ctx.settings.modes).onChange((v) => ctx.updateSettings({ modes: v })));
 		new Setting(el)
 			.setName(ctx.t("viewMemory.notes.name"))
 			.setDesc(ctx.t("viewMemory.notes.desc"))

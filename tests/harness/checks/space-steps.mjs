@@ -2,6 +2,14 @@ export const id = "space-steps";
 export const bug = "The indented table in 3D (29 Dec): every card on a building as long as those of all its children, which stand beside it one step lower; a tap on a card or on its building goes down to that level with mother and children in view, Backspace goes up; drag moves, Shift turns; opened from the table's own bar";
 
 export async function run(page, h) {
+	for (const fit of [false, true]) {
+		const out = await one(page, h, fit);
+		if (out) return `${fit ? "children fitted" : "own sizes"}: ${out}`;
+	}
+	return null;
+}
+
+async function one(page, h, fit) {
 	const spec = [{ id: "R", text: "Root", x: 0, y: 0, width: 260, height: 80 }];
 	const edges = [];
 	const add = (cid, up) => (spec.push({ id: cid, text: `Card ${cid}`, x: 300, y: spec.length * 90, width: 260, height: 80 }), edges.push({ id: `e-${cid}`, fromNode: up, toNode: cid }));
@@ -10,8 +18,8 @@ export async function run(page, h) {
 	for (const k of ["b1", "b2"]) add(k, "b");
 	for (const k of ["x", "y"]) add(k, "a1");
 	await page.addStyleTag({ content: "body{--background-primary:#fff;--text-normal:#222}" });
-	const rest = async () => { await page.waitForTimeout(80); await page.waitForFunction(() => !window.space.fly && !window.space.frame, null, { timeout: 8000 }); };
-	await page.evaluate(([s, e]) => window.openSpace(s, e, null, { mode: "steps", reading: false }), [spec, edges]);
+	const rest = async () => { await page.waitForTimeout(fit ? 420 : 80); await page.waitForFunction(() => !window.space.fly && !window.space.frame, null, { timeout: 8000 }); };
+	await page.evaluate(([s, e, f]) => window.openSpace(s, e, null, { mode: "steps", reading: false, stepsFit: f }), [spec, edges, fit]);
 	await rest();
 	const now = () => page.evaluate(() => { const v = window.space; return { focus: v.focus, draws: v.draws, n: v.blocks.size, cam: { ...v.cam }, tilt: v.tilt, at: Object.fromEntries([...v.pos].map(([id, p]) => [id, { ...p, box: v.boxOf(id), lot: v.steps.places.get(id).lot }])) }; });
 	const { w, h: high, l, t } = await page.evaluate(() => { const r = document.querySelector(".opc-3d-stage").getBoundingClientRect(); return { w: r.width, h: r.height, l: r.left, t: r.top }; });
@@ -27,9 +35,10 @@ export async function run(page, h) {
 	let out = inView(s, ["R", "a", "a1", "a2", "a3"]);
 	if (out) return `${out} is out of view beside a`;
 	// The wall of a building, away from its card.
-	const wall = await page.evaluate(() => { const v = window.space; const r = document.querySelector(".opc-3d-stage").getBoundingClientRect(); const real = v.focusOn; let got = null; v.focusOn = (id) => (got = id); try { for (let y = r.top + 20; y < r.bottom - 160; y += 8) for (let x = r.left + 20; x < r.right - 220; x += 8) { got = null; if (v.at(x, y)) continue; v.stepTo(x, y); if (got === "a1") return [x, y]; } return null; } finally { v.focusOn = real; } });
-	if (!wall) return "no part of a1's building can be tapped";
-	await page.mouse.click(wall[0], wall[1]);
+	const wall = fit ? null : await page.evaluate(() => { const v = window.space; const r = document.querySelector(".opc-3d-stage").getBoundingClientRect(); const real = v.focusOn; let got = null; v.focusOn = (id) => (got = id); try { for (let y = r.top + 20; y < r.bottom - 160; y += 8) for (let x = r.left + 20; x < r.right - 220; x += 8) { got = null; if (v.at(x, y)) continue; v.stepTo(x, y); if (got === "a1") return [x, y]; } return null; } finally { v.focusOn = real; } });
+	if (!wall && !fit) return "no part of a1's building can be tapped";
+	if (fit) await click("a1");
+	else await page.mouse.click(wall[0], wall[1]);
 	await rest();
 	s = await now();
 	if (s.focus !== "a1") return `a tap on a building goes to ${s.focus}`;

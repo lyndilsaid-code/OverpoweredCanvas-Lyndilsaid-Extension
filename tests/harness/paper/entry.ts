@@ -1,3 +1,4 @@
+import { readGridPages } from "../../../src/modules/grid-pages/look";
 import { spaceHost } from "../../../src/modules/space-3d/host";
 import "./shim";
 import { DEFAULT_PRESETS } from "../../../src/modules/schema/auto";
@@ -256,7 +257,7 @@ import { FlashView, type FlashOptions } from "../../../src/modules/flashcards/vi
 
 // Grid pages (session 14): grids placed on sheets.
 import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-pages/view";
-(window as any).openGridPages = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null, patch: Partial<GridPagesOptions> = {}) => {
+(window as any).openGridPages = (spec: any[], edges: any[], rootData: any = {}, start: string | null = null, patch: Partial<GridPagesOptions> = {}, whole = false) => {
 	const c = (window as any).setup(spec);
 	for (const ed of edges) {
 		const e: any = { id: ed.id, canvas: c, from: { node: c.nodes.get(ed.fromNode), side: "right", end: "none" }, to: { node: c.nodes.get(ed.toNode), side: "left", end: "arrow" }, color: "", label: "", lineGroupEl: document.createElement("div"), lineEndGroupEl: document.createElement("div"), getData() { return { ...ed, fromSide: "right", toSide: "left" }; }, setData() {} };
@@ -265,8 +266,14 @@ import { GridPagesView, type GridPagesOptions } from "../../../src/modules/grid-
 	(window as any).rootData = rootData;
 	document.body.addClass("opc-mod-presentation", "opc-mod-grid-pages");
 	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
-	const opts: GridPagesOptions = { border: 2, ...patch };
-	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start);
+	const opts: GridPagesOptions = readGridPages({ border: 2, ...patch });
+	const view = new GridPagesView(ctx.app, ctx, c, () => opts, () => ((window as any).gpClosed = true), start, (p) => void Object.assign(opts, p), whole);
+	if (!(window as any).gp)
+		for (const ev of ["node-extra-change", "node-added", "node-removed", "node-moved"])
+			ctx.on(ev, (n: any) => {
+				const x = extra.get(n.id);
+				if (x?.kind === "ink") (window as any).gp.inkChanged(x.anchor, !!x.page?.startsWith("~"));
+			});
 	(window as any).gp = view;
 	return view;
 };
@@ -344,4 +351,35 @@ import { barButtonsModule } from "../../../src/modules/bar-buttons";
 	const own: any = new Proxy({ t, app: ctx.app, settings: sanitizeBarSettings(settings), updateSettings: async (p: any) => { Object.assign(own.settings, p); }, menus: { setScope() {}, onShow: () => () => {} }, onCanvas: (f: any) => f(canvas), canvases: () => [canvas] }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	void barButtonsModule.enable(own);
 	document.body.classList.add("opc-mod-bar-buttons");
+};
+
+// Every view of a canvas as its real module opens it, and what view memory keeps of them (session 2 of the 29 Dec plan).
+import { canvasModes } from "../../../src/core/canvas-modes";
+import { viewMemory } from "../../../src/core/view-memory";
+import { infiniteMapModule } from "../../../src/modules/infinite-map/index";
+import { infinitePaperModule } from "../../../src/modules/infinite-paper/index";
+import { space3dModule } from "../../../src/modules/space-3d/index";
+import { flashcardsModule } from "../../../src/modules/flashcards/index";
+import { gridPagesModule } from "../../../src/modules/grid-pages/index";
+import { presentationModule } from "../../../src/modules/presentation/index";
+import { viewMemoryModule } from "../../../src/modules/view-memory/index";
+(window as any).enableModes = (path = "Map.canvas") => {
+	const store = ((window as any).kept ??= new Map<string, any>());
+	const app = withDeep({
+		vault: withDeep({ getName: () => "v", on: noop }),
+		workspace: withDeep({ on: noop, getLeavesOfType: () => [], trigger() {} }),
+		loadLocalStorage: (k: string) => store.get(k) ?? null,
+		saveLocalStorage: (k: string, v: any) => (v === null ? store.delete(k) : store.set(k, JSON.parse(JSON.stringify(v)))),
+	});
+	canvas.setReadonly ??= (v: boolean) => void (canvas.readonly = v);
+	canvas.view ??= {};
+	canvas.view.file = { path };
+	document.body.classList.add("opc-mod-presentation", "opc-mod-flashcards", "opc-mod-grid-pages", "opc-mod-space-3d", "opc-mod-infinite-map");
+	if (!ctx.inspect?.activeModules) ctx.inspect = { activeModules: () => [], isActive: () => false };
+	const extras: any = { register: noop, registerEvent: noop, registerInterval: noop, registerDomEvent: noop, addCommand: noop, onSettingsChange: noop, decorateNodes: noop, patch: noop, onCanvas: (f: any) => void f(canvas), canvases: () => [canvas], menus: withDeep({}) };
+	for (const m of [viewMemoryModule, infinitePaperModule, infiniteMapModule, space3dModule, flashcardsModule, gridPagesModule, presentationModule] as any[]) {
+		const own: any = new Proxy({ ...extras, app, moduleId: m.id, settings: structuredClone(m.defaultSettings), updateSettings: async (p: any) => void Object.assign(own.settings, p) }, { get: (o: any, k: string) => (k in o ? o[k] : ctx[k]) });
+		m.enable(own);
+	}
+	Object.assign(window as any, { canvasModes, viewMemory, readModes: () => canvasModes.read(canvas), openModes: (kept: any) => canvasModes.open(canvas, kept) });
 };

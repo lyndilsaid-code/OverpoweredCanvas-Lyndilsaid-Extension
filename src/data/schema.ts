@@ -264,8 +264,10 @@ export interface OpcRoot {
 	 * endless page, by the card it is the grid of. `x`/`y`: its top left in page px (sheets stacked
 	 * from the top, a gap between them); `inside`: shown inside its mother's grid; `scale`/`border`:
 	 * its own look (absent: its mother grid's). `mode`: on sheets (default) or one endless page.
+	 * `paper`: the sheets' size and look (absent: plain A4). Handwriting on the sheets is ink on the
+	 * private page "~grid-pages" (pages/api.ts), placed in page px.
 	 */
-	gridPages?: { mode?: "sheets" | "endless"; grids: Record<string, GridPlace> };
+	gridPages?: GridPagesData;
 	/** Rooms of the 3D view: for each room (a card with children, "*" = the hall of several first cards), its 4 walls' cards in order. */
 	rooms?: Record<string, string[][]>;
 	/** Furnished rooms of the 3D view: which object, furniture and kind of room each card has, 9 letters a card (space-3d/loci.ts). */
@@ -366,6 +368,11 @@ export interface TocGroupStyle {
 	 * Markdown outline, a card in the column view and on the board).
 	 */
 	card?: string;
+	/**
+	 * No group: only cards that share one cell (no outline, color or name of their own); a drop on the
+	 * "make a group" sign turns it into one.
+	 */
+	plain?: boolean;
 	/** The color was picked by hand (a level's preset in the settings does not replace it). */
 	colorSet?: boolean;
 }
@@ -401,6 +408,51 @@ export interface TocSeparator {
 	line?: TocLine;
 }
 
+/** Grid pages of a canvas (see OpcRoot.gridPages). */
+export interface GridPagesData {
+	mode?: "sheets" | "endless";
+	grids: Record<string, GridPlace>;
+	paper?: PaperSpec;
+	/** How the grids were last split into sheets, to take it up again. */
+	split?: GridSplit;
+	/** The whole map on one endless page: which way it goes, and the places once some were changed by hand (absent: all by itself). */
+	map?: { flow?: GridFlow; grids?: Record<string, GridPlace> };
+	/** Every grid of the map is on the sheets: one that comes later finds a place there (absent: when they were split). */
+	all?: boolean;
+	saved?: SavedGridView[];
+}
+
+/** A saved view of the grid pages: pages of its own, over the same cards. */
+export interface SavedGridView extends Omit<GridPagesData, "saved"> {
+	id: string;
+	name: string;
+	/** It opens on the whole map (else on its sheets). */
+	whole?: boolean;
+}
+
+/** Which way the children's grids go from their mother's ("both": right and down, filling the page). */
+export type GridFlow = "right" | "both" | "down" | "sides" | "left" | "up";
+
+/** A cut line: down at x = `at`, or across at y = `at`, through the areas it was drawn over. */
+export interface GridCut {
+	dir: "row" | "col";
+	at: number;
+	from: number;
+	to: number;
+}
+
+export interface GridSplit {
+	kind: "auto" | "hand";
+	/** By itself: how many sheets (0: as needed), the grids' size in %, children under their mother too. */
+	count?: number;
+	size?: number;
+	both?: boolean;
+	/** Along lines: over the map laid out this way, and what is too big for a sheet keeps its size. */
+	flow?: GridFlow;
+	cuts?: GridCut[];
+	real?: boolean;
+}
+
 /** The rows of the table of contents' grid, each a list of cells and cell groups. */
 export interface GridPlace {
 	x: number;
@@ -411,7 +463,13 @@ export interface GridPlace {
 	border?: number;
 	/** How big the grid is drawn (1 = its cards at their size on the board). */
 	scale?: number;
+	/** Inside its mother's cell: its size there, next to its mother grid's (absent: 1). */
+	fit?: number;
+	/** On another sheet than its mother: the side of her sheet its connector leaves through (absent: the right one). */
+	via?: SheetSide;
 }
+
+export type SheetSide = "right" | "bottom" | "left" | "top";
 
 export interface TocArrangement {
 	rows: TocBlock[][];

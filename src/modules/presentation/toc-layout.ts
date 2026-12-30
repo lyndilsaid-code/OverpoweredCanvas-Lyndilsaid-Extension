@@ -20,6 +20,7 @@ export function styleOf(s: TocGroupStyle): TocGroupStyle {
 	if (s.radius !== undefined) out.radius = s.radius;
 	if (s.card !== undefined) out.card = s.card;
 	if (s.colorSet && s.color !== undefined) out.colorSet = true;
+	if (s.plain) out.plain = true;
 	return out;
 }
 
@@ -34,13 +35,14 @@ export type Side = "left" | "right" | "top" | "bottom";
 export type TocDrop =
 	/**
 	 * Beside or below a cell: joins (or makes) that cell's group. With `stack`, a cell of the grid
-	 * of its own gets the moved one beside or below it without becoming a group (no outline).
+	 * of its own gets the moved one beside or below it without becoming a group (no outline). With
+	 * `plain` (here and in "sub") the two share the cell and are no group (see TocGroupStyle.plain).
 	 */
-	| { kind: "cell"; card: string; side: Side; stack?: boolean }
+	| { kind: "cell"; card: string; side: Side; stack?: boolean; plain?: boolean }
 	/** Beside a sub-group, inside the group around it (between the sub-group and the border). */
 	| { kind: "beside"; sub: string; side: Side }
 	/** On the middle of a cell of the same group: the two make a sub-group in that group. */
-	| { kind: "sub"; card: string; side: Side }
+	| { kind: "sub"; card: string; side: Side; plain?: boolean }
 	/** Above or below a whole group (or stack) of the grid: in the same cell of the grid, without joining it. */
 	| { kind: "block"; block: string; side: Side }
 	/** A cell of the grid of its own: in row `row` before block `index`, or a new row there. */
@@ -55,6 +57,17 @@ export const GROUP_COLORS = ["5", "4", "1", "6", "3", "2"];
 /** Separators (bars and arrows) are cells "sep:<id>" of the arrangement, not cards. */
 export const SEP_PREFIX = "sep:";
 export const isSep = (cell: string): boolean => cell.startsWith(SEP_PREFIX);
+/** Double lines dividing the grid into panels (toc-divide.ts): separators drawn with the grid's own lines. */
+export const DOUBLE_PREFIX = "sep:=";
+export const isDouble = (cell: TocTree): boolean => typeof cell === "string" && cell.startsWith(DOUBLE_PREFIX);
+
+/** A double line at the ends of its row or column, or next to another one, divides nothing: left out. */
+export function withoutLoose<T>(items: readonly T[], isLine: (item: T) => boolean): T[] {
+	const out: T[] = [];
+	for (const item of items) if (!isLine(item) || (out.length && !isLine(out[out.length - 1]!))) out.push(item);
+	while (out.length && isLine(out[out.length - 1]!)) out.pop();
+	return out;
+}
 
 export function cardsOf(tree: TocTree): string[] {
 	return typeof tree === "string" ? [tree] : tree.items.flatMap(cardsOf);
@@ -62,6 +75,20 @@ export function cardsOf(tree: TocTree): string[] {
 
 export function isGroup(block: TocBlock): boolean {
 	return !!block.card || (typeof block.tree !== "string" && !block.stack);
+}
+
+/** Whether the innermost thing around card `id` is a cell shared by cards that are no group. */
+export function sharesCell(block: TocBlock, id: string): boolean {
+	let plain = isGroup(block) && !!block.plain;
+	const walk = (tree: TocTree, now: boolean): boolean => {
+		if (typeof tree === "string") {
+			if (tree === id) plain = now;
+			return tree === id;
+		}
+		return tree.items.some((i) => walk(i, tree.group ? !!tree.group.plain : now));
+	};
+	walk(block.tree, plain);
+	return plain;
 }
 
 /** The sub-groups in a tree, outermost first. */
@@ -84,12 +111,13 @@ export function findSub(arr: TocArrangement, id: string): { block: TocBlock; spl
 export function groupsAround(arr: TocArrangement, id: string): string[] {
 	for (const block of arr.rows.flat()) {
 		if (!cardsOf(block.tree).includes(id)) continue;
-		const out = isGroup(block) ? [block.id] : [];
+		const top = isGroup(block) && !block.plain;
+		const out = top ? [block.id] : [];
 		const walk = (tree: TocTree): boolean => {
 			if (typeof tree === "string") return tree === id;
 			for (const item of tree.items) {
 				if (!walk(item)) continue;
-				if (tree.group) out.splice(isGroup(block) ? 1 : 0, 0, tree.group.id);
+				if (tree.group && !tree.group.plain) out.splice(top ? 1 : 0, 0, tree.group.id);
 				return true;
 			}
 			return false;
@@ -127,13 +155,14 @@ function prune(tree: TocTree, keep: ReadonlySet<string>, seen: Set<string>, keep
 		seen.add(tree);
 		return tree;
 	}
-	const items: TocTree[] = [];
+	let items: TocTree[] = [];
 	for (const item of tree.items) {
 		const kept = prune(item, keep, seen, keepSingles);
 		if (kept === null) continue;
 		if (typeof kept !== "string" && kept.dir === tree.dir && !kept.group) items.push(...kept.items);
 		else items.push(kept);
 	}
+	if (!keepSingles) items = withoutLoose(items, isDouble);
 	if (items.length === 0) return null;
 	if (items.length === 1) {
 		const only = items[0]!;
@@ -166,7 +195,7 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 		ids.add(id);
 		return id;
 	};
-	const rows: TocBlock[][] = [];
+	let rows: TocBlock[][] = [];
 	for (const row of stored.rows) {
 		const out: TocBlock[] = [];
 		for (const block of row) {
@@ -181,8 +210,10 @@ export function normalize(stored: TocArrangement | undefined, children: readonly
 			}
 			out.push({ id: unique(block.id), tree, ...meta });
 		}
-		if (out.length) rows.push(out);
+		const whole = row.length > 1 ? withoutLoose(out, (b) => isDouble(b.tree)) : out;
+		if (whole.length) rows.push(whole);
 	}
+	rows = withoutLoose(rows, (row) => row.length === 1 && isDouble(row[0]!.tree));
 	// Sub-group ids are unique too (a copy pasted twice, an edit by hand).
 	const reid = (tree: TocTree): TocTree => (typeof tree === "string" ? tree : { dir: tree.dir, items: tree.items.map(reid), ...(tree.group ? { group: { ...tree.group, id: unique(tree.group.id) } } : {}) });
 	for (const row of rows) for (const block of row) block.tree = reid(block.tree);
@@ -217,12 +248,12 @@ function colorGroups(arr: TocArrangement, presetColor: (depth: number) => boolea
 	const paint = (tree: TocTree, around: string[], index: number, depth: number): TocTree => {
 		if (typeof tree === "string") return tree;
 		let group = tree.group;
-		if (group && !group.color && !presetColor(depth)) {
+		if (group && !group.plain && !group.color && !presetColor(depth)) {
 			const color = GROUP_COLORS.find((c, i) => !around.includes(c) && i >= index % GROUP_COLORS.length) ?? GROUP_COLORS.find((c) => !around.includes(c)) ?? GROUP_COLORS[0]!;
 			group = { ...group, color };
 		}
 		const inner = group?.color ? [...around, group.color] : around;
-		const below = group ? depth + 1 : depth;
+		const below = group && !group.plain ? depth + 1 : depth;
 		return { dir: tree.dir, items: tree.items.map((item, i) => paint(item, inner, index + i + 1, below)), ...(group ? { group } : {}) };
 	};
 	return {
@@ -231,6 +262,7 @@ function colorGroups(arr: TocArrangement, presetColor: (depth: number) => boolea
 				// A stack has no outline of its own; the sub-groups in it get colors as in a group.
 				if (b.stack && typeof b.tree !== "string") return { id: b.id, tree: paint(b.tree, [], 1, 0), stack: true };
 				if (!isGroup(b)) return { id: b.id, tree: b.tree };
+				if (b.plain) return { ...b, tree: paint(b.tree, [], 1, 0) };
 				const color = b.color ?? (presetColor(0) ? undefined : pick());
 				return { ...b, ...(color ? { color } : {}), tree: paint(b.tree, color ? [color] : [], 1, 1) };
 			}),
@@ -273,13 +305,13 @@ function insertBeside(tree: TocTree, target: Match, payload: TocTree, side: Side
 }
 
 /** `tree` with the cell `target` and `payload` made into a new sub-group, where the cell was. */
-function wrapAsSub(tree: TocTree, target: string, payload: TocTree, side: Side, id: string): TocTree {
+function wrapAsSub(tree: TocTree, target: string, payload: TocTree, side: Side, id: string, plain = false): TocTree {
 	if (typeof tree === "string") {
 		if (tree !== target) return tree;
 		const before = side === "left" || side === "top";
-		return { dir: axisOf(side), items: before ? [payload, tree] : [tree, payload], group: { id } };
+		return { dir: axisOf(side), items: before ? [payload, tree] : [tree, payload], group: { id, ...(plain ? { plain } : {}) } };
 	}
-	return { dir: tree.dir, items: tree.items.map((item) => wrapAsSub(item, target, payload, side, id)), ...(tree.group ? { group: tree.group } : {}) };
+	return { dir: tree.dir, items: tree.items.map((item) => wrapAsSub(item, target, payload, side, id, plain)), ...(tree.group ? { group: tree.group } : {}) };
 }
 
 /** Takes `cards` out of every block but `except` (groups close up; an emptied block goes away). */
@@ -378,9 +410,9 @@ export function moveIn(arr: TocArrangement, moving: TocMoving, drop: TocDrop, ch
 		if (!target) return arr;
 		const inserted = payload;
 		const place = (tree: TocTree) =>
-			drop.kind === "sub" ? wrapAsSub(tree, drop.card, inserted, drop.side, newId) : insertBeside(tree, drop.kind === "beside" ? isSub(drop.sub) : isCell(drop.card), inserted, drop.side);
+			drop.kind === "sub" ? wrapAsSub(tree, drop.card, inserted, drop.side, newId, drop.plain) : insertBeside(tree, drop.kind === "beside" ? isSub(drop.sub) : isCell(drop.card), inserted, drop.side);
 		// A cell of its own with a cell beside it: a stack (no outline) when asked, else a group.
-		const flags = (b: TocBlock): TocBlock => (drop.kind === "cell" && drop.stack && (typeof b.tree === "string" || b.stack) ? { ...b, stack: true } : typeof b.tree === "string" ? { id: b.id, tree: b.tree } : b);
+		const flags = (b: TocBlock): TocBlock => (drop.kind === "cell" && drop.stack && (typeof b.tree === "string" || b.stack) ? { ...b, stack: true } : typeof b.tree === "string" ? { id: b.id, tree: b.tree, ...(drop.kind === "cell" && drop.plain ? { plain: true } : {}) } : b);
 		const rows = rest.rows.map((row, r) => (r === target.row ? row.map((b, i) => (i === target.index ? { ...flags(b), tree: place(b.tree) } : b)) : row));
 		return normalize({ rows }, children, Number.POSITIVE_INFINITY);
 	}

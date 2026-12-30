@@ -33,6 +33,7 @@ import { appendBlock, parseBlocks, replaceLines, splitLines, stillThere, toggleT
 import { columnHops, columnWidth, flowSections, sheetPositions, spans, type NoteLayout, type PageFormatSpec, type SectionFlow, type SectionItem } from "./pages";
 import { blockAnchor, blockAt, followBlocks, followRange, resolveAnchor, sameAnchor, type InkAnchor, type InkFile, type InkStroke, type LineFont, type UserBreak, type WordMark } from "./ink";
 import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt } from "./flow-edit";
+import { flowParts } from "./paragraph";
 import { outlineFacts, presetLook, TEXT_PRESETS, type OutlineFacts, type PresetLook, type TextPreset } from "./presets";
 import { readNotes, removeNote, shownText, writeNote, type NoteAnchor } from "./notes";
 import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
@@ -1227,6 +1228,15 @@ export class MdSurface {
 				// It starts where its first line did (its indent), or at the margin (option "start").
 				const pin = st.start === "indent" && b.kind === "item" ? indent : 0;
 				const room = columnWidth(f) - pin;
+				if (cv && part.conv.kind === "para") {
+					// A paragraph wraps in its column, and goes on on the next page as any text.
+					cv.scale = 1;
+					cv.inner.style.width = cv.el.style.width = `${room}px`;
+					cv.el.style.height = "";
+					cv.width = room;
+					cv.height = cv.inner.offsetHeight;
+					return { kind: "para" as const, indent: pin, width: room, height: cv.el.offsetHeight, section, split: s.splitText, breaks: () => this.breaksOf(i), fill: s.fillGaps };
+				}
 				const natural = cv?.width ?? 0;
 				const scale = st.fit === "fit" && natural > room ? room / natural : 1;
 				if (cv) cv.scale = scale;
@@ -1285,7 +1295,7 @@ export class MdSurface {
 				cv.el.style.left = `${p.x}px`;
 				cv.el.style.top = `${p.y}px`;
 				cv.el.style.width = `${p.w}px`;
-				cv.el.style.height = `${p.h}px`;
+				cv.el.style.height = `${p.full ?? p.h}px`;
 				cv.inner.style.transform = cv.scale === 1 ? "" : `scale(${cv.scale})`;
 			}
 		});
@@ -1310,9 +1320,11 @@ export class MdSurface {
 	private breaksOf(i: number): number[] {
 		const v = this.views[i];
 		if (!v) return [];
-		const key = `${v.height}:${v.el.style.width}`;
+		const part = this.convOf.get(i);
+		const el = (part && this.convViews.get(part.conv.id)?.el) || v.el;
+		const height = el === v.el ? v.height : el.offsetHeight;
+		const key = `${height}:${el.style.width}${el === v.el ? "" : part!.conv.id}`;
 		if (v.breaks?.key === key) return v.breaks.list;
-		const el = v.el;
 		const base = el.getBoundingClientRect();
 		const k = el.offsetHeight > 0 && base.height > 0 ? base.height / el.offsetHeight : 1;
 		const lines: { top: number; bottom: number }[] = [];
@@ -1336,7 +1348,7 @@ export class MdSurface {
 			const r = x.getBoundingClientRect();
 			if (r.height > 0) solid.push({ top: (r.top - base.top) / k, bottom: (r.bottom - base.top) / k });
 		});
-		const list = [...cuts].filter((c) => c > 0 && c < v.height - 0.5 && !solid.some((z) => z.top < c - 1 && z.bottom > c + 1)).sort((a, b) => a - b);
+		const list = [...cuts].filter((c) => c > 0 && c < height - 0.5 && !solid.some((z) => z.top < c - 1 && z.bottom > c + 1)).sort((a, b) => a - b);
 		v.breaks = { key, list };
 		return list;
 	}
@@ -1351,8 +1363,9 @@ export class MdSurface {
 			// A converted part past the edge slides as a whole (its first block holds its place).
 			const cv = part.from === i ? this.convViews.get(part.conv.id) : undefined;
 			if (cv) {
+				const below = p.full ? Math.max(0, p.full - p.h) : 0;
 				cv.el.style.transform = cv.side ? `translateX(${-cv.side}px)` : "";
-				cv.el.style.clipPath = cv.side ? `inset(0 -4000px 0 ${cv.side}px)` : "";
+				cv.el.style.clipPath = cv.side || below ? `inset(0 -4000px ${below}px ${cv.side}px)` : "";
 			}
 			return;
 		}
@@ -1371,7 +1384,8 @@ export class MdSurface {
 			const sheet = this.sheetEls[pc.sheet];
 			const full = this.flow.placed[pc.index]?.full;
 			if (!v || !sheet || !full) continue;
-			const copy = v.el.cloneNode(true) as HTMLElement;
+			const part = this.convOf.get(pc.index);
+			const copy = ((part && this.convViews.get(part.conv.id)?.el) || v.el).cloneNode(true) as HTMLElement;
 			copy.addClass("opc-smd-piece");
 			copy.removeClass("is-editing", "is-selected");
 			copy.style.left = `${pc.x}px`;
@@ -2315,9 +2329,10 @@ export class MdSurface {
 			// A box of a converted part: the editor over the box (at least a third of the column wide).
 			const cv = this.convViews.get(part.conv.id)!;
 			sheet = pp.sheet;
-			x = pp.x - cv.side + node.offsetLeft * cv.scale;
+			const line = part.conv.kind === "para";
+			x = pp.x - cv.side + (line ? 0 : node.offsetLeft * cv.scale);
 			y = pp.y + node.offsetTop * cv.scale;
-			w = Math.max(node.offsetWidth * cv.scale, columnWidth(pg as PageFormatSpec) / 3);
+			w = line ? pp.w : Math.max(node.offsetWidth * cv.scale, columnWidth(pg as PageFormatSpec) / 3);
 		} else if (ed.index !== "end") {
 			const p = this.flow.placed[ed.index];
 			if (p) ({ sheet, x, y, w } = p);
@@ -2594,7 +2609,9 @@ export class MdSurface {
 		const block = boxEl && !target.closest("a, .opc-smd-conv-link") && this.blocks[Number(boxEl.dataset.index)] ? Number(boxEl.dataset.index) : blockEl && !target.closest("a, .opc-smd-check, .opc-smd-conv, .opc-smd-rest-head, .opc-smd-rest-back, .opc-smd-page-back") ? Number(blockEl.dataset.index) : -1;
 		const id = e.pointerId;
 		const words = this.settings.tool === "text" && blockEl && target.closest(".opc-smd-body") && !target.closest(".opc-smd-check, .internal-embed, .opc-smd-conv-link") ? Number(blockEl.dataset.index) : -1;
-		const textBlock = words >= 0 && !this.selected.has(words) && !this.convOf.has(words) ? words : -1;
+		// The sentences of a paragraph are text as any line's.
+		const said = this.settings.tool === "text" && boxEl?.hasClass("is-sentence") && !target.closest(".internal-embed, .opc-smd-conv-link") ? Number(boxEl.dataset.index) : -1;
+		const textBlock = said >= 0 ? (this.selected.has(said) ? -1 : said) : words >= 0 && !this.selected.has(words) && !this.convOf.has(words) ? words : -1;
 		const hold = (block >= 0 || textBlock >= 0) && this.settings.tool !== "eraser" ? window.setTimeout(() => this.holdFired(id), HOLD_MS) : 0;
 		// The select tool draws a lasso (fingers too, until a pen is used: then fingers move the view).
 		const lasso = this.settings.tool === "select" && (!touch || !this.penSeen);
@@ -3412,7 +3429,8 @@ export class MdSurface {
 		if (i < 0) return null;
 		const w = this.toWorld(vx, vy);
 		const part = this.convOf.get(i);
-		if (part) {
+		if (part?.conv.kind === "para") i = this.sentenceAt(part, vx, vy);
+		else if (part) {
 			// A converted part is taken whole.
 			if (near) return null;
 			const r = this.blockRect(part.from);
@@ -3461,6 +3479,21 @@ export class MdSurface {
 			}
 		}
 		return { i, at, from: best.start, to: best.end };
+	}
+
+	/** The sentence of a paragraph nearest to a view point. */
+	private sentenceAt(part: ConvRange, vx: number, vy: number): number {
+		const base = this.el.getBoundingClientRect();
+		const [x, y] = [base.left + vx, base.top + vy];
+		let best = part.from;
+		let least = Infinity;
+		for (const [i, el] of this.convViews.get(part.conv.id)?.nodes ?? [])
+			for (const r of el.getClientRects()) {
+				const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+				const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+				if (dy * 1000 + dx < least) [least, best] = [dy * 1000 + dx, i];
+			}
+		return best;
 	}
 
 	/** Text selection begins at a press (`word`: it goes word by word). False when no word is there. */
@@ -3671,7 +3704,7 @@ export class MdSurface {
 		if (!cuts) return;
 		const a = cuts[0]!;
 		const z = cuts[cuts.length - 1]!;
-		if (this.convOf.has(a.i) || this.convOf.has(z.i)) return void this.host.notice(this.host.t("superMd.sel.cannot"));
+		if ((this.convOf.has(a.i) || this.convOf.has(z.i)) && a.i !== z.i) return void this.host.notice(this.host.t("superMd.sel.cannot"));
 		const lines = splitLines(this.text).lines;
 		const offset = (i: number) => lines.slice(this.blocks[a.i]!.from, this.blocks[i]!.from).reduce((n, l) => n + l.length + 1, 0);
 		const select: [number, number] = [a.from, offset(z.i) + z.to];
@@ -4838,11 +4871,25 @@ export class MdSurface {
 
 	// ---------- phase 5: converted parts ----------
 
+	/** The preset "Flowing text": the note's own paragraphs, wherever nothing was converted by hand (never kept with the note). */
+	private addFlowing(): void {
+		if (this.settings.preset !== "flow") return;
+		const taken = new Set<number>();
+		for (const r of this.ranges) for (let i = r.mother ?? r.from; i < r.to; i++) taken.add(i);
+		for (const r of this.rooms) taken.add(r.mother);
+		const flowing = flowParts(this.blocks, (i) => taken.has(i) || !this.views[i]).map(({ from, to, lead }): ConvRange => {
+			const a = blockAnchor(this.blocks, from) as { b: string; n: number; line: number };
+			return { conv: { id: `flow-${a.b}-${a.n}`, a, z: blockAnchor(this.blocks, to - 1), kind: "para", opts: { lead: lead ? "bold" : "line" } }, from, to };
+		});
+		this.ranges = [...this.ranges, ...flowing].sort((x, y) => x.from - y.from);
+	}
+
 	/** Draws the converted parts (again where their blocks or their look changed). */
 	private async buildConvs(): Promise<void> {
 		const s = this.settings;
 		this.ranges = convRanges(this.blocks, this.inkFile.convs ?? [], (k) => !!this.views[k]);
 		this.findRooms();
+		this.addFlowing();
 		this.convOf.clear();
 		const isLook = (r: ConvRange) => LOOK_KINDS.includes(r.conv.kind as LookKind);
 		for (const r of this.ranges) if (!isLook(r)) for (let i = r.from; i < r.to; i++) this.convOf.set(i, r);
@@ -4863,6 +4910,7 @@ export class MdSurface {
 			const key = JSON.stringify([r.conv.kind, st, em, colors, avail, [...open].sort((a, b) => a - b), r.conv.cells ?? null, r.mother !== undefined ? this.blocks[r.mother]?.text : null, this.blocks.slice(r.from, r.to).map((b) => b.text)]);
 			let cv = this.convViews.get(r.conv.id);
 			if (cv) cv.conv = r.conv;
+			cv?.el.toggleClass("is-own", r.conv.id.startsWith("flow-"));
 			if (cv && cv.key === key) continue;
 			if (!cv) {
 				cv = new ConvView(r.conv, this.measure);
@@ -4878,7 +4926,8 @@ export class MdSurface {
 			}
 			// Measured where nothing hides it (a sheet out of sight is not laid out).
 			if (cv.el.parentElement !== this.measure) this.measure.appendChild(cv.el);
-			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail, r.mother, open));
+			const made = cv;
+			waits.push(cv.build(this.host, this.blocks, r.from, r.to, st, em, colors, key, avail, r.mother, open).then(() => void made.el.toggleClass("is-own", r.conv.id.startsWith("flow-"))));
 		}
 		await Promise.all(waits);
 		// What the parts cut out is shown after them as blocks of their own again.
@@ -5164,7 +5213,7 @@ export class MdSurface {
 	private presetSample(row: HTMLElement, p: TextPreset, colors: string[]): void {
 		const pic = row.createDiv({ cls: "opc-smd-preset-pic" });
 		for (let d = 0; d < 6; d++) {
-			const look = presetLook(p, d, { section: 5, head: d < 5, under: 1 });
+			const look = p === "flow" ? { role: d ? "plain" : "h3", indent: 0 } : presetLook(p, d, { section: 5, head: d < 5, under: 1 });
 			const role = look?.role ?? "list";
 			const line = pic.createDiv({ cls: "opc-smd-preset-line", attr: { "data-look": role } });
 			line.style.marginInlineStart = `${(look ? look.indent : d) * 9}px`;
@@ -5416,14 +5465,14 @@ export class MdSurface {
 	}
 
 	/** The selection (and a start marked before it) converted. */
-	convertSelection(kind: ConvKind | LookKind, target: ConvTarget = this.settings.convTarget, depth = this.settings.convDepth): void {
+	convertSelection(kind: ConvKind | LookKind, target: ConvTarget = this.settings.convTarget, depth = this.settings.convDepth, opts?: Partial<ConvStyle>): void {
 		const chosen = [...this.selected];
 		const marked = this.convStart !== null && !!this.blocks[this.convStart];
 		if (marked) chosen.push(this.convStart!);
 		// From a start mark, or the line itself: the lines as chosen (the old way).
 		if (marked || (target === "self" && kind !== "section" && kind !== "page")) {
 			const r = rangeFor(this.blocks, chosen);
-			if (r) this.convert(r[0], r[1], kind, undefined, depth);
+			if (r) this.convertMany([{ from: r[0], to: r[1] }], kind, depth, opts);
 			return;
 		}
 		// The children of each chosen line (or of each of its sisters): each line stays, one part under each.
@@ -5442,11 +5491,11 @@ export class MdSurface {
 			this.host.notice(this.host.t("superMd.conv.noChildren"));
 			return;
 		}
-		this.convertMany(withKids.map((m) => ({ from: m, to: subtreeEnd(this.blocks, m), mother: true })), kind, depth);
+		this.convertMany(withKids.map((m) => ({ from: m, to: subtreeEnd(this.blocks, m), mother: true })), kind, depth, opts);
 	}
 
 	/** Several parts at once (one undo step): each over its blocks, `mother` taking only the line's children. */
-	private convertMany(list: { from: number; to: number; mother?: boolean }[], kind: ConvKind | LookKind, depth: number): void {
+	private convertMany(list: { from: number; to: number; mother?: boolean }[], kind: ConvKind | LookKind, depth: number, opts?: Partial<ConvStyle>): void {
 		this.commitEdit();
 		const page = kind === "page" || (kind === "section" && list.every((x) => x.mother));
 		const made: Conv[] = [];
@@ -5456,6 +5505,7 @@ export class MdSurface {
 			if (x.mother) conv.target = "children";
 			if (page && (this.settings.pageLink || this.settings.pageBack)) conv.opts = { ...(this.settings.pageLink ? { linkMark: this.settings.pageLink } : {}), ...(this.settings.pageBack ? { backMark: this.settings.pageBack } : {}) };
 			if (depth > 0 && kind !== "columns" && CONV_KINDS.includes(kind as ConvKind)) conv.opts = { depth };
+			if (opts) conv.opts = { ...(conv.opts ?? {}), ...opts };
 			made.push(conv);
 		}
 		const covers = (c: Conv) => this.ranges.some((r) => r.conv.id === c.id && list.some((x) => r.from < x.to && x.from < r.to));
@@ -5700,6 +5750,10 @@ export class MdSurface {
 				close();
 				this.convertSelection(k);
 			});
+		this.choice(pop, t("superMd.conv.para.bold"), "opc-smd-conv-kind-para-bold", false, () => {
+			close();
+			this.convertSelection("para", undefined, undefined, { lead: "bold" });
+		});
 		for (const k of LOOK_KINDS)
 			this.choice(pop, t(`superMd.conv.kind.${k}`), `opc-smd-conv-kind-${k}`, false, () => {
 				close();
@@ -5730,6 +5784,14 @@ export class MdSurface {
 				close();
 				if (k !== r.conv.kind) this.patchConv(id, { kind: k });
 			});
+		if (r.conv.kind === "para") {
+			this.popTitle(pop, t("superMd.conv.para.lead"), t("superMd.info.convPara"));
+			for (const lead of ["line", "bold"] as const)
+				this.choice(pop, t(`superMd.conv.para.${lead}`), `opc-smd-para-lead-${lead}`, st.lead === lead, () => {
+					close();
+					this.setPartStyle(id, { lead });
+				});
+		}
 		// Session 12b: how the zoom grid's sub-grids show (as the zoom grid view's three ways), all at once.
 		if (r.conv.kind === "zgrid") {
 			this.popTitle(pop, t("presentation.zoomGrid.mode"), t("superMd.info.zoomGrid"));
@@ -6133,7 +6195,7 @@ export class MdSurface {
 		this.renderBar();
 		this.decorate();
 		this.layout();
-		if ("scale" in patch || "colors" in patch) this.refreshConvs();
+		if ("scale" in patch || "colors" in patch || "preset" in patch) this.refreshConvs();
 	}
 
 	/** The note's own layout changed (kept with its ink): laid out again. */
