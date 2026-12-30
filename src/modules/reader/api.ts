@@ -1,3 +1,6 @@
+/** The group of the saved windows' button on a board's side bar. */
+export const WINDOWS_CONTROL = "opc-reader-windows-control";
+
 /** What other modules may ask the reader (set while it is enabled). */
 export const readerWindowsHost: {
 	/** The reader is on (views show a button for its saved windows). */

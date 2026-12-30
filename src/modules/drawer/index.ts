@@ -14,6 +14,7 @@ import { logError, logTrace } from "../../core/log";
 import { DEFAULT_FILES_FOLDER } from "../../settings/settings";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { drawerHost, noteBlocksHost } from "../note-blocks/api";
+import { WINDOWS_CONTROL } from "../reader/api";
 import { briefText, childCounts, isNestedQuote, cssColor, drawerEntries, entryBlock, entryColor, entryKey, isPdfCopy, withEntryAfter, withGapAfter, withNested, withoutBlock, withoutGap, withoutHighlights, withoutOwn, withUnnested, type DrawerEntry } from "./items";
 
 interface DrawerSettings {
@@ -1726,6 +1727,8 @@ export const drawerModule = defineModule<DrawerSettings>({
 		ctx.onCanvas((canvas) => {
 			const group = canvas.wrapperEl.querySelector(".canvas-controls")?.createDiv({ cls: "canvas-control-group mod-raised opc-drawer-control" });
 			if (!group) return;
+			// Turned on after the reader: still above its button for the saved windows.
+			group.parentElement?.querySelector(`:scope > .${WINDOWS_CONTROL}`)?.before(group);
 			const item = group.createDiv({ cls: "canvas-control-item", attr: { "aria-label": t("drawer.toggle") } });
 			setIcon(item, "archive");
 			setTooltip(item, t("drawer.toggle"), { placement: "left" });

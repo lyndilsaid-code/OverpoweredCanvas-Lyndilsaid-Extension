@@ -847,8 +847,8 @@ the other book and page and goes there. A drawer entry of another book (PDF or E
 arrow. Taken out of the book, a mother brings its children of the other book too, each linked to its own page. Arrows and
 windows follow a book that is renamed or moved.
 
-**Windows outside the reader**: the **window** button in the bar of the infinite paper, the A4 sheets, the maps, the tables and
-the other views (in the left ribbon elsewhere, or the command *Saved windows on PDF pages*) lists the saved windows of all
+**Windows outside the reader**: the **window** button on the side bar of the canvas and the infinite paper (right under the drawer's), and in the
+bar of the A4 sheets, the maps, the tables and the other views (in the left ribbon elsewhere, or the command *Saved windows on PDF pages*) lists the saved windows of all
 your PDFs and opens them over what you are doing, to write or draw with the book in sight. A part scrolled to or a zoom
 changed there is kept for the reader too. Highlights show in them; new ones are made in the reader.
 

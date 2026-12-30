@@ -134,6 +134,17 @@ export function orderOf(key: string, natural: number, saved: readonly string[] |
 	return at >= 0 ? at : UNLISTED + natural;
 }
 
+/** Buttons that came after an order was chosen and belong right after another one, not at the end. */
+const BESIDE: readonly (readonly [string, string])[] = [["opc-reader-windows-control", "opc-drawer-control"]];
+
+/** A chosen order with the new buttons that have a place of their own put there. */
+export function withBeside(saved: readonly string[] | undefined): readonly string[] | undefined {
+	if (!saved) return saved;
+	const out = [...saved];
+	for (const [key, after] of BESIDE) if (!out.includes(key) && out.includes(after)) out.splice(out.indexOf(after) + 1, 0, key);
+	return out;
+}
+
 /** Keys in the order the bar shows them. */
 export function sortKeys(keys: readonly string[], saved: readonly string[] | undefined): string[] {
 	return keys

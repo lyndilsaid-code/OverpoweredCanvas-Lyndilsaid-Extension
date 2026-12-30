@@ -360,6 +360,8 @@ import { ViewBars } from "../../../src/modules/bar-buttons/view-bar";
 
 // The whole bar-buttons module on a board with its two bars (as Obsidian has them).
 import { barButtonsModule } from "../../../src/modules/bar-buttons";
+import { mountWindowsButton } from "../../../src/modules/reader/board-button";
+(window as any).mountWindowsButton = mountWindowsButton;
 (window as any).enableBars = (settings: any = {}) => {
 	const wrap = canvas.wrapperEl as HTMLElement;
 	canvas.cardMenuEl = wrap.createDiv({ cls: "canvas-card-menu" });

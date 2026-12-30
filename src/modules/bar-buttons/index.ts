@@ -11,7 +11,7 @@ import { dragToOrder } from "./drag-order";
 import { OWN, ViewBars } from "./view-bar";
 import { HoldHelp, helpEntries, type HelpEntry } from "./help";
 import { LOCALES, type I18nKey } from "../../i18n";
-import { addSeen, BARS, buttonKeys, buttonLabel, customKey, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, itemTitle, MENU_KEYS, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type Bar, type BarButtonsSettings, type CustomButton, type MenuChoice, type MenuKey } from "./logic";
+import { addSeen, BARS, buttonKeys, buttonLabel, customKey, emptyMenus, hiddenKey, hiddenKeys, isPopupBar, itemTitle, MENU_KEYS, withBeside, orderOf, popupFor, sanitizeBarSettings, showButton, sortKeys, type Bar, type BarButtonsSettings, type CustomButton, type MenuChoice, type MenuKey } from "./logic";
 
 type Ctx = ModuleContext<BarButtonsSettings>;
 
@@ -147,7 +147,7 @@ function mountCustom(ctx: Ctx, canvas: CanvasLike): void {
  * stay where they are. On the side bar a group of buttons stays together, placed by its first one.
  */
 function applyOrder(ctx: Ctx, canvas: CanvasLike, bar: Bar, popupEl: HTMLElement | null = null): void {
-	const saved = ctx.settings.order[bar];
+	const saved = withBeside(ctx.settings.order[bar]);
 	const customs = popupEl ? [...popupEl.querySelectorAll<HTMLElement>(`:scope > .${CUSTOM}`)] : customEls(canvas, bar);
 	const entries = [...buttonsOf(canvas, bar, popupEl).map((b) => ({ key: b.key, el: b.el })), ...customs.map((el) => ({ key: customKey(el.dataset.opcCustom ?? ""), el }))];
 	entries.forEach((e, natural) => e.el.setCssProps({ order: saved ? String(orderOf(e.key, natural, saved)) : "" }));
@@ -337,7 +337,7 @@ class BarsModal extends Modal {
 			const rows = this.rowsOf(bar);
 			const keys = sortKeys(
 				rows.map((r) => r.key),
-				ctx.settings.order[bar],
+				withBeside(ctx.settings.order[bar]),
 			);
 			const byKey = new Map(rows.map((r) => [r.key, r]));
 			const list = sectionEl.createDiv({ cls: "opc-bars-list" });
