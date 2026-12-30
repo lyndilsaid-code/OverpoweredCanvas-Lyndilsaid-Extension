@@ -171,6 +171,7 @@ export class PdfSurface implements Surface {
 	/** The squares drawn now, in the pages' px (to find one under the pen). */
 	private squareBoxes: { key: string; box: Box }[] = [];
 	onStatus: () => void = () => {};
+	onAway: (book: string, anchor: Anchor) => void = () => {};
 
 	constructor(
 		private readonly app: App,
@@ -979,7 +980,7 @@ export class PdfSurface implements Surface {
 			if (!union.has(key)) union.set(key, unionBox(boxes.get(key) ?? []));
 			return union.get(key)!;
 		};
-		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => (this.win ? this.win.jump(anchor) : void this.goTo(anchor)), -top, this.squares);
+		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor, book) => (book ? this.onAway(book, anchor) : this.win ? this.win.jump(anchor) : void this.goTo(anchor)), -top, this.squares);
 		logTrace("reader: arrows drawn", `${this.arrowHits.length} of ${list.length}`, `${drawn.length} pages`, `${Math.round(performance.now() - t0)} ms`);
 	}
 

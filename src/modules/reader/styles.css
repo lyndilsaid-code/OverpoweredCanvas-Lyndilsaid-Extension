@@ -1284,7 +1284,7 @@ body.opc-mod-reader .opc-reader-window-edge.is-foot-right::after {
 	border-bottom-right-radius: var(--radius-m);
 }
 body.opc-mod-reader .opc-reader-window-list {
-	width: 200px;
+	width: 250px;
 	max-height: 60%;
 }
 body.opc-mod-reader .opc-reader-window-rows {
@@ -1315,4 +1315,11 @@ body.opc-mod-reader .opc-reader-window-row button.clickable-icon {
 }
 body.opc-mod-reader .opc-reader-window-eye {
 	display: inline-flex;
+}
+/* Kept in every PDF. */
+body.opc-mod-reader .opc-reader-window-pin {
+	display: inline-flex;
+	flex: 0 0 auto;
+	color: var(--text-faint);
+	--icon-size: 14px;
 }
