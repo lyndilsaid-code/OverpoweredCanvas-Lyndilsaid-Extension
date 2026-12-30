@@ -1404,6 +1404,7 @@ export const columns: TutorialDefinition = {
 		{ module: "presentation", key: "columnFontSize" },
 		{ module: "presentation", key: "columnWidth" },
 		{ module: "presentation", key: "columnGridSign" },
+		{ module: "presentation", key: "columnWays" },
 	],
 	board: (t) => {
 		const weeks = Array.from({ length: 16 }, (_, i) => `- ${t("tut.columns.board.week", { n: i + 1 })}`).join("\n");
@@ -1694,6 +1695,7 @@ export const columns: TutorialDefinition = {
 			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign") ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="gridSign"]') ?? null,
 			enter: (rt) => {
 				columnPanesHost.setLayout?.(rt.canvas, "1");
+				rt.setSetting("presentation", "columnWays", "line");
 				rt.setSetting("presentation", "columnGridSign", false);
 				void ensureColumns(rt);
 			},
@@ -1704,6 +1706,26 @@ export const columns: TutorialDefinition = {
 				await rt.wait(600);
 				if (!columnsEl(rt)?.querySelector(".opc-columns-grid")) columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign")?.click();
 				await rt.wait(700);
+			},
+		},
+		{
+			title: "tut.columns.ways.title",
+			body: "tut.columns.ways.body",
+			task: "tut.columns.ways.task",
+			touch: "tut.columns.ways.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-ways") ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="ways"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				rt.setSetting("presentation", "columnWays", "line");
+				void ensureColumns(rt);
+			},
+			check: (rt) => rt.setting("presentation", "columnWays") !== "line",
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (!columnsEl(rt)?.querySelector(".opc-columns-ways")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="ways"]')?.click();
+				await rt.wait(600);
+				columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-way[data-way="last"]')?.click();
+				await rt.wait(900);
 			},
 		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },

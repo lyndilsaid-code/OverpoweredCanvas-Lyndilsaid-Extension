@@ -471,6 +471,110 @@ body.opc-mod-presentation .opc-columns-grid .opc-columns-card:not(.is-actual) {
 	width: var(--opc-columns-width, 340px);
 	flex-shrink: 0;
 }
+/* A level gone by, kept as a grid but small. */
+body.opc-mod-presentation .opc-columns-grid.is-small {
+	transform-origin: 0 0;
+}
+/* Beside the grid, its cards that have children, in lines of three. */
+body.opc-mod-presentation .opc-columns-beside {
+	display: flex;
+	flex-shrink: 0;
+	gap: var(--opc-columns-gap);
+}
+body.opc-mod-presentation .opc-columns-beside-line {
+	display: flex;
+	flex-direction: column;
+	gap: var(--opc-columns-gap);
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-beside {
+	flex-direction: column;
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-beside-line {
+	flex-direction: row;
+	justify-content: center;
+}
+body.opc-mod-presentation .opc-columns-beside .opc-columns-card:not(.is-actual) {
+	width: var(--opc-columns-width, 340px);
+	flex-shrink: 0;
+}
+/* The names of a card's children, under it in its cell. */
+body.opc-mod-presentation :is(.opc-columns-grid-cell, .opc-columns-grid-item):has(> .opc-columns-names) {
+	flex-direction: column;
+	gap: 8px;
+}
+body.opc-mod-presentation .opc-columns-names {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 6px;
+	/* As wide as its card, never wider. */
+	width: 0;
+	min-width: 100%;
+}
+body.opc-mod-presentation .opc-columns-name {
+	max-width: 100%;
+	padding: 6px 10px;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 0.85);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-columns-name.is-more {
+	color: var(--text-muted);
+	cursor: default;
+}
+body.opc-mod-presentation .opc-columns-ways {
+	position: absolute;
+	/* Above the bar with its button. */
+	bottom: calc(var(--size-4-4) + var(--opc-pad-lift, 0px) + 64px);
+	left: var(--size-4-4);
+	z-index: 21;
+	box-sizing: border-box;
+	width: min(380px, calc(100% - 2 * var(--size-4-4)));
+	max-height: calc(100% - var(--opc-pad-lift, 0px) - 96px);
+	overflow-y: auto;
+	touch-action: pan-y;
+	padding: var(--size-4-2);
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-ways-part {
+	padding: var(--size-4-2) var(--size-4-2) var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-presentation .opc-columns-way {
+	display: flex;
+	align-items: flex-start;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	width: 100%;
+	height: auto;
+	min-height: 44px;
+	padding: var(--size-4-2);
+	text-align: start;
+	white-space: normal;
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+body.opc-mod-presentation .opc-columns-way.is-active {
+	background-color: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+}
+body.opc-mod-presentation .opc-columns-way-name {
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-presentation .opc-columns-way-desc {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
 body.opc-mod-presentation .opc-columns-signs {
 	position: absolute;
 	top: var(--size-4-4);
