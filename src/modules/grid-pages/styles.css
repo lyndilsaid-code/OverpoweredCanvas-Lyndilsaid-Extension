@@ -97,8 +97,14 @@ body.opc-mod-grid-pages .canvas-node.opc-page-hidden {
 }
 body.opc-mod-grid-pages .opc-gp-line {
 	fill: none;
-	stroke: var(--text-muted);
+	stroke: var(--opc-gp-line-color, var(--text-normal));
 	stroke-width: 2;
+	stroke-linejoin: round;
+}
+body.opc-mod-grid-pages .opc-gp-start {
+	fill: none;
+	stroke: var(--opc-gp-line-color, var(--text-normal));
+	stroke-linecap: round;
 }
 /* The page bar of the sheets. */
 body.opc-mod-grid-pages .opc-gp-nav {

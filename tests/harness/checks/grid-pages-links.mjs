@@ -61,9 +61,13 @@ export async function run(page, h) {
 	const starts = s.lines.filter((l) => l.pts[0].y < H - 48).map((l) => `${Math.round(l.pts[0].x)},${Math.round(l.pts[0].y)}`);
 	if (new Set(starts).size !== starts.length) return `connectors of different cells leave from the same spot: ${starts}`;
 	// 2. A smaller mother: thinner connectors and smaller links, in proportion.
-	const full = s;
+	// Near enough that neither is as small as they are let be on screen.
+	const near = () => page.evaluate(() => { window.gp.zoom = 1.6; window.gp.layout(); });
+	await near();
+	const full = await read();
 	await page.evaluate(() => { window.rootData.gridPages.grids.R = { x: 36, y: 36, scale: 0.5 }; window.gp.render(); });
 	await h.wait(500);
+	await near();
 	s = await read();
 	const out = (x) => x.links.find((l) => l.cls === "out");
 	const was = full.lines.find((l) => l.edge).w;

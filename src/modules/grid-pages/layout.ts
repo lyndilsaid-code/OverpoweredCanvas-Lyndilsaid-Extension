@@ -215,7 +215,7 @@ export function crosses(a: readonly Pt[], b: readonly Pt[]): boolean {
  * connector belongs to. Where other grids or connectors (`lines`) are in the way, a free way round
  * them, else another side. Links already on that sheet (`used`) keep `room` between them.
  */
-export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[], side: SheetSide, used: readonly Pt[], room: number, lines: readonly (readonly Pt[])[] = []): { side: SheetSide; at: Pt; d: string } {
+export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[], side: SheetSide, used: readonly Pt[], room: number, lines: readonly (readonly Pt[])[] = []): { side: SheetSide; at: Pt; d: string; free: boolean } {
 	const pad = room / 4;
 	const hit = (x1: number, y1: number, x2: number, y2: number, all: readonly Box[]) => {
 		const [l, r, t, b] = [Math.min(x1, x2) - pad, Math.max(x1, x2) + pad, Math.min(y1, y2) - pad, Math.max(y1, y2) + pad];
@@ -239,7 +239,7 @@ export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[
 		const pt = (x: number, v: number) => (flat ? `${r2(x)} ${r2(v)}` : `${r2(v)} ${r2(x)}`);
 		const done = (y: number, d: string) => {
 			const pts = flatten(d);
-			return lines.some((l) => crosses(l, pts)) ? null : { side: want, at: flat ? { x: x1, y } : { x: y, y: x1 }, d };
+			return lines.some((l) => crosses(l, pts)) ? null : { side: want, at: flat ? { x: x1, y } : { x: y, y: x1 }, d, free: true };
 		};
 		if (how === "own") {
 			if (beside) return null;
@@ -284,7 +284,7 @@ export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[
 	const m = { x: cell.x + cell.w / 2, y: cell.y + cell.h / 2 };
 	const at = flat ? { x: side === "right" ? sheet.x + sheet.w : sheet.x, y: m.y } : { x: m.x, y: side === "bottom" ? sheet.y + sheet.h : sheet.y };
 	const from = flat ? { x: side === "right" ? box.x + box.w : box.x, y: m.y } : { x: m.x, y: side === "bottom" ? box.y + box.h : box.y };
-	return { side, at, d: `M${r2(from.x)} ${r2(from.y)} L${r2(at.x)} ${r2(at.y)}` };
+	return { side, at, free: false, d: `M${r2(from.x)} ${r2(from.y)} L${r2(at.x)} ${r2(at.y)}` };
 }
 
 const r2 = (v: number): number => Math.round(v * 1000) / 1000;
