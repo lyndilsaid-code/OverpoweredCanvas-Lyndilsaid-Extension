@@ -963,6 +963,7 @@ export class InfinitePaper {
 	}
 
 	private drawFrame(box: DOMRect, t0: number): void {
+		slowScreen.painted++;
 		let dpr = this.el.win.devicePixelRatio || 1;
 		if (slowScreen.movingDpr) {
 			const cam = this.camKey();

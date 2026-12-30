@@ -50,7 +50,7 @@ final class PencilDraw {
 	private final SharedPreferences kept;
 	private final InkLog log;
 	private final InkLog.Times times = new InkLog.Times();
-	/** What the firmware read of the last strokes: [x, y, pressure 0–1, tiltX, tiltY]. */
+	/** What the firmware read of the last strokes: [x, y, pressure 0–1, tiltX, tiltY, time in ms]. */
 	private final ArrayDeque<List<float[]>> read = new ArrayDeque<>();
 	private final boolean boox;
 	/** Pens that failed, or took the app down, on this tablet; and those that have drawn already. */
@@ -161,6 +161,7 @@ final class PencilDraw {
 			boolean first = tried.add(pen);
 			if (first) kept.edit().putBoolean("trying." + pen, true).commit();
 			String out = picture(pen, s, width);
+			if (pen.equals("pencil") && own != null && checks < CHECKS) checkGrain(s, width);
 			if (first) kept.edit().putBoolean("trying." + pen, false).apply();
 			drawn.merge(pen, 1, Integer::sum);
 			times.add((System.nanoTime() - t0) / 1_000_000);
@@ -212,7 +213,57 @@ final class PencilDraw {
 		kept.edit().putInt("tiltTurn", turn).apply();
 	}
 
-	private static String picture(String pen, List<float[]> s, float width) {
+	private static final int CHECKS = 4;
+	private int checks;
+	private String grain = "";
+
+	/**
+	 * Is Onyx's grain the same each time a stroke is drawn, and wherever its picture begins? If not,
+	 * no picture of it can equal the firmware's. Done aside, once the pen has rested a little.
+	 */
+	private void checkGrain(List<float[]> s, float width) {
+		checks++;
+		new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> new Thread(() -> {
+			try {
+				synchronized (this) {
+					int[] box = box("pencil", s, width);
+					if ((long) box[2] * box[3] > LARGEST / 4) return;
+					int[] a = ink("pencil", s, width, box);
+					int grey = 0, all = 0;
+					for (int v : a) {
+						if (v > 0) all++;
+						if (v > 8 && v < 247) grey++;
+					}
+					int[] b = ink("pencil", s, width, box);
+					int[] moved = ink("pencil", s, width, new int[] { box[0] - 7, box[1] - 3, box[2] + 7, box[3] + 3 });
+					int[] c = new int[a.length];
+					for (int y = 0; y < box[3]; y++) System.arraycopy(moved, (y + 3) * (box[2] + 7) + 7, c, y * box[2], box[2]);
+					blackOnly(a);
+					blackOnly(b);
+					blackOnly(c);
+					grain += "\n  spessore " + Math.round(width) + " px: ridisegnato uguale, granelli diversi " + different(a, b) + "%; con l'immagine spostata " + different(a, c)
+							+ "%; punti grigi in origine " + (all == 0 ? 0 : 100 * grey / all) + "%";
+				}
+			} catch (Throwable t) {
+				Log.w(PaperActivity.TAG, "grain", t);
+				grain += "\n  controllo non riuscito: " + t.getClass().getSimpleName();
+			}
+		}).start(), 1500);
+	}
+
+	/** Black in only one of the two, out of the black in either, in hundredths. */
+	static int different(int[] a, int[] b) {
+		int one = 0, any = 0;
+		for (int i = 0; i < a.length; i++) {
+			if (a[i] == 0 && b[i] == 0) continue;
+			any++;
+			if (a[i] != b[i]) one++;
+		}
+		return any == 0 ? 0 : Math.round(100f * one / any);
+	}
+
+	/** Left, top, width and height of the picture a stroke needs. */
+	private static int[] box(String pen, List<float[]> s, float width) {
 		float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE, flat = 0;
 		for (float[] p : s) {
 			l = Math.min(l, p[0]);
@@ -227,7 +278,23 @@ final class PencilDraw {
 		int top = (int) Math.floor(t - pad);
 		int w = (int) Math.ceil(r + pad) - left;
 		int h = (int) Math.ceil(b + pad) - top;
+		return new int[] { left, top, w, h };
+	}
+
+	private static String picture(String pen, List<float[]> s, float width) {
+		int[] box = box(pen, s, width);
+		int w = box[2];
+		int h = box[3];
 		if (w <= 0 || h <= 0 || (long) w * h > LARGEST) return "";
+		return cut(ink(pen, s, width, box), w, h, box[0], box[1]);
+	}
+
+	/** How black each pixel of the box is, 0 to 255. */
+	private static int[] ink(String pen, List<float[]> s, float width, int[] box) {
+		int left = box[0];
+		int top = box[1];
+		int w = box[2];
+		int h = box[3];
 		Bitmap map = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
 		try {
 			Canvas canvas = new Canvas(map);
@@ -236,7 +303,7 @@ final class PencilDraw {
 			List<TouchPoint> points = new ArrayList<>(s.size());
 			for (int i = 0; i < s.size(); i++) {
 				float[] p = s.get(i);
-				points.add(new TouchPoint(p[0], p[1], p[2], width, Math.round(p[3]), Math.round(p[4]), i * 4L));
+				points.add(new TouchPoint(p[0], p[1], p[2], width, Math.round(p[3]), Math.round(p[4]), p.length > 5 ? (long) p[5] : i * 4L));
 			}
 			Paint paint = new Paint();
 			paint.setColor(Color.BLACK);
@@ -246,7 +313,13 @@ final class PencilDraw {
 			else fountain(canvas, paint, points, width);
 			int[] px = new int[w * h];
 			map.getPixels(px, 0, w, 0, 0, w, h);
-			return cut(px, w, h, left, top);
+			// How black: covered, and dark.
+			for (int i = 0; i < px.length; i++) {
+				int c = px[i];
+				int light = (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
+				px[i] = (c >>> 24) * (255 - light) / 255;
+			}
+			return px;
 		} finally {
 			map.recycle();
 		}
@@ -310,12 +383,6 @@ final class PencilDraw {
 
 	/** Only the part with ink. */
 	private static String cut(int[] px, int w, int h, int left, int top) {
-		// How black: covered, and dark.
-		for (int i = 0; i < px.length; i++) {
-			int c = px[i];
-			int light = (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
-			px[i] = (c >>> 24) * (255 - light) / 255;
-		}
 		blackOnly(px);
 		int x0 = w, y0 = h, x1 = -1, y1 = -1;
 		for (int y = 0, i = 0; y < h; y++)
@@ -336,6 +403,6 @@ final class PencilDraw {
 
 	synchronized String report() {
 		return "Disegnati con le penne del Boox: " + drawn + "\nDisegnati dal plugin perché la penna del Boox dà errore: " + (broken.isEmpty() ? "nessuna penna" : broken) + "\nTratti con i punti del Boox: " + same + ", con i punti salvati: " + fromSaved
-				+ "\nTempo per disegnarne uno: " + times + (tilts.isEmpty() ? "" : "\nInclinazione dell'ultimo: " + tilts) + (error.isEmpty() ? "" : "\nErrore: " + error);
+				+ "\nTempo per disegnarne uno: " + times + (grain.isEmpty() ? "" : "\nGrana della matita del Boox:" + grain) + (tilts.isEmpty() ? "" : "\nInclinazione dell'ultimo: " + tilts) + (error.isEmpty() ? "" : "\nErrore: " + error);
 	}
 }

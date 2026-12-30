@@ -672,7 +672,7 @@ final class PaperInk {
 	}
 
 	private void add(TouchPoint p) {
-		if (p != null) stroke.add(new float[] { p.x, p.y, Math.min(1, p.pressure / maxPressure), p.tiltX, p.tiltY });
+		if (p != null) stroke.add(new float[] { p.x, p.y, Math.min(1, p.pressure / maxPressure), p.tiltX, p.tiltY, p.timestamp % 10_000_000 });
 	}
 
 	/**

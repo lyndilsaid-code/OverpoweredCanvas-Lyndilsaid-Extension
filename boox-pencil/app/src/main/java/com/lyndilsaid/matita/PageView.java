@@ -32,8 +32,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	/** A post needs this long to reach the panel before the firmware may draw again. */
 	private static final long SETTLE_MS = 500;
-	/** After this rest the page takes the place of the fast ink (they are the same picture). */
-	private static final long REST_MS = 700;
 	/** Screen K: how often our page may follow the tip during a stroke. */
 	private static final long FOLLOW_MS = 70;
 
@@ -55,10 +53,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private boolean currentLive;
 	/** What the firmware's layer shows of this stroke and the page does not yet. */
 	private Area onLayer = new Area();
-	private final Runs runs = new Runs();
-	private boolean collect;
 	private long followed;
-	private final Runnable reveal = this::reveal;
 	private final FeedLog log = new FeedLog();
 	private Paper paper = new Paper(0.5f, 1);
 	private boolean mono = true;
@@ -138,7 +133,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				// Something else came in between: a pause, or another mode.
 				if (turn != opening || !isAttachedToWindow()) return;
 				if (this.mode == OURS) onyx.setFast(OnyxInk.isFast(this.screen));
-				if (this.mode == OURS && OnyxInk.isFed(this.screen)) onyx.startFeed(this.screen);
 				boolean tip = this.mode != OURS || OnyxInk.isFollow(this.screen);
 				if (tip || OnyxInk.isDirect(this.screen)) onyx.open(liveWidth(), tip);
 			});
@@ -151,30 +145,22 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	void pause() {
 		opening++;
 		if (onyx == null) return;
-		if (test != 0) endTest(false);
 		onyx.close();
 		onyx.setFast(false);
-		if (!onyx.isFeeding()) return;
-		onyx.endFeed();
-		page.post(reveal);
 	}
 
 	void resume() {
-		if (onyx != null && needsPen() && !onyx.isOpen() && !onyx.isFeeding()) setMode(mode, screen);
+		if (onyx != null && needsPen() && !onyx.isOpen()) setMode(mode, screen);
 	}
 
 	/** The mode asks more of the Boox than showing what we draw. */
 	private boolean needsPen() {
-		return mode != OURS || OnyxInk.isFast(screen) || OnyxInk.isDirect(screen) || OnyxInk.isFed(screen);
+		return mode != OURS || OnyxInk.isFast(screen) || OnyxInk.isDirect(screen);
 	}
 
 	/** Our own stroke, with the pen read directly. */
 	private boolean direct() {
 		return onyx != null && mode == OURS && onyx.isOpen();
-	}
-
-	boolean isTesting() {
-		return test != 0;
 	}
 
 	private float liveWidth() {
@@ -296,10 +282,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	/** Android's pen or finger: every device in mode 1. */
 	@Override
 	public boolean onTouchEvent(MotionEvent e) {
-		if (test != 0) {
-			if (test == TO_SEE && e.getActionMasked() == MotionEvent.ACTION_UP) endTest(true);
-			return true;
-		}
 		if (onyx != null && (mode != OURS || onyx.isOpen())) return true;
 		int action = e.getActionMasked();
 		int index = e.getActionIndex();
@@ -366,24 +348,8 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		}
 	}
 
-	/** Our stroke goes to the firmware's fast ink, the page follows when the pen rests. */
-	private boolean fed() {
-		return onyx != null && mode == OURS && OnyxInk.isFed(screen) && onyx.isFeeding();
-	}
-
-	/** Shows the page where only the fast ink showed the stroke until now. */
-	private void reveal() {
-		page.removeCallbacks(reveal);
-		if (onLayer.isEmpty() || current != null) return;
-		Rect area = new Rect(onLayer.left, onLayer.top, onLayer.right, onLayer.bottom);
-		onLayer = new Area();
-		onyx.letGo();
-		show(area);
-		onyx.repaint(area);
-	}
-
 	String log() {
-		return log.text() + (onyx == null || onyx.dropped == 0 ? "" : "Comandi saltati perché il Boox era lento: " + onyx.dropped + "\n");
+		return log.text();
 	}
 
 	private void drawWaiting(long queued) {
@@ -396,13 +362,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		long start = SystemClock.uptimeMillis();
 		Area dirty = new Area();
 		boolean show = false;
-		boolean fed = fed();
-		if (fed) {
-			page.removeCallbacks(reveal);
-			onyx.hold(screen);
-			runs.clear();
-			collect = true;
-		}
 		for (float[] q : batch) {
 			int phase = (int) q[0];
 			if (phase == 0 || current == null) {
@@ -428,17 +387,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				}
 			} else {
 				finish(dirty);
-				if (!fed) {
-					dirty.add(onLayer);
-					onLayer = new Area();
-				}
+				dirty.add(onLayer);
+				onLayer = new Area();
 				show = true;
 			}
-		}
-		collect = false;
-		if (fed) {
-			feed(batch, dirty, queued, start, show);
-			return;
 		}
 		if (dirty.isEmpty()) return;
 		long drawn = SystemClock.uptimeMillis();
@@ -459,7 +411,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			note(1, start - queued);
 			note(2, drawn - start);
 			note(3, end - drawn);
-			log.add(show, 0, 0, (long) batch.get(0)[6] + end - queued, end - drawn, true);
+			log.add(show, (long) batch.get(0)[6] + end - queued, end - drawn);
 		}
 	}
 
@@ -470,143 +422,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (now - followed < FOLLOW_MS) return true;
 		followed = now;
 		return false;
-	}
-
-	private void feed(ArrayList<float[]> batch, Area dirty, long queued, long start, boolean up) {
-		long drawn = SystemClock.uptimeMillis();
-		boolean taken = true;
-		for (float[] q : batch) onyx.feedPoint(screen, (int) q[0], q[1], q[2], q[3]);
-		if (!dirty.isEmpty() && OnyxInk.isPieces(screen)) {
-			Rect area = new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom);
-			show(area);
-			onyx.showPiece(area);
-		}
-		if (!dirty.isEmpty()) {
-			taken = onyx.feed(screen, runs, ours, new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom));
-			onLayer.add(dirty);
-		}
-		if (up) {
-			onyx.penUp();
-			page.postDelayed(reveal, REST_MS);
-		}
-		long end = SystemClock.uptimeMillis();
-		note(0, (long) batch.get(0)[6]);
-		note(1, start - queued);
-		note(2, drawn - start);
-		note(3, end - drawn);
-		log.add(up, runs.count, batch.size(), (long) batch.get(0)[6] + end - queued, end - drawn, taken);
-	}
-
-	// ---- the automatic test
-
-	private volatile int test;
-	private volatile Runnable tested;
-	private static final int RUNNING = 1;
-	private static final int TO_SEE = 2;
-
-	/** Draws the same strokes in numbered boxes, each in another way; `then` once the person taps after it. */
-	void autoTest(Runnable then) {
-		pause();
-		onyx.setScreen(0);
-		tested = then;
-		test = RUNNING;
-		page.post(() -> {
-			page.removeCallbacks(reveal);
-			if (engine == null) {
-				test = 0;
-				return;
-			}
-			if (current != null) finish(new Area());
-			engine.clear();
-			charcoal.eraseColor(Color.TRANSPARENT);
-			paint(0, 0, engine.width, engine.height);
-			int boxes = Texts.SCREENS.length - OnyxInk.BOXES + 1;
-			Canvas c = new Canvas(ours);
-			android.graphics.Paint ink = new android.graphics.Paint();
-			ink.setTextSize(engine.width / 28f);
-			for (int i = 0; i < boxes; i++) {
-				Rect r = box(i);
-				ink.setStyle(android.graphics.Paint.Style.STROKE);
-				ink.setStrokeWidth(2);
-				c.drawRect(r, ink);
-				ink.setStyle(android.graphics.Paint.Style.FILL);
-				c.drawText(i == 0 ? "1 (modello)" : "" + (i + 1), r.left + 10, r.top + ink.getTextSize(), ink);
-			}
-			sample(0, box(0));
-			show(null);
-			page.postDelayed(() -> testBox(1), 1200);
-		});
-	}
-
-	private Rect box(int i) {
-		int w = engine.width / 2;
-		int h = engine.height / 4;
-		return new Rect(i % 2 * w + 8, i / 2 * h + 8, (i % 2 + 1) * w - 8, (i / 2 + 1) * h - 8);
-	}
-
-	private void testBox(int i) {
-		if (test != RUNNING) return;
-		int way = OnyxInk.BOXES + i - 1;
-		if (way >= Texts.SCREENS.length) {
-			// The last ink stays on the panel until a tap: letting go now could wipe it.
-			test = TO_SEE;
-			return;
-		}
-		log.use(Texts.SCREENS[way]);
-		onyx.startFeed(way);
-		sample(way, box(i));
-		page.postDelayed(() -> testBox(i + 1), 500);
-	}
-
-	/** Two strokes at a pen's pace: one upright and ever harder, one tilted. way 0: only on the page. */
-	private void sample(int way, Rect r) {
-		for (int k = 0; k < 2; k++) {
-			engine.begin(pencil);
-			int steps = 45;
-			for (int i = 0; i <= steps + 1; i++) {
-				if (way > 0 && test != RUNNING) break;
-				boolean up = i > steps;
-				float u = Math.min(1, i / (float) steps);
-				float x = r.left + r.width() * (0.08f + 0.84f * u);
-				float y = r.top + r.height() * (k == 0 ? 0.45f : 0.75f) + (float) Math.sin(u * 9) * r.height() * 0.09f;
-				float p = 0.15f + 0.75f * u;
-				long start = SystemClock.uptimeMillis();
-				runs.clear();
-				collect = way > 0;
-				Area dirty = paint(up ? engine.end() : engine.add(x, y, p, k == 0 ? 0 : 1f, 1.2f));
-				collect = false;
-				if (way == 0) continue;
-				long drawn = SystemClock.uptimeMillis();
-				boolean taken = true;
-				onyx.feedPoint(way, up ? 2 : i == 0 ? 0 : 1, x, y, p);
-				if (!dirty.isEmpty()) {
-					Rect area = new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom);
-					if (OnyxInk.isPieces(way)) {
-						show(area);
-						onyx.showPiece(area);
-					} else taken = onyx.feed(way, runs, ours, area);
-				}
-				if (up) onyx.penUp();
-				long end = SystemClock.uptimeMillis();
-				log.add(up, runs.count, 1, end - start, end - drawn, taken);
-				if (end - start < 14) SystemClock.sleep(14 - (end - start));
-			}
-		}
-	}
-
-	/** Back to the page and its own strokes. */
-	private void endTest(boolean told) {
-		Runnable then = tested;
-		test = 0;
-		tested = null;
-		if (onyx.isFeeding()) onyx.endFeed();
-		page.post(() -> {
-			if (engine == null) return;
-			onLayer = new Area();
-			redrawAll();
-			show(null);
-		});
-		if (told && then != null) then.run();
 	}
 
 	private void finish(Area dirty) {
@@ -644,7 +459,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (before.length < w * h) before = new int[w * h];
 		ours.getPixels(before, 0, w, a.left, a.top, w, h);
 		paint(a.left, a.top, a.right, a.bottom);
-		if (collect) runs.add(before, pixels, w, h, a.left, a.top);
 		int l = w;
 		int r = -1;
 		int t = h;

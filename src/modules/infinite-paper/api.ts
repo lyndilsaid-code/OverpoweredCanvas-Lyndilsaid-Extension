@@ -21,7 +21,7 @@ export const infinitePaperHost: {
 } = { paper: null };
 
 /** For screens that are slow to show a change (e-ink): how the paper is drawn while it moves. */
-export const slowScreen: { movingDpr: number; frameMs: number; frames: number; total: number; longest: number; onMove?: () => void; hold?: () => boolean; held?: () => void } = {
+export const slowScreen: { movingDpr: number; frameMs: number; frames: number; total: number; longest: number; painted: number; onMove?: () => void; hold?: () => boolean; held?: () => void } = {
 	/** Pixels per CSS pixel while it moves (0: as sharp as at rest); sharp again once it stops. */
 	movingDpr: 0,
 	/** At least this long between two frames (ms). */
@@ -30,6 +30,8 @@ export const slowScreen: { movingDpr: number; frameMs: number; frames: number; t
 	frames: 0,
 	total: 0,
 	longest: 0,
+	/** Frames that changed the screen (the others only prepared). */
+	painted: 0,
 	/** Called at each frame in which the view moved. */
 	onMove: undefined,
 	/**

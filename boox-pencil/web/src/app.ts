@@ -446,12 +446,12 @@ const host = {
 	},
 	/** The app goes to the background or the tablet to sleep: nothing may wait to be saved. */
 	pause(): void {
-		showSheet();
+		showSheet("app in pausa");
 		void view.save();
 	},
 	/** The firmware missed a stroke: the sheet shows it. */
 	show(): void {
-		showSheet();
+		showSheet("tratto non preso dal Boox");
 	},
 	/** Android's back: closes what is open, then the sheet. False: nothing left, the app may close. */
 	back(): boolean {

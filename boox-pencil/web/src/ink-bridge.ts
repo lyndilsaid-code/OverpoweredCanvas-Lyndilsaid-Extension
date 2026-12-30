@@ -67,9 +67,10 @@ const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-c
 /** The firmware's ink shows strokes the sheet has not drawn: drawing it now would be seen as a refresh. */
 let holding = false;
 /** The sheet draws what it held back: something else than a stroke is about to be seen. */
-export function showSheet(): void {
+export function showSheet(why: string): void {
 	if (!holding) return;
 	holding = false;
+	native?.note?.(`foglio ridisegnato: ${why}`);
 	slowScreen.held?.();
 }
 
@@ -90,10 +91,22 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			if (e.pointerType !== "pen" || !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) return;
 			// The pen's other end, or its button, rubs out: that must be seen.
 			if (e.button === 0 && !(e.buttons & 34) && native.drawing?.()) holding = true;
-			else showSheet();
+			else showSheet("gomma");
 		}, true);
-		window.addEventListener("keydown", showSheet, true);
+		window.addEventListener("keydown", () => showSheet("tastiera"), true);
+		// Did the sheet change on screen when the pen lifted, although it should not?
+		let press = 0;
+		window.addEventListener("pointerdown", () => press++, true);
+		window.addEventListener("pointerup", (e) => {
+			if (e.pointerType !== "pen" || !holding) return;
+			const [was, at] = [slowScreen.painted, press];
+			window.setTimeout(() => {
+				const n = slowScreen.painted - was;
+				if (at === press) native.note?.(n ? `dopo il tratto il foglio si è ridisegnato ${n} volte` : "dopo il tratto il foglio è rimasto fermo");
+			}, 900);
+		}, true);
 		slowScreen.onMove = () => {
+			if (holding) native.note?.("foglio ridisegnato: si muove");
 			holding = false;
 			const now = performance.now();
 			if (now - told < 150) return;
@@ -102,7 +115,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		};
 		startOnyxPencil(native);
 		inkHost.onShape = () => {
-			showSheet();
+			showSheet("forma riconosciuta");
 			window.setTimeout(() => native.refresh?.(), 90);
 		};
 	}
@@ -139,7 +152,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			const { on, area, out } = JSON.parse(v || "{}") as InkState;
 			return JSON.stringify({ on, area, out });
 		};
-		if (look(now) !== look(last)) showSheet();
+		if (look(now) !== look(last)) showSheet("altro strumento, barra o menu");
 		last = now;
 		native.ink!(now);
 	};
@@ -147,7 +160,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	window.setInterval(tell, 120);
 	for (const type of ["pointerup", "click"])
 		window.addEventListener(type, (e) => {
-			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) showSheet();
+			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) showSheet("pulsante");
 			window.setTimeout(tell, 0);
 			// After what the button does is drawn.
 			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 90);

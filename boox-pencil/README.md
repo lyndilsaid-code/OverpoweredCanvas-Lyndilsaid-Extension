@@ -27,16 +27,18 @@ ink shows on the panel.
 
 **0.9: the page is not drawn while the pen writes.** The Boox's ink stays on the panel and the sheet holds back its own
 picture (`slowScreen.hold`, `ink-bridge.ts`) until a button, a move, a missed stroke or another tool needs it: a page
-frame at every pen-up was seen as a refresh. "Prova automatica" in the pencil test feeds our grain to the firmware in seven
-ways, one per numbered box, and asks what was seen. On a Note Air 2 one command costs about 0.7 ms, so lines pixel by
-pixel (screens H and I) are too slow.
+frame at every pen-up was seen as a refresh.
+
+**0.10: no more app-fed ink.** On a Note Air 2 `EpdController.moveTo(view, …)` starts each line from a wrong place (it loses y),
+one command costs about 0.7 ms, `drawScreenHandWritingBitmap` is refused, and a session with posts held off (`enablePost` 0)
+hung the tablet until a forced restart. All of it was taken out: do not bring it back without a release by timer.
 
 **0.8: saved strokes look as the live ones.** On the Note Air 2 the SDK's pencil never drew the saved stroke:
 its classes failed to load, most likely for want of `ResManager.init` (now in `OnyxInk.startSdk`, before any other call). Now
 `PencilDraw` draws the pencil, the fountain pen and the ballpoint, in black only like the firmware's ink; the
 marker is still the plugin's. The log says which pens failed, with every cause.
 
-**0.7: our own grain in the firmware's fast ink (pencil test, screens H to K).** The firmware also takes
+**0.7 (removed in 0.10): our own grain in the firmware's fast ink (pencil test, screens H to K).** The firmware also takes
 commands from an app (`moveTo`/`lineTo` in `EpdController`, used by the SDK's own `AppTouchRender`), with the
 app's frames held back (`enablePost(view, 0)`). `Runs.java` cuts the pixels our pencil just blackened into
 one-pixel lines, so the live stroke has our grain and is the same picture as the page (`RunsTest`).
