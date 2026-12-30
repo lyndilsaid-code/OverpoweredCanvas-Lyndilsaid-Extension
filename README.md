@@ -171,7 +171,10 @@ grids** on the bar) shows every grid of the map at once on one endless page, pla
 map** chooses which way the children go: right, right and down (filling the page), down, both sides, left or up. A grid
 dragged there stays, a new one finds its place, and handwriting on that page is not on the sheets. From it, or from the
 sheets, the scissors and the wand split the map; how it was split is kept, so the same icon opens it again with its lines
-to change them, and one tap goes from the map to the sheets and back. **Split into sheets** shares the whole map out
+to change them, and one tap goes from the map to the sheets and back. **Saved views** (the bookmark) keeps what is shown
+under a name, with places, sheets and page handwriting of its own: as many as wanted, opened with a tap, renamed and
+deleted. They are not still pictures: cards and grids added or changed in the map, in any mode, show in all of them, and a
+new grid takes a free place near its mother; a change to an open view stays in it. **Split into sheets** shares the whole map out
 instead of placing each grid: *By itself* (the wand), each branch kept together on sheets about equally full, as many as needed
 or as many as you say (fewer: smaller grids, to be zoomed into), children at the right first or also below for fuller pages; or *Along lines I draw* (the scissors), over the map on one endless
 page: a stroke across or down makes a line (**Line down** and **Line across** put one there to drag), each numbered area becomes a sheet, a line is dragged to move it and tapped

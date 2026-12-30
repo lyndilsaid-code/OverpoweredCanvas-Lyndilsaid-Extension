@@ -18,9 +18,9 @@ import type { ModuleContext } from "../../core/module";
 import type { I18nKey } from "../../i18n";
 import { logTrace } from "../../core/log";
 import { inPolygon } from "../../geometry/ink";
-import { SCHEMA_KEY, type GridFlow, type GridPagesData, type GridPlace, type PaperSpec, type SheetSide, type TocArrangement } from "../../data/schema";
+import { SCHEMA_KEY, type GridFlow, type GridPagesData, type GridPlace, type PaperSpec, type SavedGridView, type SheetSide, type TocArrangement } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
-import { canvasDirection, mutate } from "../shared";
+import { canvasDirection, mutate, randomId } from "../shared";
 import { nodeText } from "../canvas-markdown/structure";
 import { plainTitle } from "../../ui/title-text";
 import { MAP_INK_PAGE, pagesHost, SHEET_INK_PAGE } from "../pages/api";
@@ -36,12 +36,13 @@ import { gridOptionsHost } from "../presentation/api";
 import { colorChoices, pickColor, readPresets } from "../presentation/card-menu";
 import { barButtonsHost } from "../bar-buttons/api";
 import { optionsPanel, type PanelChoice } from "../../ui/options-panel";
+import { TextPromptModal } from "../../ui/text-prompt";
 import { arrange, GRID_FLOWS } from "./arrange";
 import { SheetInk } from "./ink";
 import { SplitMode } from "./split-mode";
 import type { Item, Put } from "./split";
 import { renderLookPanel, type GridPagesOptions } from "./look";
-import { A4, OPPOSITE, borderOf, edgeRoute, fitGrid, flatten, mapPath, placeNear, pushClear, scaledConnector, sheetAt, sheetBox, sheetCount, sheetTop, snap, type Box, type GridMode, type Sheet } from "./layout";
+import { A4, OPPOSITE, borderOf, edgeRoute, fitGrid, flatten, mapPath, placeFree, placeNear, pushClear, scaledConnector, sheetAt, sheetBox, sheetCount, sheetTop, snap, type Box, type GridMode, type Sheet } from "./layout";
 import { edgeFar, lengthOf, portsEdge, portsIn, portsOut, Ways, type Port } from "./route";
 
 export type { GridPagesOptions };
@@ -190,6 +191,10 @@ export class GridPagesView {
 	/** All of the whole map stays in view while the cards take their size, until it is moved. */
 	private keepFit = false;
 	private flowPanel: HTMLElement | null = null;
+	/** The saved view shown (null: the pages one works on), and the list of them. */
+	private saved: string | null = null;
+	private viewsPanel: HTMLElement | null = null;
+	private deleting = "";
 	/** What is shown while the map is split into sheets, not kept yet. */
 	private draft: Stored | null = null;
 	/** The zoom the pen's width was fixed at (null: as wide on screen at every zoom). */
@@ -282,10 +287,15 @@ export class GridPagesView {
 
 	/** The first card, the grid in use, the zoom and the part looked at. */
 	place(): Record<string, unknown> {
-		return { start: this.start ?? "", grid: this.active, zoom: this.zoom, x: this.cam.x, y: this.cam.y, sheet: this.turned, whole: this.whole };
+		return { start: this.start ?? "", grid: this.active, zoom: this.zoom, x: this.cam.x, y: this.cam.y, sheet: this.turned, whole: this.whole, view: this.saved ?? "" };
 	}
 
 	showPlace(p: Record<string, unknown>): void {
+		const view = textIn(p.view);
+		if (view && this.savedViews().some((v) => v.id === view)) {
+			this.saved = view;
+			this.render();
+		}
 		const grid = textIn(p.grid);
 		if (grid && this.views.has(grid)) this.activate(grid);
 		const zoom = numberIn(p.zoom, ZOOM_MIN, ZOOM_DEEP);
@@ -311,8 +321,32 @@ export class GridPagesView {
 
 	// ---------- data ----------
 
+	private savedViews(): SavedGridView[] {
+		return this.ctx.data.root(this.canvas).get().gridPages?.saved ?? [];
+	}
+
+	/** The pages shown: those one works on, or a saved view's own. */
 	private data(): GridPagesData {
+		const own = this.saved && this.savedViews().find((v) => v.id === this.saved);
+		if (own) return own;
+		this.saved = null;
 		return this.ctx.data.root(this.canvas).get().gridPages ?? { grids: {} };
+	}
+
+	/** Writes them back where they are from. */
+	private write(next: GridPagesData): void {
+		const root = this.ctx.data.root(this.canvas);
+		const all = root.get().gridPages ?? { grids: {} };
+		const { saved: _none, ...own } = next;
+		if (this.saved) root.set({ gridPages: { ...all, saved: (all.saved ?? []).map((v) => (v.id === this.saved ? { ...v, ...own } : v)) } });
+		else root.set({ gridPages: { ...own, ...(all.saved ? { saved: all.saved } : {}) } });
+	}
+
+	/** Every grid of the map is shown, also one that came later. */
+	private full(): boolean {
+		if (this.whole) return true;
+		const g = this.draft ?? this.data();
+		return g.all ?? !!g.split;
 	}
 
 	/** What is shown: the sheets, or the whole map on its endless page. */
@@ -330,11 +364,11 @@ export class GridPagesView {
 			const g = this.data();
 			const { grids: _was, ...map } = g.map ?? {};
 			this.keepRoot({ ...g, map: { ...map, ...(Object.keys(next.grids).length ? { grids: next.grids } : {}) } });
-		} else mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ gridPages: next }));
+		} else this.keepRoot(next);
 	}
 
 	private keepRoot(next: GridPagesData): void {
-		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ gridPages: next }));
+		mutate(this.ctx, this.canvas, () => this.write(next));
 	}
 
 	/** The whole map placed by itself: nothing in it was moved by hand yet. */
@@ -346,9 +380,140 @@ export class GridPagesView {
 		return this.data().map?.flow ?? "right";
 	}
 
-	/** Handwriting on the page of the whole map is not that of the sheets. */
+	/** Handwriting on the page of the whole map is not that of the sheets, and each saved view has its own. */
 	private inkPage(): string {
-		return this.whole ? MAP_INK_PAGE : SHEET_INK_PAGE;
+		return inkPageOf(this.whole, this.saved);
+	}
+
+	// ---------- saved views ----------
+
+	/** What is shown, saved under a name: from then on it is that view that is worked on. */
+	saveView(name: string): void {
+		if (this.canvas.readonly || this.splitting) return;
+		if (this.inking) inkHost.api?.stop(this.canvas);
+		const id = randomId();
+		const { saved: _none, ...own } = this.data();
+		const view: SavedGridView = { ...own, id, name, whole: this.whole };
+		const from = this.saved;
+		mutate(this.ctx, this.canvas, () => {
+			const root = this.ctx.data.root(this.canvas);
+			const all = root.get().gridPages ?? { grids: {} };
+			root.set({ gridPages: { ...all, saved: [...(all.saved ?? []), view] } });
+			// Its handwriting is a copy of its own.
+			for (const whole of [false, true]) this.copyInk(inkPageOf(whole, from), inkPageOf(whole, id));
+		});
+		this.saved = id;
+		logTrace("grid pages: view saved", id);
+		this.render();
+		this.fillViews();
+	}
+
+	private copyInk(from: string, to: string): void {
+		const nodes = [...this.canvas.nodes.values()].flatMap((n) => {
+			const extra = this.ctx.data.node(n).get();
+			return extra.kind === "ink" && extra.page === from ? [{ id: randomId(), type: "text" as const, text: nodeText(n.getData()), x: n.x, y: n.y, width: n.width, height: n.height, [SCHEMA_KEY]: { ...extra, page: to } }] : [];
+		});
+		if (nodes.length) this.canvas.importData({ nodes, edges: [] }, false);
+	}
+
+	/** Shows a saved view, or (null) the pages one works on. */
+	openView(id: string | null): void {
+		if (this.splitting || id === this.saved) return;
+		if (this.inking) inkHost.api?.stop(this.canvas);
+		if (this.selecting) this.setSelecting(false);
+		if (this.flowPanel) this.toggleFlows();
+		this.closePicker();
+		this.pending.clear();
+		this.saved = id;
+		const own = id ? this.savedViews().find((v) => v.id === id) : undefined;
+		this.whole = own ? !!own.whole : !Object.keys(this.data().grids).length || this.whole;
+		this.keepFit = this.whole;
+		this.turned = 0;
+		this.render();
+		this.fit(true, 0);
+		this.fillViews();
+	}
+
+	renameView(id: string, name: string): void {
+		this.changeViews((all) => all.map((v) => (v.id === id ? { ...v, name } : v)));
+	}
+
+	deleteView(id: string): void {
+		if (this.saved === id) this.openView(null);
+		this.changeViews((all) => all.filter((v) => v.id !== id));
+		mutate(this.ctx, this.canvas, () => {
+			const pages = [false, true].map((whole) => inkPageOf(whole, id));
+			for (const n of [...this.canvas.nodes.values()]) if (pages.includes(this.ctx.data.node(n).get().page ?? "")) this.canvas.removeNode(n);
+		});
+	}
+
+	private changeViews(change: (all: SavedGridView[]) => SavedGridView[]): void {
+		if (this.canvas.readonly) return;
+		mutate(this.ctx, this.canvas, () => {
+			const root = this.ctx.data.root(this.canvas);
+			const { saved, ...g } = root.get().gridPages ?? { grids: {} };
+			const next = change(saved ?? []);
+			root.set({ gridPages: { ...g, ...(next.length ? { saved: next } : {}) } });
+		});
+		this.deleting = "";
+		this.renderBar();
+		this.fillViews();
+	}
+
+	private toggleViews(): void {
+		if (this.viewsPanel) {
+			this.viewsPanel.remove();
+			this.viewsPanel = null;
+			this.deleting = "";
+		} else {
+			if (this.panel) this.togglePanel();
+			if (this.flowPanel) this.toggleFlows();
+			this.viewsPanel = this.el.createDiv({ cls: "opc-zg-panel opc-gp-panel opc-gp-views-panel" });
+			for (const type of ["pointerdown", "wheel", "contextmenu"]) this.viewsPanel.addEventListener(type, (e) => e.stopPropagation());
+			this.fillViews();
+		}
+		this.renderBar();
+	}
+
+	/** The list: a tap opens one; its name and the bin beside it (tapped twice). */
+	private fillViews(): void {
+		if (!this.viewsPanel) return;
+		const all = this.savedViews();
+		const p = optionsPanel(this.viewsPanel, { title: this.t("gridPages.views"), closeLabel: this.t("gridPages.views.close"), close: () => this.toggleViews() });
+		p.title(this.t(all.length ? "gridPages.views.title" : "gridPages.views.none"), this.t("gridPages.views.info"));
+		const ask = (value: string, run: (name: string) => void) => new TextPromptModal(this.app, this.ctx.t, { title: this.t("gridPages.views.name"), value }, run).open();
+		p.choices([{ id: "view-work", icon: "pencil-ruler", label: this.t("gridPages.views.work"), on: !this.saved, run: () => this.openView(null) }]);
+		for (const v of all) {
+			const row = this.viewsPanel.createDiv({ cls: "opc-gp-view-row", attr: { "data-view": v.id } });
+			const open = row.createEl("button", { cls: "opc-zg-choice opc-gp-view-open", attr: { "aria-pressed": String(v.id === this.saved) } });
+			open.toggleClass("is-active", v.id === this.saved);
+			setIcon(open.createSpan({ cls: "opc-zg-choice-icon" }), v.whole ? "network" : "files");
+			open.createSpan({ text: v.name });
+			p.press(open, () => this.openView(v.id));
+			if (this.canvas.readonly) continue;
+			const small = (cls: string, icon: string, label: string, run: () => void) => {
+				const b = row.createEl("button", { cls: `clickable-icon ${cls}`, attr: { "aria-label": label } });
+				setIcon(b, icon);
+				p.press(b, run);
+				return b;
+			};
+			small("opc-gp-view-name", "pencil", this.t("gridPages.views.rename"), () => ask(v.name, (name) => this.renameView(v.id, name)));
+			const sure = this.deleting === v.id;
+			const bin = small("opc-gp-view-delete", sure ? "check" : "trash-2", this.t(sure ? "gridPages.views.sure" : "gridPages.views.delete"), () => {
+				if (sure) return this.deleteView(v.id);
+				this.deleting = v.id;
+				this.fillViews();
+			});
+			if (sure) {
+				bin.addClass("is-sure");
+				bin.createSpan({ text: this.t("gridPages.views.sure") });
+			}
+		}
+		if (!this.canvas.readonly) {
+			const b = this.viewsPanel.createEl("button", { cls: "mod-cta opc-gp-view-save", text: this.t("gridPages.views.save") });
+			p.press(b, () => ask(this.t("gridPages.views.new", { n: String(all.length + 1) }), (name) => this.saveView(name)));
+		}
+		p.done();
 	}
 
 	/** From the whole map to the sheets and back. */
@@ -387,6 +552,7 @@ export class GridPagesView {
 			this.flowPanel = null;
 		} else {
 			if (this.panel) this.togglePanel();
+			if (this.viewsPanel) this.toggleViews();
 			this.flowPanel = this.el.createDiv({ cls: "opc-zg-panel opc-gp-panel opc-gp-flow-panel" });
 			for (const type of ["pointerdown", "wheel", "contextmenu"]) this.flowPanel.addEventListener(type, (e) => e.stopPropagation());
 			this.fillFlows();
@@ -405,7 +571,7 @@ export class GridPagesView {
 
 	/** Every grid where it is now, before one of them is moved by hand. */
 	private fixed(s: Stored): Stored {
-		if (this.whole && !this.draft) for (const [id, p] of this.placed) if (!s.grids[id]) s.grids[id] = { x: fine(p.x), y: fine(p.y) };
+		if (this.full() && !this.draft) for (const [id, p] of this.placed) if (!s.grids[id]) s.grids[id] = { x: fine(p.x), y: fine(p.y) };
 		return s;
 	}
 
@@ -453,7 +619,7 @@ export class GridPagesView {
 				for (const [id, g] of Object.entries(next.grids)) next.grids[id] = { ...g, y: moved(g.y) };
 				for (const n of this.ink.carriers()) n.moveAndResize({ x: n.x, y: moved(n.y), width: n.width, height: n.height });
 			}
-			this.ctx.data.root(this.canvas).set({ gridPages: next });
+			this.write(next);
 		});
 		this.turned = here;
 		this.paper = to;
@@ -490,6 +656,7 @@ export class GridPagesView {
 
 	/** Grids on the page: the first ones, and every grid placed under one shown (mothers first). */
 	private shown(places: Places): string[] {
+		const full = this.full();
 		const out: string[] = [];
 		const seen = new Set<string>();
 		let level = this.tops;
@@ -499,7 +666,7 @@ export class GridPagesView {
 				if (seen.has(id)) continue;
 				seen.add(id);
 				out.push(id);
-				for (const k of this.kids(id)) if (this.kids(k).length && (this.whole || places[k] || this.pending.has(k))) next.push(k);
+				for (const k of this.kids(id)) if (this.kids(k).length && (full || places[k] || this.pending.has(k))) next.push(k);
 			}
 			level = next;
 		}
@@ -594,6 +761,7 @@ export class GridPagesView {
 			this.panel = null;
 		} else {
 			if (this.flowPanel) this.toggleFlows();
+			if (this.viewsPanel) this.toggleViews();
 			this.panel = this.el.createDiv({ cls: "opc-zg-panel opc-gp-panel" });
 			for (const type of ["pointerdown", "wheel", "contextmenu"]) this.panel.addEventListener(type, (e) => e.stopPropagation());
 			this.fillPanel();
@@ -720,6 +888,7 @@ export class GridPagesView {
 		};
 		const settled = new Map<string, Point>();
 		const auto = this.byItself(grids);
+		const full = this.full();
 		if (auto) this.pending.clear();
 		const held = this.floating.size > 0 || this.sizing.size > 0;
 		const spread = auto && !held ? arrange(ids.map((id) => ({ id, ...sizes.get(id)!, s: 1, ...(this.tops.includes(id) ? {} : { mother: this.mother.get(id)! }) })), this.flow()) : null;
@@ -729,19 +898,21 @@ export class GridPagesView {
 		for (const id of outer) {
 			const n = sizes.get(id)!;
 			const up = this.mother.get(id);
-			const s = this.sizing.get(id) ?? grids[id]?.scale ?? fitGrid(n.w, n.h, (up && !this.tops.includes(id) ? this.outerOf(up, placed, isInside)?.s : undefined) ?? 1, mode, paper);
+			const wish = this.sizing.get(id) ?? grids[id]?.scale ?? fitGrid(n.w, n.h, (up && !this.tops.includes(id) ? this.outerOf(up, placed, isInside)?.s : undefined) ?? 1, mode, paper);
+			// On sheets that keep up with the map, a grid that grew still fits its sheet.
+			const s = full && mode === "sheets" && !this.sizing.has(id) ? fitGrid(n.w, n.h, wish, mode, paper) : wish;
 			const box = { w: n.w * s, h: n.h * s };
 			const float = this.floating.get(id);
 			const own = grids[id];
 			let at: Point;
 			if (float) at = float;
 			else if (auto) at = spread?.get(id) ?? this.placed.get(id) ?? { x: 0, y: 0 };
-			else if (this.pending.has(id) || (this.whole && !own && up && !this.tops.includes(id))) {
+			else if (this.pending.has(id) || (full && !own && up && !this.tops.includes(id))) {
 				const drop = this.pending.get(id);
 				const near = up ? this.outerOf(up, placed, isInside) : undefined;
 				// The grids placed further on in the list are in the way too.
-				const others = outer.flatMap((k) => (k !== id && !placed.has(k) && grids[k] && !this.pending.has(k) ? [{ x: grids[k].x, y: grids[k].y, w: this.placed.get(k)?.w ?? 0, h: this.placed.get(k)?.h ?? 0 }] : []));
-				at = drop ? pushClear({ ...drop, ...box }, [...taken, ...others], mode, paper, s) : placeNear(near ?? { x: paper.margin, y: paper.margin, w: 0, h: 0 }, box, [...taken, ...others], mode, paper, s);
+				const others = outer.flatMap((k) => (k !== id && !placed.has(k) && grids[k] && !this.pending.has(k) ? [{ x: grids[k].x, y: grids[k].y, w: sizes.get(k)!.w * (grids[k].scale ?? 1), h: sizes.get(k)!.h * (grids[k].scale ?? 1) }] : []));
+				at = !drop && full && mode === "sheets" && near ? placeFree(near, box, [...taken, ...others], paper, s) : drop ? pushClear({ ...drop, ...box }, [...taken, ...others], mode, paper, s) : placeNear(near ?? { x: paper.margin, y: paper.margin, w: 0, h: 0 }, box, [...taken, ...others], mode, paper, s);
 				if (this.pending.has(id)) settled.set(id, at);
 			} else if (own) at = this.sizing.has(id) || this.floating.size ? own : pushClear({ x: own.x, y: own.y, ...box }, taken, mode, paper, s);
 			else {
@@ -1263,7 +1434,7 @@ export class GridPagesView {
 	sendTo(id: string, sheet: number): void {
 		const p = this.placed.get(id);
 		if (!p || this.canvas.readonly) return;
-		const s = this.stored();
+		const s = this.fixed(this.stored());
 		const rest = [...this.placed].filter(([k, o]) => k !== id && !o.inside).map(([, o]) => o as Box);
 		const to = pushClear({ x: this.paper.margin, y: sheetTop(sheet, this.paper) + this.paper.margin, w: p.w, h: p.h }, rest, s.mode, this.paper, p.s);
 		const { inside: _in, ...own } = s.grids[id] ?? { x: 0, y: 0 };
@@ -1349,7 +1520,8 @@ export class GridPagesView {
 	private renderBar(): void {
 		const { mode } = this.stored();
 		this.bar.empty();
-		this.bar.createSpan({ cls: "opc-gp-title", text: this.t("gridPages.title") });
+		const named = this.savedViews().find((v) => v.id === this.saved);
+		this.bar.createSpan({ cls: "opc-gp-title", text: named ? named.name : this.t("gridPages.title") });
 		if (this.splitting) {
 			// Only what helps while splitting: the sheets' size, and looking around.
 			const few = this.bar.createDiv({ cls: "opc-gp-tools" });
@@ -1369,6 +1541,7 @@ export class GridPagesView {
 			this.splitButtons(tools);
 			if (Object.keys(this.data().grids).length) this.button(tools, "to-sheets", "files", this.t("gridPages.mySheets"), () => this.showWhole(false));
 		} else this.button(tools, "to-map", "network", this.t("gridPages.wholeMap"), () => this.showWhole(true));
+		this.button(tools, "views", "bookmark", this.t("gridPages.views"), () => this.toggleViews(), !!this.viewsPanel);
 		if (!this.whole) this.button(tools, "mode", mode === "sheets" ? "file-text" : "infinity", this.t(mode === "sheets" ? "gridPages.toEndless" : "gridPages.toSheets"), () => this.save({ ...this.stored(), mode: mode === "sheets" ? "endless" : "sheets" }));
 		if (paperHost.api && !this.canvas.readonly && !this.whole) this.button(tools, "paper", "file-cog", this.t("gridPages.paper"), () => paperHost.api?.pick(this.stored().paper, (spec) => this.setPaper(spec)));
 		if (!this.whole) this.button(tools, "single", "book-open", this.t("gridPages.single"), () => this.toggleSingle(), this.single());
@@ -1379,7 +1552,7 @@ export class GridPagesView {
 			if (!this.whole) {
 				this.button(tools, "place-all", "layout-dashboard", this.t("gridPages.placeAll"), () => this.placeAll());
 				this.splitButtons(tools);
-				this.button(tools, "restart", "eraser", this.t("gridPages.restart"), () => this.save({ ...this.stored(), grids: {} }));
+				this.button(tools, "restart", "eraser", this.t("gridPages.restart"), () => this.save({ ...this.stored(), grids: {}, all: false }));
 			}
 			if (inkHost.api) this.button(tools, "pen", "pen-line", this.t("gridPages.pen"), () => this.toggleInk(), this.inking);
 		}
@@ -1442,9 +1615,9 @@ export class GridPagesView {
 		this.button(tools, "look", "sliders-horizontal", this.t("gridPages.look"), (b) => this.lookMenu(b, id));
 		if (child && !this.whole)
 			this.button(tools, "remove", "x", this.t("gridPages.remove"), () => {
-				const s = this.stored();
+				const s = this.fixed(this.stored());
 				delete s.grids[id];
-				this.save(s);
+				this.save({ ...s, all: false });
 			});
 	}
 
@@ -1473,7 +1646,7 @@ export class GridPagesView {
 	/** On a cell: go to its children's grid, or place it, or (no children yet) add some. */
 	private cellTools(cell: HTMLElement, id: string, children: number): void {
 		// On the whole map every grid is there.
-		const place = this.stored().grids[id] ?? (this.whole ? { x: 0, y: 0 } : undefined);
+		const place = this.stored().grids[id] ?? (this.full() ? { x: 0, y: 0 } : undefined);
 		if (children) {
 			cell.addClass("has-children");
 			if (place?.inside) return;
@@ -1582,6 +1755,7 @@ export class GridPagesView {
 		if (this.dividing) this.setDividing(false);
 		if (this.panel) this.togglePanel();
 		if (this.flowPanel) this.toggleFlows();
+		if (this.viewsPanel) this.toggleViews();
 		this.closePicker();
 		const data = this.data();
 		const last = data.split;
@@ -1663,7 +1837,7 @@ export class GridPagesView {
 			cam: () => this.cam,
 			toPage: (x, y) => this.toPage(x, y),
 			follow: (e, on) => this.follow(e, on),
-			finish: (puts, how) => this.endSplit(puts && put({ ...this.draft!, mode: "sheets", ...(how ? { split: how } : {}) }, puts), before, look),
+			finish: (puts, how) => this.endSplit(puts && put({ ...this.draft!, mode: "sheets", all: true, ...(how ? { split: how } : {}) }, puts), before, look),
 		});
 		this.renderBar();
 	}
@@ -1678,6 +1852,7 @@ export class GridPagesView {
 			return this.render();
 		}
 		this.whole = false;
+		if (this.saved) (next as Partial<SavedGridView>).whole = false;
 		mutate(this.ctx, this.canvas, () => {
 			// Handwriting on the page goes with the grid it was next to.
 			const outer = [...before];
@@ -1687,7 +1862,7 @@ export class GridPagesView {
 				const to = near && next.grids[near[0]];
 				if (near && to) n.moveAndResize({ x: n.x + to.x - near[1].x, y: n.y + to.y - near[1].y, width: n.width, height: n.height });
 			}
-			this.ctx.data.root(this.canvas).set({ gridPages: next });
+			this.write(next);
 		});
 		this.turned = 0;
 		this.render();
@@ -2200,6 +2375,7 @@ export class GridPagesView {
 	};
 }
 
+const inkPageOf = (whole: boolean, view: string | null): string => `${whole ? MAP_INK_PAGE : SHEET_INK_PAGE}${view ? `:${view}` : ""}`;
 const clampScale = (s: number): number => Math.min(100, Math.max(1e-4, s));
 const round = (s: number): number => Number(s.toPrecision(6));
 /** Places are kept finely enough for grids a thousand times smaller than the sheet. */
