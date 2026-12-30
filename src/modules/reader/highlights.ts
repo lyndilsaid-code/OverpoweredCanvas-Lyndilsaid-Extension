@@ -30,8 +30,10 @@ export interface Highlight {
 	 * A small square where an arrow was let go in the empty page (22 Dec): not a highlight, a stop
 	 * on the way. Arrows go on from it, and what they reach is a child of the mother before it.
 	 * Its anchor is "page=N&relay=x,y" (PDF units).
+	 * A "guest" is a highlight of another book (`book`, its path) at the other end of an arrow.
 	 */
-	kind?: "relay";
+	kind?: "relay" | "guest";
+	book?: string;
 }
 
 interface StoreFile {
@@ -64,7 +66,11 @@ export class HighlightStore {
 	constructor(
 		private readonly app: App,
 		readonly book: TFile,
+		private readonly changed: () => void = () => {},
 	) {}
+
+	/** Counts the changes to the highlights and the arrows. */
+	version = 0;
 
 	async load(): Promise<void> {
 		const file = this.app.vault.getAbstractFileByPath(sidecarPath(this.book.path));
@@ -72,14 +78,16 @@ export class HighlightStore {
 		try {
 			const data = JSON.parse(await this.app.vault.read(file)) as Partial<StoreFile>;
 			this.list = Array.isArray(data.highlights) ? data.highlights.filter((h) => h && typeof h.anchor === "string" && typeof h.id === "string") : [];
+			this.list = this.list.filter((h) => h.kind !== "guest" || typeof h.book === "string");
 			for (const h of this.list) {
 				if (h.parent !== undefined && typeof h.parent !== "string") delete h.parent;
 				if (h.style !== undefined && h.style !== "underline") delete h.style;
 				if (h.width !== undefined && !(typeof h.width === "number" && h.width >= 1 && h.width <= 20)) delete h.width;
-				if (h.kind !== undefined && h.kind !== "relay") delete h.kind;
+				if (h.kind !== undefined && h.kind !== "relay" && h.kind !== "guest") delete h.kind;
+				if (h.kind !== "guest") delete h.book;
 			}
 			this.box = Array.isArray(data.box) ? data.box.filter((b) => b && typeof b.color === "string" && !!this.get(b.id)).map((b) => ({ id: b.id, color: b.color })) : [];
-			this.wins = sanitizeWindows(data.windows);
+			this.wins = sanitizeWindows(data.windows).map(({ book: _book, ...w }) => w);
 		} catch {
 			this.list = [];
 		}
@@ -92,7 +100,7 @@ export class HighlightStore {
 
 	setWindows(list: readonly PageWindow[]): void {
 		this.wins = [...list];
-		void this.save();
+		void this.write();
 	}
 
 	/** The arrows kept in the box, in the order they came (those of a highlight deleted since are left out). */
@@ -113,8 +121,42 @@ export class HighlightStore {
 		return this.list.find((h) => h.id === id);
 	}
 
+	/** The highlight of this book at a place (a guest's place is in another book). */
 	byAnchor(anchor: Anchor): Highlight | undefined {
-		return this.list.find((h) => h.anchor === anchor);
+		return this.list.find((h) => h.anchor === anchor && h.kind !== "guest");
+	}
+
+	guest(book: string, anchor: Anchor): Highlight | undefined {
+		return this.list.find((h) => h.kind === "guest" && h.book === book && h.anchor === anchor);
+	}
+
+	/** A highlight of another book, to join with an arrow. */
+	addGuest(p: { book: string; anchor: Anchor; text: string; color: string }): Highlight {
+		const known = this.guest(p.book, p.anchor);
+		if (known) return known;
+		const made: Highlight = { id: Math.random().toString(36).slice(2, 10), kind: "guest", book: p.book, anchor: p.anchor, text: p.text, color: p.color, at: Date.now() };
+		this.list.push(made);
+		void this.save();
+		return made;
+	}
+
+	/** Guests no arrow joins any more go. */
+	dropLoneGuests(): void {
+		const kept = this.list.filter((h) => h.kind !== "guest" || this.parentOf(h.id) || this.list.some((q) => q.parent === h.id));
+		if (kept.length === this.list.length) return;
+		this.list = kept;
+		void this.save();
+	}
+
+	renameGuests(from: string, to: string): void {
+		let n = 0;
+		for (const h of this.list) if (h.book === from) (h.book = to), n++;
+		if (n) void this.save();
+	}
+
+	/** Everything changed so far is in the file. */
+	settled(): Promise<void> {
+		return this.writing.catch(() => undefined);
 	}
 
 	add(h: Omit<Highlight, "id" | "at">): Highlight {
@@ -220,6 +262,12 @@ export class HighlightStore {
 	}
 
 	private save(): Promise<void> {
+		this.version++;
+		this.changed();
+		return this.write();
+	}
+
+	private write(): Promise<void> {
 		const text = JSON.stringify({ version: 1, highlights: this.list, ...(this.box.length ? { box: this.box } : {}), ...(this.wins.length ? { windows: this.wins } : {}) } satisfies StoreFile, null, "\t");
 		this.writing = this.writing.then(async () => {
 			const path = normalizePath(sidecarPath(this.book.path));

@@ -16,11 +16,12 @@ import { NumberPromptModal } from "../../ui/number-prompt";
 import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { FontPickerModal, familyCss } from "../text-align/fonts";
 import { EpubSurface, type EpubLook } from "./epub-surface";
-import { HighlightStore, type Highlight, type Reference, type References } from "./highlights";
+import { SIDECAR_SUFFIX, type Highlight, type HighlightStore, type Reference, type References } from "./highlights";
 import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, selectionUnion, selectionsOverlap, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
-import { PdfSurface } from "./pdf-surface";
-import { PageWindows, type PageWindow } from "./page-windows";
+import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
+import type { Books } from "./books";
+import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { ArrowBox, colorApart, type BoxLook } from "./arrow-box";
@@ -34,10 +35,25 @@ export const READER_VIEW = "opc-reader";
 /** What a press on the book does: read (select, hold to drag), a window on a part of the page, an area or a picture, the lasso, the highlighter, arrows. */
 type Mode = "read" | "window" | "area" | "lasso" | "mark" | "under" | "arrow";
 
-/** What Undo takes back: a highlight (or the color it had), or arrows (with the mother each child had). */
-type Made = { id: string; color?: string } | { arrows: { id: string; parent: string | null }[] } | { snapshot: Highlight[] };
+/** What Undo takes back: a highlight (or the color it had), arrows (with the mother each child had), or all as it was in some books. */
+type Made = { store: HighlightStore; id: string; color?: string } | { store: HighlightStore; arrows: { id: string; parent: string | null }[] } | { back: { store: HighlightStore; list: Highlight[] }[]; nest?: { store: HighlightStore; id: string } };
+
+/** A book on screen: the one open here, or that of a window kept from another PDF. */
+interface Book {
+	file: TFile;
+	store: HighlightStore;
+	/** The notes and cards that link to its places. */
+	refs: Map<Anchor, Reference[]>;
+}
+interface Guest extends Book {
+	doc: PdfDoc;
+}
 
 type Caret = { node: Node; offset: number };
+
+/** A book's name from its path. */
+const bookName = (path: string) => (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
+const short = (name: string) => (name.length > 16 ? `${name.slice(0, 15).trimEnd()}…` : name);
 
 /** The text position under a point. */
 function caretAt(x: number, y: number): Caret | null {
@@ -57,6 +73,9 @@ const POS_KEY = "opc-reader-pos:";
 export interface ReaderHost {
 	ctx: ModuleContext<ReaderSettings>;
 	refs: References;
+	books: Books;
+	/** A place in a book, in its own tab. */
+	openPlace(book: TFile, subpath: string): void;
 	openLibrary(leaf: WorkspaceLeaf, folder?: string): void;
 	openReference(ref: Reference, from: WorkspaceLeaf): void;
 }
@@ -70,6 +89,7 @@ const FONTS: { id: string; label: I18nKey; css: string }[] = [
 
 interface Entry {
 	key: string;
+	book: Book;
 	anchor: Anchor;
 	color: string;
 	own: Highlight | null;
@@ -105,8 +125,14 @@ interface Press {
 
 export class ReaderView extends FileView {
 	surface: Surface | null = null;
-	private store: HighlightStore | null = null;
-	private refs = new Map<Anchor, Reference[]>();
+	private main: Book | null = null;
+	/** The other books whose windows are open here, by path ("loading": being opened, null: could not be). */
+	private guests = new Map<string, Guest | "loading" | null>();
+	private guestOf = new WeakMap<Surface, Guest>();
+	private sweepTimer = 0;
+	private drawTimer = 0;
+	/** The highlights as they were drawn last (the change count of each book). */
+	private drawnAt = "";
 	private picked = new Set<string>();
 	private mode: Mode = "read";
 	private pending: string | null = null;
@@ -157,6 +183,11 @@ export class ReaderView extends FileView {
 	override onunload(): void {
 		this.setFull(false);
 		super.onunload();
+	}
+
+	/** The highlights of the book open here. */
+	private get store(): HighlightStore | null {
+		return this.main?.store ?? null;
 	}
 
 	private get ctx() {
@@ -226,8 +257,8 @@ export class ReaderView extends FileView {
 		this.made = [];
 		this.picked.clear();
 		this.mode = "read";
-		this.store = new HighlightStore(this.app, file);
-		await this.store.load();
+		this.main = { file, store: await this.host.books.use(file), refs: new Map() };
+		this.cleanups.push(this.host.books.onChange((store) => this.changedElsewhere(store)));
 		const surface: Surface =
 			file.extension === "pdf"
 				? new PdfSurface(this.app, file, this.stage)
@@ -244,6 +275,7 @@ export class ReaderView extends FileView {
 			this.updateScrub();
 			this.savePositionSoon();
 		};
+		surface.onAway = (book, anchor) => this.goPlace(book, anchor);
 		this.renderBar();
 		this.renderPanel();
 		try {
@@ -294,7 +326,12 @@ export class ReaderView extends FileView {
 		window.clearTimeout(this.refsTimer);
 		this.surface?.destroy();
 		this.surface = null;
-		this.store = null;
+		window.clearTimeout(this.sweepTimer);
+		window.clearTimeout(this.drawTimer);
+		for (const path of [...this.guests.keys()]) this.dropGuest(path);
+		this.guests.clear();
+		if (this.main) this.host.books.leave(this.main.store);
+		this.main = null;
 		this.loaded = false;
 		this.contentEl.empty();
 	}
@@ -486,7 +523,7 @@ export class ReaderView extends FileView {
 			this.surface.fingerSwipe = mode !== "read" && (this.ctx.settings.fingers === "scroll" || mode === "arrow");
 		}
 		// Arrows exist on screen only while their button is on: nothing is drawn or kept otherwise.
-		for (const s of this.surfaces()) s.showArrows(mode === "arrow" ? this.arrowList() : null, mode === "arrow" ? this.squareList() : []);
+		for (const s of this.surfaces()) s.showArrows(mode === "arrow" ? this.arrowList(this.bookOf(s)) : null, mode === "arrow" ? this.squareList(this.bookOf(s)) : []);
 		if (mode !== "read") {
 			document.getSelection()?.removeAllRanges();
 			this.selBar.hide();
@@ -612,7 +649,7 @@ export class ReaderView extends FileView {
 			this.box?.render();
 			if (next.box.open !== prev.box.open) this.renderBar();
 		}
-		if (next.windowEdge !== prev.windowEdge || next.windowList !== prev.windowList) {
+		if (next.windowEdge !== prev.windowEdge || next.windowList !== prev.windowList || next.windowsKept !== prev.windowsKept) {
 			this.windows?.render();
 			if (next.windowList.open !== prev.windowList.open) this.renderBar();
 		}
@@ -642,31 +679,76 @@ export class ReaderView extends FileView {
 	}
 
 	async refreshRefs(): Promise<void> {
-		if (!this.file) return;
-		this.refs = await this.host.refs.of(this.file);
+		for (const b of this.books()) b.refs = await this.host.refs.of(b.file);
 		this.redrawHighlights();
 	}
 
-	private entries(): Entry[] {
+	/** The book open here, then those of the windows from other books. */
+	private books(): Book[] {
+		return [...(this.main ? [this.main] : []), ...[...this.guests.values()].filter((g): g is Guest => !!g && g !== "loading")];
+	}
+
+	private bookOf(s: Surface | null): Book | null {
+		return (s && this.guestOf.get(s)) ?? this.main;
+	}
+
+	/** The book with this highlight or square. */
+	private holder(id: string): Book | null {
+		return this.books().find((b) => b.store.get(id)) ?? null;
+	}
+
+	/** Changed in another tab, or by an arrow that goes from book to book: drawn again, once. */
+	private changedElsewhere(store: HighlightStore): void {
+		if (!this.books().some((b) => b.store === store)) return;
+		window.clearTimeout(this.drawTimer);
+		this.drawTimer = window.setTimeout(() => {
+			if (this.loaded && this.drawnAt !== this.versions()) this.redrawHighlights();
+		}, 40);
+	}
+
+	private versions(): string {
+		return this.books().map((b) => `${b.file.path}:${b.store.version}`).join("|");
+	}
+
+	/** A place in a book: here when it is the one open, else in its own tab. */
+	private goPlace(path: string, anchor: Anchor): void {
+		if (path === this.file?.path) return void this.surface?.goTo(anchor);
+		const book = this.app.vault.getAbstractFileByPath(path);
+		if (book instanceof TFileClass) this.host.openPlace(book, `#${anchor}`);
+		else new Notice(this.t("reader.window.bookGone", { name: bookName(path) }));
+	}
+
+	/** The place of a highlight of a store (a guest's is in another book). */
+	private goHighlight(b: Book, h: Highlight): void {
+		this.goPlace(h.book ?? b.file.path, h.anchor);
+	}
+
+	/** Every highlight on screen or in the list, of all the books here. */
+	private allEntries(): Entry[] {
+		return this.books().flatMap((b) => this.entries(b));
+	}
+
+	private entries(book = this.main): Entry[] {
 		const out: Entry[] = [];
-		const own = this.store?.all() ?? [];
+		if (!book) return out;
+		const own = book.store.all();
 		const seen = new Set<Anchor>();
 		for (const h of own) {
-			// Squares on an arrow's way are not highlights.
-			if (h.kind === "relay") continue;
+			// Squares on an arrow's way are not highlights, and guests are highlights of another book.
+			if (h.kind) continue;
 			seen.add(h.anchor);
-			out.push({ key: h.id, anchor: h.anchor, color: h.color, own: h, refs: this.refs.get(h.anchor) ?? [] });
+			out.push({ key: h.id, book, anchor: h.anchor, color: h.color, own: h, refs: book.refs.get(h.anchor) ?? [] });
 		}
-		for (const [anchor, refs] of this.refs) {
+		for (const [anchor, refs] of book.refs) {
 			if (seen.has(anchor)) continue;
-			out.push({ key: `ref:${anchor}`, anchor, color: refs.find((r) => r.color)?.color ?? this.ctx.settings.colors[0] ?? "#ffd43b", own: null, refs });
+			out.push({ key: book === this.main ? `ref:${anchor}` : `ref:${book.file.path}:${anchor}`, book, anchor, color: refs.find((r) => r.color)?.color ?? this.ctx.settings.colors[0] ?? "#ffd43b", own: null, refs });
 		}
 		const s = this.surface;
 		return s ? out.sort((a, b) => s.order(a.anchor) - s.order(b.anchor)) : out;
 	}
 
 	private entry(key: string): Entry | undefined {
-		return this.entries().find((e) => e.key === key);
+		return this.allEntries().find((e) => e.key === key);
 	}
 
 	/** The book, and the windows on its pages. */
@@ -690,35 +772,41 @@ export class ReaderView extends FileView {
 	}
 
 	/** Draws the highlights (and the arrows, while they are on) of one surface. */
-	private paint(s: Surface, list = this.shownList()): void {
-		if (this.mode === "arrow") s.showArrows(this.arrowList(), this.squareList());
-		s.show(list);
+	private paint(s: Surface, list?: ShownHighlight[]): void {
+		const book = this.bookOf(s);
+		if (this.mode === "arrow") s.showArrows(this.arrowList(book), this.squareList(book));
+		s.show(list ?? this.shownList(book));
 	}
 
-	private shownList(): ShownHighlight[] {
-		const store = this.store;
+	private shownList(book: Book | null): ShownHighlight[] {
+		const store = book?.store;
 		// An underline joined by an arrow (one that starts or ends at it) turns grey (19 Dec).
 		const arrowed = new Set<string>();
 		for (const h of store?.all() ?? []) if (h.parent && store?.get(h.parent)) arrowed.add(h.id).add(h.parent);
-		return this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", width: e.own?.width, arrowed: arrowed.has(e.key) }));
+		return this.entries(book).map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", width: e.own?.width, arrowed: arrowed.has(e.key) }));
 	}
 
 	private redrawHighlights(): void {
 		if (!this.surface) return;
-		const list = this.shownList();
-		for (const s of this.surfaces()) this.paint(s, list);
+		this.drawnAt = this.versions();
+		const lists = new Map<Book | null, ShownHighlight[]>();
+		for (const s of this.surfaces()) {
+			const book = this.bookOf(s);
+			if (!lists.has(book)) lists.set(book, this.shownList(book));
+			this.paint(s, lists.get(book));
+		}
 		this.renderPanel();
 		this.renderPickBar();
 		this.box?.render();
 	}
 
 	private textOf(e: Entry): string {
-		return e.own?.text ?? this.surface?.textOf(e.anchor) ?? "";
+		return e.own?.text ?? this.surfaces().find((s) => this.bookOf(s) === e.book)?.textOf(e.anchor) ?? "";
 	}
 
 	/** The link (with the words) a highlight becomes in a note or a card. */
 	private linkOf(e: Entry): string {
-		const file = this.file!;
+		const file = e.book.file;
 		const linktext = this.app.metadataCache.fileToLinktext(file, "", false);
 		const s = this.ctx.settings;
 		const link = placeLink(linktext, e.anchor, this.textOf(e), e.color, { icon: s.icon, position: s.position, withColor: s.withColor });
@@ -728,12 +816,12 @@ export class ReaderView extends FileView {
 	}
 
 	private create(anchor: Anchor, text: string, color: string, image?: string, style?: "underline", width?: number): Entry | null {
-		const store = this.store;
+		const store = this.bookOf(this.act)?.store;
 		if (!store) return null;
 		const before = store.byAnchor(anchor);
 		const was = before ? before.color : undefined;
 		const h = store.add({ anchor, text, color, ...(image ? { image } : {}), style, ...(width ? { width } : {}) });
-		this.pushMade(before ? { id: h.id, color: was } : { id: h.id });
+		this.pushMade(before ? { store, id: h.id, color: was } : { store, id: h.id });
 		// Saved only when it changes (each save writes all the settings).
 		// An automatic color is never kept as the chosen one.
 		const isAuto = (AUTO_COLORS as readonly string[]).includes(color) || (UNDER_COLORS as readonly string[]).includes(color);
@@ -741,7 +829,7 @@ export class ReaderView extends FileView {
 		else if (this.ctx.settings.lastColor !== color) void this.ctx.updateSettings({ lastColor: color });
 		const t0 = performance.now();
 		this.redrawHighlights();
-		logTrace("reader: highlight made", `${this.store?.all().length ?? 0} in this book`, `drawn again in ${Math.round(performance.now() - t0)} ms`);
+		logTrace("reader: highlight made", `${store.all().length} in this book`, `drawn again in ${Math.round(performance.now() - t0)} ms`);
 		const e = this.entry(h.id) ?? null;
 		// While a drawer is open, new highlights go into it (setting).
 		if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
@@ -756,15 +844,16 @@ export class ReaderView extends FileView {
 	 */
 	private mergeInto(place: SelectionPlace, under: boolean): boolean {
 		const s = this.act;
-		const store = this.store;
+		const book = this.bookOf(s);
+		const store = book?.store;
 		const page = anchorPage(place.anchor);
 		const sel = anchorSelection(place.anchor);
 		if (!(s instanceof PdfSurface) || !store || !page || !sel) return false;
 		const free = (h: Highlight) => !h.parent && !store.childrenOf(h.id).length;
 		const over = store.all().filter((h) => {
-			if (h.kind === "relay" || (h.style === "underline") !== under || anchorPage(h.anchor) !== page) return false;
+			if (h.kind || (h.style === "underline") !== under || anchorPage(h.anchor) !== page) return false;
 			const hs = anchorSelection(h.anchor);
-			return !!hs && selectionsOverlap(hs, sel) && !(this.refs.get(h.anchor)?.length);
+			return !!hs && selectionsOverlap(hs, sel) && !(book.refs.get(h.anchor)?.length);
 		});
 		const keeper = over.find((h) => !free(h)) ?? over[0];
 		if (!keeper) return false;
@@ -779,11 +868,11 @@ export class ReaderView extends FileView {
 			this.picked.delete(h.id);
 		}
 		store.reanchor(keeper.id, grown.anchor, grown.text);
-		this.pushMade({ snapshot: before });
+		this.pushMade({ back: [{ store, list: before }] });
 		logTrace("reader: highlight grown", `${swallowed.length + 1} joined`, grown.anchor);
 		this.redrawHighlights();
 		// The drawer's copies follow: the old places leave it, the grown one comes in (setting).
-		void this.takeBackFromDrawer(old).then(() => {
+		void this.takeBackFromDrawer(book.file, old).then(() => {
 			const e = this.entry(keeper.id);
 			if (e && this.ctx.settings.toDrawer && drawerHost.available && drawerHost.isOpen()) drawerHost.add(this.linkOf(e));
 		});
@@ -799,12 +888,12 @@ export class ReaderView extends FileView {
 	 */
 	private colorFor(anchor: Anchor, auto = this.ctx.settings.autoColor, palette: readonly string[] = AUTO_COLORS): string {
 		if (!auto) return this.ctx.settings.lastColor;
-		const s = this.surface;
+		const s = this.act;
 		if (!s) return pickAutoColor(null, null, this.lastAuto, palette);
 		const at = s.order(anchor);
 		let prev: { o: number; c: string } | null = null;
 		let next: { o: number; c: string } | null = null;
-		for (const e of this.entries()) {
+		for (const e of this.entries(this.bookOf(s))) {
 			if (e.anchor === anchor) continue;
 			const o = s.order(e.anchor);
 			if (o <= at && (!prev || o > prev.o)) prev = { o, c: e.color };
@@ -823,31 +912,32 @@ export class ReaderView extends FileView {
 	private undoHighlight(): void {
 		const last = this.made.pop();
 		this.bar.querySelector(".opc-reader-undo")?.toggleClass("is-disabled", !this.made.length);
-		if (!last || !this.store) return;
-		if ("snapshot" in last) {
-			this.store.restore(last.snapshot);
+		if (!last) return;
+		if ("back" in last) {
+			for (const b of last.back) b.store.restore(b.list);
+			if (last.nest) void this.nestInDrawer(last.nest.store, last.nest.id);
 			this.redrawHighlights();
 			return;
 		}
 		if ("arrows" in last) {
-			const store = this.store;
+			const store = last.store;
 			const back = last.arrows.filter((a) => store.get(a.id) && (!a.parent || store.get(a.parent)));
 			if (!back.length) return this.undoHighlight();
 			for (const a of back) {
 				store.setParent(a.id, a.parent);
-				void this.nestInDrawer(a.id);
+				void this.nestInDrawer(store, a.id);
 			}
 			this.redrawHighlights();
 			return;
 		}
-		const h = this.store.get(last.id);
+		const h = last.store.get(last.id);
 		if (!h) return this.undoHighlight();
-		if (last.color !== undefined) this.store.update(h.id, { color: last.color });
+		if (last.color !== undefined) last.store.update(h.id, { color: last.color });
 		else {
-			this.store.remove(h.id);
+			last.store.remove(h.id);
 			this.picked.delete(h.id);
 			// The drawer took it at once (setting): it leaves the drawer too, or its link keeps it marked.
-			void this.takeBackFromDrawer([h.anchor]);
+			void this.takeBackFromDrawer(last.store.book, [h.anchor]);
 		}
 		this.redrawHighlights();
 	}
@@ -856,9 +946,8 @@ export class ReaderView extends FileView {
 	 * Removes the drawer entries that link to these places of this book. The drawer is a scratch
 	 * list: a highlight taken back must not stay marked because the drawer got a copy of it.
 	 */
-	private async takeBackFromDrawer(anchors: readonly Anchor[]): Promise<number> {
-		const file = this.file;
-		if (!file || !anchors.length || !drawerHost.available) return 0;
+	private async takeBackFromDrawer(file: TFile, anchors: readonly Anchor[]): Promise<number> {
+		if (!anchors.length || !drawerHost.available) return 0;
 		const n = await drawerHost.removeMatching((text) => findPlaceLinks(text).some((l) => anchors.includes(l.anchor) && this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file));
 		if (n) {
 			// The notes' links are read again once the drawer note is saved.
@@ -872,13 +961,13 @@ export class ReaderView extends FileView {
 	private deleteHighlights(keys: readonly string[]): void {
 		const list = keys.map((k) => this.entry(k)).filter((e): e is Entry => !!e?.own);
 		for (const e of list) {
-			this.store?.remove(e.own!.id);
+			e.book.store.remove(e.own!.id);
 			this.picked.delete(e.key);
 		}
 		this.redrawHighlights();
 		// Copies in the drawer go too; only links from other notes keep a place marked.
-		void this.takeBackFromDrawer(list.map((e) => e.anchor)).then(() => {
-			const kept = list.filter((e) => this.entries().some((x) => x.anchor === e.anchor && x.refs.length));
+		void Promise.all([...new Set(list.map((e) => e.book))].map((b) => this.takeBackFromDrawer(b.file, list.filter((e) => e.book === b).map((e) => e.anchor)))).then(() => {
+			const kept = list.filter((e) => this.entries(e.book).some((x) => x.anchor === e.anchor && x.refs.length));
 			if (kept.length) new Notice(this.t("reader.deleteLinked"));
 			else if (list.length > 1) new Notice(this.t("reader.deleted", { n: list.length }));
 		});
@@ -913,14 +1002,17 @@ export class ReaderView extends FileView {
 	// ---------- arrows between highlights ----------
 
 	/** The arrows to draw: one from each mother to each of its children. */
-	private arrowList(): ShownArrow[] {
-		const store = this.store;
+	private arrowList(book: Book | null): ShownArrow[] {
+		const store = book?.store;
 		const s = this.surface;
 		if (!store || !s) return [];
-		const label = (a: Anchor) => {
-			const page = anchorPage(a);
-			return page ? this.t("reader.pageN", { n: page }) : "↗";
+		const label = (h: Highlight) => {
+			const page = anchorPage(h.anchor);
+			const at = page ? this.t("reader.pageN", { n: page }) : "↗";
+			return h.book ? `${short(bookName(h.book))} · ${at}` : at;
 		};
+		// (Another book is after the page of a mother here, before that of a child here.)
+		const order = (h: Highlight, away: number) => (h.book ? away : s.order(h.anchor));
 		const boxed = new Map(store.boxed().map((b) => [b.id, b.color]));
 		const out: ShownArrow[] = [];
 		for (const h of store.all()) {
@@ -928,14 +1020,14 @@ export class ReaderView extends FileView {
 			if (!m) continue;
 			// Arrows out of a square keep the color of the mother before it.
 			const real = m.kind === "relay" ? store.get(store.motherOf(m.id) ?? "") ?? m : m;
-			out.push({ key: h.id, from: m.id, to: h.id, color: boxed.get(real.id) ?? real.color, fromAnchor: m.anchor, toAnchor: h.anchor, fromLabel: label(m.anchor), toLabel: label(h.anchor), fromOrder: s.order(m.anchor), toOrder: s.order(h.anchor) });
+			out.push({ key: h.id, from: m.id, to: h.id, color: boxed.get(real.id) ?? real.color, fromAnchor: m.anchor, toAnchor: h.anchor, fromLabel: label(m), toLabel: label(h), fromOrder: order(m, -Infinity), toOrder: order(h, Infinity), fromBook: m.book, toBook: h.book });
 		}
 		return out;
 	}
 
 	/** The squares on the arrows' way. */
-	private squareList(): ShownSquare[] {
-		const store = this.store;
+	private squareList(book: Book | null): ShownSquare[] {
+		const store = book?.store;
 		if (!store) return [];
 		const boxed = new Map(store.boxed().map((b) => [b.id, b.color]));
 		return store.all().filter((h) => h.kind === "relay").map((h) => {
@@ -947,61 +1039,85 @@ export class ReaderView extends FileView {
 	/** The highlight of a key as one of this book's own (a place only linked from a note becomes one). */
 	private ownOf(key: string): Highlight | null {
 		const e = this.entry(key);
-		if (!e || !this.store) return null;
-		return e.own ?? this.store.add({ anchor: e.anchor, text: this.textOf(e), color: e.color });
+		if (!e) return null;
+		return e.own ?? e.book.store.add({ anchor: e.anchor, text: this.textOf(e), color: e.color });
 	}
 
 	/** An arrow from `fromKey` (the mother) to `toKey` (the child). A highlight has one mother: a new arrow replaces the old one. */
 	private linkArrow(fromKey: string, toKey: string): void {
-		const store = this.store;
+		const home = this.holder(fromKey) ?? this.entry(fromKey)?.book;
+		const away = this.entry(toKey)?.book;
+		const store = home?.store;
 		// From a square: the square is the mother on the way (the real one is before it).
 		const relay = store?.get(fromKey);
 		const mother = relay?.kind === "relay" ? relay : this.ownOf(fromKey);
 		const child = this.ownOf(toKey);
-		if (!store || !mother || !child || mother.id === child.id) return;
+		if (!store || !mother || !child || !away || mother.id === child.id) return;
+		if (away !== home) return this.linkBooks(store, mother.id, away.store, child);
 		const before = store.parentOf(child.id) ?? null;
 		if (before === mother.id) return;
 		if (!store.setParent(child.id, mother.id)) return void new Notice(this.t("reader.arrows.loop"));
-		this.pushMade({ arrows: [{ id: child.id, parent: before }] });
+		this.pushMade({ store, arrows: [{ id: child.id, parent: before }] });
 		if (before) new Notice(this.t("reader.arrows.replaced"));
 		logTrace("reader: arrow drawn", `${store.all().filter((h) => h.parent).length} arrows in this book`, before ? "replaced the old mother" : "new");
-		void this.nestInDrawer(child.id);
+		void this.nestInDrawer(store, child.id);
+		this.redrawHighlights();
+	}
+
+	/**
+	 * An arrow to a highlight of another book: made in the mother's book, with the child as a guest.
+	 * The child's book gets its half by itself (see Books), and there the child has this mother only.
+	 */
+	private linkBooks(store: HighlightStore, mother: string, other: HighlightStore, child: Highlight): void {
+		const back = [store, other].map((s) => ({ store: s, list: s.snapshot() }));
+		const had = other.motherOf(child.id);
+		const guest = store.addGuest({ book: other.book.path, anchor: child.anchor, text: child.text, color: child.color });
+		if (store.parentOf(guest.id) === mother) return;
+		if (!store.setParent(guest.id, mother)) {
+			store.dropLoneGuests();
+			return void new Notice(this.t("reader.arrows.loop"));
+		}
+		this.pushMade({ back, nest: { store: other, id: child.id } });
+		if (had) new Notice(this.t("reader.arrows.replaced"));
+		logTrace("reader: arrow drawn", "between two books", had ? "replaced the old mother" : "new");
+		void this.nestInDrawer(store, guest.id);
 		this.redrawHighlights();
 	}
 
 	/** Removes the arrows to these children (Undo puts them back). */
 	private unlinkArrows(ids: readonly string[]): void {
-		const store = this.store;
+		const store = this.holder(ids[0] ?? "")?.store;
 		if (!store) return;
+		// (A mother in another book leaves with its last arrow: all as it was comes back.)
+		const list = store.snapshot();
 		const gone = ids.map((id) => ({ id, parent: store.parentOf(id) ?? null })).filter((a) => a.parent);
 		if (!gone.length) return;
 		for (const a of gone) {
 			store.setParent(a.id, null);
-			void this.nestInDrawer(a.id);
+			void this.nestInDrawer(store, a.id);
 		}
-		this.pushMade({ arrows: gone });
+		this.pushMade(gone.some((a) => list.some((h) => h.id === a.parent && h.book)) ? { back: [{ store, list }], nest: { store, id: gone[0]!.id } } : { store, arrows: gone });
 		logTrace("reader: arrows erased", `${gone.length}`);
 		this.redrawHighlights();
 	}
 
-	/** A test for drawer entries that hold the link to this place of this book. */
-	private linksTo(anchor: Anchor): (text: string) => boolean {
-		const file = this.file;
-		return (text) => !!file && findPlaceLinks(text).some((l) => l.anchor === anchor && this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file);
+	/** A test for drawer entries that hold the link to this highlight. */
+	private linksTo(store: HighlightStore, h: Highlight): (text: string) => boolean {
+		const path = h.book ?? store.book.path;
+		return (text) => findPlaceLinks(text).some((l) => l.anchor === h.anchor && this.app.metadataCache.getFirstLinkpathDest(l.target, path)?.path === path);
 	}
 
 	/**
 	 * The drawer follows the arrows: a child's entry goes under its mother's entry (or back to the
 	 * top level when it has none), when both are in a drawer.
 	 */
-	private async nestInDrawer(childId: string): Promise<void> {
-		const store = this.store;
-		const child = store?.get(childId);
-		if (!store || !child || !drawerHost.available) return;
+	private async nestInDrawer(store: HighlightStore, childId: string): Promise<void> {
+		const child = store.get(childId);
+		if (!child || !drawerHost.available) return;
 		if (child.kind === "relay") return;
 		const motherId = store.motherOf(childId);
 		const mother = motherId ? store.get(motherId) : undefined;
-		const n = await drawerHost.nest(this.linksTo(child.anchor), mother ? this.linksTo(mother.anchor) : null);
+		const n = await drawerHost.nest(this.linksTo(store, child), mother ? this.linksTo(store, mother) : null);
 		if (n) logTrace("reader: drawer follows arrow", mother ? "child under its mother" : "child back to the top");
 	}
 
@@ -1010,20 +1126,27 @@ export class ReaderView extends FileView {
 	 * children under it, each with its own link, so a map or a canvas gets them as branches.
 	 */
 	private blocksOf(list: readonly Entry[]): { texts: string[]; tree: boolean } {
-		const store = this.store;
-		const all = new Map(this.entries().map((e) => [e.key, e]));
+		const all = new Map(this.allEntries().map((e) => [e.key, e]));
+		// Highlights of other books at the end of an arrow: their links name their own book.
+		for (const b of this.books())
+			for (const h of b.store.all()) {
+				const file = h.book ? this.app.vault.getAbstractFileByPath(h.book) : null;
+				if (file instanceof TFileClass) all.set(h.id, { key: h.id, book: { ...b, file }, anchor: h.anchor, color: h.color, own: h, refs: [] });
+			}
 		const s = this.surface;
+		const order = (h: Highlight) => (h.book ? Infinity : (s?.order(h.anchor) ?? 0));
 		const kids = (id: string) => {
-			const k = store?.kidsOf(id) ?? [];
-			return (s ? [...k].sort((a, b) => s.order(a.anchor) - s.order(b.anchor)) : k).map((h) => h.id).filter((x) => all.has(x));
+			const k = this.holder(id)?.store.kidsOf(id) ?? [];
+			return [...k].sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b))).map((h) => h.id).filter((x) => all.has(x));
 		};
 		// A child carried with its mother goes once, under her.
 		const keys = new Set(list.map((e) => e.key));
 		const under = (e: Entry) => {
-			let at = e.own ? store?.motherOf(e.own.id) : undefined;
+			const store = e.book.store;
+			let at = e.own ? store.motherOf(e.own.id) : undefined;
 			for (let guard = 0; at && guard < 10_000; guard++) {
 				if (keys.has(at)) return true;
-				at = store?.motherOf(at);
+				at = store.motherOf(at);
 			}
 			return false;
 		};
@@ -1063,22 +1186,44 @@ export class ReaderView extends FileView {
 		});
 	}
 
-	/** The first dropped entry's place in this book becomes the mother of highlight `key`. */
+	/** The first dropped entry's place, in this book or another, becomes the mother of highlight `key`. */
 	private linkFromDrop(items: readonly DropItem[], key: string): boolean {
 		this.lightArrowEnds([]);
-		const file = this.file;
-		const store = this.store;
-		if (!file || !store) return false;
-		const link = findPlaceLinks(items[0]?.text ?? "").find((l) => this.app.metadataCache.getFirstLinkpathDest(l.target, file.path) === file);
-		if (!link) {
+		const target = this.entry(key)?.book;
+		if (!target) return false;
+		const store = target.store;
+		const text = items[0]?.text ?? "";
+		// The highlight's own book first, then any other.
+		const links = findPlaceLinks(text).map((l) => ({ ...l, file: this.app.metadataCache.getFirstLinkpathDest(l.target, target.file.path) }));
+		const link = links.find((l) => l.file?.path === target.file.path) ?? links.find((l) => l.file && /^(pdf|epub)$/i.test(l.file.extension));
+		if (!link?.file) {
 			new Notice(this.t("reader.arrows.otherBook"));
 			return false;
 		}
-		const from = this.entries().find((e) => e.anchor === link.anchor) ?? this.entry(store.add({ anchor: link.anchor, text: this.surface?.textOf(link.anchor) ?? "", color: link.color ?? this.ctx.settings.lastColor }).id);
-		if (!from || from.key === key) return false;
+		const path = link.file.path;
+		const color = link.color ?? this.ctx.settings.lastColor;
 		const child = this.ownOf(key);
 		const before = child ? store.parentOf(child.id) : undefined;
-		this.linkArrow(from.key, key);
+		if (path !== target.file.path) {
+			if (!child) return false;
+			const words = (text.slice(0, link.index) + text.slice(link.index + link.length)).replace(/^\s*(?:[-*+]\s+)?/, "").trim();
+			const list = store.snapshot();
+			const mother = store.addGuest({ book: path, anchor: link.anchor, text: words, color });
+			if (store.parentOf(child.id) === mother.id) return false;
+			if (!store.setParent(child.id, mother.id)) {
+				store.dropLoneGuests();
+				new Notice(this.t("reader.arrows.loop"));
+				return false;
+			}
+			this.pushMade({ back: [{ store, list }], nest: { store, id: child.id } });
+			if (before) new Notice(this.t("reader.arrows.replaced"));
+			void this.nestInDrawer(store, child.id);
+			this.redrawHighlights();
+		} else {
+			const from = this.entries(target).find((e) => e.anchor === link.anchor) ?? this.entry(store.add({ anchor: link.anchor, text: this.surfaces().find((s) => this.bookOf(s) === target)?.textOf(link.anchor) ?? "", color }).id);
+			if (!from || from.key === key) return false;
+			this.linkArrow(from.key, key);
+		}
 		const now = child ? store.parentOf(child.id) : undefined;
 		if (!now || now === before) return false;
 		if (this.mode !== "arrow") new Notice(this.t("reader.arrows.made"));
@@ -1087,14 +1232,15 @@ export class ReaderView extends FileView {
 
 	/** A tap on an arrow: go to either end, or remove it. */
 	private arrowMenu(key: string, x: number, y: number): void {
-		const store = this.store;
+		const book = this.holder(key);
+		const store = book?.store;
 		const child = store?.get(key);
 		const mother = child?.parent ? store?.get(child.parent) : undefined;
-		if (!child || !mother) return;
+		if (!book || !child || !mother) return;
 		const menu = new Menu();
-		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
-		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goChild")).setIcon("arrow-down-right").onClick(() => void this.surface?.goTo(child.anchor)));
-		this.boxMenuItem(menu, mother.kind === "relay" ? (store?.motherOf(mother.id) ?? "") : mother.id);
+		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => this.goHighlight(book, mother)));
+		menu.addItem((it) => it.setTitle(this.t("reader.arrows.goChild")).setIcon("arrow-down-right").onClick(() => this.goHighlight(book, child)));
+		if (!mother.book) this.boxMenuItem(menu, mother.kind === "relay" ? (store?.motherOf(mother.id) ?? "") : mother.id);
 		menu.addSeparator();
 		menu.addItem((it) => it.setTitle(this.t("reader.arrows.remove")).setIcon("trash-2").onClick(() => this.eraseArrows([key])));
 		menu.showAtPosition({ x, y });
@@ -1597,7 +1743,7 @@ export class ReaderView extends FileView {
 				if (key) this.togglePick(key);
 				return;
 			}
-			for (const en of this.entries()) {
+			for (const en of this.entries(this.bookOf(this.act))) {
 				const hit = (this.act?.rectsOf(en.key) ?? []).some((r) => inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly));
 				if (hit) this.picked.add(en.key);
 			}
@@ -1913,7 +2059,7 @@ export class ReaderView extends FileView {
 		if (!a || !s) return;
 		const target = s.highlightAt(x, y);
 		if (target && target !== a.from) return this.linkArrow(a.from, target);
-		const fromSquare = this.store?.get(a.from)?.kind === "relay";
+		const fromSquare = this.holder(a.from)?.store.get(a.from)?.kind === "relay";
 		// A pen held on its square wobbles a little: still a tap there, not a new square.
 		if (fromSquare && s.squareAt(x, y) === a.from) return this.squareTip(a.from, x, y);
 		if (!moved) {
@@ -1927,9 +2073,12 @@ export class ReaderView extends FileView {
 
 	/** A square where an arrow from `from` was let go: arrows from it give children to the same mother. */
 	private makeSquare(from: string, x: number, y: number): void {
-		const store = this.store;
-		const anchor = this.surfaceAt(x, y)?.pointAnchor(x, y);
-		if (!store || !anchor) return;
+		const on = this.surfaceAt(x, y);
+		const book = this.holder(from) ?? this.entry(from)?.book;
+		const store = book?.store;
+		const anchor = on?.pointAnchor(x, y);
+		// (On the empty page of another book there is nothing to go on from.)
+		if (!store || !anchor || this.bookOf(on) !== book) return;
 		const before = store.snapshot();
 		// The square hangs from a highlight of this book (a place only linked from a note becomes one).
 		const mother = store.get(from) ?? this.ownOf(from);
@@ -1940,14 +2089,14 @@ export class ReaderView extends FileView {
 			store.restore(before);
 			return;
 		}
-		this.pushMade({ snapshot: before });
+		this.pushMade({ back: [{ store, list: before }] });
 		logTrace("reader: arrow square made", anchor, `${store.all().filter((h) => h.kind === "relay").length} squares in this book`);
 		this.redrawHighlights();
 	}
 
 	/** Erased arrows and squares (a square's arrows go on from the one before it). Undo puts them back. */
 	private eraseArrows(keys: readonly string[]): void {
-		const store = this.store;
+		const store = this.holder(keys[0] ?? "")?.store;
 		if (!store) return;
 		const before = store.snapshot();
 		const squares = keys.filter((k) => store.get(k)?.kind === "relay");
@@ -1958,8 +2107,8 @@ export class ReaderView extends FileView {
 			else if (store.parentOf(id)) store.setParent(id, null);
 		}
 		for (const id of squares) store.remove(id);
-		this.pushMade({ snapshot: before });
-		for (const id of arrows) if (store.get(id)) void this.nestInDrawer(id);
+		this.pushMade({ back: [{ store, list: before }] });
+		for (const id of arrows) if (store.get(id)) void this.nestInDrawer(store, id);
 		logTrace("reader: arrows erased", `${arrows.length} arrows`, `${squares.length} squares`);
 		this.redrawHighlights();
 	}
@@ -1978,11 +2127,11 @@ export class ReaderView extends FileView {
 			look: () => this.ctx.settings.box,
 			change: (patch) => this.changeBox(patch),
 			items: () => {
-				const all = new Map(this.entries().map((e) => [e.key, e]));
-				return (this.store?.boxed() ?? []).flatMap((b) => {
+				const all = new Map(this.allEntries().map((e) => [e.key, e]));
+				// (With a window of another book open, the arrows kept there too.)
+				return this.books().flatMap((book) => book.store.boxed()).flatMap((b) => {
 					const e = all.get(b.id);
-					const page = e ? anchorPage(e.anchor) : null;
-					return e ? [{ id: b.id, color: b.color, text: this.textOf(e) || this.t("reader.areaItem"), page: page ? this.t("reader.pageN", { n: page }) : "" }] : [];
+					return e ? [{ id: b.id, color: b.color, text: this.textOf(e) || this.t("reader.areaItem"), page: this.pageLabel(e) }] : [];
 				});
 			},
 			show: (id, x, y) => this.boxTip(id, x, y),
@@ -2011,16 +2160,28 @@ export class ReaderView extends FileView {
 		this.windows?.destroy();
 		this.windows = new PageWindows(this.contentEl, {
 			t: (key, vars) => this.t(key, vars),
-			all: () => (this.surface instanceof PdfSurface ? (this.store?.windows() ?? []) : []),
-			save: (list) => this.store?.setWindows(list),
+			all: () => (this.surface instanceof PdfSurface ? [...(this.store?.windows() ?? []), ...this.ctx.settings.windowsKept] : []),
+			save: (list) => this.saveWindows(list),
+			name: (w) => {
+				const page = this.t("reader.pageN", { n: w.page });
+				return w.book && w.book !== this.file?.path ? `${bookName(w.book)} · ${page}` : page;
+			},
+			foreign: (w) => !!w.book && w.book !== this.file?.path,
+			pin: (w) => void this.pinWindow(w),
+			others: (e) => void this.otherWindows(e),
 			edge: () => this.ctx.settings.windowEdge,
 			setEdge: (windowEdge) => void this.ctx.updateSettings({ windowEdge }),
 			list: () => (this.surface instanceof PdfSurface ? this.ctx.settings.windowList : { ...this.ctx.settings.windowList, open: false }),
 			changeList: (patch) => this.changeWindowList(patch),
 			surface: (parent, w) => {
-				const doc = this.surface instanceof PdfSurface ? this.surface.document : null;
-				if (!doc || !this.file) return null;
-				const s = new PdfSurface(this.app, this.file, parent, { doc, page: w.page, scale: w.scale, jump: (anchor) => void this.surface?.goTo(anchor) });
+				const guest = w.book && w.book !== this.file?.path ? this.guest(w.book) : null;
+				if (guest === undefined) return null;
+				const doc = guest?.doc ?? (this.surface instanceof PdfSurface ? this.surface.document : null);
+				const file = guest?.file ?? this.file;
+				if (!doc || !file) return null;
+				const s = new PdfSurface(this.app, file, parent, { doc, page: w.page, scale: w.scale, jump: (anchor) => this.goPlace(file.path, anchor) });
+				if (guest) this.guestOf.set(s, guest);
+				s.onAway = (book, anchor) => this.goPlace(book, anchor);
 				s.setDark(this.ctx.settings.pdfDark);
 				return s;
 			},
@@ -2035,9 +2196,135 @@ export class ReaderView extends FileView {
 				this.paint(s);
 			},
 			goTo: (w) => {
-				if (this.surface instanceof PdfSurface) this.surface.goToPage(w.page);
+				if (w.book && w.book !== this.file?.path) this.goPlace(w.book, `page=${w.page}`);
+				else if (this.surface instanceof PdfSurface) this.surface.goToPage(w.page);
 			},
 		});
+	}
+
+	private saveWindows(list: readonly PageWindow[]): void {
+		const [own, kept] = [list.filter((w) => !w.book), list.filter((w) => w.book)];
+		const same = (a: readonly PageWindow[], b: readonly PageWindow[]) => a.length === b.length && a.every((w, i) => w === b[i]);
+		if (this.store && !same(own, this.store.windows())) this.store.setWindows(own);
+		if (!same(kept, this.ctx.settings.windowsKept)) void this.ctx.updateSettings({ windowsKept: kept });
+		this.sweepSoon();
+	}
+
+	/** Kept in every PDF from now on, or back in its own book only. */
+	private async pinWindow(w: PageWindow): Promise<void> {
+		const here = this.file?.path;
+		if (!here) return;
+		const { book, ...bare } = w;
+		if (!book) this.changeWindow(w.id, { ...bare, book: here });
+		else if (book === here) this.changeWindow(w.id, bare);
+		else {
+			const file = this.app.vault.getAbstractFileByPath(book);
+			if (!(file instanceof TFileClass)) return void new Notice(this.t("reader.window.bookGone", { name: bookName(book) }));
+			const store = await this.host.books.use(file);
+			store.setWindows([...store.windows(), bare]);
+			this.host.books.leave(store);
+			this.saveWindows(this.windowList().filter((q) => q.id !== w.id));
+		}
+		new Notice(book ? this.t("reader.window.unpinned", { name: bookName(book) }) : this.t("reader.window.pinned"));
+		this.windows?.render();
+	}
+
+	private windowList(): PageWindow[] {
+		return [...(this.store?.windows() ?? []), ...this.ctx.settings.windowsKept];
+	}
+
+	private changeWindow(id: string, to: PageWindow): void {
+		this.saveWindows(this.windowList().map((w) => (w.id === id ? to : w)));
+	}
+
+	/** The windows saved in other PDFs: the one chosen opens here, and is kept in every PDF. */
+	private async otherWindows(e: MouseEvent): Promise<void> {
+		const at = { x: e.clientX, y: e.clientY };
+		const found: { book: TFile; w: PageWindow }[] = [];
+		for (const side of this.app.vault.getFiles()) {
+			if (!side.path.toLowerCase().endsWith(`.pdf${SIDECAR_SUFFIX}`)) continue;
+			const book = this.app.vault.getAbstractFileByPath(side.path.slice(0, -SIDECAR_SUFFIX.length));
+			if (!(book instanceof TFileClass) || book.path === this.file?.path) continue;
+			const text = await this.app.vault.cachedRead(side);
+			if (!text.includes('"windows"')) continue;
+			try {
+				for (const w of sanitizeWindows((JSON.parse(text) as { windows?: unknown }).windows)) found.push({ book, w });
+			} catch {
+				// Not readable: none from there.
+			}
+		}
+		if (!found.length) return void new Notice(this.t("reader.window.noOthers"));
+		found.sort((a, b) => a.book.basename.localeCompare(b.book.basename) || a.w.page - b.w.page);
+		const menu = new Menu();
+		for (const { book, w } of found)
+			menu.addItem((it) => it.setTitle(`${book.basename} · ${this.t("reader.pageN", { n: w.page })}`).setIcon("app-window").onClick(() => void this.bringWindow(book, w.id)));
+		menu.showAtPosition(at);
+	}
+
+	private async bringWindow(book: TFile, id: string): Promise<void> {
+		const store = await this.host.books.use(book);
+		const w = store.windows().find((q) => q.id === id);
+		if (w) store.setWindows(store.windows().filter((q) => q.id !== id));
+		this.host.books.leave(store);
+		if (!w) return;
+		this.saveWindows([...this.windowList(), { ...w, open: true, book: book.path }]);
+		this.windows?.render();
+	}
+
+	/** The book of a window from elsewhere (undefined: not open yet, the windows are drawn again when it is). */
+	private guest(path: string): Guest | undefined {
+		const known = this.guests.get(path);
+		if (known !== undefined) return known === "loading" || !known ? undefined : known;
+		const file = this.app.vault.getAbstractFileByPath(path);
+		const main = this.main;
+		if (!(file instanceof TFileClass)) return void this.guests.set(path, null);
+		this.guests.set(path, "loading");
+		void (async () => {
+			const store = await this.host.books.use(file);
+			let doc: PdfDoc | null = null;
+			try {
+				doc = await openPdf(this.app, file);
+				const refs = await this.host.refs.of(file);
+				// Closed meanwhile (or another book is open here now).
+				if (this.main !== main || this.guests.get(path) !== "loading") throw null;
+				this.guests.set(path, { file, store, refs, doc });
+				this.windows?.render();
+				this.box?.render();
+			} catch (e) {
+				void doc?.destroy();
+				this.host.books.leave(store);
+				if (e === null || this.main !== main) return;
+				this.guests.set(path, null);
+				new Notice(this.t("reader.error", { error: `${file.basename}: ${e instanceof Error ? e.message : String(e)}` }));
+			}
+		})();
+		return undefined;
+	}
+
+	private dropGuest(path: string): void {
+		const g = this.guests.get(path);
+		this.guests.delete(path);
+		if (!g || g === "loading") return;
+		void g.doc.destroy();
+		this.host.books.leave(g.store);
+	}
+
+	/** Books none of whose windows is open any more are closed (soon: a window is often opened again). */
+	private sweepSoon(): void {
+		window.clearTimeout(this.sweepTimer);
+		this.sweepTimer = window.setTimeout(() => {
+			const open = new Set(this.ctx.settings.windowsKept.filter((w) => w.open).map((w) => w.book));
+			const gone = [...this.guests].filter(([path, g]) => g !== "loading" && !open.has(path));
+			for (const [path] of gone) this.dropGuest(path);
+			if (gone.length) this.redrawHighlights();
+		}, 3000);
+	}
+
+	/** Its page, after the name of its book when that is not the one open here. */
+	private pageLabel(e: Entry): string {
+		const n = anchorPage(e.anchor);
+		const page = n ? this.t("reader.pageN", { n }) : "";
+		return e.book === this.main ? page : [short(e.book.file.basename), page].filter(Boolean).join(" · ");
 	}
 
 	/** A window on the part of the page in a rectangle of the screen, beside it. */
@@ -2053,13 +2340,14 @@ export class ReaderView extends FileView {
 		const left = (r.left + r.right) / 2 < box.left + box.width / 2 ? box.width - w - 16 : 16;
 		const { page, x, y } = area;
 		const top = r.top - box.top;
-		this.windows?.add({ page, x, y, scale, left, top, w, h: area.h * scale } satisfies Omit<PageWindow, "id" | "open">);
+		const other = this.guestOf.get(s)?.file.path;
+		this.windows?.add({ page, x, y, scale, left, top, w, h: area.h * scale, ...(other ? { book: other } : {}) } satisfies Omit<PageWindow, "id" | "open">);
 		this.setMode("read");
 	}
 
 	/** An arrow's mother goes into the box (and the box opens), or leaves it: the book is not changed. */
 	private keepInBox(key: string, keep: boolean): void {
-		const store = this.store;
+		const store = (this.holder(key) ?? this.entry(key)?.book)?.store;
 		const h = store?.get(key) ?? (keep ? this.ownOf(key) : null);
 		if (!store || !h) return;
 		const rest = store.boxed().filter((b) => b.id !== h.id);
@@ -2070,16 +2358,17 @@ export class ReaderView extends FileView {
 
 	private boxMenuItem(menu: Menu, key: string): void {
 		if (!key) return;
-		const kept = !!this.store?.boxed().some((b) => b.id === key);
+		const kept = !!this.holder(key)?.store.boxed().some((b) => b.id === key);
 		menu.addItem((it) => it.setTitle(this.t(kept ? "reader.box.remove" : "reader.box.keep")).setIcon("square-arrow-up-right").onClick(() => this.keepInBox(key, !kept)));
 	}
 
 	/** A highlight's own arrow, and that of its mother when it is linked already. */
 	private boxItems(menu: Menu, key: string): void {
 		this.boxMenuItem(menu, key);
-		const own = this.entry(key)?.own;
-		const mother = own ? this.store?.motherOf(own.id) : undefined;
-		if (mother && !this.store?.boxed().some((b) => b.id === mother)) menu.addItem((it) => it.setTitle(this.t("reader.box.keepMother")).setIcon("arrow-up-left").onClick(() => this.keepInBox(mother, true)));
+		const e = this.entry(key);
+		const store = e?.book.store;
+		const mother = e?.own ? store?.motherOf(e.own.id) : undefined;
+		if (mother && !store?.get(mother)?.book && !store?.boxed().some((b) => b.id === mother)) menu.addItem((it) => it.setTitle(this.t("reader.box.keepMother")).setIcon("arrow-up-left").onClick(() => this.keepInBox(mother, true)));
 	}
 
 	/** An arrow of the box let go over the book: on a highlight it becomes the child, on the page a square is made. */
@@ -2099,15 +2388,15 @@ export class ReaderView extends FileView {
 	/** The whole text of an arrow of the box, with where to go and what to do with it. */
 	private boxTip(id: string, x: number, y: number): void {
 		const e = this.entry(id);
-		const kept = this.store?.boxed().find((b) => b.id === id);
+		const kept = e?.book.store.boxed().find((b) => b.id === id);
 		if (!e || !kept) return;
-		const page = anchorPage(e.anchor);
+		const page = this.pageLabel(e);
 		const tip = this.tip(this.textOf(e) || this.t("reader.areaItem"), arrowColor(kept.color), x, y);
 		const row = tip.createDiv({ cls: "opc-reader-tip-row" });
-		if (page) row.createSpan({ text: this.t("reader.pageN", { n: page }) });
+		if (page) row.createSpan({ text: page });
 		this.button(row, "arrow-up-left", this.t("reader.arrows.goMother"), () => {
 			tip.remove();
-			void this.surface?.goTo(e.anchor);
+			this.goPlace(e.book.file.path, e.anchor);
 		});
 		this.button(row, "trash-2", this.t("reader.box.remove"), () => {
 			tip.remove();
@@ -2117,11 +2406,10 @@ export class ReaderView extends FileView {
 
 	/** The words of the mother a square stands for, beside it for a few seconds. */
 	private squareTip(square: string, x: number, y: number): void {
-		const store = this.store;
-		const motherId = store?.motherOf(square);
-		const mother = motherId ? this.entry(motherId) : undefined;
+		const store = this.holder(square)?.store;
+		const mother = store?.get(store.motherOf(square) ?? "");
 		if (!mother) return void this.contentEl.querySelector(".opc-reader-square-tip")?.remove();
-		this.tip(this.textOf(mother) || this.t("reader.areaItem"), mother.color, x, y);
+		this.tip(mother.text || this.t("reader.areaItem"), mother.color, x, y);
 	}
 
 	/** Words in a small window: gone at a tap outside, or after the time to read them. */
@@ -2168,7 +2456,7 @@ export class ReaderView extends FileView {
 
 	/** The highlights a drag of `key` carries: the picked ones (in reading order) when it is one of them. */
 	private carried(key: string): Entry[] {
-		const all = this.entries();
+		const all = this.allEntries();
 		if (this.picked.has(key) && this.picked.size > 1) return all.filter((e) => this.picked.has(e.key));
 		const one = all.find((e) => e.key === key);
 		return one ? [one] : [];
@@ -2231,10 +2519,10 @@ export class ReaderView extends FileView {
 		menu.addItem((it) => it.setTitle(this.t("reader.copyLink")).setIcon("link").onClick(() => void navigator.clipboard.writeText(this.linkOf(e)).then(() => new Notice(this.t("reader.copied")))));
 		if (drawerHost.available) menu.addItem((it) => it.setTitle(this.t("reader.toDrawer")).setIcon("archive").onClick(() => this.blocksOf([e]).texts.forEach((text) => drawerHost.add(text))));
 		// Arrows: where its mother is, and taking the arrow away (pen or not).
-		const motherId = e.own ? this.store?.motherOf(e.own.id) : undefined;
-		const mother = motherId ? this.store?.get(motherId) : undefined;
+		const store = e.book.store;
+		const mother = e.own ? store.get(store.motherOf(e.own.id) ?? "") : undefined;
 		if (mother) {
-			menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
+			menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => this.goHighlight(e.book, mother)));
 			menu.addItem((it) => it.setTitle(this.t("reader.arrows.removeMother")).setIcon("unlink").onClick(() => this.unlinkArrows([e.own!.id])));
 		}
 		if (!held) this.boxItems(menu, key);
@@ -2242,8 +2530,8 @@ export class ReaderView extends FileView {
 			for (const color of this.ctx.settings.colors)
 				m.addItem((it) => {
 					it.setTitle(color).setIcon("circle").setChecked(color === e.color).onClick(() => {
-						if (e.own) this.store?.update(e.own.id, { color });
-						else this.store?.add({ anchor: e.anchor, text: this.textOf(e), color });
+						if (e.own) store.update(e.own.id, { color });
+						else store.add({ anchor: e.anchor, text: this.textOf(e), color });
 						void this.ctx.updateSettings({ lastColor: color });
 						this.redrawHighlights();
 					});
@@ -2270,7 +2558,7 @@ export class ReaderView extends FileView {
 		bar.empty();
 		if (this.mode !== "lasso") return void bar.hide();
 		bar.show();
-		const picked = this.entries().filter((e) => this.picked.has(e.key));
+		const picked = this.allEntries().filter((e) => this.picked.has(e.key));
 		bar.createSpan({ cls: "opc-reader-pick-count", text: picked.length ? this.t("reader.picked", { n: picked.length }) : this.t("reader.lassoHelp") });
 		if (!picked.length) return;
 		if (drawerHost.available) this.button(bar, "archive", this.t("reader.toDrawer"), () => {

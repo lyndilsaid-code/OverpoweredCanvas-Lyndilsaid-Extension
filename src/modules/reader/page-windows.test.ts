@@ -26,7 +26,7 @@ describe("windows on the page", () => {
 		expect(at.top + at.h + WINDOW_BAR).toBeLessThanOrEqual(400);
 	});
 	it("names windows by page, numbering those of one page", () => {
-		const names = windowNames([{ id: "a", page: 3 }, { id: "b", page: 7 }, { id: "c", page: 3 }], (n) => `p. ${n}`);
+		const names = windowNames([{ id: "a", page: 3 }, { id: "b", page: 7 }, { id: "c", page: 3 }], (w) => `p. ${w.page}`);
 		expect([...names.values()]).toEqual(["p. 3", "p. 7", "p. 3 (2)"]);
 	});
 	it("drops broken saved windows", () => {

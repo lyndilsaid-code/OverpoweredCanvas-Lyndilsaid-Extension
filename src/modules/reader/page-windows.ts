@@ -5,7 +5,8 @@
  *
  * What a window shows is a PdfSurface of its own (see WindowOptions). An edge dragged shows more or
  * less of the page, or makes all of it larger or smaller. A window closed stays in the list, by its
- * page number, until it is deleted there. They are saved with the book's highlights.
+ * page number, until it is deleted there. They are saved with the book's highlights. One kept in
+ * every PDF (the pin) names its book and is in the settings: a page of one book beside another.
  */
 import { setIcon } from "obsidian";
 import type { I18nKey } from "../../i18n";
@@ -21,6 +22,8 @@ export interface PageWindow extends PagePoint {
 	w: number;
 	h: number;
 	open: boolean;
+	/** Kept in every PDF: the path of the book it shows. */
+	book?: string;
 }
 
 /** The list of the windows: a small panel too. */
@@ -47,7 +50,7 @@ export function sanitizeWindows(raw: unknown): PageWindow[] {
 	if (!Array.isArray(raw)) return [];
 	return (raw as Partial<PageWindow>[]).flatMap((w) => {
 		if (!w || typeof w.id !== "string" || ![w.page, w.x, w.y, w.scale, w.left, w.top, w.w, w.h].every(real) || w.page! < 1) return [];
-		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false }];
+		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(typeof w.book === "string" && w.book ? { book: w.book } : {}) }];
 	});
 }
 
@@ -85,14 +88,15 @@ export function dragEdge(from: Place & { scale: number }, d: { x: number; y: num
 	return { w, h, k, top: from.top, left: edge.side < 0 ? from.left + from.w - w : from.left };
 }
 
-/** Names by page number; a second window on the same page gets a number of its own. */
-export function windowNames(list: readonly Pick<PageWindow, "id" | "page">[], name: (page: number) => string): Map<string, string> {
-	const seen = new Map<number, number>();
+/** Names by page number (and book); a second window on the same page gets a number of its own. */
+export function windowNames<W extends Pick<PageWindow, "id">>(list: readonly W[], name: (w: W) => string): Map<string, string> {
+	const seen = new Map<string, number>();
 	return new Map(
 		list.map((w) => {
-			const n = (seen.get(w.page) ?? 0) + 1;
-			seen.set(w.page, n);
-			return [w.id, n > 1 ? `${name(w.page)} (${n})` : name(w.page)];
+			const own = name(w);
+			const n = (seen.get(own) ?? 0) + 1;
+			seen.set(own, n);
+			return [w.id, n > 1 ? `${own} (${n})` : own];
 		}),
 	);
 }
@@ -133,7 +137,15 @@ export interface WindowsHost {
 	setEdge(edge: "more" | "scale"): void;
 	list(): WindowList;
 	changeList(patch: Partial<WindowList>): void;
-	/** What a window shows (null: the book is not open yet). */
+	/** What it is called (its page, and its book when it is another one). */
+	name(w: PageWindow): string;
+	/** Of another book than the one open. */
+	foreign(w: PageWindow): boolean;
+	/** Kept in every PDF, or in its own book only. */
+	pin(w: PageWindow): void;
+	/** The windows saved in other books, to choose one. */
+	others(e: MouseEvent): void;
+	/** What a window shows (null: its book is not open yet; the windows are drawn again when it is). */
 	surface(parent: HTMLElement, w: PageWindow): PdfSurface | null;
 	/** It can be used now: highlights, arrows, the tools. `clean` runs when it closes. */
 	ready(s: PdfSurface, clean: (() => void)[]): void;
@@ -147,6 +159,7 @@ interface Shown {
 	body: HTMLElement;
 	title: HTMLElement;
 	edgeButton: HTMLElement;
+	pin: HTMLElement;
 	surface: PdfSurface;
 	clean: (() => void)[];
 	timer: number;
@@ -208,10 +221,13 @@ export class PageWindows {
 		const all = this.host.all();
 		for (const id of [...this.shown.keys()]) if (!all.find((w) => w.id === id)?.open) this.drop(id);
 		for (const w of all) if (w.open && !this.shown.has(w.id)) this.show(w);
-		const names = windowNames(all, (n) => this.host.t("reader.pageN", { n }));
+		const names = windowNames(all, (w) => this.host.name(w));
 		for (const s of this.shown.values()) {
 			s.title.setText(names.get(s.id) ?? "");
 			const scale = this.host.edge() === "scale";
+			const pinned = !!all.find((w) => w.id === s.id)?.book;
+			s.pin.setAttribute("aria-label", this.host.t(pinned ? "reader.window.unpin" : "reader.window.pin"));
+			s.pin.toggleClass("is-active", pinned);
 			s.edgeButton.empty();
 			setIcon(s.edgeButton, scale ? "scaling" : "crop");
 			s.edgeButton.setAttribute("aria-label", this.host.t(scale ? "reader.window.edgeScale" : "reader.window.edgeMore"));
@@ -285,6 +301,11 @@ export class PageWindows {
 		};
 		const edgeButton = button("crop", "reader.window.edgeMore", () => this.host.setEdge(this.host.edge() === "scale" ? "more" : "scale"));
 		edgeButton.dataset.window = "edge";
+		const pin = button("pin", "reader.window.pin", () => {
+			const now = this.get(w.id);
+			if (now) this.host.pin(now);
+		});
+		pin.dataset.window = "pin";
 		button("book-open", "reader.window.goTo", () => {
 			const now = this.get(w.id);
 			if (now) this.host.goTo(now);
@@ -293,7 +314,7 @@ export class PageWindows {
 			this.change(w.id, { open: false });
 			this.render();
 		}).dataset.window = "close";
-		const s: Shown = { id: w.id, el, body, title, edgeButton, surface, clean: [], timer: 0, placed: false };
+		const s: Shown = { id: w.id, el, body, title, edgeButton, pin, surface, clean: [], timer: 0, placed: false };
 		this.shown.set(w.id, s);
 		el.style.zIndex = String(++this.front);
 		el.addEventListener("pointerdown", () => {
@@ -389,15 +410,16 @@ export class PageWindows {
 		const head = el.createDiv({ cls: "opc-reader-box-head" });
 		setIcon(head.createSpan({ cls: "opc-reader-box-grip" }), "grip-vertical");
 		head.createSpan({ cls: "opc-reader-box-title", text: t("reader.window.listTitle", { n: all.length }) });
-		const button = (parent: HTMLElement, icon: string, label: string, run: () => void) => {
+		const button = (parent: HTMLElement, icon: string, label: string, run: (e: MouseEvent) => void) => {
 			const b = parent.createEl("button", { cls: "clickable-icon", attr: { "aria-label": label } });
 			setIcon(b, icon);
 			b.addEventListener("click", (e) => {
 				e.stopPropagation();
-				run();
+				run(e);
 			});
 			return b;
 		};
+		button(head, "library", t("reader.window.others"), (e) => this.host.others(e)).dataset.window = "others";
 		button(head, "x", t("reader.window.closeList"), () => this.host.changeList({ open: false }));
 		draggable(head, () => {
 			const from = { x: el.offsetLeft, y: el.offsetTop };
@@ -412,12 +434,15 @@ export class PageWindows {
 			};
 		});
 		const rows = el.createDiv({ cls: "opc-reader-window-rows" });
+		// This book's by page, then those of others.
+		const of = (w: PageWindow) => (this.host.foreign(w) ? (w.book ?? "") : "");
 		if (!all.length) rows.createDiv({ cls: "opc-reader-box-empty", text: t("reader.window.empty") });
-		for (const w of [...all].sort((a, b) => a.page - b.page)) {
+		for (const w of [...all].sort((a, b) => of(a).localeCompare(of(b)) || a.page - b.page)) {
 			const row = rows.createDiv({ cls: "opc-reader-window-row", attr: { "data-id": w.id, role: "button", "aria-label": t(w.open ? "reader.window.close" : "reader.window.open") } });
 			row.toggleClass("is-open", w.open);
 			setIcon(row.createSpan({ cls: "opc-reader-window-eye" }), w.open ? "eye" : "eye-off");
 			row.createSpan({ cls: "opc-reader-box-text", text: names.get(w.id) ?? "" });
+			if (w.book) setIcon(row.createSpan({ cls: "opc-reader-window-pin", attr: { "aria-label": t("reader.window.pinned") } }), "pin");
 			button(row, "trash-2", t("reader.window.delete"), () => {
 				this.host.save(this.host.all().filter((q) => q.id !== w.id));
 				this.render();

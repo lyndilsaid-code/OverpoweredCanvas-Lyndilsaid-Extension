@@ -847,6 +847,14 @@ chooses whether dragging an edge shows more or less of the page or makes all of 
 too). Words can be highlighted and underlined inside, and with the arrows on an arrow goes from an underline in a window to
 one on the page or in another window, and back. Closed windows stay in the **list of windows** by page number, to open again
 or delete. They are saved with the book's highlights; the PDF is never changed.
+
+**Windows from another PDF**: the pin on a window keeps it in every PDF you open, named by its book and page, and the button at
+the top of the list of windows brings one saved in another PDF. What is highlighted or underlined in it is saved in its own
+book. An arrow can join an underline in it to one on the page, either way: both books keep it, and at each end a sign names
+the other book and page and goes there. A drawer entry of another book (PDF or EPUB) let go on a highlight makes the same
+arrow. Taken out of the book, a mother brings its children of the other book too, each linked to its own page. Arrows and
+windows follow a book that is renamed or moved.
+
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1171,6 +1179,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **One paragraph** under Convert these lines (hold a word: select text, tap a sentence: its line); **This line alone** in a line's tools |
+| (none: tap / drag) | Reader (PDF): the **pin** on a window keeps it in every PDF; the button at the top of the list of windows opens one saved in another PDF; an arrow's sign goes to the other book |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |

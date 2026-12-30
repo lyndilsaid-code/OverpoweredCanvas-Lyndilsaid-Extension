@@ -44,6 +44,8 @@ export interface Surface {
 	rectsOf(key: string): DOMRect[];
 	/** Arrows between highlights, drawn on the pages shown (null: off, nothing is drawn or kept). */
 	showArrows(list: readonly ShownArrow[] | null, squares?: readonly ShownSquare[]): void;
+	/** The sign of an arrow whose other end is in another book, tapped. */
+	onAway: (book: string, anchor: Anchor) => void;
 	/** The square under a screen point (its key), while arrows are shown. */
 	squareAt(x: number, y: number): string | null;
 	/** A place on the page under a screen point, for a square (null where there is none: an EPUB). */
