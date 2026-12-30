@@ -20,6 +20,7 @@ import { HighlightStore, type Highlight, type Reference, type References } from 
 import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, selectionUnion, selectionsOverlap, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
 import { PdfSurface } from "./pdf-surface";
+import { PageWindows, type PageWindow } from "./page-windows";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
 import { ArrowBox, colorApart, type BoxLook } from "./arrow-box";
@@ -30,8 +31,8 @@ import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
 
 export const READER_VIEW = "opc-reader";
 
-/** What a press on the book does: read (select, hold to drag), an area or a picture, the lasso, the highlighter, arrows. */
-type Mode = "read" | "area" | "lasso" | "mark" | "under" | "arrow";
+/** What a press on the book does: read (select, hold to drag), a window on a part of the page, an area or a picture, the lasso, the highlighter, arrows. */
+type Mode = "read" | "window" | "area" | "lasso" | "mark" | "under" | "arrow";
 
 /** What Undo takes back: a highlight (or the color it had), or arrows (with the mother each child had). */
 type Made = { id: string; color?: string } | { arrows: { id: string; parent: string | null }[] } | { snapshot: Highlight[] };
@@ -98,6 +99,8 @@ interface Press {
 	squareTap?: string;
 	/** A finger on an arrow: a tap opens its menu (a finger still scrolls). */
 	fingerArrow?: string;
+	/** A tap here opens a window on this part of the page. */
+	windowTap?: boolean;
 }
 
 export class ReaderView extends FileView {
@@ -115,6 +118,9 @@ export class ReaderView extends FileView {
 	private selBar!: HTMLElement;
 	private pickBar!: HTMLElement;
 	private box: ArrowBox | null = null;
+	private windows: PageWindows | null = null;
+	/** What the last press was on: the book or a window on a page (null: the book). */
+	private pressed: Surface | null = null;
 	private lookEl: HTMLElement | null = null;
 	/** The highlighter's words shown while dragging (the system may not paint our selection). */
 	private live: HTMLElement | null = null;
@@ -216,6 +222,7 @@ export class ReaderView extends FileView {
 		this.scrub = this.contentEl.createDiv({ cls: "opc-reader-scrub" });
 		this.scrub.hide();
 		this.mountBox();
+		this.mountWindows();
 		this.made = [];
 		this.picked.clear();
 		this.mode = "read";
@@ -247,8 +254,8 @@ export class ReaderView extends FileView {
 			return;
 		}
 		if (this.surface !== surface) return;
-		this.attachPointer(surface.el);
-		this.attachDropTarget(surface);
+		this.attachPointer(surface);
+		this.attachDropTarget(surface, this.cleanups);
 		const pos = this.loadPosition();
 		if (pos) await surface.restore(pos);
 		this.loaded = true;
@@ -257,6 +264,7 @@ export class ReaderView extends FileView {
 			this.pending = null;
 			await this.goToSubpath(sub);
 		}
+		this.windows?.render();
 		await this.refreshRefs();
 		this.updateStatus();
 		this.renderScrub();
@@ -277,6 +285,10 @@ export class ReaderView extends FileView {
 		this.cleanups = [];
 		this.box?.destroy();
 		this.box = null;
+		// Before the book: they are drawn from its PDF.
+		this.windows?.destroy();
+		this.windows = null;
+		this.pressed = null;
 		window.clearTimeout(this.selTimer);
 		window.clearTimeout(this.posTimer);
 		window.clearTimeout(this.refsTimer);
@@ -399,6 +411,12 @@ export class ReaderView extends FileView {
 			}, this.arrowErase).addClass("opc-reader-arrows-eraser");
 		// The arrow box: arrows kept at hand, for mothers and children on distant pages (29 Dec).
 		this.button(bar, "square-arrow-up-right", this.t("reader.box"), () => this.changeBox({ open: !this.ctx.settings.box.open }), this.ctx.settings.box.open).addClass("opc-reader-box-button");
+		if (s instanceof PdfSurface) {
+			// Windows on parts of the pages (30 Dec), and their list.
+			this.button(bar, "picture-in-picture-2", this.t("reader.window"), () => this.setMode(this.mode === "window" ? "read" : "window"), this.mode === "window").addClass("opc-reader-window-button");
+			const { open } = this.ctx.settings.windowList;
+			this.button(bar, "app-window", this.t("reader.window.list"), () => this.changeWindowList({ open: !open }), open).addClass("opc-reader-window-list-button");
+		}
 		this.button(bar, "panel-right", this.t("reader.panel"), () => void this.ctx.updateSettings({ panel: !this.ctx.settings.panel }), this.ctx.settings.panel);
 		if (drawerHost.available) this.button(bar, "archive", this.t("drawer.toggle"), () => drawerHost.toggle());
 		this.button(bar, this.full ? "minimize" : "maximize", this.t(this.full ? "reader.fullExit" : "reader.full"), () => this.setFull(!this.full), this.full).addClass("opc-reader-full-button");
@@ -458,7 +476,7 @@ export class ReaderView extends FileView {
 
 	private setMode(mode: Mode): void {
 		this.mode = mode;
-		this.contentEl.toggleClass("is-area", mode === "area");
+		this.contentEl.toggleClass("is-area", mode === "area" || mode === "window");
 		this.contentEl.toggleClass("is-lasso", mode === "lasso");
 		this.contentEl.toggleClass("is-mark", mode === "mark" || mode === "under");
 		this.contentEl.toggleClass("is-arrow", mode === "arrow");
@@ -468,7 +486,7 @@ export class ReaderView extends FileView {
 			this.surface.fingerSwipe = mode !== "read" && (this.ctx.settings.fingers === "scroll" || mode === "arrow");
 		}
 		// Arrows exist on screen only while their button is on: nothing is drawn or kept otherwise.
-		this.surface?.showArrows(mode === "arrow" ? this.arrowList() : null, mode === "arrow" ? this.squareList() : []);
+		for (const s of this.surfaces()) s.showArrows(mode === "arrow" ? this.arrowList() : null, mode === "arrow" ? this.squareList() : []);
 		if (mode !== "read") {
 			document.getSelection()?.removeAllRanges();
 			this.selBar.hide();
@@ -594,6 +612,10 @@ export class ReaderView extends FileView {
 			this.box?.render();
 			if (next.box.open !== prev.box.open) this.renderBar();
 		}
+		if (next.windowEdge !== prev.windowEdge || next.windowList !== prev.windowList) {
+			this.windows?.render();
+			if (next.windowList.open !== prev.windowList.open) this.renderBar();
+		}
 		if (next.colors.join() !== prev.colors.join()) this.redrawHighlights();
 		if (next.scrubber !== prev.scrubber) this.renderScrub();
 		if ((next.flowOn !== prev.flowOn || (next.flowOn && JSON.stringify(next.flow) !== JSON.stringify(prev.flow))) && this.surface instanceof PdfSurface) {
@@ -606,7 +628,7 @@ export class ReaderView extends FileView {
 			this.updateStatus();
 		}
 		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
-			this.surface.setDark(next.pdfDark);
+			for (const s of this.surfaces()) if (s instanceof PdfSurface) s.setDark(next.pdfDark);
 			this.renderBar();
 		}
 	}
@@ -647,16 +669,44 @@ export class ReaderView extends FileView {
 		return this.entries().find((e) => e.key === key);
 	}
 
-	private redrawHighlights(): void {
-		const s = this.surface;
-		if (!s) return;
+	/** The book, and the windows on its pages. */
+	private surfaces(): Surface[] {
+		return this.surface ? [this.surface, ...(this.windows?.surfaces() ?? [])] : [];
+	}
+
+	/** What the press going on is on. */
+	private get act(): Surface | null {
+		return this.pressed ?? this.surface;
+	}
+
+	/** The book or the window under a point of the screen (null on a window's bar). */
+	private surfaceAt(x: number, y: number): Surface | null {
+		const over = this.windows?.at(x, y) ?? null;
+		return over === "bar" ? null : (over ?? this.surface);
+	}
+
+	private highlightUnder(x: number, y: number): string | null {
+		return this.surfaceAt(x, y)?.highlightAt(x, y) ?? null;
+	}
+
+	/** Draws the highlights (and the arrows, while they are on) of one surface. */
+	private paint(s: Surface, list = this.shownList()): void {
+		if (this.mode === "arrow") s.showArrows(this.arrowList(), this.squareList());
+		s.show(list);
+	}
+
+	private shownList(): ShownHighlight[] {
 		const store = this.store;
 		// An underline joined by an arrow (one that starts or ends at it) turns grey (19 Dec).
 		const arrowed = new Set<string>();
 		for (const h of store?.all() ?? []) if (h.parent && store?.get(h.parent)) arrowed.add(h.id).add(h.parent);
-		const list: ShownHighlight[] = this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", width: e.own?.width, arrowed: arrowed.has(e.key) }));
-		if (this.mode === "arrow") s.showArrows(this.arrowList(), this.squareList());
-		s.show(list);
+		return this.entries().map((e) => ({ key: e.key, anchor: e.anchor, color: e.color, linked: e.refs.length > 0, picked: this.picked.has(e.key), underline: e.own?.style === "underline", width: e.own?.width, arrowed: arrowed.has(e.key) }));
+	}
+
+	private redrawHighlights(): void {
+		if (!this.surface) return;
+		const list = this.shownList();
+		for (const s of this.surfaces()) this.paint(s, list);
 		this.renderPanel();
 		this.renderPickBar();
 		this.box?.render();
@@ -705,7 +755,7 @@ export class ReaderView extends FileView {
 	 * must have no arrows and no links from notes, or they stay as they are. True when it merged.
 	 */
 	private mergeInto(place: SelectionPlace, under: boolean): boolean {
-		const s = this.surface;
+		const s = this.act;
 		const store = this.store;
 		const page = anchorPage(place.anchor);
 		const sel = anchorSelection(place.anchor);
@@ -995,9 +1045,9 @@ export class ReaderView extends FileView {
 	 * A drawer entry (or a highlight) held over a highlight of the book: it lights up, and let go
 	 * there the entry's highlight becomes its mother, an arrow made without going back pages.
 	 */
-	private attachDropTarget(s: Surface): void {
+	private attachDropTarget(s: Surface, cleanups: (() => void)[]): void {
 		const at = (x: number, y: number): ViewSpot | null => {
-			if (this.surface !== s || !this.loaded) return null;
+			if (!this.surface || !this.loaded) return null;
 			const r = s.el.getBoundingClientRect();
 			if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
 			const top = s.el.ownerDocument.elementFromPoint(x, y);
@@ -1007,7 +1057,7 @@ export class ReaderView extends FileView {
 			return { show: () => this.lightArrowEnds([key]), hide: () => this.lightArrowEnds([]), drop: (items) => this.linkFromDrop(items, key), result: "link" };
 		};
 		viewTargets.add(at);
-		this.cleanups.push(() => {
+		cleanups.push(() => {
 			viewTargets.delete(at);
 			this.lightArrowEnds([]);
 		});
@@ -1113,7 +1163,8 @@ export class ReaderView extends FileView {
 	// ---------- the bar over a selection ----------
 
 	private showSelectionBar(): void {
-		const s = this.surface;
+		// (In the book or in a window.)
+		const s = this.surfaces().find((q) => q.selection()) ?? null;
 		const bar = this.selBar;
 		const place = s && this.mode === "read" ? s.selection() : null;
 		if (!s || !place) return void bar.hide();
@@ -1171,34 +1222,47 @@ export class ReaderView extends FileView {
 
 	// ---------- pressing on the book: hold to drag, tap for the menu, areas, the lasso ----------
 
-	private attachPointer(el: HTMLElement): void {
-		const down = (e: PointerEvent) => {
-			this.onDown(e);
-			this.armHold(e);
-		};
+	private attachPointer(s: Surface): void {
 		const move = (e: PointerEvent) => this.onMove(e);
 		const up = (e: PointerEvent) => this.onUp(e);
 		const cancel = () => this.endPress();
-		el.addEventListener("pointerdown", down);
 		window.addEventListener("pointermove", move, { passive: false });
 		window.addEventListener("pointerup", up);
 		window.addEventListener("pointercancel", cancel);
-		// Ctrl/Cmd + wheel or a trackpad pinch: zoom a PDF.
-		const wheel = (e: WheelEvent) => {
-			if (!(e.ctrlKey || e.metaKey) || !(this.surface instanceof PdfSurface)) return;
-			e.preventDefault();
-			this.zoomPdf(Math.exp(-e.deltaY / 300));
-		};
-		el.addEventListener("wheel", wheel, { passive: false });
-		// Navigation speed: the wheel only (the fingers are sped up below, the pages scroll natively).
-		const detachSpeed = navSpeedHost.attach?.(el, { pointers: false });
-		if (detachSpeed) this.cleanups.push(detachSpeed);
-		this.attachPinch(el);
 		this.cleanups.push(() => {
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", up);
 			window.removeEventListener("pointercancel", cancel);
 		});
+		this.attachBook(s, this.cleanups);
+	}
+
+	/** The presses and the fingers on the book, or on a window on one of its pages. */
+	private attachBook(s: Surface, cleanups: (() => void)[]): void {
+		const el = s.el;
+		el.addEventListener("pointerdown", (e) => {
+			if (this.press && this.pressed !== s) {
+				// The palm on a window (or beside it) does not end what the pen is drawing elsewhere.
+				if (this.press.type === "pen" && e.pointerType === "touch") return;
+				this.endPress();
+			}
+			this.pressed = s;
+			this.onDown(e);
+			this.armHold(e);
+		});
+		// Ctrl/Cmd + wheel or a trackpad pinch: zoom a PDF.
+		const wheel = (e: WheelEvent) => {
+			if (!(e.ctrlKey || e.metaKey) || !(s instanceof PdfSurface)) return;
+			e.preventDefault();
+			const factor = Math.exp(-e.deltaY / 300);
+			if (s === this.surface) this.zoomPdf(factor);
+			else this.windows?.magnify(s, factor);
+		};
+		el.addEventListener("wheel", wheel, { passive: false });
+		// Navigation speed: the wheel only (the fingers are sped up below, the pages scroll natively).
+		const detachSpeed = navSpeedHost.attach?.(el, { pointers: false });
+		if (detachSpeed) cleanups.push(detachSpeed);
+		this.attachPinch(s, cleanups);
 	}
 
 	/**
@@ -1207,12 +1271,13 @@ export class ReaderView extends FileView {
 	 * PDF) whatever the tool. The page itself never scrolls by the browser with a tool on (the
 	 * Pencil would move it), so a finger's scroll is done here.
 	 */
-	private attachPinch(el: HTMLElement): void {
+	private attachPinch(on: Surface, cleanups: (() => void)[]): void {
+		const el = on.el;
 		let pinch: { d: number; zoom: number; x: number; y: number } | null = null;
 		let factor = 1;
 		const dist = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
 		const mid = (t: TouchList) => ({ x: (t[0]!.clientX + t[1]!.clientX) / 2, y: (t[0]!.clientY + t[1]!.clientY) / 2 });
-		const pdf = () => this.surface instanceof PdfSurface;
+		const pdf = () => on instanceof PdfSurface;
 		let finger: { x: number; y: number; t: number; vx: number; vy: number } | null = null;
 		let glide = 0;
 		const stopGlide = () => {
@@ -1242,7 +1307,7 @@ export class ReaderView extends FileView {
 			finger = e.touches.length === 1 && t && isFinger(t) && (this.ctx.settings.fingers === "scroll" || this.mode === "arrow") ? { x: t.clientX, y: t.clientY, t: performance.now(), vx: 0, vy: 0 } : null;
 			if (e.touches.length === 2) {
 				const m = mid(e.touches);
-				pinch = { d: Math.max(1, dist(e.touches)), zoom: this.surface instanceof PdfSurface ? this.surface.zoom : 1, x: m.x, y: m.y };
+				pinch = { d: Math.max(1, dist(e.touches)), zoom: on instanceof PdfSurface ? on.zoom : 1, x: m.x, y: m.y };
 				factor = 1;
 				// A second finger ends what the first one started (no line, no highlight).
 				if (this.press?.mark) document.getSelection()?.removeAllRanges();
@@ -1262,7 +1327,7 @@ export class ReaderView extends FileView {
 				factor = fasterFactor(dist(e.touches) / pinch.d, navSpeed.z);
 				const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 				if (pages) {
-					pages.style.transformOrigin = `50% ${el.scrollTop + el.clientHeight / 2}px`;
+					pages.style.transformOrigin = `${on === this.surface ? "50%" : `${el.scrollLeft + el.clientWidth / 2}px`} ${el.scrollTop + el.clientHeight / 2}px`;
 					pages.style.transform = `scale(${factor})`;
 				}
 				return;
@@ -1291,8 +1356,10 @@ export class ReaderView extends FileView {
 			if (!pinch || e.touches.length >= 2) return;
 			const pages = el.querySelector<HTMLElement>(".opc-pdf-pages");
 			if (pages) pages.style.transform = "";
-			const s = this.surface;
-			if (s instanceof PdfSurface && s.flowing) {
+			const s = on;
+			if (s instanceof PdfSurface && s !== this.surface) {
+				if (Math.abs(factor - 1) > 0.02) this.windows?.magnify(s, factor);
+			} else if (s instanceof PdfSurface && s.flowing) {
 				if (Math.abs(factor - 1) > 0.02) this.zoomFlow(this.ctx.settings.flow.size, factor);
 			} else if (s instanceof PdfSurface && Math.abs(factor - 1) > 0.02) {
 				s.setZoom(pinch.zoom * factor);
@@ -1302,7 +1369,7 @@ export class ReaderView extends FileView {
 		};
 		el.addEventListener("touchend", end);
 		el.addEventListener("touchcancel", end);
-		this.cleanups.push(stopGlide);
+		cleanups.push(stopGlide);
 	}
 
 	/** A press held still with a tool on: the menu of the highlight (or arrow) under it. */
@@ -1315,7 +1382,7 @@ export class ReaderView extends FileView {
 	 */
 	private armHold(e: PointerEvent): void {
 		this.dropHold();
-		const s = this.surface;
+		const s = this.act;
 		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0) || this.mode === "read" || this.press?.dragged) return;
 		if (this.mode === "arrow" && this.arrowErase && e.pointerType !== "touch") return;
 		const { clientX: x, clientY: y } = e;
@@ -1354,11 +1421,15 @@ export class ReaderView extends FileView {
 	}
 
 	private onDown(e: PointerEvent): void {
-		const s = this.surface;
+		const s = this.act;
 		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
 		if (this.mode === "arrow") return this.arrowDown(s, e);
 		// A finger with a tool on scrolls (attachPinch); only the pen and the mouse draw.
-		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") return;
+		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") {
+			// (A tap opens a window there.)
+			if (this.mode === "window" && !this.press) this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, windowTap: true };
+			return;
+		}
 		this.endPress();
 		const key = s.highlightAt(e.clientX, e.clientY);
 		const base = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key, moved: false, timer: 0, dragged: false };
@@ -1379,10 +1450,10 @@ export class ReaderView extends FileView {
 			this.press = { ...base, key: null, mark: { start, on: key } };
 			return;
 		}
-		if (this.mode === "area") {
+		if (this.mode === "area" || this.mode === "window") {
 			e.preventDefault();
 			const area = this.contentEl.createDiv({ cls: "opc-reader-area" });
-			this.press = { ...base, key: null, area };
+			this.press = { ...base, key: null, area, windowTap: this.mode === "window" };
 			this.placeArea(e.clientX, e.clientY);
 			return;
 		}
@@ -1472,13 +1543,13 @@ export class ReaderView extends FileView {
 			if (p.mark.on && !p.moved) {
 				const on = p.mark.on;
 				this.endPress();
-				if (this.surface instanceof PdfSurface) this.surface.marking = false;
+				if (this.act instanceof PdfSurface) this.act.marking = false;
 				this.drawLive(null);
 				return this.highlightMenu(on, e.clientX, e.clientY);
 			}
 			this.markTo(p, e.clientX, e.clientY);
 			this.endPress();
-			const s = this.surface;
+			const s = this.act;
 			const place = s instanceof PdfSurface ? (p.mark.range ? s.placeOfRange(p.mark.range) : null) : s?.selection();
 			if (s instanceof PdfSurface) {
 				s.marking = false;
@@ -1493,16 +1564,24 @@ export class ReaderView extends FileView {
 			else if (place) this.create(place.anchor, place.text, this.colorFor(place.anchor));
 			return;
 		}
-		if (this.mode === "area" && this.surface instanceof EpubSurface && !p.area && !p.lasso) {
+		if (this.mode === "area" && this.act instanceof EpubSurface && !p.area && !p.lasso) {
 			const moved = p.moved;
 			this.endPress();
-			if (!moved) void this.keepPicture(this.surface, e.clientX, e.clientY);
+			if (!moved) void this.keepPicture(this.act, e.clientX, e.clientY);
+			return;
+		}
+		if (p.windowTap) {
+			const r = p.area?.getBoundingClientRect();
+			this.endPress();
+			const { clientX: x, clientY: y } = e;
+			if (r && r.width > 20 && r.height > 20) this.openWindow(r);
+			else this.openWindow({ left: x - 170, right: x + 170, top: y - 90, bottom: y + 90 });
 			return;
 		}
 		if (p.area) {
 			const r = p.area.getBoundingClientRect();
 			this.endPress();
-			const s = this.surface;
+			const s = this.act;
 			if (s instanceof PdfSurface && r.width > 6 && r.height > 6) {
 				const anchor = s.areaAnchor({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
 				if (anchor) this.create(anchor, "", this.colorFor(anchor));
@@ -1514,12 +1593,12 @@ export class ReaderView extends FileView {
 			const tap = !p.moved;
 			this.endPress();
 			if (tap) {
-				const key = this.surface?.highlightAt(e.clientX, e.clientY);
+				const key = this.act?.highlightAt(e.clientX, e.clientY);
 				if (key) this.togglePick(key);
 				return;
 			}
 			for (const en of this.entries()) {
-				const hit = (this.surface?.rectsOf(en.key) ?? []).some((r) => inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly));
+				const hit = (this.act?.rectsOf(en.key) ?? []).some((r) => inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, poly));
 				if (hit) this.picked.add(en.key);
 			}
 			this.redrawHighlights();
@@ -1540,7 +1619,7 @@ export class ReaderView extends FileView {
 	 * with the page's own box, and the highlight would run to the end of the page.
 	 */
 	private caretIn(x: number, y: number): Caret | null {
-		const s = this.surface;
+		const s = this.act;
 		// On a PDF always by the page's words and lines (15 Dec: the browser's own answer under a pen
 		// often fell in another, stretched span, and the highlight took everything after or before).
 		if (s instanceof PdfSurface) return s.caretNear(x, y);
@@ -1552,6 +1631,12 @@ export class ReaderView extends FileView {
 	private markTo(p: Press, x: number, y: number): void {
 		const m = p.mark;
 		if (!m) return;
+		// In a window, no further than what it shows.
+		if (this.act !== this.surface && this.act) {
+			const r = this.act.el.getBoundingClientRect();
+			x = Math.max(r.left + 1, Math.min(r.right - 1, x));
+			y = Math.max(r.top + 1, Math.min(r.bottom - 1, y));
+		}
 		const at = this.caretIn(x, y);
 		if (!m.start) m.start = at;
 		if (!m.start || !at) return;
@@ -1567,7 +1652,7 @@ export class ReaderView extends FileView {
 		}
 		// On a PDF the highlighter keeps its own range (the system's selection is off there, so the
 		// iPad's own text selection under the pen can't take over); in a book, the selection shows it.
-		if (this.surface instanceof PdfSurface) m.range = range;
+		if (this.act instanceof PdfSurface) m.range = range;
 		else {
 			const sel = document.getSelection();
 			sel?.removeAllRanges();
@@ -1591,12 +1676,16 @@ export class ReaderView extends FileView {
 		// see what it takes); the line comes when the pen lifts.
 		const tone = this.mode === "under" ? UNDER_COLORS[0] : this.ctx.settings.autoColor ? AUTO_COLORS[0] : this.ctx.settings.lastColor;
 		live.style.setProperty("--opc-hl", highlightFill(tone, 0.42));
-		const view = this.surface?.el.getBoundingClientRect();
+		const view = this.act?.el.getBoundingClientRect();
 		for (const r of textRects(range)) {
-			if (r.width < 1 || r.height < 1 || r.width > (view?.width ?? Infinity) * 0.98) continue;
-			if (view && (r.bottom < view.top || r.top > view.bottom)) continue;
+			const win = this.act !== this.surface;
+			if (r.width < 1 || r.height < 1 || (!win && r.width > (view?.width ?? Infinity) * 0.98)) continue;
+			if (view && (r.bottom < view.top || r.top > view.bottom || (win && (r.right < view.left || r.left > view.right)))) continue;
 			const d = live.createDiv({ cls: "opc-reader-live-box" });
-			Object.assign(d.style, { left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+			// (A window shows a part of the line only.)
+			const [left, right] = win && view ? [Math.max(r.left, view.left), Math.min(r.right, view.right)] : [r.left, r.right];
+			const [top, bottom] = win && view ? [Math.max(r.top, view.top), Math.min(r.bottom, view.bottom)] : [r.top, r.bottom];
+			Object.assign(d.style, { left: `${left - box.left}px`, top: `${top - box.top}px`, width: `${right - left}px`, height: `${bottom - top}px` });
 		}
 	}
 
@@ -1635,11 +1724,11 @@ export class ReaderView extends FileView {
 		}
 		if (p.erase) {
 			p.erase.svg.remove();
-			for (const g of Array.from(this.surface?.el.querySelectorAll(".opc-reader-arrow.is-erasing") ?? [])) g.removeClass("is-erasing");
+			for (const g of Array.from(this.act?.el.querySelectorAll(".opc-reader-arrow.is-erasing") ?? [])) g.removeClass("is-erasing");
 		}
 		if (p.mark) {
 			this.drawLive(null);
-			if (this.surface instanceof PdfSurface) this.surface.marking = false;
+			if (this.act instanceof PdfSurface) this.act.marking = false;
 		}
 		this.press = null;
 		this.contentEl.removeClass("is-holding");
@@ -1695,7 +1784,10 @@ export class ReaderView extends FileView {
 			const rects = s.rectsOf(key);
 			const r = rects.length ? rects.reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }) : { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY };
 			this.press = { ...base, key };
-			this.startLiveArrow(this.press, key, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+			const [cx, cy] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
+			// From its middle; in a window that may be out of sight: from the pen then.
+			const seen = this.surfaceAt(cx, cy) === s;
+			this.startLiveArrow(this.press, key, seen ? cx : e.clientX, seen ? cy : e.clientY);
 			return this.arrowMove(this.press, e.clientX, e.clientY);
 		}
 		// A square: arrows go on from it (a tap shows the mother's words).
@@ -1712,7 +1804,7 @@ export class ReaderView extends FileView {
 
 	/** An arrow starts being drawn from `from` (a highlight or a square), its start at (x, y) on screen. */
 	private startLiveArrow(p: Press, from: string, x: number, y: number): void {
-		const s = this.surface;
+		const s = this.act;
 		if (!s) return;
 		const sr = s.el.getBoundingClientRect();
 		const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1726,7 +1818,7 @@ export class ReaderView extends FileView {
 	}
 
 	private arrowMove(p: Press, x: number, y: number): void {
-		const s = this.surface;
+		const s = this.act;
 		if (!s) return;
 		const box = this.contentEl.getBoundingClientRect();
 		if (p.erase) {
@@ -1751,14 +1843,17 @@ export class ReaderView extends FileView {
 		a.at = { x, y };
 		this.drawLiveArrow(p);
 		// Near the top or the bottom of the book, it scrolls: an arrow can reach another page.
-		const sr = s.el.getBoundingClientRect();
-		const edge = 56;
+		// (Not over a window: it is where the pen goes, and the book behind it stays.)
+		const under = this.surface;
+		if (!under) return;
+		const sr = under.el.getBoundingClientRect();
+		const edge = this.surfaceAt(x, y) === under && x >= sr.left && x <= sr.right ? 56 : -Infinity;
 		a.scroll = y < sr.top + edge ? -Math.min(24, (sr.top + edge - y) / 2) : y > sr.bottom - edge ? Math.min(24, (y - (sr.bottom - edge)) / 2) : 0;
 		if (a.scroll && !a.frame) {
 			const step = () => {
 				a.frame = 0;
 				if (this.press !== p || !a.scroll) return;
-				s.el.scrollTop += a.scroll;
+				under.el.scrollTop += a.scroll;
 				this.drawLiveArrow(p);
 				a.frame = window.requestAnimationFrame(step);
 			};
@@ -1770,25 +1865,24 @@ export class ReaderView extends FileView {
 	private lit: string[] = [];
 	private lightArrowEnds(keys: readonly (string | null)[]): void {
 		const want = keys.filter((k): k is string => !!k);
-		const el = this.surface?.el;
-		if (!el) return;
+		const els = this.surfaces().map((s) => s.el);
 		// Pages drawn meanwhile (scrolling) draw their highlights again: set every time, it is two lookups.
 		if (!want.length && !this.lit.length) return;
-		for (const d of Array.from(el.querySelectorAll(".opc-reader-hl.is-arrow-end"))) d.removeClass("is-arrow-end");
-		for (const k of want) for (const d of Array.from(el.querySelectorAll(`.opc-reader-hl[data-key="${CSS.escape(k)}"]`))) d.addClass("is-arrow-end");
+		for (const el of els) for (const d of Array.from(el.querySelectorAll(".opc-reader-hl.is-arrow-end"))) d.removeClass("is-arrow-end");
+		for (const el of els) for (const k of want) for (const d of Array.from(el.querySelectorAll(`.opc-reader-hl[data-key="${CSS.escape(k)}"]`))) d.addClass("is-arrow-end");
 		this.lit = want;
 	}
 
 	/** The arrow being drawn: from its highlight (which scrolls with the book) to the pen. */
 	private drawLiveArrow(p: Press): void {
 		const a = p.arrow;
-		const s = this.surface;
+		const s = this.act;
 		if (!a || !s) return;
 		const box = this.contentEl.getBoundingClientRect();
 		const sr = s.el.getBoundingClientRect();
 		const from = { x: sr.left + a.sx - s.el.scrollLeft - box.left, y: sr.top + a.sy - s.el.scrollTop - box.top };
 		const to = { x: a.at.x - box.left, y: a.at.y - box.top };
-		const target = s.highlightAt(a.at.x, a.at.y);
+		const target = this.highlightUnder(a.at.x, a.at.y);
 		const landing = target && target !== a.from ? target : null;
 		a.svg.toggleClass("is-on", !!landing);
 		this.lightArrowEnds([a.from, landing]);
@@ -1799,7 +1893,8 @@ export class ReaderView extends FileView {
 	}
 
 	private arrowUp(p: Press, x: number, y: number): void {
-		const s = this.surface;
+		// Let go in the book or in a window: an arrow goes from one to the other.
+		const s = this.surfaceAt(x, y);
 		const moved = p.moved;
 		if (p.erase) {
 			const gone = [...p.erase.gone];
@@ -1833,7 +1928,7 @@ export class ReaderView extends FileView {
 	/** A square where an arrow from `from` was let go: arrows from it give children to the same mother. */
 	private makeSquare(from: string, x: number, y: number): void {
 		const store = this.store;
-		const anchor = this.surface?.pointAnchor(x, y);
+		const anchor = this.surfaceAt(x, y)?.pointAnchor(x, y);
 		if (!store || !anchor) return;
 		const before = store.snapshot();
 		// The square hangs from a highlight of this book (a place only linked from a note becomes one).
@@ -1892,15 +1987,74 @@ export class ReaderView extends FileView {
 			},
 			show: (id, x, y) => this.boxTip(id, x, y),
 			over: (id, x, y) => {
-				const key = x < 0 ? null : (this.surface?.highlightAt(x, y) ?? null);
+				const key = x < 0 ? null : this.highlightUnder(x, y);
 				this.lightArrowEnds(key && key !== id ? [key] : []);
 			},
 			drop: (id, x, y) => this.dropFromBox(id, x, y),
 			holdMs: () => this.ctx.settings.holdMs,
 		});
-		const obs = new ResizeObserver(() => this.box?.refit());
+		const obs = new ResizeObserver(() => {
+			this.box?.refit();
+			this.windows?.refit();
+		});
 		obs.observe(this.contentEl);
 		this.cleanups.push(() => obs.disconnect());
+	}
+
+	// ---------- windows on parts of the pages ----------
+
+	private changeWindowList(patch: Partial<ReaderSettings["windowList"]>): void {
+		void this.ctx.updateSettings({ windowList: { ...this.ctx.settings.windowList, ...patch } });
+	}
+
+	private mountWindows(): void {
+		this.windows?.destroy();
+		this.windows = new PageWindows(this.contentEl, {
+			t: (key, vars) => this.t(key, vars),
+			all: () => (this.surface instanceof PdfSurface ? (this.store?.windows() ?? []) : []),
+			save: (list) => this.store?.setWindows(list),
+			edge: () => this.ctx.settings.windowEdge,
+			setEdge: (windowEdge) => void this.ctx.updateSettings({ windowEdge }),
+			list: () => (this.surface instanceof PdfSurface ? this.ctx.settings.windowList : { ...this.ctx.settings.windowList, open: false }),
+			changeList: (patch) => this.changeWindowList(patch),
+			surface: (parent, w) => {
+				const doc = this.surface instanceof PdfSurface ? this.surface.document : null;
+				if (!doc || !this.file) return null;
+				const s = new PdfSurface(this.app, this.file, parent, { doc, page: w.page, scale: w.scale, jump: (anchor) => void this.surface?.goTo(anchor) });
+				s.setDark(this.ctx.settings.pdfDark);
+				return s;
+			},
+			ready: (s, clean) => {
+				this.attachBook(s, clean);
+				this.attachDropTarget(s, clean);
+				clean.push(() => {
+					if (this.pressed !== s) return;
+					this.endPress();
+					this.pressed = null;
+				});
+				this.paint(s);
+			},
+			goTo: (w) => {
+				if (this.surface instanceof PdfSurface) this.surface.goToPage(w.page);
+			},
+		});
+	}
+
+	/** A window on the part of the page in a rectangle of the screen, beside it. */
+	private openWindow(r: { left: number; top: number; right: number; bottom: number }): void {
+		const s = this.act;
+		const anchor = s instanceof PdfSurface ? s.areaAnchor(r) : null;
+		const area = anchor && s instanceof PdfSurface ? s.areaOn(anchor) : null;
+		if (!area || !(s instanceof PdfSurface)) return;
+		const box = this.contentEl.getBoundingClientRect();
+		// As large as on the page (flowing text has no size of the page: as wide as what was drawn).
+		const scale = s.flowing ? Math.max(0.5, (r.right - r.left) / Math.max(20, area.w)) : s.pxPerUnit;
+		const w = area.w * scale;
+		const left = (r.left + r.right) / 2 < box.left + box.width / 2 ? box.width - w - 16 : 16;
+		const { page, x, y } = area;
+		const top = r.top - box.top;
+		this.windows?.add({ page, x, y, scale, left, top, w, h: area.h * scale } satisfies Omit<PageWindow, "id" | "open">);
+		this.setMode("read");
 	}
 
 	/** An arrow's mother goes into the box (and the box opens), or leaves it: the book is not changed. */
@@ -1930,7 +2084,7 @@ export class ReaderView extends FileView {
 
 	/** An arrow of the box let go over the book: on a highlight it becomes the child, on the page a square is made. */
 	private dropFromBox(id: string, x: number, y: number): void {
-		const s = this.surface;
+		const s = this.surfaceAt(x, y);
 		if (!s) return;
 		const r = s.el.getBoundingClientRect();
 		if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;

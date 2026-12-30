@@ -9,6 +9,7 @@
 import { TFile, normalizePath, type App } from "obsidian";
 import { findPlaceLinks, type Anchor } from "./links";
 import { wouldLoop } from "./arrows";
+import { sanitizeWindows, type PageWindow } from "./page-windows";
 
 export interface Highlight {
 	id: string;
@@ -38,6 +39,8 @@ interface StoreFile {
 	highlights: Highlight[];
 	/** The arrow box: mothers kept at hand, each with its color there. */
 	box?: Boxed[];
+	/** Windows on parts of its pages. */
+	windows?: PageWindow[];
 }
 
 export interface Boxed {
@@ -55,6 +58,7 @@ export function sidecarPath(bookPath: string): string {
 export class HighlightStore {
 	private list: Highlight[] = [];
 	private box: Boxed[] = [];
+	private wins: PageWindow[] = [];
 	private writing: Promise<void> = Promise.resolve();
 
 	constructor(
@@ -75,9 +79,20 @@ export class HighlightStore {
 				if (h.kind !== undefined && h.kind !== "relay") delete h.kind;
 			}
 			this.box = Array.isArray(data.box) ? data.box.filter((b) => b && typeof b.color === "string" && !!this.get(b.id)).map((b) => ({ id: b.id, color: b.color })) : [];
+			this.wins = sanitizeWindows(data.windows);
 		} catch {
 			this.list = [];
 		}
+	}
+
+	/** The windows on parts of the pages, open or put away. */
+	windows(): readonly PageWindow[] {
+		return this.wins;
+	}
+
+	setWindows(list: readonly PageWindow[]): void {
+		this.wins = [...list];
+		void this.save();
 	}
 
 	/** The arrows kept in the box, in the order they came (those of a highlight deleted since are left out). */
@@ -205,7 +220,7 @@ export class HighlightStore {
 	}
 
 	private save(): Promise<void> {
-		const text = JSON.stringify({ version: 1, highlights: this.list, ...(this.box.length ? { box: this.box } : {}) } satisfies StoreFile, null, "\t");
+		const text = JSON.stringify({ version: 1, highlights: this.list, ...(this.box.length ? { box: this.box } : {}), ...(this.wins.length ? { windows: this.wins } : {}) } satisfies StoreFile, null, "\t");
 		this.writing = this.writing.then(async () => {
 			const path = normalizePath(sidecarPath(this.book.path));
 			const file = this.app.vault.getAbstractFileByPath(path);

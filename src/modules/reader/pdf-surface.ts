@@ -35,7 +35,8 @@ interface PdfPage {
 	commonObjs?: { has(id: string): boolean; get(id: string): { name?: string; bold?: boolean; black?: boolean } | null };
 	getTextContent(): Promise<{ items: TextItem[]; styles: Record<string, { fontFamily?: string; ascent?: number; descent?: number; vertical?: boolean }> }>;
 }
-interface PdfDoc {
+/** An open PDF (a window on a page shares the one of its book). */
+export interface PdfDoc {
 	numPages: number;
 	getPage(n: number): Promise<PdfPage>;
 	destroy(): Promise<void>;
@@ -102,11 +103,41 @@ function watchPictures(ctx: CanvasRenderingContext2D): Box[] {
 	return boxes;
 }
 
+/** A place of the PDF: a point of a page, in PDF units. */
+export interface PagePoint {
+	page: number;
+	x: number;
+	y: number;
+}
+
+/**
+ * A window on a part of the book (30 Dec) is a surface too, so words, highlights, arrows and tools
+ * work in it as in the book. It holds a few pages only, at a scale of its own, and shares the
+ * document that is open already.
+ */
+export interface WindowOptions {
+	doc: PdfDoc;
+	/** Its page; the ones beside it can be scrolled to. */
+	page: number;
+	/** Screen px per PDF unit. */
+	scale: number;
+	/** The sign of an arrow going out of sight, tapped. */
+	jump(anchor: Anchor): void;
+}
+
+/** The PDF of a file, opened. */
+export async function openPdf(app: App, file: TFile): Promise<PdfDoc> {
+	const pdfjs = (await loadPdfJs()) as { getDocument(src: { data: Uint8Array }): { promise: Promise<PdfDoc> } };
+	return pdfjs.getDocument({ data: new Uint8Array(await app.vault.readBinary(file)) }).promise;
+}
+
 export class PdfSurface implements Surface {
 	readonly el: HTMLElement;
 	private readonly pagesEl: HTMLElement;
 	private doc: PdfDoc | null = null;
 	private pages: PageView[] = [];
+	/** The pages that can be scrolled to: all of them, but in a window. */
+	private near: PageView[] = [];
 	private base = { width: 612, height: 792 };
 	zoom = 1;
 	/** Dark pages: light text on black, pictures as they are. */
@@ -134,6 +165,8 @@ export class PdfSurface implements Surface {
 	private arrowSvg: SVGSVGElement | null = null;
 	private arrowHits: ArrowHit[] = [];
 	private arrowFrame = 0;
+	/** First and last page whose arrows are drawn now. */
+	private arrowRun: [number, number] = [0, 0];
 	private squares: readonly ShownSquare[] = [];
 	/** The squares drawn now, in the pages' px (to find one under the pen). */
 	private squareBoxes: { key: string; box: Box }[] = [];
@@ -143,6 +176,7 @@ export class PdfSurface implements Surface {
 		private readonly app: App,
 		private readonly file: TFile,
 		parent: HTMLElement,
+		private readonly win: WindowOptions | null = null,
 	) {
 		this.el = parent.createDiv({ cls: "opc-reader-scroll opc-pdf-scroll" });
 		this.pagesEl = this.el.createDiv({ cls: "opc-pdf-pages" });
@@ -154,7 +188,12 @@ export class PdfSurface implements Surface {
 				if (statusFrame) return;
 				statusFrame = window.requestAnimationFrame(() => {
 					statusFrame = 0;
-					if (!this.destroyed) this.onStatus();
+					if (this.destroyed) return;
+					if (this.arrows) {
+						const n = this.currentPageNumber();
+						if (n < this.arrowRun[0] || n > this.arrowRun[1]) this.arrowsSoon();
+					}
+					this.onStatus();
 				});
 			},
 			{ passive: true },
@@ -178,25 +217,29 @@ export class PdfSurface implements Surface {
 			window.clearTimeout(this.sizeTimer);
 			this.sizeTimer = window.setTimeout(() => {
 				const w = this.el.clientWidth;
-				if (!this.destroyed && this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
+				if (!this.destroyed && !this.win && this.doc && w && Math.abs(w - this.lastWidth) > 40) this.relayout();
 			}, this.lastWidth ? 90 : 0);
 		});
 		this.resizeObs.observe(this.el);
 	}
 
 	async load(): Promise<void> {
-		const pdfjs = (await loadPdfJs()) as { getDocument(src: { data: Uint8Array }): { promise: Promise<PdfDoc> } };
-		this.doc = await pdfjs.getDocument({ data: new Uint8Array(await this.app.vault.readBinary(this.file)) }).promise;
-		const first = await this.doc.getPage(1);
+		this.doc = this.win?.doc ?? (await openPdf(this.app, this.file));
+		const at = this.win ? Math.min(this.doc.numPages, Math.max(1, this.win.page)) : 1;
+		const first = await this.doc.getPage(at);
+		if (this.destroyed) return;
 		const vp = first.getViewport({ scale: 1 });
 		this.base = { width: vp.width, height: vp.height };
 		for (let n = 1; n <= this.doc.numPages; n++) {
-			const el = this.pagesEl.createDiv({ cls: "opc-pdf-page", attr: { "data-page": String(n) } });
+			const el = createEl("div", { cls: "opc-pdf-page", attr: { "data-page": String(n) } });
+			// A window has its page and the two beside it.
+			if (!this.win || Math.abs(n - at) <= 1) this.pagesEl.appendChild(el);
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
 			textEl.addEventListener("pointerdown", () => textEl.addClass("is-selecting"));
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
 			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, turn: 0, old: null, task: null, boxes: [], figures: [], tall: 0 });
 		}
+		this.near = this.win ? this.pages.slice(Math.max(0, at - 2), at + 1) : this.pages;
 		this.observer = new IntersectionObserver((entries) => {
 			for (const e of entries) {
 				const p = this.pages[Number((e.target as HTMLElement).dataset.page) - 1]!;
@@ -204,8 +247,8 @@ export class PdfSurface implements Surface {
 				else this.wanted.delete(p);
 			}
 			void this.pump();
-		}, { root: this.el, rootMargin: "120% 0px" });
-		for (const p of this.pages) this.observer.observe(p.el);
+		}, { root: this.el, rootMargin: this.win ? "0px" : "120% 0px" });
+		for (const p of this.near) this.observer.observe(p.el);
 		this.relayout();
 	}
 
@@ -237,9 +280,9 @@ export class PdfSurface implements Surface {
 		this.lastWidth = this.el.clientWidth;
 		const at = this.currentPageNumber();
 		const fit = Math.max(0.2, (this.el.clientWidth - 2 * GAP) / this.base.width);
-		this.scale = fit * this.zoom;
+		this.scale = this.win ? this.win.scale : fit * this.zoom;
 		if (this.flow) return this.relayoutFlow(at, keep);
-		for (const p of this.pages) {
+		for (const p of this.near) {
 			const ratio = p.viewport ? p.viewport.height / p.viewport.width : this.base.height / this.base.width;
 			const w = (p.viewport ? p.viewport.width / p.viewport.scale : this.base.width) * this.scale;
 			p.el.style.width = `${Math.round(w)}px`;
@@ -253,7 +296,59 @@ export class PdfSurface implements Surface {
 	/** Pages in sight now are drawn again (the observer only tells changes). */
 	private watch(): void {
 		this.observer?.disconnect();
-		for (const p of this.pages) this.observer?.observe(p.el);
+		for (const p of this.near) this.observer?.observe(p.el);
+	}
+
+	/** The open PDF (a window on a page is drawn from it). */
+	get document(): PdfDoc | null {
+		return this.doc;
+	}
+
+	/** Screen px per PDF unit of the printed pages. */
+	get pxPerUnit(): number {
+		return this.scale;
+	}
+
+	/** The point of the PDF at the top left corner of the view (null before its page is known). */
+	corner(): PagePoint | null {
+		const p = this.currentPage()?.p;
+		if (!p?.viewport) return null;
+		const [x, y] = p.viewport.convertToPdfPoint(this.el.scrollLeft - p.el.offsetLeft, this.el.scrollTop - p.el.offsetTop);
+		return { page: p.n, x, y };
+	}
+
+	/** A window: that point at the top left corner, at this scale. */
+	async place(at: PagePoint, scale = this.scale): Promise<void> {
+		if (!this.doc || !this.win) return;
+		if (scale !== this.scale) {
+			this.win.scale = scale;
+			this.relayout(null);
+		}
+		// The real sizes first: the place does not wait for the drawing.
+		for (const p of this.near) {
+			const vp = (await this.doc.getPage(p.n)).getViewport({ scale: this.scale });
+			if (this.destroyed || this.win.scale !== scale) return;
+			p.viewport = vp;
+			p.el.style.width = `${Math.round(vp.width)}px`;
+			p.el.style.height = `${Math.round(vp.height)}px`;
+		}
+		const p = this.pages[at.page - 1];
+		if (!p?.viewport) return;
+		const [x, y] = p.viewport.convertToViewportPoint(at.x, at.y);
+		this.el.scrollLeft = p.el.offsetLeft + x;
+		this.el.scrollTop = p.el.offsetTop + y;
+	}
+
+	/** An area of a page: its top left point, and its size in PDF units (as the page is turned). */
+	areaOn(anchor: Anchor): (PagePoint & { w: number; h: number }) | null {
+		const page = anchorPage(anchor);
+		const rect = anchorRect(anchor);
+		const vp = page ? this.pages[page - 1]?.viewport : null;
+		if (!page || !rect || !vp) return null;
+		const [x1, y1] = vp.convertToViewportPoint(rect[0], rect[1]);
+		const [x2, y2] = vp.convertToViewportPoint(rect[2], rect[3]);
+		const [x, y] = vp.convertToPdfPoint(Math.min(x1, x2), Math.min(y1, y2));
+		return { page, x, y, w: Math.abs(x2 - x1) / vp.scale, h: Math.abs(y2 - y1) / vp.scale };
 	}
 
 	/** Flowing text or the printed pages; what is at the top of the view stays there. */
@@ -833,7 +928,14 @@ export class PdfSurface implements Surface {
 		const list = this.arrows;
 		if (!list || this.destroyed) return;
 		const t0 = performance.now();
-		const drawn = this.pages.filter((p) => p.drawn);
+		// The pages drawn next to the one being read. (One far away may still be drawn: its arrows are
+		// signs with the page number, not a line through all the pages between.)
+		const at = this.currentPageNumber();
+		let [first, last] = [at, at];
+		while (this.pages[first - 2]?.drawn) first--;
+		while (this.pages[last]?.drawn) last++;
+		this.arrowRun = [first, last];
+		const drawn = this.pages.slice(first - 1, last).filter((p) => p.drawn);
 		const boxes = new Map<string, Box[]>();
 		let top = Infinity;
 		let bottom = -Infinity;
@@ -865,6 +967,7 @@ export class PdfSurface implements Surface {
 		this.squareBoxes = [];
 		for (const q of this.squares) {
 			const p = this.pages[(anchorPage(q.anchor) ?? 0) - 1];
+			if (p && (p.n < first || p.n > last)) continue;
 			const pt = anchorRelay(q.anchor);
 			if (!p?.drawn || !p.viewport || !pt) continue;
 			const { x: vx, y: vy } = this.pointOn(p, ...p.viewport.convertToViewportPoint(pt[0], pt[1]));
@@ -876,7 +979,7 @@ export class PdfSurface implements Surface {
 			if (!union.has(key)) union.set(key, unionBox(boxes.get(key) ?? []));
 			return union.get(key)!;
 		};
-		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => void this.goTo(anchor), -top, this.squares);
+		this.arrowHits = renderArrows(svg, list, boxOf, arrowColor, (anchor) => (this.win ? this.win.jump(anchor) : void this.goTo(anchor)), -top, this.squares);
 		logTrace("reader: arrows drawn", `${this.arrowHits.length} of ${list.length}`, `${drawn.length} pages`, `${Math.round(performance.now() - t0)} ms`);
 	}
 
@@ -1120,17 +1223,17 @@ export class PdfSurface implements Surface {
 	private currentPage(): { p: PageView; frac: number } | null {
 		const top = this.el.scrollTop;
 		let lo = 0;
-		let hi = this.pages.length - 1;
+		let hi = this.near.length - 1;
 		let found = -1;
 		while (lo <= hi) {
 			const mid = (lo + hi) >> 1;
-			const el = this.pages[mid]!.el;
+			const el = this.near[mid]!.el;
 			if (el.offsetTop + el.offsetHeight > top + 1) {
 				found = mid;
 				hi = mid - 1;
 			} else lo = mid + 1;
 		}
-		const p = this.pages[found];
+		const p = this.near[found];
 		return p ? { p, frac: Math.max(0, (top - p.el.offsetTop) / Math.max(1, p.el.offsetHeight)) } : null;
 	}
 
@@ -1219,7 +1322,7 @@ export class PdfSurface implements Surface {
 		this.observer?.disconnect();
 		this.resizeObs.disconnect();
 		for (const p of this.pages) this.release(p);
-		void this.doc?.destroy();
+		if (!this.win) void this.doc?.destroy();
 		this.el.remove();
 	}
 }

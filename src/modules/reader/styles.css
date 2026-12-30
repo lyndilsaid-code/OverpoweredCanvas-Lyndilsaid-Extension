@@ -1159,3 +1159,160 @@ body.theme-dark.opc-mod-reader .opc-pdf-scroll.is-flow .opc-pdf-page .opc-reader
 body.opc-mod-reader .opc-pdf-scroll.is-flow.is-dark .opc-pdf-page .opc-reader-hl-layer {
 	mix-blend-mode: screen;
 }
+
+/* Windows on parts of the pages, over the book (30 Dec) */
+body.opc-mod-reader .opc-reader-windows {
+	position: absolute;
+	inset: 0;
+	z-index: 19;
+	isolation: isolate;
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-reader-window {
+	position: absolute;
+	pointer-events: auto;
+	border-radius: var(--radius-m);
+	outline: 2px solid var(--interactive-accent);
+	box-shadow: var(--shadow-l);
+	background: var(--background-primary);
+}
+body.opc-mod-reader .opc-reader-window-bar {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	height: 34px;
+	padding: 0 4px;
+	box-sizing: border-box;
+	border-radius: var(--radius-m) var(--radius-m) 0 0;
+	background: var(--background-secondary);
+	touch-action: none;
+	cursor: grab;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-reader .opc-reader-window-bar .opc-reader-box-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+body.opc-mod-reader .opc-reader-window-bar button.clickable-icon {
+	flex: 0 0 auto;
+	width: 30px;
+	height: 30px;
+	padding: 5px;
+	box-shadow: none;
+	background: transparent;
+}
+body.opc-mod-reader .opc-reader-window-bar button.clickable-icon.is-active {
+	color: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-window-body {
+	display: flex;
+	/* The page's own layers stay under the edges. */
+	isolation: isolate;
+	overflow: hidden;
+	border-radius: 0 0 var(--radius-m) var(--radius-m);
+}
+body.opc-mod-reader .opc-reader-window-body > .opc-reader-scroll {
+	flex: 1 1 0;
+	min-width: 0;
+	scrollbar-width: none;
+	overscroll-behavior: contain;
+}
+body.opc-mod-reader .opc-reader-window-body > .opc-reader-scroll::-webkit-scrollbar {
+	display: none;
+}
+/* The edges: easy to catch from outside, narrow over the page. */
+body.opc-mod-reader .opc-reader-window-edge {
+	position: absolute;
+	z-index: 1;
+	touch-action: none;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-left,
+body.opc-mod-reader .opc-reader-window-edge.is-right {
+	top: 34px;
+	bottom: 10px;
+	width: 18px;
+	cursor: ew-resize;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-left {
+	left: -13px;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-right {
+	right: -13px;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot {
+	left: 12px;
+	right: 12px;
+	bottom: -13px;
+	height: 18px;
+	cursor: ns-resize;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-left,
+body.opc-mod-reader .opc-reader-window-edge.is-foot-right {
+	bottom: -14px;
+	width: 32px;
+	height: 32px;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-left {
+	left: -14px;
+	cursor: nesw-resize;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-right {
+	right: -14px;
+	cursor: nwse-resize;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-left::after,
+body.opc-mod-reader .opc-reader-window-edge.is-foot-right::after {
+	content: "";
+	position: absolute;
+	bottom: 9px;
+	width: 14px;
+	height: 14px;
+	border: 0 solid var(--interactive-accent);
+	border-bottom-width: 5px;
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-left::after {
+	left: 9px;
+	border-left-width: 5px;
+	border-bottom-left-radius: var(--radius-m);
+}
+body.opc-mod-reader .opc-reader-window-edge.is-foot-right::after {
+	right: 9px;
+	border-right-width: 5px;
+	border-bottom-right-radius: var(--radius-m);
+}
+body.opc-mod-reader .opc-reader-window-list {
+	width: 200px;
+	max-height: 60%;
+}
+body.opc-mod-reader .opc-reader-window-rows {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden auto;
+	padding: 4px;
+}
+body.opc-mod-reader .opc-reader-window-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 0 2px 0 8px;
+	border-radius: var(--radius-s);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+body.opc-mod-reader .opc-reader-window-row.is-open {
+	color: var(--text-normal);
+	background: var(--background-modifier-active-hover);
+}
+body.opc-mod-reader .opc-reader-window-row button.clickable-icon {
+	width: 34px;
+	height: 34px;
+	box-shadow: none;
+	background: transparent;
+}
+body.opc-mod-reader .opc-reader-window-eye {
+	display: inline-flex;
+}
