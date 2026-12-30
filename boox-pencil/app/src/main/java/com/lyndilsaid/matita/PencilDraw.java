@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.util.Base64;
 import android.util.Log;
 
@@ -18,31 +19,48 @@ import com.onyx.android.sdk.data.note.TiltConfig;
 import com.onyx.android.sdk.data.note.TouchPoint;
 import com.onyx.android.sdk.device.Device;
 import com.onyx.android.sdk.pen.NeoCharcoalPenV2Wrapper;
+import com.onyx.android.sdk.pen.NeoFountainPenWrapper;
+import com.onyx.android.sdk.pen.NeoPen;
+import com.onyx.android.sdk.pen.NeoPenRender;
 import com.onyx.android.sdk.pen.PenRenderArgs;
 import com.onyx.android.sdk.pen.TouchHelper;
+import com.onyx.android.sdk.pen.utils.FountainShapes;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 /**
- * Draws a saved pencil stroke with Onyx's own pencil, the one the firmware draws live. The page
- * shows this picture, so the stroke does not change when the pen lifts: the Boox's own notes do
- * the same. It only draws: what is saved are the stroke's points.
+ * Draws a saved stroke with Onyx's own pen, the one the firmware draws live. The page shows this
+ * picture, so the stroke does not change when the pen lifts: the Boox's own notes do the same. The
+ * firmware's ink is black or nothing, so the picture is too. It only draws: what is saved are the
+ * stroke's points.
  */
 final class PencilDraw {
 	/** Larger pictures than this (pixels) are left to the page. */
 	private static final int LARGEST = 6_000_000;
+	private static final String[] PENS = { "pencil", "ballpoint", "fountain", "pen" };
 	private final SharedPreferences kept;
 	private final InkLog log;
 	private final InkLog.Times times = new InkLog.Times();
 	/** What the firmware read of the last strokes: [x, y, pressure 0–1, tiltX, tiltY]. */
 	private final ArrayDeque<List<float[]>> read = new ArrayDeque<>();
-	private boolean works;
-	private boolean tried;
+	private final boolean boox;
+	/** Pens that failed, or took the app down, on this tablet; and those that have drawn already. */
+	private final Set<String> broken = new HashSet<>();
+	private final Set<String> tried = new HashSet<>();
+	private final Map<String, Integer> drawn = new TreeMap<>();
+	/** The firmware reads a stroke whose points are not here yet. */
+	private boolean expected;
+	/** Quarter turns from the page's tilt to the firmware's, learned from strokes that have both. */
+	private int turn;
 	private int same;
 	private int fromSaved;
 	private String error = "";
@@ -51,17 +69,30 @@ final class PencilDraw {
 	PencilDraw(Context context, boolean boox, InkLog log) {
 		this.log = log;
 		kept = context.getSharedPreferences("ink", 0);
+		this.boox = boox;
+		turn = kept.getInt("tiltTurn", 1);
 		// The first drawing took the app down with it: never again on this tablet.
-		works = boox && !kept.getBoolean("pencilTrying", false);
-		if (boox && !works) log.add("matita Onyx spenta: la prima prova ha chiuso l'app");
+		for (String pen : PENS) {
+			if (!kept.getBoolean("trying." + pen, false)) continue;
+			broken.add(pen);
+			log.add(pen + " Onyx spenta: la prima prova ha chiuso l'app");
+		}
+	}
+
+	/** The firmware begins a stroke. */
+	void expect() {
+		synchronized (read) {
+			expected = true;
+		}
 	}
 
 	/** On the main thread: it must not wait for a drawing under way. */
 	void read(List<float[]> stroke) {
-		if (stroke.size() < 2) return;
 		synchronized (read) {
-			read.addLast(stroke);
+			expected = false;
+			if (stroke.size() > 1) read.addLast(stroke);
 			if (read.size() > 24) read.removeFirst();
+			read.notifyAll();
 		}
 	}
 
@@ -70,10 +101,23 @@ final class PencilDraw {
 		float[] a = s.get(0);
 		float[] b = s.get(s.size() - 1);
 		synchronized (read) {
-			for (java.util.Iterator<List<float[]>> i = read.descendingIterator(); i.hasNext(); ) {
-				List<float[]> r = i.next();
-				if (near(a, r.get(0)) && near(b, r.get(r.size() - 1))) return r;
+			List<float[]> found = find(a, b);
+			if (found != null || !expected) return found;
+			// The page may ask a moment before the firmware's last word. Once a stroke.
+			expected = false;
+			try {
+				read.wait(50);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
 			}
+			return find(a, b);
+		}
+	}
+
+	private List<float[]> find(float[] a, float[] b) {
+		for (java.util.Iterator<List<float[]>> i = read.descendingIterator(); i.hasNext(); ) {
+			List<float[]> r = i.next();
+			if (near(a, r.get(0)) && near(b, r.get(r.size() - 1))) return r;
 		}
 		return null;
 	}
@@ -83,14 +127,17 @@ final class PencilDraw {
 	}
 
 	/**
-	 * json: { pts: [x, y, pressure, …] in screen pixels, tilt: [x, y, …] in degrees, width }.
-	 * Returns "left,top,width,height;" and how black each pixel is (bytes, base64), "" when it cannot.
+	 * json: { pen, pts: [x, y, pressure, …] in screen pixels, tilt: [x, y, …] in degrees, width }.
+	 * Returns "left,top,width,height;" and where it is black (bytes, base64), "" when it cannot.
 	 */
 	synchronized String draw(String json) {
-		if (!works) return "";
+		if (!boox) return "";
 		long t0 = System.nanoTime();
+		String pen = "";
 		try {
 			JSONObject o = new JSONObject(json);
+			pen = o.optString("pen", "pencil");
+			if (broken.contains(pen)) return "";
 			JSONArray pts = o.getJSONArray("pts");
 			JSONArray tilt = o.optJSONArray("tilt");
 			float width = (float) o.getDouble("width");
@@ -100,38 +147,79 @@ final class PencilDraw {
 						tilt == null ? 0 : (float) tilt.optDouble(k, 0), tilt == null ? 0 : (float) tilt.optDouble(k + 1, 0) });
 			if (s.isEmpty()) return "";
 			List<float[]> own = readOf(s);
-			if (own == null) fromSaved++;
-			else {
+			if (own == null) {
+				fromSaved++;
+				for (float[] p : s) turned(p, turn);
+			} else {
 				same++;
 				float[] p = s.get(s.size() / 2);
 				float[] q = own.get(own.size() / 2);
 				tilts = "pagina " + Math.round(p[3]) + "/" + Math.round(p[4]) + ", Boox " + Math.round(q[3]) + "/" + Math.round(q[4]);
+				learnTurn(p, q);
 				s = own;
 			}
-			if (!tried) kept.edit().putBoolean("pencilTrying", true).commit();
-			String out = picture(s, width);
-			if (!tried) kept.edit().putBoolean("pencilTrying", false).apply();
-			tried = true;
+			boolean first = tried.add(pen);
+			if (first) kept.edit().putBoolean("trying." + pen, true).commit();
+			String out = picture(pen, s, width);
+			if (first) kept.edit().putBoolean("trying." + pen, false).apply();
+			drawn.merge(pen, 1, Integer::sum);
 			times.add((System.nanoTime() - t0) / 1_000_000);
 			return out;
 		} catch (Throwable t) {
 			Log.w(PaperActivity.TAG, "pencil", t);
-			kept.edit().putBoolean("pencilTrying", false).apply();
-			works = false;
-			error = t.getClass().getSimpleName() + " " + t.getMessage();
-			log.add("errore matita Onyx: " + error);
+			kept.edit().putBoolean("trying." + pen, false).apply();
+			broken.add(pen);
+			String what = pen + ": " + chain(t);
+			error += (error.isEmpty() ? "" : "\n") + what;
+			log.add("errore penna Onyx " + what);
 			return "";
 		}
 	}
 
-	private static String picture(List<float[]> s, float width) {
+	/** The first error is often only a wrapper: each cause, and where it began. */
+	private static String chain(Throwable t) {
+		StringBuilder b = new StringBuilder();
+		for (int i = 0; t != null && i < 5; i++, t = t.getCause()) {
+			b.append(i == 0 ? "" : " <- ").append(t.getClass().getSimpleName()).append(' ').append(t.getMessage());
+			StackTraceElement[] at = t.getStackTrace();
+			for (int k = 0; k < Math.min(3, at.length); k++) b.append(k == 0 ? " @ " : ", ").append(at[k].getClassName()).append('.').append(at[k].getMethodName());
+		}
+		return b.toString();
+	}
+
+	private static void turned(float[] p, int turn) {
+		for (int i = 0; i < turn; i++) {
+			float x = p[3];
+			p[3] = -p[4];
+			p[4] = x;
+		}
+	}
+
+	private void learnTurn(float[] page, float[] firmware) {
+		if (Math.hypot(firmware[3], firmware[4]) < 12 || Math.hypot(page[3], page[4]) < 12) return;
+		int best = turn;
+		double least = Double.MAX_VALUE;
+		for (int i = 0; i < 4; i++) {
+			float[] p = page.clone();
+			turned(p, i);
+			double off = Math.hypot(p[3] - firmware[3], p[4] - firmware[4]);
+			if (off >= least) continue;
+			least = off;
+			best = i;
+		}
+		if (best == turn) return;
+		turn = best;
+		kept.edit().putInt("tiltTurn", turn).apply();
+	}
+
+	private static String picture(String pen, List<float[]> s, float width) {
 		float l = Float.MAX_VALUE, t = Float.MAX_VALUE, r = -Float.MAX_VALUE, b = -Float.MAX_VALUE, flat = 0;
 		for (float[] p : s) {
 			l = Math.min(l, p[0]);
 			t = Math.min(t, p[1]);
 			r = Math.max(r, p[0]);
 			b = Math.max(b, p[1]);
-			flat = Math.max(flat, Math.min(1, (float) Math.hypot(p[3], p[4]) / 90));
+			if (pen.equals("pencil")) flat = Math.max(flat, Math.min(1, (float) Math.hypot(p[3], p[4]) / 90));
 		}
 		// The side of a pencil held flat shades well past its width.
 		float pad = width + 6 + (5 * width + 20) * flat * flat;
@@ -153,18 +241,9 @@ final class PencilDraw {
 			Paint paint = new Paint();
 			paint.setColor(Color.BLACK);
 			paint.setStrokeWidth(width);
-			ShapeCreateArgs how = new ShapeCreateArgs().setMaxPressure(1f).setPenAttrs(new PenAttrs().setTexture(PenTexture.CHARCOAL_SHAPE_V2));
-			boolean tiltOn = true;
-			// How much this model's firmware minds the tilt.
-			float[] set = Device.currentDevice().getStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL_V2);
-			if (set != null && set.length > 1) {
-				tiltOn = set[0] != 0;
-				how.setTiltConfig(new TiltConfig().setTiltEnabled(tiltOn).setTiltScale(set[1]));
-			}
-			PenRenderArgs args = new PenRenderArgs().setCanvas(canvas).setPaint(paint).setPoints(points).setColor(Color.BLACK).setStrokeWidth(width)
-					.setTiltEnabled(tiltOn).setErase(false).setCreateArgs(how).setRenderMatrix(new Matrix()).setScreenMatrix(new Matrix());
-			if (width <= PenConstant.CHARCOAL_SHAPE_DRAW_NORMAL_SCALE_WIDTH_THRESHOLD) NeoCharcoalPenV2Wrapper.drawNormalStroke(args);
-			else NeoCharcoalPenV2Wrapper.drawBigStroke(args);
+			if (pen.equals("ballpoint")) line(canvas, paint, s);
+			else if (pen.equals("pencil")) charcoal(canvas, paint, points, width);
+			else fountain(canvas, paint, points, width);
 			int[] px = new int[w * h];
 			map.getPixels(px, 0, w, 0, 0, w, h);
 			return cut(px, w, h, left, top);
@@ -173,16 +252,75 @@ final class PencilDraw {
 		}
 	}
 
-	/** Only the part with ink; how black: covered, and dark. */
-	static String cut(int[] px, int w, int h, int left, int top) {
+	/** The firmware's plain pen: the same width all along, no pressure. */
+	private static void line(Canvas canvas, Paint paint, List<float[]> s) {
+		Path path = new Path();
+		path.moveTo(s.get(0)[0], s.get(0)[1]);
+		for (float[] p : s) path.lineTo(p[0], p[1]);
+		paint.setAntiAlias(false);
+		paint.setStyle(Paint.Style.STROKE);
+		paint.setStrokeCap(Paint.Cap.ROUND);
+		paint.setStrokeJoin(Paint.Join.ROUND);
+		canvas.drawPath(path, paint);
+	}
+
+	private static void fountain(Canvas canvas, Paint paint, List<TouchPoint> points, float width) {
+		NeoPen pen = FountainShapes.INSTANCE.createNeoPenV2(width, NeoFountainPenWrapper.MIN_FOUNTAIN_PEN_WIDTH, 1f, 1f, 1f, 1f, null, false, null);
+		if (pen == null) throw new IllegalStateException("no fountain pen");
+		NeoPenRender render = new NeoPenRender(pen);
+		try {
+			// Its strokes are closed shapes.
+			paint.setStyle(Paint.Style.FILL);
+			paint.setStrokeWidth(0);
+			render.render(canvas, paint, points);
+		} finally {
+			render.destroyPen();
+		}
+	}
+
+	private static void charcoal(Canvas canvas, Paint paint, List<TouchPoint> points, float width) {
+		ShapeCreateArgs how = new ShapeCreateArgs().setMaxPressure(1f).setPenAttrs(new PenAttrs().setTexture(PenTexture.CHARCOAL_SHAPE_V2));
+		boolean tiltOn = true;
+		// How much this model's firmware minds the tilt.
+		float[] set = Device.currentDevice().getStrokeParameters(TouchHelper.STROKE_STYLE_CHARCOAL_V2);
+		if (set != null && set.length > 1) {
+			tiltOn = set[0] != 0;
+			how.setTiltConfig(new TiltConfig().setTiltEnabled(tiltOn).setTiltScale(set[1]));
+		}
+		PenRenderArgs args = new PenRenderArgs().setCanvas(canvas).setPaint(paint).setPoints(points).setColor(Color.BLACK).setStrokeWidth(width)
+				.setTiltEnabled(tiltOn).setErase(false).setCreateArgs(how).setRenderMatrix(new Matrix()).setScreenMatrix(new Matrix());
+		if (width <= PenConstant.CHARCOAL_SHAPE_DRAW_NORMAL_SCALE_WIDTH_THRESHOLD) NeoCharcoalPenV2Wrapper.drawNormalStroke(args);
+		else NeoCharcoalPenV2Wrapper.drawBigStroke(args);
+	}
+
+	/** Black or nothing, with as much black in all as the greys had: grey[i] is a pixel's blackness. */
+	static void blackOnly(int[] grey) {
+		int[] many = new int[256];
+		long sum = 0;
+		for (int v : grey) {
+			many[v]++;
+			sum += v;
+		}
+		long wanted = Math.round(sum / 255.0);
+		int from = 256;
+		long have = 0;
+		while (from > 1 && have + many[from - 1] / 2 < wanted) have += many[--from];
+		for (int i = 0; i < grey.length; i++) grey[i] = grey[i] >= from ? 255 : 0;
+	}
+
+	/** Only the part with ink. */
+	private static String cut(int[] px, int w, int h, int left, int top) {
+		// How black: covered, and dark.
+		for (int i = 0; i < px.length; i++) {
+			int c = px[i];
+			int light = (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
+			px[i] = (c >>> 24) * (255 - light) / 255;
+		}
+		blackOnly(px);
 		int x0 = w, y0 = h, x1 = -1, y1 = -1;
 		for (int y = 0, i = 0; y < h; y++)
 			for (int x = 0; x < w; x++, i++) {
-				int c = px[i];
-				int light = (((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10;
-				int black = (c >>> 24) * (255 - light) / 255;
-				px[i] = black;
-				if (black == 0) continue;
+				if (px[i] == 0) continue;
 				if (x < x0) x0 = x;
 				if (x > x1) x1 = x;
 				if (y < y0) y0 = y;
@@ -197,7 +335,7 @@ final class PencilDraw {
 	}
 
 	synchronized String report() {
-		return "Disegno definitivo: " + (works ? "matita Onyx, la stessa del tratto dal vivo" : "matita del plugin") + "\nTratti con i punti del Boox: " + same + ", con i punti salvati: " + fromSaved
+		return "Disegnati con le penne del Boox: " + drawn + "\nDisegnati dal plugin perché la penna del Boox dà errore: " + (broken.isEmpty() ? "nessuna penna" : broken) + "\nTratti con i punti del Boox: " + same + ", con i punti salvati: " + fromSaved
 				+ "\nTempo per disegnarne uno: " + times + (tilts.isEmpty() ? "" : "\nInclinazione dell'ultimo: " + tilts) + (error.isEmpty() ? "" : "\nErrore: " + error);
 	}
 }

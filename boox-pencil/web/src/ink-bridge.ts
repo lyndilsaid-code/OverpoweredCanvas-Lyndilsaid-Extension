@@ -31,7 +31,9 @@ export interface NativeInk {
 	/** How the fast ink is done: 0 = off, 1 and 2 = two ways to compare. */
 	method(): number;
 	setMethod(way: number): void;
-	/** Draws a pencil stroke with the Boox's own pencil (onyx-pencil.ts). */
+	/** Opens the pencil test. */
+	openTest(): void;
+	/** Draws a stroke with the Boox's own pen (onyx-pencil.ts). */
 	pencil(stroke: string): string;
 	/** The view moves: the screen must show it, and fast. */
 	moved(): void;

@@ -25,6 +25,11 @@ What each side lacks (tools must stay the same on both):
 for each stroke (who drew it, delays, in which moment) and counts the slow ones by moment. It can't see when the
 ink shows on the panel.
 
+**0.8: saved strokes look as the live ones.** On the Note Air 2 the SDK's pencil never drew the saved stroke:
+its classes failed to load, most likely for want of `ResManager.init` (now in `OnyxInk.startSdk`, before any other call). Now
+`PencilDraw` draws the pencil, the fountain pen and the ballpoint, in black only like the firmware's ink; the
+marker is still the plugin's. The log says which pens failed, with every cause.
+
 **0.7: our own grain in the firmware's fast ink (pencil test, screens H to K).** The firmware also takes
 commands from an app (`moveTo`/`lineTo` in `EpdController`, used by the SDK's own `AppTouchRender`), with the
 app's frames held back (`enablePost(view, 0)`). `Runs.java` cuts the pixels our pencil just blackened into

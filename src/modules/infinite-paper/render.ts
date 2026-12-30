@@ -541,11 +541,12 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					if (!inkHost.paintPencil?.(g, s, inkColor(s.color, theme.dark), dpr * sk)) fillGrain(g, s, theme.dark, dpr * sk);
 					continue;
 				}
+				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
+				if (inkHost.paintPencil?.(g, s, inkColor(s.color, theme.dark), dpr * sk)) continue;
 				if (!geo.path) {
 					geo.path = new Path2D();
 					tracePath(geo.path, geo.outline, same);
 				}
-				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
 				g.fill(geo.path, "nonzero");
 			}
 			if (c.clip) g.restore();

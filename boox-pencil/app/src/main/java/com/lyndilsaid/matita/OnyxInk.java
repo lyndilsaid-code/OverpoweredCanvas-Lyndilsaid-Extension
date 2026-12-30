@@ -22,6 +22,7 @@ import com.onyx.android.sdk.pen.RawInputCallback;
 import com.onyx.android.sdk.pen.TouchHelper;
 import com.onyx.android.sdk.pen.data.TouchPointList;
 import com.onyx.android.sdk.rx.RxManager;
+import com.onyx.android.sdk.utils.ResManager;
 
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
@@ -77,8 +78,7 @@ final class OnyxInk {
 	OnyxInk(Context context, View view, Listener listener) {
 		this.view = view;
 		this.listener = listener;
-		guard("hidden api", () -> HiddenApiBypass.addHiddenApiExemptions(""));
-		guard("rx", () -> RxManager.Builder.initAppContext(context.getApplicationContext()));
+		guard("sdk", () -> startSdk(context));
 		guard("pressure", () -> {
 			float max = EpdController.getMaxTouchPressure();
 			if (max > 1) maxPressure = max;
@@ -382,6 +382,16 @@ final class OnyxInk {
 		@Override
 		public void onRawErasingTouchPointListReceived(TouchPointList list) {}
 	};
+
+	/**
+	 * Before any other call of the SDK. Without ResManager the classes that draw its pencil fail to
+	 * load (seen on a Note Air 2), and once failed they stay so until the app starts again.
+	 */
+	static void startSdk(Context context) {
+		HiddenApiBypass.addHiddenApiExemptions("");
+		ResManager.init(context.getApplicationContext());
+		RxManager.Builder.initAppContext(context.getApplicationContext());
+	}
 
 	private interface Call {
 		void run() throws Throwable;

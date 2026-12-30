@@ -17,11 +17,9 @@ import com.onyx.android.sdk.data.note.TouchPoint;
 import com.onyx.android.sdk.pen.RawInputCallback;
 import com.onyx.android.sdk.pen.TouchHelper;
 import com.onyx.android.sdk.pen.data.TouchPointList;
-import com.onyx.android.sdk.rx.RxManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -128,8 +126,7 @@ final class PaperInk {
 		pencil = new PencilDraw(context, OnyxInk.isBoox(), log);
 		way = boox ? context.getSharedPreferences("ink", 0).getInt("method", 1) : 0;
 		if (!boox) return;
-		guard("hidden api", () -> HiddenApiBypass.addHiddenApiExemptions(""));
-		guard("rx", () -> RxManager.Builder.initAppContext(context.getApplicationContext()));
+		guard("sdk", () -> OnyxInk.startSdk(context));
 		guard("pressure", () -> {
 			float max = EpdController.getMaxTouchPressure();
 			if (max > 1) maxPressure = max;
@@ -191,7 +188,7 @@ final class PaperInk {
 		b.append("Dispositivo: ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(", ").append(android.os.Build.DISPLAY);
 		b.append("\nMetodo in uso: ").append(way == 0 ? "spento (disegna la pagina)" : way == 1 ? "1 (Boox, lettore completo)" : "2 (Boox, solo firmware)").append(live ? ", acceso ora" : ", non acceso ora: " + why());
 		b.append("\n\nTRATTI\nPenna appoggiata sul foglio: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed).append("\nTocchi della penna su pulsanti o con altri strumenti: ").append(taps);
-		b.append("\n\nMATITA\n").append(pencil.report());
+		b.append("\n\nASPETTO DEI TRATTI SALVATI\n").append(pencil.report());
 		b.append("\n\nMANO\nImpostazione: ").append(hand == HandGuard.AUTO ? "automatica" : hand == HandGuard.PEN_ONLY ? "sul foglio solo la penna" : "le dita sempre attive");
 		b.append("\nTocchi della mano ignorati: ").append(hands).append(" (di cui mentre la penna scriveva: ").append(handsWriting).append(")");
 		b.append("\nTratti interrotti da Android: ").append(cuts).append(", completati con i punti del Boox: ").append(saved);
@@ -710,6 +707,7 @@ final class PaperInk {
 	private final RawInputCallback callback = new RawInputCallback() {
 		@Override
 		public void onBeginRawDrawing(boolean shortcut, TouchPoint p) {
+			pencil.expect();
 			TouchPoint copy = p == null ? null : new TouchPoint(p);
 			main.post(() -> {
 				raw++;

@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.7";
+		return "0.8";
 	}
 
 	@JavascriptInterface
@@ -112,7 +112,13 @@ final class WebBridge {
 		activity.runOnUiThread(() -> ink.setMethod(way, true));
 	}
 
-	/** A saved pencil stroke drawn with Onyx's pencil (PencilDraw). */
+	/** The pencil test, where our own grain is tried under the pen. */
+	@JavascriptInterface
+	public void openTest() {
+		activity.runOnUiThread(() -> activity.startActivity(new android.content.Intent(activity, MainActivity.class)));
+	}
+
+	/** A saved stroke drawn with Onyx's own pen (PencilDraw). */
 	@JavascriptInterface
 	public String pencil(String stroke) {
 		return ink.pencil.draw(stroke);

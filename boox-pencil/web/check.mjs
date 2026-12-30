@@ -152,13 +152,13 @@ await step("a pencil stroke is shown with the Boox's own pencil, once made", asy
 		});
 	});
 	const shown = await look();
-	const p = await page.evaluate(() => window.pencils?.at(-1));
-	const made = await page.evaluate(() => window.pencils?.length ?? 0);
+	const p = await page.evaluate(() => window.pencils?.filter((o) => o.pen === "pencil").at(-1));
+	const made = await page.evaluate(() => window.pencils?.filter((o) => o.pen === "pencil").length ?? 0);
 	const near = p && Math.hypot(p.pts[0] - 600, p.pts[1] - 250) < 2 && p.width > 0;
 	const last = await page.evaluate(() => window.inkSaid.at(-1));
 	await page.evaluate(() => window.appTest.paper().refresh());
 	await page.waitForTimeout(200);
-	const after = await page.evaluate(() => window.pencils?.length ?? 0);
+	const after = await page.evaluate(() => window.pencils?.filter((o) => o.pen === "pencil").length ?? 0);
 	return strokes(await data()) === n + 1 && shown && near && Math.abs(p.width - last.width) < 0.2 && made === 1 && after === 1 ? "" : JSON.stringify({ shown, near, made, after, w: [p?.width, last.width], p: p?.pts.slice(0, 3) });
 });
 await step("the pencil's picture follows a zoom, and the screen is told", async () => {
@@ -166,7 +166,7 @@ await step("the pencil's picture follows a zoom, and the screen is told", async 
 	const z = (await camera()).z;
 	await page.evaluate(() => window.appTest.paper().zoomAt(2, 600, 250));
 	await page.waitForTimeout(500);
-	const s = await page.evaluate(() => ({ moved: window.movedTimes ?? 0, made: window.pencils.length }));
+	const s = await page.evaluate(() => ({ moved: window.movedTimes ?? 0, made: window.pencils.filter((o) => o.pen === "pencil").length }));
 	const dark = await page.evaluate(() => [...document.querySelectorAll(".opc-paper canvas")].some((c) => {
 		const r = c.getBoundingClientRect();
 		const d = c.getContext("2d").getImageData(Math.round((780 - r.left) * (c.width / r.width)), Math.round((274 - r.top) * (c.height / r.height)), 1, 1).data;
@@ -189,6 +189,10 @@ const differ = (a, b) => {
 };
 await page.evaluate(async () => {
 	window.paperOf = () => window.appTest.paper();
+});
+await step("a pen's stroke is shown with the Boox's own pen too, and made again after a zoom", async () => {
+	const n = () => page.evaluate(() => (window.pencils ?? []).filter((o) => o.pen === "ballpoint" || o.pen === "pen" || o.pen === "fountain").length);
+	return (await n()) > 1 ? "" : `${await n()} made`;
 });
 await step("very deep zoom keeps drawing", async () => {
 	await page.mouse.click(600, 600);

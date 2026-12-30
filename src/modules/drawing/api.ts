@@ -98,9 +98,9 @@ export const inkHost: {
 	/** No ring that follows the pen (a slow screen shows it late, in jumps); the eraser has one while it rubs. */
 	noRing?: boolean;
 	/**
-	 * Draws a saved pencil stroke with the pencil that drew it live, when that is not the plugin's (a
-	 * Boox's own). The canvas is set to the stroke's stored units, `scale` pixels each. False: not
-	 * drawn, the plugin's pencil draws it.
+	 * Draws a saved stroke with the pen that drew it live, when that is not the plugin's (a Boox's
+	 * own). The canvas is set to the stroke's stored units, `scale` pixels each. False: not drawn, the
+	 * plugin's pen draws it.
 	 */
 	paintPencil?: (g: CanvasRenderingContext2D, s: Stroke, color: string, scale: number) => boolean;
 	/** A stroke became a shape: what shows elsewhere is no longer what is on the page. */

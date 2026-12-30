@@ -1,8 +1,9 @@
 /**
- * On a Boox the pencil under the pen is drawn by the firmware, with Onyx's own pencil. The saved
- * stroke is drawn on the sheet with that same pencil (PencilDraw.java), so nothing changes when the
+ * On a Boox the stroke under the pen is drawn by the firmware, with Onyx's own pens. The saved
+ * stroke is drawn on the sheet with that same pen (PencilDraw.java), so nothing changes when the
  * pen lifts or the page shows. The picture is made once, at the size the stroke was written, and
- * kept; the file still holds only the stroke's points, and elsewhere the plugin's pencil draws them.
+ * kept (a pen's, whose edge must stay sharp, is made again after a zoom); the file still holds only
+ * the stroke's points, and elsewhere the plugin's pens draw them.
  */
 import type { Stroke } from "../../../src/data/schema";
 import { inkHost } from "../../../src/modules/drawing/api";
@@ -15,7 +16,10 @@ interface Picture {
 	/** Its left top corner from the stroke's first point, in pixels as written. */
 	x: number;
 	y: number;
+	/** Pixels for each stored unit when it was made. */
+	k: number;
 }
+const PENS: readonly string[] = ["pen", "fountain", "ballpoint"];
 /** Pictures kept, in pixels in all (4 bytes each). */
 const MOST = 16e6;
 /** A sheet just opened makes its pictures over some frames: this long in each (ms). */
@@ -49,7 +53,7 @@ function paint(c: HTMLCanvasElement, black: Uint8Array | null, color: string): v
 /** at: where the stored units' zero is on screen now, in pixels; k: pixels for each unit as written. */
 function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number, at: { x: number; y: number }): Picture | null {
 	const pts = s.pts.map((v, i) => (i % 3 === 2 ? v : Math.round((v * k + (i % 3 ? at.y : at.x)) * 100) / 100));
-	const said = native.pencil!(JSON.stringify({ pts, tilt: s.tilt, width: Math.round(s.size * k * 10) / 10 }));
+	const said = native.pencil!(JSON.stringify({ pen: s.tool, pts, tilt: s.tilt, width: Math.round(s.size * k * 10) / 10 }));
 	const cut = said.indexOf(";");
 	if (cut < 0) return null;
 	const [left, top, w, h] = said.slice(0, cut).split(",").map(Number) as [number, number, number, number];
@@ -59,23 +63,26 @@ function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number
 	c.width = w;
 	c.height = h;
 	paint(c, Uint8Array.from(raw, (v) => v.charCodeAt(0)), color);
-	return { c, color, x: left - pts[0]!, y: top - pts[1]! };
+	return { c, color, x: left - pts[0]!, y: top - pts[1]!, k };
 }
 
 export function startOnyxPencil(native: Partial<NativeInk>): void {
 	if (!native.pencil) return;
 	inkHost.paintPencil = (g, s, color, scale) => {
-		// Without pressure the plugin's pencil is the even one.
-		if (!s.grain || s.uniform || s.pts.length < 6) return false;
+		if (s.pts.length < 6 || (!s.grain && !PENS.includes(s.tool))) return false;
+		// Without pressure the plugin's pens are the even ones; the ballpoint is even here.
+		if (s.uniform && s.tool !== "ballpoint") return false;
 		const m = g.getTransform();
 		// The paper's points were one pixel each when the stroke was written.
-		let k = 1 / s.grain;
+		let k = s.grain ? 1 / s.grain : scale;
 		const asWritten = Math.abs(scale / k - 1) < 0.01;
 		if (asWritten) k = scale;
 		const key = keyOf(s);
 		let p = kept.get(key);
+		const old = p;
+		const now = performance.now();
+		if (p && !s.grain && (scale / p.k > 1.25 || scale / p.k < 0.8)) p = undefined;
 		if (p === undefined) {
-			const now = performance.now();
 			if (now - frameAt > 60) [frameAt, spent] = [now, 0];
 			if (spent > FRAME) {
 				again ||= window.setTimeout(() => {
@@ -84,21 +91,28 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 					// The last of them are on the page: the screen shows them.
 					window.setTimeout(() => again || native.refresh?.(), 200);
 				}, 80);
-				return false;
+				if (!old) return false;
+				p = old;
 			}
+		}
+		if (p === undefined) {
 			const r = g.canvas.getBoundingClientRect();
 			const px = window.devicePixelRatio || 1;
 			// Where it was written, when it still is there: the firmware's own points can be found by it.
 			p = picture(native, s, color, k, asWritten ? { x: m.e + r.left * px, y: m.f + r.top * px } : { x: 0, y: 0 });
 			spent += performance.now() - now;
+			// Too large a picture at this zoom: the plugin's pen draws it here, the picture stays for the others.
+			if (!p && old) return false;
 			if (p) pixels += p.c.width * p.c.height;
-		} else kept.delete(key);
+			if (old) pixels -= old.c.width * old.c.height;
+		}
+		kept.delete(key);
 		// Used last, dropped last.
 		kept.set(key, p);
-		for (const [old, o] of kept) {
-			if (pixels <= MOST || old === key) break;
+		for (const [first, o] of kept) {
+			if (pixels <= MOST || first === key) break;
 			if (o) pixels -= o.c.width * o.c.height;
-			kept.delete(old);
+			kept.delete(first);
 		}
 		if (!p) return false;
 		if (p.color !== color) {
@@ -107,10 +121,10 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 		}
 		const x = m.e + s.pts[0]! * scale;
 		const y = m.f + s.pts[1]! * scale;
-		const f = scale / k;
+		const f = scale / p.k;
 		const smooth = g.imageSmoothingEnabled;
 		g.setTransform(1, 0, 0, 1, 0, 0);
-		if (asWritten) g.drawImage(p.c, Math.round(x + p.x), Math.round(y + p.y));
+		if (Math.abs(f - 1) < 0.01) g.drawImage(p.c, Math.round(x + p.x), Math.round(y + p.y));
 		else {
 			g.imageSmoothingEnabled = f < 3;
 			g.drawImage(p.c, x + p.x * f, y + p.y * f, p.c.width * f, p.c.height * f);

@@ -180,7 +180,10 @@ function drawHome(): void {
 		button(item, "ellipsis-vertical", say("send"), (el) => exchangeMenu(file, el, true));
 	}
 	const fast = native as unknown as Partial<NativeInk>;
-	if (fast.fastInk?.()) button(homeEl, "gauge", say("check"), () => speedCheck(fast), say("check")).addClass("app-check");
+	if (fast.fastInk?.()) {
+		button(homeEl, "gauge", say("check"), () => speedCheck(fast), say("check")).addClass("app-check");
+		if (fast.openTest) button(homeEl, "pencil", say("test"), () => fast.openTest!(), say("test")).addClass("app-check");
+	}
 	homeEl.createEl("p", { cls: "app-version", text: `${native.version()} · WebView ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? "?"}` });
 }
 
