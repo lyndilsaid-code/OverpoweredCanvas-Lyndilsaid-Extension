@@ -1,0 +1,9 @@
+/** What other modules may ask the reader (set while it is enabled). */
+export const readerWindowsHost: {
+	/** The reader is on (views show a button for its saved windows). */
+	available: boolean;
+	/** The list of saved windows is on screen, outside the reader. */
+	isOpen: () => boolean;
+	/** Shows or hides that list, over whatever is open. */
+	toggle: () => void;
+} = { available: false, isOpen: () => false, toggle: () => {} };

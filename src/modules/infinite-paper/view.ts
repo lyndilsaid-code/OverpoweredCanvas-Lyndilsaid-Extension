@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { readerWindowsHost } from "../reader/api";
 import { openColorPop } from "../../ui/color-pop";
 import type { ShownText } from "../auto-resize/api";
 import { betterDefaultsHost } from "../better-defaults/api";
@@ -72,6 +73,8 @@ export interface PaperState {
 	cam: PaperCamera;
 	page?: string;
 	pages?: Record<string, PaperCamera>;
+	/** Each sheet's last view, left with the arrows (`<page>#<number>`). */
+	sheets?: Record<string, PaperCamera>;
 	/** The pen keeps its size on the paper (as at zoom `fixedZ`, in frame `fixedF`) instead of on the screen. */
 	fixedZ?: number;
 	fixedF?: string;
@@ -88,12 +91,18 @@ export function readState(raw: unknown): PaperState | null {
 	const r = raw as Partial<PaperState> & Partial<PaperCamera>;
 	if (okCam(r)) return { cam: camOf(r) };
 	if (!okCam(r.cam)) return null;
-	const pages: Record<string, PaperCamera> = {};
-	if (r.pages && typeof r.pages === "object") for (const [k, v] of Object.entries(r.pages)) if (okCam(v)) pages[k] = camOf(v);
+	const cams = (of: unknown): Record<string, PaperCamera> => {
+		const out: Record<string, PaperCamera> = {};
+		if (of && typeof of === "object") for (const [k, v] of Object.entries(of as Record<string, PaperCamera>)) if (okCam(v)) out[k] = camOf(v);
+		return out;
+	};
+	const pages = cams(r.pages);
+	const sheets = cams(r.sheets);
 	return {
 		cam: camOf(r.cam),
 		...(typeof r.page === "string" && r.page ? { page: r.page } : {}),
 		...(Object.keys(pages).length ? { pages } : {}),
+		...(Object.keys(sheets).length ? { sheets } : {}),
 		...(typeof r.fixedZ === "number" && Number.isFinite(r.fixedZ) && r.fixedZ > 0 ? { fixedZ: r.fixedZ } : {}),
 		...(typeof r.fixedF === "string" && r.fixedF && isFrameId(r.fixedF) ? { fixedF: r.fixedF } : {}),
 		...(r.schema === true ? { schema: true } : {}),
@@ -374,6 +383,10 @@ export class InfinitePaper {
 	/** The page (Pages) shown and the view last used on each page. */
 	private page = "";
 	private pageCams = new Map<string, PaperCamera>();
+	/** The last view of each sheet, by `<page>#<number>`: the arrows come back to it. */
+	private sheetCams = new Map<string, PaperCamera>();
+	/** Where a flight under way ends. */
+	private flyEnd: PaperCamera | null = null;
 	/** The pen's size is kept on the paper (as drawn at this zoom); null: the same on screen at every zoom. */
 	private fixedZ: number | null = null;
 	private fixedF = "";
@@ -467,6 +480,7 @@ export class InfinitePaper {
 		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
 		this.page = pages?.current(canvas) ?? "";
 		for (const [k, v] of Object.entries(start?.pages ?? {})) this.pageCams.set(k, v);
+		for (const [k, v] of Object.entries(start?.sheets ?? {})) this.sheetCams.set(k, v);
 		this.fixedZ = start?.fixedZ ?? null;
 		this.fixedF = start?.fixedF ?? "";
 		// Schema mode stays on when the paper is opened again (16 Dec 17:08).
@@ -1117,7 +1131,7 @@ export class InfinitePaper {
 	state(): PaperState {
 		const pages: Record<string, PaperCamera> = {};
 		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
-		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.sheetCams.size ? { sheets: Object.fromEntries(this.sheetCams) } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
 	}
 
 	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
@@ -1182,6 +1196,7 @@ export class InfinitePaper {
 	/** Glides to `to` (zoom evenly in scale), from any frame to any frame. */
 	flyTo(to: PaperCamera, _x?: number, _y?: number): void {
 		this.stopFly();
+		this.flyEnd = to;
 		// The trip is worked out in the deeper of the two frames (the numbers stay exact where it ends or starts close in).
 		const fa = this.cam.f ?? "";
 		const fb = to.f ?? "";
@@ -1199,6 +1214,7 @@ export class InfinitePaper {
 			const t = Math.min(1, (performance.now() - t0) / FLY_MS);
 			if (t >= 1) {
 				this.fly = 0;
+				this.flyEnd = null;
 				this.setCamera(to);
 				return;
 			}
@@ -1217,6 +1233,7 @@ export class InfinitePaper {
 	private stopFly(): void {
 		if (this.fly) this.el.win.cancelAnimationFrame(this.fly);
 		this.fly = 0;
+		this.flyEnd = null;
 	}
 
 	/** Back to the board's own size (100%) where the view is. */
@@ -1307,6 +1324,8 @@ export class InfinitePaper {
 		item("marks", true, () => {
 		button("bookmark", t("infinitePaper.marks"), () => this.toggleMarks(), !!this.marks);
 		});
+		// The reader's saved windows: a page of a PDF in sight while writing (30 Dec).
+		if (readerWindowsHost.available) item("windows", false, () => button("app-window", t("reader.window.outside"), () => readerWindowsHost.toggle()));
 		item("pick", false, () => {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
@@ -1335,9 +1354,9 @@ export class InfinitePaper {
 		item("sheets", false, () => {
 		this.sheetLabel = null;
 		if (this.sheets.length) {
-			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.goSheet(this.sheetAt() - 1));
+			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.turnSheet(-1));
 			this.sheetLabel = bar.createSpan({ cls: "opc-paper-sheet-label" });
-			button("chevron-down", t("infinitePaper.sheetNext"), () => this.goSheet(this.sheetAt() + 1));
+			button("chevron-down", t("infinitePaper.sheetNext"), () => this.turnSheet(1));
 		}
 		});
 		item("format", false, () => {
@@ -1933,6 +1952,25 @@ export class InfinitePaper {
 		return best;
 	}
 
+	/** The arrows: the next or previous sheet, where and as near as it was last seen (its top, the first time). */
+	turnSheet(by: 1 | -1): void {
+		// (Pressed again while still on the way: from where that ends.)
+		const now = this.flyEnd ?? this.camera();
+		const at = this.single || !this.flyEnd ? this.sheetAt() : this.nearestSheet(convert(now.f ?? "", now.cx, now.cy, this.cam.f ?? "").y);
+		if (at < 0) return;
+		this.sheetCams.set(`${this.page}#${at}`, camOf(now));
+		const saved = this.sheetCams.get(`${this.page}#${at + by}`);
+		const sheet = this.native.sheets[at + by];
+		const c = saved && convert(saved.f ?? "", saved.cx, saved.cy, "");
+		// (Not where the sheet is any more: the format was changed.)
+		if (!saved || !c || !sheet || c.x < sheet.x - sheet.width || c.x > sheet.x + sheet.width * 2 || c.y < sheet.y - 40 || c.y > sheet.y + sheet.height + 40) return this.goSheet(at + by);
+		this.sheetIdx = at + by;
+		this.stopFly();
+		if (this.single) this.jump(saved);
+		else this.flyTo(saved);
+		this.request();
+	}
+
 	/** Goes to sheet `i` (past the last: a new sheet), at its top. */
 	goSheet(i: number): void {
 		if (!this.sheets.length || i < 0) return;
@@ -2241,7 +2279,7 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
 		}
 		if (this.sheets.length) {
-			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.goSheet(this.sheetAt() + 1)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.turnSheet(1)));
 		}
 		menu.showAtPosition({ x: clientX, y: clientY });
 	}

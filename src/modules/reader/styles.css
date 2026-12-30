@@ -1160,6 +1160,17 @@ body.opc-mod-reader .opc-pdf-scroll.is-flow.is-dark .opc-pdf-page .opc-reader-hl
 	mix-blend-mode: screen;
 }
 
+/* The same windows outside the reader: over any view, under menus. */
+body.opc-mod-reader .opc-reader-outside {
+	position: fixed;
+	inset: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) 0 var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) 0;
+	z-index: var(--layer-popover, 30);
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-reader-outside > .opc-reader-box {
+	pointer-events: auto;
+}
+
 /* Windows on parts of the pages, over the book (30 Dec) */
 body.opc-mod-reader .opc-reader-windows {
 	position: absolute;

@@ -5837,6 +5837,20 @@ export class MdSurface {
 					this.setPartStyle(id, { lead });
 				});
 		}
+		if (r.conv.kind === "itable") {
+			this.popTitle(pop, t("infiniteMap.table.kids"), t("infiniteMap.table.kids.info"));
+			for (const kids of ["rows", "grid", "both"] as const)
+				this.choice(pop, t(`infiniteMap.table.kids.${kids}`), `opc-smd-it-kids-${kids}`, st.kids === kids, () => {
+					close();
+					this.setPartStyle(id, { kids });
+				});
+			this.popTitle(pop, t("infiniteMap.table.flow"), t("infiniteMap.table.flow.info"));
+			for (const flow of ["right", "down"] as const)
+				this.choice(pop, t(`infiniteMap.table.flow.${flow}`), `opc-smd-it-flow-${flow}`, st.flow === flow, () => {
+					close();
+					this.setPartStyle(id, { flow });
+				});
+		}
 		// Session 12b: how the zoom grid's sub-grids show (as the zoom grid view's three ways), all at once.
 		if (r.conv.kind === "zgrid") {
 			this.popTitle(pop, t("presentation.zoomGrid.mode"), t("superMd.info.zoomGrid"));

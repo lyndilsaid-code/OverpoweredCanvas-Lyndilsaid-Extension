@@ -483,7 +483,7 @@ body.opc-mod-infinite-map .opc-imap-text-body {
    only its words and ink (laid out as ever): its color and outline are the cell's. */
 body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card:not(.is-editing),
 body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card .opc-columns-replica,
-body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card .opc-columns-replica .canvas-node-container {
+body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card:not(.is-editing) :is(.canvas-node-container, .canvas-node-content, .markdown-embed-content) {
 	background: transparent !important;
 	border-color: transparent !important;
 	outline-color: transparent !important;
@@ -491,6 +491,15 @@ body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card .opc-columns-r
 }
 body.opc-mod-infinite-map .opc-imap.is-table-cells .opc-imap-card:not(.is-editing) {
 	--opc-cell-paint: transparent;
+}
+/* Colored cells: the color is seen through a card with no background of its own, or only its thin
+   edge would show it and its strength would seem to do nothing (30 Dec). */
+body.opc-mod-infinite-map .opc-imap.is-table-tint .opc-imap-card:not(.is-editing, .has-own-back) {
+	--opc-cell-paint: transparent;
+}
+body.opc-mod-infinite-map .opc-imap.is-table-tint .opc-imap-card:not(.is-editing, .has-own-back),
+body.opc-mod-infinite-map .opc-imap.is-table-tint .opc-imap-card:not(.is-editing, .has-own-back) :is(.opc-columns-replica, .canvas-node-container, .canvas-node-content, .markdown-embed-content) {
+	background-color: transparent !important;
 }
 body.opc-mod-infinite-map .opc-imap-table-bar {
 	fill: var(--interactive-accent);

@@ -5,6 +5,7 @@
  */
 import { Modal, setIcon, Setting, setTooltip } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { readerWindowsHost } from "../reader/api";
 import type { ViewBarOptions } from "./api";
 import { buttonLabel, orderOf, sortKeys, viewButtonKeys, viewChoice, type BarButtonsSettings, type ViewChoice } from "./logic";
 import { dragToOrder } from "./drag-order";
@@ -81,6 +82,13 @@ export class ViewBars {
 		const holder = o.item?.group ? createDiv({ cls: `${o.item.group} ${OWN}` }) : null;
 		holder?.append(...(edit ? [edit, fold] : [fold]));
 		const parts = holder ? [holder] : edit ? [edit, fold] : [fold];
+		// The reader's saved windows over any view (30 Dec); it can be taken off like the view's own buttons.
+		const windows = o.foldOnly || id === "reader" ? null : make("opc-bar-windows", () => readerWindowsHost.toggle());
+		if (windows) {
+			windows.removeClass(OWN);
+			setIcon(windows, "app-window");
+			windows.setAttribute("aria-label", ctx.t("reader.window.outside"));
+		}
 		const spot = o.edge ?? "left";
 		let icon = "";
 		let panel: HTMLElement | null = null;
@@ -142,7 +150,13 @@ export class ViewBars {
 
 		const bar = {
 			apply: () => {
-				const all = kids(el);
+				const own = kids(el).filter((b) => b !== windows);
+				const all = windows && readerWindowsHost.available && own.length ? [...own, windows] : own;
+				if (all.length === own.length) windows?.remove();
+				else if (windows!.parentElement !== el || windows!.nextElementSibling !== (parts[0]!.parentElement === el ? parts[0]! : null)) {
+					if (parts[0]!.parentElement === el) parts[0]!.before(windows!);
+					else el.append(windows!);
+				}
 				if (!all.length) {
 					for (const p of [...parts, ...heads.values()]) p.remove();
 					el.removeClass(FOLDED);
@@ -199,6 +213,7 @@ export class ViewBars {
 			this.bars.delete(bar);
 			closePanel();
 			for (const p of [...parts, ...heads.values()]) p.remove();
+			windows?.remove();
 			el.removeClass(FOLDED);
 			el.removeClass("is-bar-ordered");
 			el.removeClass(`is-fold-${spot}`);

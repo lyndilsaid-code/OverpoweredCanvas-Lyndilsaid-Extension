@@ -7,6 +7,9 @@
  * less of the page, or makes all of it larger or smaller. A window closed stays in the list, by its
  * page number, until it is deleted there. They are saved with the book's highlights. One kept in
  * every PDF (the pin) names its book and is in the settings: a page of one book beside another.
+ *
+ * One panel (30 Dec, the default): the saved views take turns in it. Each has its own part of the
+ * page, zoom and size; where the panel stands is one place for all, the last it was moved to.
  */
 import { setIcon } from "obsidian";
 import type { I18nKey } from "../../i18n";
@@ -52,6 +55,14 @@ export function sanitizeWindows(raw: unknown): PageWindow[] {
 		if (!w || typeof w.id !== "string" || ![w.page, w.x, w.y, w.scale, w.left, w.top, w.w, w.h].every(real) || w.page! < 1) return [];
 		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(typeof w.book === "string" && w.book ? { book: w.book } : {}) }];
 	});
+}
+
+/** The panel's top left corner, when the views take turns in one. */
+export type PanelSpot = { left: number; top: number };
+
+export function sanitizeSpot(raw: unknown): PanelSpot | null {
+	const s = (raw && typeof raw === "object" ? raw : {}) as Partial<PanelSpot>;
+	return real(s.left) && real(s.top) ? { left: s.left, top: s.top } : null;
 }
 
 type Room = { w: number; h: number };
@@ -135,6 +146,11 @@ export interface WindowsHost {
 	save(list: readonly PageWindow[]): void;
 	edge(): "more" | "scale";
 	setEdge(edge: "more" | "scale"): void;
+	/** Several panels at once, or one in which the views take turns. */
+	many(): boolean;
+	setMany(many: boolean): void;
+	spot(): PanelSpot | null;
+	setSpot(spot: PanelSpot): void;
 	list(): WindowList;
 	changeList(patch: Partial<WindowList>): void;
 	/** What it is called (its page, and its book when it is another one). */
@@ -142,9 +158,11 @@ export interface WindowsHost {
 	/** Of another book than the one open. */
 	foreign(w: PageWindow): boolean;
 	/** Kept in every PDF, or in its own book only. */
-	pin(w: PageWindow): void;
+	pin?(w: PageWindow): void;
 	/** The windows saved in other books, to choose one. */
-	others(e: MouseEvent): void;
+	others?(e: MouseEvent): void;
+	/** What the list says when there are none. */
+	empty?: I18nKey;
 	/** What a window shows (null: its book is not open yet; the windows are drawn again when it is). */
 	surface(parent: HTMLElement, w: PageWindow): PdfSurface | null;
 	/** It can be used now: highlights, arrows, the tools. `clean` runs when it closes. */
@@ -165,6 +183,9 @@ interface Shown {
 	timer: number;
 	/** False until it shows its place: its scroll means nothing before. */
 	placed: boolean;
+	loaded: boolean;
+	/** The view as it was when it was opened. */
+	first: PageWindow;
 }
 
 export class PageWindows {
@@ -212,12 +233,72 @@ export class PageWindows {
 	/** A new window, open. */
 	add(w: Omit<PageWindow, "id" | "open">): void {
 		const scale = Math.min(SCALE.max, Math.max(SCALE.min, w.scale));
-		this.host.save([...this.host.all(), { ...w, scale, ...fitWindow(w, this.room()), id: Math.random().toString(36).slice(2, 10), open: true }]);
+		const made = { ...w, scale, ...fitWindow({ ...w, ...this.corner() }, this.room()), id: Math.random().toString(36).slice(2, 10), open: true };
+		this.host.save([...this.alone(), made]);
+		this.turn(made);
+		this.render();
+	}
+
+	/** One panel: where it stands (nowhere yet: where the first view was put). */
+	private corner(): Partial<PanelSpot> {
+		return this.host.many() ? {} : (this.host.spot() ?? {});
+	}
+
+	/** One panel: the views with none open, for the next to take its turn. */
+	private alone(): PageWindow[] {
+		// (A scroll not kept yet belongs to the view that is leaving.)
+		for (const s of this.shown.values()) this.keepCorner(s);
+		return this.host.all().map((w) => (w.open && !this.host.many() ? { ...w, open: false } : w));
+	}
+
+	/** Opens a saved view, or closes it. */
+	private toggle(id: string): void {
+		if (this.get(id)?.open) this.change(id, { open: false });
+		else {
+			this.host.save(this.alone().map((w) => (w.id === id ? { ...w, open: true, ...this.corner() } : w)));
+			const w = this.get(id);
+			if (w) this.turn(w);
+		}
+		this.render();
+	}
+
+	/** One panel: the one on screen turns to view `w`, when it is of the same book (another book's is made anew in its place). */
+	private turn(w: PageWindow): void {
+		if (this.host.many()) return;
+		const s = [...this.shown.values()][0];
+		if (!s || s.id === w.id || s.first.book !== w.book) return;
+		window.clearTimeout(s.timer);
+		this.shown.delete(s.id);
+		s.id = w.id;
+		s.first = w;
+		s.el.dataset.id = w.id;
+		this.shown.set(w.id, s);
+		this.stand(s, fitWindow(w, this.room()));
+		if (s.loaded) void this.put(s, w, w.scale);
+	}
+
+	/** What the panel shows now becomes a view of its own; the one it started from stays as it was. */
+	private keepAsNew(s: Shown): void {
+		this.keepCorner(s);
+		const now = this.get(s.id);
+		if (!now) return;
+		const many = this.host.many();
+		const made = { ...now, id: Math.random().toString(36).slice(2, 10), ...(many ? { left: now.left + 24, top: now.top + 24 } : {}) };
+		const { page, x, y, scale, w, h } = s.first;
+		this.host.save([...this.host.all().map((q) => (q.id === now.id && !many ? { ...q, page, x, y, scale, w, h, open: false } : q)), made]);
+		this.turn(made);
 		this.render();
 	}
 
 	/** Open windows on screen, the others not; the list. */
 	render(): void {
+		const open = this.host.all().filter((w) => w.open);
+		if (open.length > 1 && !this.host.many()) {
+			// Several were open when they began to take turns: the last one on screen stays.
+			const top = [...this.shown.values()].sort((a, b) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex))[0]?.id;
+			const stays = open.find((w) => w.id === top) ?? open[open.length - 1]!;
+			this.host.save(this.host.all().map((w) => (w.open && w.id !== stays.id ? { ...w, open: false } : w)));
+		}
 		const all = this.host.all();
 		for (const id of [...this.shown.keys()]) if (!all.find((w) => w.id === id)?.open) this.drop(id);
 		for (const w of all) if (w.open && !this.shown.has(w.id)) this.show(w);
@@ -260,11 +341,13 @@ export class PageWindows {
 	}
 
 	private async put(s: Shown, at: PagePoint, scale: number): Promise<void> {
+		const id = s.id;
 		s.placed = false;
 		await s.surface.place(at, scale);
-		if (this.shown.get(s.id) !== s) return;
+		// (Gone, or another view's turn meanwhile.)
+		if (this.shown.get(id) !== s) return;
 		s.placed = true;
-		this.change(s.id, { ...at, scale });
+		this.change(id, { page: at.page, x: at.x, y: at.y, scale });
 		this.render();
 	}
 
@@ -302,19 +385,21 @@ export class PageWindows {
 		const edgeButton = button("crop", "reader.window.edgeMore", () => this.host.setEdge(this.host.edge() === "scale" ? "more" : "scale"));
 		edgeButton.dataset.window = "edge";
 		const pin = button("pin", "reader.window.pin", () => {
-			const now = this.get(w.id);
-			if (now) this.host.pin(now);
+			const now = this.get(s.id);
+			if (now) this.host.pin?.(now);
 		});
 		pin.dataset.window = "pin";
+		pin.toggle(!!this.host.pin);
+		button("copy-plus", "reader.window.keepNew", () => this.keepAsNew(s)).dataset.window = "new";
 		button("book-open", "reader.window.goTo", () => {
-			const now = this.get(w.id);
+			const now = this.get(s.id);
 			if (now) this.host.goTo(now);
 		}).dataset.window = "go";
 		button("x", "reader.window.close", () => {
-			this.change(w.id, { open: false });
+			this.change(s.id, { open: false });
 			this.render();
 		}).dataset.window = "close";
-		const s: Shown = { id: w.id, el, body, title, edgeButton, pin, surface, clean: [], timer: 0, placed: false };
+		const s: Shown = { id: w.id, el, body, title, edgeButton, pin, surface, clean: [], timer: 0, placed: false, loaded: false, first: w };
 		this.shown.set(w.id, s);
 		el.style.zIndex = String(++this.front);
 		el.addEventListener("pointerdown", () => {
@@ -326,7 +411,10 @@ export class PageWindows {
 			let at: Place = from;
 			return {
 				move: (dx, dy) => this.stand(s, (at = fitWindow({ ...from, left: from.left + dx, top: from.top + dy }, this.room()))),
-				end: () => this.change(s.id, at),
+				end: () => {
+					this.change(s.id, at);
+					this.host.setSpot({ left: at.left, top: at.top });
+				},
 			};
 		});
 		for (const [cls, side, foot] of [["is-left", -1, false], ["is-right", 1, false], ["is-foot", 0, true], ["is-foot-left", -1, true], ["is-foot-right", 1, true]] as const) this.edge(s, el.createDiv({ cls: `opc-reader-window-edge ${cls}` }), { side, foot });
@@ -339,12 +427,13 @@ export class PageWindows {
 		void surface
 			.load()
 			.then(() => {
-				if (this.shown.get(w.id) !== s) return;
+				if (this.shown.get(s.id) !== s) return;
 				this.host.ready(surface, s.clean);
-				return surface.place(w, w.scale);
+				s.loaded = true;
+				const now = s.first;
+				return this.put(s, now, now.scale);
 			})
-			.then(() => (s.placed = true))
-			.catch(() => this.shown.get(w.id) === s && this.drop(w.id));
+			.catch(() => this.shown.get(s.id) === s && this.drop(s.id));
 	}
 
 	private standing(s: Shown): Place {
@@ -380,6 +469,7 @@ export class PageWindows {
 				end: () => {
 					Object.assign(inner.style, { flex: "", width: "", height: "", transformOrigin: "", transform: "" });
 					this.change(s.id, { left: at.left, top: at.top, w: at.w, h: at.h });
+					if (edge.side < 0) this.host.setSpot({ left: at.left, top: at.top });
 					if (how === "scale" && corner) void this.put(s, corner, from.scale * at.k);
 					else this.keepCorner(s);
 				},
@@ -419,7 +509,14 @@ export class PageWindows {
 			});
 			return b;
 		};
-		button(head, "library", t("reader.window.others"), (e) => this.host.others(e)).dataset.window = "others";
+		const many = this.host.many();
+		const both = button(head, "layers", t(many ? "reader.window.manyOn" : "reader.window.manyOff"), () => {
+			this.host.setMany(!many);
+			this.render();
+		});
+		both.dataset.window = "many";
+		both.toggleClass("is-active", many);
+		if (this.host.others) button(head, "library", t("reader.window.others"), (e) => this.host.others?.(e)).dataset.window = "others";
 		button(head, "x", t("reader.window.closeList"), () => this.host.changeList({ open: false }));
 		draggable(head, () => {
 			const from = { x: el.offsetLeft, y: el.offsetTop };
@@ -436,20 +533,19 @@ export class PageWindows {
 		const rows = el.createDiv({ cls: "opc-reader-window-rows" });
 		// This book's by page, then those of others.
 		const of = (w: PageWindow) => (this.host.foreign(w) ? (w.book ?? "") : "");
-		if (!all.length) rows.createDiv({ cls: "opc-reader-box-empty", text: t("reader.window.empty") });
+		if (!all.length) rows.createDiv({ cls: "opc-reader-box-empty", text: t(this.host.empty ?? "reader.window.empty") });
 		for (const w of [...all].sort((a, b) => of(a).localeCompare(of(b)) || a.page - b.page)) {
 			const row = rows.createDiv({ cls: "opc-reader-window-row", attr: { "data-id": w.id, role: "button", "aria-label": t(w.open ? "reader.window.close" : "reader.window.open") } });
 			row.toggleClass("is-open", w.open);
 			setIcon(row.createSpan({ cls: "opc-reader-window-eye" }), w.open ? "eye" : "eye-off");
 			row.createSpan({ cls: "opc-reader-box-text", text: names.get(w.id) ?? "" });
-			if (w.book) setIcon(row.createSpan({ cls: "opc-reader-window-pin", attr: { "aria-label": t("reader.window.pinned") } }), "pin");
+			if (w.book && this.host.pin) setIcon(row.createSpan({ cls: "opc-reader-window-pin", attr: { "aria-label": t("reader.window.pinned") } }), "pin");
 			button(row, "trash-2", t("reader.window.delete"), () => {
 				this.host.save(this.host.all().filter((q) => q.id !== w.id));
 				this.render();
 			});
 			row.addEventListener("click", () => {
-				this.change(w.id, { open: !this.get(w.id)?.open });
-				this.render();
+				this.toggle(w.id);
 			});
 		}
 		rows.scrollTop = kept;

@@ -219,6 +219,9 @@ interface PlusDot {
 /** The map, the indented table, or one card at a time. */
 export type MapView = "map" | "table" | "cards";
 
+/** What a sign about a card's children does (`rows`: a family of the table back from its grid). */
+type KidsDot = "table" | "grid" | "plain" | "back" | "rows";
+
 export interface InfiniteMapHost {
 	settings(): Readonly<InfiniteMapSettings>;
 	updateSettings(patch: Partial<InfiniteMapSettings>): void;
@@ -378,7 +381,7 @@ export class InfiniteMap {
 		this.resizer = new ResizeObserver(() => this.request());
 		this.resizer.observe(this.el);
 		this.el.toggleClass("is-table", this.table);
-		this.el.toggleClass("is-table-cells", this.table && this.tableOptions().look === "cell");
+		this.dressTable();
 		this.renderBar();
 		this.offBar = barButtonsHost.viewBar?.(this.bar, this.table ? "table" : host.cards ? "cards" : "map") ?? null;
 		this.build();
@@ -426,7 +429,7 @@ export class InfiniteMap {
 		this.modelDirty = true;
 		this.renderBar();
 		this.drawPanel();
-		this.el.toggleClass("is-table-cells", this.table && this.tableOptions().look === "cell");
+		this.dressTable();
 		this.request();
 	}
 
@@ -1143,7 +1146,26 @@ export class InfiniteMap {
 		return (n && this.ctx.data.node(n).get().borderWidth) ?? 2;
 	}
 
+	/** A table of rows: the mothers whose children are shown as a grid for now (not kept: the next opening starts in rows). */
+	private asGrids = new Set<string>();
+
+	/** Whether the children of `mother` stand in a grid (all of them do, or only hers for now). */
+	private familyGrid(mother: string): boolean {
+		return this.tableOptions().kids !== "rows" || this.asGrids.has(mother);
+	}
+
+	/** Only this mother's children as a grid, or back in rows. She stays where she is on screen. */
+	toggleFamily(mother: string): void {
+		const rel = this.rels.get(mother);
+		this.stopFly();
+		if (rel) this.cam = rebase(this.cam, mother, rel);
+		if (!this.asGrids.delete(mother)) this.asGrids.add(mother);
+		this.build();
+		this.request();
+	}
+
 	setTable(patch: Partial<TableOptions>): void {
+		if (patch.kids) this.asGrids.clear();
 		this.host.updateSettings({ table: { ...this.tableOptions(), ...patch } });
 		if (patch.flow || patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
 			// Another table altogether: the card in hand (or the whole tree) comes back in view.
@@ -1349,7 +1371,7 @@ export class InfiniteMap {
 		this.kidsViews = kidsViews;
 		if (this.table) {
 			const o = this.drawnTable(items.keys());
-			const laid = layoutTable(items, roots, o, tableSplit(this.ctx, this.canvas, (id) => kidsOf.get(id) ?? [], o.kids !== "rows"));
+			const laid = layoutTable(items, roots, o, tableSplit(this.ctx, this.canvas, (id) => kidsOf.get(id) ?? [], (id) => this.familyGrid(id)), this.asGrids);
 			this.placed = laid.placed;
 			this.cells = laid.cells;
 			this.frames = laid.frames;
@@ -2283,9 +2305,19 @@ export class InfiniteMap {
 		}
 	}
 
+	/** The table's look as classes: the card is the cell, or its cell's color is seen through it. */
+	private dressTable(): void {
+		const o = this.tableOptions();
+		this.el.toggleClass("is-table-cells", this.table && o.look === "cell");
+		this.el.toggleClass("is-table-tint", this.table && o.look === "inside" && o.tint && o.paint !== "none");
+	}
+
 	/** Its family's color, background and border style, over its own (only here: the card is not changed). */
 	private dressCard(id: string, el: HTMLElement): void {
-		if (this.table) return;
+		if (this.table) {
+			const n = this.canvas.nodes.get(id);
+			return void el.toggleClass("has-own-back", !!n && !!this.ctx.data.node(n).get().background);
+		}
 		const o = this.mapLook();
 		el.style.removeProperty("--opc-cell-paint");
 		const look = this.familyLooks()!.card(id);
@@ -2565,7 +2597,12 @@ export class InfiniteMap {
 			}
 		}
 		if (!best || best.id === this.cam.anchor) return;
-		this.cam = rebase(this.cam, best.id, best.rel);
+		const to = best.rel;
+		this.cam = rebase(this.cam, best.id, to);
+		// What was measured from the old card follows: a tap before the next frame must find the cells where they are.
+		const moved = (r: Rel): Rel => ({ s: r.s / to.s, tx: (r.tx - to.tx) / to.s, ty: (r.ty - to.ty) / to.s });
+		for (const [id, r] of this.rels) this.rels.set(id, moved(r));
+		for (const s of [...this.shown, ...this.again]) s.rel = moved(s.rel);
 	}
 
 	// ---------- moving the view ----------
@@ -2683,6 +2720,7 @@ export class InfiniteMap {
 			const pick = (id: string, icon: string, key: string, on: boolean, patch: Partial<TableOptions>) => (button(icon, t(key as never), () => this.setTable(patch), on).dataset.table = id);
 			pick("down", "arrow-down-to-line", "infiniteMap.table.flow.down", o.flow === "down", { flow: o.flow === "down" ? "right" : "down" });
 			if (o.kids === "rows") pick("names", "heading", "infiniteMap.table.names", o.names, { names: !o.names });
+			if (o.kids === "rows") pick("signs", "grid-2x2", "infiniteMap.table.signs", o.signs, { signs: !o.signs });
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
 			pick("both", "layout-panel-left", "infiniteMap.table.kids.both", o.kids === "both", { kids: o.kids === "both" ? "rows" : "both" });
 			pick("real", "scan", "infiniteMap.table.size.real", o.size === "real", { size: o.size === "real" ? "fit" : "real" });
@@ -3451,8 +3489,8 @@ export class InfiniteMap {
 		const s = onScreen(this.cam, this.screen(), this.rels.get(id)!);
 		const c = this.cells.get(id)!;
 		const box = { x: s.ox + s.k * c.x, y: s.oy + s.k * c.y, w: s.k * c.w, h: s.k * c.h };
-		const { flow, kids: as } = this.tableOptions();
-		const spot = tableDrop(id, box, x, y, p.parent === WORLD ? [] : as !== "rows" ? ["top", "bottom", "left", "right"] : flow === "down" ? ["left", "right"] : ["top", "bottom"]);
+		const { flow } = this.tableOptions();
+		const spot = tableDrop(id, box, x, y, p.parent === WORLD ? [] : this.familyGrid(p.parent) ? ["top", "bottom", "left", "right"] : flow === "down" ? ["left", "right"] : ["top", "bottom"]);
 		if (spot.side === "in") return { card: id, dir: "right", spot };
 		const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
 		const first = spot.side === "top" || spot.side === "left";
@@ -3602,7 +3640,7 @@ export class InfiniteMap {
 					recordChild(this.ctx, this.canvas, parent, n, prev);
 					prev = n.id;
 				}
-				tableMove(this.ctx, this.canvas, target, moved.map((n) => n.id), spot, this.tableOptions().kids !== "rows");
+				tableMove(this.ctx, this.canvas, target, moved.map((n) => n.id), spot, this.familyGrid(target));
 				return;
 			}
 			keepSiblings();
@@ -3730,12 +3768,39 @@ export class InfiniteMap {
 	 * same place undoes it; just left of it the grid sign (or the table sign, when a grid shows).
 	 * A child of a table has a sign over its top-left corner that goes back to its table.
 	 */
-	private kidsDots(): { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] {
+	private kidsDots(): { kind: KidsDot; mother: string; x: number; y: number }[] {
+		return this.table ? this.familySigns() : this.cardKidsDots();
+	}
+
+	/** A table of rows: on each family of children big enough on screen, the sign that shows it as a grid and back, at the end of its title (or its corner), always in view. */
+	private familySigns(): { kind: KidsDot; mother: string; x: number; y: number }[] {
+		const o = this.tableOptions();
+		if (o.kids !== "rows" || !o.signs || this.picking || this.inking || this.editing || this.press?.kind === "branch") return [];
+		const scr = this.screen();
+		const out: { kind: KidsDot; mother: string; x: number; y: number }[] = [];
+		for (const [mother, rel] of this.rels) {
+			const f = this.frames.get(mother);
+			// One child alone is the same either way.
+			if (!f || (this.placed.get(mother)?.kids.length ?? 0) < 2) continue;
+			const s = onScreen(this.cam, scr, rel);
+			const x0 = Math.max(0, s.ox + s.k * f.x);
+			const y0 = Math.max(0, s.oy + s.k * f.y);
+			const x1 = Math.min(scr.W, s.ox + s.k * (f.x + f.w));
+			const y1 = Math.min(scr.H, s.oy + s.k * (f.y + f.h));
+			// On a small family the sign would lie on a card and take its taps.
+			if (Math.min(x1 - x0, y1 - y0) < 34 || (x1 - x0) * (y1 - y0) < 12000) continue;
+			const title = s.oy + s.k * f.y >= 0 ? s.k * f.title : 0;
+			out.push({ kind: f.grid ? "rows" : "grid", mother, x: x1 - 18, y: y0 + Math.max(18, title / 2) });
+		}
+		return out;
+	}
+
+	private cardKidsDots(): { kind: KidsDot; mother: string; x: number; y: number }[] {
 		const id = this.focus;
 		if (!id || this.table || this.walk || this.picking || this.inking || this.editing || this.gridMode() || this.press?.kind === "branch") return [];
 		const s = this.shown.find((v) => v.id === id && v.dom);
 		if (!s) return [];
-		const out: { kind: "table" | "grid" | "plain" | "back"; mother: string; x: number; y: number }[] = [];
+		const out: { kind: KidsDot; mother: string; x: number; y: number }[] = [];
 		const parent = this.placed.get(id)?.parent;
 		if (parent && this.kidsCards.has(parent)) out.push({ kind: "back", mother: parent, x: s.x - 4, y: s.y - 18 });
 		if (this.canvas.readonly) return out;
@@ -3751,13 +3816,14 @@ export class InfiniteMap {
 	}
 
 	/** What a children's indicator does: a table, a grid, back to branches, or back to the table. */
-	private useKidsDot(d: { kind: "table" | "grid" | "plain" | "back"; mother: string }): void {
+	private useKidsDot(d: { kind: KidsDot; mother: string }): void {
+		if (this.table) return this.toggleFamily(d.mother);
 		if (d.kind === "back") {
 			this.focus = d.mother;
 			this.flyTo(d.mother);
 			return;
 		}
-		const show = d.kind === "plain" ? undefined : d.kind;
+		const show = d.kind === "table" || d.kind === "grid" ? d.kind : undefined;
 		this.setKids([d.mother], { mapKidsShow: show });
 		// The tapped card stays the one in focus (the table card goes when the table does).
 		if (!show && this.focus && this.kidsCards.has(this.focus)) this.focus = d.mother;
@@ -4002,6 +4068,8 @@ export class InfiniteMap {
 					? `M${x - 6} ${y - 5}H${x + 6}V${y + 5}H${x - 6}ZM${x - 6} ${y - 1.5}H${x + 6}M${x} ${y - 5}V${y + 5}`
 					: kd.kind === "grid"
 						? `M${x - 6} ${y - 6}h5v5h-5ZM${x + 1} ${y - 6}h5v5h-5ZM${x - 6} ${y + 1}h5v5h-5ZM${x + 1} ${y + 1}h5v5h-5Z`
+						: kd.kind === "rows"
+							? `M${x - 6} ${y - 5}H${x + 6}M${x - 6} ${y}H${x + 6}M${x - 6} ${y + 5}H${x + 6}`
 						: kd.kind === "plain"
 							? `M${x - 4.5} ${y - 4.5}L${x + 4.5} ${y + 4.5}M${x + 4.5} ${y - 4.5}L${x - 4.5} ${y + 4.5}`
 							: `M${x} ${y + 6}V${y - 5}M${x - 4} ${y - 1}L${x} ${y - 5}L${x + 4} ${y - 1}`;

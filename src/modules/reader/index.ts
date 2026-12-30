@@ -11,7 +11,9 @@ import type { CanvasViewLike } from "../../internals/types";
 import { cardRevealHost } from "../presentation/api";
 import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highlights";
 import { LIBRARY_VIEW, LibraryView } from "./library";
+import { readerWindowsHost } from "./api";
 import { Books } from "./books";
+import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
 import { READER_DEFAULTS, sanitizeReader, type ReaderSettings } from "./settings";
 import { READER_VIEW, ReaderView } from "./view";
@@ -212,6 +214,25 @@ export const readerModule = defineModule<ReaderSettings>({
 			}
 		});
 
+		// The saved windows over any other view (30 Dec): a button in every view's bar, the ribbon, a command.
+		const outside = new OutsideWindows({ ctx, books, openPlace: (book, sub) => openPlace(book, sub, false), readerInFront: () => !!app.workspace.getActiveViewOfType(ReaderView) });
+		const toggleOutside = () => {
+			const reader = app.workspace.getActiveViewOfType(ReaderView);
+			if (reader) reader.toggleWindowList();
+			else outside.toggle();
+		};
+		Object.assign(readerWindowsHost, { available: true, isOpen: () => outside.isOpen(), toggle: toggleOutside });
+		ctx.register(() => {
+			Object.assign(readerWindowsHost, { available: false, isOpen: () => false, toggle: () => {} });
+			outside.destroy();
+		});
+		ctx.registerEvent(app.workspace.on("active-leaf-change", () => outside.placeChanged()));
+		ctx.onSettingsChange((next, prev) => {
+			if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.pdfDark !== prev.pdfDark) outside.settingsChanged();
+		});
+		ctx.addRibbonIcon("app-window", ctx.t("reader.window.outside"), toggleOutside);
+		ctx.addCommand({ id: "windows", name: ctx.t("reader.window.outside"), icon: "app-window", callback: toggleOutside });
+
 		ctx.addRibbonIcon("library", ctx.t("reader.library"), () => openLibrary());
 		ctx.addCommand({ id: "library", name: ctx.t("reader.openLibrary"), icon: "library", callback: () => openLibrary() });
 		ctx.addCommand({
@@ -310,6 +331,10 @@ export const readerModule = defineModule<ReaderSettings>({
 					.setValue(ctx.settings.linkTab)
 					.onChange((v) => void ctx.updateSettings({ linkTab: v === "new" ? "new" : "reuse" })),
 			);
+		new Setting(el)
+			.setName(t("reader.windowsMany.name"))
+			.setDesc(t("reader.windowsMany.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.windowsMany).onChange((v) => void ctx.updateSettings({ windowsMany: v })));
 		new Setting(el)
 			.setName(t("reader.fingers.name"))
 			.setDesc(t("reader.fingers.desc"))

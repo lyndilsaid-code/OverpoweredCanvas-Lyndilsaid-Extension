@@ -661,6 +661,17 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			new Setting(styleBox)
 				.setName(t("superMd.conv.opt.perRow"))
 				.addSlider((x) => x.setLimits(1, 10, 1).setValue(st.perRow).setDynamicTooltip().onChange((v) => put({ perRow: v })));
+			// 30 Dec: the indented table.
+			if (kind === "itable") {
+				new Setting(styleBox).setName(t("infiniteMap.table.kids")).addDropdown((d) => {
+					for (const v of ["rows", "grid", "both"] as const) d.addOption(v, t(`infiniteMap.table.kids.${v}`));
+					d.setValue(st.kids).onChange((v) => put({ kids: v as typeof st.kids }));
+				});
+				new Setting(styleBox).setName(t("infiniteMap.table.flow")).addDropdown((d) => {
+					for (const v of ["right", "down"] as const) d.addOption(v, t(`infiniteMap.table.flow.${v}`));
+					d.setValue(st.flow).onChange((v) => put({ flow: v as typeof st.flow }));
+				});
+			}
 			// 23 Dec: zoom on a box, smaller deeper levels, where it starts, borders, how colors paint.
 			new Setting(styleBox).setName(t("superMd.conv.opt.zoomCell")).addToggle((tg) => tg.setValue(st.zoomCell).onChange((v) => put({ zoomCell: v })));
 			new Setting(styleBox).setName(t("superMd.conv.opt.shrink")).addToggle((tg) => tg.setValue(st.shrink).onChange((v) => put({ shrink: v })));
