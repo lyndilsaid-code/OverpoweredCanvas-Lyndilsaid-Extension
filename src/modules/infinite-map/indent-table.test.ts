@@ -185,4 +185,64 @@ describe("indented table", () => {
 				}
 			}
 	});
+	describe("going down", () => {
+		const down = (p: Partial<TableOptions>) => o({ flow: "down", gap: 20, names: true, ...p });
+		it("children under their mother, side by side, as wide together as she is; their title over them", () => {
+			for (const align of [false, true])
+				for (const size of ["fit", "real"] as const) {
+					const l = layoutTable(tree(T, { a2: [300, 200] }), ["r"], down({ align, size, gap: 0 }));
+					const c = all(l);
+					for (const [m, kids] of Object.entries(T)) {
+						const [me, first] = [c.get(m)!, c.get(kids[0]!)!];
+						const f = l.frames.get(m)!;
+						expect(kids.reduce((s, k) => s + c.get(k)!.w, 0)).toBeCloseTo(me.w, 6);
+						expect(first.x).toBeCloseTo(me.x, 6);
+						expect(f.title).toBeCloseTo(titleRoom(o({})) * f.f, 6);
+						const title = l.placed.get(m)!.y + f.y + f.title;
+						expect(first.y).toBeGreaterThanOrEqual(me.y + me.h + f.title * me.s - 1e-6);
+						if (m === "r") expect(first.y).toBeCloseTo(title, 6);
+						for (const k of kids) expect(c.get(k)!.y).toBeCloseTo(first.y, 6);
+					}
+					// Lined up: every level starts at one height.
+					if (align) expect(c.get("a1")!.y).toBeCloseTo(c.get("b1")!.y, 6);
+				}
+		});
+		it("in all three ways no cell is over another, a title or the list, and every card is in its cell", () => {
+			for (const kids of ["rows", "grid", "both"] as const)
+				for (const size of ["fit", "real"] as const)
+					for (const compact of [false, true]) {
+						const l = layoutTable(tree(T, { a: [300, 200] }), ["r"], down({ kids, size, compact }));
+						const c = all(l);
+						const root = (id: string, r: { x: number; y: number; w: number; h: number }) => {
+							const cell = c.get(id)!;
+							const own = l.cells.get(id)!;
+							return { x: cell.x + cell.s * (r.x - own.x), y: cell.y + cell.s * (r.y - own.y), w: cell.s * r.w, h: cell.s * r.h };
+						};
+						const boxes = [...c.values()].map((r) => ({ ...r }));
+						for (const [id, f] of l.frames) {
+							boxes.push({ ...root(id, { ...f, h: f.title }), s: 1 });
+							for (const slot of f.strip?.slots ?? []) {
+								boxes.push({ ...root(id, slot), s: 1 });
+								// Her children's cell right under her place in the list, and no wider.
+								const [mine, kf] = [root(id, slot), root(slot.id, l.frames.get(slot.id)!)];
+								expect(kf.y).toBeCloseTo(mine.y + mine.h, 6);
+								expect(kf.x).toBeGreaterThanOrEqual(mine.x - 1e-6);
+								expect(kf.x + kf.w).toBeLessThanOrEqual(mine.x + mine.w + 1e-6);
+							}
+						}
+						for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-6 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1e-6).toBe(false);
+						for (const [id, cell] of l.cells) {
+							const p = l.placed.get(id)!;
+							expect(cell.x <= 0 && cell.y <= 0 && cell.x + cell.w >= p.w - 1e-6 && cell.y + cell.h >= p.h - 1e-6).toBe(true);
+						}
+					}
+		});
+		it("a grid keeps its rows as rows", () => {
+			const l = layoutTable(tree(T), ["r"], down({ kids: "grid" }));
+			const c = all(l);
+			expect(c.get("b1")!.y).toBeCloseTo(c.get("b3")!.y, 6);
+			expect(c.get("b2")!.x).toBeGreaterThan(c.get("b1")!.x);
+			expect(c.get("b4")!.y).toBeGreaterThan(c.get("b1")!.y);
+		});
+	});
 });
