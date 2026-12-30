@@ -29,6 +29,8 @@ export function renderTablePanel(el: HTMLElement, host: TablePanelHost): void {
 		panel.slider({ id, label: t(`infiniteMap.table.${id}` as Key), min, max, step, value: o[id], show: (v) => `${v}${unit}`, change: (v) => host.set({ [id]: v }) });
 	};
 
+	title("infiniteMap.table.flow");
+	choices("flow", [["right", "arrow-right-to-line"], ["down", "arrow-down-to-line"]]);
 	title("infiniteMap.table.kids");
 	choices("kids", [["rows", "rows-3"], ["grid", "layout-grid"], ["both", "layout-panel-left"]]);
 	title("infiniteMap.table.size");

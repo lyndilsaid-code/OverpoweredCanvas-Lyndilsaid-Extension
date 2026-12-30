@@ -413,6 +413,9 @@ button under ∞ in the side bar, **Indented table with infinite zoom: open or c
 the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
 on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
 limit. Everything is set from its own bar:
+- **Downward** (the arrow-down button, off): the table turned, with children under their mother, side by side, and as wide
+  together as she is. It works in all three ways below; cells are then dropped at the left or right of a sister, and the
+  arrows on the bar move a card left and right.
 - **Rows**, **Titled grids** or **Grid and list**: the children under each other; or together in a grid that carries their
   mother's name, arranged as in the Grid mode; or that grid and, after a bar in the same cell, the cards that have
   children once more, one under the other, each with its own children's cell right beside it and as tall as its place.
@@ -1195,7 +1198,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option and every edit of the card you tap; hold a cell to drag it.
+The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option (also to turn it downward) and every edit of the card you tap; hold a cell to drag it.
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
 **Make new cards like this one (look and size)** has no key: it is in the card's menu (long-press on touch) and in the command palette.

@@ -1145,7 +1145,7 @@ export class InfiniteMap {
 
 	setTable(patch: Partial<TableOptions>): void {
 		this.host.updateSettings({ table: { ...this.tableOptions(), ...patch } });
-		if (patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
+		if (patch.flow || patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
 			// Another table altogether: the card in hand (or the whole tree) comes back in view.
 			this.build();
 			const at = this.focus && this.placed.has(this.focus) ? this.focus : null;
@@ -1316,7 +1316,7 @@ export class InfiniteMap {
 			it.kids = [vid];
 		}
 		this.kidsCards = kidsCards;
-		if (this.table) for (const it of items.values()) it.dir = "right";
+		if (this.table) for (const it of items.values()) it.dir = this.tableOptions().flow;
 		else shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.split ? settings.splitFrom : 0, splitPer: settings.splitPer, cache: this.shapeCache, mixCache: this.mixCache, kidsShape, kidsRuns: (id) => kidsCards.has(id) });
 		// The arrow on each column: the way its branch goes.
 		for (const kv of kidsViews.values()) for (const col of kv.cols) col.dir = items.get(col.ids[0]!)?.dir ?? col.dir;
@@ -1747,11 +1747,21 @@ export class InfiniteMap {
 		const p = this.placed.get(id);
 		if (!p) return this.cam;
 		const W = Math.max(100, this.el.clientWidth);
-		const H = Math.max(100, this.el.clientHeight);
+		// A table that goes down is tall: it ends over the bar, not behind it.
+		const under = this.table && this.tableOptions().flow === "down" ? this.underBar() : 0;
+		const H = Math.max(100, this.el.clientHeight - under);
 		const bw = p.sub.maxX - p.sub.minX;
 		const bh = p.sub.maxY - p.sub.minY;
 		const z = Math.min(2, 0.9 * Math.min(W / Math.max(1, bw), H / Math.max(1, bh)));
-		return { anchor: id, cx: (p.sub.minX + p.sub.maxX) / 2, cy: (p.sub.minY + p.sub.maxY) / 2, z };
+		return { anchor: id, cx: (p.sub.minX + p.sub.maxX) / 2, cy: (p.sub.minY + p.sub.maxY) / 2 + under / 2 / z, z };
+	}
+
+	/** How much of the bottom of the view its bar takes (0: it is elsewhere, or folded to a corner). */
+	private underBar(): number {
+		const at = this.el.getBoundingClientRect();
+		const bar = this.bar.getBoundingClientRect();
+		if (!bar.height || bar.top < at.top + at.height / 2 || bar.width < at.width / 4) return 0;
+		return Math.min(at.height / 3, Math.max(0, at.bottom - bar.top));
 	}
 
 	// ---------- drawing ----------
@@ -2671,6 +2681,7 @@ export class InfiniteMap {
 		if (this.host.show || superMdHost.mount || !table) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView || !!this.walk).addClass("opc-imap-swap");
 		if (table) {
 			const pick = (id: string, icon: string, key: string, on: boolean, patch: Partial<TableOptions>) => (button(icon, t(key as never), () => this.setTable(patch), on).dataset.table = id);
+			pick("down", "arrow-down-to-line", "infiniteMap.table.flow.down", o.flow === "down", { flow: o.flow === "down" ? "right" : "down" });
 			if (o.kids === "rows") pick("names", "heading", "infiniteMap.table.names", o.names, { names: !o.names });
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
 			pick("both", "layout-panel-left", "infiniteMap.table.kids.both", o.kids === "both", { kids: o.kids === "both" ? "rows" : "both" });
@@ -2730,10 +2741,11 @@ export class InfiniteMap {
 			act("edit", "pencil", "infiniteMap.edit", () => this.edit(id));
 			act("child", "corner-down-right", "infiniteMap.addChild", () => this.addCard(id, "child"));
 			act("sister", "list-plus", "infiniteMap.addSibling", () => this.addCard(id, "sibling"), sister);
-			act("up", "arrow-up", "infiniteMap.table.up", () => this.nudge(id, -1), i > 0);
-			act("down", "arrow-down", "infiniteMap.table.down", () => this.nudge(id, 1), sister && i < kids.length - 1);
+			const down = table && o.flow === "down";
+			act("up", down ? "arrow-left" : "arrow-up", down ? "infiniteMap.table.left" : "infiniteMap.table.up", () => this.nudge(id, -1), i > 0);
+			act("down", down ? "arrow-right" : "arrow-down", down ? "infiniteMap.table.right" : "infiniteMap.table.down", () => this.nudge(id, 1), sister && i < kids.length - 1);
 			act("out", "indent-decrease", "infiniteMap.table.out", () => this.shift(id, true), sister && this.placed.get(at.parent)!.parent !== WORLD);
-			act("in", "indent-increase", "infiniteMap.table.in", () => this.shift(id, false), i > 0);
+			act("in", "indent-increase", down ? "infiniteMap.table.inLeft" : "infiniteMap.table.in", () => this.shift(id, false), i > 0);
 			act("menu", "more-horizontal", "infiniteMap.menu", () => {
 				const r = this.bar.getBoundingClientRect();
 				this.cardMenu(id, r.left, r.top);
@@ -3439,7 +3451,8 @@ export class InfiniteMap {
 		const s = onScreen(this.cam, this.screen(), this.rels.get(id)!);
 		const c = this.cells.get(id)!;
 		const box = { x: s.ox + s.k * c.x, y: s.oy + s.k * c.y, w: s.k * c.w, h: s.k * c.h };
-		const spot = tableDrop(id, box, x, y, p.parent !== WORLD, this.tableOptions().kids !== "rows");
+		const { flow, kids: as } = this.tableOptions();
+		const spot = tableDrop(id, box, x, y, p.parent === WORLD ? [] : as !== "rows" ? ["top", "bottom", "left", "right"] : flow === "down" ? ["left", "right"] : ["top", "bottom"]);
 		if (spot.side === "in") return { card: id, dir: "right", spot };
 		const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
 		const first = spot.side === "top" || spot.side === "left";
@@ -3684,7 +3697,7 @@ export class InfiniteMap {
 		if (!s || !p || !node || nodeType(node) === "group") return [];
 		const kid = p.kids[0] ? this.placed.get(p.kids[0]) : undefined;
 		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
-		let childDir: MapDir = this.table ? "right" : kid?.dir ?? (p.parent === WORLD ? shapeBase(this.shape()) : p.dir);
+		let childDir: MapDir = this.table ? this.tableOptions().flow : kid?.dir ?? (p.parent === WORLD ? shapeBase(this.shape()) : p.dir);
 		// Children moved to the siblings' side (a child hung below a card of a branch growing right):
 		// the new child goes on with the branch's own way, so the two "+" never share a side (5 Dec).
 		let turned: MapDir | undefined;
