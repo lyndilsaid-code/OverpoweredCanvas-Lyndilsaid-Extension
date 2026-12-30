@@ -73,6 +73,8 @@ final class OnyxInk {
 	}
 
 	static boolean isFast(int screen) {
+		// (-1: no screen was chosen yet.)
+		if (screen < 0) return false;
 		return WHOLE[screen] != null;
 	}
 
