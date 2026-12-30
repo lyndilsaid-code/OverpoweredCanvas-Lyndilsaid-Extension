@@ -13,7 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
-import { readerWindowsHost } from "../reader/api";
+import { readerWindowsHost, WINDOWS_CONTROL } from "../reader/api";
 import { openColorPop } from "../../ui/color-pop";
 import type { ShownText } from "../auto-resize/api";
 import { betterDefaultsHost } from "../better-defaults/api";
@@ -1324,8 +1324,8 @@ export class InfinitePaper {
 		item("marks", true, () => {
 		button("bookmark", t("infinitePaper.marks"), () => this.toggleMarks(), !!this.marks);
 		});
-		// The reader's saved windows: a page of a PDF in sight while writing (30 Dec).
-		if (readerWindowsHost.available) item("windows", false, () => button("app-window", t("reader.window.outside"), () => readerWindowsHost.toggle()));
+		// The reader's saved windows: a page of a PDF in sight while writing (30 Dec). On the board's own bars their button is by the drawer's.
+		if (readerWindowsHost.available && !real?.side.querySelector(`:scope > .${WINDOWS_CONTROL}`)) item("windows", true, () => button("app-window", t("reader.window.outside"), () => readerWindowsHost.toggle()));
 		item("pick", false, () => {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;

@@ -112,12 +112,15 @@ body.opc-mod-bar-buttons button.opc-bar-own {
 	color: var(--text-muted);
 }
 body.opc-mod-bar-buttons .opc-bar-own:is(.canvas-control-group, .canvas-card-menu-button) {
-	order: 200000;
+	/*
+	 * First in the board's bars, scrolling with them. Kept in sight (sticky) at their end they stood in
+	 * the middle of the bars on the iPad, over other buttons, when the bars are scaled (30 Dec 17:26).
+	 */
+	order: -1;
 	flex-shrink: 0;
 }
 /* Bars that scroll keep the two buttons in sight. */
-body.opc-mod-bar-buttons .opc-smd-bar > .opc-bar-own,
-body.opc-mod-bar-buttons .canvas-card-menu > .opc-bar-own {
+body.opc-mod-bar-buttons .opc-smd-bar > .opc-bar-own {
 	position: sticky;
 	right: 0;
 	z-index: 1;
@@ -125,11 +128,6 @@ body.opc-mod-bar-buttons .canvas-card-menu > .opc-bar-own {
 }
 body.opc-mod-bar-buttons .opc-smd-bar > .opc-bar-edit {
 	right: 36px;
-}
-body.opc-mod-bar-buttons .canvas-controls > .opc-bar-own {
-	position: sticky;
-	bottom: 0;
-	z-index: 1;
 }
 /* Folded: at the edge of the view, out of the way. */
 body.opc-mod-bar-buttons .is-bar-folded:is(.opc-imap-bar, .opc-paper-bar:not(.opc-paper-side), .opc-columns-tools).is-fold-left {

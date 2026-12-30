@@ -12,6 +12,7 @@ import { cardRevealHost } from "../presentation/api";
 import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highlights";
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { readerWindowsHost } from "./api";
+import { mountWindowsButton } from "./board-button";
 import { Books } from "./books";
 import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
@@ -230,6 +231,7 @@ export const readerModule = defineModule<ReaderSettings>({
 		ctx.onSettingsChange((next, prev) => {
 			if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.pdfDark !== prev.pdfDark) outside.settingsChanged();
 		});
+		ctx.onCanvas((canvas) => mountWindowsButton(canvas.wrapperEl, ctx.t("reader.window.outside"), toggleOutside));
 		ctx.addRibbonIcon("app-window", ctx.t("reader.window.outside"), toggleOutside);
 		ctx.addCommand({ id: "windows", name: ctx.t("reader.window.outside"), icon: "app-window", callback: toggleOutside });
 
