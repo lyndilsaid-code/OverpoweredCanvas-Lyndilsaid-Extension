@@ -174,13 +174,17 @@ final class NoteFiles {
 
 	/** Hands a copy to another app, through the app's own ShareProvider. */
 	void share(Activity activity, String name, String base64, String mime) {
+		share(activity, name, Base64.decode(base64, Base64.DEFAULT), mime);
+	}
+
+	static void share(Activity activity, String name, byte[] bytes, String mime) {
 		try {
 			String clean = name.replaceAll("[\\\\/:*?\"<>|]", " ").trim();
 			File dir = new File(activity.getCacheDir(), "share");
 			if (!dir.isDirectory() && !dir.mkdirs()) return;
 			File file = new File(dir, clean.isEmpty() || clean.startsWith(".") ? "note.canvas" : clean);
 			try (FileOutputStream out = new FileOutputStream(file)) {
-				out.write(Base64.decode(base64, Base64.DEFAULT));
+				out.write(bytes);
 			}
 			Uri uri = ShareProvider.uriOf(file.getName());
 			Intent send = new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);

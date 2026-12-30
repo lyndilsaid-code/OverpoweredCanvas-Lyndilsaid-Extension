@@ -43,14 +43,23 @@ final class OnyxInk {
 	/** The update modes to compare for our own live drawing; null = the tablet's default. */
 	private static final String[] SCREENS = {
 		"HAND_WRITING_REPAINT_MODE", "DU", "ANIMATION_MONO", null,
-		"ANIMATION_X", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE"
+		"ANIMATION_X", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE",
+		"HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE"
 	};
-	/** From here on: the whole panel in its fastest state while the pen is in use. */
+	/** From here to G: the whole panel in its fastest state while the pen is in use. */
 	private static final int FAST = 4;
-	/** From here on: the pen is read straight from the digitizer, not through Android. */
+	/** F and G: the pen is read straight from the digitizer, not through Android. */
 	private static final int DIRECT = 5;
 	/** Our stroke is given to the layer where the firmware draws its own ink. */
 	private static final int LAYER = 6;
+	/** H: our grain is sent to the firmware's fast ink as short lines, with the pen session drawing. */
+	static final int LINES = 7;
+	/** I: the same, with the session only started, as the SDK's own AppTouchRender does. */
+	private static final int LINES_STARTED = 8;
+	/** J: our grain is sent to the firmware as small pictures, with the pen session drawing. */
+	private static final int PICTURES = 9;
+	/** K: the firmware draws the tip and our page follows a moment later, during the stroke. */
+	private static final int FOLLOW = 10;
 
 	private final View view;
 	private final Listener listener;
@@ -81,15 +90,125 @@ final class OnyxInk {
 	}
 
 	static boolean isFast(int screen) {
-		return screen >= FAST;
+		return screen >= FAST && screen <= LAYER;
 	}
 
 	static boolean isDirect(int screen) {
-		return screen >= DIRECT;
+		return screen == DIRECT || screen == LAYER || screen == FOLLOW;
 	}
 
 	static boolean isLayer(int screen) {
-		return screen >= LAYER;
+		return screen == LAYER;
+	}
+
+	/** The app itself commands the firmware's fast ink. */
+	static boolean isFed(int screen) {
+		return screen >= LINES && screen <= PICTURES;
+	}
+
+	static boolean isFollow(int screen) {
+		return screen == FOLLOW;
+	}
+
+	// ---- our own ink, drawn by the firmware
+
+	private static final int PEN_STOP = 0;
+	private static final int PEN_START = 1;
+	private static final int PEN_DRAWING = 2;
+
+	private volatile boolean feeding;
+	private boolean held;
+
+	boolean isFeeding() {
+		return feeding;
+	}
+
+	/** Lets this app command the fast ink, until endFeed. */
+	synchronized void startFeed(int screen) {
+		guard("feed start", () -> {
+			EpdController.setStrokeStyle(TouchHelper.STROKE_STYLE_PENCIL);
+			EpdController.setStrokeColor(Color.BLACK);
+			EpdController.setStrokeWidth(1);
+			feeding = true;
+			hold(screen);
+		});
+	}
+
+	/** Keeps the app's own pictures off the panel and readies the fast ink: at every new stroke. */
+	synchronized void hold(int screen) {
+		if (!feeding || held) return;
+		held = true;
+		guard("feed hold", () -> {
+			EpdController.enablePost(view, 0);
+			EpdController.setScreenHandWritingPenState(view, PEN_START);
+			if (screen != LINES_STARTED) EpdController.setScreenHandWritingPenState(view, PEN_DRAWING);
+		});
+	}
+
+	/** Sends the new pixels of our stroke, as lines or as a picture. False when they were not taken. */
+	synchronized boolean feed(int screen, Runs runs, Bitmap page, Rect area) {
+		if (!feeding) return false;
+		if (screen == PICTURES) {
+			return drawOnLayer(Bitmap.createBitmap(page, area.left, area.top, area.width(), area.height()), area.left, area.top);
+		}
+		boolean[] done = new boolean[1];
+		guard("feed lines", () -> {
+			int[] l = runs.lines;
+			for (int i = 0; i < runs.count * 4; i += 4) {
+				// A line needs some length: a single pixel gets half a pixel each way.
+				float more = l[i] == l[i + 2] && l[i + 1] == l[i + 3] ? 0.9f : 0.5f;
+				boolean down = l[i + 3] > l[i + 1];
+				EpdController.moveTo(view, l[i] + (down ? 0.5f : 0), l[i + 1] + (down ? 0 : 0.5f), 1);
+				EpdController.lineTo(view, l[i + 2] + (down ? 0.5f : more), l[i + 3] + (down ? more : 0.5f), UpdateMode.DU);
+			}
+			done[0] = true;
+		});
+		return done[0];
+	}
+
+	synchronized void penUp() {
+		if (feeding) guard("feed up", EpdController::penUp);
+	}
+
+	/** The app's pictures may reach the panel again. */
+	synchronized void letGo() {
+		if (!held) return;
+		held = false;
+		guard("feed let go", () -> EpdController.enablePost(view, 1));
+	}
+
+	/** The part of the panel with fast ink is taken from the app again. */
+	void repaint(Rect area) {
+		guard("feed repaint", () -> EpdController.handwritingRepaint(view, area));
+	}
+
+	synchronized void endFeed() {
+		if (!feeding) return;
+		feeding = false;
+		letGo();
+		guard("feed end", () -> EpdController.setScreenHandWritingPenState(view, PEN_STOP));
+	}
+
+	/** Which of the calls we use this tablet really has: the SDK says nothing when one is missing. */
+	static String doors() {
+		StringBuilder b = new StringBuilder();
+		for (String name : new String[] { "android.onyx.ViewUpdateHelper", "android.onyx.hardware.DeviceController", "android.view.View" }) {
+			try {
+				java.util.TreeSet<String> found = new java.util.TreeSet<>();
+				for (java.lang.reflect.Method m : Class.forName(name).getDeclaredMethods()) {
+					String n = m.getName();
+					if (!n.matches("(?i).*(moveTo|lineTo|quadTo|penUp|stroke|handwriting|enablePost|penState|scribble).*")) continue;
+					StringBuilder p = new StringBuilder();
+					for (Class<?> c : m.getParameterTypes()) p.append(p.length() == 0 ? "" : ",").append(c.getSimpleName());
+					found.add(n + "(" + p + ")");
+				}
+				b.append(name).append(": ").append(found.size()).append('\n');
+				for (String f : found) b.append("  ").append(f).append('\n');
+			} catch (Throwable t) {
+				b.append(name).append(": ").append(t.getClass().getSimpleName()).append('\n');
+			}
+		}
+		return b.toString();
 	}
 
 	/** What the firmware answered to our own ink; empty before the first try. */

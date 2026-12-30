@@ -28,7 +28,8 @@ public final class MainActivity extends Activity {
 	private float roughness = 0.5f;
 	private int grain = 1;
 	private boolean mono;
-	private int screen;
+	/** Opens on the new ones, H to K: the others come after them. */
+	private int screen = OnyxInk.LINES;
 	private float dp;
 
 	@Override
@@ -46,7 +47,7 @@ public final class MainActivity extends Activity {
 			page.setMode((page.mode() + 1) % Texts.MODES.length, screen);
 			names();
 		});
-		screenButton = button(Texts.SCREENS[0], () -> {
+		screenButton = button(Texts.SCREENS[screen], () -> {
 			screen = (screen + 1) % Texts.SCREENS.length;
 			page.setMode(page.mode(), screen);
 			names();
@@ -265,9 +266,14 @@ public final class MainActivity extends Activity {
 			b.append("Tratti letti dal Boox: ").append(page.strokesFromBoox).append('\n');
 			if (!page.onyx().layer().isEmpty()) b.append("Disegno sul livello del Boox: ").append(page.onyx().layer()).append('\n');
 			String error = page.onyx().error();
-			b.append("Errori: ").append(error.isEmpty() ? "nessuno" : "\n" + error);
+			b.append("Errori: ").append(error.isEmpty() ? "nessuno\n" : "\n" + error);
 		}
-		TextView text = label(b.toString());
+		b.append(page.log());
+		String log = b.toString();
+		list.addView(button(Texts.SHARE, () -> NoteFiles.share(this, "log-matita.txt",
+				(log + (page.isBoox() ? "\nCOMANDI DEL BOOX\n" + OnyxInk.doors() : "")).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				"text/plain")), new LinearLayout.LayoutParams(-1, px(48)));
+		TextView text = label(log);
 		text.setTextSize(17);
 		text.setLineSpacing(0, 1.3f);
 		text.setTextIsSelectable(true);

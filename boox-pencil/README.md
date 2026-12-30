@@ -25,6 +25,14 @@ What each side lacks (tools must stay the same on both):
 for each stroke (who drew it, delays, in which moment) and counts the slow ones by moment. It can't see when the
 ink shows on the panel.
 
+**0.7: our own grain in the firmware's fast ink (pencil test, screens H to K).** The firmware also takes
+commands from an app (`moveTo`/`lineTo` in `EpdController`, used by the SDK's own `AppTouchRender`), with the
+app's frames held back (`enablePost(view, 0)`). `Runs.java` cuts the pixels our pencil just blackened into
+one-pixel lines, so the live stroke has our grain and is the same picture as the page (`RunsTest`).
+H = pen session drawing, I = session only started, J = the same pixels as small pictures, K = the firmware
+draws the tip and our page follows every 70 ms. Never run on a Boox by us: `FeedLog` writes what each cost and
+the log lists the commands the tablet really has. The page takes over 0.7 s after the pen rests.
+
 **0.6: nothing changes at pen-up, fewer refreshes, the hand.**
 - *Pencil.* The firmware draws it live with Onyx's pencil; `PencilDraw.java` draws the saved stroke with the
   same one (`NeoCharcoalPenV2Wrapper`), from the firmware's own points when the stroke was just written, and

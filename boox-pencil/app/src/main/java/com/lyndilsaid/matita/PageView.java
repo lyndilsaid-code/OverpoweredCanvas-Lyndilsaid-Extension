@@ -32,6 +32,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	/** A post needs this long to reach the panel before the firmware may draw again. */
 	private static final long SETTLE_MS = 500;
+	/** After this rest the page takes the place of the fast ink (they are the same picture). */
+	private static final long REST_MS = 700;
+	/** Screen K: how often our page may follow the tip during a stroke. */
+	private static final long FOLLOW_MS = 70;
 
 	private final HandlerThread thread = new HandlerThread("page", Process.THREAD_PRIORITY_URGENT_DISPLAY);
 	private final Handler page;
@@ -51,6 +55,11 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private boolean currentLive;
 	/** What the firmware's layer shows of this stroke and the page does not yet. */
 	private Area onLayer = new Area();
+	private final Runs runs = new Runs();
+	private boolean collect;
+	private long followed;
+	private final Runnable reveal = this::reveal;
+	private final FeedLog log = new FeedLog();
 	private Paper paper = new Paper(0.5f, 1);
 	private boolean mono = true;
 
@@ -59,7 +68,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	private volatile PencilSettings pencil = new PencilSettings();
 	private volatile int mode = OURS;
-	private volatile int screen;
+	private volatile int screen = -1;
 	private int opening;
 	private boolean stylusSeen;
 	private int activePointer = -1;
@@ -114,7 +123,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	}
 
 	void setMode(int mode, int screen) {
-		if (this.mode != mode || this.screen != screen) forgetTimes();
+		if (this.mode != mode || this.screen != screen) {
+			forgetTimes();
+			log.use(mode == OURS && screen < Texts.SCREENS.length ? Texts.SCREENS[screen] : Texts.MODES[mode]);
+		}
 		this.mode = mode;
 		this.screen = screen;
 		if (onyx == null) return;
@@ -126,7 +138,9 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				// Something else came in between: a pause, or another mode.
 				if (turn != opening || !isAttachedToWindow()) return;
 				if (this.mode == OURS) onyx.setFast(OnyxInk.isFast(this.screen));
-				if (this.mode != OURS || OnyxInk.isDirect(this.screen)) onyx.open(liveWidth(), this.mode != OURS);
+				if (this.mode == OURS && OnyxInk.isFed(this.screen)) onyx.startFeed(this.screen);
+				boolean tip = this.mode != OURS || OnyxInk.isFollow(this.screen);
+				if (tip || OnyxInk.isDirect(this.screen)) onyx.open(liveWidth(), tip);
 			});
 		} else {
 			page.post(() -> show(null));
@@ -139,15 +153,18 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (onyx == null) return;
 		onyx.close();
 		onyx.setFast(false);
+		if (!onyx.isFeeding()) return;
+		onyx.endFeed();
+		page.post(reveal);
 	}
 
 	void resume() {
-		if (onyx != null && needsPen() && !onyx.isOpen()) setMode(mode, screen);
+		if (onyx != null && needsPen() && !onyx.isOpen() && !onyx.isFeeding()) setMode(mode, screen);
 	}
 
 	/** The mode asks more of the Boox than showing what we draw. */
 	private boolean needsPen() {
-		return mode != OURS || OnyxInk.isFast(screen);
+		return mode != OURS || OnyxInk.isFast(screen) || OnyxInk.isDirect(screen) || OnyxInk.isFed(screen);
 	}
 
 	/** Our own stroke, with the pen read directly. */
@@ -340,6 +357,26 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		}
 	}
 
+	/** Our stroke goes to the firmware's fast ink, the page follows when the pen rests. */
+	private boolean fed() {
+		return onyx != null && mode == OURS && OnyxInk.isFed(screen) && onyx.isFeeding();
+	}
+
+	/** Shows the page where only the fast ink showed the stroke until now. */
+	private void reveal() {
+		page.removeCallbacks(reveal);
+		if (onLayer.isEmpty() || current != null) return;
+		Rect area = new Rect(onLayer.left, onLayer.top, onLayer.right, onLayer.bottom);
+		onLayer = new Area();
+		onyx.letGo();
+		show(area);
+		onyx.repaint(area);
+	}
+
+	String log() {
+		return log.text();
+	}
+
 	private void drawWaiting(long queued) {
 		ArrayList<float[]> batch;
 		synchronized (lock) {
@@ -350,6 +387,13 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		long start = SystemClock.uptimeMillis();
 		Area dirty = new Area();
 		boolean show = false;
+		boolean fed = fed();
+		if (fed) {
+			page.removeCallbacks(reveal);
+			onyx.hold(screen);
+			runs.clear();
+			collect = true;
+		}
 		for (float[] q : batch) {
 			int phase = (int) q[0];
 			if (phase == 0 || current == null) {
@@ -375,17 +419,29 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				}
 			} else {
 				finish(dirty);
-				dirty.add(onLayer);
-				onLayer = new Area();
+				if (!fed) {
+					dirty.add(onLayer);
+					onLayer = new Area();
+				}
 				show = true;
 			}
+		}
+		collect = false;
+		if (fed) {
+			feed(batch, dirty, queued, start, show);
+			return;
 		}
 		if (dirty.isEmpty()) return;
 		long drawn = SystemClock.uptimeMillis();
 		// With the firmware's ink on top, ours waits underneath until the panel shows the page.
 		Rect area = new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom);
 		// On the firmware's layer the page itself is only needed once the pen lifts.
-		boolean layered = !show && currentLive && direct() && OnyxInk.isLayer(screen) && layer(area);
+		boolean layered = !show && currentLive && direct() && (OnyxInk.isLayer(screen) ? layer(area) : waitsToFollow());
+		if (!layered && !onLayer.isEmpty()) {
+			dirty.add(onLayer);
+			onLayer = new Area();
+			area.union(dirty.left, dirty.top, dirty.right, dirty.bottom);
+		}
 		if (layered) onLayer.add(dirty);
 		else if (show || currentLive) show(area);
 		if (currentLive) {
@@ -394,7 +450,36 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			note(1, start - queued);
 			note(2, drawn - start);
 			note(3, end - drawn);
+			log.add(show, 0, 0, (long) batch.get(0)[6] + end - queued, end - drawn, true);
 		}
+	}
+
+	/** Screen K shows our page at a steady pace, not at every report. */
+	private boolean waitsToFollow() {
+		if (!OnyxInk.isFollow(screen)) return false;
+		long now = SystemClock.uptimeMillis();
+		if (now - followed < FOLLOW_MS) return true;
+		followed = now;
+		return false;
+	}
+
+	private void feed(ArrayList<float[]> batch, Area dirty, long queued, long start, boolean up) {
+		long drawn = SystemClock.uptimeMillis();
+		boolean taken = true;
+		if (!dirty.isEmpty()) {
+			taken = onyx.feed(screen, runs, ours, new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom));
+			onLayer.add(dirty);
+		}
+		if (up) {
+			onyx.penUp();
+			page.postDelayed(reveal, REST_MS);
+		}
+		long end = SystemClock.uptimeMillis();
+		note(0, (long) batch.get(0)[6]);
+		note(1, start - queued);
+		note(2, drawn - start);
+		note(3, end - drawn);
+		log.add(up, runs.count, batch.size(), (long) batch.get(0)[6] + end - queued, end - drawn, taken);
 	}
 
 	private void finish(Area dirty) {
@@ -432,6 +517,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (before.length < w * h) before = new int[w * h];
 		ours.getPixels(before, 0, w, a.left, a.top, w, h);
 		paint(a.left, a.top, a.right, a.bottom);
+		if (collect) runs.add(before, pixels, w, h, a.left, a.top);
 		int l = w;
 		int r = -1;
 		int t = h;

@@ -51,9 +51,10 @@ adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 4
 pen 40 200 280 240 600
 sleep 1
+sleep 1
 shot 6-boox-mode1
 where
-for s in A B C D; do tap "Schermo $s"; done
+for s in H I; do tap "Schermo $s"; done
 pen 40 280 280 400 900
 sleep 1
 shot 7-boox-fast
@@ -62,7 +63,7 @@ tap Ridisegna
 says Ridisegnato
 tap Info
 says Android
-# Screens F and G and modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
+# Screens F, G and K and modes 2 and 3 stop here: Onyx's ARM code uses instructions the emulator's translator lacks.
 # The sheets: a new one, a stroke, a zoom with two taps on +, out of the app and back.
 adb shell am start -W -n $APP/.PaperActivity
 sleep 8
