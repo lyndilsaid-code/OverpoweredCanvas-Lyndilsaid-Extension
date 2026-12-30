@@ -11,6 +11,7 @@ import type { CanvasViewLike } from "../../internals/types";
 import { cardRevealHost } from "../presentation/api";
 import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highlights";
 import { LIBRARY_VIEW, LibraryView } from "./library";
+import { Books } from "./books";
 import { splitSubpath } from "./links";
 import { READER_DEFAULTS, sanitizeReader, type ReaderSettings } from "./settings";
 import { READER_VIEW, ReaderView } from "./view";
@@ -37,6 +38,7 @@ export const readerModule = defineModule<ReaderSettings>({
 	enable(ctx: Ctx) {
 		const app = ctx.app;
 		const refs = new References(app);
+		const books = new Books(app);
 		const registry = (app as unknown as { viewRegistry: ViewRegistry }).viewRegistry;
 
 		const readers = () => app.workspace.getLeavesOfType(READER_VIEW).map((l) => l.view).filter((v): v is ReaderView => v instanceof ReaderView);
@@ -100,7 +102,7 @@ export const readerModule = defineModule<ReaderSettings>({
 			})().catch((e) => logError("[overpowered-canvas] reader: open note", e));
 		};
 
-		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, openLibrary: (l, f) => openLibrary(l, f), openReference }));
+		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, books, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f), openReference }));
 		ctx.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, ctx, openBook));
 
 		// EPUB files open in the reader (unless another plugin reads them already).
@@ -247,6 +249,10 @@ export const readerModule = defineModule<ReaderSettings>({
 				if (isBook(file)) {
 					const side = app.vault.getAbstractFileByPath(sidecarPath(oldPath));
 					if (side instanceof TFile) void app.fileManager.renameFile(side, sidecarPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move highlights", e));
+					// Arrows from other books and windows kept in every PDF follow it too.
+					void books.renamed(oldPath, file).catch((e) => logError("[overpowered-canvas] reader: rename in other books", e));
+					const kept = ctx.settings.windowsKept;
+					if (kept.some((w) => w.book === oldPath)) void ctx.updateSettings({ windowsKept: kept.map((w) => (w.book === oldPath ? { ...w, book: file.path } : w)) });
 				}
 				refs.forget(oldPath);
 				for (const l of libraries()) {

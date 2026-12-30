@@ -1,5 +1,5 @@
 export const id = "space-present";
-export const bug = "3D (26 Dec evening): the ways on the bar; cards close together as another layout; branches that go through rooms by windows; a tower in every room with a different card on each face; the citadel; furnished rooms, whose objects stay with their cards; a presentation in each of them (on, back, arrows by side, from another side, along the branch into the next room, zoom kept); the board does not show through the view";
+export const bug = "3D (26 Dec evening): the ways on the bar; cards close together as another layout; the citadel; furnished rooms, whose objects stay with their cards; a presentation in each of them (on, back, arrows by side, from another side, zoom kept); the board does not show through the view";
 const card = (id, text, x, y) => ({ id, text, x, y, width: 200, height: 60 });
 export async function run(page) {
 	const wait = (ms = 300) => page.waitForTimeout(ms);
@@ -39,15 +39,15 @@ export async function run(page) {
 	const through = await page.evaluate(() => [...document.querySelector(".opc-3d").parentElement.children].filter((c) => !c.hasClass("opc-3d") && getComputedStyle(c).visibility !== "hidden").length);
 	if (through) return `${through} parts of the board show behind the 3D view`;
 	const tree = await link();
-	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], house: ["R", "a", "a1", "a2", "a3", "b"], towers: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
-	orders.city = orders.furnished = orders.towers;
+	const orders = { tree: ["R", "a", "a1", "a2", "a3", "b"], close: ["R", "a", "a1", "a2", "a3", "b"], city: ["R", "a", "b", "c", "d", "e", "f", "g", "h", "a1"] };
+	orders.furnished = orders.city;
 	orders.steps = orders.tree;
-	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["house", { mode: "house" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["towers", { mode: "towers" }], ["steps", { mode: "steps" }]]) {
+	for (const [name, o] of [["tree", {}], ["close", { layout: "close" }], ["city", { mode: "city" }], ["furnished", { mode: "furnished", furnishedAs: "islands" }], ["steps", { mode: "steps" }]]) {
 		await open({ reading: false, ...o });
 		await wait();
 		if (name === "close" && (await link()) > tree * 0.9) return `the close layout is not close: ${await link()} for ${tree} in the tree`;
-		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 9) return "the bar should have the nine ways";
-		if (["house", "towers", "city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
+		if ((await page.evaluate(() => document.querySelectorAll(".opc-3d-modes button").length)) !== 5) return "the bar should have the five ways";
+		if (["city", "furnished"].includes(name) && (await page.evaluate(() => window.space.house.rooms.size)) !== 3) return `${name}: a room for each card with children`;
 		await page.click(".opc-3d-present");
 		let s = await settled();
 		for (const [i, want] of orders[name].entries()) {
@@ -89,8 +89,8 @@ export async function run(page) {
 	const has = await things();
 	const changed = Object.keys(had).find((id) => had[id] !== has[id]);
 	if (changed || !has.new) return `after adding a card, ${changed ?? "new"} has another object: ${had[changed]} then ${has[changed]}`;
-	await open({ reading: false, mode: "towers" });
-	// A tower: the arrow down goes to the card below on the same side, right to the next side.
+	await open({ reading: false, mode: "city" });
+	// A building: the arrow down goes to the card below on the same side, right to the next side.
 	await page.evaluate(() => window.space.focusOn("a", false));
 	await page.click(".opc-3d-present");
 	await settled();
@@ -98,22 +98,6 @@ export async function run(page) {
 	if (s.focus !== "b") return `below a stands b, not ${s.focus}`;
 	s = await press("right");
 	if (!["c", "d"].includes(s.focus)) return `right of the front side are c and d, not ${s.focus}`;
-	// Along the branch: the eye passes the window into the next room.
-	await page.evaluate(() => window.space.focusOn("a", false));
-	const passed = await page.evaluate(async () => {
-		const v = window.space;
-		const w = v.house.ways.get("a")[0].at;
-		v.focusOn("a1", true);
-		let near = Infinity;
-		while (v.fly) {
-			const c = v.cam;
-			const cp = Math.cos(c.pitch);
-			near = Math.min(near, Math.hypot(c.target.x + c.dist * Math.sin(c.yaw) * cp - w.x, c.target.y - c.dist * Math.sin(c.pitch) - w.y, c.target.z + c.dist * Math.cos(c.yaw) * cp - w.z));
-			await new Promise(requestAnimationFrame);
-		}
-		return near;
-	});
-	if (passed > 260) return `the eye did not follow the branch through its window (${Math.round(passed)} away)`;
 	// The rooms with doors: the same bar, through the doors.
 	await page.evaluate(([s, e]) => { window.space.destroy(); window.openRooms(s, e); }, [spec, edges]);
 	await wait(400);
@@ -135,8 +119,8 @@ export async function run(page) {
 		bad = await reach(at, where);
 	}
 	if (bad) return bad;
-	await page.evaluate((s) => document.querySelector(s).click(), ".opc-3d-to-towers");
-	if (JSON.stringify(await page.evaluate(() => window.went)) !== '["towers","b"]') return "the bar of the rooms should lead to the other ways, on the same card";
+	await page.evaluate((s) => document.querySelector(s).click(), ".opc-3d-to-city");
+	if (JSON.stringify(await page.evaluate(() => window.went)) !== '["city","b"]') return "the bar of the rooms should lead to the other ways, on the same card";
 	// Large maps stay quick with rooms too.
 	const big = await page.evaluate(() => {
 		window.rooms.destroy();
@@ -146,7 +130,7 @@ export async function run(page) {
 			cards.push({ id: `n${i}`, text: `Card ${i} ` + "long text ".repeat(20), x: 0, y: i, width: 200, height: 900 });
 			links.push({ id: `e${i}`, fromNode: i < 5 ? "R" : `n${Math.floor(i / 5) - 1}`, toNode: `n${i}` });
 		}
-		return ["house", "towers", "city", "furnished"].map((mode) => {
+		return ["city", "furnished"].map((mode) => {
 			const t = performance.now();
 			window.openSpace(cards, links, null, { mode, reading: false });
 			const open = performance.now() - t;

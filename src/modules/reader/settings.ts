@@ -1,6 +1,7 @@
 import type { EpubLook } from "./epub-surface";
 import { FLOW_LOOK, type FlowLook } from "./reflow-page";
 import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
+import { WINDOW_LIST, sanitizeWindowList, type WindowList, sanitizeWindows, type PageWindow } from "./page-windows";
 
 export interface ReaderSettings {
 	/** The library: this folder of the vault, its sub-folders are shelves. */
@@ -48,6 +49,12 @@ export interface ReaderSettings {
 	panelOrder: "taken" | "book";
 	/** The arrow box: how it looks and where it is. */
 	box: BoxLook;
+	/** Dragging the edge of a window on a page: more or less of the page, or all of it larger or smaller. */
+	windowEdge: "more" | "scale";
+	/** The list of those windows: open or not, and where. */
+	windowList: WindowList;
+	/** The windows kept in every PDF (each names its book). */
+	windowsKept: readonly PageWindow[];
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -76,6 +83,9 @@ export const READER_DEFAULTS: ReaderSettings = {
 	scrubber: true,
 	panelOrder: "taken",
 	box: BOX_LOOK,
+	windowEdge: "more",
+	windowList: WINDOW_LIST,
+	windowsKept: [],
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -125,5 +135,8 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		scrubber: typeof s.scrubber === "boolean" ? s.scrubber : d.scrubber,
 		panelOrder: s.panelOrder === "book" ? "book" : "taken",
 		box: sanitizeBox(s.box),
+		windowEdge: s.windowEdge === "scale" ? "scale" : "more",
+		windowList: sanitizeWindowList(s.windowList),
+		windowsKept: sanitizeWindows(s.windowsKept).filter((w) => !!w.book),
 	};
 }

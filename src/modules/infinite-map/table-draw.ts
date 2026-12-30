@@ -58,6 +58,9 @@ const DASH: Record<TocLine, (w: number) => number[]> = { solid: () => [], dashed
 export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: number }, s: TableScene): void {
 	const o = s.options;
 	const line = o.lineColor || s.theme.line;
+	const down = o.flow === "down";
+	/** The side of a cell its lines must leave free. */
+	const thin = (r: Rect) => (down ? Math.min(r.w, r.h) : r.h);
 	/** Lines get thinner with their cells, slower than they do, and never cover them: the levels stay told apart. */
 	const px = (w: number, k: number, room: number) => Math.min(o.over ? Math.max(w * k, Math.min(1.5, w * k ** 0.75)) : w * Math.min(1.6, k ** 0.75), room * 0.14);
 	const seen = (r: Rect) => r.x + r.w > 0 && r.y + r.h > 0 && r.x < scr.W && r.y < scr.H && r.h > 0.7 && r.w > 0.7;
@@ -87,7 +90,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			const r = on(t, cell);
 			if (seen(r)) {
 				paint(r, s.color.fill(id, WORLD, cell));
-				outline(r, px(Math.max(o.line, 1), t.k, r.h), line);
+				outline(r, px(Math.max(o.line, 1), t.k, thin(r)), line);
 			}
 		}
 		const f = s.frame(id);
@@ -98,7 +101,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 		const kids = s.kids(id);
 		const first = s.cell(kids[0]!)!;
 		const own = s.color.frame(id, first) ?? line;
-		if (box.h < 3) {
+		if (thin(box) < 3) {
 			// Too small for its cells: its color alone.
 			paint(box, s.color.fill(kids[0]!, id, first) ?? { css: own, a: 0.3 });
 			continue;
@@ -108,8 +111,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 		if (half > 0.2) {
 			const css = { css: s.theme.text, a: 0.85 };
 			const h = Math.max(half, Math.min(0.75, o.gap * k * 0.4));
-			paint({ x: box.x, y: t.oy + t.k * f.span.from, w: box.w, h }, css);
-			paint({ x: box.x, y: t.oy + t.k * f.span.to - h, w: box.w, h }, css);
+			for (const at of [f.span.from * t.k, f.span.to * t.k - h]) paint(down ? { x: t.ox + at, y: box.y, w: h, h: box.h } : { x: box.x, y: t.oy + at, w: box.w, h }, css);
 		}
 		// Lines are drawn on the cells' edges: never outside the family.
 		g.save();
@@ -123,7 +125,7 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			const r = on(at, c);
 			if (!seen(r)) continue;
 			paint(r, s.color.fill(kid, id, c));
-			outline(r, px(o.line, k, r.h), line, -px(o.line, k, r.h) / 2);
+			outline(r, px(o.line, k, thin(r)), line, -px(o.line, k, thin(r)) / 2);
 		}
 		g.restore();
 		for (const gr of f.groups) {
@@ -131,11 +133,34 @@ export function drawTable(g: CanvasRenderingContext2D, scr: { W: number; H: numb
 			if (!seen(r)) continue;
 			const css = gr.of.color ? `rgb(${gr.of.color.map((v) => Math.round(v * 255)).join(",")})` : own;
 			// A sub-group's outline is thinner than the one round it.
-			const w = px(gr.of.width ?? Math.max(1.5, o.group * 0.72 ** gr.depth), k, r.h);
+			const w = px(gr.of.width ?? Math.max(1.5, o.group * 0.72 ** gr.depth), k, thin(r));
 			paint(r, { css, a: 0.07 });
 			outline(r, w, css, 0, DASH[gr.of.line ?? "solid"](w));
 		}
-		const w = px(o.family, k, box.h);
+		const w = px(o.family, k, thin(box));
+		if (f.strip) {
+			// The bar has the title's color: one frame with two parts, not two cells.
+			const bar = on(t, f.strip.bar);
+			g.save();
+			g.beginPath();
+			g.rect(box.x, box.y, box.w, box.h);
+			g.clip();
+			for (const slot of f.strip.slots) {
+				const r = on(t, slot);
+				const c = s.cell(slot.id);
+				if (!c || !seen(r)) continue;
+				paint(r, s.color.fill(slot.id, id, c));
+				outline(r, px(o.line, k, thin(r)), line, -px(o.line, k, thin(r)) / 2);
+				// Toward its children's cell, in that cell's color.
+				const kid = s.cell(s.kids(slot.id)[0] ?? "");
+				const css = kid ? s.color.frame(slot.id, kid) : null;
+				const tab = Math.min((down ? r.h : r.w) * 0.12, (o.family + 6) * k);
+				if (css) paint(down ? { x: r.x + r.w * 0.12, y: r.y + r.h - w - tab, w: r.w * 0.76, h: tab } : { x: r.x + r.w - w - tab, y: r.y + r.h * 0.12, w: tab, h: r.h * 0.76 }, { css, a: 1 });
+			}
+			g.restore();
+			paint(bar, { css: s.theme.paper, a: 1 });
+			paint(bar, { css: own, a: 0.5 });
+		}
 		if (f.title > 0) {
 			const h = t.k * f.title;
 			const bar = { x: box.x, y: box.y, w: box.w, h };

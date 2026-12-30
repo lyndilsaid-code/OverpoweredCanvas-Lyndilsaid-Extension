@@ -54,7 +54,6 @@ read-only unless you know the internals. Payloads are listed below; types are in
 | `branch-moved` | canvas, anchor, root, pageId (`null` when the branch moved to another spot of the same page) |
 | `page-merged` | canvas, pageId |
 | `portal-opened` / `portal-closed` | canvas, portal |
-| `pdf-inserted` | canvas, file, pages |
 | `style-attribute-changed` | canvas, item, key, value |
 | `layout-applied` | canvas, nodes, algorithm |
 | `branch-collapsed` / `branch-expanded` | node |

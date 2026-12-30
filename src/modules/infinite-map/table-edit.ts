@@ -53,15 +53,14 @@ export function tableSplit(ctx: Ctx, canvas: CanvasLike, kidsOf: (id: string) =>
 	return (id, kids) => (always || stored[id] ? grid(id, kids) : null);
 }
 
-/** The place in cell `ref` a point is over. Rows: above, below or inside; a grid: also beside. */
-export function tableDrop(ref: string, box: Rect, x: number, y: number, sister: boolean, grid: boolean): TableSpot {
+/** The place in cell `ref` a point is over: inside it, or beside it on one of `sides`. */
+export function tableDrop(ref: string, box: Rect, x: number, y: number, sides: readonly Side[]): TableSpot {
 	const u = (x - box.x) / Math.max(1, box.w);
 	const v = (y - box.y) / Math.max(1, box.h);
 	let side: TableSpot["side"] = "in";
-	if (sister) {
-		const edges: [Side, number][] = [["top", v], ["bottom", 1 - v]];
-		if (grid) edges.push(["left", u], ["right", 1 - u]);
-		const near = edges.reduce((a, b) => (b[1] < a[1] ? b : a));
+	if (sides.length) {
+		const far: Record<Side, number> = { top: v, bottom: 1 - v, left: u, right: 1 - u };
+		const near = sides.map((s): [Side, number] => [s, far[s]]).reduce((a, b) => (b[1] < a[1] ? b : a));
 		if (near[1] < 0.28) side = near[0];
 	}
 	return { ref, side, box };
@@ -100,7 +99,8 @@ export function tableMove(ctx: Ctx, canvas: CanvasLike, mother: string, ids: str
 		return;
 	}
 	let next = arr;
-	const side = spot.side;
+	// One after the other in a table that goes down: before and after, as in one that goes right (a grid's sides are its own).
+	const side: Side = grid ? spot.side : spot.side === "left" ? "top" : spot.side === "right" ? "bottom" : spot.side;
 	// A group's cards all together: the group moves, with its outline.
 	const whole = groupsAround(arr, ids[0]!).find((g) => {
 		const c = cardsOfGroup(arr, g);

@@ -44,7 +44,7 @@ export async function run(page, h) {
 	await h.board([]);
 	await page.evaluate(([s, e]) => { window.canvasRef.importData({ nodes: s, edges: e }); window.openMap({}, true); }, [spec, edges]);
 	await h.wait(400);
-	const names = () => page.evaluate(() => document.querySelector('.opc-imap-bar [data-table="names"]').classList.contains("is-active"));
+	const names = () => page.evaluate(() => document.querySelector('.opc-imap-bar [data-table="down"]').classList.contains("is-active"));
 	const before = await names();
 	const head = page.locator(".opc-imap-bar .opc-bar-family");
 	await head.click();

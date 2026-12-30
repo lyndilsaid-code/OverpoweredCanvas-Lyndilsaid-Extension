@@ -92,6 +92,7 @@ export class EpubSurface implements Surface {
 	private arrowHits: ArrowHit[] = [];
 	private resizeObs: ResizeObserver;
 	onStatus: () => void = () => {};
+	onAway: (book: string, anchor: Anchor) => void = () => {};
 	/** Pages: a tap at the sides or a swipe turns them (off while a tool of the view is on). */
 	gestures = true;
 	/** With a tool on: a finger's swipe still turns the page (the pen draws). */
@@ -451,7 +452,7 @@ export class EpubSurface implements Surface {
 			boxes.set(b.key, l);
 		}
 		const svg = (this.arrowSvg ??= makeArrowSvg(this.page));
-		this.arrowHits = renderArrows(svg, list, (key) => unionBox(boxes.get(key) ?? []), arrowColor, (anchor) => void this.goTo(anchor));
+		this.arrowHits = renderArrows(svg, list, (key) => unionBox(boxes.get(key) ?? []), arrowColor, (anchor, book) => (book ? this.onAway(book, anchor) : void this.goTo(anchor)));
 	}
 
 	/** Squares are on PDF pages only (an EPUB's text flows again): none here. */

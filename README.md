@@ -205,19 +205,6 @@ more from above or from the front. The **hand** on the bar makes one finger move
 turning it; a tap then goes to a card with the same tilt. Under
 the card you look at, two arrows lead to its mother and its first child. In the modes with rooms a tap on the floor takes
 you there, still looking at the card before you.
-**Columns in space** (the columns) follow the rules of the column view: a level is a column, the way to the card you look
-at runs straight through the middle, its children stand beside it, centered on it. No card is ever cut and none is left
-out: the children of the other cards have columns of their own, faded, further back beside their mothers; a tap brings
-one to the front. The levels go side by side or one below the other (the two buttons beside the mode). The layers button
-puts the cards of a long column in **several rows, one behind the other**, with numbered buttons over them that bring a
-row to the front: so many cards in each (2 to 8), by card color, or by the groups of the grid (in the options).
-**The grid from above** (the map icon) is your grid as a model on a table: a card with children is a room with low walls, laid
-out inside like its grid, and its card is the lid. Zoom in and the lid lifts and lies down at the entrance as a sign, with the
-cards standing in the room; zoom out and it shuts. The taller the block, the more cards are in it. A **group** is a raised
-quarter with a wall in its color and its name at the entrance, a **sub-group** a courtyard in it, with a lower wall. Drag to
-move over it, pinch to zoom where your fingers are, twist two fingers to turn it, move them up or down side by side to tilt
-it, all the way to straight from above. The floor shows the grid's cells, and each card grows to fill its own; tap a shut room to go in, or the floor of an open
-one to see it whole. It is seen a little from the front or straight from above.
 **Rooms** is another way: you stand in a room, a
 card with children, whose children hang on its four walls on boards like the grid's (the room's own card above
 the front wall). A card with children of its own is a box: its text, its cards small, and a **door** down to the
@@ -230,19 +217,11 @@ here). Several first cards make a hall. **One grid on the front wall** (beside t
 wall, with the doors under them, each with a name plate; it keeps an order of its own. The sliders button sets turning speed, walking speed and card width.
 **Table as buildings** (the building) is the indented table in space: every card lies on the roof of a building as long as
 those of all its children, which stand beside it one step lower. Tap a card, or any side of its building, to go down to its
-level (the cards above come along beside it) and go back to go up; drag to move, turn and tilt as over the grid from above.
+level (the cards above come along beside it) and go back to go up; drag to move over it, twist two fingers to turn it, move them up or down side by side to tilt it, all the way to straight from above.
 Children shrink until together they are as long as their mother's building, so her name is as large as her whole branch:
 zoom over a roof to go into it without end, with the names of the mothers above always beside what you look at. **Size of
 the cards** in the options gives every card its own size again.
 Sisters share a color and families stand farther apart. The eye on the indented table's bar opens it on the card in hand.
-**Branches through rooms** (the forked branch) is a house made of the map: each card with children stands in the
-middle of a room with its children round it, and the branch to a child with children of its own leaves through a
-window in a wall, the floor or the ceiling into that child's room, or on through a room in between when no side is
-free. From far away the walls are like glass; tap a card and you look into its room, without the rooms before it.
-**A tower in every room** (the building): a structure of blocks in the middle of each room with a different card on
-each outer face, in order down one side and on to the next. The rooms of the children stand right behind the wall
-their card looks at, side by side in the same order, so near cards have near rooms; each room has one opening, and
-branches leave a card at its border, never over a text.
 **The citadel** (the castle): the map as one connected place in the air, made to be remembered. Every card with
 children is a building on an island of its own, its children on the four sides, and bridges lead to the buildings of
 those with children. Each branch has its own color and corner towers, each building another roof (spires, domes,
@@ -264,8 +243,7 @@ The options hold the **style**: mixed, medieval, science fiction, magic, gardens
 **Present, card by card** (the screen button, in every way): one card at a time, near enough to read, with a bar of
 large buttons: next and previous in reading order, four arrows to the joined card on that side of the screen, and
 **See it from another side**, which the next cards keep. Turning, zooming and moving still work, and the zoom stays
-for the next cards. With rooms the eye follows the branch through its window (or walks through the doors); a tower,
-a building or a furnished room is shown side by side, then along each branch or bridge.
+for the next cards. With rooms the eye walks through the doors; a building or a furnished room is shown side by side, then along each branch or bridge.
 The view opens the way used last. The same options are in Settings → 3D view.
 
 **Endless zoom into a card from the grid or the column view** (Lyndilsaid Extension, with the
@@ -435,8 +413,12 @@ button under ∞ in the side bar, **Indented table with infinite zoom: open or c
 the infinite map's bar, which goes back and forth). A card is a cell; its children are the cells
 on its right, made smaller until together they are as tall as it is, at any depth, and the zoom has no
 limit. Everything is set from its own bar:
-- **Rows** or **Titled grids**: the children under each other, or together in a grid that carries their
-  mother's name, arranged as in the Grid mode.
+- **Downward** (the arrow-down button, off): the table turned, with children under their mother, side by side, and as wide
+  together as she is. It works in all three ways below; cells are then dropped at the left or right of a sister, and the
+  arrows on the bar move a card left and right.
+- **Rows**, **Titled grids** or **Grid and list**: the children under each other; or together in a grid that carries their
+  mother's name, arranged as in the Grid mode; or that grid and, after a bar in the same cell, the cards that have
+  children once more, one under the other, each with its own children's cell right beside it and as tall as its place.
 - **Mother's name above her children** (on, the heading button): a colored heading says whose children a group is, when
   their mother is out of view.
 - **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
@@ -832,12 +814,28 @@ they were. It needs a PDF with real text (a scanned page shows as its picture); 
 color.
 
 The **arrow box** (the arrow in a square) keeps arrows at hand for mothers and children on pages far apart: tap an arrow
-(pen or finger), or a highlight, and choose **Keep in the arrow box**. The box is a small panel over the book that stays put
+(pen or finger), or a highlight, and choose **Keep in the arrow box**. A highlight or underline held a moment (pen or finger, linked or not, with
+any tool on) opens its menu with that choice first, and its mother's arrow can be kept too. The box is a small panel over the book that stays put
 while the pages move; each arrow there has its own color (its arrows in the book take it too) and number, with a few words
 beside it if wanted. A tap shows its whole text (gone at a tap outside or after a while), with buttons to go to the mother and
 to take the arrow out of the box, which changes nothing in the book. Dragged onto any page it makes a small square of that
 mother, to draw new arrows from; on a highlight, that one becomes the child. The list goes down or sideways in one to three
 columns or rows, and the panel is moved by its top and sized by its corner. It is saved with the book's highlights.
+
+**Windows on the page** (a small window inside a larger one, PDFs) keep a part of a page in sight while you read on: draw round
+it with the pen or the mouse, or tap it. There can be several, also on one page, each moved by its top; a button on them
+chooses whether dragging an edge shows more or less of the page or makes all of it larger or smaller (two fingers do that
+too). Words can be highlighted and underlined inside, and with the arrows on an arrow goes from an underline in a window to
+one on the page or in another window, and back. Closed windows stay in the **list of windows** by page number, to open again
+or delete. They are saved with the book's highlights; the PDF is never changed.
+
+**Windows from another PDF**: the pin on a window keeps it in every PDF you open, named by its book and page, and the button at
+the top of the list of windows brings one saved in another PDF. What is highlighted or underlined in it is saved in its own
+book. An arrow can join an underline in it to one on the page, either way: both books keep it, and at each end a sign names
+the other book and page and goes there. A drawer entry of another book (PDF or EPUB) let go on a highlight makes the same
+arrow. Taken out of the book, a mother brings its children of the other book too, each linked to its own page. Arrows and
+windows follow a book that is renamed or moved.
+
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1055,8 +1053,7 @@ replacing the one before; base layers stay visible; per step the view stays, fit
 layers fade in and out; the order is set in a sequence editor or from the Layers panel and saved in the canvas; the layers
 come back exactly as they were when it ends), slides and frames that reveal layers when a presentation reaches them, a
 presenter's bar (‹ counter › ✕) for touch screens that folds down to the counter, portals into
-other canvases, collapsible groups, focus mode, move a selection to a new canvas, PDF pages as
-cards for annotation, custom style attributes from CSS snippets, a public events API, a minimap,
+other canvases, collapsible groups, focus mode, move a selection to a new canvas, custom style attributes from CSS snippets, a public events API, a minimap,
 one navigation speed for everything (a ×1 chip on every bar, a slider in the settings: the wheel,
 the trackpad, a pinch, two fingers and one finger on the empty board zoom and pan faster on the
 board, in the grid and its panes, the infinite map, the column view and the reader; a separate
@@ -1153,7 +1150,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: drag / tap) | Grid pages (icon beside the canvas: the whole map; card menu: from one card): drag a cell's round button to place its card's grid (tap: beside its mother), + adds children as a grid, drag cards and groups between grids, onto a card = below it (group sign = a group, card elsewhere = same cell when that is on), with **Double line** on a stroke across or down divides the grid, with **Split into sheets** on a stroke over the map draws a cut (drag: move it, tap: delete it, Esc: cancel), the lasso picks grids or cards to size together, a grid's corner sizes it, the pen writes on cells and on the page, Page Up / Page Down or the arrows at the bottom turn the page, drag a grid's title to move it (to the next sheet past the edge), pinch or Ctrl + wheel zooms, Esc or × closes |
 | Arrows, + / −, Backspace, Home, Enter, Esc | 3D view: turn, zoom, up a level, whole map, show the card on the board, close (touch: drag turns, pinch zooms, two fingers move, tap flies to a card, second tap shows it on the board; buttons for finding your way, arrows under the card) |
 | Shift+drag | 3D view, with the hand on: turn instead of move (touch: the turn and tilt buttons) |
-| Drag, Shift+drag, wheel | 3D view, grid from above and table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a room to open it) |
+| Drag, Shift+drag, wheel | 3D view, table as buildings: move over it, turn it, zoom where the pointer is (touch: drag, twist with two fingers, two fingers up or down to tilt, pinch; tap a building to go to its card) |
 | Arrows, Space / Page Down, Page Up, R, Esc | 3D view, while presenting: the card on that side, next, previous, from another side, end (touch: the bar at the foot) |
 | ← / →, ↑ / ↓, Backspace, Home, Enter, Esc | 3D view, rooms: turn, walk forward / back, back to the room above, middle of the room, show the card on the board, close (touch: drag turns, pinch walks, tap walks up to a card or goes through a door, hold then drag moves a card; buttons on the bar) |
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
@@ -1162,6 +1159,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **One paragraph** under Convert these lines (hold a word: select text, tap a sentence: its line); **This line alone** in a line's tools |
+| (none: tap / drag) | Reader (PDF): the **pin** on a window keeps it in every PDF; the button at the top of the list of windows opens one saved in another PDF; an arrow's sign goes to the other book |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |
@@ -1200,7 +1198,7 @@ fly to it, pinch to zoom, drag the empty space to move, double-tap to edit, hold
 or hold and drag it to move its branch (the pen drags at once), tap the **+** beside a tapped card
 to add a child or a sibling, tap the **−** on a tapped card's edge to fold its branch (the number to unfold it), tap **branch sizes** or **split** in the bar for the sizes and the spreading, **Back** in the bar returns to the last place (+ / −, Backspace for Back
 and Esc work with a keyboard).
-The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option and every edit of the card you tap; hold a cell to drag it.
+The indented table has no keys you need: the table button under ∞ opens it, and its bar has a button for every option (also to turn it downward) and every edit of the card you tap; hold a cell to drag it.
 Schema mode has no keys you need: drag cards onto the indicators, drag or tap the schema bar's symbols, tap a symbol and use its handles and ⋯ button; Esc puts a pen away (or tap it again).
 
 **Make new cards like this one (look and size)** has no key: it is in the card's menu (long-press on touch) and in the command palette.
@@ -1214,7 +1212,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

@@ -36,6 +36,9 @@ export interface ShownArrow {
 	/** The book's order of each end (the sign points up or down to it). */
 	fromOrder: number;
 	toOrder: number;
+	/** The end that is in another book: its path. */
+	fromBook?: string;
+	toBook?: string;
 }
 
 /** A small square on an arrow's way (where an arrow was let go in the empty page). */
@@ -197,7 +200,7 @@ const NS = "http://www.w3.org/2000/svg";
  * SVG's units, before `dy` is added), or null when it is not; a tap on the sign of an end out of
  * sight calls `jump` with that end's place.
  */
-export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], boxOf: (key: string) => Box | null, fill: (color: string) => string, jump: (anchor: Anchor) => void, dy = 0, squares: readonly ShownSquare[] = []): ArrowHit[] {
+export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], boxOf: (key: string) => Box | null, fill: (color: string) => string, jump: (anchor: Anchor, book?: string) => void, dy = 0, squares: readonly ShownSquare[] = []): ArrowHit[] {
 	while (svg.firstChild) svg.removeChild(svg.firstChild);
 	const hits: ArrowHit[] = [];
 	const g = svg.ownerDocument.createElementNS(NS, "g");
@@ -230,6 +233,7 @@ export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], 
 			const text = el("text", { x: stub.sign.x.toFixed(1), y: (stub.sign.y + 4).toFixed(1), "text-anchor": "middle" }, sign);
 			text.textContent = label;
 			const target = from ? a.toAnchor : a.fromAnchor;
+			const book = from ? a.toBook : a.fromBook;
 			let down: { x: number; y: number } | null = null;
 			sign.addEventListener("pointerdown", (e) => {
 				e.stopPropagation();
@@ -238,7 +242,7 @@ export function renderArrows(svg: SVGSVGElement, arrows: readonly ShownArrow[], 
 			});
 			sign.addEventListener("pointerup", (e) => {
 				const pe = e as PointerEvent;
-				if (down && Math.hypot(pe.clientX - down.x, pe.clientY - down.y) < 12) jump(target);
+				if (down && Math.hypot(pe.clientX - down.x, pe.clientY - down.y) < 12) jump(target, book);
 				down = null;
 			});
 		}

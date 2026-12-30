@@ -55,7 +55,6 @@ export interface PublicEventMap {
 	"page-merged": [canvas: CanvasLike, pageId: string];
 	"portal-opened": [canvas: CanvasLike, portal: CanvasNodeLike];
 	"portal-closed": [canvas: CanvasLike, portal: CanvasNodeLike];
-	"pdf-inserted": [canvas: CanvasLike, file: TFile, pages: number];
 	"style-attribute-changed": [canvas: CanvasLike, item: CanvasItemLike, key: string, value: string | null];
 	"layout-applied": [canvas: CanvasLike, nodes: CanvasNodeLike[], algorithm: string];
 	"branch-collapsed": [node: CanvasNodeLike];

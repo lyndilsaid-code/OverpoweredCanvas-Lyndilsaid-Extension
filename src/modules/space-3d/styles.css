@@ -488,32 +488,8 @@ body.opc-mod-space-3d .opc-3d-arrows .opc-3d-arrow-child {
 	margin-inline-start: auto;
 }
 
-/* The model from above never turns by itself. */
+/* The table as buildings never turns by itself. */
 body.opc-mod-space-3d .opc-3d.is-model .opc-3d-spin,
 body.opc-mod-space-3d .opc-3d:is(.is-model, .is-inside) .opc-3d-slide {
 	display: none;
-}
-/* Columns in several rows: a button for each row, over the one in front. */
-body.opc-mod-space-3d .opc-3d-rows {
-	position: absolute;
-	z-index: 3;
-	left: 0;
-	top: 0;
-	display: flex;
-	gap: 4px;
-	pointer-events: none;
-}
-body.opc-mod-space-3d .opc-3d-rows .clickable-icon {
-	min-width: 40px;
-	min-height: 40px;
-	justify-content: center;
-	pointer-events: auto;
-	border: 2px solid var(--opc-row-color);
-	border-radius: 50%;
-	background: var(--background-primary);
-	color: var(--text-normal);
-}
-body.opc-mod-space-3d .opc-3d-rows .clickable-icon.is-active {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
 }

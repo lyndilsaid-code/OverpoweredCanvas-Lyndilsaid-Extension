@@ -34,7 +34,7 @@ export const FAMILY = 0.13;
 
 export function layoutSteps(tree: SpaceTree, o: StepsOptions): Steps {
 	const { kids, parent, depth, order } = walkTree(tree);
-	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), quarters: [], tiles: [], family: familiesOf(order, (id) => kids.get(id) ?? [], parent, depth) };
+	const out: Steps = { pos: new Map(), parent, depth, angle: new Map(), places: new Map(), family: familiesOf(order, (id) => kids.get(id) ?? [], parent, depth) };
 	const mine = (id: string) => kids.get(id) ?? [];
 	const c = o.card;
 	const wide: number[] = [];
@@ -89,7 +89,7 @@ export function layoutSteps(tree: SpaceTree, o: StepsOptions): Steps {
 		const room = Math.max(0, s.d / 2 - half.z - RIM * c);
 		const z = middle === null ? lot.z : Math.max(lot.z - room, Math.min(lot.z + room, middle));
 		const roof = { pos: { x, y: -(up + half.y), z }, half };
-		const place: Place = { id, room: TOP, lot, opens: false, tall: up, lid: roof, sign: roof, wall: 0 };
+		const place: Place = { id, lot, lid: roof };
 		out.places.set(id, place);
 		out.pos.set(id, roof.pos);
 	}

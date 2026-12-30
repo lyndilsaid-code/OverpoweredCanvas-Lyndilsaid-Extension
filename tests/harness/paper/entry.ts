@@ -183,28 +183,39 @@ superMdHost.mount = async (parent: HTMLElement, text: string, _path: string, wri
 // The reader on a PDF (the view itself, with a stub vault: the book's bytes are given, its highlights kept in memory).
 import { ReaderView } from "../../../src/modules/reader/view";
 import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
-(window as any).openReader = async (b64: string, settings: any = {}, saved: any = null) => {
+import { Books } from "../../../src/modules/reader/books";
+// `others`: more books in the vault, by path: { b64, saved }.
+(window as any).openReader = async (b64: string, settings: any = {}, saved: any = null, others: Record<string, { b64: string; saved?: any }> = {}) => {
 	const wrapper = document.getElementById("wrap")!;
 	wrapper.innerHTML = "";
 	document.body.classList.add("opc-mod-reader");
-	const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+	const data = (b: string) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+	const bytes = data(b64);
 	const files = new Map<string, string>();
 	if (saved) files.set("Book.pdf.highlights.json", JSON.stringify(saved));
 	const writes: string[] = [];
-	const file: any = { path: "Book.pdf", extension: "pdf", basename: "Book", parent: { path: "" }, stat: { mtime: 0, size: bytes.length } };
+	const bookFile = (path: string): any => Object.assign(new (TFileShim as any)(), { path, extension: "pdf", basename: path.replace(/\.pdf$/, ""), parent: { path: "" }, stat: { mtime: 0, size: 1 } });
+	const file: any = bookFile("Book.pdf");
+	const books = new Map<string, { file: any; bytes: Uint8Array }>([["Book.pdf", { file, bytes }]]);
+	for (const [p, o] of Object.entries(others)) {
+		books.set(p, { file: bookFile(p), bytes: data(o.b64) });
+		if (o.saved) files.set(`${p}.highlights.json`, JSON.stringify(o.saved));
+	}
 	const vault: any = {
-		readBinary: async () => bytes.slice().buffer,
-		getAbstractFileByPath: (p: string) => (files.has(p) ? Object.assign(new (TFileShim as any)(), { path: p }) : null),
+		readBinary: async (f: any) => (books.get(f.path)?.bytes ?? bytes).slice().buffer,
+		getFiles: () => [...[...books.values()].map((b) => b.file), ...[...files.keys()].map((p) => Object.assign(new (TFileShim as any)(), { path: p }))],
+		getAbstractFileByPath: (p: string) => books.get(p)?.file ?? (files.has(p) ? Object.assign(new (TFileShim as any)(), { path: p }) : null),
 		read: async (f: any) => files.get(f.path) ?? "",
 		cachedRead: async (f: any) => files.get(f.path) ?? "",
 		create: async (p: string, text: string) => { files.set(p, text); writes.push(text); },
 		modify: async (f: any, text: string) => { files.set(f.path, text); writes.push(text); },
 	};
-	const app: any = { vault, metadataCache: { fileToLinktext: () => "Book.pdf", getFirstLinkpathDest: (t: string) => (t === "Book.pdf" ? file : null), resolvedLinks: {} }, workspace: { on: noop } };
+	const app: any = { vault, metadataCache: { fileToLinktext: (f: any) => f.path, getFirstLinkpathDest: (t: string) => books.get(t)?.file ?? null, resolvedLinks: {} }, workspace: { on: noop } };
 	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
-	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {} };
+	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {}, books: new Books(app), openPlace: (b: any, sub: string) => (window as any).openedPlaces.push([b.path, sub]) };
+	(window as any).openedPlaces = [];
 	const dragged: any[] = [];
-	(noteBlocksHost as any).drag = (texts: string[], _x: number, _y: number, _id: any, done: any, opts: any) => { dragged.push({ texts, opts }); done?.(null); };
+	(noteBlocksHost as any).drag = (texts: string[], _x: number, _y: number, _id: any, done: any, opts: any) => { dragged.push({ texts, opts }); (window as any).endDrag = done; if (!(window as any).dragHeld) done?.(null); };
 	const view: any = new ReaderView({} as any, host);
 	view.app = app;
 	view.containerEl = wrapper;

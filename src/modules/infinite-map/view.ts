@@ -130,6 +130,8 @@ interface DomCard {
 
 interface Shown {
 	id: string;
+	/** This is the card's second place in the table: its own element (`againId`). */
+	key?: string;
 	rel: Rel;
 	sr: ScreenRel;
 	/** Screen box of the card. */
@@ -139,6 +141,11 @@ interface Shown {
 	h: number;
 	dom: boolean;
 }
+
+const AGAIN = "again:";
+/** The key of a card's second place in the table (the list of cards with children in a cell). */
+const againId = (id: string): string => AGAIN + id;
+const cardOfKey = (key: string): string => (key.startsWith(AGAIN) ? key.slice(AGAIN.length) : key);
 
 type Press =
 	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean; cell?: string }
@@ -264,6 +271,8 @@ export class InfiniteMap {
 	private cam: Camera = { anchor: "", cx: 0, cy: 0, z: 1 };
 	private cards = new Map<string, DomCard>();
 	private shown: Shown[] = [];
+	/** The table: cards shown a second time, in the list of their cell. */
+	private again: Shown[] = [];
 	private rels = new Map<string, Rel>();
 	private frame = 0;
 	private modelDirty = true;
@@ -386,6 +395,8 @@ export class InfiniteMap {
 		if (id) {
 			const c = this.cards.get(id);
 			if (c) c.dirty = true;
+			const again = this.cards.get(againId(id));
+			if (again) again.dirty = true;
 		}
 		this.request();
 	}
@@ -401,8 +412,8 @@ export class InfiniteMap {
 
 	/** A stroke was drawn, changed or erased in this board box: the cards under it are drawn again. */
 	inkChanged(box: { x: number; y: number; width: number; height: number }): void {
-		for (const [id, c] of this.cards) {
-			const n = this.canvas.nodes.get(id);
+		for (const [key, c] of this.cards) {
+			const n = this.canvas.nodes.get(cardOfKey(key));
 			if (!n) continue;
 			if (n.x < box.x + box.width && n.x + n.width > box.x && n.y < box.y + box.height && n.y + n.height > box.y) c.dirty = true;
 		}
@@ -573,7 +584,8 @@ export class InfiniteMap {
 		if (open3d) {
 			menu.addSeparator();
 			const at = this.solo ?? (this.focus && this.placed.has(this.focus) ? this.focus : null);
-			for (const m of this.table ? (["steps", "model", "columns"] as const) : (["map", "columns", "model"] as const)) add(`space.mode.${m}`, m === "map" ? "orbit" : m === "steps" ? "building" : m === "columns" ? "columns-3" : "box", false, () => open3d(this.canvas, at, m));
+			const m = this.table ? "steps" : "map";
+			add(`space.mode.${m}`, this.table ? "building" : "orbit", false, () => open3d(this.canvas, at, m));
 		}
 		menu.showAtPosition({ x, y });
 	}
@@ -1133,7 +1145,7 @@ export class InfiniteMap {
 
 	setTable(patch: Partial<TableOptions>): void {
 		this.host.updateSettings({ table: { ...this.tableOptions(), ...patch } });
-		if (patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
+		if (patch.flow || patch.kids || patch.size || patch.align !== undefined || patch.compact !== undefined) {
 			// Another table altogether: the card in hand (or the whole tree) comes back in view.
 			this.build();
 			const at = this.focus && this.placed.has(this.focus) ? this.focus : null;
@@ -1304,7 +1316,7 @@ export class InfiniteMap {
 			it.kids = [vid];
 		}
 		this.kidsCards = kidsCards;
-		if (this.table) for (const it of items.values()) it.dir = "right";
+		if (this.table) for (const it of items.values()) it.dir = this.tableOptions().flow;
 		else shapeDirs(items, roots, ownDir, { shape: solo && alone ? (kidsShape(solo) ?? shape) : shape, splitFrom: settings.split ? settings.splitFrom : 0, splitPer: settings.splitPer, cache: this.shapeCache, mixCache: this.mixCache, kidsShape, kidsRuns: (id) => kidsCards.has(id) });
 		// The arrow on each column: the way its branch goes.
 		for (const kv of kidsViews.values()) for (const col of kv.cols) col.dir = items.get(col.ids[0]!)?.dir ?? col.dir;
@@ -1337,7 +1349,7 @@ export class InfiniteMap {
 		this.kidsViews = kidsViews;
 		if (this.table) {
 			const o = this.drawnTable(items.keys());
-			const laid = layoutTable(items, roots, o, tableSplit(this.ctx, this.canvas, (id) => kidsOf.get(id) ?? [], o.kids === "grid"));
+			const laid = layoutTable(items, roots, o, tableSplit(this.ctx, this.canvas, (id) => kidsOf.get(id) ?? [], o.kids !== "rows"));
 			this.placed = laid.placed;
 			this.cells = laid.cells;
 			this.frames = laid.frames;
@@ -1379,7 +1391,7 @@ export class InfiniteMap {
 			}
 		}
 		// Cards no longer on the map leave it.
-		for (const [id, c] of this.cards) if (!this.placed.has(id)) this.dropCard(id, c);
+		for (const [id, c] of this.cards) if (!this.placed.has(cardOfKey(id))) this.dropCard(id, c);
 		if (!this.placed.has(this.cam.anchor)) this.cam = this.startCamera();
 	}
 
@@ -1735,11 +1747,21 @@ export class InfiniteMap {
 		const p = this.placed.get(id);
 		if (!p) return this.cam;
 		const W = Math.max(100, this.el.clientWidth);
-		const H = Math.max(100, this.el.clientHeight);
+		// A table that goes down is tall: it ends over the bar, not behind it.
+		const under = this.table && this.tableOptions().flow === "down" ? this.underBar() : 0;
+		const H = Math.max(100, this.el.clientHeight - under);
 		const bw = p.sub.maxX - p.sub.minX;
 		const bh = p.sub.maxY - p.sub.minY;
 		const z = Math.min(2, 0.9 * Math.min(W / Math.max(1, bw), H / Math.max(1, bh)));
-		return { anchor: id, cx: (p.sub.minX + p.sub.maxX) / 2, cy: (p.sub.minY + p.sub.maxY) / 2, z };
+		return { anchor: id, cx: (p.sub.minX + p.sub.maxX) / 2, cy: (p.sub.minY + p.sub.maxY) / 2 + under / 2 / z, z };
+	}
+
+	/** How much of the bottom of the view its bar takes (0: it is elsewhere, or folded to a corner). */
+	private underBar(): number {
+		const at = this.el.getBoundingClientRect();
+		const bar = this.bar.getBoundingClientRect();
+		if (!bar.height || bar.top < at.top + at.height / 2 || bar.width < at.width / 4) return 0;
+		return Math.min(at.height / 3, Math.max(0, at.bottom - bar.top));
 	}
 
 	// ---------- drawing ----------
@@ -1799,11 +1821,32 @@ export class InfiniteMap {
 		const gliding = this.glideCards(shown, scr);
 		if (gliding) this.request();
 		this.shown = shown;
+		this.again = this.table ? this.shownAgain(scr, visible, minCard, MAX_DOM - Math.min(MAX_DOM, doms.length)) : [];
 		this.drawMarks(scr, shown);
-		this.placeCards(shown);
+		this.placeCards(this.again.length ? [...shown, ...this.again] : shown);
 		this.drawOverlay();
 		if (!gliding) this.rebaseCamera(scr);
 		for (const w of this.settleWaiters.splice(0)) w();
+	}
+
+	/** The table's cards shown a second time, in the list at the end of their mother's children's cell. */
+	private shownAgain(scr: Screen, visible: (x: number, y: number, w: number, h: number) => boolean, minCard: number, room: number): Shown[] {
+		const out: Shown[] = [];
+		for (const [mother, rel] of this.rels) {
+			const strip = this.frames.get(mother)?.strip;
+			if (!strip) continue;
+			const m = onScreen(this.cam, scr, rel);
+			for (const { id, at } of strip.slots) {
+				const p = this.placed.get(id)!;
+				const sr = { k: m.k * at.f, ox: m.ox + m.k * at.x, oy: m.oy + m.k * at.y };
+				const w = sr.k * p.w;
+				const h = sr.k * p.h;
+				if (Math.max(w, h) < 0.8 || !visible(sr.ox, sr.oy, w, h)) continue;
+				out.push({ id, key: againId(id), rel, sr, x: sr.ox, y: sr.oy, w, h, dom: w >= minCard });
+			}
+		}
+		for (const s of out.filter((v) => v.dom).sort((a, b) => b.w - a.w).slice(room)) s.dom = false;
+		return out;
 	}
 
 	/** Edges, and the cards too small to read (colored marks), on one canvas. */
@@ -1879,7 +1922,7 @@ export class InfiniteMap {
 			else g.bezierCurveTo(ax, my, bx, my, bx, by);
 			g.stroke();
 		}
-		for (const s of shown) {
+		for (const s of this.again.length ? [...shown, ...this.again] : shown) {
 			if (s.dom) continue;
 			g.fillStyle = this.shownColor(s.id) ?? mark;
 			// In the table the cells already show where the cards are: only a hint, so their colors stay clear.
@@ -2183,9 +2226,10 @@ export class InfiniteMap {
 		const live = new Set<string>();
 		for (const s of shown) {
 			if (!s.dom) continue;
-			const c = this.cardFor(s.id);
+			const key = s.key ?? s.id;
+			const c = this.cardFor(key);
 			if (!c) continue;
-			live.add(s.id);
+			live.add(key);
 			c.shownAt = now;
 			if (c.dirty) this.fillCard(s.id, c);
 			c.el.style.display = "";
@@ -2199,15 +2243,16 @@ export class InfiniteMap {
 		}
 	}
 
-	private cardFor(id: string): DomCard | null {
-		const known = this.cards.get(id);
+	private cardFor(key: string): DomCard | null {
+		const known = this.cards.get(key);
 		if (known) return known;
+		const id = cardOfKey(key);
 		const node = this.canvas.nodes.get(id);
 		if (!node && !this.kidsCards.has(id)) return null;
-		const el = this.stage.createDiv({ cls: "opc-columns-card opc-imap-card", attr: { "data-id": id } });
+		const el = this.stage.createDiv({ cls: "opc-columns-card opc-imap-card", attr: key === id ? { "data-id": id } : { "data-again": id } });
 		const c: DomCard = { el, comp: new Component(), dirty: true, shownAt: 0 };
 		this.component.addChild(c.comp);
-		this.cards.set(id, c);
+		this.cards.set(key, c);
 		return c;
 	}
 
@@ -2636,8 +2681,10 @@ export class InfiniteMap {
 		if (this.host.show || superMdHost.mount || !table) button("eye", t("infiniteMap.viewAs"), below((x, y) => this.viewAsMenu(x, y)), !!this.textView || !!this.walk).addClass("opc-imap-swap");
 		if (table) {
 			const pick = (id: string, icon: string, key: string, on: boolean, patch: Partial<TableOptions>) => (button(icon, t(key as never), () => this.setTable(patch), on).dataset.table = id);
+			pick("down", "arrow-down-to-line", "infiniteMap.table.flow.down", o.flow === "down", { flow: o.flow === "down" ? "right" : "down" });
 			if (o.kids === "rows") pick("names", "heading", "infiniteMap.table.names", o.names, { names: !o.names });
 			pick("grid", "layout-grid", "infiniteMap.table.kids.grid", o.kids === "grid", { kids: o.kids === "grid" ? "rows" : "grid" });
+			pick("both", "layout-panel-left", "infiniteMap.table.kids.both", o.kids === "both", { kids: o.kids === "both" ? "rows" : "both" });
 			pick("real", "scan", "infiniteMap.table.size.real", o.size === "real", { size: o.size === "real" ? "fit" : "real" });
 			pick("cell", "square", "infiniteMap.table.look.cell", o.look === "cell", { look: o.look === "cell" ? "inside" : "cell" });
 			pick("compact", "fold-vertical", "infiniteMap.table.compact.true", o.compact, { compact: !o.compact });
@@ -2694,10 +2741,11 @@ export class InfiniteMap {
 			act("edit", "pencil", "infiniteMap.edit", () => this.edit(id));
 			act("child", "corner-down-right", "infiniteMap.addChild", () => this.addCard(id, "child"));
 			act("sister", "list-plus", "infiniteMap.addSibling", () => this.addCard(id, "sibling"), sister);
-			act("up", "arrow-up", "infiniteMap.table.up", () => this.nudge(id, -1), i > 0);
-			act("down", "arrow-down", "infiniteMap.table.down", () => this.nudge(id, 1), sister && i < kids.length - 1);
+			const down = table && o.flow === "down";
+			act("up", down ? "arrow-left" : "arrow-up", down ? "infiniteMap.table.left" : "infiniteMap.table.up", () => this.nudge(id, -1), i > 0);
+			act("down", down ? "arrow-right" : "arrow-down", down ? "infiniteMap.table.right" : "infiniteMap.table.down", () => this.nudge(id, 1), sister && i < kids.length - 1);
 			act("out", "indent-decrease", "infiniteMap.table.out", () => this.shift(id, true), sister && this.placed.get(at.parent)!.parent !== WORLD);
-			act("in", "indent-increase", "infiniteMap.table.in", () => this.shift(id, false), i > 0);
+			act("in", "indent-increase", down ? "infiniteMap.table.inLeft" : "infiniteMap.table.in", () => this.shift(id, false), i > 0);
 			act("menu", "more-horizontal", "infiniteMap.menu", () => {
 				const r = this.bar.getBoundingClientRect();
 				this.cardMenu(id, r.left, r.top);
@@ -2863,18 +2911,41 @@ export class InfiniteMap {
 	// ---------- pointer ----------
 
 	private cardAt(x: number, y: number, skip?: ReadonlySet<string>): string | null {
+		return this.shownAt(x, y, skip)?.id ?? null;
+	}
+
+	/** Also a card's second place in the table (`key`). */
+	private shownAt(x: number, y: number, skip?: ReadonlySet<string>): Shown | null {
 		// Topmost: the smallest card under the point (children lie over nothing else).
 		let best: Shown | null = null;
-		for (const s of this.shown) {
+		for (const s of this.again.length ? [...this.shown, ...this.again] : this.shown) {
 			if (skip?.has(s.id)) continue;
 			if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h && (!best || s.w * s.h < best.w * best.h)) best = s;
 		}
-		return best?.id ?? null;
+		return best;
+	}
+
+	/** The place in a cell's list under a point: its card, and that place on screen. */
+	private againAt(x: number, y: number, skip?: ReadonlySet<string>): { id: string; box: { x: number; y: number; w: number; h: number } } | null {
+		if (!this.table) return null;
+		const scr = this.screen();
+		for (const [id, rel] of this.rels) {
+			const strip = this.frames.get(id)?.strip;
+			if (!strip) continue;
+			const s = onScreen(this.cam, scr, rel);
+			for (const slot of strip.slots) {
+				const box = { x: s.ox + s.k * slot.x, y: s.oy + s.k * slot.y, w: s.k * slot.w, h: s.k * slot.h };
+				if (x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h && !skip?.has(slot.id)) return { id: slot.id, box };
+			}
+		}
+		return null;
 	}
 
 	/** The card whose cell is under a point (the table), whatever part of the cell. */
 	private cellAt(x: number, y: number, skip?: ReadonlySet<string>): string | null {
 		if (!this.table) return null;
+		const again = this.againAt(x, y, skip);
+		if (again) return again.id;
 		const scr = this.screen();
 		for (const [id, rel] of this.rels) {
 			const c = this.cells.get(id);
@@ -3371,13 +3442,17 @@ export class InfiniteMap {
 
 	/** The table: over a cell's edge, beside that card among its sisters; over the rest of it, a child of it. */
 	private tableTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
+		// On a card in the list of a cell: into that card.
+		const again = this.againAt(x, y, skip);
+		if (again) return { card: again.id, dir: "right", spot: { ref: again.id, side: "in", box: again.box } };
 		const id = this.cellAt(x, y, skip);
 		const p = id ? this.placed.get(id) : undefined;
 		if (!id || !p) return null;
 		const s = onScreen(this.cam, this.screen(), this.rels.get(id)!);
 		const c = this.cells.get(id)!;
 		const box = { x: s.ox + s.k * c.x, y: s.oy + s.k * c.y, w: s.k * c.w, h: s.k * c.h };
-		const spot = tableDrop(id, box, x, y, p.parent !== WORLD, this.tableOptions().kids === "grid");
+		const { flow, kids: as } = this.tableOptions();
+		const spot = tableDrop(id, box, x, y, p.parent === WORLD ? [] : as !== "rows" ? ["top", "bottom", "left", "right"] : flow === "down" ? ["left", "right"] : ["top", "bottom"]);
 		if (spot.side === "in") return { card: id, dir: "right", spot };
 		const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
 		const first = spot.side === "top" || spot.side === "left";
@@ -3527,7 +3602,7 @@ export class InfiniteMap {
 					recordChild(this.ctx, this.canvas, parent, n, prev);
 					prev = n.id;
 				}
-				tableMove(this.ctx, this.canvas, target, moved.map((n) => n.id), spot, this.tableOptions().kids === "grid");
+				tableMove(this.ctx, this.canvas, target, moved.map((n) => n.id), spot, this.tableOptions().kids !== "rows");
 				return;
 			}
 			keepSiblings();
@@ -3622,7 +3697,7 @@ export class InfiniteMap {
 		if (!s || !p || !node || nodeType(node) === "group") return [];
 		const kid = p.kids[0] ? this.placed.get(p.kids[0]) : undefined;
 		const sibDir: MapDir | null = p.parent === WORLD ? null : p.dir === "right" || p.dir === "left" ? "down" : "right";
-		let childDir: MapDir = this.table ? "right" : kid?.dir ?? (p.parent === WORLD ? shapeBase(this.shape()) : p.dir);
+		let childDir: MapDir = this.table ? this.tableOptions().flow : kid?.dir ?? (p.parent === WORLD ? shapeBase(this.shape()) : p.dir);
 		// Children moved to the siblings' side (a child hung below a card of a branch growing right):
 		// the new child goes on with the branch's own way, so the two "+" never share a side (5 Dec).
 		let turned: MapDir | undefined;
@@ -3791,7 +3866,7 @@ export class InfiniteMap {
 		}
 		// Picked cards: a frame round each, drawn over the map (17 Dec 22:52: a card's own border is
 		// drawn as an outline, which hid the picked outline, so 16 picked cards looked like one).
-		for (const sh of this.shown) {
+		for (const sh of [...this.shown, ...this.again]) {
 			if (!this.picked.has(sh.id)) continue;
 			const r = svg.createSvg("rect", { cls: "opc-imap-picked" });
 			r.setAttribute("x", String(sh.x - 5));
@@ -4441,7 +4516,7 @@ export class InfiniteMap {
 			cardAt: (x, y) => {
 				const hit = this.el.doc.elementFromPoint(x, y);
 				const card = hit && this.stage.contains(hit) ? hit.closest<HTMLElement>(".opc-imap-card") : null;
-				const node = card?.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
+				const node = card ? this.canvas.nodes.get(card.dataset.id ?? card.dataset.again ?? "") : undefined;
 				if (!card || !node || card.hasClass("is-editing")) return null;
 				const root = card.querySelector<HTMLElement>(".markdown-preview-sizer") ?? card.querySelector<HTMLElement>(".opc-columns-body");
 				return root ? { node, root } : null;
@@ -4452,7 +4527,7 @@ export class InfiniteMap {
 	/** The board point of a screen point on card `id` (board units of that card). */
 	private toBoard(id: string, x: number, y: number): { x: number; y: number } | null {
 		const node = this.canvas.nodes.get(id);
-		const s = this.shown.find((v) => v.id === id);
+		const s = this.inkShown(id);
 		if (!node || !s) return null;
 		const box = this.el.getBoundingClientRect();
 		return { x: node.x + (x - box.left - s.x) / s.sr.k, y: node.y + (y - box.top - s.y) / s.sr.k };
@@ -4460,10 +4535,17 @@ export class InfiniteMap {
 
 	private cardAtClient(x: number, y: number): string | null {
 		const box = this.el.getBoundingClientRect();
-		const id = this.cardAt(x - box.left, y - box.top);
-		const s = id ? this.shown.find((v) => v.id === id) : null;
-		const node = id ? this.canvas.nodes.get(id) : undefined;
-		return s?.dom && node && nodeType(node) === "text" ? id : null;
+		const s = this.shownAt(x - box.left, y - box.top);
+		const node = s ? this.canvas.nodes.get(s.id) : undefined;
+		if (!s?.dom || !node || nodeType(node) !== "text") return null;
+		this.inkKey = s.key ?? s.id;
+		return s.id;
+	}
+
+	/** Of the two places a card can have in the table, the one the pen is on. */
+	private inkKey: string | null = null;
+	private inkShown(id: string): Shown | undefined {
+		return (this.inkKey === againId(id) ? this.again.find((v) => v.id === id) : undefined) ?? this.shown.find((v) => v.id === id);
 	}
 
 	/** The card whose edge a stroke starts just outside of (a circle round its first word). */
@@ -4476,6 +4558,7 @@ export class InfiniteMap {
 			const d = Math.hypot(Math.max(s.x - (x - box.left), 0, x - box.left - s.x - s.w), Math.max(s.y - (y - box.top), 0, y - box.top - s.y - s.h));
 			if (d <= Math.min(INK_REACH, s.h / 2) && (!best || d < best.d)) best = { id: s.id, d };
 		}
+		if (best) this.inkKey = best.id;
 		return best?.id ?? null;
 	}
 
@@ -4497,17 +4580,17 @@ export class InfiniteMap {
 			// underlines at a card's edge stuck to nothing and were gone from the map).
 			card: () => this.inkCard,
 			scale: () => {
-				const s = this.inkCard ? this.shown.find((v) => v.id === this.inkCard) : null;
+				const s = this.inkCard ? this.inkShown(this.inkCard) : null;
 				return s?.sr.k ?? this.cam.z;
 			},
 			penScale: () => {
 				if (this.host.settings().penSize !== "screen") return 1;
-				const s = this.inkCard ? this.shown.find((v) => v.id === this.inkCard) : null;
+				const s = this.inkCard ? this.inkShown(this.inkCard) : null;
 				return s ? 1 / Math.max(1e-6, s.sr.k) : 1;
 			},
 			placePreview: (svg, layer, x, y) => {
 				const id = this.inkCard ?? (Number.isFinite(x) ? this.cardAtClient(x, y) : null);
-				const card = id ? this.cards.get(id)?.el : null;
+				const card = id ? this.cards.get(this.inkShown(id)?.key ?? id)?.el : null;
 				const node = id ? this.canvas.nodes.get(id) : undefined;
 				if (!card || !node) return;
 				if (svg.parentElement !== card) card.appendChild(svg);
@@ -4646,14 +4729,15 @@ export class InfiniteMap {
 	}
 
 	/** For tests and the tutorial: the camera, and the cards on screen with their screen size. */
-	debugState(): { anchor: string; z: number; shown: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[]; wires: Record<string, [number, number, number, number][]> } {
+	debugState(): { anchor: string; z: number; shown: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[]; again: { id: string; k: number; dom: boolean; x: number; y: number; w: number; h: number }[]; wires: Record<string, [number, number, number, number][]> } {
 		const scr = this.screen();
+		const plain = (s: Shown) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h });
 		const wires: Record<string, [number, number, number, number][]> = {};
 		for (const s of this.shown) {
 			const w = this.wireOf(s.id, scr);
 			if (w) wires[s.id] = this.wirePieces(w);
 		}
-		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map((s) => ({ id: s.id, k: s.sr.k, dom: s.dom, x: s.x, y: s.y, w: s.w, h: s.h })), wires };
+		return { anchor: this.cam.anchor, z: this.cam.z, shown: this.shown.map(plain), again: this.again.map(plain), wires };
 	}
 
 	/** For tests: connectors of the whole map that cross another one or run under a card. */

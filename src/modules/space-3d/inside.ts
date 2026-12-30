@@ -178,7 +178,7 @@ export function layoutInside(tree: SpaceTree, o: InsideOptions): Inside {
 	const roomed = (id: string) => ofRoom(id).length > 0 && !shelved(id);
 	const first = tops.length > 1 ? HALL : tops[0];
 	const blocks = new Map<string, TowerBlock>();
-	const out: Inside = { pos: new Map(), parent, depth, angle: new Map(), rooms: new Map(), windows: [], ways: new Map(), roomOf: new Map(), blocks, side: new Map(), order: inOrder({ ofRoom: (id) => ofRoom(id === TOP ? HALL : id), roomed: (id) => ofRoom(id).length > 0 }), sites: new Map(), doorways: new Map(), loci, under: new Map(), card: c, theme: o.theme };
+	const out: Inside = { pos: new Map(), parent, depth, angle: new Map(), rooms: new Map(), ways: new Map(), roomOf: new Map(), blocks, side: new Map(), order: inOrder({ ofRoom: (id) => ofRoom(id === TOP ? HALL : id), roomed: (id) => ofRoom(id).length > 0 }), sites: new Map(), doorways: new Map(), loci, under: new Map(), card: c, theme: o.theme };
 	if (first === undefined) return out;
 
 	/** What stands along the walls: for each level, the four walls in the order they are read. */
