@@ -176,6 +176,36 @@ await step("the pencil's picture follows a zoom, and the screen is told", async 
 	await page.waitForTimeout(400);
 	return s.moved > before && s.made === 1 && dark ? "" : JSON.stringify({ ...s, before, dark, z });
 });
+await step("under the Boox's ink a stroke changes nothing on the page; a button shows it", async () => {
+	await page.waitForTimeout(400);
+	await page.evaluate(() => (window.firmware = true));
+	await pen([[300, 560], [380, 570]]);
+	const n = strokes(await data());
+	await page.evaluate(() => {
+		window.changes = [];
+		window.watcher = new MutationObserver((l) => l.filter((m) => !m.target.closest?.(".canvas-wrapper > .canvas") && !(m.target.nodeName === "g" && m.attributeName === "transform")).forEach((m) => window.changes.push(`${m.type} ${m.target.className?.baseVal ?? m.target.className} ${m.attributeName ?? ""} ${[...m.addedNodes, ...m.removedNodes].map((v) => v.className?.baseVal ?? v.className ?? v.nodeName)}`)));
+		window.watcher.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+	});
+	const look = () => page.evaluate(() => [...document.querySelectorAll(".opc-paper canvas")].map((c) => {
+		const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+		let sum = 0;
+		for (let i = 3; i < d.length; i += 4) sum = (sum * 31 + d[i] + d[i - 1]) % 1000003;
+		return sum;
+	}).join());
+	const before = await look();
+	await pen([[300, 600], [380, 640], [420, 610]]);
+	await pen([[300, 680], [380, 700], [420, 690]]);
+	await page.waitForTimeout(500);
+	const during = await look();
+	const changes = await page.evaluate(() => (window.watcher.disconnect(), window.changes));
+	const added = strokes(await data()) - n;
+	await page.locator('[aria-label="More options"]').click();
+	await page.waitForTimeout(200);
+	const after = await look();
+	await page.locator('[aria-label="More options"]').click();
+	await page.evaluate(() => (window.firmware = false));
+	return added === 2 && before === during && after !== during && !changes.length ? "" : JSON.stringify({ added, same: before === during, shown: after !== during, changes: [...new Set(changes)].slice(0, 20) });
+});
 await step("more options in parts", async () => {
 	await page.mouse.click(600, 600);
 	await page.locator('[aria-label="More options"]').click();

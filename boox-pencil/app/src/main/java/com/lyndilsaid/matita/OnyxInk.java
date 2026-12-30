@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 
@@ -62,6 +63,24 @@ final class OnyxInk {
 	/** K: the firmware draws the tip and our page follows a moment later, during the stroke. */
 	private static final int FOLLOW = 10;
 
+	/** From here the boxes of the automatic test, numbered from 2: other ways of feeding our grain. */
+	static final int BOXES = 11;
+	/** Lines, each lifted from the one before. */
+	private static final int LINES_UP = 11;
+	/** Points of three pixels: a ninth of the commands. */
+	private static final int THICK = 12;
+	/** Lines in the panel's faster way of updating. */
+	private static final int LINES_FAST = 13;
+	/** Small pictures, with the pen session drawing, or only started. */
+	private static final int PICTURES_DRAWING = 14;
+	private static final int PICTURES_STARTED = 15;
+	/** Our page, of which the firmware shows only the piece that changed. */
+	private static final int PIECES = 16;
+	/** The firmware's own pencil, with points sent by the app. */
+	private static final int STROKE = 17;
+	/** Longer than this on one report the commands would pile up and the app would hang. */
+	private static final long MOST_MS = 60;
+
 	private final View view;
 	private final Listener listener;
 	private TouchHelper helper;
@@ -103,7 +122,7 @@ final class OnyxInk {
 
 	/** The app itself commands the firmware's fast ink. */
 	static boolean isFed(int screen) {
-		return screen >= LINES && screen <= PICTURES;
+		return screen >= LINES && screen <= PICTURES || screen >= BOXES;
 	}
 
 	static boolean isFollow(int screen) {
@@ -116,7 +135,15 @@ final class OnyxInk {
 	private static final int PEN_START = 1;
 	private static final int PEN_DRAWING = 2;
 
+	static boolean isPieces(int screen) {
+		return screen == PIECES;
+	}
+
 	private volatile boolean feeding;
+	/** Commands left out because the tablet was too slow, and the cells of three pixels already sent. */
+	volatile int dropped;
+	private final java.util.HashSet<Long> cells = new java.util.HashSet<>();
+	private boolean strokeOpen;
 	private boolean held;
 
 	boolean isFeeding() {
@@ -126,9 +153,9 @@ final class OnyxInk {
 	/** Lets this app command the fast ink, until endFeed. */
 	synchronized void startFeed(int screen) {
 		guard("feed start", () -> {
-			EpdController.setStrokeStyle(TouchHelper.STROKE_STYLE_PENCIL);
+			EpdController.setStrokeStyle(screen == STROKE ? TouchHelper.STROKE_STYLE_CHARCOAL_V2 : TouchHelper.STROKE_STYLE_PENCIL);
 			EpdController.setStrokeColor(Color.BLACK);
-			EpdController.setStrokeWidth(1);
+			EpdController.setStrokeWidth(screen == STROKE ? 6 : screen == THICK ? 3 : 1);
 			feeding = true;
 			hold(screen);
 		});
@@ -141,25 +168,45 @@ final class OnyxInk {
 		guard("feed hold", () -> {
 			EpdController.enablePost(view, 0);
 			EpdController.setScreenHandWritingPenState(view, PEN_START);
-			if (screen != LINES_STARTED) EpdController.setScreenHandWritingPenState(view, PEN_DRAWING);
+			if (screen != LINES_STARTED && screen != PICTURES_STARTED) EpdController.setScreenHandWritingPenState(view, PEN_DRAWING);
 		});
 	}
 
 	/** Sends the new pixels of our stroke, as lines or as a picture. False when they were not taken. */
 	synchronized boolean feed(int screen, Runs runs, Bitmap page, Rect area) {
 		if (!feeding) return false;
-		if (screen == PICTURES) {
+		if (screen == PIECES) return true;
+		if (screen == PICTURES || screen == PICTURES_DRAWING || screen == PICTURES_STARTED) {
 			return drawOnLayer(Bitmap.createBitmap(page, area.left, area.top, area.width(), area.height()), area.left, area.top);
 		}
 		boolean[] done = new boolean[1];
 		guard("feed lines", () -> {
 			int[] l = runs.lines;
+			UpdateMode how = screen == LINES_FAST ? UpdateMode.ANIMATION : UpdateMode.DU;
+			boolean lift = screen >= BOXES;
+			long start = SystemClock.uptimeMillis();
 			for (int i = 0; i < runs.count * 4; i += 4) {
+				if (SystemClock.uptimeMillis() - start > MOST_MS) {
+					dropped += runs.count - i / 4;
+					break;
+				}
+				if (screen == THICK) {
+					for (int x = l[i] / 3; x <= l[i + 2] / 3; x++) {
+						for (int y = l[i + 1] / 3; y <= l[i + 3] / 3; y++) {
+							if (!cells.add((long) x << 32 | y)) continue;
+							EpdController.moveTo(view, x * 3 + 1, y * 3 + 1.5f, 3);
+							EpdController.lineTo(view, x * 3 + 2, y * 3 + 1.5f, how);
+							EpdController.penUp();
+						}
+					}
+					continue;
+				}
 				// A line needs some length: a single pixel gets half a pixel each way.
 				float more = l[i] == l[i + 2] && l[i + 1] == l[i + 3] ? 0.9f : 0.5f;
 				boolean down = l[i + 3] > l[i + 1];
 				EpdController.moveTo(view, l[i] + (down ? 0.5f : 0), l[i + 1] + (down ? 0 : 0.5f), 1);
-				EpdController.lineTo(view, l[i + 2] + (down ? 0.5f : more), l[i + 3] + (down ? more : 0.5f), UpdateMode.DU);
+				EpdController.lineTo(view, l[i + 2] + (down ? 0.5f : more), l[i + 3] + (down ? more : 0.5f), how);
+				if (lift) EpdController.penUp();
 			}
 			done[0] = true;
 		});
@@ -167,7 +214,30 @@ final class OnyxInk {
 	}
 
 	synchronized void penUp() {
-		if (feeding) guard("feed up", EpdController::penUp);
+		if (!feeding) return;
+		cells.clear();
+		guard("feed up", EpdController::penUp);
+	}
+
+	/** Box 8: the stroke's points themselves. phase: 0 = down, 1 = move, 2 = up. Coordinates of the view. */
+	synchronized void feedPoint(int screen, int phase, float x, float y, float pressure) {
+		if (!feeding || screen != STROKE) return;
+		guard("feed point", () -> {
+			int[] at = new int[2];
+			view.getLocationOnScreen(at);
+			float p = pressure * maxPressure;
+			float time = SystemClock.uptimeMillis() % 1000000;
+			if (phase == 2 && strokeOpen) EpdController.finishStroke(6, at[0] + x, at[1] + y, p, 0, time);
+			else if (phase != 2 && !strokeOpen) EpdController.startStroke(6, at[0] + x, at[1] + y, p, 0, time);
+			else if (phase != 2) EpdController.addStrokePoint(6, at[0] + x, at[1] + y, p, 0, time);
+			strokeOpen = phase != 2;
+		});
+	}
+
+	/** Box 7: the panel takes this piece from the page, as fast as it shows handwriting. */
+	synchronized void showPiece(Rect area) {
+		if (!feeding) return;
+		guard("feed piece", () -> EpdController.handwritingRepaint(view, area));
 	}
 
 	/** The app's pictures may reach the panel again. */

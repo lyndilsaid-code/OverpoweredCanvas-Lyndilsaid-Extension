@@ -221,7 +221,7 @@ class InkSession {
 			panning: () => this.panning,
 			togglePan: () => {
 				this.panning = !this.panning;
-				this.hover.setAttribute("r", "0");
+				this.noHover();
 				this.toolbar.render();
 				this.updateCursor();
 			},
@@ -240,7 +240,7 @@ class InkSession {
 		this.overlay.addEventListener("pointermove", this.onMove);
 		this.overlay.addEventListener("pointerup", this.onUp);
 		this.overlay.addEventListener("pointercancel", this.onUp);
-		this.overlay.addEventListener("pointerleave", () => this.hover.setAttribute("r", "0"));
+		this.overlay.addEventListener("pointerleave", () => this.noHover());
 		host.win.addEventListener("keydown", this.onKey, true);
 		this.updateCursor();
 	}
@@ -401,7 +401,7 @@ class InkSession {
 		if (!cur) this.surface.placePreview(this.preview, this.layer, evt.clientX, evt.clientY);
 		const over = this.surface.toCanvas(evt.clientX, evt.clientY, false);
 		if (over) this.showHover(over, evt);
-		else this.hover.setAttribute("r", "0");
+		else this.noHover();
 		if (!cur || evt.pointerId !== cur.pointerId) return;
 		const p = over ?? this.pos(evt);
 		evt.preventDefault();
@@ -560,10 +560,14 @@ class InkSession {
 		}, this.ctx.settings.holdMs);
 	}
 
+	private noHover(): void {
+		if (this.hover.getAttribute("r") !== "0") this.hover.setAttribute("r", "0");
+	}
+
 	private showHover(p: P, evt: PointerEvent): void {
 		if (evt.pointerType === "touch" || this.panning) return;
 		if (inkHost.noRing && this.current?.mode !== "erase") {
-			if (this.hover.getAttribute("r") !== "0") this.hover.setAttribute("r", "0");
+			this.noHover();
 			return;
 		}
 		const r = this.tool === "eraser" || eraserInput(evt) ? this.ctx.settings.eraserSize / 2 / this.surface.scale() : this.tool === "select" ? 0 : this.size(this.tool) / 2;

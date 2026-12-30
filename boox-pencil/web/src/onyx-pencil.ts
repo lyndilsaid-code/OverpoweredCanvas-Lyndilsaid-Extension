@@ -7,7 +7,7 @@
  */
 import type { Stroke } from "../../../src/data/schema";
 import { inkHost } from "../../../src/modules/drawing/api";
-import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
+import { infinitePaperHost, slowScreen } from "../../../src/modules/infinite-paper/api";
 import type { NativeInk } from "./ink-bridge";
 
 interface Picture {
@@ -87,6 +87,7 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 			if (spent > FRAME) {
 				again ||= window.setTimeout(() => {
 					again = 0;
+					if (slowScreen.hold?.()) return void slowScreen.held?.();
 					infinitePaperHost.refreshAll?.();
 					// The last of them are on the page: the screen shows them.
 					window.setTimeout(() => again || native.refresh?.(), 200);
@@ -96,7 +97,8 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 			}
 		}
 		if (p === undefined) {
-			const r = g.canvas.getBoundingClientRect();
+			// (A canvas out of the page only prepares: the sheet is where the one on show is.)
+			const r = (g.canvas.isConnected ? g.canvas : document.querySelector(".opc-paper canvas") ?? g.canvas).getBoundingClientRect();
 			const px = window.devicePixelRatio || 1;
 			// Where it was written, when it still is there: the firmware's own points can be found by it.
 			p = picture(native, s, color, k, asWritten ? { x: m.e + r.left * px, y: m.f + r.top * px } : { x: 0, y: 0 });

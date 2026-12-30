@@ -64,6 +64,15 @@ const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "mark
 const WIDEST = 90;
 const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .notice";
 
+/** The firmware's ink shows strokes the sheet has not drawn: drawing it now would be seen as a refresh. */
+let holding = false;
+/** The sheet draws what it held back: something else than a stroke is about to be seen. */
+export function showSheet(): void {
+	if (!holding) return;
+	holding = false;
+	slowScreen.held?.();
+}
+
 const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
 
 export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
@@ -76,14 +85,26 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		inkHost.noRing = true;
 		document.body.addClass("is-boox");
 		let told = 0;
+		slowScreen.hold = () => holding;
+		window.addEventListener("pointerdown", (e) => {
+			if (e.pointerType !== "pen" || !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) return;
+			// The pen's other end, or its button, rubs out: that must be seen.
+			if (e.button === 0 && !(e.buttons & 34) && native.drawing?.()) holding = true;
+			else showSheet();
+		}, true);
+		window.addEventListener("keydown", showSheet, true);
 		slowScreen.onMove = () => {
+			holding = false;
 			const now = performance.now();
 			if (now - told < 150) return;
 			told = now;
 			native.moved?.();
 		};
 		startOnyxPencil(native);
-		inkHost.onShape = () => window.setTimeout(() => native.refresh?.(), 60);
+		inkHost.onShape = () => {
+			showSheet();
+			window.setTimeout(() => native.refresh?.(), 90);
+		};
 	}
 	let last = "";
 	const state = (): InkState => {
@@ -113,6 +134,12 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	const tell = () => {
 		const now = JSON.stringify(state());
 		if (now === last) return;
+		// Another pen or color leaves the ink where it is; the rest shows the page.
+		const look = (v: string) => {
+			const { on, area, out } = JSON.parse(v || "{}") as InkState;
+			return JSON.stringify({ on, area, out });
+		};
+		if (look(now) !== look(last)) showSheet();
 		last = now;
 		native.ink!(now);
 	};
@@ -120,9 +147,10 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	window.setInterval(tell, 120);
 	for (const type of ["pointerup", "click"])
 		window.addEventListener(type, (e) => {
+			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) showSheet();
 			window.setTimeout(tell, 0);
 			// After what the button does is drawn.
-			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 60);
+			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 90);
 		}, true);
 }
 

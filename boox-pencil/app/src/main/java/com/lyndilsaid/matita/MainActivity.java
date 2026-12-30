@@ -28,8 +28,10 @@ public final class MainActivity extends Activity {
 	private float roughness = 0.5f;
 	private int grain = 1;
 	private boolean mono;
-	/** Opens on the new ones, H to K: the others come after them. */
-	private int screen = OnyxInk.LINES;
+	private int screen;
+	/** What the person saw in the boxes of the automatic test, from box 2. */
+	private final int[] seen = new int[Texts.SCREENS.length - OnyxInk.BOXES];
+	private boolean asked;
 	private float dp;
 
 	@Override
@@ -48,13 +50,16 @@ public final class MainActivity extends Activity {
 			names();
 		});
 		screenButton = button(Texts.SCREENS[screen], () -> {
-			screen = (screen + 1) % Texts.SCREENS.length;
+			// H, I and J hang on a Note Air 2: the boxes of the automatic test took their place.
+			do screen = (screen + 1) % Texts.SCREENS.length;
+			while (screen >= OnyxInk.LINES && screen < OnyxInk.LINES + 3);
 			page.setMode(page.mode(), screen);
 			names();
 		});
 		if (page.isBoox()) {
 			bar.addView(modeButton, cell());
 			bar.addView(screenButton, cell());
+			bar.addView(button(Texts.AUTO, this::openTest), cell());
 		}
 		bar.addView(button(Texts.PENCIL, this::openPencil), cell());
 		bar.addView(button(Texts.UNDO, () -> withPage(page::undo)), cell());
@@ -106,7 +111,7 @@ public final class MainActivity extends Activity {
 	@Override
 	protected void onResume() {
 		super.onResume();
-		if (over.getVisibility() != View.VISIBLE) page.resume();
+		if (over.getVisibility() != View.VISIBLE && !page.isTesting()) page.resume();
 	}
 
 	@Override
@@ -247,10 +252,71 @@ public final class MainActivity extends Activity {
 		return Math.round((v + way * s) * 10) / 10f;
 	}
 
+	// ---- the automatic test
+
+	private void openTest() {
+		LinearLayout list = panel();
+		list.addView(label(Texts.AUTO_HOW));
+		list.addView(button(Texts.START, this::startTest), new LinearLayout.LayoutParams(-1, px(56)));
+		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+	}
+
+	private void startTest() {
+		over.setVisibility(View.GONE);
+		over.removeAllViews();
+		page.autoTest(this::askTest);
+	}
+
+	private void askTest() {
+		asked = true;
+		LinearLayout list = panel();
+		list.addView(label(Texts.AUTO_ASK));
+		for (int i = 0; i < seen.length; i++) {
+			int n = i;
+			LinearLayout row = new LinearLayout(this);
+			row.setGravity(Gravity.CENTER_VERTICAL);
+			row.addView(label(String.valueOf(i + 2)), new LinearLayout.LayoutParams(px(36), -2));
+			TextView[] answer = new TextView[1];
+			answer[0] = button(Texts.SEEN[seen[n]], () -> {
+				seen[n] = (seen[n] + 1) % Texts.SEEN.length;
+				answer[0].setText(Texts.SEEN[seen[n]]);
+			});
+			row.addView(answer[0], cell());
+			row.addView(button(Texts.TRY, () -> {
+				screen = OnyxInk.BOXES + n;
+				over.setVisibility(View.GONE);
+				over.removeAllViews();
+				page.setMode(PageView.OURS, screen);
+				names();
+			}), cell());
+			list.addView(row);
+		}
+		list.addView(button(Texts.SHARE, this::shareLog), new LinearLayout.LayoutParams(-1, px(48)));
+		list.addView(button(Texts.AGAIN, this::openTest), new LinearLayout.LayoutParams(-1, px(48)));
+		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+	}
+
+	private void shareLog() {
+		NoteFiles.share(this, "log-matita.txt",
+				(info() + (page.isBoox() ? "\nCOMANDI DEL BOOX\n" + OnyxInk.doors() : "")).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				"text/plain");
+	}
+
 	// ---- Info
 
 	private void openInfo() {
 		LinearLayout list = panel();
+		list.addView(button(Texts.SHARE, this::shareLog), new LinearLayout.LayoutParams(-1, px(48)));
+		if (asked) list.addView(button("Risposte alla prova automatica", this::askTest), new LinearLayout.LayoutParams(-1, px(48)));
+		TextView text = label(info());
+		text.setTextSize(17);
+		text.setLineSpacing(0, 1.3f);
+		text.setTextIsSelectable(true);
+		list.addView(text);
+		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+	}
+
+	private String info() {
 		StringBuilder b = new StringBuilder();
 		b.append(page.device()).append('\n');
 		b.append("App ").append(version()).append(", ").append(Texts.MODES[page.mode()]);
@@ -269,16 +335,11 @@ public final class MainActivity extends Activity {
 			b.append("Errori: ").append(error.isEmpty() ? "nessuno\n" : "\n" + error);
 		}
 		b.append(page.log());
-		String log = b.toString();
-		list.addView(button(Texts.SHARE, () -> NoteFiles.share(this, "log-matita.txt",
-				(log + (page.isBoox() ? "\nCOMANDI DEL BOOX\n" + OnyxInk.doors() : "")).getBytes(java.nio.charset.StandardCharsets.UTF_8),
-				"text/plain")), new LinearLayout.LayoutParams(-1, px(48)));
-		TextView text = label(log);
-		text.setTextSize(17);
-		text.setLineSpacing(0, 1.3f);
-		text.setTextIsSelectable(true);
-		list.addView(text);
-		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+		if (asked) {
+			b.append("\nPROVA AUTOMATICA, visto dalla persona\n");
+			for (int i = 0; i < seen.length; i++) b.append("Riquadro ").append(i + 2).append(": ").append(Texts.SEEN[seen[i]]).append('\n');
+		}
+		return b.toString();
 	}
 
 	private String version() {

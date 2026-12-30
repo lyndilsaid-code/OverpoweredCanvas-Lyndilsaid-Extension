@@ -934,6 +934,7 @@ export class InfinitePaper {
 		if (this.modelDirty) this.build();
 		this.localize();
 		const box = this.el.getBoundingClientRect();
+		if (this.lastCam === this.camKey() && !this.schemaOn && slowScreen.hold?.()) return this.prepare(box);
 		this.drawing = { w: box.width, h: box.height };
 		try {
 			this.drawFrame(box, t0);
@@ -942,10 +943,29 @@ export class InfinitePaper {
 		}
 	}
 
+	private camKey(): string {
+		return `${this.cam.f ?? ""}|${this.cam.cx}|${this.cam.cy}|${this.cam.z}`;
+	}
+
+	/** Nothing is shown now (see slowScreen.hold): the ink is drawn on a canvas of one pixel, so its pictures are ready for when it is. */
+	private dry: CanvasRenderingContext2D | null = null;
+	private prepare(box: DOMRect): void {
+		slowScreen.held = () => this.request();
+		this.theme ??= this.readTheme();
+		this.dry ??= this.el.doc.createElement("canvas").getContext("2d");
+		if (this.dry) {
+			this.dry.canvas.width = this.dry.canvas.height = 1;
+			drawPaper(this.dry, box.width, box.height, this.size.dpr, this.cam, [], this.carriers, this.theme, [], this.pattern, this.ruling, [], { part: "ink", free: true });
+		}
+		const waiters = this.settleWaiters;
+		this.settleWaiters = [];
+		for (const done of waiters) done();
+	}
+
 	private drawFrame(box: DOMRect, t0: number): void {
 		let dpr = this.el.win.devicePixelRatio || 1;
 		if (slowScreen.movingDpr) {
-			const cam = `${this.cam.f ?? ""}|${this.cam.cx}|${this.cam.cy}|${this.cam.z}`;
+			const cam = this.camKey();
 			if (this.lastCam && cam !== this.lastCam) {
 				slowScreen.onMove?.();
 				this.el.win.clearTimeout(this.sharpAt);
@@ -6497,7 +6517,8 @@ export class InfinitePaper {
 		const m = this.cam.z * p.frame.s;
 		const tx = (p.frame.x - this.cam.cx) * this.cam.z + r.x;
 		const ty = (p.frame.y - this.cam.cy) * this.cam.z + r.y;
-		p.layer.setAttribute("transform", `matrix(${m} 0 0 ${m} ${tx} ${ty})`);
+		const at = `matrix(${m} 0 0 ${m} ${tx} ${ty})`;
+		if (p.layer.getAttribute("transform") !== at) p.layer.setAttribute("transform", at);
 	}
 
 	/**

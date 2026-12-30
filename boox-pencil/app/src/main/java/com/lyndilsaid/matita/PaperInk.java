@@ -50,6 +50,8 @@ final class PaperInk {
 	private static final long SHOW_MS = 140;
 
 	private final Context context;
+	/** The page draws the strokes it left to the firmware. */
+	private final Runnable showPage;
 	private final View over;
 	private final View page;
 	private final Handler main = new Handler(Looper.getMainLooper());
@@ -115,7 +117,8 @@ final class PaperInk {
 	private boolean replaying;
 	private final List<float[]> stroke = new ArrayList<>();
 
-	PaperInk(Context context, View over, View page, boolean force) {
+	PaperInk(Context context, View over, View page, boolean force, Runnable showPage) {
+		this.showPage = showPage;
 		this.context = context;
 		this.over = over;
 		this.page = page;
@@ -277,9 +280,10 @@ final class PaperInk {
 			helper.setLimitRect(area).setExcludeRect(out).openRawDrawing();
 			// Opening sets the pen back to the ready-made one.
 			setPen();
-			helper.setPenUpRefreshEnabled(false);
 			helper.setRawDrawingEnabled(true);
 			helper.setRawDrawingRenderEnabled(true);
+			// After enabling, as in the pencil test, where nothing changed when the pen lifted.
+			helper.setPenUpRefreshEnabled(false);
 			EpdController.enablePost(over, 1);
 			on = true;
 			live = true;
@@ -485,6 +489,7 @@ final class PaperInk {
 		guard("again", () -> {
 			helper.setRawDrawingEnabled(true);
 			helper.setRawDrawingRenderEnabled(true);
+			helper.setPenUpRefreshEnabled(false);
 			live = true;
 		});
 	}
@@ -603,6 +608,7 @@ final class PaperInk {
 		missedInRow++;
 		shownForMissed++;
 		live = false;
+		showPage.run();
 		guard("missed", () -> helper.setRawDrawingEnabled(false));
 		page.invalidate();
 		main.removeCallbacks(again);

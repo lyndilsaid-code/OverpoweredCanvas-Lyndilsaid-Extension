@@ -54,7 +54,20 @@ sleep 1
 sleep 1
 shot 6-boox-mode1
 where
-for s in H I; do tap "Schermo $s"; done
+tap "Prova automatica"
+tap Comincia
+sleep 6
+shot 6-test-running
+sleep 14
+shot 6-test-done
+adb shell input tap 160 400
+sleep 3
+shot 6-test-ask
+where
+says "riquadro"
+tap "Non so"
+says "Come il riquadro"
+tap "Disegna"
 pen 40 280 280 400 900
 sleep 1
 shot 7-boox-fast
