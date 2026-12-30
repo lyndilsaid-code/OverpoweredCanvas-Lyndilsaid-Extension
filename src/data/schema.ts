@@ -417,6 +417,17 @@ export interface GridPagesData {
 	split?: GridSplit;
 	/** The whole map on one endless page: which way it goes, and the places once some were changed by hand (absent: all by itself). */
 	map?: { flow?: GridFlow; grids?: Record<string, GridPlace> };
+	/** Every grid of the map is on the sheets: one that comes later finds a place there (absent: when they were split). */
+	all?: boolean;
+	saved?: SavedGridView[];
+}
+
+/** A saved view of the grid pages: pages of its own, over the same cards. */
+export interface SavedGridView extends Omit<GridPagesData, "saved"> {
+	id: string;
+	name: string;
+	/** It opens on the whole map (else on its sheets). */
+	whole?: boolean;
 }
 
 /** Which way the children's grids go from their mother's ("both": right and down, filling the page). */

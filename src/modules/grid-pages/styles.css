@@ -515,6 +515,35 @@ body.opc-mod-grid-pages .opc-gp-split-result {
 	margin: 12px 0 8px;
 	font-weight: var(--font-semibold);
 }
+body.opc-mod-grid-pages .opc-gp-view-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 4px;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .opc-gp-view-open {
+	flex: 1;
+	min-width: 0;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .opc-gp-view-open > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .clickable-icon {
+	flex: none;
+	min-width: 36px;
+	min-height: 36px;
+	gap: 4px;
+}
+body.opc-mod-grid-pages .opc-gp-view-row .is-sure {
+	color: var(--text-on-accent);
+	background: var(--background-modifier-error, #d04848);
+}
+body.opc-mod-grid-pages .opc-gp-view-save {
+	width: 100%;
+	min-height: 36px;
+	margin-top: 10px;
+}
 body.opc-mod-grid-pages .opc-gp-split-lines {
 	display: flex;
 	gap: 6px;

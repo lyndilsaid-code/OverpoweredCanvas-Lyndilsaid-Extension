@@ -63,6 +63,7 @@ import {
 	type GridFlow,
 	type GridPlace,
 	type GridSplit,
+	type SavedGridView,
 } from "./schema";
 
 /** Returns the cleaned value, or undefined when the input is unusable. */
@@ -277,6 +278,18 @@ const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && type
 const gridFlow = oneOf(["right", "both", "down", "sides", "left", "up"] as const);
 const gridPlaces = recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(1e-6, 1e3), fit: inRange(1e-4, 100), via: oneOf(["right", "bottom", "left", "top"] as const) }, { required: ["x", "y"] }));
 
+const gridPages: Shape<Omit<GridPagesData, "saved">> = {
+	mode: oneOf(["sheets", "endless"] as const),
+	paper: paperSpec,
+	grids: gridPlaces,
+	split: objectOf<GridSplit>(
+		{ kind: oneOf(["auto", "hand"] as const), count: inRange(0, 1000), size: inRange(1, 100), both: bool, flow: gridFlow, cuts: arrayOf(objectOf<GridCut>({ dir: oneOf(["row", "col"] as const), at: finite, from: finite, to: finite }, { required: ["dir", "at", "from", "to"] })), real: bool },
+		{ required: ["kind"] },
+	),
+	map: objectOf<{ flow?: GridFlow; grids?: Record<string, GridPlace> }>({ flow: gridFlow, grids: gridPlaces }),
+	all: bool,
+};
+
 export const ROOT_SHAPE: Shape<OpcRoot> = {
 	v: (raw) => {
 		const n = finite(raw);
@@ -316,19 +329,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paper: paperSpec,
 	paperView: bool,
 	paperFolded: arrayOf(nonEmptyStr),
-	gridPages: objectOf<GridPagesData>(
-		{
-			mode: oneOf(["sheets", "endless"] as const),
-			paper: paperSpec,
-			grids: gridPlaces,
-			split: objectOf<GridSplit>(
-				{ kind: oneOf(["auto", "hand"] as const), count: inRange(0, 1000), size: inRange(1, 100), both: bool, flow: gridFlow, cuts: arrayOf(objectOf<GridCut>({ dir: oneOf(["row", "col"] as const), at: finite, from: finite, to: finite }, { required: ["dir", "at", "from", "to"] })), real: bool },
-				{ required: ["kind"] },
-			),
-			map: objectOf<{ flow?: GridFlow; grids?: Record<string, GridPlace> }>({ flow: gridFlow, grids: gridPlaces }),
-		},
-		{ required: ["grids"] },
-	),
+	gridPages: objectOf<GridPagesData>({ ...gridPages, saved: arrayOf(objectOf<SavedGridView>({ ...gridPages, id: nonEmptyStr, name: str, whole: bool }, { required: ["id", "name", "grids"] })) }, { required: ["grids"] }),
 	rooms: recordOf((raw) => arrayOf(arrayOf(nonEmptyStr))(raw)?.slice(0, 4)),
 	loci: str,
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),

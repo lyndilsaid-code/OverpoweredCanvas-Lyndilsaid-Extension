@@ -288,3 +288,29 @@ export function edgeRoute(cell: Box, box: Box, sheet: Box, others: readonly Box[
 }
 
 const r2 = (v: number): number => Math.round(v * 1000) / 1000;
+
+/**
+ * A place on the sheets for a grid that came later: the free spot nearest to its mother on her sheet,
+ * else on one of the next sheets, else at the top of a new one.
+ */
+export function placeFree(mother: Box, size: { w: number; h: number }, taken: readonly Box[], s: Sheet = A4, k = 1): { x: number; y: number } {
+	const gap = 24 * Math.min(1, k);
+	const first = sheetAt(mother.y, "sheets", s);
+	const last = Math.max(first, ...taken.map((t) => sheetAt(t.y, "sheets", s)));
+	for (let n = first; n <= last; n++) {
+		const top = sheetTop(n, s) + s.margin;
+		const on = taken.filter((t) => sheetAt(t.y, "sheets", s) === n);
+		const xs = [s.margin, ...on.flatMap((t) => [t.x, t.x + t.w + gap])];
+		const ys = [top, ...on.flatMap((t) => [t.y, t.y + t.h + gap])];
+		let best: { x: number; y: number; far: number } | null = null;
+		for (const x of xs)
+			for (const y of ys) {
+				if (x < s.margin - 0.1 || y < top - 0.1 || x + size.w > s.w - s.margin + 0.1 || y + size.h > top + s.h - 2 * s.margin + 0.1) continue;
+				if (on.some((t) => x < t.x + t.w + gap - 0.1 && x + size.w + gap - 0.1 > t.x && y < t.y + t.h + gap - 0.1 && y + size.h + gap - 0.1 > t.y)) continue;
+				const far = n === first ? Math.hypot(Math.max(0, x - mother.x - mother.w, mother.x - x - size.w), Math.max(0, y - mother.y - mother.h, mother.y - y - size.h)) + 0.01 * (x + y) : y * 10 + x;
+				if (!best || far < best.far) best = { x, y, far };
+			}
+		if (best) return { x: best.x, y: best.y };
+	}
+	return { x: s.margin, y: sheetTop(last + 1, s) + s.margin };
+}
