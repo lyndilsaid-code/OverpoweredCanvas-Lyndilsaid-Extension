@@ -881,6 +881,17 @@ corner: it shows the children as a grid under their mother's name, placed and gr
 when never arranged there, and back. The grid's outline is the thickest line, then the lines between cells, groups and
 sub-groups. The whole grid is brought into view, and it stays while you go through its cards.
 
+**Column view: ways to show the levels** (Lyndilsaid Extension) — a button in the bar at the bottom left opens a list
+that stays open while you try each one, left to right or top to bottom:
+- **In a line**: every level in a line, a grid only with the sign (the default).
+- **Last children as a grid**: the children of the card you are on are always a grid; on a cell with children they
+  become the grid, and the one before goes back in a line.
+- **Grid, and what comes after it**: beside the grid, once more, its cards that have children: tap one to go on.
+- **Grids kept small** (extra): the grids you came through stay, drawn small, so every card keeps its place.
+- **Grid with the children's names** (extra): each cell also has its children's names; tap one to go straight there.
+
+A zoom set by hand stays while you go from card to card; a tap on the card you are on brings the whole grid into view.
+
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size
 (it no longer grows back to fit its text). **Column view: longest card** cuts cards longer than
 the limit (taller ones in columns, wider ones top to bottom; the card you are on shows whole), and
@@ -1181,6 +1192,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: tap) | Column view: the sign in the top right corner shows the children as a grid, and back (turn it on with the grid button at the bottom left) |
+| (none: tap) | Column view: the button with a divided page at the bottom left lists the ways to show the levels (in a line, the last as a grid…) |
 | (none: hold) | Enhanced Markdown: hold a box of a table or map and drag it onto another entry or column to move its line |
 | (none: tap) | Enhanced Markdown: the pen's **colors** under the bar (**+** keeps a new one); **Font** on the bar or in a line's tools |
 | (none: draw / tap) | Enhanced Markdown: **Word marker** = draw across words to mark them, tap a mark for its menu; lasso marks to change them together |
