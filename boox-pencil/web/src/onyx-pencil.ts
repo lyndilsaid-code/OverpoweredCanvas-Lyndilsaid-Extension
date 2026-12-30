@@ -30,6 +30,29 @@ let pixels = 0;
 let frameAt = 0;
 let spent = 0;
 let again = 0;
+/** Pictures to make once the view rests; the sheet is drawn again once, when all are there (not at each: it flickered). */
+const jobs = new Map<string, () => void>();
+const tooLarge = new Map<string, number>();
+const REST = 350;
+
+function work(): void {
+	again = 0;
+	if (slowScreen.moving) return void (again = window.setTimeout(work, REST));
+	const t0 = performance.now();
+	for (const [key, make] of jobs) {
+		if (performance.now() - t0 > FRAME) break;
+		jobs.delete(key);
+		make();
+	}
+	if (jobs.size) again = window.setTimeout(work, 30);
+	else shown();
+}
+let shown = () => {};
+function later(key: string, make: () => void): void {
+	jobs.set(key, make);
+	window.clearTimeout(again);
+	again = window.setTimeout(work, REST);
+}
 
 const keyOf = (s: Stroke): string => {
 	const n = s.pts.length;
@@ -68,6 +91,11 @@ function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number
 
 export function startOnyxPencil(native: Partial<NativeInk>): void {
 	if (!native.pencil) return;
+	shown = () => {
+		if (slowScreen.hold?.()) return void slowScreen.held?.();
+		infinitePaperHost.refreshAll?.();
+		window.setTimeout(() => again || native.refresh?.(), 200);
+	};
 	inkHost.paintPencil = (g, s, color, scale) => {
 		if (s.pts.length < 6 || (!s.grain && !PENS.includes(s.tool))) return false;
 		// Without pressure the plugin's pens are the even ones; the ballpoint is even here.
@@ -79,38 +107,37 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 		if (asWritten) k = scale;
 		const key = keyOf(s);
 		let p = kept.get(key);
-		const old = p;
 		const now = performance.now();
-		if (p && !s.grain && (scale / p.k > 1.25 || scale / p.k < 0.8)) p = undefined;
-		if (p === undefined) {
-			if (now - frameAt > 60) [frameAt, spent] = [now, 0];
-			if (spent > FRAME) {
-				again ||= window.setTimeout(() => {
-					again = 0;
-					if (slowScreen.hold?.()) return void slowScreen.held?.();
-					infinitePaperHost.refreshAll?.();
-					// The last of them are on the page: the screen shows them.
-					window.setTimeout(() => again || native.refresh?.(), 200);
-				}, 80);
-				if (!old) return false;
-				p = old;
-			}
-		}
-		if (p === undefined) {
+		// A view that moves is drawn coarser, so its scale says nothing: what there is does, and nothing is made now.
+		if (slowScreen.moving) {
+			if (!p) return false;
+		} else if (p === undefined || (p && !s.grain && (scale / p.k > 1.25 || scale / p.k < 0.8))) {
 			// (A canvas out of the page only prepares: the sheet is where the one on show is.)
 			const r = (g.canvas.isConnected ? g.canvas : document.querySelector(".opc-paper canvas") ?? g.canvas).getBoundingClientRect();
 			const px = window.devicePixelRatio || 1;
 			// Where it was written, when it still is there: the firmware's own points can be found by it.
-			p = picture(native, s, color, k, asWritten ? { x: m.e + r.left * px, y: m.f + r.top * px } : { x: 0, y: 0 });
-			spent += performance.now() - now;
-			// Too large a picture at this zoom: the plugin's pen draws it here, the picture stays for the others.
-			if (!p && old) return false;
-			if (p) pixels += p.c.width * p.c.height;
-			if (old) pixels -= old.c.width * old.c.height;
+			const at = asWritten ? { x: m.e + r.left * px, y: m.f + r.top * px } : { x: 0, y: 0 };
+			const make = () => {
+				const old = kept.get(key);
+				const made = picture(native, s, color, k, at);
+				// Too large a picture at this zoom: the one there was stays.
+				if (!made && old) return void tooLarge.set(key, k);
+				if (made) pixels += made.c.width * made.c.height;
+				if (old) pixels -= old.c.width * old.c.height;
+				kept.delete(key);
+				kept.set(key, made);
+			};
+			if (now - frameAt > 60) [frameAt, spent] = [now, 0];
+			if (p === undefined && spent <= FRAME) {
+				make();
+				spent += performance.now() - now;
+				p = kept.get(key);
+			} else if (tooLarge.get(key) !== k) later(key, make);
+			if (p === undefined) return false;
 		}
 		kept.delete(key);
 		// Used last, dropped last.
-		kept.set(key, p);
+		kept.set(key, p!);
 		for (const [first, o] of kept) {
 			if (pixels <= MOST || first === key) break;
 			if (o) pixels -= o.c.width * o.c.height;
@@ -124,6 +151,8 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 		const x = m.e + s.pts[0]! * scale;
 		const y = m.f + s.pts[1]! * scale;
 		const f = scale / p.k;
+		// A pen's edge blown up this far is a blur: the plugin's own pen is sharp until the new picture is there.
+		if (!s.grain && f > 2.5) return false;
 		const smooth = g.imageSmoothingEnabled;
 		g.setTransform(1, 0, 0, 1, 0, 0);
 		if (Math.abs(f - 1) < 0.01) g.drawImage(p.c, Math.round(x + p.x), Math.round(y + p.y));

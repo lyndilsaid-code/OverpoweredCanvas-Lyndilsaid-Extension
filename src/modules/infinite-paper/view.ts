@@ -976,6 +976,7 @@ export class InfinitePaper {
 				}, 160);
 			}
 			this.lastCam = cam;
+			slowScreen.moving = this.sharpAt !== 0;
 			if (this.sharpAt) dpr = Math.min(dpr, slowScreen.movingDpr);
 		}
 		const w = Math.max(1, Math.round(box.width));

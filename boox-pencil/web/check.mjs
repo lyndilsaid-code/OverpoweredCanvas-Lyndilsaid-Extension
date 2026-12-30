@@ -222,7 +222,24 @@ await page.evaluate(async () => {
 });
 await step("a pen's stroke is shown with the Boox's own pen too, and made again after a zoom", async () => {
 	const n = () => page.evaluate(() => (window.pencils ?? []).filter((o) => o.pen === "ballpoint" || o.pen === "pen" || o.pen === "fountain").length);
-	return (await n()) > 1 ? "" : `${await n()} made`;
+	if ((await n()) < 2) return `${await n()} made`;
+	await page.waitForTimeout(900);
+	const all = await page.evaluate(() => window.appTest.view.canvas.getData().nodes.flatMap((v) => v["x-opc"]?.strokes ?? []).filter((v) => !v.grain).length);
+	const zoom = async (by, times) => {
+		const at = await n();
+		for (let i = 0; i < times; i++) {
+			await page.evaluate((f) => window.paperOf().zoomAt(f, 450, 380), by);
+			await page.waitForTimeout(90);
+		}
+		const during = (await n()) - at;
+		await page.waitForTimeout(1100);
+		return [during, (await n()) - at - during];
+	};
+	// A hardly changed zoom needs no new pictures; a larger one makes each once, when it rests. Never while it moves.
+	const little = await zoom(1.02, 3);
+	const large = await zoom(1.2, 4);
+	const back = await zoom(1 / 1.2, 4);
+	return little[0] + little[1] + large[0] + back[0] === 0 && large[1] <= all && back[1] <= all && large[1] > 0 ? "" : JSON.stringify({ all, little, large, back });
 });
 await step("very deep zoom keeps drawing", async () => {
 	await page.mouse.click(600, 600);
