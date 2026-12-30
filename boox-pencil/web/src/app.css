@@ -512,6 +512,10 @@ input[type="color"] {
 	align-items: center;
 	gap: 8px;
 }
+.app-hint {
+	margin: 6px 0 14px;
+	font-size: 14px;
+}
 .app-report {
 	margin: 14px 0 0;
 	font-size: 13px;

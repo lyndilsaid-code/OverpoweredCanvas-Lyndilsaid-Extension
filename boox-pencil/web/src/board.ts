@@ -741,7 +741,7 @@ export class BoardView extends FileView {
 	readonly canvas: Board;
 	/** The file did not take the note (told to the user by the app). */
 	onSaveFailed: () => void = () => {};
-	private readonly later = debounce(() => this.save(), 800, true);
+	private readonly later = debounce(() => this.save(), 1500, true);
 	private broken = false;
 	constructor(leaf: WorkspaceLeaf) {
 		super(leaf);

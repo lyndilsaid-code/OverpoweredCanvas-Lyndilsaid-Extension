@@ -11,6 +11,7 @@ import type { DrawingSettings, PenTool } from "../../../src/modules/drawing/tool
 import type { CanvasLike } from "../../../src/internals/types";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { over } from "./obsidian";
+import { startOnyxPencil } from "./onyx-pencil";
 
 export interface NativeInk {
 	/** True on a Boox whose fast ink answers. */
@@ -30,9 +31,22 @@ export interface NativeInk {
 	/** How the fast ink is done: 0 = off, 1 and 2 = two ways to compare. */
 	method(): number;
 	setMethod(way: number): void;
+	/** Draws a pencil stroke with the Boox's own pencil (onyx-pencil.ts). */
+	pencil(stroke: string): string;
+	/** The view moves: the screen must show it, and fast. */
+	moved(): void;
+	/** One full refresh of the screen. */
+	clean(): void;
+	/** Touches on the sheet: 0 = fingers always, 1 = not while the pen is in use, 2 = only the pen. */
+	hand(): number;
+	setHand(way: number): void;
 }
 export interface InkState {
 	on: boolean;
+	/** Why not, for the report. */
+	why?: string;
+	/** A pen draws, but too wide for the fast ink. */
+	wide?: boolean;
 	/** Parts of the page in screen pixels: [left, top, right, bottom]. */
 	area?: number[];
 	/** Bars and buttons over the page. */
@@ -59,18 +73,30 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		inkHost.shownElsewhere = () => native.drawing?.() ?? false;
 		inkHost.noRing = true;
 		document.body.addClass("is-boox");
+		let told = 0;
+		slowScreen.onMove = () => {
+			const now = performance.now();
+			if (now - told < 150) return;
+			told = now;
+			native.moved?.();
+		};
+		startOnyxPencil(native);
 		inkHost.onShape = () => window.setTimeout(() => native.refresh?.(), 60);
 	}
 	let last = "";
 	const state = (): InkState => {
 		const c = canvas();
 		const s = settings();
-		if (!c || !s || over.size > 0 || c.readonly || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit") || !inkHost.api?.active(c) || !PENS.includes(s.tool)) return { on: false };
+		const no = (why: string): InkState => ({ on: false, why });
+		if (!c || !s) return no("nessun foglio aperto");
+		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit")) return no("menu o finestra aperta");
+		if (c.readonly || !inkHost.api?.active(c)) return no("penna non attiva");
+		if (!PENS.includes(s.tool)) return no(`altro strumento (${s.tool})`);
 		const surface = inkSurfaceOf(c);
-		if (!surface) return { on: false };
+		if (!surface) return no("penna non attiva");
 		const px = window.devicePixelRatio || 1;
 		const width = s.sizes[s.tool as PenTool] * surface.scale() * (surface.penScale?.() ?? 1) * px;
-		if (!(width > 0) || width > WIDEST) return { on: false };
+		if (!(width > 0) || width > WIDEST) return { on: false, why: "tratto troppo largo", wide: true };
 		const box = (el: Element) => {
 			const r = el.getBoundingClientRect();
 			return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));

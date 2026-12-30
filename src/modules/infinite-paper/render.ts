@@ -15,6 +15,7 @@ import type { Stroke } from "../../data/schema";
 import { stepAlpha, strokeGrain } from "../../geometry/grain";
 import { strokeOutline, unpack } from "../../geometry/ink";
 import { inkColor } from "../../geometry/ink-color";
+import { inkHost } from "../drawing/api";
 import { fillGrain } from "../drawing/grain";
 import type { Frame } from "../drawing/carriers";
 import { convertAxis } from "../../geometry/frames";
@@ -537,7 +538,7 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				}
 				if (s.grain) {
 					g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
-					fillGrain(g, s, theme.dark, dpr * sk);
+					if (!inkHost.paintPencil?.(g, s, inkColor(s.color, theme.dark), dpr * sk)) fillGrain(g, s, theme.dark, dpr * sk);
 					continue;
 				}
 				if (!geo.path) {

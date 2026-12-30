@@ -196,6 +196,8 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 	menu.addItem((i) => i.setTitle(say("share")).setIcon("share-2").onClick(() => native.share(file.name, toBase64(files.read(file)), "application/json")));
 	if (!manage && (native as unknown as Partial<NativeInk>).fastInk?.()) {
 		menu.addSeparator();
+		menu.addItem((i) => i.setTitle(say("hand")).setIcon("hand").onClick(() => speedCheck(native as unknown as Partial<NativeInk>)));
+		menu.addItem((i) => i.setTitle(say("clean")).setIcon("refresh-cw").onClick(() => window.setTimeout(() => (native as unknown as Partial<NativeInk>).clean?.(), 200)));
 		menu.addItem((i) => i.setTitle(say("shareLog")).setIcon("gauge").onClick(shareLog));
 	}
 	if (manage) {
@@ -377,6 +379,17 @@ function speedCheck(fast: Partial<NativeInk>): void {
 	const draw = () => {
 		m.contentEl.empty();
 		m.contentEl.createEl("p", { text: say("checkText") });
+		const touch = m.contentEl.createDiv({ cls: "app-ways" });
+		touch.createSpan({ text: say("hand") });
+		for (const [way, key] of [[1, "hand1"], [2, "hand2"], [0, "hand0"]] as const) {
+			const b = touch.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.hand?.() === way);
+			b.addEventListener("click", () => {
+				fast.setHand?.(way);
+				window.setTimeout(draw, 150);
+			});
+		}
+		m.contentEl.createEl("p", { cls: "app-hint", text: say("handText") });
 		const row = m.contentEl.createDiv({ cls: "app-ways" });
 		row.createSpan({ text: say("inkWay") });
 		for (const [way, key] of [[1, "way1"], [2, "way2"], [0, "way0"]] as const) {
@@ -423,6 +436,10 @@ const host = {
 	failed(): void {
 		sending = null;
 		new Notice(say("failWrite"), 0);
+	},
+	/** The tablet's storage did not take a note written a moment ago. */
+	unsaved(): void {
+		view.onSaveFailed();
 	},
 	/** The app goes to the background or the tablet to sleep: nothing may wait to be saved. */
 	pause(): void {

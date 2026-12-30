@@ -20,6 +20,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** The app's own notes, and the notes of the Obsidian vault the person chose. */
 final class NoteFiles {
@@ -41,13 +48,52 @@ final class NoteFiles {
 	}
 
 	String list() {
+		flush();
 		JSONArray out = new JSONArray();
 		String[] names = folder.list();
 		if (names != null) for (String n : names) if (n.matches("[a-z0-9]+\\.(canvas|json)")) out.put(n);
 		return out.toString();
 	}
 
-	synchronized String read(String id) {
+	/** Told when a note could not be written. */
+	Runnable onFailed = () -> {};
+	/** Writing waits for the tablet's storage, up to a third of a second: not under the pen. */
+	private final ExecutorService writer = Executors.newSingleThreadExecutor();
+	private final Map<String, String> waiting = new ConcurrentHashMap<>();
+
+	/** Takes the text and writes it soon after; reading gives it back at once. */
+	boolean write(String id, String text) {
+		file(id);
+		waiting.put(id, text);
+		writer.execute(() -> {
+			boolean done;
+			synchronized (this) {
+				String last = waiting.get(id);
+				// A later text was written already, or the note is gone.
+				if (last == null) return;
+				done = writeNow(id, last);
+				waiting.remove(id, last);
+			}
+			if (!done) onFailed.run();
+		});
+		return true;
+	}
+
+	/** Waits until all is written (the app may be closed after). */
+	void flush() {
+		try {
+			writer.submit(() -> {}).get(3, TimeUnit.SECONDS);
+		} catch (InterruptedException | ExecutionException | TimeoutException e) {
+			Log.w(PaperActivity.TAG, "flush", e);
+		}
+	}
+
+	String read(String id) {
+		String last = waiting.get(id);
+		return last != null ? last : readNow(id);
+	}
+
+	private synchronized String readNow(String id) {
 		try {
 			return new String(file(id).readFully(), StandardCharsets.UTF_8);
 		} catch (IOException | RuntimeException e) {
@@ -55,7 +101,7 @@ final class NoteFiles {
 		}
 	}
 
-	synchronized boolean write(String id, String text) {
+	private synchronized boolean writeNow(String id, String text) {
 		AtomicFile f = null;
 		FileOutputStream out = null;
 		try {
@@ -72,6 +118,7 @@ final class NoteFiles {
 	}
 
 	synchronized void remove(String id) {
+		waiting.remove(id);
 		file(id).delete();
 	}
 

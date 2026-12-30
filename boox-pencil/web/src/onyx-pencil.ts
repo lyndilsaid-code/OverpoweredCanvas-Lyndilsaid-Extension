@@ -1,0 +1,122 @@
+/**
+ * On a Boox the pencil under the pen is drawn by the firmware, with Onyx's own pencil. The saved
+ * stroke is drawn on the sheet with that same pencil (PencilDraw.java), so nothing changes when the
+ * pen lifts or the page shows. The picture is made once, at the size the stroke was written, and
+ * kept; the file still holds only the stroke's points, and elsewhere the plugin's pencil draws them.
+ */
+import type { Stroke } from "../../../src/data/schema";
+import { inkHost } from "../../../src/modules/drawing/api";
+import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
+import type { NativeInk } from "./ink-bridge";
+
+interface Picture {
+	c: HTMLCanvasElement;
+	color: string;
+	/** Its left top corner from the stroke's first point, in pixels as written. */
+	x: number;
+	y: number;
+}
+/** Pictures kept, in pixels in all (4 bytes each). */
+const MOST = 16e6;
+/** A sheet just opened makes its pictures over some frames: this long in each (ms). */
+const FRAME = 40;
+
+const kept = new Map<string, Picture | null>();
+let pixels = 0;
+let frameAt = 0;
+let spent = 0;
+let again = 0;
+
+const keyOf = (s: Stroke): string => {
+	const n = s.pts.length;
+	return `${s.id}|${n}|${s.size}|${s.grain}|${(s.pts[n - 3]! - s.pts[0]!).toFixed(1)}|${(s.pts[n - 2]! - s.pts[1]!).toFixed(1)}`;
+};
+
+function paint(c: HTMLCanvasElement, black: Uint8Array | null, color: string): void {
+	const g = c.getContext("2d")!;
+	if (black) {
+		const data = g.createImageData(c.width, c.height);
+		for (let i = 0; i < black.length; i++) data.data[i * 4 + 3] = black[i]!;
+		g.putImageData(data, 0, 0);
+	}
+	g.globalCompositeOperation = "source-in";
+	// The near-black of the default pen is black for the firmware.
+	g.fillStyle = /^#1e1e1e$/i.test(color) ? "#000000" : color;
+	g.fillRect(0, 0, c.width, c.height);
+	g.globalCompositeOperation = "source-over";
+}
+
+/** at: where the stored units' zero is on screen now, in pixels; k: pixels for each unit as written. */
+function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number, at: { x: number; y: number }): Picture | null {
+	const pts = s.pts.map((v, i) => (i % 3 === 2 ? v : Math.round((v * k + (i % 3 ? at.y : at.x)) * 100) / 100));
+	const said = native.pencil!(JSON.stringify({ pts, tilt: s.tilt, width: Math.round(s.size * k * 10) / 10 }));
+	const cut = said.indexOf(";");
+	if (cut < 0) return null;
+	const [left, top, w, h] = said.slice(0, cut).split(",").map(Number) as [number, number, number, number];
+	const raw = atob(said.slice(cut + 1));
+	if (!(w > 0 && h > 0) || raw.length !== w * h) return null;
+	const c = document.createElement("canvas");
+	c.width = w;
+	c.height = h;
+	paint(c, Uint8Array.from(raw, (v) => v.charCodeAt(0)), color);
+	return { c, color, x: left - pts[0]!, y: top - pts[1]! };
+}
+
+export function startOnyxPencil(native: Partial<NativeInk>): void {
+	if (!native.pencil) return;
+	inkHost.paintPencil = (g, s, color, scale) => {
+		// Without pressure the plugin's pencil is the even one.
+		if (!s.grain || s.uniform || s.pts.length < 6) return false;
+		const m = g.getTransform();
+		// The paper's points were one pixel each when the stroke was written.
+		let k = 1 / s.grain;
+		const asWritten = Math.abs(scale / k - 1) < 0.01;
+		if (asWritten) k = scale;
+		const key = keyOf(s);
+		let p = kept.get(key);
+		if (p === undefined) {
+			const now = performance.now();
+			if (now - frameAt > 60) [frameAt, spent] = [now, 0];
+			if (spent > FRAME) {
+				again ||= window.setTimeout(() => {
+					again = 0;
+					infinitePaperHost.refreshAll?.();
+					// The last of them are on the page: the screen shows them.
+					window.setTimeout(() => again || native.refresh?.(), 200);
+				}, 80);
+				return false;
+			}
+			const r = g.canvas.getBoundingClientRect();
+			const px = window.devicePixelRatio || 1;
+			// Where it was written, when it still is there: the firmware's own points can be found by it.
+			p = picture(native, s, color, k, asWritten ? { x: m.e + r.left * px, y: m.f + r.top * px } : { x: 0, y: 0 });
+			spent += performance.now() - now;
+			if (p) pixels += p.c.width * p.c.height;
+		} else kept.delete(key);
+		// Used last, dropped last.
+		kept.set(key, p);
+		for (const [old, o] of kept) {
+			if (pixels <= MOST || old === key) break;
+			if (o) pixels -= o.c.width * o.c.height;
+			kept.delete(old);
+		}
+		if (!p) return false;
+		if (p.color !== color) {
+			paint(p.c, null, color);
+			p.color = color;
+		}
+		const x = m.e + s.pts[0]! * scale;
+		const y = m.f + s.pts[1]! * scale;
+		const f = scale / k;
+		const smooth = g.imageSmoothingEnabled;
+		g.setTransform(1, 0, 0, 1, 0, 0);
+		if (asWritten) g.drawImage(p.c, Math.round(x + p.x), Math.round(y + p.y));
+		else {
+			g.imageSmoothingEnabled = f < 3;
+			g.drawImage(p.c, x + p.x * f, y + p.y * f, p.c.width * f, p.c.height * f);
+		}
+		g.imageSmoothingEnabled = smooth;
+		g.setTransform(m);
+		return true;
+	};
+}

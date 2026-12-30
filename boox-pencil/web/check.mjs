@@ -39,6 +39,20 @@ await page.addInitScript(() => {
 		fastInk: () => true,
 		ink: (s) => window.inkSaid.push(JSON.parse(s)),
 		refresh: () => {},
+		moved: () => (window.movedTimes = (window.movedTimes ?? 0) + 1),
+		clean: () => (window.cleaned = true),
+		hand: () => window.handWay ?? 1,
+		setHand: (w) => (window.handWay = w),
+		// Onyx's pencil, as a plain dark box round the stroke.
+		pencil: (json) => {
+			const o = JSON.parse(json);
+			(window.pencils ??= []).push(o);
+			const xs = o.pts.filter((_v, i) => i % 3 === 0);
+			const ys = o.pts.filter((_v, i) => i % 3 === 1);
+			const [l, t] = [Math.floor(Math.min(...xs)), Math.floor(Math.min(...ys))];
+			const [w, h] = [Math.ceil(Math.max(...xs)) - l + 1, Math.ceil(Math.max(...ys)) - t + 1];
+			return `${l},${t},${w},${h};${btoa(String.fromCharCode(200).repeat(w * h))}`;
+		},
 		drawing: () => !!window.firmware,
 		report: () => "",
 		method: () => 1,
@@ -121,6 +135,47 @@ await step("pencil, width on the paper", async () => {
 	await page.waitForTimeout(150);
 	return (await page.locator(".opc-ink-choice button.is-active").textContent()) === "Fixed on the paper" ? "" : "not kept";
 });
+const camera = () => page.evaluate(() => window.appTest.paper().state().cam);
+await step("a pencil stroke is shown with the Boox's own pencil, once made", async () => {
+	await page.mouse.click(600, 600);
+	await page.waitForTimeout(200);
+	const n = strokes(await data());
+	await pen([[600, 250], [700, 330]]);
+	await page.waitForTimeout(300);
+	const look = () => page.evaluate(() => {
+		// In the box and far from the line: only Onyx's picture has ink there.
+		const [x, y] = [690, 262];
+		return [...document.querySelectorAll(".opc-paper canvas")].some((c) => {
+			const r = c.getBoundingClientRect();
+			const d = c.getContext("2d").getImageData(Math.round((x - r.left) * (c.width / r.width)), Math.round((y - r.top) * (c.height / r.height)), 1, 1).data;
+			return d[3] > 150 && d[0] < 40;
+		});
+	});
+	const shown = await look();
+	const p = await page.evaluate(() => window.pencils?.at(-1));
+	const made = await page.evaluate(() => window.pencils?.length ?? 0);
+	const near = p && Math.hypot(p.pts[0] - 600, p.pts[1] - 250) < 2 && p.width > 0;
+	const last = await page.evaluate(() => window.inkSaid.at(-1));
+	await page.evaluate(() => window.appTest.paper().refresh());
+	await page.waitForTimeout(200);
+	const after = await page.evaluate(() => window.pencils?.length ?? 0);
+	return strokes(await data()) === n + 1 && shown && near && Math.abs(p.width - last.width) < 0.2 && made === 1 && after === 1 ? "" : JSON.stringify({ shown, near, made, after, w: [p?.width, last.width], p: p?.pts.slice(0, 3) });
+});
+await step("the pencil's picture follows a zoom, and the screen is told", async () => {
+	const before = await page.evaluate(() => window.movedTimes ?? 0);
+	const z = (await camera()).z;
+	await page.evaluate(() => window.appTest.paper().zoomAt(2, 600, 250));
+	await page.waitForTimeout(500);
+	const s = await page.evaluate(() => ({ moved: window.movedTimes ?? 0, made: window.pencils.length }));
+	const dark = await page.evaluate(() => [...document.querySelectorAll(".opc-paper canvas")].some((c) => {
+		const r = c.getBoundingClientRect();
+		const d = c.getContext("2d").getImageData(Math.round((780 - r.left) * (c.width / r.width)), Math.round((274 - r.top) * (c.height / r.height)), 1, 1).data;
+		return d[3] > 150 && d[0] < 40;
+	}));
+	await page.evaluate(() => window.appTest.paper().zoomAt(0.5, 600, 250));
+	await page.waitForTimeout(400);
+	return s.moved > before && s.made === 1 && dark ? "" : JSON.stringify({ ...s, before, dark, z });
+});
 await step("more options in parts", async () => {
 	await page.mouse.click(600, 600);
 	await page.locator('[aria-label="More options"]').click();
@@ -132,7 +187,6 @@ const differ = (a, b) => {
 	while (i < p.length && p[i] === q[i]) i++;
 	return `${p.slice(Math.max(0, i - 40), i + 60)} → ${q.slice(Math.max(0, i - 40), i + 60)}`;
 };
-const camera = () => page.evaluate(() => window.paperOf().state().cam);
 await page.evaluate(async () => {
 	window.paperOf = () => window.appTest.paper();
 });
@@ -256,6 +310,17 @@ if (process.env.NOTE) {
 		return wrong.length ? `${wrong.length} differences: ${wrong.slice(0, 8).join("; ")}` : "";
 	});
 }
+await step("what the hand does on the sheet is chosen", async () => {
+	if (!(await page.locator(".app-bar:visible").count())) await page.locator(".app-item-main").first().click();
+	await page.waitForTimeout(300);
+	await page.locator('.app-bar button:visible').last().click();
+	await page.locator(".menu-item", { hasText: "Mano sul foglio" }).click({ timeout: 2000 });
+	await page.locator(".modal button", { hasText: "Solo la penna" }).click();
+	await page.waitForTimeout(300);
+	const on = await page.locator(".modal button.mod-cta", { hasText: "Solo la penna" }).count();
+	await page.locator(".modal-close-button").click();
+	return on && (await page.evaluate(() => window.handWay)) === 2 ? "" : "not chosen";
+});
 await step("the log is shared from the sheet's menu", async () => {
 	if (!(await page.locator(".app-bar:visible").count())) await page.locator(".app-item-main").first().click();
 	await page.waitForTimeout(300);

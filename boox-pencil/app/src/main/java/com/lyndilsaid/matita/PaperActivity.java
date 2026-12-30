@@ -41,6 +41,7 @@ public class PaperActivity extends Activity {
 	protected void onCreate(Bundle state) {
 		super.onCreate(state);
 		files = new NoteFiles(this);
+		files.onFailed = () -> runOnUiThread(() -> call("unsaved"));
 		web = new WebView(this);
 		web.setBackgroundColor(Color.WHITE);
 		web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -78,10 +79,7 @@ public class PaperActivity extends Activity {
 		root.addView(over);
 		setContentView(root);
 		ink = new PaperInk(this, over, web, getIntent().getBooleanExtra("boox", false));
-		web.setOnTouchListener((v, e) -> {
-			ink.onTouch(e);
-			return false;
-		});
+		web.setOnTouchListener((v, e) -> ink.onTouch(e));
 		web.setOnHoverListener((v, e) -> {
 			ink.onHover(e);
 			return false;
@@ -178,6 +176,12 @@ public class PaperActivity extends Activity {
 		ink.sleep(true);
 		call("pause");
 		super.onPause();
+	}
+
+	@Override
+	protected void onStop() {
+		super.onStop();
+		files.flush();
 	}
 
 	@Override

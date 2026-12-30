@@ -947,6 +947,7 @@ export class InfinitePaper {
 		if (slowScreen.movingDpr) {
 			const cam = `${this.cam.f ?? ""}|${this.cam.cx}|${this.cam.cy}|${this.cam.z}`;
 			if (this.lastCam && cam !== this.lastCam) {
+				slowScreen.onMove?.();
 				this.el.win.clearTimeout(this.sharpAt);
 				this.sharpAt = this.el.win.setTimeout(() => {
 					this.sharpAt = 0;

@@ -29,17 +29,23 @@ import java.util.List;
 /**
  * The Boox's fast ink over the page. The firmware draws the pen on the panel at once; the page gets
  * the same pen through Android and saves the stroke. The firmware's ink stays on the panel until the
- * page is shown again for another reason (a button, a finger that moves the sheet).
+ * page is shown again for another reason (a button, a sheet that moves). Each of those is seen as a
+ * refresh, so they are kept to what needs them: never for a hand that rests, a pen that taps a bar,
+ * or a change that can wait until the pen rests.
  *
  * While the fast ink is on, the panel does not show what changes on the page under it. So a stroke
  * the firmware does not draw must stop it at once, or the stroke would show nowhere. Everything
  * here runs on the main thread. A call that fails on some model is noted and the page goes on alone.
  */
 final class PaperInk {
-	/** After a finger, the page glides on a little. */
-	private static final long FINGER_MS = 600;
-	/** A finger this soon after the pen is the hand that holds it. */
-	private static final long HAND_MS = 900;
+	/** The sheet has not moved for this long: it rests. */
+	private static final long REST_MS = 500;
+	/** A touch on the sheet this soon after the pen is the hand that holds it. */
+	private static final long HAND_MS = 500;
+	/** A bar that went away gives its place back to the pen only after a rest this long. */
+	private static final long CALM_MS = 1500;
+	/** The firmware's stroke gave no sign for this long: it is over. */
+	private static final long LOST_MS = 1200;
 	/** The firmware reports a stroke well within this. */
 	private static final long MISSED_MS = 120;
 	/** Time for the page to reach the panel before the firmware takes it again. */
@@ -50,7 +56,6 @@ final class PaperInk {
 	private final View page;
 	private final Handler main = new Handler(Looper.getMainLooper());
 	private final boolean boox;
-	private final float slop;
 	/** 1: the SDK's usual reader, as in the pencil test; 2: only the firmware's; 0: no fast ink. */
 	private volatile int way;
 	private TouchHelper helper;
@@ -59,9 +64,30 @@ final class PaperInk {
 	/** On, and not held back for the moment. */
 	private volatile boolean live;
 	private boolean asleep;
-	private boolean finger;
-	private boolean hand;
-	private float fingerX, fingerY;
+	/** The sheet moves. */
+	private boolean moving;
+	private long movedAt = -100000;
+	/** What the firmware was opened with, and its pen now. */
+	private List<Rect> openArea = new ArrayList<>();
+	private List<Rect> openOut = new ArrayList<>();
+	private int openWay = -1;
+	private String openPen = "";
+	/** A touch gesture kept from the page: a hand. */
+	private boolean dropped;
+	private int hand;
+	private final HandGuard guard;
+	final PencilDraw pencil;
+	/** The pen's press is on the sheet, not on a bar. */
+	private boolean onSheet;
+	/** Android took this stroke away from the page; the firmware's points finish it. */
+	private boolean cut;
+	private long cutDownAt;
+	private float lastX, lastY;
+	private boolean reading;
+	/** All the pen's presses, on bars too. */
+	private int presses;
+	private int taps, hands, handsWriting, cuts, saved;
+	private int shownForMove, shownForBars, shownForMissed;
 	private long lastPen = -100000;
 	private boolean penDown;
 	private boolean fast;
@@ -81,7 +107,7 @@ final class PaperInk {
 	private int quick;
 	/** Pen presses the page got from Android, and strokes the firmware read. */
 	private int seen;
-	private int seenAtStart;
+	private int pressesAtStart;
 	private int raw;
 	private long rawAt;
 	private int replayed;
@@ -95,8 +121,11 @@ final class PaperInk {
 		this.context = context;
 		this.over = over;
 		this.page = page;
-		slop = 10 * context.getResources().getDisplayMetrics().density;
 		boox = force || OnyxInk.isBoox();
+		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
+		guard = boox ? new HandGuard(context, log) : null;
+		// Pretending to be a Boox (the emulator) is not enough for Onyx's own code.
+		pencil = new PencilDraw(context, OnyxInk.isBoox(), log);
 		way = boox ? context.getSharedPreferences("ink", 0).getInt("method", 1) : 0;
 		if (!boox) return;
 		guard("hidden api", () -> HiddenApiBypass.addHiddenApiExemptions(""));
@@ -150,8 +179,8 @@ final class PaperInk {
 	private String why() {
 		if (!boox) return "non è un Boox";
 		if (way == 0) return "inchiostro veloce spento";
-		if (state == null || !state.optBoolean("on")) return "la pagina non lo chiede: altro strumento, menu aperto o tratto troppo largo";
-		if (finger) return "un dito muoveva il foglio";
+		if (state == null || !state.optBoolean("on")) return "la pagina non lo chiede: " + (state == null ? "avvio" : state.optString("why", "?"));
+		if (moving) return "il foglio si muoveva";
 		if (asleep) return "app in pausa";
 		return "in attesa di ripartire";
 	}
@@ -161,11 +190,16 @@ final class PaperInk {
 		StringBuilder b = new StringBuilder();
 		b.append("Dispositivo: ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(", ").append(android.os.Build.DISPLAY);
 		b.append("\nMetodo in uso: ").append(way == 0 ? "spento (disegna la pagina)" : way == 1 ? "1 (Boox, lettore completo)" : "2 (Boox, solo firmware)").append(live ? ", acceso ora" : ", non acceso ora: " + why());
-		b.append("\n\nTRATTI\nPenna appoggiata: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed);
+		b.append("\n\nTRATTI\nPenna appoggiata sul foglio: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed).append("\nTocchi della penna su pulsanti o con altri strumenti: ").append(taps);
+		b.append("\n\nMATITA\n").append(pencil.report());
+		b.append("\n\nMANO\nImpostazione: ").append(hand == HandGuard.AUTO ? "automatica" : hand == HandGuard.PEN_ONLY ? "sul foglio solo la penna" : "le dita sempre attive");
+		b.append("\nTocchi della mano ignorati: ").append(hands).append(" (di cui mentre la penna scriveva: ").append(handsWriting).append(")");
+		b.append("\nTratti interrotti da Android: ").append(cuts).append(", completati con i punti del Boox: ").append(saved);
+		if (guard != null) b.append("\nSchermo reso sordo alle dita: ").append(guard.closed).append(" volte, tempo ").append(guard.times).append(guard.failed() ? ", NON RIUSCITO" : "");
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
 		b.append("\nArresti mentre la penna si muove: ").append(halts);
-		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPassaggi a schermo rapido e ritorno: ").append(quick);
+		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
 		if (boox && way > 0 && seen > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
@@ -174,6 +208,7 @@ final class PaperInk {
 		if (raw > 0 && byPage * 5 > raw) b.append("\n- Molti tratti iniziano mentre l'inchiostro veloce è spento: vedi il motivo negli eventi.");
 		if (late.count() > 0 && late.share(0.95) > 25) b.append("\n- Le posizioni della penna arrivano tardi all'app: il tablet o la pagina sono occupati.");
 		if (halts.count() > 0 && halts.share(0.99) > 40) b.append("\n- Le posizioni della penna si fermano mentre scrivi: tratto a scatti.");
+		if (cuts > 0) b.append("\n- La mano ha interrotto dei tratti: prova \"Sul foglio solo la penna\".");
 		if (!error.isEmpty()) b.append("\n- Errori del Boox: ").append(error);
 		if (b.length() == causes) b.append("\n- Nessuna trovata in queste misure.");
 		return b.append("\n\n").append(strokes.report()).toString();
@@ -191,7 +226,7 @@ final class PaperInk {
 	}
 
 	private boolean wanted() {
-		return way > 0 && state != null && state.optBoolean("on") && !asleep && !finger;
+		return way > 0 && state != null && state.optBoolean("on") && !asleep && !moving;
 	}
 
 	/** Never while the pen writes: the firmware would lose the stroke it is on. */
@@ -205,42 +240,188 @@ final class PaperInk {
 		}
 		if (!wanted()) {
 			off();
+			deafen();
 			return;
 		}
+		List<Rect> area = new ArrayList<>();
+		List<Rect> out = new ArrayList<>();
+		try {
+			area.add(rect(state.getJSONArray("area")));
+			JSONArray bars = state.optJSONArray("out");
+			for (int i = 0; bars != null && i < bars.length(); i++) out.add(rect(bars.getJSONArray(i)));
+		} catch (org.json.JSONException e) {
+			off();
+			return;
+		}
+		// The SDK ignores an empty list, and would keep the one before.
+		if (out.isEmpty()) out.add(new Rect(0, 0, 1, 1));
+		String pen = state.optString("pen") + "|" + state.optString("color") + "|" + state.optDouble("width", 3);
+		boolean open = on && openWay == way && area.equals(openArea);
+		if (open && out.equals(openOut)) {
+			// Another pen or width: no need to stop, which would show the page.
+			if (!pen.equals(openPen)) guard("pen", this::setPen);
+			openPen = pen;
+			return;
+		}
+		if (open && within(out, openOut) && SystemClock.uptimeMillis() - lastPen < CALM_MS) {
+			// A bar went away while writing: its place can wait.
+			if (!pen.equals(openPen)) guard("pen", this::setPen);
+			openPen = pen;
+			main.postDelayed(applyLater, CALM_MS);
+			return;
+		}
+		if (open) shownForBars++;
+		String cause = !on ? "" : open ? ", è cambiata una barra" : ", è cambiata l'area";
 		guard("on", () -> {
 			if (helper == null) helper = way == 2 ? TouchHelper.create(over, TouchHelper.FEATURE_SF_TOUCH_RENDER, callback) : TouchHelper.create(over, callback);
 			helper.setRawDrawingEnabled(false);
 			helper.closeRawDrawing();
-			float width = (float) state.optDouble("width", 3);
-			List<Rect> area = new ArrayList<>();
-			area.add(rect(state.getJSONArray("area")));
-			List<Rect> out = new ArrayList<>();
-			JSONArray bars = state.optJSONArray("out");
-			for (int i = 0; bars != null && i < bars.length(); i++) out.add(rect(bars.getJSONArray(i)));
-			// The SDK ignores an empty list, and would keep the one before.
-			if (out.isEmpty()) out.add(new Rect(0, 0, 1, 1));
-			helper.setStrokeWidth(width);
+			helper.setStrokeWidth((float) state.optDouble("width", 3));
 			helper.setLimitRect(area).setExcludeRect(out).openRawDrawing();
 			// Opening sets the pen back to the ready-made one.
-			helper.setStrokeStyle(style(state.optString("pen")));
-			helper.setStrokeColor(color(state.optString("color")));
-			helper.setStrokeWidth(width);
+			setPen();
 			helper.setPenUpRefreshEnabled(false);
 			helper.setRawDrawingEnabled(true);
 			helper.setRawDrawingRenderEnabled(true);
 			EpdController.enablePost(over, 1);
 			on = true;
 			live = true;
+			openArea = area;
+			openOut = out;
+			openWay = way;
+			openPen = pen;
 			opened++;
-			log.add("inchiostro veloce acceso: " + state);
+			log.add("inchiostro veloce acceso" + cause + ": " + state);
 		});
+		deafen();
+	}
+
+	private void setPen() {
+		helper.setStrokeStyle(style(state.optString("pen")));
+		helper.setStrokeColor(color(state.optString("color")));
+		helper.setStrokeWidth((float) state.optDouble("width", 3));
+	}
+
+	/** Each part lies in one of the others. */
+	private static boolean within(List<Rect> parts, List<Rect> others) {
+		for (Rect p : parts) {
+			boolean in = false;
+			for (Rect o : others) in |= o.contains(p);
+			if (!in) return false;
+		}
+		return true;
+	}
+
+	/** On the sheet as the page last told it, not on what lies over it. */
+	private boolean sheetAt(float x, float y) {
+		if (state == null || !state.optBoolean("on") || openArea.isEmpty()) return false;
+		for (Rect o : openOut) if (o.contains((int) x, (int) y)) return false;
+		return openArea.get(0).contains((int) x, (int) y);
+	}
+
+	// ---- the hand
+
+	int hand() {
+		return hand;
+	}
+
+	void setHand(int next) {
+		if (!boox || next == hand) return;
+		hand = next;
+		context.getSharedPreferences("ink", 0).edit().putInt("hand", next).apply();
+		log.add("mano: impostazione " + next);
+		deafen();
+	}
+
+	private final Runnable penRests = this::deafen;
+
+	/** The touch panel hears nothing over the sheet while the pen is in use, or always. */
+	private void deafen() {
+		if (guard == null) return;
+		main.removeCallbacks(penRests);
+		long rested = SystemClock.uptimeMillis() - lastPen;
+		boolean writing = penDown || rested < HandGuard.REST;
+		boolean want = !asleep && state != null && state.optBoolean("on") && !openArea.isEmpty()
+				&& (hand == HandGuard.PEN_ONLY || hand == HandGuard.AUTO && writing && !moving);
+		if (!want) {
+			guard.deaf(null, null);
+			return;
+		}
+		int[] at = new int[2];
+		page.getLocationOnScreen(at);
+		Rect area = new Rect(openArea.get(0));
+		area.offset(at[0], at[1]);
+		Rect[] out = new Rect[openOut.size()];
+		for (int i = 0; i < out.length; i++) {
+			out[i] = new Rect(openOut.get(i));
+			out[i].offset(at[0], at[1]);
+		}
+		guard.deaf(area, out);
+		if (hand == HandGuard.AUTO) main.postDelayed(penRests, penDown ? HandGuard.REST : HandGuard.REST - rested + 10);
+	}
+
+	private long deafenedAt = -100000;
+
+	/** At the pen's first sign, not at each of its many. */
+	private void deafenSoon() {
+		long now = SystemClock.uptimeMillis();
+		if (now - deafenedAt < 300) return;
+		deafenedAt = now;
+		deafen();
+	}
+
+	/** Is this touch the writing hand? Then the page never hears of its gesture. */
+	private boolean isHand(MotionEvent e, long now) {
+		if (penDown) return true;
+		if (!sheetAt(e.getX(), e.getY())) return false;
+		if (hand == HandGuard.PEN_ONLY) return true;
+		return hand == HandGuard.AUTO && (now - lastPen < HAND_MS || guard.justOpened(now) && now - lastPen < 3000);
+	}
+
+	// ---- the sheet moves
+
+	/** The page moves the sheet (a finger, a button): it must be seen, and fast. */
+	void moved() {
+		if (!boox || asleep || penDown && onSheet) return;
+		movedAt = SystemClock.uptimeMillis();
+		main.removeCallbacks(stopped);
+		main.postDelayed(stopped, REST_MS);
+		if (moving) return;
+		moving = true;
+		if (on) shownForMove++;
+		off();
+		setFast(true);
+	}
+
+	private final Runnable stopped = this::stopped;
+
+	private void stopped() {
+		main.removeCallbacks(stopped);
+		if (!moving) return;
+		moving = false;
+		strokes.moved(SystemClock.uptimeMillis());
+		setFast(false);
+		apply();
+	}
+
+	/** One full refresh, asked for by the person: it takes away what is left of old ink. */
+	void clean() {
+		if (!boox) return;
+		log.add("pulizia dello schermo chiesta a mano");
+		boolean was = live;
+		live = false;
+		if (was) guard("clean off", () -> helper.setRawDrawingEnabled(false));
+		page.invalidate();
+		main.postDelayed(() -> guard("clean", () -> EpdController.repaintEveryThing(UpdateMode.GC)), 120);
+		main.removeCallbacks(again);
+		if (was) main.postDelayed(again, 900);
 	}
 
 	private void off() {
 		live = false;
 		if (!on) return;
 		on = false;
-		log.add("inchiostro veloce spento" + (finger ? ": dito sul foglio" : asleep ? ": app in pausa" : ""));
+		log.add("inchiostro veloce spento" + (moving ? ": il foglio si muove" : asleep ? ": app in pausa" : ""));
 		guard("off", () -> {
 			helper.setRawDrawingEnabled(false);
 			helper.closeRawDrawing();
@@ -277,6 +458,12 @@ final class PaperInk {
 	/** Shows the page as it is now, and goes on with the fast ink after. */
 	void refresh() {
 		if (!on) return;
+		main.removeCallbacks(refreshLater);
+		if (penDown && onSheet) {
+			// Not under a stroke: once the pen lifts.
+			main.postDelayed(refreshLater, 80);
+			return;
+		}
 		shown++;
 		strokes.button(SystemClock.uptimeMillis());
 		log.add("pagina mostrata dopo un pulsante");
@@ -287,6 +474,7 @@ final class PaperInk {
 		main.postDelayed(again, SHOW_MS);
 	}
 
+	private final Runnable refreshLater = this::refresh;
 	private final Runnable again = this::goOn;
 
 	/** Never under a pen that writes: the firmware does not draw a stroke begun before. */
@@ -304,17 +492,6 @@ final class PaperInk {
 		});
 	}
 
-	private final Runnable fingerGone = this::fingerGone;
-
-	private void fingerGone() {
-		main.removeCallbacks(fingerGone);
-		if (!finger) return;
-		finger = false;
-		strokes.moved(SystemClock.uptimeMillis());
-		setFast(false);
-		apply();
-	}
-
 	private static boolean isPen(MotionEvent e) {
 		int type = e.getToolType(0);
 		return type == MotionEvent.TOOL_TYPE_STYLUS || type == MotionEvent.TOOL_TYPE_ERASER;
@@ -324,15 +501,34 @@ final class PaperInk {
 	void onHover(MotionEvent e) {
 		if (!boox || !isPen(e)) return;
 		lastPen = SystemClock.uptimeMillis();
-		if (finger && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) fingerGone();
+		if (moving) {
+			if (e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && lastPen - movedAt > 250) stopped();
+		} else deafenSoon();
 	}
 
-	/** Every touch on its way to the page. */
-	void onTouch(MotionEvent e) {
+	/** Every touch on its way to the page; true: the page must not get it. */
+	boolean onTouch(MotionEvent e) {
 		int action = e.getActionMasked();
 		long now = SystemClock.uptimeMillis();
 		if (isPen(e)) {
 			lastPen = now;
+			if (!replaying && cut) {
+				if (action != MotionEvent.ACTION_DOWN) return true;
+				finishCut(null);
+			}
+			if (!replaying && action == MotionEvent.ACTION_CANCEL && penDown && onSheet && live) {
+				cuts++;
+				log.add("Android ha interrotto il tratto" + (reading ? ": lo completa il Boox" : ""));
+				if (reading) {
+					cut = true;
+					main.postDelayed(lost, LOST_MS);
+					return true;
+				}
+			}
+			if (action != MotionEvent.ACTION_CANCEL) {
+				lastX = e.getX();
+				lastY = e.getY();
+			}
 			if (!replaying && action == MotionEvent.ACTION_MOVE) {
 				late.add(now - e.getEventTime());
 				int halt = strokes.position(now, e.getEventTime());
@@ -341,8 +537,20 @@ final class PaperInk {
 				lastMove = now;
 			}
 			if (action == MotionEvent.ACTION_DOWN) {
-				penStarts();
+				cutDownAt = e.getDownTime();
 				if (!replaying) {
+					presses++;
+					if (moving) stopped();
+					// A stroke too wide for the firmware is still one on the sheet.
+					onSheet = sheetAt(e.getX(), e.getY()) || state != null && state.optBoolean("wide");
+				}
+				penStarts();
+				deafenSoon();
+				if (!replaying && !onSheet) {
+					// A button, or a tool that is no pen: nothing for the firmware to draw.
+					strokes.finish();
+					taps++;
+				} else if (!replaying) {
 					seen++;
 					penDownAt = now;
 					lastMove = 0;
@@ -352,24 +560,39 @@ final class PaperInk {
 				}
 			}
 			if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) penEnds();
-			return;
+			return false;
 		}
-		if (!boox || penDown) return;
+		if (!boox) return false;
 		if (action == MotionEvent.ACTION_DOWN) {
-			hand = now - lastPen < HAND_MS;
-			fingerX = e.getX();
-			fingerY = e.getY();
-			if (finger) main.removeCallbacks(fingerGone);
-		} else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_POINTER_DOWN) {
-			if (hand || finger) return;
-			if (e.getPointerCount() < 2 && Math.hypot(e.getX() - fingerX, e.getY() - fingerY) < slop) return;
-			finger = true;
-			off();
-			setFast(true);
-		} else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-			main.removeCallbacks(fingerGone);
-			main.postDelayed(fingerGone, FINGER_MS);
+			dropped = isHand(e, now);
+			if (dropped) {
+				hands++;
+				if (penDown) handsWriting++;
+			}
+			log.add("dito " + (dropped ? "ignorato (mano)" : "passato alla pagina") + ", grande " + Math.round(e.getTouchMajor()) + " px, " + (penDown ? "penna appoggiata" : "penna usata " + Math.min(99999, now - lastPen) + " ms fa"));
 		}
+		return dropped;
+	}
+
+	// ---- a stroke Android took away
+
+	private final Runnable lost = () -> finishCut(null);
+
+	/** The firmware's points go to the page in place of Android's. */
+	private void feed(int action, float[] p) {
+		MotionEvent e = event(cutDownAt, SystemClock.uptimeMillis(), action, p);
+		replaying = true;
+		page.dispatchTouchEvent(e);
+		replaying = false;
+		e.recycle();
+	}
+
+	private void finishCut(float[] last) {
+		main.removeCallbacks(lost);
+		if (!cut) return;
+		cut = false;
+		if (last != null) saved++;
+		feed(MotionEvent.ACTION_UP, last != null ? last : new float[] { lastX, lastY, 0.5f, 0, 0 });
 	}
 
 	/** The page got a pen press: did the firmware too? If not the page must show the stroke itself. */
@@ -381,6 +604,7 @@ final class PaperInk {
 		missed++;
 		strokes.missed();
 		missedInRow++;
+		shownForMissed++;
 		live = false;
 		guard("missed", () -> helper.setRawDrawingEnabled(false));
 		page.invalidate();
@@ -411,7 +635,11 @@ final class PaperInk {
 		log.add(want ? "schermo rapido: il foglio si muove" : "schermo normale");
 		guard("fast " + want, () -> {
 			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
-			else EpdController.clearTransientUpdate(true);
+			else {
+				EpdController.clearTransientUpdate(false);
+				// The fast screen leaves only black and white: greys again, without a flash.
+				EpdController.invalidate(page, EpdController.supportRegal() ? UpdateMode.REGAL : UpdateMode.GU);
+			}
 		});
 	}
 
@@ -419,11 +647,13 @@ final class PaperInk {
 		if (asleep == yes) return;
 		asleep = yes;
 		if (yes) {
+			finishCut(null);
 			penDown = false;
-			finger = false;
+			moving = false;
 			main.removeCallbacksAndMessages(null);
 			setFast(false);
 			off();
+			deafen();
 		} else if (boox) {
 			quietScreen();
 			apply();
@@ -435,6 +665,7 @@ final class PaperInk {
 		penDown = false;
 		setFast(false);
 		off();
+		if (guard != null) guard.close();
 	}
 
 	private void add(TouchPoint p) {
@@ -446,30 +677,33 @@ final class PaperInk {
 	 * press for a stroke the firmware read, the stroke is handed to it as if Android had sent it.
 	 */
 	private void replayIfUnseen(List<float[]> points, int before) {
-		if (seen != before || points.size() < 2) return;
+		if (presses != before || points.size() < 2) return;
 		replayed++;
 		replaying = true;
 		long t0 = SystemClock.uptimeMillis() - points.size() * 4L;
 		for (int i = 0; i < points.size(); i++) {
 			int action = i == 0 ? MotionEvent.ACTION_DOWN : i == points.size() - 1 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
-			float[] p = points.get(i);
-			MotionEvent.PointerProperties who = new MotionEvent.PointerProperties();
-			who.id = 0;
-			who.toolType = MotionEvent.TOOL_TYPE_STYLUS;
-			MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
-			at.x = p[0];
-			at.y = p[1];
-			at.pressure = p[2];
-			at.size = 0.01f;
-			double tx = Math.tan(Math.toRadians(p[3]));
-			double ty = Math.tan(Math.toRadians(p[4]));
-			at.setAxisValue(MotionEvent.AXIS_TILT, (float) Math.atan(Math.hypot(tx, ty)));
-			at.orientation = (float) Math.atan2(tx, -ty);
-			MotionEvent e = MotionEvent.obtain(t0, t0 + i * 4L, action, 1, new MotionEvent.PointerProperties[] { who }, new MotionEvent.PointerCoords[] { at }, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
+			MotionEvent e = event(t0, t0 + i * 4L, action, points.get(i));
 			page.dispatchTouchEvent(e);
 			e.recycle();
 		}
 		replaying = false;
+	}
+
+	private static MotionEvent event(long down, long when, int action, float[] p) {
+		MotionEvent.PointerProperties who = new MotionEvent.PointerProperties();
+		who.id = 0;
+		who.toolType = MotionEvent.TOOL_TYPE_STYLUS;
+		MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+		at.x = p[0];
+		at.y = p[1];
+		at.pressure = p[2];
+		at.size = 0.01f;
+		double tx = Math.tan(Math.toRadians(p[3]));
+		double ty = Math.tan(Math.toRadians(p[4]));
+		at.setAxisValue(MotionEvent.AXIS_TILT, (float) Math.atan(Math.hypot(tx, ty)));
+		at.orientation = (float) Math.atan2(tx, -ty);
+		return MotionEvent.obtain(down, when, action, 1, new MotionEvent.PointerProperties[] { who }, new MotionEvent.PointerCoords[] { at }, 0, 0, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
 	}
 
 	/** From the SDK's own thread: everything is passed to the main one, in order. */
@@ -483,7 +717,8 @@ final class PaperInk {
 				strokes.firmware(rawAt);
 				if (penDown && rawAt - penDownAt < 1000) answer.add(rawAt - penDownAt);
 				stroke.clear();
-				seenAtStart = penDown ? seen - 1 : seen;
+				reading = true;
+				pressesAtStart = penDown ? presses - 1 : presses;
 				penStarts();
 				add(copy);
 			});
@@ -492,7 +727,14 @@ final class PaperInk {
 		@Override
 		public void onRawDrawingTouchPointMoveReceived(TouchPoint p) {
 			TouchPoint copy = p == null ? null : new TouchPoint(p);
-			main.post(() -> add(copy));
+			main.post(() -> {
+				add(copy);
+				if (!cut || stroke.isEmpty()) return;
+				lastPen = SystemClock.uptimeMillis();
+				main.removeCallbacks(lost);
+				main.postDelayed(lost, LOST_MS);
+				feed(MotionEvent.ACTION_MOVE, stroke.get(stroke.size() - 1));
+			});
 		}
 
 		@Override
@@ -500,9 +742,12 @@ final class PaperInk {
 			TouchPoint copy = p == null ? null : new TouchPoint(p);
 			main.post(() -> {
 				add(copy);
-				penEnds();
+				reading = false;
 				List<float[]> points = new ArrayList<>(stroke);
-				int before = seenAtStart;
+				pencil.read(points);
+				if (cut) finishCut(points.isEmpty() ? null : points.get(points.size() - 1));
+				penEnds();
+				int before = pressesAtStart;
 				// Android's own events may still be on their way.
 				main.postDelayed(() -> replayIfUnseen(points, before), 80);
 			});

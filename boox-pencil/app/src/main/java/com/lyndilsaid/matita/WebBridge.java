@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.5.1";
+		return "0.6";
 	}
 
 	@JavascriptInterface
@@ -110,6 +110,35 @@ final class WebBridge {
 	@JavascriptInterface
 	public void setMethod(int way) {
 		activity.runOnUiThread(() -> ink.setMethod(way, true));
+	}
+
+	/** A saved pencil stroke drawn with Onyx's pencil (PencilDraw). */
+	@JavascriptInterface
+	public String pencil(String stroke) {
+		return ink.pencil.draw(stroke);
+	}
+
+	/** The sheet moves. */
+	@JavascriptInterface
+	public void moved() {
+		activity.runOnUiThread(ink::moved);
+	}
+
+	/** One full refresh. */
+	@JavascriptInterface
+	public void clean() {
+		activity.runOnUiThread(ink::clean);
+	}
+
+	/** What the sheet does with touches: HandGuard's numbers. */
+	@JavascriptInterface
+	public int hand() {
+		return ink.hand();
+	}
+
+	@JavascriptInterface
+	public void setHand(int next) {
+		activity.runOnUiThread(() -> ink.setHand(next));
 	}
 
 	@JavascriptInterface

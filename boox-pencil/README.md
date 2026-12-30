@@ -25,6 +25,18 @@ What each side lacks (tools must stay the same on both):
 for each stroke (who drew it, delays, in which moment) and counts the slow ones by moment. It can't see when the
 ink shows on the panel.
 
+**0.6: nothing changes at pen-up, fewer refreshes, the hand.**
+- *Pencil.* The firmware draws it live with Onyx's pencil; `PencilDraw.java` draws the saved stroke with the
+  same one (`NeoCharcoalPenV2Wrapper`), from the firmware's own points when the stroke was just written, and
+  `web/src/onyx-pencil.ts` shows that picture (`inkHost.paintPencil`). The file keeps only the points: in Obsidian
+  the plugin's pencil draws them. If the first drawing closes the app, it is not tried again.
+- *Refreshes.* The page is shown only when the page says the sheet really moves (`slowScreen.onMove`), not for any
+  finger; a new pen or width no longer closes the fast ink; a bar that goes away waits until the pen rests; a pen
+  that taps a bar no longer counts as a missed stroke; no full refresh after a move, only "Clean the screen".
+- *Hand.* `HandGuard.java` makes the touch panel deaf over the sheet while the pen is in use (setting: automatic,
+  only the pen, fingers always). If Android still takes a stroke away, the firmware's points finish it.
+- Notes are written by a thread of their own, not under the pen.
+
 # Pencil test
 
 A small Android app with one page and one pencil. It answers one question: on a Boox, can a grainy

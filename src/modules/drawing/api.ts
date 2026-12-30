@@ -2,7 +2,7 @@
  * What other modules may ask the drawing module (set while it is enabled, else null): drawing on
  * cards shown somewhere other than the board (the column view), into the same ink.
  */
-import type { OpcNode, Point } from "../../data/schema";
+import type { OpcNode, Point, Stroke } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { Box, Fit, Frame } from "./carriers";
 import type { ViewState } from "../../ui/palm-guard";
@@ -97,6 +97,12 @@ export const inkHost: {
 	shownElsewhere?: () => boolean;
 	/** No ring that follows the pen (a slow screen shows it late, in jumps); the eraser has one while it rubs. */
 	noRing?: boolean;
+	/**
+	 * Draws a saved pencil stroke with the pencil that drew it live, when that is not the plugin's (a
+	 * Boox's own). The canvas is set to the stroke's stored units, `scale` pixels each. False: not
+	 * drawn, the plugin's pencil draws it.
+	 */
+	paintPencil?: (g: CanvasRenderingContext2D, s: Stroke, color: string, scale: number) => boolean;
 	/** A stroke became a shape: what shows elsewhere is no longer what is on the page. */
 	onShape?: () => void;
 } = { api: null };
