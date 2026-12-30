@@ -8,7 +8,7 @@
 import { PEEK_KINDS } from "./map-peek";
 import { Component, MarkdownRenderer, MarkdownView, Notice, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 import { superMdHost } from "./api";
-import { BOX_STYLES, MARKER_KINDS, MdSurface } from "./surface";
+import { BOX_STYLES, MARKER_KINDS, MdSurface, OWN_PAGE } from "./surface";
 import { defineModule } from "../../core/module";
 import { PAPER_FORMATS } from "../paper/layout";
 import { mirrorHost, packedHost } from "../canvas-markdown/packed-view";
@@ -29,7 +29,7 @@ const COLOR = /^#[0-9a-f]{6}$/i;
 const MAX_ZOOMS = [10, 25, 50, 100, 200, 400];
 const INDENT_MODES: IndentMode[] = ["normal", "symbols", "off"];
 /** Settings that change how the sheets are laid out: every open view lays out again. */
-const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps", "colArrows", "colAnim", "font"] as const;
+const LAYOUT_KEYS = ["format", "margin", "gap", "textSize", "maxZoom", "showIndex", "levelColors", "colorScope", "colorTarget", "colors", "indentMode", "offIndent", "offWidth", "scale", "landscape", "columns", "book", "bookLevel", "pageFlow", "colGap", "bookRow", "convStyles", "autoLinks", "autoLinkMin", "autoLinkCase", "autoLinkFirst", "portals", "portalSide", "portalAuto", "markWidth", "reanchor", "zoomMode", "widthMode", "continuous", "justify", "preset", "marginTop", "marginBottom", "splitText", "splitObjects", "fillGaps", "colArrows", "colAnim", "font", "formatW", "formatH", "headRules", "ruleWidth"] as const;
 
 const DEFAULTS: SuperMdSettings = {
 	format: "A4",
@@ -97,6 +97,9 @@ const DEFAULTS: SuperMdSettings = {
 	zoomMode: "alone",
 	widthMode: "fit",
 	continuous: false,
+	formatW: 210,
+	formatH: 297,
+	ruleWidth: 3,
 	colArrows: true,
 	colAnim: true,
 	justify: false,
@@ -121,7 +124,11 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 	sanitizeSettings: (raw, d) => {
 		const s = (raw ?? {}) as Partial<SuperMdSettings>;
 		return {
-			format: typeof s.format === "string" && s.format in PAPER_FORMATS ? s.format : d.format,
+			format: typeof s.format === "string" && (s.format in PAPER_FORMATS || s.format === "custom") ? s.format : d.format,
+			formatW: Math.round(num(s.formatW, OWN_PAGE.min, OWN_PAGE.max, d.formatW)),
+			formatH: Math.round(num(s.formatH, OWN_PAGE.min, OWN_PAGE.max, d.formatH)),
+			...(typeof s.headRules === "boolean" ? { headRules: s.headRules } : {}),
+			ruleWidth: num(s.ruleWidth, 0.5, 20, d.ruleWidth),
 			margin: num(s.margin, 2, 40, d.margin),
 			gap: num(s.gap, 0, 160, d.gap),
 			textSize: num(s.textSize, 10, 40, d.textSize),
@@ -367,6 +374,7 @@ export const superMarkdownModule = defineModule<SuperMdSettings>({
 			.setDesc(t("superMd.format.desc"))
 			.addDropdown((d) => {
 				for (const f of Object.keys(PAPER_FORMATS)) d.addOption(f, f);
+				d.addOption("custom", t("superMd.format.custom"));
 				d.setValue(ctx.settings.format).onChange((v) => void ctx.updateSettings({ format: v as PageFormat }));
 			});
 		new Setting(el)

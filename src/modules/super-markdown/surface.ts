@@ -56,11 +56,16 @@ export const BOX_STYLES = ["round", "sharp", "dashed", "double", "thick"] as con
 export type BoxStyle = (typeof BOX_STYLES)[number];
 /** The usual highlighter yellow (a mark's background by default). */
 const MARK_YELLOW = "#ffd43b";
-export type PageFormat = keyof typeof PAPER_FORMATS;
+export type PageFormat = keyof typeof PAPER_FORMATS | "custom";
+/** The limits of a page size of one's own (mm). */
+export const OWN_PAGE = { min: 60, max: 1200 };
 export type IndentMode = "normal" | "symbols" | "off";
 
 export interface SurfaceSettings {
 	format: PageFormat;
+	/** The page of one's own (mm), as wide and tall as given in portrait. */
+	formatW: number;
+	formatH: number;
 	/** Margin around the text (mm). */
 	margin: number;
 	/** Room between sheets (px). */
@@ -148,6 +153,9 @@ export interface SurfaceSettings {
 	widthMode: "fit" | "text" | "free";
 	/** No pages: the whole note on one sheet as tall as the text. */
 	continuous: boolean;
+	/** 30 Dec: a line in the heading's color above every heading, in every way the pages stand (absent: only with pages side by side), and how thick lines are (px at 100 %). */
+	headRules?: boolean;
+	ruleWidth: number;
 	/** The last thickness (px at the text size) and color given to a line put in by hand (23 Dec). */
 	lineSize?: number;
 	lineColor?: string;
@@ -614,8 +622,16 @@ export class MdSurface {
 
 	/** Sheet size and margin (sheet px). */
 	page(): { width: number; height: number; margin: number } {
-		const [w, h] = PAPER_FORMATS[this.settings.format] ?? PAPER_FORMATS.A4;
+		const [w, h] = this.pageMm(false);
 		return { width: Math.round(w * PX_PER_MM), height: Math.round(h * PX_PER_MM), margin: Math.round(this.settings.margin * PX_PER_MM) };
+	}
+
+	/** The page's sides in mm: one of one's own is as given, turned when landscape. */
+	private pageMm(landscape: boolean): [number, number] {
+		const s = this.settings;
+		if (s.format === "custom") return landscape ? [s.formatH, s.formatW] : [s.formatW, s.formatH];
+		const [a, b] = PAPER_FORMATS[s.format] ?? PAPER_FORMATS.A4;
+		return landscape ? [b, a] : [a, b];
 	}
 
 	/** The note is written packed (see blocks.ts): set by the view before the text. */
@@ -955,6 +971,7 @@ export class MdSurface {
 		for (const [name, font] of [["--opc-smd-font", text], ["--opc-smd-head-font", head]] as const)
 			if (font) this.el.style.setProperty(name, familyCss(font));
 			else this.el.style.removeProperty(name);
+		this.el.toggleClass("has-text-font", !!text);
 		this.el.toggleClass("has-head-font", !!head);
 	}
 
@@ -1024,6 +1041,11 @@ export class MdSurface {
 					}
 					this.setLook({ font });
 				} else {
+					// Every line is selected: those with a font of their own follow too.
+					if (this.fontFor === "note" && this.allSelected()) {
+						const own = [...this.fontsByBlock()].filter(([, f]) => f.font).map(([i]) => i);
+						if (own.length) this.setLineFont(own, { font: "" });
+					}
 					this.setLayout(this.fontFor === "heads" ? { headFont: font } : { font });
 				}
 				if (pop.isConnected) draw();
@@ -1109,9 +1131,7 @@ export class MdSurface {
 		// "Text fits the screen": the page is as wide as the view at the text's own size.
 		const screen = s.widthMode === "text" && !this.across() ? this.screenWidth() : 0;
 		const make = (landscape: boolean, columns: number): PageFormatSpec => {
-			const [a, b] = PAPER_FORMATS[s.format] ?? PAPER_FORMATS.A4;
-			let w = Math.round((landscape ? Math.max(a, b) : Math.min(a, b)) * PX_PER_MM);
-			let h = Math.round((landscape ? Math.min(a, b) : Math.max(a, b)) * PX_PER_MM);
+			let [w, h] = this.pageMm(landscape).map((v) => Math.round(v * PX_PER_MM)) as [number, number];
 			if (screen) {
 				h = Math.round((h * screen) / w);
 				w = screen;
@@ -1130,7 +1150,7 @@ export class MdSurface {
 				book: lay.book ?? s.book,
 				bookLevel: s.bookLevel,
 				rowShare: lay.bookRow ?? s.bookRow,
-				...(this.three() && lay.headRules !== false ? { headRules: true } : {}),
+				...(this.rulesOn() ? { headRules: true } : {}),
 			};
 		};
 		const docLandscape = lay.landscape ?? s.landscape;
@@ -1165,6 +1185,7 @@ export class MdSurface {
 		};
 		const pg = formats[0]!;
 		this.el.style.setProperty("--opc-smd-text", `${em}px`);
+		this.el.style.setProperty("--opc-smd-rule-size", `${s.ruleWidth}px`);
 		this.el.toggleClass("is-justified", s.justify);
 		for (const p of TEXT_PRESETS) this.el.toggleClass(`is-preset-${p}`, s.preset === p && p !== "none");
 		// Portals on: the links to books in the lines are hidden (the sign at the page's edge holds them).
@@ -1456,6 +1477,11 @@ export class MdSurface {
 	/** Three pages side by side, like one landscape page in three big columns (rows of three going down). */
 	private three(): boolean {
 		return !this.across() && (this.inkFile.layout?.three ?? this.settings.pageFlow === "three");
+	}
+
+	/** A line above every heading: the note's own choice, else the one for every note, else only with pages side by side. */
+	private rulesOn(): boolean {
+		return this.inkFile.layout?.headRules ?? this.settings.headRules ?? this.three();
 	}
 
 	/** Pages side by side: how many in a row (24 Dec: 2 to 5, three by default). */
@@ -3144,6 +3170,22 @@ export class MdSurface {
 		this.placeLineBar();
 	}
 
+	/** Every line there is to select (those of the hidden pages and outside the zoom are not here). */
+	private selectable(): number[] {
+		return this.views.flatMap((v, i) => (v && this.seenHere(i) ? [i] : []));
+	}
+
+	allSelected(): boolean {
+		const all = this.selectable();
+		return all.length > 0 && all.every((i) => this.selected.has(i));
+	}
+
+	/** Selects the whole note, or lets it go (30 Dec). */
+	selectAll(): void {
+		this.commitEdit();
+		this.select(this.allSelected() ? [] : this.selectable());
+	}
+
 	/** After a move the note is read again: the moved blocks are selected again (found by their text). */
 	private restoreSelection(): void {
 		const want = this.reselect;
@@ -3366,7 +3408,7 @@ export class MdSurface {
 			brk.addClass("opc-smd-line-break");
 		}
 		const fontB = this.button(bar, "type-outline", t("superMd.font.lines.button"), () => {
-			this.fontFor = "lines";
+			this.fontFor = this.allSelected() ? "note" : "lines";
 			this.openFontPop(fontB, [...this.selected]);
 		});
 		fontB.addClass("opc-smd-line-font");
@@ -4051,6 +4093,9 @@ export class MdSurface {
 			e.preventDefault();
 			if (e.shiftKey) this.redo();
 			else this.undo();
+		} else if (mod && e.key.toLowerCase() === "a") {
+			e.preventDefault();
+			this.selectAll();
 		} else if (mod && e.key.toLowerCase() === "y") {
 			e.preventDefault();
 			this.redo();
@@ -6016,6 +6061,7 @@ export class MdSurface {
 			b.addClass(`opc-smd-tool-${tool}`);
 			b.toggleClass("is-active", s.tool === tool);
 		}
+		this.button(this.bar, "list-checks", t("superMd.selectAll"), () => this.selectAll()).addClass("opc-smd-select-all");
 		const hl = this.hlInk();
 		const color = hl ? s.hlColor : s.penColor;
 		this.renderColors();
@@ -6052,6 +6098,14 @@ export class MdSurface {
 		scale.addClass("opc-smd-scale-button");
 		const fontB = this.button(this.bar, "type-outline", `${t("superMd.font.name")}: ${(this.inkFile.layout?.font ?? s.font) || t("superMd.font.theme")}`, () => this.openFontPop(fontB));
 		fontB.addClass("opc-smd-font-button");
+		// 30 Dec: read on without pages, and the lines above headings, each a tap away.
+		const contB = this.button(this.bar, "scroll-text", t("superMd.continuous.name"), () => {
+			this.setLook({ continuous: !this.settings.continuous });
+		});
+		contB.addClass("opc-smd-continuous-button");
+		contB.toggleClass("is-active", s.continuous);
+		const rulesB = this.button(this.bar, "separator-horizontal", t("superMd.row.rules"), () => this.openRulesPop(rulesB));
+		rulesB.addClass("opc-smd-rules-button");
 		// Phase 3: pages.
 		const pageB = this.button(this.bar, "columns-2", t("superMd.page.button"), () => this.openPop("page", pageB));
 		pageB.addClass("opc-smd-page-button");
@@ -6242,6 +6296,76 @@ export class MdSurface {
 
 	private rowButton: HTMLElement | null = null;
 
+	/** The page's size: the paper sizes, or one's own in millimeters (the menu stays open). */
+	private formatRows(row: HTMLElement): void {
+		const { t } = this.host;
+		const own = createDiv({ cls: "opc-smd-own-format" });
+		row.after(own);
+		const set = (patch: Partial<SurfaceSettings>) => {
+			// "Text fits the screen" makes its own width: the page chosen here would not show.
+			this.setLook({ ...patch, ...(this.settings.widthMode === "text" ? { widthMode: "fit" as const } : {}) });
+			this.fitWidth();
+			draw();
+		};
+		const draw = () => {
+			const s = this.settings;
+			row.empty();
+			own.empty();
+			for (const f of [...(Object.keys(PAPER_FORMATS) as (keyof typeof PAPER_FORMATS)[]), "custom" as const])
+				this.choice(row, f === "custom" ? t("superMd.format.custom") : f, `opc-smd-format-${f}`, s.format === f, () => set({ format: f }));
+			if (s.format !== "custom") return;
+			for (const [key, label] of [["formatW", t("superMd.format.width")], ["formatH", t("superMd.format.height")]] as const) {
+				const put = (v: number) => Number.isFinite(v) && set({ [key]: Math.round(Math.min(OWN_PAGE.max, Math.max(OWN_PAGE.min, v))) });
+				const line = own.createDiv({ cls: "opc-smd-pop-row" });
+				line.createSpan({ cls: "opc-smd-opt-label", text: label });
+				this.button(line, "minus", `${label} −10`, () => put(this.settings[key] - 10)).addClass(`opc-smd-${key}-less`);
+				const field = line.createEl("input", { cls: `opc-smd-${key}`, attr: { type: "number", inputmode: "numeric", min: String(OWN_PAGE.min), max: String(OWN_PAGE.max), "aria-label": label } });
+				field.value = String(s[key]);
+				field.addEventListener("change", () => put(Number(field.value)));
+				this.button(line, "plus", `${label} +10`, () => put(this.settings[key] + 10)).addClass(`opc-smd-${key}-more`);
+			}
+		};
+		draw();
+	}
+
+	/** 30 Dec: a line in the heading's color above every heading: in this note, in every note, how thick. */
+	private openRulesPop(anchor: HTMLElement): void {
+		const { t } = this.host;
+		const { pop } = this.popAt(anchor, "opc-smd-rules-pop");
+		const draw = () => {
+			pop.empty();
+			const on = this.rulesOn();
+			const row = (title: string, info: string) => {
+				this.popTitle(pop, title, info);
+				return pop.createDiv({ cls: "opc-smd-pop-row" });
+			};
+			const set = (v: boolean) => {
+				this.setLayout({ headRules: v });
+				draw();
+			};
+			const mine = row(t("superMd.row.rules"), t("superMd.info.rowRules"));
+			this.choice(mine, t("superMd.row.rulesOff"), "opc-smd-rules-off", !on, () => set(false));
+			this.choice(mine, t("superMd.row.rulesOn"), "opc-smd-rules-on", on, () => set(true));
+			const size = row(t("superMd.rules.size"), t("superMd.info.rulesSize"));
+			for (const v of [1, 2, 3, 5, 8, 12])
+				this.choice(size, String(v), `opc-smd-rules-size-${v}`, this.settings.ruleWidth === v, () => {
+					this.setLook({ ruleWidth: v });
+					if (!on) this.setLayout({ headRules: true });
+					draw();
+				});
+			this.choice(pop, t("superMd.rules.all"), "opc-smd-rules-all", this.settings.headRules === on && this.inkFile.layout?.headRules === undefined, () => {
+				if (this.inkFile.layout) {
+					this.inkFile.layout = { ...this.inkFile.layout };
+					delete this.inkFile.layout.headRules;
+					this.saveInkSoon();
+				}
+				this.setLook({ headRules: on });
+				draw();
+			});
+		};
+		draw();
+	}
+
 	private openPop(kind: "color" | "size" | "indent" | "scale" | "page" | "width" | "margins" | "breaks" | "row" | "desk", anchor: HTMLElement): void {
 		this.el.querySelector(".opc-smd-pop")?.remove();
 		const pop = this.el.createDiv({ cls: "opc-smd-pop" });
@@ -6286,7 +6410,7 @@ export class MdSurface {
 			const now = lay.rowHeight ?? 1;
 			for (const v of [0.5, 0.75, 1, 1.25, 1.5]) choice(h, `${Math.round(v * 100)} %`, Math.abs(now - v) < 0.01, () => this.setLayout({ rowHeight: v }), `opc-smd-row-height-${Math.round(v * 100)}`);
 			const r = row(t("superMd.row.rules"), t("superMd.info.rowRules"));
-			const rulesOn = lay.headRules !== false;
+			const rulesOn = this.rulesOn();
 			choice(r, t("superMd.row.rulesOff"), !rulesOn, () => this.setLayout({ headRules: false }), "opc-smd-row-rules-off");
 			choice(r, t("superMd.row.rulesOn"), rulesOn, () => this.setLayout({ headRules: true }), "opc-smd-row-rules-on");
 			return;
@@ -6312,6 +6436,10 @@ export class MdSurface {
 					run();
 				});
 			};
+			const cont = row(t("superMd.page.pages"), t("superMd.info.paged"));
+			choice(cont, t("superMd.page.paged"), !s.continuous, () => this.setLook({ continuous: false }), "opc-smd-paged");
+			choice(cont, t("superMd.page.continuous"), s.continuous, () => this.setLook({ continuous: true }), "opc-smd-continuous");
+			this.formatRows(row(t("superMd.format.name"), t("superMd.info.format")));
 			const note = row(t("superMd.page.note"), t("superMd.info.pageNote"));
 			choice(note, t("superMd.page.portrait"), !docLand, () => this.setLayout({ landscape: false }), "opc-smd-doc-portrait");
 			choice(note, t("superMd.page.landscape"), docLand, () => this.setLayout({ landscape: true }), "opc-smd-doc-landscape");
@@ -6336,9 +6464,6 @@ export class MdSurface {
 			const pc = pop.createDiv({ cls: "opc-smd-pop-row" });
 			for (const n of [1, 2, 3]) choice(pc, t("superMd.page.cols", { n: String(n) }), here.own && here.columns === n, () => this.setPageFormat({ columns: n }), `opc-smd-here-cols-${n}`);
 			if (here.own) choice(pop, t("superMd.page.asNote"), false, () => this.setPageFormat(null), "opc-smd-here-reset");
-			const cont = row(t("superMd.page.pages"), t("superMd.info.paged"));
-			choice(cont, t("superMd.page.paged"), !s.continuous, () => this.setLook({ continuous: false }), "opc-smd-paged");
-			choice(cont, t("superMd.page.continuous"), s.continuous, () => this.setLook({ continuous: true }), "opc-smd-continuous");
 			const hop = row(t("superMd.colArrows.name"), t("superMd.colArrows.desc"));
 			const arrowsOn = s.colArrows !== false;
 			const animOn = s.colAnim !== false;
