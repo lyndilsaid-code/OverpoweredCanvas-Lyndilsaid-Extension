@@ -1035,6 +1035,7 @@ export const zh: Record<I18nKey, string> = {
 	"reader.arrows.otherBook": "此条目不是这本书的高亮：未创建箭头。",
 	"reader.box": "箭头盒：把箭头留在手边，可在任何页面从其母项画出箭头",
 	"reader.box.keep": "放入箭头盒",
+	"reader.box.keepMother": "将其上级的箭头放入箭头盒",
 	"reader.box.remove": "从箭头盒取出（书中的箭头保留）",
 	"reader.box.empty": "这里还没有箭头。打开箭头按钮，点按一个箭头（或高亮），选择“放入箭头盒”，然后从这里拖到任何页面。",
 	"reader.box.text": "箭头旁显示文字",

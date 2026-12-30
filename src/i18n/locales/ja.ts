@@ -1035,6 +1035,7 @@ export const ja: Record<I18nKey, string> = {
 	"reader.arrows.otherBook": "この項目はこの本のハイライトではないため、矢印は作られませんでした。",
 	"reader.box": "矢印ボックス：手元に置いた矢印。どのページでもその親から矢印を引けます",
 	"reader.box.keep": "矢印ボックスに入れる",
+	"reader.box.keepMother": "親の矢印を矢印ボックスに入れる",
 	"reader.box.remove": "矢印ボックスから出す（本の矢印は残ります）",
 	"reader.box.empty": "まだ矢印がありません。矢印ボタンをオンにして矢印（またはハイライト）をタップし、「矢印ボックスに入れる」を選びます。その後、ここから好きなページへドラッグします。",
 	"reader.box.text": "矢印の横に文字を表示",

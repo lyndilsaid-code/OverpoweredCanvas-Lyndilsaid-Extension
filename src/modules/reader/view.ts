@@ -47,6 +47,8 @@ function caretAt(x: number, y: number): Caret | null {
 	return p ? { node: p.offsetNode, offset: p.offset } : null;
 }
 
+/** A press held still this long (ms, or a little more than the hold before a drag) opens a highlight's menu while a tool is on. */
+const HOLD_MENU_MS = 500;
 /** A press that moves this far (px) is a scroll or a drag, not a hold or a tap. */
 const SLOP = 8;
 const POS_KEY = "opc-reader-pos:";
@@ -1170,7 +1172,10 @@ export class ReaderView extends FileView {
 	// ---------- pressing on the book: hold to drag, tap for the menu, areas, the lasso ----------
 
 	private attachPointer(el: HTMLElement): void {
-		const down = (e: PointerEvent) => this.onDown(e);
+		const down = (e: PointerEvent) => {
+			this.onDown(e);
+			this.armHold(e);
+		};
 		const move = (e: PointerEvent) => this.onMove(e);
 		const up = (e: PointerEvent) => this.onUp(e);
 		const cancel = () => this.endPress();
@@ -1300,6 +1305,54 @@ export class ReaderView extends FileView {
 		this.cleanups.push(stopGlide);
 	}
 
+	/** A press held still with a tool on: the menu of the highlight (or arrow) under it. */
+	private hold: { id: number; x: number; y: number; timer: number } | null = null;
+
+	/**
+	 * 30 Dec: an arrow is not always easy to catch, so with any tool on a highlight, linked or not,
+	 * opens its menu when held (pen, finger, mouse). With the arrows on, one close by is enough.
+	 * While reading, a hold picks the highlight up to drag it: let go without moving it, the menu opens too.
+	 */
+	private armHold(e: PointerEvent): void {
+		this.dropHold();
+		const s = this.surface;
+		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0) || this.mode === "read" || this.press?.dragged) return;
+		if (this.mode === "arrow" && this.arrowErase && e.pointerType !== "touch") return;
+		const { clientX: x, clientY: y } = e;
+		const near = () => {
+			for (const r of [7, 14]) for (let i = 0; i < 8; i++) {
+				const key = s.highlightAt(x + r * Math.cos((i * Math.PI) / 4), y + r * Math.sin((i * Math.PI) / 4));
+				if (key) return key;
+			}
+			return null;
+		};
+		const arrows = this.mode === "arrow";
+		const on = s.highlightAt(x, y);
+		const arrow = on || !arrows ? null : (s.squareAt(x, y) ?? s.arrowAt(x, y));
+		const key = on ?? arrow ?? (arrows ? near() : null);
+		// A finger's hold on a square shows its words, as before.
+		if (!key || (e.pointerType === "touch" && this.press?.squareTap !== undefined)) return;
+		if (this.mode === "lasso" && this.picked.has(key)) return;
+		const hold = {
+			id: e.pointerId,
+			x,
+			y,
+			timer: window.setTimeout(() => {
+				if (this.hold !== hold) return;
+				this.endPress();
+				document.getSelection()?.removeAllRanges();
+				if (key === arrow) this.arrowMenu(key, x, y);
+				else this.highlightMenu(key, x, y, true);
+			}, Math.max(HOLD_MENU_MS, this.ctx.settings.holdMs + 150)),
+		};
+		this.hold = hold;
+	}
+
+	private dropHold(): void {
+		if (this.hold) window.clearTimeout(this.hold.timer);
+		this.hold = null;
+	}
+
 	private onDown(e: PointerEvent): void {
 		const s = this.surface;
 		if (!s || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
@@ -1358,6 +1411,7 @@ export class ReaderView extends FileView {
 	}
 
 	private onMove(e: PointerEvent): void {
+		if (this.hold?.id === e.pointerId && Math.hypot(e.clientX - this.hold.x, e.clientY - this.hold.y) > SLOP) this.dropHold();
 		const p = this.press;
 		if (!p || p.id !== e.pointerId || p.dragged) return;
 		const far = Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP;
@@ -1401,6 +1455,7 @@ export class ReaderView extends FileView {
 	}
 
 	private onUp(e: PointerEvent): void {
+		if (this.hold?.id === e.pointerId) this.dropHold();
 		const p = this.press;
 		if (!p || p.id !== e.pointerId) return;
 		if (p.dragged) return void (this.press = null);
@@ -1567,6 +1622,7 @@ export class ReaderView extends FileView {
 	}
 
 	private endPress(): void {
+		this.dropHold();
 		const p = this.press;
 		if (!p) return;
 		window.clearTimeout(p.timer);
@@ -1864,6 +1920,14 @@ export class ReaderView extends FileView {
 		menu.addItem((it) => it.setTitle(this.t(kept ? "reader.box.remove" : "reader.box.keep")).setIcon("square-arrow-up-right").onClick(() => this.keepInBox(key, !kept)));
 	}
 
+	/** A highlight's own arrow, and that of its mother when it is linked already. */
+	private boxItems(menu: Menu, key: string): void {
+		this.boxMenuItem(menu, key);
+		const own = this.entry(key)?.own;
+		const mother = own ? this.store?.motherOf(own.id) : undefined;
+		if (mother && !this.store?.boxed().some((b) => b.id === mother)) menu.addItem((it) => it.setTitle(this.t("reader.box.keepMother")).setIcon("arrow-up-left").onClick(() => this.keepInBox(mother, true)));
+	}
+
 	/** An arrow of the box let go over the book: on a highlight it becomes the child, on the page a square is made. */
 	private dropFromBox(id: string, x: number, y: number): void {
 		const s = this.surface;
@@ -1969,8 +2033,19 @@ export class ReaderView extends FileView {
 		document.getSelection()?.removeAllRanges();
 		this.selBar.hide();
 		const out = this.blocksOf(carried);
+		// Picked up and let go where it was: the menu (the drag may go on by touch events alone).
+		let still = p.type !== "mouse";
+		const moved = (e: PointerEvent | TouchEvent) => {
+			const at = "touches" in e ? e.touches[0] : e;
+			if (at && Math.hypot(at.clientX - p.x, at.clientY - p.y) > SLOP) still = false;
+		};
+		window.addEventListener("pointermove", moved, true);
+		window.addEventListener("touchmove", moved, true);
 		drag(out.texts, x, y, p.type === "mouse" ? null : p.id, (where) => {
+			window.removeEventListener("pointermove", moved, true);
+			window.removeEventListener("touchmove", moved, true);
 			this.contentEl.removeClass("is-holding");
+			if (!where && still && p.key) return this.highlightMenu(p.key, p.x, p.y, true);
 			if (where && this.picked.size) {
 				this.picked.clear();
 				this.redrawHighlights();
@@ -1981,10 +2056,15 @@ export class ReaderView extends FileView {
 
 	// ---------- the menu of a highlight ----------
 
-	private highlightMenu(key: string, x: number, y: number): void {
+	/** `held`: opened by a long press, with the arrow box first. */
+	private highlightMenu(key: string, x: number, y: number, held = false): void {
 		const e = this.entry(key);
 		if (!e) return;
 		const menu = new Menu();
+		if (held) {
+			this.boxItems(menu, key);
+			menu.addSeparator();
+		}
 		for (const ref of e.refs.slice(0, 10)) {
 			menu.addItem((it) =>
 				it
@@ -2003,7 +2083,7 @@ export class ReaderView extends FileView {
 			menu.addItem((it) => it.setTitle(this.t("reader.arrows.goMother")).setIcon("arrow-up-left").onClick(() => void this.surface?.goTo(mother.anchor)));
 			menu.addItem((it) => it.setTitle(this.t("reader.arrows.removeMother")).setIcon("unlink").onClick(() => this.unlinkArrows([e.own!.id])));
 		}
-		this.boxMenuItem(menu, key);
+		if (!held) this.boxItems(menu, key);
 		addSubmenu(menu, this.t("reader.color"), "palette", (m) => {
 			for (const color of this.ctx.settings.colors)
 				m.addItem((it) => {
