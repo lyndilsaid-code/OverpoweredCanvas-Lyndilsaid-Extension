@@ -95,7 +95,20 @@ final class OnyxInk {
 			} else {
 				EpdController.setViewDefaultUpdateMode(view, UpdateMode.valueOf(name));
 			}
+			// The front page is a layer of its own: it may follow the window's mode, not the view's.
+			View window = view.getRootView();
+			if (window != view) {
+				if (isFront(index)) EpdController.setViewDefaultUpdateMode(window, UpdateMode.valueOf(name));
+				else EpdController.resetViewUpdateMode(window);
+			}
 			EpdController.enablePost(view, 1);
+		});
+	}
+
+	/** Buttons and panels are refreshed as everywhere else. */
+	void windowAsUsual() {
+		guard("window", () -> {
+			if (view.getRootView() != view) EpdController.resetViewUpdateMode(view.getRootView());
 		});
 	}
 

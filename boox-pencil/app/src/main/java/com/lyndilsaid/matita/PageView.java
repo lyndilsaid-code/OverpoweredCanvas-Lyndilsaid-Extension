@@ -151,10 +151,11 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (onyx == null) return;
 		onyx.close();
 		onyx.setFast(-1);
+		onyx.windowAsUsual();
 	}
 
 	void resume() {
-		if (onyx != null && needsPen() && !onyx.isOpen()) setMode(mode, screen);
+		if (onyx != null && screen >= 0 && !onyx.isOpen()) setMode(mode, screen);
 	}
 
 	/** The mode asks more of the Boox than showing what we draw. */
