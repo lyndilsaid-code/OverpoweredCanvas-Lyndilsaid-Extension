@@ -21,7 +21,14 @@ const LOOK = [
 	"autoResize", "autoWidth", "autoFit", "autoWrap", "sizedByHand", "inkText", "cardPattern", "styles", "fill", "stroke", "strokeWidth", "opacity", "sticky", "cellColor", "cellKidsColor",
 ] as const satisfies readonly (keyof OpcNode)[];
 
-/** What a copied card takes from the one it was copied from: how it looks, never where it was. */
-export function lookOf(from: Readonly<OpcNode>): Partial<OpcNode> {
-	return Object.fromEntries(LOOK.map((k) => [k, from[k] === undefined ? undefined : structuredClone(from[k])])) as Partial<OpcNode>;
+/** What a card also keeps when it moves to another map for good. */
+const OWN = ["flash", "mapKidsShape", "mapKidsShow", "slide", "crop"] as const satisfies readonly (keyof OpcNode)[];
+
+/** What only its own map can hold: a card with any of it is copied, never taken away. */
+const TIED = ["locked", "drawingCard", "paperCard", "innerOf", "ghostOf", "line", "strokes", "guide", "portal", "kanban", "query", "queryOwner"] as const satisfies readonly (keyof OpcNode)[];
+export const staysBehind = (from: Readonly<OpcNode>): boolean => TIED.some((k) => !!from[k]);
+
+/** What a copied card takes from the one it was copied from: how it looks, never where it was (`whole`: with what it learned, for a move). */
+export function lookOf(from: Readonly<OpcNode>, whole = false): Partial<OpcNode> {
+	return Object.fromEntries([...LOOK, ...(whole ? OWN : [])].map((k) => [k, from[k] === undefined ? undefined : structuredClone(from[k])])) as Partial<OpcNode>;
 }

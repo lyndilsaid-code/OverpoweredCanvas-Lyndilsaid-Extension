@@ -51,3 +51,32 @@
 .opc-link-arrows-hint button {
 	pointer-events: auto;
 }
+/* Cards carried to another map: a small token above the finger, so the place under it stays in sight. */
+.opc-card-carry-ghost {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: var(--layer-dragged-item, 1000);
+	max-width: 220px;
+	overflow: hidden;
+	padding: 5px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 18px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-l);
+	font-size: var(--font-ui-small);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	pointer-events: none;
+	transform: translate(var(--opc-carry-x, 0), var(--opc-carry-y, 0)) translate(-50%, calc(-100% - 28px));
+}
+.opc-card-carry-ghost.is-over-canvas {
+	border-color: var(--interactive-accent);
+}
+.opc-card-carry-count {
+	margin-inline-start: 8px;
+	padding: 0 7px;
+	border-radius: 9px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}

@@ -10,6 +10,7 @@ import { logError, logTrace } from "../../core/log";
 import { defineModule } from "../../core/module";
 import { WINDOWS_CONTROL } from "../reader/api";
 import { Actions } from "./actions";
+import { CardCarry } from "./carry";
 import { endAt, sameEnd, type CardEnd, type End } from "./ends";
 import { ArrowLayer } from "./layer";
 
@@ -89,6 +90,8 @@ export const linkArrowsModule = defineModule({
 		});
 
 		ctx.addCommand({ id: "toggle", name: ctx.t("linkArrows.button"), icon: "move-up-right", callback: () => set(!on) });
+
+		new CardCarry(ctx, actions).install();
 
 		// On the side bar of a board (the infinite paper shows it too), right under the saved panels' button.
 		ctx.onCanvas((canvas) => mountArrowsButton(canvas.wrapperEl, ctx.t("linkArrows.button")));

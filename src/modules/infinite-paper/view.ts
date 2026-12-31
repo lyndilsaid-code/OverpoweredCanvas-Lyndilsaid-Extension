@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { cardCarryHost } from "../../core/card-carry";
 import { readerWindowsHost, WINDOWS_CONTROL } from "../reader/api";
 import { openColorPop } from "../../ui/color-pop";
 import type { ShownText } from "../auto-resize/api";
@@ -3673,6 +3674,7 @@ export class InfinitePaper {
 				this.clearDropZone();
 				return this.dropBlocks(items, zone?.pick ? zone : null, at, local);
 			},
+			...(zone?.pick === "child" || zone?.pick === "sibling" ? { at: { id: zone.target, kind: zone.pick } } : {}),
 		};
 	}
 
@@ -6281,6 +6283,8 @@ export class InfinitePaper {
 			this.el.win.clearTimeout(press.timer);
 			// The selection's bars step aside while cards are dragged: the drop choices showed under them (10 Dec).
 			if (press.drag?.length || press.ink?.length) this.canvas.wrapperEl.addClass("opc-paper-dragging");
+			if (press.drag?.length)
+				cardCarryHost.begin?.({ canvas: this.canvas, ids: press.drag.map((c) => c.id) }, { el: this.el, pointerId: press.id, away: () => this.clearDropZone() });
 			// A box picked with its cards (lasso, or several selected) moves with them, its bars and signs too (16 Dec).
 			if (press.drag && press.drag.length > 1) {
 				this.localize();

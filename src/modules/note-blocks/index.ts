@@ -14,7 +14,7 @@ import { leaveGrids } from "../presentation/named-groups";
 import { childPosition, childrenOf, descendants, directionBetween, parentOf, type Dir, type TEdge } from "../mindmap/tree";
 import { canvasDirection, centerOn, isHiddenNode, isTextBox, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { blockAt, type Block } from "./block";
-import { drawerHost, noteBlocksHost, viewTargets, type DropItem, type DropResult, type ViewSpot } from "./api";
+import { drawerHost, noteBlocksHost, viewTargets, type BlockAim, type DropItem, type DropResult, type ViewSpot } from "./api";
 import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
 import { CropModal, loadImage } from "./crop";
 import { logError, logTrace, timed } from "../../core/log";
@@ -467,9 +467,9 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			const el = activeDocument.elementFromPoint(x, y);
 			const wrapper = el?.closest(".canvas-wrapper");
 			if (!wrapper) return null;
-			for (const leaf of app.workspace.getLeavesOfType("canvas")) {
-				const canvas = (leaf.view as CanvasViewLike).canvas;
-				if (!canvas || canvas.wrapperEl !== wrapper) continue;
+			// (The canvases of the panels too: they are not among the workspace's tabs.)
+			for (const canvas of ctx.canvases()) {
+				if (canvas.wrapperEl !== wrapper) continue;
 				syncCanvasRect(canvas);
 				let zone: Target["zone"] = null;
 				const z = el?.closest<HTMLElement>(".opc-note-blocks-zone");
@@ -694,6 +694,11 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				...drag,
 				move: (e: PointerEvent) => {
 					drag.move?.(e);
+					// Over another map: its own signs show.
+					if (activeDocument.body.hasClass("opc-card-carry")) {
+						hot = null;
+						return clear();
+					}
 					const kind = zoneAt(e.clientX, e.clientY);
 					hot = kind && zoneNode ? { kind, node: zoneNode } : null;
 					zones?.querySelectorAll(".opc-note-blocks-zone").forEach((z) => z.toggleClass("is-hot", (z as HTMLElement).dataset.zone === kind));
@@ -741,6 +746,95 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			});
 		});
 
+		/** Views drawn over a board that say nothing of blocks: a card there takes them as children, never the board hidden under it. */
+		const COVERS = ".opc-3d, .opc-fc, .opc-gp";
+		const coverSpot = (el: Element | null): ViewSpot | null | undefined => {
+			const cover = el?.closest<HTMLElement>(COVERS);
+			if (!el || !cover) return undefined;
+			const card = el.closest<HTMLElement>("[data-id]");
+			const canvas = ctx.canvases().find((c) => c.wrapperEl.contains(cover));
+			const node = card ? canvas?.nodes.get(card.dataset.id ?? "") : undefined;
+			const place = noteBlocksHost.place;
+			if (!canvas || !card || !node || !place || canvas.readonly || nodeType(node) === "group" || cover.hasClass("opc-fc")) return null;
+			return {
+				show: () => card.addClass("opc-note-blocks-over"),
+				hide: () => card.removeClass("opc-note-blocks-over"),
+				drop: (items) => items.map((it) => place(canvas, it, { kind: "child", node }, { x: node.x, y: node.y })).some((made) => made.length > 0),
+				at: { id: node.id, kind: "child" },
+			};
+		};
+
+		/** What is under a drag: its signs, and what a release there does. One for every kind of drag. */
+		const aimer = (): BlockAim & { readonly zoned: boolean } => {
+			let spot: ViewSpot | null = null;
+			let zones: HTMLElement | null = null;
+			let zoneNode: CanvasNodeLike | null = null;
+			const noZones = () => {
+				zones?.remove();
+				zones = null;
+				zoneNode = null;
+			};
+			const showZones = (target: Target, x: number, y: number) => {
+				const card = ctx.settings.dropZones ? cardAt(target.canvas, target.pos) : null;
+				if (card === zoneNode && (card || !zones)) return;
+				// Leaving the card towards one of its targets keeps them.
+				if (!card && nearZones(zones, zoneNode, x, y)) return;
+				noZones();
+				if (!card) return;
+				zoneNode = card;
+				zones = renderZones(target.canvas, card);
+			};
+			const boardSpot = (target: Target): ViewSpot => ({
+				show: () => {},
+				hide: () => {},
+				drop: (items) => {
+					let prev = items[0] ? dropTree(target, items[0]) : null;
+					if (!prev) return false;
+					// Several blocks: each one below the one before (its sibling in a map).
+					for (const item of items.slice(1)) prev = dropTree({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, item) ?? prev;
+					return true;
+				},
+				result: "canvas",
+				...(target.zone ? { at: { id: target.zone.node.id, kind: target.zone.kind } } : {}),
+			});
+			const find = (x: number, y: number): { spot: ViewSpot | null; board: Target | null } => {
+				const view = viewSpotAt(x, y);
+				if (view) return { spot: view, board: null };
+				const over = coverSpot(activeDocument.elementFromPoint(x, y));
+				if (over !== undefined) return { spot: over, board: null };
+				const board = targetAt(x, y, zones);
+				return { spot: board && boardSpot(board), board };
+			};
+			return {
+				get zoned() {
+					return !!zones;
+				},
+				move: (x, y) => {
+					spot?.hide();
+					const found = find(x, y);
+					spot = found.spot;
+					if (found.board) {
+						zones?.querySelectorAll(".opc-note-blocks-zone").forEach((z) => z.toggleClass("is-hot", !!found.board?.zone && (z as HTMLElement).dataset.zone === found.board.zone.kind));
+						if (!found.board.zone) showZones(found.board, x, y);
+					} else noZones();
+					spot?.show();
+					return spot;
+				},
+				take: (x, y) => {
+					spot?.hide();
+					spot = null;
+					const found = find(x, y).spot;
+					noZones();
+					return found;
+				},
+				clear: () => {
+					spot?.hide();
+					spot = null;
+					noZones();
+				},
+			};
+		};
+
 		const startDrag = (block: Block, source: MarkdownView | null, x: number, y: number, pointerId: number | null, report?: (where: DropResult) => void, more: readonly string[] = []) => {
 			const doc = activeDocument;
 			// Moved instead of copied (setting): the block leaves its note once it landed.
@@ -758,27 +852,13 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			// Where the block would go in a note: a line between the blocks.
 			const line = doc.body.createDiv({ cls: "opc-note-blocks-line" });
 			line.hide();
-			let viewSpot: ViewSpot | null = null;
+			const aim = aimer();
 			const ghost = doc.body.createDiv({ cls: "opc-note-blocks-ghost" });
 			ghost.setText(block.text.length > 240 ? `${block.text.slice(0, 240)}…` : block.text);
 			if (more.length) ghost.createDiv({ cls: "opc-note-blocks-count", text: String(more.length + 1) });
-			let zones: HTMLElement | null = null;
-			let zoneNode: CanvasNodeLike | null = null;
 			let last = { x, y };
 			doc.body.addClass("opc-note-blocks-dragging");
 			doc.getSelection()?.removeAllRanges();
-
-			const showZones = (target: Target | null, mx: number, my: number) => {
-				const card = ctx.settings.dropZones && target ? cardAt(target.canvas, target.pos) : null;
-				if (card === zoneNode && (card || !zones)) return;
-				// Leaving the card towards one of its targets keeps them.
-				if (!card && target && nearZones(zones, zoneNode, mx, my)) return;
-				zones?.remove();
-				zones = null;
-				zoneNode = card;
-				if (!card || !target) return;
-				zones = renderZones(target.canvas, card);
-			};
 
 			const move = (mx: number, my: number) => {
 				last = { x: mx, y: my };
@@ -786,25 +866,12 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				ghost.style.transform = `translate(${mx}px, ${my}px) translate(-50%, calc(-100% - 28px)) scale(var(--opc-drag-scale, 1))`;
 				const intoDrawer = (!!source || toDrawer) && drawerHost.isOver(mx, my);
 				ghost.toggleClass("is-over-drawer", intoDrawer);
-				// Over the grid or the columns: their own guides.
-				viewSpot?.hide();
-				viewSpot = intoDrawer ? null : viewSpotAt(mx, my);
-				if (viewSpot) {
-					viewSpot.show();
-					zones?.remove();
-					zones = null;
-					zoneNode = null;
-					line.hide();
-					ghost.toggleClass("is-over-canvas", true);
-					return;
-				}
-				const spot = intoDrawer ? null : noteSpotAt(notes(), mx, my);
-				showLine(spot);
-				const target = targetAt(mx, my, zones);
-				ghost.toggleClass("is-over-canvas", !!target);
-				ghost.toggleClass("is-compact", !!zones);
-				zones?.querySelectorAll(".opc-note-blocks-zone").forEach((z) => z.toggleClass("is-hot", !!target?.zone && (z as HTMLElement).dataset.zone === target.zone.kind));
-				if (!target?.zone) showZones(target, mx, my);
+				// Over the grid, the columns…: their own guides; on a board, the child and sibling targets.
+				if (intoDrawer) aim.clear();
+				const spot = intoDrawer ? null : aim.move(mx, my);
+				showLine(spot || intoDrawer ? null : noteSpotAt(notes(), mx, my));
+				ghost.toggleClass("is-over-canvas", !!spot);
+				ghost.toggleClass("is-compact", aim.zoned);
 			};
 
 			const showLine = (spot: NoteSpot | null) => {
@@ -819,28 +886,15 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			};
 
 			const finish = (drop: boolean) => {
+				const into = drop && (!!source || toDrawer) && drawerHost.isOver(last.x, last.y);
+				const landed = drop && !into ? aim.take(last.x, last.y) : null;
 				cleanup();
 				if (!drop) return done(null);
-				if ((source || toDrawer) && drawerHost.isOver(last.x, last.y)) {
-					zones?.remove();
+				if (into) {
 					for (const text of [block.text, ...more]) drawerHost.add(text, last.x, last.y);
 					return done("drawer");
 				}
-				const items = itemsOf([block.text, ...more]);
-				const view = viewSpotAt(last.x, last.y);
-				if (view) {
-					zones?.remove();
-					return done(view.drop(items) ? (view.result ?? "view") : null);
-				}
-				const target = targetAt(last.x, last.y, zones);
-				zones?.remove();
-				if (target) {
-					let prev = dropTree(target, items[0]!);
-					if (!prev) return done(null);
-					// Several blocks: each one below the one before (its sibling in a map).
-					for (const item of items.slice(1)) prev = dropTree({ canvas: target.canvas, pos: target.pos, zone: { kind: "sibling", node: prev } }, item) ?? prev;
-					return done("canvas");
-				}
+				if (landed) return done(landed.drop(itemsOf([block.text, ...more])) ? (landed.result ?? "view") : null);
 				const spot = noteSpotAt(notes(), last.x, last.y);
 				if (spot) {
 					// Inserted at the same place from the last one up, so they keep their order.
@@ -892,16 +946,13 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				win.removeEventListener("mouseup", swallow, true);
 				ghost.remove();
 				line.remove();
-				viewSpot?.hide();
+				aim.clear();
 				doc.body.removeClass("opc-note-blocks-dragging");
 				active = null;
 				// The click that ends a mouse drag must not move the editor's cursor.
 				win.setTimeout(() => (suppressClickUntil = 0), 0);
 			};
-			active = () => {
-				zones?.remove();
-				cleanup();
-			};
+			active = cleanup;
 			suppressClickUntil = Date.now() + 60_000;
 			// Show what is being moved in the note (selecting would open the keyboard on touch).
 			if (source && (pointerId === null || !isTouch)) source.editor.setSelection({ line: block.from, ch: 0 }, { line: block.to, ch: source.editor.getLine(block.to).length });
@@ -926,6 +977,8 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 			startDrag({ from: -1, to: -1, text: texts[0]! }, null, x, y, pointerId, done, texts.slice(1));
 		};
 		ctx.register(() => (noteBlocksHost.drag = null));
+		noteBlocksHost.aim = aimer;
+		ctx.register(() => (noteBlocksHost.aim = null));
 		// The grid and the columns make dropped cards the same way.
 		noteBlocksHost.place = (canvas, item, at, pos) => {
 			const made: CanvasNodeLike[] = [];

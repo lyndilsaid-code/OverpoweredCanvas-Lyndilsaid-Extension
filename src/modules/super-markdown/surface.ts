@@ -11,6 +11,8 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { viewTargets, type ViewSpot } from "../note-blocks/api";
+import { cardCarryHost } from "../../core/card-carry";
 import { PalmGuard } from "../../ui/palm-guard";
 import { penSamples } from "../../core/pen-samples";
 import { openMapPeek } from "./map-peek";
@@ -36,7 +38,7 @@ import { editable, joinDown, joinUp, neighbour, onFirstLine, onLastLine, splitAt
 import { flowParts } from "./paragraph";
 import { outlineFacts, presetLook, TEXT_PRESETS, type OutlineFacts, type PresetLook, type TextPreset } from "./presets";
 import { readNotes, removeNote, shownText, writeNote, type NoteAnchor } from "./notes";
-import { canDrop, changeLevel, indentUnit, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
+import { canDrop, changeLevel, indentUnit, insertItems, itemsOfLines, moveBlocks, roots, siblingOf, subtreeEnd, appendToLine, type DropWhere } from "./outline-edit";
 import { inPolygon } from "../../geometry/ink";
 import { LEVEL_COLORS, levels, zoomBlocks, zoomLevels, symbolShape, symbolWidth, type ColorScope, type LevelInfo } from "./hierarchy";
 import { CONV_KINDS, DEFAULT_STYLES, LOOK_KINDS, REST_MODES, allNodes, convTree, cellKey, boxMarkdown, canvasToLines, convCanvas, convRanges, roomRanges, isRoom, layoutConv, mermaidOf, rangeFor, styleOf, type Conv, type ConvKind, type ConvStyle, type BoxShape, type LineStyle, type RestMode, type ConvRange, type ConvTarget, type LookKind } from "./convert";
@@ -519,6 +521,7 @@ export class MdSurface {
 		this.selHandles = [handle("start"), handle("end")];
 		this.dropLine = this.el.createDiv({ cls: "opc-smd-dropline" });
 		this.ghost = this.el.createDiv({ cls: "opc-smd-ghost" });
+		viewTargets.add(this.spotOf);
 		this.unwatchWindows = watchWindows(this.el);
 		this.desk.addEventListener("scroll", this.onOwnScroll);
 		this.el.addEventListener("scroll", this.onOwnScroll);
@@ -588,6 +591,7 @@ export class MdSurface {
 
 	destroy(): void {
 		this.destroyed = true;
+		viewTargets.delete(this.spotOf);
 		this.offBar?.();
 		this.guard.destroy();
 		cancelAnimationFrame(this.selScroll);
@@ -2668,6 +2672,17 @@ export class MdSurface {
 		this.el.addClass("is-dragging");
 		for (const i of moving) this.views[i]?.el.addClass("is-moving-block");
 		this.updateDrag(g.x, g.y);
+		cardCarryHost.begin?.(
+			{ root: this.el, name: (first?.body ?? "").split("\n")[0]!.slice(0, 60), items: () => itemsOfLines(this.text, this.blocks, moving) },
+			{
+				el: this.el,
+				pointerId: id,
+				away: () => {
+					this.ghost.removeClass("is-shown");
+					this.dropLine.removeClass("is-shown");
+				},
+			},
+		);
 	}
 
 	private readonly onMove = (e: PointerEvent): void => {
@@ -3290,6 +3305,7 @@ export class MdSurface {
 		}
 		g.drop = null;
 		this.dropLine.removeClass("is-shown");
+		this.ghost.addClass("is-shown");
 		if (!r || t < 0) return;
 		const em = this.em() * this.cam.z;
 		let where: DropWhere = (vy - r.y) / Math.max(1, r.h) < 0.3 ? "before" : vx - r.x > 2.5 * em && canDrop(this.blocks, g.moving, t, "child") ? "child" : "after";
@@ -3298,6 +3314,12 @@ export class MdSurface {
 			if (!canDrop(this.blocks, g.moving, t, where)) return;
 		}
 		g.drop = { target: t, where };
+		this.showDropLine(t, r, where);
+	}
+
+	/** The line where something dropped goes: before, after or under a block. */
+	private showDropLine(t: number, r: { x: number; y: number; w: number; h: number }, where: DropWhere): void {
+		const em = this.em() * this.cam.z;
 		this.views[t]?.el.addClass("is-drop-target");
 		const indent = where === "child" ? ITEM_INDENT * em : 0;
 		this.dropLine.style.left = `${r.x + indent}px`;
@@ -3306,6 +3328,36 @@ export class MdSurface {
 		this.dropLine.dataset.label = this.host.t(where === "child" ? "superMd.drop.child" : where === "before" ? "superMd.drop.before" : "superMd.drop.after");
 		this.dropLine.addClass("is-shown");
 	}
+
+	private hideDropLine(): void {
+		this.dropLine.removeClass("is-shown");
+		for (const v of this.views) v?.el.removeClass("is-drop-target");
+	}
+
+	/** Blocks, drawer entries and cards of a map dragged over the page: they become lines of its outline, the ones under them indented. */
+	private readonly spotOf = (x: number, y: number): ViewSpot | null => {
+		const hit = this.el.ownerDocument.elementFromPoint(x, y);
+		if (this.destroyed || !hit || !this.el.contains(hit)) return null;
+		const base = this.el.getBoundingClientRect();
+		const [vx, vy] = [x - base.left, y - base.top];
+		const t = hit.closest(".opc-smd-sheet") ? this.blockAtView(vx, vy) : -1;
+		const r = t >= 0 ? this.blockRect(t) : null;
+		const b = this.blocks[t];
+		// (A note with nothing in it yet takes them too.)
+		if ((!r || !b) && this.blocks.length) return { show: () => {}, hide: () => {}, drop: () => false, result: "note" };
+		const deep = b?.kind === "item" || b?.kind === "heading";
+		const where: DropWhere = !r ? "after" : (vy - r.y) / Math.max(1, r.h) < 0.3 ? "before" : deep && vx - r.x > 2.5 * this.em() * this.cam.z ? "child" : "after";
+		return {
+			show: () => r && this.showDropLine(t, r, where),
+			hide: () => this.hideDropLine(),
+			drop: (items) => {
+				this.hideDropLine();
+				this.commitEdit();
+				return this.applyNote(insertItems(this.text, this.blocks, t, where, items), []);
+			},
+			result: "note",
+		};
+	};
 
 	private finishDrag(keep: boolean): void {
 		const g = this.gesture;

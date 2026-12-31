@@ -1,3 +1,4 @@
+import { cardCarryHost } from "../../core/card-carry";
 import { levelLayout } from "./level-layout";
 import { canvasModes, numberIn } from "../../core/canvas-modes";
 import { inPanel } from "../../core/panel-leaf";
@@ -361,6 +362,8 @@ interface Drag {
 	/** Over another pane of the same note: that pane, and what a release there does. */
 	other?: TocView | null;
 	cross?: (() => void) | null;
+	/** Only out to another map: here the cells arrange themselves. */
+	out?: boolean;
 }
 
 /**
@@ -409,6 +412,17 @@ const tocViews = (() => {
 		},
 	};
 })();
+
+/** The grids inside another view (a sheet of the grid pages, a column): cards dragged in find their places too. */
+const embedded = new Set<TocView>();
+/** Where cards dragged over (x, y) land in such a grid; null: none there, or one that only shows. */
+export function embeddedSpot(x: number, y: number): ViewSpot | null {
+	for (const view of embedded) {
+		const spot = view.takesDrops() ? view.spotAt(x, y) : null;
+		if (spot) return spot;
+	}
+	return null;
+}
 
 export class TocView {
 	private readonly options: () => TocOptions;
@@ -531,6 +545,7 @@ export class TocView {
 		this.faces = new CardFaces(app, ctx, canvas);
 		this.el = (embed?.parent ?? canvas.wrapperEl).createDiv({ cls: "opc-toc", attr: { dir: "ltr" } });
 		this.el.toggleClass("is-embedded", !!embed);
+		if (embed) embedded.add(this);
 		this.el.toggleClass("is-zoom-grid", kind === "zoom");
 		this.zoomInto = new ZoomInto(canvas, this.el, ".opc-toc-card[data-id]");
 		// The frames scroll and zoom inside a clip of their own, so a cell dragged out of a pane can
@@ -597,6 +612,7 @@ export class TocView {
 	private offBar: (() => void) | undefined;
 
 	destroy(): void {
+		embedded.delete(this);
 		this.offBar?.();
 		this.fingerWin.removeEventListener("pointerdown", this.onFingerDown, true);
 		this.fingerWin.removeEventListener("pointermove", this.onFingerMove, true);
@@ -2480,7 +2496,8 @@ export class TocView {
 		const name = cell || gripEl ? null : (target.closest<HTMLElement>(".opc-toc-name, .opc-toc-name-icon")?.dataset.group ?? null);
 		// The lasso is on: a drag draws it, a tap picks a cell (or clears the picks).
 		// A press on a picked cell: a drag moves all the picked cells (where the arrangement can move).
-		const many = this.selecting && free && !!cell && this.picked.has(cell) ? [...this.picked].filter((id) => !isSep(id)) : undefined;
+		// (A grid that arranges itself moves nothing: there the picked cells can only go out to another map.)
+		const many = this.selecting && (free || !!cardCarryHost.begin) && !!cell && this.picked.has(cell) ? [...this.picked].filter((id) => !isSep(id)) : undefined;
 		const lasso = this.selecting && !many && !open && !up;
 		if (lasso && this.embed) return this.embed.lasso(evt);
 		if (lasso) moving = null;
@@ -2679,7 +2696,7 @@ export class TocView {
 		const name = first ? plainTitle(nodeText(first.getData())) : "";
 		ghost.createSpan({ cls: "opc-toc-ghost-label", text: name.length > 28 ? `${name.slice(0, 27)}…` : name || "…" });
 		source.addClass("is-dragged");
-		this.drag = { moving, ghost, dx: 0, dy: 0, drop: null, ...(many ? { many } : {}) };
+		this.drag = { moving, ghost, dx: 0, dy: 0, drop: null, ...(many ? { many } : {}), ...(this.el.hasClass("is-free") ? {} : { out: true }) };
 		this.el.addClass("is-dragging-cell");
 		if (many && many.length > 1) {
 			// The picked cells go together: a badge says how many.
@@ -2687,6 +2704,20 @@ export class TocView {
 			for (const id of many) this.sheet.querySelector(`.opc-toc-cell[data-id="${CSS.escape(id)}"]`)?.addClass("is-dragged");
 		}
 		this.positionGhost(x - root.left, y - root.top);
+		const { drag, press } = this;
+		if (press)
+			cardCarryHost.begin?.(
+				{ canvas: this.canvas, ids: this.draggedCells(drag) },
+				{
+					el: this.el,
+					pointerId: press.id,
+					away: () => {
+						this.guide.hide();
+						this.dropIcons.hide();
+						drag.other?.hideGuide();
+					},
+				},
+			);
 	}
 
 	private positionGhost(x: number, y: number): void {
@@ -2700,6 +2731,7 @@ export class TocView {
 		if (!d) return;
 		const root = this.el.getBoundingClientRect();
 		this.positionGhost(x - root.left, y - root.top);
+		if (d.out) return;
 		// Over another pane of the same note: that pane says where the cells would land.
 		const other = this.paneAt?.(x, y, this) ?? null;
 		if (d.other && d.other !== other) d.other.hideGuide();
@@ -3208,6 +3240,7 @@ export class TocView {
 	private endDrag(): void {
 		const d = this.drag;
 		this.cancelDrag();
+		if (d?.out) return;
 		if (d?.other) {
 			d.cross?.();
 			// The cells left this grid: draw it again now (the board's events follow).
@@ -3373,6 +3406,10 @@ export class TocView {
 
 	// ---------- blocks dragged in from a note or the drawer ----------
 
+	takesDrops(): boolean {
+		return this.el.isConnected && this.editable() && !this.locked();
+	}
+
 	/** Where blocks dragged over (x, y) would land: into a card's frame, or a place in the grid. */
 	spotAt(x: number, y: number): ViewSpot | null {
 		const hit = this.el.doc.elementFromPoint(x, y);
@@ -3394,6 +3431,7 @@ export class TocView {
 					branch.removeClass("is-drop-target");
 					return this.dropItems(items, parent, null);
 				},
+				at: { id: parent, kind: "child" },
 			};
 		}
 		if (hit.closest(".opc-toc-trail-panel")) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
@@ -3419,6 +3457,7 @@ export class TocView {
 				this.dropIcons.hide();
 				return this.dropItems(items, into, drop);
 			},
+			...(into ? { at: { id: into, kind: "child" as const } } : {}),
 		};
 	}
 
@@ -4716,7 +4755,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 				const spot = view.spotAt(x, y);
 				if (spot) return spot;
 			}
-		return null;
+		return embeddedSpot(x, y);
 	};
 	viewTargets.add(target);
 	ctx.register(() => viewTargets.delete(target));
