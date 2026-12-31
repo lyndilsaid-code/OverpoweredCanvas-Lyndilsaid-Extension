@@ -1129,6 +1129,30 @@ body.opc-mod-reader .opc-flow-edge {
 body.opc-mod-reader .opc-pdf-text.is-flow .is-bold {
 	font-weight: 700;
 }
+body.opc-mod-reader .opc-pdf-text.is-flow .is-italic {
+	font-style: italic;
+}
+/* Raised and lowered letters do not push the lines apart. */
+body.opc-mod-reader .opc-pdf-text.is-flow :is(.is-raised, .is-lowered) {
+	position: relative;
+	font-size: 0.68em;
+	line-height: 0;
+	top: -0.5em;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow .is-lowered {
+	top: 0.25em;
+}
+/* A sentence cut by the end of the page: less room before the rest of it. */
+body.opc-mod-reader .opc-pdf-text.is-flow:has(> .is-on) {
+	padding-bottom: 4px;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow > .is-on {
+	margin-bottom: 0.2em;
+	text-align-last: var(--opc-flow-align);
+}
+body.opc-mod-reader .opc-pdf-text.is-flow:has(> .is-from) {
+	padding-top: 4px;
+}
 body.opc-mod-reader .opc-flow-figure {
 	position: relative;
 	margin: 0.8em auto;
