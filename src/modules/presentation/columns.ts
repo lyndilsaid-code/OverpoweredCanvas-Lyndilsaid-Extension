@@ -13,8 +13,7 @@ import type { ViewState } from "../../ui/palm-guard";
 import { CardFaces, unscale } from "./card-face";
 import { barButtonsHost } from "../bar-buttons/api";
 import { plainTitle } from "../../ui/title-text";
-import type { ModelSplit } from "../space-3d/model";
-import { COLUMN_WAYS, drawGridParts, EXTRA_WAYS, gridParts, gridScale, threes, WAY_ICONS, type ColumnWay } from "./column-grid";
+import { COLUMN_WAYS, ColumnGrids, EXTRA_WAYS, threes, WAY_ICONS, type ColumnWay } from "./column-grid";
 import { ColumnStudy } from "./column-study";
 import { DropZones, dropKind, type DropKind } from "./column-drop";
 import { studyHost } from "./study-host";
@@ -50,6 +49,8 @@ export interface ColumnOptions {
 	gridSign: boolean;
 	/** How the levels are built: in a line, the last as a grid… */
 	ways: ColumnWay;
+	/** In a grid the cards are its cells; off: each card with its own box inside its cell. */
+	cells: boolean;
 }
 
 /** A tool of the column view: drawing, the highlighter, the text color tool. */
@@ -79,8 +80,8 @@ export interface ColumnHost {
 	flip(): void;
 	/** The card a card hangs from on the map (null: a root). */
 	parentOf(id: string): string | null;
-	/** How the Grid mode arranges a card's children (three a column when never arranged there). */
-	arrangement(id: string, kids: readonly string[]): ModelSplit | null;
+	/** The page of the map a card is on. */
+	pageOf(id: string): string;
 	/** The children of any card, in order (the map is read once, for a whole drawing). */
 	childrenOf(near: string): (id: string) => string[];
 	/** Every card from `start` down (null: the whole map of the card `near`), mothers before their children. */
@@ -92,7 +93,7 @@ export interface ColumnHost {
 	/** The cards under `id`, at any depth. */
 	below(id: string): string[];
 	/** One of the view's own options was changed in its bar. */
-	setOption(change: Partial<Pick<ColumnOptions, "bright" | "gridSign" | "ways">>): void;
+	setOption(change: Partial<Pick<ColumnOptions, "bright" | "gridSign" | "ways" | "cells">>): void;
 	/** Your own colors (shared with the grid). */
 	palette(): readonly string[];
 	/** Keeps a color picked among your own colors. */
@@ -125,8 +126,7 @@ const MIN_CARD = 40;
 const KEY_STEP = 10;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
-/** A grid brought whole into view: no smaller than this, with this room (px) round it. */
-const LEAST_FIT = 0.35;
+/** Room (px) left round a grid brought into view. */
 const FIT_MARGIN = 56;
 /** Names of children written in a cell; the rest is a number. */
 const MOST_NAMES = 8;
@@ -144,8 +144,8 @@ interface Placed {
 	column: HTMLElement;
 	/** The level shown as a grid. */
 	grid: HTMLElement | null;
-	/** How large that grid is drawn. */
-	scale: number;
+	/** The mother whose grid it is. */
+	mother: string;
 	/** The card the column is centered on (the way to the current card), if any. */
 	card: HTMLElement | null;
 	/** Width the next column is shifted by: the active card's in actual size, else the column's. */
@@ -180,7 +180,7 @@ export class ColumnView {
 	/** Extra vertical shift of each column, from dragging it (px at zoom 1). */
 	private shifts: number[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
-	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean; carried: string | null } | null = null;
+	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean; carried: string | null; title?: string } | null = null;
 	private pinch: { dist: number; zoom: number } | null = null;
 	/** The last tap on a card, for a second tap that edits it. */
 	private lastTap = { id: "", at: 0 };
@@ -207,18 +207,25 @@ export class ColumnView {
 	/** The lasso is on: taps pick cards, a drag draws a loop around cards to pick them. */
 	private picking = false;
 	private readonly picked = new Set<string>();
+	private dressing: { current: string; path: string[]; editable: boolean; names: ((id: string) => string[]) | null } | null = null;
+	private cardWidth = 340;
 	private lasso: { points: { x: number; y: number }[]; svg: SVGSVGElement; line: SVGPolylineElement } | null = null;
 	private longPress = 0;
 	/** When a card menu last opened (a long press may also fire a context menu). */
 	private menuAt = 0;
 	/** The mothers whose children are shown as a grid, until the sign is pressed again. */
 	private readonly asGrid = new Set<string>();
-	/** With a grid in sight the view holds all of it, until it is moved or zoomed by hand. */
+	/** With a grid in sight the view is on it (the zoom stays), until it is moved by hand. */
 	private fit = false;
-	/** The zoom before the first grid came, for when there is none again. */
-	private zoomBefore: number | null = null;
-	/** Zoomed by hand: going from card to card keeps that zoom. */
-	private handZoom = false;
+	/** The next card opened comes to the middle itself, not its children's grid (a grid's title was tapped). */
+	private aimCard = false;
+	/** How each level was last shown, by its mother: once in a line, a card of it tapped leaves it so. */
+	private shownAs = new Map<string, "line" | "grid">();
+	/** The grids, each the Grid mode's own, over the columns. */
+	private readonly grids: ColumnGrids;
+	private layoutFrame = 0;
+	/** Fingers on the view, also on a grid (which keeps the first one to itself). */
+	private readonly touches = new Map<number, { x: number; y: number }>();
 	/** The way the levels were last built. */
 	private shownWay: ColumnWay | null = null;
 	/** The list of ways, while it is open. */
@@ -244,6 +251,32 @@ export class ColumnView {
 		this.zoomEl = this.el.createDiv({ cls: "opc-columns-zoom" });
 		// The root is always on the left, as the arrows expect; card text keeps its own direction.
 		this.track = this.zoomEl.createDiv({ cls: "opc-columns-track", attr: { dir: "ltr" } });
+		this.grids = new ColumnGrids(app, ctx, canvas, this.el, {
+			page: (mother) => this.host.pageOf(mother),
+			zoom: () => this.view.zoom,
+			options: () => ({ ...this.host.options(), actualSize: this.host.options().actualSize || this.forcedActual, width: this.cardWidth }),
+			drawn: () => this.queueLayout(),
+			pan: (dx, dy) => {
+				this.fit = false;
+				this.el.addClass("is-moved");
+				this.el.removeClass("is-settling");
+				this.view = { ...this.view, x: this.view.x + dx, y: this.view.y + dy };
+				this.applyView();
+			},
+			title: (evt, mother) => {
+				this.onDown(evt);
+				if (this.press) this.press.title = mother;
+			},
+			cell: (cell, card, id, filled) => this.dressCell(cell, card, id, filled),
+			tap: (id, twice) => {
+				if (!id) return this.recenter();
+				if (twice) return this.edit(id);
+				if (id === this.last?.current) return this.recenter();
+				this.host.open(id);
+			},
+			tools: () => this.renderTools(),
+		});
+		for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) this.el.addEventListener(type, this.onEarly, true);
 		this.el.addEventListener("pointerdown", this.onDown);
 		this.el.addEventListener("pointermove", this.onMove);
 		this.el.addEventListener("pointerup", this.onUp);
@@ -255,6 +288,22 @@ export class ColumnView {
 		this.el.addEventListener("pointerup", release, true);
 		this.el.addEventListener("pointercancel", release, true);
 		this.toolsEl = this.el.createDiv({ cls: "opc-columns-tools", attr: { role: "toolbar" } });
+		this.toolsEl.addEventListener("pointerdown", () => {
+			this.toolsPressed = true;
+			this.toolsLate = false;
+			const win = this.el.win;
+			const free = () => {
+				win.removeEventListener("pointerup", free, true);
+				win.removeEventListener("pointercancel", free, true);
+				// After the click that this release makes.
+				win.setTimeout(() => {
+					this.toolsPressed = false;
+					if (this.toolsLate && this.el.isConnected) this.renderTools();
+				}, 60);
+			};
+			win.addEventListener("pointerup", free, true);
+			win.addEventListener("pointercancel", free, true);
+		}, true);
 		this.offBar = barButtonsHost.viewBar?.(this.toolsEl, "columns");
 		// The view's own size (window, split, a tablet turned): the columns stay centered.
 		this.resizer = new ResizeObserver(() => {
@@ -275,7 +324,7 @@ export class ColumnView {
 		if (this.shownWay !== null && this.shownWay !== way) {
 			// Built in another way: seen from the start.
 			keep = false;
-			this.handZoom = false;
+			this.shownAs.clear();
 		}
 		this.shownWay = way;
 		this.component.unload();
@@ -287,6 +336,7 @@ export class ColumnView {
 		// A column never takes more than about three quarters of the view (phones), so the next shows.
 		const room = this.el.clientWidth ? Math.max(160, Math.round(this.el.clientWidth * 0.72)) : asked.width;
 		const opts = { ...asked, width: Math.min(asked.width, room) };
+		this.cardWidth = opts.width;
 		this.vertical = opts.vertical;
 		this.actualLevels = opts.actualSize;
 		this.el.toggleClass("is-vertical", opts.vertical);
@@ -296,13 +346,15 @@ export class ColumnView {
 		const canvasFont = this.faces.canvasFontSize();
 		const columnFont = opts.fontSize > 0 ? opts.fontSize : canvasFont;
 		this.el.setCssProps({ "--opc-columns-font-size": `${columnFont}px`, "--opc-columns-width": `${opts.width}px`, "--opc-columns-max-height": opts.maxHeight ? `${opts.maxHeight}px` : "none" });
-		this.renderTools();
 		const editable = this.host.editable() && !this.study;
 		const onPath = new Set(path);
 		const pending: Promise<void>[] = [];
 		this.placed = [];
 		this.middle = -1;
 		const childrenOf = way === "next" || way === "names" ? this.host.childrenOf(current) : () => [];
+		this.dressing = { current, path, editable, names: way === "names" && !this.study ? childrenOf : null };
+		const gridded = new Map<string, HTMLElement>();
+		const shownAs = new Map<string, "line" | "grid">();
 		columns.forEach((column, level) => {
 			const columnEl = this.track.createDiv({ cls: "opc-columns-column" });
 			let activeCard: HTMLElement | null = null;
@@ -312,12 +364,7 @@ export class ColumnView {
 				const node = this.canvas.nodes.get(id);
 				if (!node) return;
 				const card = holder.createDiv({ cls: "opc-columns-card", attr: { dir: "auto", "data-id": id } });
-				card.toggleClass("is-current", id === current);
-				card.toggleClass("is-path", onPath.has(id) && id !== current);
-				card.toggleClass("is-child", !column.active);
-				card.toggleClass("is-mother", id === path[path.length - 2]);
 				card.toggleClass("is-group", nodeType(node) === "group");
-				card.toggleClass("is-editable", nodeType(node) === "text");
 				if (id === column.active) activeCard = card;
 				if (id === current) this.middle = this.placed.length;
 				// A group is its name: at its size on the board it would be a big empty box.
@@ -325,34 +372,23 @@ export class ColumnView {
 				const width = actual ? node.width * unscale(this.ctx, node) : opts.width;
 				const filled = this.faces.fill(card, node, { actual: opts.actualSize, font: columnFont, canvasFont }, this.component);
 				if (filled) pending.push(filled);
-				if (this.study) this.veil(card, id, id === current, filled ?? null);
-				if (id === current && editable) this.addButtons(card, path.length > 1);
+				this.dress(card, id, !column.active, filled ?? null);
 				if (id === current && editable && actual) this.addResizer(card, node);
 				widest = Math.max(widest, width);
 				if (id === column.active) activeWidth = width;
 			};
-			// The children of the card in hand, or its sisters while it is one of them, as a grid.
 			const mother = level ? columns[level - 1]!.active : "";
 			let grid: HTMLElement | null = null;
-			const signed = way === "line" && opts.gridSign && this.asGrid.has(mother) && (!column.active || column.active === current);
-			const scale = signed ? 1 : gridScale(way, level, columns.length - 1);
-			if (scale) {
-				grid = columnEl.createDiv({ cls: "opc-columns-grid" });
-				const name = this.nameOf(mother);
-				// Asked by the cards themselves: no title that gives a covered word away.
-				if (name && !this.study) grid.createDiv({ cls: "opc-columns-grid-name", text: name, attr: { dir: "auto" } });
-				drawGridParts(grid.createDiv({ cls: "opc-columns-grid-cells" }), gridParts(this.host.arrangement(mother, column.ids), column.ids), (cell, id) => {
-					draw(cell, id);
-					if (way === "names" && !this.study) this.drawNames(cell, childrenOf(id));
-				});
-				if (scale !== 1) {
-					grid.addClass("is-small");
-					grid.style.transform = `scale(${scale})`;
-				}
+			if (level && this.isGrid(way, opts.gridSign, mother, column.active, current, level === columns.length - 1)) {
+				// Its place among the levels; the grid itself, the Grid mode's own, lies over it.
+				grid = columnEl.createDiv({ cls: "opc-columns-grid", attr: { "data-mother": mother } });
+				gridded.set(mother, grid);
+				if (column.ids.includes(current)) this.middle = this.placed.length;
 			} else for (const id of column.ids) draw(columnEl, id);
+			if (level) shownAs.set(mother, grid ? "grid" : "line");
 			columnEl.toggleClass("has-grid", !!grid);
 			columnEl.setCssProps({ "--opc-column-width": `${widest}px` });
-			this.placed.push({ column: columnEl, card: activeCard, grid, scale: scale || 1, reach: opts.actualSize && activeWidth ? activeWidth : widest, width: widest });
+			this.placed.push({ column: columnEl, card: activeCard, grid, mother: grid ? mother : "", reach: opts.actualSize && activeWidth ? activeWidth : widest, width: widest });
 			// Beside the grid, once more, its cards that go on.
 			const further = way === "next" && grid ? column.ids.filter((id) => childrenOf(id).length) : [];
 			if (!further.length) return;
@@ -362,23 +398,24 @@ export class ColumnView {
 				const lineEl = beside.createDiv({ cls: "opc-columns-beside-line" });
 				for (const id of line) draw(lineEl, id);
 			}
-			this.placed.push({ column: next, card: null, grid: null, scale: 1, reach: widest, width: widest });
+			this.placed.push({ column: next, card: null, grid: null, mother: "", reach: widest, width: widest });
 		});
+		this.shownAs = shownAs;
+		this.grids.show([...gridded.keys()]);
+		// A grid brings its own buttons.
+		this.renderTools();
 		this.renderSign(way === "line" && opts.gridSign);
-		const grids = this.placed.some((p) => p.grid);
-		if (!grids) this.fit = false;
-		// The last grid went: the zoom from before it.
-		if (keep && (grids || this.zoomBefore === null)) {
+		if (!gridded.size) this.fit = false;
+		if (keep) {
 			const before = this.shifts;
 			this.shifts = this.placed.map((_, i) => before[i] ?? 0);
 		} else {
 			this.shifts = this.placed.map(() => 0);
 			this.el.removeClass("is-moved");
-			this.fit = grids;
-			if (grids) this.zoomBefore ??= this.view.zoom;
-			this.view = keepZoom(grids || this.handZoom ? this.view.zoom : (this.zoomBefore ?? this.view.zoom), this.size());
-			if (!grids) this.zoomBefore = null;
+			this.fit = gridded.size > 0 && !this.aimCard;
+			this.view = keepZoom(this.view.zoom, this.size());
 		}
+		this.aimCard = false;
 		this.markPicked();
 		this.study?.at(current);
 		if (opts.actualSize) this.settleSizes(columns);
@@ -417,12 +454,58 @@ export class ColumnView {
 		);
 	}
 
+	/** Is this level a grid? The last one, its cards not gone past; by the sign, in the usual way. */
+	private isGrid(way: ColumnWay, sign: boolean, mother: string, active: string, current: string, last: boolean): boolean {
+		if (way === "line") return sign && this.asGrid.has(mother) && (!active || active === current);
+		if (!last) return false;
+		// The card in hand has no children: its own level stays as it was shown.
+		return !active || this.shownAs.get(mother) !== "line";
+	}
+
+	/** What every card shows here, in a line or in a grid: where it is on the way, its buttons, its cover. */
+	private dress(card: HTMLElement, id: string, child: boolean, filled: Promise<void> | null): void {
+		const d = this.dressing;
+		const node = this.canvas.nodes.get(id);
+		if (!d || !node) return;
+		card.toggleClass("is-current", id === d.current);
+		card.toggleClass("is-path", d.path.includes(id) && id !== d.current);
+		card.toggleClass("is-child", child);
+		card.toggleClass("is-mother", id === d.path[d.path.length - 2]);
+		card.toggleClass("is-editable", nodeType(node) === "text");
+		if (this.study) this.veil(card, id, id === d.current, filled);
+		if (id === d.current && d.editable) this.addButtons(card, d.path.length > 1);
+	}
+
+	/** A cell of a grid drawn: its card dressed as the others, and the names of its children beside it. */
+	private dressCell(cell: HTMLElement, card: HTMLElement, id: string, filled: Promise<void> | null): void {
+		const d = this.dressing;
+		if (!d) return;
+		this.dress(card, id, !this.last?.columns.some((c) => c.active && c.ids.includes(id)), filled);
+		card.toggleClass("is-picked", this.picked.has(id));
+		if (d.names) this.drawNames(cell, d.names(id));
+	}
+
+	/** The card in hand as drawn in level `p`. */
+	private currentIn(p: Placed | undefined): HTMLElement | null {
+		return (p?.grid ? this.grids.element(p.mother) : p?.column)?.querySelector<HTMLElement>(".opc-columns-card.is-current") ?? null;
+	}
+
+	/** A grid drew again (an image came, a card moved): the levels take its size. */
+	private queueLayout(): void {
+		if (this.layoutFrame) return;
+		this.layoutFrame = this.el.win.requestAnimationFrame(() => {
+			this.layoutFrame = 0;
+			// A card dragged in a grid: the places offered at its ends make it grow, but nothing moves under the finger.
+			if (this.grids.dragging()) return;
+			this.layout(this.el.hasClass("is-settling"));
+		});
+	}
+
 	/** Columns back where the current card puts them (after dragging), keeping the zoom. */
 	recenter(): void {
 		this.el.removeClass("is-moved");
 		this.shifts = this.placed.map(() => 0);
 		this.fit = this.placed.some((p) => p.grid);
-		this.handZoom = false;
 		this.view = keepZoom(this.view.zoom, this.size());
 		this.layout(true);
 	}
@@ -434,10 +517,13 @@ export class ColumnView {
 		return plainTitle(n?.text ?? "") || data?.label || data?.url || (data?.file ?? "").replace(/^.*\//, "").replace(/\.[^.]+$/, "");
 	}
 
-	/** The names of a card's children, under it in its cell: a tap goes there. */
+	/** The names of a card's children, beside it in its cell: a tap goes there. */
 	private drawNames(cell: HTMLElement, kids: string[]): void {
 		if (!kids.length) return;
+		cell.addClass("has-names");
 		const list = cell.createDiv({ cls: "opc-columns-names" });
+		// (A press on a name is not a press on the cell, which would drag it.)
+		list.addEventListener("pointerdown", (e) => e.stopPropagation());
 		for (const id of kids.slice(0, MOST_NAMES)) list.createDiv({ cls: "opc-columns-name", text: this.nameOf(id) || "…", attr: { dir: "auto", "data-kid": id } });
 		if (kids.length > MOST_NAMES) list.createDiv({ cls: "opc-columns-name is-more", text: `+${kids.length - MOST_NAMES}` });
 	}
@@ -473,6 +559,20 @@ export class ColumnView {
 				e.preventDefault();
 				e.stopPropagation();
 				if (this.host.options().ways !== way) this.host.setOption({ ways: way });
+			});
+		}
+		if (this.grids.any() || now !== "line" || this.host.options().gridSign) {
+			box.createDiv({ cls: "opc-columns-ways-part", text: this.ctx.t("presentation.columns.ways.grid") });
+			const { cells } = this.host.options();
+			const b = box.createEl("button", { cls: "opc-columns-way", attr: { role: "switch", "aria-checked": String(cells), "data-option": "cells" } });
+			setIcon(b.createSpan({ cls: "opc-columns-way-icon" }), cells ? "square-check" : "square");
+			const text = b.createDiv({ cls: "opc-columns-way-text" });
+			text.createDiv({ cls: "opc-columns-way-name", text: this.ctx.t("presentation.columnCells.name") });
+			text.createDiv({ cls: "opc-columns-way-desc", text: this.ctx.t("presentation.columnCells.desc") });
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				this.host.setOption({ cells: !cells });
 			});
 		}
 		box.scrollTop = top;
@@ -615,7 +715,7 @@ export class ColumnView {
 					c.timer = this.el.win.setTimeout(() => this.aimCarry(), 220);
 				}, OPEN_MS);
 		}
-		for (const el of Array.from(this.track.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
+		for (const el of Array.from(this.el.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
 		const to = c.ghost.querySelector<HTMLElement>(".opc-columns-ghost-to")!;
 		if (!able) {
 			c.spot = null;
@@ -632,7 +732,7 @@ export class ColumnView {
 	}
 
 	private markCarried(): void {
-		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-carried", !!this.carry?.ids.includes(card.dataset.id!));
+		for (const card of Array.from(this.el.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-carried", !!this.carry?.ids.includes(card.dataset.id!));
 	}
 
 	/** Let go: the cards go where the light is; elsewhere all stays, back where the drag began. */
@@ -647,7 +747,7 @@ export class ColumnView {
 		this.zones.clear();
 		this.el.removeClass("is-carrying");
 		this.markCarried();
-		for (const el of Array.from(this.track.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
+		for (const el of Array.from(this.el.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
 		if (drop && c.spot) {
 			if (this.host.move(c.ids, c.spot.id, c.spot.kind)) {
 				if (this.picking) {
@@ -692,7 +792,6 @@ export class ColumnView {
 				e.stopPropagation();
 				if (grid) this.asGrid.delete(mother);
 				else this.asGrid.add(mother);
-				this.handZoom = false;
 				this.redraw();
 			});
 		}
@@ -705,7 +804,7 @@ export class ColumnView {
 
 	/** Draws the ink of the cards again (strokes added, erased or moved), nothing else. */
 	refreshInk(): void {
-		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card.is-actual"))) {
+		for (const card of Array.from(this.el.querySelectorAll<HTMLElement>(".opc-columns-card.is-actual"))) {
 			const node = card.dataset.id ? this.canvas.nodes.get(card.dataset.id) : undefined;
 			if (!node) continue;
 			card.querySelector(".opc-columns-ink")?.remove();
@@ -728,8 +827,13 @@ export class ColumnView {
 
 	// ---------- tools and new cards ----------
 
+	private toolsPressed = false;
+	private toolsLate = false;
+
 	/** The tool buttons at the side of the view (drawing, highlighter, text color). */
 	private renderTools(): void {
+		// A button is under the finger (its press may just have ended an edit, which draws again): once it is let go.
+		if (this.toolsPressed) return void (this.toolsLate = true);
 		this.toolsEl.empty();
 		const tools = this.host.tools();
 		// Left to right ⇄ top to bottom: always offered.
@@ -786,6 +890,7 @@ export class ColumnView {
 				this.setMoving(!this.moving);
 				this.renderTools();
 			});
+		if (this.host.editable() && !this.owned()) this.grids.toolsInto(this.toolsEl);
 		const panesMenu = this.host.panesMenu;
 		if (panesMenu) {
 			const panes = this.toolsEl.createEl("button", { cls: "clickable-icon opc-columns-tool opc-columns-panes", attr: { "aria-label": this.ctx.t("presentation.columns.panes") } });
@@ -914,7 +1019,7 @@ export class ColumnView {
 			if (!drag || e.pointerId !== drag.id) return;
 			e.preventDefault();
 			e.stopPropagation();
-			const k = (this.view.zoom || 1) * (this.placed[this.middle]?.scale ?? 1);
+			const k = this.view.zoom || 1;
 			drag.size = sizeFor(drag.width + (e.clientX - drag.x) / k, drag.height + (e.clientY - drag.y) / k);
 			apply(drag.size);
 		});
@@ -948,13 +1053,15 @@ export class ColumnView {
 	}
 
 	private cardEl(id: string): HTMLElement | null {
-		return this.track.querySelector<HTMLElement>(`.opc-columns-card[data-id="${CSS.escape(id)}"]`);
+		const all = Array.from(this.el.querySelectorAll<HTMLElement>(`.opc-columns-card[data-id="${CSS.escape(id)}"]`));
+		// Shown once more beside its grid: the one in the grid is the card.
+		return all.find((c) => !c.closest(".opc-columns-beside")) ?? all[0] ?? null;
 	}
 
 	/** The card shown at its board size under (or right next to) a screen point. */
 	private actualCardAt(x: number, y: number): string | null {
 		let best: { id: string; d: number } | null = null;
-		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card.is-actual"))) {
+		for (const card of Array.from(this.el.querySelectorAll<HTMLElement>(".opc-columns-card.is-actual"))) {
 			// Shown once more beside its grid: drawn on in the grid only.
 			if (card.closest(".opc-columns-beside")) continue;
 			const r = card.getBoundingClientRect();
@@ -1053,7 +1160,7 @@ export class ColumnView {
 	 * this a stroke running onto the next card or column would go under it.
 	 */
 	private raiseInked(card: HTMLElement): void {
-		for (const el of Array.from(this.track.querySelectorAll(".is-inking"))) if (el !== card && el !== card.parentElement) el.removeClass("is-inking");
+		for (const el of Array.from(this.el.querySelectorAll(".is-inking"))) if (el !== card && el !== card.parentElement) el.removeClass("is-inking");
 		card.addClass("is-inking");
 		card.parentElement?.addClass("is-inking");
 	}
@@ -1074,6 +1181,8 @@ export class ColumnView {
 
 	/** Where a part of a level is in its column, as large as it is drawn there. */
 	private boxIn(p: Placed, el: HTMLElement): Box {
+		const inGrid = p.grid && el !== p.grid ? this.grids.boxOf(p.mother, el) : null;
+		if (inGrid) return { ...inGrid, x: p.grid!.offsetLeft + inGrid.x, y: p.grid!.offsetTop + inGrid.y };
 		let x = 0;
 		let y = 0;
 		for (let n: HTMLElement | null = el; n && n !== p.column; ) {
@@ -1086,19 +1195,15 @@ export class ColumnView {
 			}
 			n = up;
 		}
-		const k = p.scale;
-		if (k !== 1 && p.grid && el !== p.grid) {
-			x = p.grid.offsetLeft + (x - p.grid.offsetLeft) * k;
-			y = p.grid.offsetTop + (y - p.grid.offsetTop) * k;
-		}
-		return { x, y, w: el.offsetWidth * k, h: el.offsetHeight * k };
+		return { x, y, w: el.offsetWidth, h: el.offsetHeight };
 	}
 
 	/** The middle of what a level is placed by: its card on the way, else all of it. */
 	private anchorOf(p: Placed): { x: number; y: number } {
 		const cards = p.column.children;
-		const first = (p.card ?? cards[0]) as HTMLElement | undefined;
-		const last = (p.card ?? cards[cards.length - 1]) as HTMLElement | undefined;
+		const on = p.card ?? (p.grid ? this.currentIn(p) : null);
+		const first = (on ?? cards[0]) as HTMLElement | undefined;
+		const last = (on ?? cards[cards.length - 1]) as HTMLElement | undefined;
 		if (!first || !last) return { x: 0, y: 0 };
 		const a = this.boxIn(p, first);
 		const b = this.boxIn(p, last);
@@ -1110,12 +1215,13 @@ export class ColumnView {
 		// Hidden (a background tab, a minimized window): placed when it shows again.
 		if (width === 0 || height === 0) return;
 		this.el.toggleClass("is-settling", animate);
+		for (const p of this.placed) if (p.grid) this.grids.size(p.mother, p.grid);
 		if (this.vertical) return this.layoutRows(width, height);
-		const xs = columnPositions(this.placed.map((p) => (p.grid ? p.grid.offsetWidth * p.scale : p.reach)), this.gap());
+		const xs = columnPositions(this.placed.map((p) => (p.grid ? p.grid.offsetWidth : p.reach)), this.gap());
 		const mid = this.placed[this.middle];
-		const cur = mid?.column.querySelector<HTMLElement>(".opc-columns-card.is-current");
+		const cur = this.currentIn(mid);
 		// In a grid the card in hand is not at the start of its column.
-		const centerX = mid ? xs[this.middle]! + (cur && mid.grid ? this.boxIn(mid, cur).x - mid.grid.offsetLeft : 0) + (cur ? cur.offsetWidth * mid.scale : mid.width) / 2 : 0;
+		const centerX = mid ? xs[this.middle]! + (cur && mid.grid ? this.boxIn(mid, cur).x - mid.grid.offsetLeft : 0) + (cur ? cur.offsetWidth : mid.width) / 2 : 0;
 		const left = Math.round(width / 2 - centerX);
 		const tops: number[] = [];
 		this.track.style.transform = `translateX(${left}px)`;
@@ -1130,7 +1236,7 @@ export class ColumnView {
 			tops[i] = Math.round(height / 2 - this.anchorOf(p).y + (this.shifts[i] ?? 0));
 			p.column.style.transform = `translateY(${tops[i]}px)`;
 		});
-		this.fitGrid((i, el) => {
+		this.frame((i, el) => {
 			const p = this.placed[i]!;
 			const b = this.boxIn(p, el);
 			return { ...b, x: left + xs[i]! + b.x - (p.column.hasClass("is-clipped") ? 8 : 0), y: tops[i]! + b.y };
@@ -1146,7 +1252,7 @@ export class ColumnView {
 	 */
 	private layoutRows(width: number, height: number): void {
 		const reach = this.placed.map((p) => {
-			if (p.grid) return p.grid.offsetHeight * p.scale;
+			if (p.grid) return p.grid.offsetHeight;
 			const cards = Array.from(p.column.children).filter((c): c is HTMLElement => c.instanceOf(HTMLElement) && c.hasClass("opc-columns-card"));
 			const tallest = Math.max(0, ...cards.map((c) => c.offsetHeight));
 			return this.actualLevels && p.card ? p.card.offsetHeight : tallest;
@@ -1154,8 +1260,8 @@ export class ColumnView {
 		const ys = columnPositions(reach, this.gap());
 		const clips = columnClips(ys, this.host.options().cutGap);
 		const mid = this.placed[this.middle];
-		const cur = mid?.column.querySelector<HTMLElement>(".opc-columns-card.is-current");
-		const centerY = mid ? ys[this.middle]! + (cur && mid.grid ? this.boxIn(mid, cur).y - mid.grid.offsetTop : 0) + (cur ? cur.offsetHeight * mid.scale : reach[this.middle]!) / 2 : 0;
+		const cur = this.currentIn(mid);
+		const centerY = mid ? ys[this.middle]! + (cur && mid.grid ? this.boxIn(mid, cur).y - mid.grid.offsetTop : 0) + (cur ? cur.offsetHeight : reach[this.middle]!) / 2 : 0;
 		const top = Math.round(height / 2 - centerY);
 		const lefts: number[] = [];
 		this.track.style.transform = `translateY(${top}px)`;
@@ -1167,7 +1273,7 @@ export class ColumnView {
 			lefts[i] = Math.round(width / 2 - this.anchorOf(p).x + (this.shifts[i] ?? 0));
 			p.column.style.transform = `translateX(${lefts[i]}px)`;
 		});
-		this.fitGrid((i, el) => {
+		this.frame((i, el) => {
 			const p = this.placed[i]!;
 			const b = this.boxIn(p, el);
 			return { ...b, x: lefts[i]! + b.x, y: top + ys[i]! + b.y - (p.column.hasClass("is-clipped") ? 8 : 0) };
@@ -1176,48 +1282,52 @@ export class ColumnView {
 	}
 
 	/**
-	 * A grid is wider than a column: the view holds all of it, with its mother before it and, when the card
-	 * in hand is in the grid, the start of what comes under that card. `at`: where a part of level `i` is.
+	 * Places the grids, and brings the last one into view: the zoom stays as it is, only the view moves
+	 * (31 Dec 12:43). With its mother beside it when there is room, else the grid, else its start.
+	 * `at`: where a part of level `i` is.
 	 */
-	private fitGrid(at: (level: number, el: HTMLElement) => Box): void {
+	private frame(at: (level: number, el: HTMLElement) => Box): void {
+		for (const [i, p] of this.placed.entries()) if (p.grid) this.grids.put(p.mother, at(i, p.grid));
 		if (!this.fit) return;
-		// By the sign the grid first opened; otherwise the last one, in full size.
-		const i = this.shownWay === "line" ? this.placed.findIndex((p) => p.grid) : this.placed.reduce((at, p, n) => (p.grid ? n : at), -1);
+		// By the sign the grid first opened; otherwise the last one.
+		const i = this.shownWay === "line" ? this.placed.findIndex((p) => p.grid) : this.placed.reduce((n, p, m) => (p.grid ? m : n), -1);
 		if (i < 0) return;
-		const box = at(i, this.placed[i]!.grid!);
-		const add = (b: Box, both: boolean) => {
-			const x1 = Math.max(box.x + box.w, b.x + b.w);
-			const y1 = Math.max(box.y + box.h, b.y + b.h);
-			if (both || !this.vertical) {
-				box.x = Math.min(box.x, b.x);
-				box.w = x1 - box.x;
-			}
-			if (both || this.vertical) {
-				box.y = Math.min(box.y, b.y);
-				box.h = y1 - box.y;
-			}
-		};
-		const mother = this.placed[i - 1]?.card;
-		if (mother) add(at(i - 1, mother), true);
+		const grid = at(i, this.placed[i]!.grid!);
+		const before = this.placed[i - 1];
+		const mother = before?.card ?? this.currentIn(before);
 		const under = this.placed[i + 1]?.column.firstElementChild;
-		if (under?.instanceOf(HTMLElement)) add(at(i + 1, under), under.hasClass("opc-columns-beside"));
-		if (this.handZoom) {
-			// The zoom stays; the grid in the middle when there is room, else the card in hand (placed there already).
-			const { zoom } = this.view;
-			if (box.w * zoom <= this.size().width && box.h * zoom <= this.size().height) this.view = fitBox(box, this.size(), zoom, zoom, 0);
-			return;
-		}
-		// The open list of ways never lies over the grid, where there is room beside it.
+		const { zoom } = this.view;
 		const size = this.size();
+		// The open list of ways never lies over the grid, where there is room beside it.
 		const list = this.waysEl ? this.waysEl.offsetLeft + this.waysEl.offsetWidth : 0;
 		const taken = list * 2 < size.width ? list : 0;
 		const over = this.study?.height() ?? 0;
-		const view = fitBox(box, { width: size.width - taken, height: size.height - over }, Math.min(1, this.zoomBefore ?? 1), LEAST_FIT, taken || over ? FIT_MARGIN / 2 : FIT_MARGIN);
-		this.view = { ...view, x: view.x + taken, y: view.y + over };
+		const cur = this.currentIn(this.placed[i]);
+		const card = cur ? at(i, cur) : null;
+		const up = mother ? [at(i - 1, mother)] : [];
+		const down = under?.instanceOf(HTMLElement) ? [at(i + 1, under)] : [];
+		// What goes on from the grid comes before what it came from.
+		const wishes = [[...up, ...down], ...(under?.hasClass("opc-columns-beside") ? [down, up] : [up]), []];
+		const along = (from: "x" | "y", len: "w" | "h", room: number, start: number): number => {
+			const spans = wishes.map((list) => {
+				const all = [grid, ...list];
+				const a = Math.min(...all.map((b) => b[from]));
+				return { a, l: Math.max(...all.map((b) => b[from] + b[len])) - a };
+			});
+			const fits = spans.find((s) => s.l * zoom + FIT_MARGIN <= room);
+			if (fits) return start + (room - fits.l * zoom) / 2 - fits.a * zoom;
+			// Larger than the view: the card in hand in the middle, else from its start; no empty room past its ends.
+			const first = start + FIT_MARGIN / 2 - grid[from] * zoom;
+			if (!card) return first;
+			const end = start + room - FIT_MARGIN / 2 - (grid[from] + grid[len]) * zoom;
+			return Math.min(first, Math.max(end, start + room / 2 - (card[from] + card[len] / 2) * zoom));
+		};
+		this.view = { zoom, x: Math.round(along("x", "w", size.width - taken, taken)), y: Math.round(along("y", "h", size.height - over, over)) };
 	}
 
 	private applyView(): void {
 		this.zoomEl.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.zoom})`;
+		this.grids.place(this.view);
 		this.el.toggleClass("is-zoomed", Math.abs(this.view.zoom - 1) > 0.01);
 	}
 
@@ -1226,7 +1336,13 @@ export class ColumnView {
 	}
 
 	showZoom(zoom: number): void {
+		const { fit } = this;
 		this.zoomBy(zoom / this.view.zoom);
+		// Opened again at the zoom it was left: still on its grid.
+		if (fit) {
+			this.fit = true;
+			this.layout(false);
+		}
 	}
 
 	/** Zooms by `factor` around a screen point (default: the middle). */
@@ -1235,7 +1351,6 @@ export class ColumnView {
 		const { width, height } = this.size();
 		const r = this.el.getBoundingClientRect();
 		this.fit = false;
-		if (Math.abs(factor - 1) > 0.001) this.handZoom = true;
 		const point = at ? { x: at.x - r.left, y: at.y - r.top } : { x: width / 2, y: height / 2 };
 		this.view = zoomAround(this.view, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, this.view.zoom * factor)), point);
 		this.applyView();
@@ -1258,6 +1373,34 @@ export class ColumnView {
 			return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 		});
 	}
+
+	/** The view's own work on the cards (moving, lasso, a tool, flash cards): the grids are cards like the others. */
+	private owned(): boolean {
+		return this.moving || this.picking || !!this.tool || !!this.study;
+	}
+
+	/** Before a grid takes a press: the second finger of a pinch, and every press while the view itself works on the cards. */
+	private onEarly = (evt: PointerEvent) => {
+		const touch = evt.pointerType === "touch";
+		const at = { x: evt.clientX, y: evt.clientY };
+		if (evt.type !== "pointerdown") {
+			if (evt.type === "pointermove") {
+				if (this.touches.has(evt.pointerId)) this.touches.set(evt.pointerId, at);
+			} else this.touches.delete(evt.pointerId);
+			return;
+		}
+		if (touch && evt.isPrimary) this.touches.clear();
+		if (touch) this.touches.set(evt.pointerId, at);
+		const target = evt.target as HTMLElement;
+		if (!this.grids.holds(target) || target.closest("textarea")) return;
+		if (touch && this.touches.size === 2) {
+			const [first] = [...this.touches.entries()];
+			this.grids.letGo();
+			this.pointers = new Map([first!]);
+			this.press = null;
+			this.onDown(evt);
+		} else if (this.owned() && !target.closest(".opc-columns-add, .opc-columns-names")) this.onDown(evt);
+	};
 
 	private onDown = (evt: PointerEvent) => {
 		evt.stopPropagation();
@@ -1386,6 +1529,13 @@ export class ColumnView {
 			this.swallowUntil = performance.now() + 300;
 			return;
 		}
+		if (press.title && !this.owned()) {
+			// The title of a grid: to the card it belongs to, at the same zoom; its grid stays open.
+			this.aimCard = true;
+			if (press.title !== this.last?.current) this.host.open(press.title);
+			else this.redraw();
+			return;
+		}
 		// A finger tap while a tool is on: the tool's overlay lies over the cards and the finger
 		// didn't draw (fingers move the view then), so the tap goes to the card under it, as without
 		// the tool: finger drag = move, finger tap = go to the card, pen = draw.
@@ -1403,7 +1553,7 @@ export class ColumnView {
 		for (const el of this.el.doc.elementsFromPoint(x, y)) {
 			if (!el.instanceOf(HTMLElement) || !this.el.contains(el)) continue;
 			if (el.closest(TOOL_OVERLAYS) || el.closest(".opc-ink-preview")) continue;
-			return el.closest(".opc-columns-zoom") ? el : null;
+			return el.closest(".opc-columns-zoom") || this.grids.holds(el) ? el : null;
 		}
 		return null;
 	}
@@ -1440,7 +1590,11 @@ export class ColumnView {
 	private onClick = (evt: MouseEvent) => {
 		const target = evt.target as HTMLElement;
 		// The bars of the tools and the buttons on the card take their own clicks.
-		if (target.closest(".opc-columns-editor, .opc-columns-add, .opc-columns-resize") || !target.closest(".opc-columns-zoom")) return;
+		if (target.closest(".opc-columns-editor, .opc-columns-add, .opc-columns-resize")) return;
+		const inGrid = this.grids.holds(target);
+		if (!inGrid && !target.closest(".opc-columns-zoom")) return;
+		// A grid takes its own taps; links and names are the same everywhere.
+		if (inGrid && !this.owned() && !target.closest("a, .opc-columns-name")) return;
 		evt.preventDefault();
 		evt.stopPropagation();
 		if (performance.now() < this.swallowUntil) {
@@ -1552,7 +1706,8 @@ export class ColumnView {
 				return;
 			}
 			if (!this.host.save(id, input.value)) new Notice(this.ctx.t("presentation.columns.saveFailed"));
-			this.redraw();
+			// In a grid the view stays where it was.
+			this.redraw(this.grids.holds(card));
 		});
 		this.editing = { id, input };
 		input.focus();
@@ -1584,7 +1739,7 @@ export class ColumnView {
 	}
 
 	private markPicked(): void {
-		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-picked", this.picked.has(card.dataset.id!));
+		for (const card of Array.from(this.el.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) card.toggleClass("is-picked", this.picked.has(card.dataset.id!));
 	}
 
 	private cardIdAt(x: number, y: number): string | null {
@@ -1622,7 +1777,7 @@ export class ColumnView {
 		const l = this.lasso;
 		this.dropLasso();
 		if (!l || l.points.length < 3) return;
-		for (const card of Array.from(this.track.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) {
+		for (const card of Array.from(this.el.querySelectorAll<HTMLElement>(".opc-columns-card[data-id]"))) {
 			const r = card.getBoundingClientRect();
 			if (inPolygon({ x: r.left + r.width / 2, y: r.top + r.height / 2 }, l.points)) this.picked.add(card.dataset.id!);
 		}
@@ -1705,7 +1860,9 @@ export class ColumnView {
 			this.carry = null;
 		}
 		this.resizer.disconnect();
+		if (this.layoutFrame) this.el.win.cancelAnimationFrame(this.layoutFrame);
 		this.editing?.input.blur();
+		this.grids.destroy();
 		this.component.unload();
 		this.el.remove();
 	}

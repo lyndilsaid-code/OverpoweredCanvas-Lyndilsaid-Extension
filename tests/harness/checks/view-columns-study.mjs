@@ -34,7 +34,7 @@ export async function run(page, h) {
 		if (l.now !== "m" || l.count !== "1 / 4") return `${way}: does not start from the card in hand: ${JSON.stringify(l)}`;
 		if (l.cards.m.join() !== "branch" || l.cards.a.join() !== "femur" || l.cards.b.join() !== "framed,another") return `${way}: not everything marked is covered: ${JSON.stringify(l.cards)}`;
 		if (l.tools.includes("move") || l.tools.includes("pick")) return `${way}: editing tools stay while studying`;
-		if (await page.evaluate(() => document.querySelectorAll(".opc-columns-name, .opc-columns-grid-name").length)) return `${way}: names give the covered words away`;
+		if (await page.evaluate(() => [...document.querySelectorAll(".opc-columns-name, .opc-columns-grids .opc-toc-title")].some((e) => getComputedStyle(e).visibility !== "hidden"))) return `${way}: names give the covered words away`;
 		l = await st("show");
 		if (l.cards.m.length || l.cards.a.length !== 1 || !l.buttons.includes("again,hard,good,easy")) return `${way}: showing the card: ${JSON.stringify(l)}`;
 		l = await st("again");

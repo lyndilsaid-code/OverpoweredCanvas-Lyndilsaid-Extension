@@ -879,7 +879,9 @@ children of the card you are on are not faded; on a child her sisters fade and t
 button at the bottom left, on by default). The **grid** button beside it (off by default) puts a sign in the top right
 corner: it shows the children as a grid under their mother's name, placed and grouped as in the grid, or three a column
 when never arranged there, and back. The grid's outline is the thickest line, then the lines between cells, groups and
-sub-groups. The whole grid is brought into view, and it stays while you go through its cards.
+sub-groups. It is the grid view's own grid, so it is changed right here: drag cards and groups (onto a card or its group
+sign: together), several cards in one cell, edit, lasso, write with the pen. The zoom never changes by itself, only what is
+in view. A tap on the grid's title goes to the mother card with the grid still open, a tap on the grid comes back to it.
 
 **Column view: ways to show the levels** (Lyndilsaid Extension) — a button in the bar at the bottom left opens a list
 that stays open while you try each one, left to right or top to bottom:
@@ -887,10 +889,11 @@ that stays open while you try each one, left to right or top to bottom:
 - **Last children as a grid**: the children of the card you are on are always a grid; on a cell with children they
   become the grid, and the one before goes back in a line.
 - **Grid, and what comes after it**: beside the grid, once more, its cards that have children: tap one to go on.
-- **Grids kept small** (extra): the grids you came through stay, drawn small, so every card keeps its place.
-- **Grid with the children's names** (extra): each cell also has its children's names; tap one to go straight there.
+- **Grid with the children's names** (extra): each card has its children's names beside it; tap one to go straight there.
+- **Column view: cards are the grid's cells** (on): each card fills its cell with its color, its text and handwriting as
+  they are; off, it has its own box inside the cell.
 
-A zoom set by hand stays while you go from card to card; a tap on the card you are on brings the whole grid into view.
+A level once in a line stays in a line when you tap a sister of the mother, and the zoom stays the one you set.
 
 **Column view: flash cards in place** (Lyndilsaid Extension) — the button with stacked cards at the bottom left goes
 through the branches right in the columns, or grids, mother first. What is highlighted, underlined or framed on the cards
@@ -1203,6 +1206,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: tap) | Column view: the sign in the top right corner shows the children as a grid, and back (turn it on with the grid button at the bottom left) |
+| (none: drag / tap) | Column view, a grid: drag cards and groups as in the grid view; its title goes to the mother card, a tap on the grid back to it; one finger beside the cards moves, two zoom |
 | Space / Enter, 1–4 | Column view, flash cards on: show the card and go on, answer Again / Hard / Good / Easy (all are buttons too) |
 | (none: drag) | Column view: with the four-arrows button on, drag a card onto another (child or next to it); hold it over a card to open the levels there |
 | (none: tap) | Column view: the button with a divided page at the bottom left lists the ways to show the levels (in a line, the last as a grid…) |

@@ -156,7 +156,9 @@ export interface TocEmbed {
 	lasso(evt: PointerEvent): void;
 	/** What the surface adds to a title and to a cell. */
 	head(el: HTMLElement): void;
-	cell(el: HTMLElement, id: string, children: number): void;
+	cell(el: HTMLElement, id: string, children: number, filled: Promise<void> | null): void;
+	/** A tap on a card (once no second tap followed), a double tap on it, or a tap beside the cards (""). Without it a double tap edits. */
+	tap?(id: string, twice: boolean): void;
 	/** The lasso button. */
 	select(): void;
 	/** The double line button. */
@@ -1467,6 +1469,7 @@ export class TocView {
 		cell.toggleClass("is-picked", this.picked.has(tree));
 		const kept = this.zgKeep?.get(tree);
 		let card: HTMLElement;
+		let drawing: Promise<void> | null = null;
 		if (kept) {
 			this.zgKeep!.delete(tree);
 			card = kept;
@@ -1476,7 +1479,7 @@ export class TocView {
 			card.toggleClass("is-group", nodeType(node) === "group");
 			const filled = this.faces.fill(card, node, { actual: opts.actualSize, font, canvasFont }, this.component);
 			this.faces.tintBackground(card);
-			if (filled) pending.push(filled);
+			if (filled) pending.push((drawing = filled));
 		}
 		// At real size, a card can be made bigger or smaller right here (the board card follows).
 		// (With the lasso on: on the picked ones, all sized together.)
@@ -1488,7 +1491,7 @@ export class TocView {
 					cell.addClass(cls);
 					cell.setCssProps({ [prop]: card.style.getPropertyValue(prop) });
 				}
-			this.embed.cell(cell, tree, kids(tree).length);
+			this.embed.cell(cell, tree, kids(tree).length, drawing);
 			return;
 		}
 		if (kids(tree).length || this.pageOfAnchor(tree)) {
@@ -2578,6 +2581,7 @@ export class TocView {
 		if (press.name) return this.editName(press.name);
 		if (press.title && this.level.parent) return this.zgTapUp();
 		if (!press.card) {
+			if (this.embed?.tap) return this.embed.tap("", false);
 			if (this.kind === "zoom" && !this.tool && this.zgOpts().tapIn && this.zgOpts().reveal !== "icon") this.zgTapAround(evt.clientX, evt.clientY);
 			return;
 		}
@@ -2587,7 +2591,15 @@ export class TocView {
 		this.el.win.clearTimeout(this.zgTapTimer);
 		if (twice) {
 			this.lastTap = { id: "", at: 0 };
+			if (this.embed?.tap) return this.embed.tap(press.card, true);
 			this.edit(press.card);
+			return;
+		}
+		if (this.embed?.tap) {
+			const id = press.card;
+			this.zgTapTimer = this.el.win.setTimeout(() => {
+				if (this.el.isConnected && !this.press && !this.drag) this.embed?.tap?.(id, false);
+			}, TAP_IN_MS);
 			return;
 		}
 		// Zoom grid, a tap shows the sub-grid (session 12): once no second tap (editing) follows.

@@ -1405,6 +1405,7 @@ export const columns: TutorialDefinition = {
 		{ module: "presentation", key: "columnWidth" },
 		{ module: "presentation", key: "columnGridSign" },
 		{ module: "presentation", key: "columnWays" },
+		{ module: "presentation", key: "columnCells" },
 	],
 	board: (t) => {
 		const weeks = Array.from({ length: 16 }, (_, i) => `- ${t("tut.columns.board.week", { n: i + 1 })}`).join("\n");

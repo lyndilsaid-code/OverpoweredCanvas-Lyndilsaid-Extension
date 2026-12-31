@@ -60,3 +60,13 @@ the checks with it. What the function saved in canvases is never deleted, so its
 - **Texts:** `space.toTowers`, `space.mode.towers`, `tut.sp.towers.*`. **Checks:** parts of `space-present` and `space-nav`.
 
 A 3D mode that is gone, saved as the last one used, opens as the map in space.
+
+## Column view: Grids kept small (way `small` of `columnWays`)
+
+- **What it did:** the grids one came through stayed where they were, drawn at half their size, while going deeper.
+- **Last in:** 0.221.0. **Out since:** 0.222.0 (31 Dec, the owner was not convinced by it).
+- **Files:** `gridScale` and `"small"` in `COLUMN_WAYS` of `src/modules/presentation/column-grid.ts`, `scale` in
+  `columns.ts`, `.opc-columns-grid.is-small` in `styles.css`.
+- **Texts:** `presentation.columns.way.small`, `presentation.columns.way.small.desc`. **Check:** part of `view-columns-ways`.
+
+A saved `small` opens as **In a line**.

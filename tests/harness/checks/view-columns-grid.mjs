@@ -10,14 +10,18 @@ export async function run(page, h) {
 	const shot = async (n) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${n}.png` });
 	const look = () => page.evaluate(() => {
 		const el = document.querySelector(".opc-columns");
-		const cards = [...el.querySelectorAll(".opc-columns-card")].map((c) => { const r = c.getBoundingClientRect(); return { id: c.dataset.id, o: Number(getComputedStyle(c).opacity), x: r.left, y: r.top, r: r.right, b: r.bottom, grid: !!c.closest(".opc-columns-grid") }; });
-		const g = el.querySelector(".opc-columns-grid");
+		const cards = [...el.querySelectorAll(".opc-columns-card")].map((c) => { const r = c.getBoundingClientRect(); return { id: c.dataset.id, o: Number(getComputedStyle(c).opacity), x: r.left, y: r.top, r: r.right, b: r.bottom, grid: !!c.closest(".opc-columns-grids") }; });
+		const g = el.querySelector(".opc-columns-grids .opc-toc-sheet");
 		const r = g?.getBoundingClientRect();
-		const px = (s, k = "borderTopWidth") => { const x = g?.querySelector(s); return x ? parseFloat(getComputedStyle(x)[k]) : null; };
-		return { cards, sign: !!el.querySelector(".opc-columns-sign"), grid: r ? { x: r.left, y: r.top, r: r.right, b: r.bottom, name: g.querySelector(".opc-columns-grid-name")?.textContent } : null, lines: g ? { grid: parseFloat(getComputedStyle(g).borderTopWidth), cell: px(".opc-columns-grid-split:not(.is-inner)", "rowGap"), group: px(".opc-columns-grid-group:not(.is-sub)"), sub: px(".opc-columns-grid-group.is-sub"), card: px(".opc-columns-card") } : null };
+		const px = (e, pseudo) => (e ? parseFloat(getComputedStyle(e, pseudo).borderTopWidth) : null);
+		return { cards, sign: !!el.querySelector(".opc-columns-sign"), grid: r ? { x: r.left, y: r.top, r: r.right, b: r.bottom, name: g.querySelector(".opc-toc-title")?.textContent } : null, lines: g ? { grid: px(g, "::after"), group: px(g.querySelector(".opc-toc-block.is-group"), "::before"), groups: g.querySelectorAll(".opc-toc-block.is-group, .opc-toc-split.is-subgroup").length } : null };
 	});
 	const press = async (sel) => { await page.click(sel); await h.wait(450); };
-	const card = async (id) => { await page.evaluate((id) => document.querySelector(`.opc-columns-card[data-id="${id}"]`).click(), id); await h.wait(450); };
+	const card = async (id) => {
+		const r = await page.evaluate((id) => { const c = document.querySelector(`.opc-columns-grids .opc-columns-card[data-id="${id}"]`); if (!c) return void document.querySelector(`.opc-columns-card[data-id="${id}"]`).click(); const r = c.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; }, id);
+		if (r) await page.mouse.click(r.x, r.y);
+		await h.wait(r ? 800 : 450);
+	};
 	// The spacing Obsidian's own styles give (the bars stand in their corners).
 	await page.addStyleTag({ content: ":root{--size-2-1:2px;--size-2-2:4px;--size-2-3:6px;--size-4-2:8px;--size-4-3:12px;--size-4-4:16px;--radius-m:8px;--radius-l:12px}" });
 	for (const vertical of [false, true]) for (const stored of [false, true]) {
@@ -27,14 +31,14 @@ export async function run(page, h) {
 			document.querySelectorAll(".opc-columns, .opc-paper").forEach((x) => x.remove());
 			window.kept = undefined;
 			window.rootData = stored ? { tocLayouts: { m: { rows: [
-				[{ id: "g1", color: "4", tree: { dir: "row", items: ["a", { dir: "col", items: ["b", "c"], group: { id: "s1", color: "1" } }] } }, { id: "k1", tree: "d" }],
+				[{ id: "g1", color: "#e03030", tree: { dir: "row", items: ["a", { dir: "col", items: ["b", "c"], group: { id: "s1", color: "#3060e0" } }] } }, { id: "k1", tree: "d" }],
 				[{ id: "k2", tree: "e" }, { id: "k3", tree: "f" }],
 			] } } } : {};
 			window.canvasRef.importData({ nodes: s, edges: e });
 			window.enableModes();
 			window.moduleSettings.presentation.settings.columnVertical = vertical;
 		}, [spec, edges, stored, vertical]);
-		const opened = await page.evaluate(() => window.openModes([{ id: "columns", state: { card: "m", zoom: 1 } }]));
+		const opened = await page.evaluate(() => window.openModes([{ id: "columns", state: { card: "m", zoom: 0.6 } }]));
 		await h.wait(600);
 		let l = await look();
 		const of = (id) => l.cards.find((c) => c.id === id);
@@ -53,7 +57,7 @@ export async function run(page, h) {
 		const cs = l.cards;
 		for (const a of cs) for (const b of cs) if (a.id < b.id && a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1) return `${at}: ${a.id} and ${b.id} are one over the other`;
 		const w = l.lines;
-		if (!(w.grid > w.cell && w.cell > w.card) || (stored && !(w.cell > w.group && w.group > w.sub && w.sub > w.card))) return `${at}: borders out of order: ${JSON.stringify(w)}`;
+		if (stored && !(w.grid > w.group && w.group > 0 && w.groups === 2)) return `${at}: borders out of order: ${JSON.stringify(w)}`;
 		if (!stored && !(Math.abs(of("a").x - of("c").x) < 2 && of("d").x > of("a").r)) return `${at}: not three a column`;
 		await card("b");
 		l = await look();
