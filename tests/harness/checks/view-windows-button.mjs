@@ -45,7 +45,7 @@ export async function run(page, h) {
 	// The infinite paper.
 	await h.board([]);
 	await h.wait(300);
-	const paper = page.locator('.opc-paper [aria-label="Saved windows on PDF pages: show or hide the list"], .opc-paper [aria-label="reader.window.outside"]');
+	const paper = page.locator('.opc-paper [aria-label="Panels: saved views of PDFs, maps and notes (show or hide the list)"], .opc-paper [aria-label="reader.window.outside"]');
 	const n = await paper.count();
 	if (n !== 1) return `the infinite paper has ${n} buttons for the saved windows`;
 	const was = await page.evaluate(() => window.windowsTapped);
@@ -76,7 +76,7 @@ export async function run(page, h) {
 			const groups = [...side.children].sort((a, b) => place(a)[0] - place(b)[0] || place(a)[1] - place(b)[1]).map((g) => g.className);
 			const bottom = document.querySelector(".canvas-card-menu");
 			const folds = [...document.querySelectorAll(".canvas-controls > .opc-bar-own, .canvas-card-menu > .opc-bar-own")].map((b) => [getComputedStyle(b).position, Number(getComputedStyle(b).order)]);
-			return { groups, folds, all: document.querySelectorAll('[aria-label="WINDOWS"], [aria-label^="Saved windows on PDF"], [aria-label="reader.window.outside"]').length, bottom: bottom.children.length };
+			return { groups, folds, all: document.querySelectorAll('[aria-label="WINDOWS"], [aria-label^="Panels: saved views"], [aria-label="reader.window.outside"]').length, bottom: bottom.children.length };
 		});
 		const at = got.groups.findIndex((c) => c.includes("opc-drawer-control"));
 		if (at < 0 || !got.groups[at + 1]?.includes("opc-reader-windows-control")) return `the windows' button is not under the drawer's: ${JSON.stringify(got.groups)}`;

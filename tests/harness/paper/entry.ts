@@ -210,7 +210,7 @@ import { Books } from "../../../src/modules/reader/books";
 		create: async (p: string, text: string) => { files.set(p, text); writes.push(text); },
 		modify: async (f: any, text: string) => { files.set(f.path, text); writes.push(text); },
 	};
-	const app: any = { vault, metadataCache: { fileToLinktext: (f: any) => f.path, getFirstLinkpathDest: (t: string) => books.get(t)?.file ?? null, resolvedLinks: {} }, workspace: { on: noop } };
+	const app: any = { vault, metadataCache: { fileToLinktext: (f: any) => f.path, getFirstLinkpathDest: (t: string) => books.get(t)?.file ?? null, resolvedLinks: {} }, workspace: (window as any).fakeWorkspace?.(vault) ?? { on: noop } };
 	const rctx: any = new Proxy({ t, app, settings: { ...READER_DEFAULTS, ...settings }, events: { emit() {} }, updateSettings: async (p: any) => { const prev = { ...rctx.settings }; Object.assign(rctx.settings, p); view.settingsChanged(rctx.settings, prev); (window as any).outside?.settingsChanged(); } }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
 	const host: any = { ctx: rctx, refs: { of: async () => new Map() }, openLibrary() {}, openReference() {}, books: new Books(app), openPlace: (b: any, sub: string) => (window as any).openedPlaces.push([b.path, sub]) };
 	(window as any).openedPlaces = [];
@@ -234,6 +234,58 @@ import { Books } from "../../../src/modules/reader/books";
 import { TFile as TFileShim } from "obsidian";
 import { OutsideWindows } from "../../../src/modules/reader/outside";
 import { readerWindowsHost } from "../../../src/modules/reader/api";
+import { canvasModes } from "../../../src/core/canvas-modes";
+import { inPanel, panelLeaves } from "../../../src/core/panel-leaf";
+import { CanvasTracker } from "../../../src/core/canvas-tracker";
+import { pagesHost } from "../../../src/modules/pages/api";
+/** Tabs and panels as Obsidian has them, with a canvas (its viewport, page, one view "columns") and a note: enough to save and open a view. */
+(window as any).withTabs = (files: string[]) => {
+	const page = new WeakMap<object, string>();
+	const columns = new Map<object, any>();
+	pagesHost.api = { ...(pagesHost.api as any), current: (c: any) => page.get(c) ?? "", show: (c: any, p: string) => void page.set(c, p) };
+	canvasModes.register({ id: "columns", rank: 1, state: (c) => columns.get(c) ?? null, open: (c, s) => void columns.set(c, { ...s }) });
+	const listeners: Record<string, any[]> = {};
+	(window as any).fakeWorkspace = (vault: any) => {
+		const old = vault.getAbstractFileByPath;
+		vault.getAbstractFileByPath = (p: string) => (files.includes(p) ? Object.assign(new (TFileShim as any)(), { path: p }) : old(p));
+		const tabs: any[] = [];
+		const leafIn = (parent: HTMLElement) => {
+			const containerEl = parent.createDiv({ cls: "workspace-leaf" });
+			containerEl.style.cssText = "flex:1 1 0;min-width:0;height:100%";
+			const leaf: any = { containerEl, view: { getViewType: () => "empty", containerEl }, eph: {}, detach: () => { leaf.gone = true; containerEl.remove(); } };
+			leaf.getViewState = () => ({ type: leaf.view.getViewType(), state: { ...leaf.state } });
+			leaf.setViewState = async ({ type, state }: any, eph: any) => {
+				if (leaf.broken) throw new Error("no such view");
+				const file = vault.getAbstractFileByPath(state.file);
+				Object.assign(leaf, { state, eph: eph ?? {} });
+				containerEl.empty();
+				const el = containerEl.createDiv({ cls: `fake-${type}`, text: state.file });
+				el.style.cssText = "width:100%;height:100%;background:#335";
+				const view: any = { getViewType: () => type, file, leaf, containerEl: el, getEphemeralState: () => ({ ...leaf.eph, focus: true }) };
+				if (type === "canvas") {
+					const c: any = { ...Object.fromEntries("requestPushHistory getData setData importData requestSave pushHistory applyHistory undo redo markDirty requestFrame setViewport".split(" ").map((k) => [k, () => {}])), readonly: false, selection: new Set(), data: {}, history: {}, edges: new Map(), view, wrapperEl: el, nodes: new Map(), tx: 0, ty: 0, tZoom: 0, x: 0, y: 0, zoom: 0, markViewportChanged() {} };
+					view.canvas = c;
+					// As the core does: the cards a moment later, then the whole board framed once.
+					setTimeout(() => c.nodes.set("n", {}), 120);
+					setTimeout(() => Object.assign(c, { tx: 5, ty: 5, tZoom: -3 }), 260);
+				}
+				leaf.view = view;
+			};
+			return leaf;
+		};
+		const ws: any = {
+			activeLeaf: null, rootSplit: {}, on: (n: string, f: any) => ((listeners[n] ??= []).push(f), { n, f }), offref() {}, onLayoutReady: (f: any) => f(),
+			trigger: (n: string) => listeners[n]?.forEach((f) => f()), getMostRecentLeaf: () => tabs[tabs.length - 1] ?? null, setActiveLeaf: (l: any) => (ws.activeLeaf = l),
+			getLeavesOfType: (type: string) => tabs.filter((l) => l.view.getViewType() === type), iterateRootLeaves: (f: any) => tabs.forEach(f),
+			createLeafInParent: (split: any) => { const l = leafIn(split.containerEl); l.broken = (window as any).leafBroken; return l; },
+			getLeaf: () => { const l = leafIn(document.getElementById("wrap")!); tabs.push(l); return l; },
+		};
+		const seen: any[] = [];
+		new CanvasTracker({ workspace: ws } as any, () => {}).subscribe((c) => { seen.push(c); return () => void seen.splice(seen.indexOf(c), 1); });
+		Object.assign(window as any, { ws, tabs, seen, columns, pageOf: page, panelLeaves, inPanel });
+		return ws;
+	};
+};
 (window as any).readerWindowsHost = readerWindowsHost;
 
 // Session 10: the grid (classic or zoom) on the fake board, with the presentation module's options.

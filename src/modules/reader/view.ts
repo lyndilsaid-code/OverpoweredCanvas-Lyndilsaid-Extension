@@ -4,7 +4,7 @@
  * the grid, the columns, a note or the drawer it becomes its words with a 📖 link in front, the
  * same link PDF++ writes for a PDF. A tap on a highlight leads to the notes that link to it.
  */
-import { logTrace } from "../../core/log";
+import { logError, logTrace } from "../../core/log";
 import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -21,6 +21,7 @@ import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, sel
 import { ConfirmModal } from "./library";
 import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
 import type { Books } from "./books";
+import { LeafSurface, openInTab, type SavedView } from "./leaf-surface";
 import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
@@ -649,7 +650,7 @@ export class ReaderView extends FileView {
 			this.box?.render();
 			if (next.box.open !== prev.box.open) this.renderBar();
 		}
-		if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.windowList !== prev.windowList || next.windowsKept !== prev.windowsKept) {
+		if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.windowList !== prev.windowList || next.windowTree !== prev.windowTree || next.windowsKept !== prev.windowsKept) {
 			this.windows?.render();
 			if (next.windowList.open !== prev.windowList.open) this.renderBar();
 		}
@@ -2163,6 +2164,9 @@ export class ReaderView extends FileView {
 	private mountWindows(): void {
 		this.windows?.destroy();
 		this.windows = new PageWindows(this.contentEl, {
+			app: this.app,
+			tree: () => this.ctx.settings.windowTree,
+			setTree: (windowTree) => void this.ctx.updateSettings({ windowTree }),
 			t: (key, vars) => this.t(key, vars),
 			all: () => (this.surface instanceof PdfSurface ? [...(this.store?.windows() ?? []), ...this.ctx.settings.windowsKept] : []),
 			save: (list) => this.saveWindows(list),
@@ -2182,6 +2186,7 @@ export class ReaderView extends FileView {
 			list: () => (this.surface instanceof PdfSurface ? this.ctx.settings.windowList : { ...this.ctx.settings.windowList, open: false }),
 			changeList: (patch) => this.changeWindowList(patch),
 			surface: (parent, w) => {
+				if (w.view) return new LeafSurface(this.app, parent, () => new Notice(this.t("reader.window.noView", { name: bookName(w.view!.file) })));
 				const guest = w.book && w.book !== this.file?.path ? this.guest(w.book) : null;
 				if (guest === undefined) return null;
 				const doc = guest?.doc ?? (this.surface instanceof PdfSurface ? this.surface.document : null);
@@ -2204,14 +2209,20 @@ export class ReaderView extends FileView {
 				this.paint(s);
 			},
 			goTo: (w) => {
-				if (w.book && w.book !== this.file?.path) this.goPlace(w.book, `page=${w.page}`);
+				if (w.view) void openInTab(this.app, w.view).catch((e) => this.cannotOpen(w.view!, e));
+				else if (w.book && w.book !== this.file?.path) this.goPlace(w.book, `page=${w.page}`);
 				else if (this.surface instanceof PdfSurface) this.surface.goToPage(w.page);
 			},
 		});
 	}
 
+	private cannotOpen(v: SavedView, e: unknown): void {
+		logError("[overpowered-canvas] panel: opening in a tab", e);
+		new Notice(this.t("reader.window.noView", { name: bookName(v.file) }));
+	}
+
 	private saveWindows(list: readonly PageWindow[]): void {
-		const [own, kept] = [list.filter((w) => !w.book), list.filter((w) => w.book)];
+		const [own, kept] = [list.filter((w) => !w.book && !w.view), list.filter((w) => w.book || w.view)];
 		const same = (a: readonly PageWindow[], b: readonly PageWindow[]) => a.length === b.length && a.every((w, i) => w === b[i]);
 		if (this.store && !same(own, this.store.windows())) this.store.setWindows(own);
 		if (!same(kept, this.ctx.settings.windowsKept)) void this.ctx.updateSettings({ windowsKept: kept });

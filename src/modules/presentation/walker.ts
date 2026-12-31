@@ -1,5 +1,6 @@
 import { Notice, setIcon, type EventRef } from "obsidian";
 import { canvasModes, numberIn, textIn } from "../../core/canvas-modes";
+import { inPanel } from "../../core/panel-leaf";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -242,6 +243,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 	/** The layout of the panes of a note is kept on this device, with each pane's card. */
 	const paneKey = (canvas: CanvasLike) => `opc-columns-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 	const storePanes = (canvas: CanvasLike, walk: Walk) => {
+		if (inPanel(canvas)) return;
 		try {
 			if (walk.layout === "1") window.localStorage.removeItem(paneKey(canvas));
 			else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: walk.layout, splits: walk.splits, cards: walk.panes.map((p, i) => (i === walk.active ? walk.current : p.current)) }));
@@ -250,6 +252,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		}
 	};
 	const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cards: string[] } | null => {
+		if (inPanel(canvas)) return null;
 		try {
 			const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cards?: unknown } | null;
 			if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;

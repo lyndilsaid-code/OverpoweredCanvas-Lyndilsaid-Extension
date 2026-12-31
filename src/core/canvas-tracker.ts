@@ -2,6 +2,7 @@ import type { App, EventRef } from "obsidian";
 import { findCanvasShapeProblems, isCanvasView } from "../internals/guards";
 import type { CanvasLike, CanvasViewLike } from "../internals/types";
 import { logError } from "./log";
+import { panelLeaves } from "./panel-leaf";
 
 export type CanvasCallback = (canvas: CanvasLike, view: CanvasViewLike) => (() => void) | void;
 
@@ -61,7 +62,7 @@ export class CanvasTracker {
 	private scan(): void {
 		if (this.subscribers.size === 0) return;
 		const current = new Set<CanvasViewLike>();
-		for (const leaf of this.app.workspace.getLeavesOfType("canvas")) {
+		for (const leaf of [...this.app.workspace.getLeavesOfType("canvas"), ...panelLeaves()]) {
 			const view = leaf.view;
 			if (!isCanvasView(view) || this.rejected.has(view)) continue;
 			if (!this.views.has(view)) {

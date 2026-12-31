@@ -129,7 +129,7 @@ export async function run(page, h) {
 	await h.wait(800);
 	const again = await mark("A", true);
 	if (!again || Math.abs(again.l - m2.l) > 3 || Math.abs(again.t - m2.t) > 3) return `opened again elsewhere: ${JSON.stringify([m2, again])}`;
-	await page.evaluate((i) => document.querySelector(`.opc-reader-window-row[data-id="${i}"] button`).click(), at.id);
+	await page.evaluate((i) => document.querySelector(`.opc-reader-window-row[data-id="${i}"] button[aria-label^=\"Delete\"]`).click(), at.id);
 	if ((await count(".opc-reader-window")) !== 1 || (await stored()).length !== 1) return "deleting a window leaves it";
 
 	// Saved with the book: back when it opens again.
