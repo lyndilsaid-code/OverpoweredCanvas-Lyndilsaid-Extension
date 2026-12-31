@@ -16,13 +16,15 @@ export const PER_COLUMN = 3;
 /**
  * How the column view builds its levels (30 Dec 18:42). "line": every level in a line, a grid only by the
  * sign. "last": the last level is always a grid, the ones before it in a line. "next": and beside that grid
- * its cards that have children. "names" is an extra to try: the names of each card's children in its cell.
+ * its cards that have children. "attached": every level in a line, each card with its children's grid drawn small
+ * beside it, that shows them as a grid and back. "names" is an extra to try: the names of each card's children
+ * beside it in its cell.
  */
-export const COLUMN_WAYS = ["line", "last", "next", "names"] as const;
+export const COLUMN_WAYS = ["line", "last", "next", "attached", "names"] as const;
 export type ColumnWay = (typeof COLUMN_WAYS)[number];
 /** The extras, not asked for: offered apart. */
 export const EXTRA_WAYS: readonly ColumnWay[] = ["names"];
-export const WAY_ICONS: Record<ColumnWay, string> = { line: "columns-3", last: "layout-grid", next: "between-vertical-start", names: "list-tree" };
+export const WAY_ICONS: Record<ColumnWay, string> = { line: "columns-3", last: "layout-grid", next: "between-vertical-start", attached: "picture-in-picture-2", names: "list-tree" };
 
 /** Lines of three, beside a grid: as tall (or as wide) as a grid never arranged. */
 export function threes(ids: readonly string[]): string[][] {
@@ -46,6 +48,30 @@ export interface ColumnGridsHost {
 	tap(id: string, twice: boolean): void;
 	/** The bar's buttons changed (a tool of the grid turned on or off). */
 	tools(): void;
+}
+
+interface GridSizes {
+	width: number;
+	fontSize: number;
+	actualSize: boolean;
+}
+
+/** The look of the grid with infinite zoom (its lines, groups, shared cells), the sizes of the columns. */
+function gridOptions(o: GridSizes): TocOptions {
+	const base = gridOptionsHost.get!();
+	return {
+		...base,
+		mode: "free",
+		perRow: PER_COLUMN,
+		cellWidth: o.width,
+		fontSize: o.fontSize,
+		lassoMenu: false,
+		rememberView: false,
+		cascade: false,
+		cascadeAll: false,
+		frame: { ...base.frame, padding: 0, minWidth: 0 },
+		zoomGrid: { groupLook: "frames", paint: "fill", ...base.zoomGrid, actualSize: o.actualSize, table: true, clear: false, reveal: "zoom", subSize: "real", order: "columns", per: PER_COLUMN, tap: false, tapIn: false },
+	};
 }
 
 export class ColumnGrids {
@@ -94,7 +120,7 @@ export class ColumnGrids {
 			this.app,
 			this.ctx,
 			this.canvas,
-			() => this.options(),
+			() => gridOptions(this.host.options()),
 			(patch) => {
 				if (patch.palette) gridOptionsHost.set?.({ palette: patch.palette });
 			},
@@ -132,25 +158,6 @@ export class ColumnGrids {
 			}) ?? null;
 		this.views.set(id, view);
 		this.watcher.observe(view.sheetElement());
-	}
-
-	/** The look of the grid with infinite zoom (its lines, groups, shared cells), the sizes of the columns. */
-	private options(): TocOptions {
-		const base = gridOptionsHost.get!();
-		const o = this.host.options();
-		return {
-			...base,
-			mode: "free",
-			perRow: PER_COLUMN,
-			cellWidth: o.width,
-			fontSize: o.fontSize,
-			lassoMenu: false,
-			rememberView: false,
-			cascade: false,
-			cascadeAll: false,
-			frame: { ...base.frame, padding: 0, minWidth: 0 },
-			zoomGrid: { groupLook: "frames", paint: "fill", ...base.zoomGrid, actualSize: o.actualSize, table: true, clear: false, reveal: "zoom", subSize: "real", order: "columns", per: PER_COLUMN, tap: false, tapIn: false },
-		};
 	}
 
 	element(mother: string): HTMLElement | null {
@@ -222,5 +229,162 @@ export class ColumnGrids {
 		for (const v of this.views.values()) v.destroy();
 		this.views.clear();
 		this.layer.remove();
+	}
+}
+
+export interface SmallGridsHost {
+	page(mother: string): string;
+	options(): GridSizes & { cells: boolean };
+	/** What a grid shows, as text: drawn again only when it is not the same. */
+	sign(mother: string): string;
+	/** One was drawn, or changed its size. */
+	drawn(): void;
+}
+
+/** Most time (ms) a frame gives to drawing small grids: the view opens at once, they come in one after the other. */
+const DRAW_MS = 12;
+/** Between a card and its small grid, px (as in styles.css). */
+const GAP = 4;
+
+/**
+ * The children's grids attached to their cards, drawn small ("attached"): the same grid again, only to look at.
+ * A press on one is the column view's.
+ */
+export class SmallGrids {
+	private readonly drawn = new Map<string, { view: TocView; sign: string; k: number; holder: HTMLElement; room: { w: number; h: number } }>();
+	private queue: (() => void)[] = [];
+	private frame = 0;
+	private readonly watcher = new ResizeObserver(() => {
+		if (this.fitAll()) this.host.drawn();
+	});
+
+	constructor(
+		private readonly app: App,
+		private readonly ctx: ModuleContext<object>,
+		private readonly canvas: CanvasLike,
+		private readonly win: Window,
+		private readonly host: SmallGridsHost,
+	) {}
+
+	/** Exactly these, each in its holder and no larger than its room; the first ones are drawn first. */
+	show(list: readonly { mother: string; holder: HTMLElement; room: { w: number; h: number } }[]): void {
+		this.stop();
+		for (const [id, d] of [...this.drawn]) if (!list.some((l) => l.mother === id)) this.drop(id, d.view);
+		for (const { mother, holder, room } of list) {
+			// Until it is drawn it keeps about the room it takes, so the cards move little.
+			holder.setCssProps({ "--opc-small-w": `${room.w}px`, "--opc-small-h": `${Math.round(room.h / 2)}px` });
+			const now = this.drawn.get(mother);
+			const sign = this.host.sign(mother);
+			if (now) {
+				Object.assign(now, { holder, room });
+				holder.appendChild(now.view.element().parentElement!);
+				this.dress(now.view);
+				if (now.sign !== sign)
+					this.queue.push(() => {
+						now.sign = sign;
+						now.view.refresh();
+					});
+			} else this.queue.push(() => this.make(mother, holder, room, sign));
+		}
+		this.fitAll();
+		this.next();
+	}
+
+	private dress(view: TocView): void {
+		view.element().parentElement?.toggleClass("is-boxed", !this.host.options().cells);
+	}
+
+	private make(id: string, holder: HTMLElement, room: { w: number; h: number }, sign: string): void {
+		const layer = holder.createDiv({ cls: "opc-columns-grids is-small" });
+		const view: TocView = new TocView(
+			this.app,
+			this.ctx,
+			this.canvas,
+			() => gridOptions(this.host.options()),
+			() => undefined,
+			() => undefined,
+			{ page: this.host.page(id), parent: id },
+			"zoom",
+			{
+				parent: layer,
+				scale: () => this.drawn.get(id)?.k ?? 1,
+				depth: () => 0,
+				drawn: () => undefined,
+				pan: () => undefined,
+				pressed: () => undefined,
+				grab: () => undefined,
+				lasso: () => undefined,
+				head: () => undefined,
+				cell: (el) => {
+					const face = el.querySelector<HTMLElement>(":scope > .opc-columns-card");
+					// Not the card itself: nothing finds it by its name.
+					face?.removeAttribute("data-id");
+					face?.addClass("is-child");
+				},
+				select: () => undefined,
+				divide: () => undefined,
+			},
+		);
+		this.drawn.set(id, { view, sign, k: 1, holder, room });
+		this.dress(view);
+		this.watcher.observe(view.sheetElement());
+	}
+
+	/** Each as large as its room allows; true: one changed. */
+	private fitAll(): boolean {
+		let changed = false;
+		for (const d of this.drawn.values()) {
+			const { w, h } = d.view.size();
+			if (!w || !h) continue;
+			const k = Math.min(1, (d.room.w - GAP) / w, d.room.h / h);
+			const size = `${Math.round(h * k)}px`;
+			d.view.element().setCssStyles({ width: `${w * k}px`, height: `${h * k}px` });
+			if (Math.abs(k - d.k) > 0.0005) {
+				d.k = k;
+				d.view.rescale();
+				changed = true;
+			}
+			if (d.holder.style.getPropertyValue("--opc-small-h") !== size) {
+				d.holder.setCssProps({ "--opc-small-h": size });
+				changed = true;
+			}
+		}
+		return changed;
+	}
+
+	private next(): void {
+		if (this.frame || !this.queue.length) return;
+		this.frame = this.win.requestAnimationFrame(() => {
+			this.frame = 0;
+			const start = performance.now();
+			do this.queue.shift()?.();
+			while (this.queue.length && performance.now() - start < DRAW_MS);
+			if (this.fitAll()) this.host.drawn();
+			this.next();
+		});
+	}
+
+	/** What is written on the cards changed: all drawn again the next time. */
+	stale(): void {
+		for (const d of this.drawn.values()) d.sign = "";
+	}
+
+	private stop(): void {
+		this.queue = [];
+		if (this.frame) this.win.cancelAnimationFrame(this.frame);
+		this.frame = 0;
+	}
+
+	private drop(id: string, view: TocView): void {
+		this.watcher.unobserve(view.sheetElement());
+		view.element().parentElement?.remove();
+		view.destroy();
+		this.drawn.delete(id);
+	}
+
+	destroy(): void {
+		this.stop();
+		this.watcher.disconnect();
+		for (const [id, d] of [...this.drawn]) this.drop(id, d.view);
 	}
 }
