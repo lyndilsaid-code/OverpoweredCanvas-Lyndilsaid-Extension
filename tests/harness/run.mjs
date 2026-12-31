@@ -6,15 +6,17 @@
  */
 import * as esbuild from "esbuild";
 import { createServer } from "node:http";
-import { readFile, readdir, mkdir, copyFile } from "node:fs/promises";
+import { readFile, readdir, mkdtemp, copyFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, dirname, extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "../..");
 const paper = join(here, "paper");
-const out = join(paper, "out");
-await mkdir(out, { recursive: true });
+// A folder of its own for each run: runs side by side wrote over each other's page (one loaded without
+// styles while another was copying them, and its check failed for nothing).
+const out = await mkdtemp(join(tmpdir(), "opc-harness-"));
 
 const stub = {
 	name: "stub",
@@ -32,7 +34,8 @@ await copyFile(join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"), j
 const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css" };
 const server = createServer(async (req, res) => {
 	try {
-		const path = join(paper, decodeURIComponent((req.url ?? "/").split("?")[0]));
+		const asked = decodeURIComponent((req.url ?? "/").split("?")[0]);
+		const path = asked.startsWith("/out/") ? join(out, asked.slice(5)) : join(paper, asked);
 		res.writeHead(200, { "content-type": types[extname(path)] ?? "application/octet-stream" });
 		res.end(await readFile(path));
 	} catch {
@@ -79,6 +82,7 @@ for (const f of files) {
 }
 await browser.close();
 server.close();
+await rm(out, { recursive: true, force: true });
 console.log(failed ? `\n${failed} of ${files.length} checks failed` : `\nall ${files.length} checks passed`);
 process.exit(failed ? 1 : 0);
 

@@ -123,10 +123,11 @@ import { readStyles } from "../../../src/modules/super-markdown/convert";
 				if (emb) { p.appendText(line.slice(0, emb.index)); const sp = p.createSpan({ cls: "internal-embed", attr: { src: emb[1]!.split("|")[0]! } }); sp.setText(emb[1]!); p.appendText(line.slice(emb.index! + emb[0].length)); continue; }
 				// Bold and links, as Obsidian shows them.
 				const put = (at: HTMLElement, x: string) => {
-					const m = /\*\*(.+?)\*\*|\[\[(.+?)\]\]/.exec(x);
+					const m = /\*\*(.+?)\*\*|\[\[(.+?)\]\]|`(.+?)`/.exec(x);
 					if (!m) return void at.appendText(x);
 					at.appendText(x.slice(0, m.index));
 					if (m[1] !== undefined) put(at.createEl("strong"), m[1]);
+					else if (m[3] !== undefined) at.createEl("code", { text: m[3] });
 					else at.createEl("a", { cls: "internal-link", text: m[2]!, attr: { "data-href": m[2]!, href: m[2]! } });
 					put(at, x.slice(m.index + m[0].length));
 				};

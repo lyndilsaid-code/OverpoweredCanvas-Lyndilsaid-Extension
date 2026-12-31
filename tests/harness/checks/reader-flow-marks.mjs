@@ -16,7 +16,10 @@ export async function run(page, h) {
 	];
 	const two = [line("Across", 60, 740, 20, "F2")];
 	for (let k = 0; k < 8; k++) two.push(line(`L${k} ${COL}`, 60, 700 - k * 14), line(`R${k} ${COL}`, 330, 700 - k * 14));
-	const pdf = makePdfOf([tagged(one), two.join("")], [one.map(([r]) => r), []]);
+	// Titles without tags: a number in parts, one the PDF's contents name, a large one; a figure and its caption.
+	const three = [line("Large one", 60, 740, 15), line(`Zero ${FULL}`, 60, 710), line("ends.", 60, 696), line("4.2.1 The ureter", 60, 682), line(`Alpha ${FULL}`, 60, 668), line("ends.", 60, 654),
+		line("Set apart", 60, 640), line(`Beta ${FULL}`, 60, 626), line("ends.", 60, 612), "0.4 0.6 0.9 rg 100 440 140 110 re f 0 g ", line("Fig. 3. The way down.", 100, 422, 9), line(`Gamma ${FULL}`, 60, 390)];
+	const pdf = makePdfOf([tagged(one), two.join(""), three.join("")], [one.map(([r]) => r), [], []]);
 	const saved = { version: 1, highlights: [
 		{ id: "m", anchor: "page=1&selection=5,0,5,11", color: "#ffd43b", text: "x", at: 1 },
 		{ id: "k", anchor: "page=2&selection=2,0,2,2", color: "#8ce99a", text: "y", at: 2 },
@@ -24,6 +27,7 @@ export async function run(page, h) {
 	await page.evaluate(([b, s]) => window.openReader(b, {}, s), [pdf, saved]);
 	const drawn = (flow) => page.waitForFunction((f) => { const s = window.reader.surface; return s.flowing === f && s.pages[0].drawn && s.pages[1].drawn; }, flow, { timeout: 8000 }).then(() => h.wait(250));
 	await drawn(false);
+	await page.evaluate(() => { window.reader.surface.doc.getOutline = async () => [{ title: "4.1 Set apart", items: [] }, { title: "Other", items: [] }]; });
 	const words = () => page.evaluate(() => ["page=1&selection=5,0,5,11", "page=2&selection=2,0,2,2"].map((a) => window.reader.surface.textOf(a)).join("|"));
 	const before = await words();
 	await page.click(".opc-reader-flow-button");
@@ -41,6 +45,10 @@ export async function run(page, h) {
 	if (a.blocks !== "title2:A head|text:First |text:Third ") return `the tags are read as ${a.blocks}`;
 	if (a.italic !== "Escherichia coli" || a.up !== "5" || a.low !== "2") return `italic ${a.italic}, raised ${a.up}, lowered ${a.low}`;
 	if (b.order !== "L0 L1 L2 L3 L4 L5 L6 L7 R0 R1 R2 R3 R4 R5 R6 R7") return `the columns are read as ${b.order}`;
+	await page.evaluate(() => window.reader.surface.goTo("page=3&selection=0,0,0,5"));
+	await page.waitForFunction(() => window.reader.surface.pages[2].drawn, null, { timeout: 8000 });
+	const c = await page.evaluate(() => Array.from(window.reader.surface.pages[2].textEl.children).filter((e) => !e.matches(".opc-flow-number, span")).map((e) => `${e.matches(".is-caption") ? "caption" : e.className.split(" ")[0].slice(9)}${e.dataset.level ?? ""}:${e.textContent.slice(0, 5)}`).join("|"));
+	if (c !== "title2:Large|text:Zero |title3:4.2.1|text:Alpha|title2:Set a|text:Beta |figure:|caption:Fig. |text:Gamma") return `titles, sub-titles and captions are read as ${c}`;
 	if ((await words()) !== before) return `highlights have other words: ${before} then ${await words()}`;
 	// The raised letter stands higher than its line, and does not make it taller.
 	const off = await page.evaluate(() => {

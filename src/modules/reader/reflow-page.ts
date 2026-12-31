@@ -31,6 +31,8 @@ export interface PageText {
 	pictures: readonly Area[];
 	/** What the PDF's own tags say of its words, if anything. */
 	tags?: ReadonlyMap<number, FlowTag> | null;
+	/** The PDF's own contents: its titles (`titleKey`) and how deep each is. */
+	titles?: ReadonlyMap<string, number> | null;
 }
 
 interface Paint {
@@ -123,7 +125,7 @@ function fitWords(f: FlowFigure, items: ReadonlyMap<number, FlowItem>, spans: re
 export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number, body?: number): { spans: HTMLElement[]; figures: FlowFigure[]; blocks: FlowBlock[] } {
 	const spans: HTMLElement[] = [];
 	const { figures: areas, paints, paper } = look(p);
-	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null);
+	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null, p.titles ?? null);
 	const byNumber = new Map(p.items.map((it) => [it.i, it]));
 	const figures: FlowFigure[] = [];
 	el.empty();
@@ -165,6 +167,8 @@ export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number
 		}
 		const tag = b.kind === "title" ? "div" : "p";
 		const d = el.createEl(tag, { cls: `opc-flow-${b.kind}${b.bullet ? " is-bullet" : ""}`, attr: b.kind === "title" ? { "data-level": String(b.level), role: "heading", "aria-level": String(b.level) } : {} });
+		d.toggleClass("is-dot", !!b.dot);
+		d.toggleClass("is-caption", !!b.caption);
 		d.toggleClass("is-from", !!b.from);
 		d.toggleClass("is-on", !!b.on);
 		if (b.kind === "text" && b.level) d.style.setProperty("--opc-flow-in", String(b.level));

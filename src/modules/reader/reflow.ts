@@ -39,11 +39,17 @@ export interface FlowPart {
 
 export interface FlowBlock {
 	kind: "title" | "text" | "edge" | "figure";
-	/** Titles: 1 the largest. Text: how deep it is indented. */
+	/** Titles: 1 the largest, 4 one over a few lines. Text: how deep it is indented. */
 	level: number;
+	/** The words of the figure beside it. */
+	caption?: boolean;
+	/** It begins as a caption does (only while the page is read). */
+	said?: boolean;
 	parts: FlowPart[];
 	/** Starts with a bullet or a number: its lines hang under its words. */
 	bullet: boolean;
+	/** A point of a list whose sign is drawn and not written: the sign is put back. */
+	dot?: boolean;
 	/** Where it is on the page. */
 	area: Area;
 	/** The first text of the page, in the middle of a sentence; the last, not over yet. */
@@ -63,6 +69,20 @@ interface Line {
 
 const BULLET = /^\s*([•◦▪■□○●‣⁃–—\-*➢➔→✓❖\uf0b7\uf0a7\u200b]+(\s|$|\u200b)|\(?(\d{1,2}|[a-zA-Z]|[ivx]{1,4})[.)](\s|$))/;
 const ENDS = /[.!?:;…]["”’»)]*\s*$/;
+
+/** "2.1 The kidney", "3.4.2. Stones": a number in parts before a capital letter. */
+const NUMBERED = /^\s*(\d{1,2}(?:\.\d{1,2}){1,4})\.?\s+\p{Lu}/u;
+/** What a figure's or a table's own words begin with, in the languages of the plugin and a few others. */
+const CAPTION = /^\s*(fig(ura|ure|\.)?|abb(ildung|\.)?|tab(ella|elle|le|la|\.)?|tav(ola|\.)?|gr[aá]fico|chart|plate|schema|рис(унок|\.)?|табл(ица|\.)?|図|表|图|चित्र|तालिका)\s*\.?\s*[\dIVX०-९]/iu;
+
+/** A title's words as they are compared: without its number, signs and spaces. */
+export const titleKey = (s: string): string => s.toLowerCase().replace(/^\s*(chapter|capitolo|cap\.)?\s*[\divx]+(\.\d+)*[.)]?\s+/, "").replace(/[^\p{L}\p{N}]+/gu, "");
+
+/** All in capitals, and long enough to say something. */
+const CAPS = (s: string): boolean => {
+	const l = s.replace(/[^\p{L}]/gu, "");
+	return l.length >= 5 && l !== l.toLowerCase() && l === l.toUpperCase();
+};
 
 /** Lines as they are read: items one after the other on the same baseline. */
 export function flowLines(items: readonly FlowItem[]): Line[] {
@@ -105,7 +125,7 @@ export function bodySize(items: readonly FlowItem[]): number {
 	return commonest(items.map((it) => ({ v: half(it.size), n: it.str.trim().length }))) || 11;
 }
 
-export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], page: { w: number; h: number }, body = bodySize(all), tags: ReadonlyMap<number, FlowTag> | null = null): FlowBlock[] {
+export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], page: { w: number; h: number }, body = bodySize(all), tags: ReadonlyMap<number, FlowTag> | null = null, titles: ReadonlyMap<string, number> | null = null): FlowBlock[] {
 	const inside = (it: FlowItem, f: Area) => {
 		const [cx, cy] = [it.x + it.w / 2, it.y - it.size * 0.35];
 		return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
@@ -132,8 +152,23 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 	const spans = columns(lines, page.w);
 	const columnOf = (l: Line) => spans.find((c) => l.x >= c.x - 2 && l.x <= c.r) ?? { x: l.x, r: l.r };
 
+	/** A line that is a title by itself: in the PDF's own contents, numbered in parts, or in capitals. */
+	const alone = (l: Line): boolean => {
+		const words = l.text.trim();
+		if (words.length > 100 || l.items[0]!.turned) return false;
+		if (titles?.has(titleKey(words))) return true;
+		const c = columnOf(l);
+		if (l.r > c.r - (c.r - c.x) * 0.15 || /[.;:,]\s*$/.test(words)) return false;
+		return NUMBERED.test(words) || CAPS(words);
+	};
+	const starts = lines.map((l, k) => {
+		const before = lines[k - 1];
+		// (A number that only begins a line of a sentence is no title.)
+		return alone(l) && (!before || titles?.has(titleKey(l.text)) || ENDS.test(before.text) || alone(before) || before.r < columnOf(before).r - (columnOf(before).r - columnOf(before).x) * 0.2);
+	});
+
 	const blocks: (FlowBlock & { lines: Line[] })[] = [];
-	for (const l of lines) {
+	for (const [k, l] of lines.entries()) {
 		const b = blocks.at(-1);
 		const before = b?.lines.at(-1);
 		const [one, other] = [before && tagOf(before), tagOf(l)];
@@ -143,26 +178,39 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 			const c = columnOf(before);
 			if (before.r < c.r - (c.r - c.x) * 0.25 && l.y > before.y && (ENDS.test(before.text) || BULLET.test(l.text))) same = false;
 		}
-		if (b && before && (same ?? goesOn(b.lines, before, l, columnOf(before), step, body))) b.lines.push(l);
+		if (b && before && (same ?? (!starts[k] && !starts[k - 1] && goesOn(b.lines, before, l, columnOf(before), step, body)))) b.lines.push(l);
 		else blocks.push({ kind: "text", level: 0, parts: [], bullet: BULLET.test(l.text), area: { x: 0, y: 0, w: 0, h: 0 }, lines: [l] });
 	}
-	const sizes = [...new Set(blocks.filter((b) => b.lines[0]!.size > body * 1.12).map((b) => half(b.lines[0]!.size)))].sort((a, b) => b - a);
-	for (const b of blocks) {
+	const heads = new Set(lines.filter((_, k) => starts[k]));
+	/** By its size beside the body's, so a title is as large on every page. */
+	const rank = (l: Line): number => (l.size > body * 1.7 ? 1 : l.size > body * 1.3 ? 2 : l.size > body * 1.12 ? 3 : 4);
+	for (const [n, b] of blocks.entries()) {
 		const first = b.lines[0]!;
 		const x = Math.min(...b.lines.map((l) => l.x));
 		const top = first.y - first.size;
 		b.area = { x, y: top, w: Math.max(...b.lines.map((l) => l.r)) - x, h: b.lines.at(-1)!.y + first.size * 0.25 - top };
 		b.parts = partsOf(b.lines);
+		// (A long text as large as the others only speaks of the figure.)
+		if (CAPTION.test(first.text) && b.lines.length <= (first.size < body * 0.95 ? 12 : 3)) b.said = true;
 		const words = b.lines.map((l) => l.text).join(" ").trim();
 		const short = words.length <= 160 && b.lines.length <= 3;
 		const at = (first.y - first.size / 2) / page.h;
 		const head = tagOf(first)?.head ?? 0;
-		if (head && words.length <= 240 && /\p{L}/u.test(words)) [b.kind, b.level] = ["title", Math.min(3, head)];
-		else if (short && words.length <= 90 && b.lines.length === 1 && (at < 0.055 || at > 0.945) && first.size <= body * 1.12) b.kind = "edge";
-		else if (short && first.size > body * 1.12 && !/^[\W\d]*$/.test(words)) [b.kind, b.level] = ["title", Math.min(3, sizes.indexOf(half(first.size)) + 1)];
-		else if (short && b.lines.every((l) => l.bold) && !b.bullet && !/[.;,]\s*$/.test(words) && words.length <= 100) [b.kind, b.level] = ["title", 3];
+		const deep = NUMBERED.exec(words)?.[1]!.split(".").length ?? 0;
+		const listed = words.length <= 240 ? titles?.get(titleKey(words)) : undefined;
+		const next = blocks[n + 1];
+		const big = first.size > body * 1.12;
+		if (short && words.length <= 90 && b.lines.length === 1 && (at < 0.055 || at > 0.945) && !big && !head) b.kind = "edge";
+		else if (head && words.length <= 240 && /\p{L}/u.test(words)) [b.kind, b.level] = ["title", Math.min(4, head)];
+		else if (listed) [b.kind, b.level] = ["title", Math.min(4, Math.max(listed, big ? 1 : 2))];
+		else if (short && big && !/^[\W\d]*$/.test(words)) [b.kind, b.level] = ["title", deep ? Math.min(4, deep) : rank(first)];
+		else if (heads.has(first) && b.lines.length === 1) [b.kind, b.level] = ["title", deep ? Math.min(4, deep) : 4];
+		// In bold by itself; with a number or a letter too, when what follows is not the next point.
+		else if (short && b.lines.every((l) => l.bold) && (!b.bullet || (/^\s*\(?[\da-zA-Z]/.test(words) && !!next && !next.bullet)) && !/[.;,]\s*$/.test(words) && words.length <= 100 && /\p{L}{2}/u.test(words)) [b.kind, b.level] = ["title", deep ? Math.min(4, deep) : 4];
 		else b.level = Math.max(0, Math.min(8, Math.round((x - columnOf(first).x) / (body * 1.8))));
 	}
+	// (The PDF says it is a point, and it does not begin with a sign.)
+	for (const b of blocks) if (b.kind === "text" && !b.bullet && !b.said && tagOf(b.lines[0]!)?.point) b.bullet = b.dot = true;
 	const prose = blocks.filter((b) => b.kind === "text" && !b.bullet);
 	const [top, end] = [prose[0], prose.at(-1)];
 	if (top && blocks.find((b) => b.kind !== "edge") === top && /^\s*\p{Ll}/u.test(top.lines[0]!.text)) top.from = true;
@@ -192,7 +240,25 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 		while (at > 0 && out[at - 1]!.kind === "figure" && mine.length <= 2 && out[at - 1]!.area.y > f.y) at--;
 		out.splice(at, 0, fig);
 	});
+	captions(out, body);
 	return out;
+}
+
+/** The words of a figure stand right under it (or over it), whatever was written between them. */
+function captions(out: FlowBlock[], body: number): void {
+	for (const b of out.filter((x) => x.kind === "text" || (x.kind === "title" && x.level > 2))) {
+		const near = out.filter((f) => f.kind === "figure" && f.area.x < b.area.x + b.area.w && f.area.x + f.area.w > b.area.x)
+			.map((f) => ({ f, under: b.area.y - f.area.y - f.area.h, over: f.area.y - b.area.y - b.area.h }))
+			.map((x) => ({ ...x, d: Math.max(x.under, x.over) }))
+			.filter((x) => x.d > -body * 1.5 && x.d < body * 3.5)
+			.sort((p, q) => p.d - q.d)[0];
+		if (!near) continue;
+		if (!b.said) continue;
+		[b.kind, b.level, b.caption] = ["text", 0, true];
+		out.splice(out.indexOf(b), 1);
+		out.splice(out.indexOf(near.f) + (near.under >= near.over ? 1 : 0), 0, b);
+	}
+	for (const b of out) delete b.said;
 }
 
 /** The columns of the page: where lines begin again and again, and how far they reach. */
