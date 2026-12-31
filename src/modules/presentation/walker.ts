@@ -15,8 +15,7 @@ import { childPosition, childrenOf, descendants, directionBetween, type Dir, typ
 import { pagesHost } from "../pages/api";
 import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { marksHost, type MarkMode } from "../text-highlight/api";
-import { tableMove, tableSplit } from "../infinite-map/table-edit";
-import { PER_COLUMN } from "./column-grid";
+import { tableMove } from "../infinite-map/table-edit";
 import { DropZones, dropKind } from "./column-drop";
 import { pasteClip } from "./grid-actions";
 import { ColumnView, type ColumnHost, type ColumnOptions, type ColumnTool } from "./columns";
@@ -666,11 +665,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				const { nodes, edges } = model(canvas, pageOf(canvas.nodes.get(current)));
 				return treeParent(nodes, edges, id, visited);
 			},
-			arrangement: (id, kids) => {
-				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(id)));
-				const rtl = canvasDirection(canvas) === "rtl";
-				return tableSplit(ctx, canvas, (of) => orderedChildren(nodes, edges, of, rtl, order).map((n) => n.id), () => true, PER_COLUMN)(id, kids);
-			},
+			pageOf: (id) => pageOf(canvas.nodes.get(id)),
 			childrenOf: (near) => {
 				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(near)));
 				const rtl = canvasDirection(canvas) === "rtl";

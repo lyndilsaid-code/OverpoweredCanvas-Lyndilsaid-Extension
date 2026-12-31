@@ -1,5 +1,5 @@
 export const id = "view-columns-ways";
-export const bug = "Column view, ways to show the levels (30 Dec 18:42), both ways: the last level always a grid that moves on with the card tapped, the one before back in a line; beside it its cards with children; small grids behind; children's names in the cells; the list stays open, nothing overlaps, the hand zoom stays";
+export const bug = "Column view, ways to show the levels (30 Dec 18:42, 31 Dec 12:43), both ways: the last level always a grid, the Grid mode's own, that moves on with the card tapped, the one before back in a line and staying so when a sister is tapped; the zoom never changes; a grid's title goes to its mother; beside it its cards with children; the children's names beside the cards; the list stays open, nothing overlaps";
 
 const kids = ["a", "b", "c", "d", "e", "f", "g"];
 const under = { b: ["x", "y"], e: ["z"], x: ["p", "q"] };
@@ -14,15 +14,17 @@ export async function run(page, h) {
 		const el = document.querySelector(".opc-columns");
 		const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width }; };
 		return {
-			cards: [...el.querySelectorAll(".opc-columns-card")].map((c) => ({ id: c.dataset.id, now: c.classList.contains("is-current"), beside: !!c.closest(".opc-columns-beside"), grid: c.closest(".opc-columns-grid") ? (c.closest(".is-small") ? "small" : "full") : "", ...box(c) })),
-			grids: [...el.querySelectorAll(".opc-columns-grid")].map((g) => ({ name: g.querySelector(".opc-columns-grid-name")?.textContent, small: g.classList.contains("is-small"), ...box(g) })),
+			cards: [...el.querySelectorAll(".opc-columns-card")].map((c) => ({ id: c.dataset.id, now: c.classList.contains("is-current"), beside: !!c.closest(".opc-columns-beside"), grid: c.closest(".opc-columns-grids") ? "full" : "", ...box(c) })),
+			grids: [...el.querySelectorAll(".opc-columns-grids .opc-toc-sheet")].map((g) => ({ name: g.querySelector(".opc-toc-title")?.textContent, ...box(g) })),
 			names: [...el.querySelectorAll(".opc-columns-name")].map((n) => n.dataset.kid),
+			named: [...el.querySelectorAll(".opc-columns-names")].map((n) => ({ x: box(n).x, r: box(n.parentElement.querySelector(".opc-columns-card")).r })),
 			sign: !!el.querySelector('[data-tool="gridSign"]'), list: !!el.querySelector(".opc-columns-ways"),
 			zoom: new DOMMatrix(getComputedStyle(el.querySelector(".opc-columns-zoom")).transform).a,
 		};
 	});
 	const tap = async (sel) => { await page.evaluate((s) => document.querySelector(s).click(), sel); await h.wait(420); return look(); };
-	const card = (id) => tap(`.opc-columns-card[data-id="${id}"]`);
+	const press = async (sel) => { const r = await page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left + Math.min(20, r.width / 2), y: r.top + r.height / 2 }; }, sel); await page.mouse.click(r.x, r.y); await h.wait(800); return look(); };
+	const card = async (id) => ((await page.evaluate((id) => !!document.querySelector(`.opc-columns-grids .opc-columns-card[data-id="${id}"]`), id)) ? press(`.opc-columns-grids .opc-columns-card[data-id="${id}"]`) : tap(`.opc-columns-card[data-id="${id}"]`));
 	const way = async (w) => { await page.click(`.opc-columns-way[data-way="${w}"]`); await h.wait(420); return look(); };
 	const ids = (l, f) => l.cards.filter(f).map((c) => c.id).join("");
 	const over = (l) => { const s = l.cards; for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) { const a = s[i], b = s[j]; if (a.x < b.r - 1 && b.x < a.r - 1 && a.y < b.b - 1 && b.y < a.b - 1) return `${a.id} and ${b.id} are one over the other`; } return ""; };
@@ -40,7 +42,7 @@ export async function run(page, h) {
 			window.enableModes();
 			Object.assign(window.moduleSettings.presentation.settings, { columnVertical: vertical, columnActualSize: actual, columnWays: "line" });
 		}, [nodes, edges, vertical, actual]);
-		await page.evaluate(() => window.openModes([{ id: "columns", state: { card: "m", zoom: 1 } }]));
+		await page.evaluate(() => window.openModes([{ id: "columns", state: { card: "m", zoom: 0.5 } }]));
 		await h.wait(500);
 		let l = await tap('.opc-columns-tool[data-tool="ways"]');
 		if (!l.list || l.grids.length || !l.sign) return `${at}: at the start: ${JSON.stringify([l.list, l.grids.length, l.sign])}`;
@@ -55,24 +57,34 @@ export async function run(page, h) {
 		if (!whole(l.grids[0])) return `${at}, last: the grid is not whole in view ${JSON.stringify(l.grids[0])}`;
 		if (l.grids[0].x < 390) return `${at}, last: the grid is under the open list`;
 		if (over(l)) return `${at}, last: ${over(l)}`;
+		if (l.zoom !== 0.5) return `${at}, last: the zoom went from 0.5 to ${l.zoom}`;
 		l = await card("a");
 		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== kids.join("")) return `${at}, last: a card without children takes the grid away`;
 		l = await card("b");
 		await shot(`${name}-last-b`);
 		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== "xy" || ids(l, (c) => !c.grid) !== `Rmn${kids.join("")}`) return `${at}, last: on a cell: ${JSON.stringify(l.cards.map((c) => [c.id, c.grid]))}`;
 		if (over(l)) return `${at}, last, on a cell: ${over(l)}`;
-		// A zoom by hand stays from card to card; a tap on the card in hand brings the grid back into view.
+		if (!whole(l.grids[0])) return `${at}, last: the child's grid is not in view`;
+		// 31 Dec: a sister of the mother, without children: her level stays in a line. With children: hers are the grid.
+		l = await card("a");
+		if (l.grids.length || ids(l, (c) => c.now) !== "a") return `${at}, last: a sister tapped turns her level into a grid`;
+		l = await card("e");
+		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== "z") return `${at}, last: a sister with children does not show them as the grid`;
+		// The grid's title: to its mother, who comes to the middle; the grid stays.
+		await press(".opc-columns-grids .opc-toc-title");
+		l = await look();
+		const e = l.cards.find((c) => c.id === "e");
+		if (l.grids.length !== 1 || !e.now || Math.abs((e.x + e.r) / 2 - 600) > 3 || Math.abs((e.y + e.b) / 2 - 400) > 3) return `${at}, last: the title does not go to the mother ${JSON.stringify(e)}`;
+		if (l.zoom !== 0.5) return `${at}, last: the zoom changed to ${l.zoom}`;
+		// A zoom by hand stays, on opening too.
 		await page.mouse.move(600, 300);
 		await page.keyboard.down("Control");
-		await page.mouse.wheel(0, 120);
+		await page.mouse.wheel(0, 60);
 		await page.keyboard.up("Control");
 		await h.wait(200);
 		const hand = (await look()).zoom;
 		l = await card("m");
-		if (Math.abs(l.zoom - hand) > 0.001) return `${at}, last: the zoom set by hand is lost (${hand} to ${l.zoom})`;
-		await h.wait(400);
-		l = await card("m");
-		if (!whole(l.grids[0])) return `${at}, last: a tap on the card in hand does not show the whole grid`;
+		if (hand === 0.5 || Math.abs(l.zoom - hand) > 0.0001) return `${at}, last: the zoom set by hand is lost (${hand} to ${l.zoom})`;
 
 		l = await way("next");
 		await shot(`${name}-next`);
@@ -83,24 +95,12 @@ export async function run(page, h) {
 		if (ids(l, (c) => c.grid) !== "xy" || ids(l, (c) => c.beside) !== "x" || l.cards.filter((c) => c.id === "b").length !== 1) return `${at}, next: going on: ${JSON.stringify(l.cards.map((c) => [c.id, c.grid, c.beside]))}`;
 		await shot(`${name}-next-b`);
 
-		l = await way("small");
-		l = await card("x");
-		await shot(`${name}-small`);
-		if (l.grids.map((g) => g.small).join() !== "true,true,true,false") return `${at}, small: grids ${JSON.stringify(l.grids)}`;
-		const w = l.cards.find((c) => c.id === "b").w / l.cards.find((c) => c.id === "p").w;
-		if (Math.abs(w - 0.5) > 0.02) return `${at}, small: drawn at ${w}`;
-		if (over(l)) return `${at}, small: ${over(l)}`;
-		const [g1, g2] = l.grids.slice(-2);
-		const cur = l.cards.find((c) => c.now);
-		const mid = (k, q) => (k[q] + k[q === "x" ? "r" : "b"]) / 2;
-		if (Math.abs(vertical ? mid(cur, "x") - mid(g2, "x") : mid(cur, "y") - mid(g2, "y")) > 3) return `${at}, small: the grid is not level with its mother`;
-		if (vertical ? g1.b > g2.y : g1.r > g2.x) return `${at}, small: the grids overlap`;
-
 		await card("m");
 		l = await way("names");
 		await shot(`${name}-names`);
 		if (l.names.join("") !== "xyz") return `${at}, names: ${l.names}`;
 		if (over(l) || !whole(l.grids[0])) return `${at}, names: ${over(l) || "not whole in view"}`;
+		if (!l.named.every((n) => n.x >= n.r - 1)) return `${at}, names: not beside their card ${JSON.stringify(l.named)}`;
 		l = await tap('.opc-columns-name[data-kid="x"]');
 		if (ids(l, (c) => c.now) !== "x" || ids(l, (c) => c.grid) !== "pq") return `${at}, names: a tap on a name does not go there`;
 

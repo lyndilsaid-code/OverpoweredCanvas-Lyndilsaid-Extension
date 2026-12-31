@@ -52,6 +52,8 @@ interface PresentationSettings {
 	columnGridSign: boolean;
 	/** Column view: how its levels are built (in a line, the last as a grid…). */
 	columnWays: ColumnWay;
+	/** Column view, grids: the cards are the cells. */
+	columnCells: boolean;
 	/** Table of contents: a simple grid, or cells arranged freely into groups. */
 	tocMode: TocMode;
 	/** Table of contents, simple grid: cells in a row. */
@@ -204,7 +206,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, columnBright: true, columnGridSign: false, columnWays: "line", tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, zoomGridClear: true, zoomGridTable: true, zoomGridTapIn: true, zoomGridLoose: false, zoomGridGroupFill: false, zoomGridStrength: 12, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, columnBright: true, columnGridSign: false, columnWays: "line", columnCells: true, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, zoomGridClear: true, zoomGridTable: true, zoomGridTapIn: true, zoomGridLoose: false, zoomGridGroupFill: false, zoomGridStrength: 12, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -220,6 +222,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			columnBright: typeof s.columnBright === "boolean" ? s.columnBright : defaults.columnBright,
 			columnGridSign: typeof s.columnGridSign === "boolean" ? s.columnGridSign : defaults.columnGridSign,
 			columnWays: COLUMN_WAYS.find((w) => w === s.columnWays) ?? defaults.columnWays,
+			columnCells: typeof s.columnCells === "boolean" ? s.columnCells : defaults.columnCells,
 			tocMode: s.tocMode === "simple" ? "simple" : "free",
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
@@ -282,12 +285,12 @@ export const presentationModule = defineModule<PresentationSettings>({
 			keys: ctx.settings.walkKeys,
 			tapZones: ctx.settings.walkTapZones,
 			hints: ctx.settings.walkHints,
-			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap, bright: ctx.settings.columnBright, gridSign: ctx.settings.columnGridSign, ways: ctx.settings.columnWays },
+			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap, bright: ctx.settings.columnBright, gridSign: ctx.settings.columnGridSign, ways: ctx.settings.columnWays, cells: ctx.settings.columnCells },
 			palette: ctx.settings.tocGroupColors,
 		}), () => void ctx.updateSettings({ columnVertical: !ctx.settings.columnVertical }), (hex) => {
 			const palette = ctx.settings.tocGroupColors;
 			if (!palette.includes(hex)) void ctx.updateSettings({ tocGroupColors: [...palette, hex].slice(-24) });
-		}, (change) => void ctx.updateSettings({ ...(change.bright === undefined ? {} : { columnBright: change.bright }), ...(change.gridSign === undefined ? {} : { columnGridSign: change.gridSign }), ...(change.ways ? { columnWays: change.ways } : {}) }));
+		}, (change) => void ctx.updateSettings({ ...(change.bright === undefined ? {} : { columnBright: change.bright }), ...(change.gridSign === undefined ? {} : { columnGridSign: change.gridSign }), ...(change.ways ? { columnWays: change.ways } : {}), ...(change.cells === undefined ? {} : { columnCells: change.cells }) }));
 		// The table of contents and the walk (with the column view) take turns on a board.
 		const tocOptions = (): TocOptions => ({
 			mode: ctx.settings.tocMode,
@@ -347,7 +350,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			walker.start(canvas, from, inColumns);
 		};
 		ctx.onSettingsChange((next, prev) => {
-			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap || next.columnBright !== prev.columnBright || next.columnGridSign !== prev.columnGridSign || next.columnWays !== prev.columnWays) walker.refresh();
+			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap || next.columnBright !== prev.columnBright || next.columnGridSign !== prev.columnGridSign || next.columnWays !== prev.columnWays || next.columnCells !== prev.columnCells) walker.refresh();
 			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers", ...ZG_KEYS.map(([k]) => k)] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
@@ -923,7 +926,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.columnVertical.name"))
 			.setDesc(ctx.t("presentation.columnVertical.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.columnVertical).onChange((v) => ctx.updateSettings({ columnVertical: v })));
-		for (const key of ["columnBright", "columnGridSign"] as const)
+		for (const key of ["columnBright", "columnGridSign", "columnCells"] as const)
 			new Setting(el)
 				.setName(ctx.t(`presentation.${key}.name`))
 				.setDesc(ctx.t(`presentation.${key}.desc`))
