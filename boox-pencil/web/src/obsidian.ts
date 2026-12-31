@@ -842,6 +842,9 @@ export class FileView extends ItemView {
 export class TextFileView extends FileView {}
 export class MarkdownView extends TextFileView {}
 
+/** Only for the plugin's panels, which the app does not have. */
+export class WorkspaceSplit {}
+
 export class WorkspaceLeaf {
 	view: ItemView | null = null;
 	constructor(

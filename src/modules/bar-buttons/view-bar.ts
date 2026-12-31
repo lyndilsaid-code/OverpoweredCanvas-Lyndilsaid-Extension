@@ -5,6 +5,7 @@
  */
 import { Modal, setIcon, Setting, setTooltip } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { linkArrowsHost } from "../../core/arrow-ends";
 import { readerWindowsHost } from "../reader/api";
 import type { ViewBarOptions } from "./api";
 import { buttonLabel, orderOf, sortKeys, viewButtonKeys, viewChoice, type BarButtonsSettings, type ViewChoice } from "./logic";
@@ -89,6 +90,17 @@ export class ViewBars {
 			setIcon(windows, "app-window");
 			windows.setAttribute("aria-label", ctx.t("reader.window.outside"));
 		}
+		// Beside it, the arrows to what a panel (or another view) shows (31 Dec).
+		const arrows = windows ? make("opc-bar-arrows", () => linkArrowsHost.toggle()) : null;
+		if (arrows) {
+			arrows.removeClass(OWN);
+			setIcon(arrows, "move-up-right");
+			arrows.setAttribute("aria-label", ctx.t("linkArrows.button"));
+		}
+		const showArrows = () => {
+			arrows?.toggleClass("is-active", linkArrowsHost.isOn());
+			bar.apply();
+		};
 		const spot = o.edge ?? "left";
 		let icon = "";
 		let panel: HTMLElement | null = null;
@@ -150,12 +162,16 @@ export class ViewBars {
 
 		const bar = {
 			apply: () => {
-				const own = kids(el).filter((b) => b !== windows);
-				const all = windows && readerWindowsHost.available && own.length ? [...own, windows] : own;
-				if (all.length === own.length) windows?.remove();
-				else if (windows!.parentElement !== el || windows!.nextElementSibling !== (parts[0]!.parentElement === el ? parts[0]! : null)) {
-					if (parts[0]!.parentElement === el) parts[0]!.before(windows!);
-					else el.append(windows!);
+				const own = kids(el).filter((b) => b !== windows && b !== arrows);
+				const added: HTMLElement[] = [];
+				if (own.length && windows && readerWindowsHost.available) added.push(windows);
+				if (own.length && arrows && linkArrowsHost.available) added.push(arrows);
+				const all: HTMLElement[] = [...own, ...added];
+				for (const b of [windows, arrows]) if (b && !added.includes(b)) b.remove();
+				let next: Element | null = parts[0]!.parentElement === el ? parts[0]! : null;
+				for (const b of [...added].reverse()) {
+					if (b.parentElement !== el || b.nextElementSibling !== next) el.insertBefore(b, next);
+					next = b;
 				}
 				if (!all.length) {
 					for (const p of [...parts, ...heads.values()]) p.remove();
@@ -165,8 +181,8 @@ export class ViewBars {
 				if (parts.some((p, i) => p.parentElement !== el || el.children[el.children.length - parts.length + i] !== p)) el.append(...parts);
 				el.toggleClass(FOLDED, folded);
 				el.toggleClass(`is-fold-${spot}`, true);
-				const next = folded === (spot === "left") ? "chevrons-right" : "chevrons-left";
-				if (icon !== next) setIcon(fold, (icon = next));
+				const chevron = folded === (spot === "left") ? "chevrons-right" : "chevrons-left";
+				if (icon !== chevron) setIcon(fold, (icon = chevron));
 				const label = ctx.t(folded ? "barButtons.view.unfold" : "barButtons.view.fold");
 				fold.setAttribute("aria-label", label);
 				fold.setAttribute("aria-expanded", String(!folded));
@@ -207,13 +223,16 @@ export class ViewBars {
 		const observer = new MutationObserver(() => bar.apply());
 		observer.observe(el, { childList: true, subtree: true });
 		this.bars.add(bar);
-		bar.apply();
+		if (arrows) linkArrowsHost.watch.add(showArrows);
+		showArrows();
 		return () => {
 			observer.disconnect();
 			this.bars.delete(bar);
 			closePanel();
 			for (const p of [...parts, ...heads.values()]) p.remove();
 			windows?.remove();
+			arrows?.remove();
+			linkArrowsHost.watch.delete(showArrows);
 			el.removeClass(FOLDED);
 			el.removeClass("is-bar-ordered");
 			el.removeClass(`is-fold-${spot}`);

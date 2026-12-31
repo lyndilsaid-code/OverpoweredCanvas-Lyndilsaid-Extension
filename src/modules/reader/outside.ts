@@ -6,16 +6,19 @@
  */
 import { Notice, TFile, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import { placeSpots, screenBox, type PlaceSpot } from "../../core/arrow-ends";
 import { logError } from "../../core/log";
 import { mainLeaf } from "../../core/panel-leaf";
 import { fasterFactor } from "../nav-speed/gain";
 import { navSpeed } from "../nav-speed/layer";
 import type { Books } from "./books";
-import { SIDECAR_SUFFIX, type HighlightStore } from "./highlights";
+import { SIDECAR_SUFFIX, type Highlight, type HighlightStore } from "./highlights";
 import { LeafSurface, openInTab, readView } from "./leaf-surface";
 import { PageWindows, sanitizeWindows, viewWindow, type PageWindow } from "./page-windows";
 import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
 import type { ReaderSettings } from "./settings";
+import type { DropItem } from "../note-blocks/api";
+import { highlightLink } from "./highlight-link";
 
 interface OpenBook {
 	file: TFile;
@@ -66,6 +69,7 @@ export class OutsideWindows {
 
 	constructor(private readonly host: OutsideHost) {
 		this.app = host.ctx.app;
+		placeSpots.add(this.placeAt);
 		this.offBooks = host.books.onChange((store) => {
 			if (!this.el) return;
 			for (const s of this.windows?.surfaces() ?? []) if (this.bookOf.get(s)?.store === store) this.paint(s);
@@ -76,6 +80,7 @@ export class OutsideWindows {
 
 	destroy(): void {
 		this.offBooks();
+		placeSpots.delete(this.placeAt);
 		window.clearTimeout(this.sweepTimer);
 		window.clearTimeout(this.loadTimer);
 		this.unmount();
@@ -194,6 +199,28 @@ export class OutsideWindows {
 			},
 		});
 		this.placeChanged();
+	}
+
+	/** The highlight of a window under a point, for an arrow to a card. */
+	private readonly placeAt = (hit: Element, x: number, y: number): PlaceSpot | null => {
+		if (!this.el?.contains(hit)) return null;
+		const s = this.windows?.surfaces().find((w) => w.el.contains(hit));
+		const book = s && this.bookOf.get(s);
+		const key = book && s.highlightAt(x, y);
+		const h = key ? book.store.get(key) : undefined;
+		if (!s || !book || !h) return null;
+		return { key: h.id, name: h.text, boxes: s.rectsOf(h.id).map(screenBox), item: () => this.itemOf(book, h, (k) => s.order(k.anchor)) };
+	};
+
+	/** Its link, with the links of the highlights its arrows lead to under it. */
+	private itemOf(book: OpenBook, h: Highlight, order: (h: Highlight) => number, seen = new Set<string>()): DropItem | null {
+		seen.add(h.id);
+		const file = h.book ? this.app.vault.getAbstractFileByPath(h.book) : book.file;
+		if (!(file instanceof TFile)) return null;
+		const kids = book.store.kidsOf(h.id).filter((k) => !seen.has(k.id));
+		const at = (k: Highlight) => (k.book ? Infinity : order(k));
+		kids.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+		return { text: highlightLink(this.app, this.host.ctx.settings, file, h), children: kids.map((k) => this.itemOf(book, k, order, seen)).filter((i): i is DropItem => !!i) };
 	}
 
 	private onResize = () => this.windows?.refit();

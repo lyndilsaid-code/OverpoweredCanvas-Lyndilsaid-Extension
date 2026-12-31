@@ -23,6 +23,7 @@ import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import { fasterFactor } from "../nav-speed/gain";
 import { Component, MarkdownRenderer, Menu, Notice, setIcon, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
+import type { CardSpot } from "../../core/arrow-ends";
 import { logError } from "../../core/log";
 import { inPolygon } from "../../geometry/ink";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -4711,6 +4712,21 @@ export class InfiniteMap {
 			hide: () => this.endCross(),
 			drop: (items) => this.dropBlocks(items, target),
 		};
+	}
+
+	shows(canvas: CanvasLike): boolean {
+		return this.canvas === canvas;
+	}
+
+	/** The card at a point of the screen, for an arrow (null: none there). */
+	cardSpot(hit: Element, clientX: number, clientY: number): CardSpot | null {
+		if (hit.closest(".opc-imap-bar")) return null;
+		const box = this.el.getBoundingClientRect();
+		const s = this.shownAt(clientX - box.left, clientY - box.top);
+		if (!s) return null;
+		const kids = this.placed.get(s.id)?.kids ?? [];
+		const dir = this.items.get(kids[kids.length - 1] ?? "")?.dir ?? this.items.get(s.id)?.dir ?? "right";
+		return { id: s.id, box: { x: box.left + s.x, y: box.top + s.y, w: s.w, h: s.h }, adopt: (items) => this.dropBlocks(items, { card: s.id, dir }) };
 	}
 
 	/** Cards for dropped blocks, placed as a branch dropped on `target` would be. */

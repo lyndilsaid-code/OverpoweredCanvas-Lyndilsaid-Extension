@@ -7,6 +7,7 @@ import { Menu, Setting, setIcon, setTooltip } from "obsidian";
 import { canvasModes, textIn } from "../../core/canvas-modes";
 import { inPanel } from "../../core/panel-leaf";
 import { defineModule, type ModuleContext } from "../../core/module";
+import { cardSpots } from "../../core/arrow-ends";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
@@ -309,6 +310,9 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		};
 		viewTargets.add(target);
 		ctx.register(() => viewTargets.delete(target));
+		const spot = (canvas: CanvasLike, hit: Element, x: number, y: number) => allMaps().find((m) => m.shows(canvas) && m.el.contains(hit))?.cardSpot(hit, x, y);
+		cardSpots.add(spot);
+		ctx.register(() => cardSpots.delete(spot));
 		infiniteMapHost.map = (canvas) => activeOf(canvas);
 		infiniteMapHost.setLayout = (canvas, layout) => setLayout(canvas, layout, [], defaultSplits(layout));
 		ctx.register(() => {

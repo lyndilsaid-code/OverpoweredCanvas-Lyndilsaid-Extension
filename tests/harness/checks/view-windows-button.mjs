@@ -40,6 +40,23 @@ export async function run(page, h) {
 		await page.locator(`${sel} .opc-bar-windows`).last().click();
 		await h.wait(50);
 		if ((await page.evaluate(() => window.windowsTapped)) !== was + 1) return `${name}: the button does nothing`;
+		// The arrows between views (31 Dec): right beside it, lit while they are on, gone with their module.
+		const arrows = await page.evaluate((sel) => {
+			const host = window.linkArrowsHost;
+			const was = { ...host };
+			let lit = false;
+			const tell = () => [...host.watch].forEach((f) => f());
+			Object.assign(host, { available: true, isOn: () => lit, toggle: () => { lit = !lit; tell(); } });
+			tell();
+			const b = [...document.querySelectorAll(`${sel} .opc-bar-arrows`)].at(-1);
+			const beside = !!b?.previousElementSibling?.matches(".opc-bar-windows");
+			b?.click();
+			const on = !!b?.matches(".is-active");
+			Object.assign(host, { available: was.available, isOn: was.isOn, toggle: was.toggle });
+			tell();
+			return [beside, on, !b?.isConnected].join();
+		}, sel);
+		if (arrows !== "true,true,true") return `${name}: the arrows' button (beside, lit, gone): ${arrows}`;
 		if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/wb-${name}.png` });
 	}
 	// The infinite paper.

@@ -457,3 +457,45 @@ import { viewMemoryModule } from "../../../src/modules/view-memory/index";
 	}
 	Object.assign(window as any, { canvasModes, viewMemory, readModes: () => canvasModes.read(canvas), openModes: (kept: any) => canvasModes.open(canvas, kept) });
 };
+
+// Arrows between views (31 Dec): the real module over the open board or view, with a second map of plain cards on the right.
+import { linkArrowsModule } from "../../../src/modules/link-arrows";
+import { endAt } from "../../../src/modules/link-arrows/ends";
+import { linkArrowsHost } from "../../../src/core/arrow-ends";
+(window as any).noteBlocksHost = noteBlocksHost;
+(window as any).linkArrowsHost = linkArrowsHost;
+(window as any).openArrows = (spec: any[] = [], links: [string, string][] = []) => {
+	document.getElementById("other-map")?.remove();
+	const first = canvas;
+	first.view = { file: Object.assign(new (TFileShim as any)(), { path: "One.canvas", basename: "One" }) };
+	const wrapperEl = document.body.createDiv({ attr: { id: "other-map" }, cls: "canvas-wrapper" });
+	wrapperEl.style.cssText = "position:fixed;right:0;top:0;width:360px;height:500px;background:#223;z-index:50";
+	const second: any = { ...first, wrapperEl, nodes: new Map(), edges: new Map(), view: { file: Object.assign(new (TFileShim as any)(), { path: "Two.canvas", basename: "Two" }) } };
+	for (const s of spec) {
+		const nodeEl = wrapperEl.createDiv({ cls: "canvas-node", text: s.text ?? "" });
+		nodeEl.style.cssText = `position:absolute;left:${s.x}px;top:${s.y}px;width:${s.width}px;height:${s.height}px;background:#446`;
+		const n: any = { ...s, color: s.color ?? "", canvas: second, nodeEl, getData: () => ({ id: s.id, type: s.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(s.id) ? { "x-opc": extra.get(s.id) } : {}) }), setData: (d: any) => void Object.assign(n, d) };
+		if (s["x-opc"]) extra.set(s.id, s["x-opc"]);
+		second.nodes.set(s.id, n);
+	}
+	links.forEach(([a, b], i) => second.edges.set(`o${i}`, { id: `o${i}`, from: { node: second.nodes.get(a) }, to: { node: second.nodes.get(b) }, getData: () => ({}) }));
+	// New cards are joined to their mother, as the real module does.
+	(noteBlocksHost as any).place = (c: any, item: any, at: any, pos: any) => {
+		const made: any[] = [];
+		const walk = (it: any, mother: any) => {
+			const n = addNode({ id: `k${++madeN}`, text: it.text, x: pos.x, y: pos.y + made.length * 80, width: 120, height: 60 });
+			n.resize = (r: any) => Object.assign(n, r);
+			made.push(n);
+			if (mother) c.importData({ nodes: [], edges: [{ id: `ek${madeN}`, fromNode: mother.id, fromSide: "right", toNode: n.id, toSide: "left" }] });
+			it.children?.forEach((k: any) => walk(k, n));
+		};
+		walk(item, at?.node ?? null);
+		return made;
+	};
+	const actx: any = new Proxy({ ...ctx, settings: {}, moduleId: "link-arrows", app: { ...ctx.app, metadataCache: { fileToLinktext: (f: any) => f.path } }, canvases: () => [second, first], onCanvas: (f: any) => f(first), register: (f: any) => void offs.push(f) }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	const offs: any[] = [];
+	(window as any).closeArrows?.();
+	(window as any).closeArrows = () => { offs.forEach((f) => f()); (window as any).closeArrows = null; };
+	linkArrowsModule.enable(actx);
+	Object.assign(window as any, { second, first, linkArrowsHost, arrowEnd: (x: number, y: number) => { const e = endAt(actx, x, y); return e ? (e.kind === "card" ? `${e.canvas === second ? "two" : "one"} ${e.spot.id}` : `place ${e.spot.key}`) : null; } });
+};
