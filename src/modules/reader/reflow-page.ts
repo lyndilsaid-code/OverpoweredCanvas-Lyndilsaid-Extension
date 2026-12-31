@@ -1,5 +1,6 @@
 /** A PDF page drawn as flowing text (see reflow.ts): its words, and its figures cut from its picture. */
 import { bodySize, figuresOf, flowBlocks, type Area, type FlowBlock, type FlowItem } from "./reflow";
+import type { FlowTag } from "./reflow-order";
 
 export interface FlowLook {
 	/** Letters' size, px. */
@@ -28,6 +29,8 @@ export interface PageText {
 	k: number;
 	/** Where pictures were painted on it (its px). */
 	pictures: readonly Area[];
+	/** What the PDF's own tags say of its words, if anything. */
+	tags?: ReadonlyMap<number, FlowTag> | null;
 }
 
 interface Paint {
@@ -120,7 +123,7 @@ function fitWords(f: FlowFigure, items: ReadonlyMap<number, FlowItem>, spans: re
 export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number, body?: number): { spans: HTMLElement[]; figures: FlowFigure[]; blocks: FlowBlock[] } {
 	const spans: HTMLElement[] = [];
 	const { figures: areas, paints, paper } = look(p);
-	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items));
+	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null);
 	const byNumber = new Map(p.items.map((it) => [it.i, it]));
 	const figures: FlowFigure[] = [];
 	el.empty();
@@ -162,11 +165,15 @@ export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number
 		}
 		const tag = b.kind === "title" ? "div" : "p";
 		const d = el.createEl(tag, { cls: `opc-flow-${b.kind}${b.bullet ? " is-bullet" : ""}`, attr: b.kind === "title" ? { "data-level": String(b.level), role: "heading", "aria-level": String(b.level) } : {} });
+		d.toggleClass("is-from", !!b.from);
+		d.toggleClass("is-on", !!b.on);
 		if (b.kind === "text" && b.level) d.style.setProperty("--opc-flow-in", String(b.level));
 		for (const part of b.parts) {
 			if (part.gap) d.createSpan({ cls: "opc-flow-gap", text: " " });
 			const s = word(d, part.i, part.soft);
 			if (b.kind !== "title" && byNumber.get(part.i)!.bold) s.addClass("is-bold");
+			if (byNumber.get(part.i)!.italic) s.addClass("is-italic");
+			if (part.rise) s.addClass(part.rise > 0 ? "is-raised" : "is-lowered");
 			const paint = paints.get(part.i);
 			if (paint?.color) s.style.color = paint.color;
 			if (paint?.back) s.style.background = paint.back;

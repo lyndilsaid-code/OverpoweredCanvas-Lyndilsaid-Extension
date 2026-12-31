@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { figuresOf, flowBlocks, type FlowItem } from "./reflow";
+import { inOrder, tagsOf } from "./reflow-order";
 
 let n = 0;
 const at = (str: string, x: number, y: number, size = 10, bold = false): FlowItem => ({ i: n++, str, x, y, w: str.length * size * 0.5, size, bold });
@@ -71,5 +72,54 @@ describe("figures on a page", () => {
 		for (let k = 0; k < 4; k++) (box(ink, 10, 10 + k * 12, 60, 1), box(ink, 10 + k * 20 - (k === 3 ? 1 : 0), 10, 1, 37));
 		for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) box(text, 13 + c * 20, 14 + r * 12, 10, 5);
 		expect(figuresOf(ink, text, cols, rows, 10, 3)).toHaveLength(1);
+	});
+});
+
+describe("what the PDF itself says", () => {
+	const words = (items: FlowItem[], tags: ReturnType<typeof tagsOf>) => flowBlocks(items, [], page, 10, tags).map((b) => [b.kind, b.level, b.parts.length]);
+	const node = (role: string, id: string) => ({ role, children: [{ type: "content", id }] });
+	const mark = (id: string, ...str: string[]) => [{ type: "beginMarkedContentProps", id }, ...str.map((s) => ({ str: s })), { type: "endMarkedContent" }];
+
+	it("its tags part paragraphs the eye takes for one, and name the titles", () => {
+		n = 0;
+		const items = [at("Small heading", 50, 100), at(L, 50, 120), at(L, 50, 133), at(L, 50, 146), at(L, 50, 159)];
+		expect(words(items, null)).toHaveLength(2);
+		const tree = { role: "Root", children: [node("H2", "a"), node("P", "b"), node("P", "c")] };
+		// The other reading cuts the words elsewhere.
+		const tags = tagsOf(items, [...mark("a", "Small ", "heading"), ...mark("b", L, L), ...mark("c", L.slice(0, 9), L.slice(9) + L)], tree);
+		expect(words(items, tags)).toEqual([["title", 2, 1], ["text", 0, 2], ["text", 0, 2]]);
+	});
+	it("tags that say nothing, or are of other words, are left alone", () => {
+		n = 0;
+		const items = Array.from({ length: 10 }, (_, k) => at(L, 50, 100 + k * 13));
+		const each = { role: "Root", children: items.map((_, k) => node("P", `p${k}`)) };
+		expect(tagsOf(items, items.flatMap((it, k) => mark(`p${k}`, it.str)), each)).toBeNull();
+		expect(tagsOf(items, mark("p0", "other words"), each)).toBeNull();
+		expect(tagsOf(items, [], null)).toBeNull();
+	});
+	it("two columns written across the page are read one after the other", () => {
+		n = 0;
+		const row = "forty letters that fill a narrow column.";
+		const across = [at("A title over both of the columns of this page, from side to side of it all, really", 50, 60)];
+		for (let k = 0; k < 8; k++) across.push(at(`L${k} ${row}`, 50, 100 + k * 13), at(`R${k} ${row}`, 320, 100 + k * 13));
+		expect(inOrder(across, 600, 10).map((it) => it.str.slice(0, 2)).join(" ")).toBe("A  L0 L1 L2 L3 L4 L5 L6 L7 R0 R1 R2 R3 R4 R5 R6 R7");
+		// A table's short cells stay row by row, and columns written one by one stay as they are.
+		const table = Array.from({ length: 8 }, (_, k) => [at(`a${k}`, 50, 100 + k * 13), at(`b${k}`, 320, 100 + k * 13)]).flat();
+		expect(inOrder(table, 600, 10)).toEqual(table);
+		const fine = [...across.filter((it) => it.x < 300), ...across.filter((it) => it.x > 300)];
+		expect(inOrder(fine, 600, 10)).toEqual(fine);
+	});
+	it("small raised and lowered letters are told from small lines", () => {
+		n = 0;
+		const [a, up, b, low] = [at("grows at 10", 50, 100), at("5", 105, 96, 6), at("in H", 112, 100), at("2", 133, 102, 6)];
+		const parts = flowBlocks([a, up, b, low, at("a small line", 50, 130, 6)], [], page, 10).flatMap((x) => x.parts);
+		expect(parts.map((p) => p.rise ?? 0)).toEqual([0, 1, 0, -1, 0]);
+	});
+	it("a sentence cut by the end of the page is known on both sides", () => {
+		n = 0;
+		const one = flowBlocks([at("Over.", 50, 100), at(L, 50, 130), at(L, 50, 143), at("12", 300, 790)], [], page, 10);
+		expect(one.map((b) => !!b.on)).toEqual([false, true, false]);
+		const two = flowBlocks([at("and its end.", 50, 100), at(L, 50, 130)], [], page, 10);
+		expect(two.map((b) => !!b.from)).toEqual([true, false]);
 	});
 });

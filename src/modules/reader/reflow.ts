@@ -5,6 +5,8 @@
  * keeps its number, so a place in the book is the same in both views and nothing is converted.
  */
 
+import { inOrder, type FlowTag } from "./reflow-order";
+
 /** A text item of the page, in PDF points from the page's top left. `y` is its baseline. */
 export interface FlowItem {
 	i: number;
@@ -14,6 +16,7 @@ export interface FlowItem {
 	w: number;
 	size: number;
 	bold: boolean;
+	italic?: boolean;
 	/** Written sideways. */
 	turned?: boolean;
 }
@@ -30,6 +33,8 @@ export interface FlowPart {
 	i: number;
 	gap: boolean;
 	soft: boolean;
+	/** Small and raised (1) or lowered (-1) beside the words of its line. */
+	rise?: 1 | -1;
 }
 
 export interface FlowBlock {
@@ -41,6 +46,9 @@ export interface FlowBlock {
 	bullet: boolean;
 	/** Where it is on the page. */
 	area: Area;
+	/** The first text of the page, in the middle of a sentence; the last, not over yet. */
+	from?: boolean;
+	on?: boolean;
 }
 
 interface Line {
@@ -97,7 +105,7 @@ export function bodySize(items: readonly FlowItem[]): number {
 	return commonest(items.map((it) => ({ v: half(it.size), n: it.str.trim().length }))) || 11;
 }
 
-export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], page: { w: number; h: number }, body = bodySize(all)): FlowBlock[] {
+export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], page: { w: number; h: number }, body = bodySize(all), tags: ReadonlyMap<number, FlowTag> | null = null): FlowBlock[] {
 	const inside = (it: FlowItem, f: Area) => {
 		const [cx, cy] = [it.x + it.w / 2, it.y - it.size * 0.35];
 		return cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h;
@@ -107,7 +115,12 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 		const f = figures.findIndex((a) => inside(it, a));
 		if (f >= 0) owner.set(it.i, f);
 	}
-	const lines = flowLines(all.filter((it) => !owner.has(it.i)));
+	const lines = flowLines(inOrder(all.filter((it) => !owner.has(it.i)), page.w, body));
+	/** The paragraph the PDF says a line is in (none when its words are of several). */
+	const tagOf = (l: Line): FlowTag | null => {
+		const all = l.items.filter((it) => it.str.trim()).map((it) => tags?.get(it.i));
+		return all[0] && all.every((t) => t?.block === all[0]!.block) ? all[0] : null;
+	};
 	// The usual step from a line to the next, as a share of the letters' size.
 	const steps: { v: number; n: number }[] = [];
 	for (let k = 1; k < lines.length; k++) {
@@ -123,7 +136,14 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 	for (const l of lines) {
 		const b = blocks.at(-1);
 		const before = b?.lines.at(-1);
-		if (b && before && goesOn(b.lines, before, l, columnOf(before), step, body)) b.lines.push(l);
+		const [one, other] = [before && tagOf(before), tagOf(l)];
+		let same = one && other ? one.block === other.block : null;
+		if (same && before) {
+			// A line ended by hand inside a paragraph stays ended.
+			const c = columnOf(before);
+			if (before.r < c.r - (c.r - c.x) * 0.25 && l.y > before.y && (ENDS.test(before.text) || BULLET.test(l.text))) same = false;
+		}
+		if (b && before && (same ?? goesOn(b.lines, before, l, columnOf(before), step, body))) b.lines.push(l);
 		else blocks.push({ kind: "text", level: 0, parts: [], bullet: BULLET.test(l.text), area: { x: 0, y: 0, w: 0, h: 0 }, lines: [l] });
 	}
 	const sizes = [...new Set(blocks.filter((b) => b.lines[0]!.size > body * 1.12).map((b) => half(b.lines[0]!.size)))].sort((a, b) => b - a);
@@ -136,10 +156,20 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 		const words = b.lines.map((l) => l.text).join(" ").trim();
 		const short = words.length <= 160 && b.lines.length <= 3;
 		const at = (first.y - first.size / 2) / page.h;
-		if (short && words.length <= 90 && b.lines.length === 1 && (at < 0.055 || at > 0.945) && first.size <= body * 1.12) b.kind = "edge";
+		const head = tagOf(first)?.head ?? 0;
+		if (head && words.length <= 240 && /\p{L}/u.test(words)) [b.kind, b.level] = ["title", Math.min(3, head)];
+		else if (short && words.length <= 90 && b.lines.length === 1 && (at < 0.055 || at > 0.945) && first.size <= body * 1.12) b.kind = "edge";
 		else if (short && first.size > body * 1.12 && !/^[\W\d]*$/.test(words)) [b.kind, b.level] = ["title", Math.min(3, sizes.indexOf(half(first.size)) + 1)];
 		else if (short && b.lines.every((l) => l.bold) && !b.bullet && !/[.;,]\s*$/.test(words) && words.length <= 100) [b.kind, b.level] = ["title", 3];
 		else b.level = Math.max(0, Math.min(8, Math.round((x - columnOf(first).x) / (body * 1.8))));
+	}
+	const prose = blocks.filter((b) => b.kind === "text" && !b.bullet);
+	const [top, end] = [prose[0], prose.at(-1)];
+	if (top && blocks.find((b) => b.kind !== "edge") === top && /^\s*\p{Ll}/u.test(top.lines[0]!.text)) top.from = true;
+	// (A short last line is a caption or a name, not a sentence that is cut.)
+	if (end && blocks.filter((b) => b.kind !== "edge").at(-1) === end && !ENDS.test(end.lines.at(-1)!.text)) {
+		const [l, c] = [end.lines.at(-1)!, columnOf(end.lines.at(-1)!)];
+		if (l.r > c.r - (c.r - c.x) * 0.12) end.on = true;
 	}
 	const out: FlowBlock[] = blocks.map(({ lines: _, ...b }) => b);
 
@@ -214,7 +244,14 @@ function partsOf(lines: readonly Line[]): FlowPart[] {
 			const prev = out.at(-1);
 			// A word cut at the end of the line is whole again.
 			if (gap && !k && prev && /\p{L}[-\u2010\u00ad]$/u.test(last!.str) && /^\p{Ll}/u.test(it.str)) [prev.soft, gap] = [true, false];
-			out.push({ i: it.i, gap, soft: false });
+			const part: FlowPart = { i: it.i, gap, soft: false };
+			// Only beside larger words: a line all small is a small line.
+			if (it.str.trim() && it.size < l.size * 0.86) {
+				const up = (l.y - it.y) / l.size;
+				if (up > 0.14) part.rise = 1;
+				else if (up < -0.06) part.rise = -1;
+			}
+			out.push(part);
 		});
 	});
 	return out;
