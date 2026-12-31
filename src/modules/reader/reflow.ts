@@ -244,6 +244,24 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 	return out;
 }
 
+/**
+ * The page's words against those in its blocks: the items no block has, how many are in more than
+ * one, and the letters the PDF gives no meaning (a font without its table: signs or squares come out).
+ */
+export function flowLoss(items: readonly FlowItem[], blocks: readonly FlowBlock[]): { missing: number[]; twice: number; strange: number } {
+	const count = new Map<number, number>();
+	for (const b of blocks) for (const p of b.parts) count.set(p.i, (count.get(p.i) ?? 0) + 1);
+	const words = items.filter((it) => it.str.trim());
+	const said = words.map((it) => it.str).join("");
+	// (The signs of lists are often in the private part of the alphabet: a few of them are no loss.)
+	const odd = said.match(/[\ufffd\ue000-\uefff\u0001-\u0008\u000e-\u001f]/g)?.length ?? 0;
+	return {
+		missing: words.filter((it) => !count.has(it.i)).map((it) => it.i),
+		twice: words.filter((it) => (count.get(it.i) ?? 0) > 1).length,
+		strange: odd > Math.max(5, said.length * 0.01) ? odd : 0,
+	};
+}
+
 /** The words of a figure stand right under it (or over it), whatever was written between them. */
 function captions(out: FlowBlock[], body: number): void {
 	for (const b of out.filter((x) => x.kind === "text" || (x.kind === "title" && x.level > 2))) {

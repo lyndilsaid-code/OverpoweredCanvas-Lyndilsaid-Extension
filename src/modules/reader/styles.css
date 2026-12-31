@@ -1099,6 +1099,25 @@ body.opc-mod-reader .opc-flow-number {
 	user-select: none;
 	-webkit-user-select: none;
 }
+/* What this page may not show, and the way to the printed one. */
+body.opc-mod-reader .opc-flow-loss {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0 14px;
+	padding: 8px 12px;
+	border-inline-start: 3px solid var(--text-warning, #d9822b);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font: 13px/1.4 var(--font-interface);
+	text-align: start;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-flow-loss > div {
+	flex: 1 1 200px;
+}
 body.opc-mod-reader .opc-flow-text {
 	margin: 0 0 0.7em;
 	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em);
