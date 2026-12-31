@@ -5,8 +5,6 @@ export async function run(page, h) {
 	// What many themes (and Obsidian's reading view) do.
 	await page.addStyleTag({ content: ".markdown-rendered p, .markdown-rendered li, .markdown-rendered td, .markdown-rendered strong, body .opc-smd-body { font-family: 'Liberation Sans' !important; } .markdown-rendered code { font-family: 'Liberation Mono'; }" });
 	await page.evaluate((t) => window.openMd(t), note);
-	// (The whole check at once is slow: wait for the words, not for a time.)
-	await page.waitForFunction(() => document.querySelector(".opc-smd-sheet:not(.opc-smd-measure) .opc-smd-block code"), null, { timeout: 10000 });
 	await h.wait(300);
 	const shot = async (n) => process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/smdfont-${n}.png` }));
 	const click = (sel) => page.evaluate((s) => { const b = document.querySelector(s); b?.click(); return !!b; }, sel);
@@ -21,7 +19,7 @@ export async function run(page, h) {
 	if (!chosen) return "the font menu has no serif font to try";
 	const f = await fonts();
 	for (const k of ["p", "bold", "item", "cell", "head"]) if (!f[k].includes(chosen)) return `the chosen font does not reach ${k}: ${JSON.stringify(f)}`;
-	if (f.code.includes(chosen)) return "code lost its own font";
+	if (f.code === "none" || f.code.includes(chosen)) return `code lost its own font: ${f.code}`;
 	await page.evaluate(() => document.querySelector(".opc-smd-pop")?.remove());
 	await shot("font");
 

@@ -1108,6 +1108,13 @@ body.opc-mod-reader .opc-flow-text.is-bullet {
 	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em + 1.2em);
 	text-indent: -1.2em;
 }
+body.opc-mod-reader .opc-flow-text.is-dot::before {
+	content: "•";
+	display: inline-block;
+	width: 1.2em;
+	text-indent: 0;
+	text-align: center;
+}
 body.opc-mod-reader .opc-flow-title {
 	margin: 1.2em 0 0.5em;
 	font-weight: 700;
@@ -1120,6 +1127,24 @@ body.opc-mod-reader .opc-flow-title[data-level="1"] {
 }
 body.opc-mod-reader .opc-flow-title[data-level="2"] {
 	font-size: 1.35em;
+}
+body.opc-mod-reader .opc-flow-title[data-level="4"] {
+	font-size: 1.04em;
+	margin: 0.9em 0 0.3em;
+}
+/* What a figure's own words say, close to it. */
+body.opc-mod-reader .opc-flow-text.is-caption {
+	max-width: 92%;
+	margin: -0.3em auto 1.2em;
+	padding: 0;
+	text-align: center;
+	text-indent: 0;
+	font-size: 0.82em;
+	line-height: 1.4;
+	opacity: 0.85;
+}
+body.opc-mod-reader .opc-flow-text.is-caption:has(+ .opc-flow-figure) {
+	margin: 1.2em auto -0.3em;
 }
 body.opc-mod-reader .opc-flow-edge {
 	margin: 0 0 0.6em;

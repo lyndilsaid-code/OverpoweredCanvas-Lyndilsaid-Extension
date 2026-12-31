@@ -825,7 +825,8 @@ size, font, line height and width. Titles, paragraphs and bullets are told apart
 between the same paragraphs. It is only another view of the same places: highlights, underlines, areas, arrows and links
 (PDF++'s too) show and are made in both, nothing in the PDF is changed, and the button brings the printed pages back as
 they were. Italics and raised or lowered letters (10⁵, H₂O) are kept, titles and paragraphs follow the PDF's own tags when it
-has them, and two columns written across the page are read one after the other. It needs a PDF with real text (a scanned page shows as its picture); words colored inside a line may lose their
+has them, and two columns written across the page are read one after the other. Without tags, titles and sub-titles come from
+the PDF's contents, their numbers (2.1, 2.1.3), their size or bold letters, as large on every page; a caption stays by its figure. It needs a PDF with real text (a scanned page shows as its picture); words colored inside a line may lose their
 color.
 
 The **arrow box** (the arrow in a square) keeps arrows at hand for mothers and children on pages far apart: tap an arrow

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figuresOf, flowBlocks, type FlowItem } from "./reflow";
+import { figuresOf, flowBlocks, titleKey, type FlowItem } from "./reflow";
 import { inOrder, tagsOf } from "./reflow-order";
 
 let n = 0;
@@ -121,5 +121,34 @@ describe("what the PDF itself says", () => {
 		expect(one.map((b) => !!b.on)).toEqual([false, true, false]);
 		const two = flowBlocks([at("and its end.", 50, 100), at(L, 50, 130)], [], page, 10);
 		expect(two.map((b) => !!b.from)).toEqual([true, false]);
+	});
+});
+
+describe("titles, sub-paragraphs and captions", () => {
+	const kinds = (items: FlowItem[], titles: ReadonlyMap<string, number> | null = null) => flowBlocks(items, [], page, 10, null, titles).map((b) => [b.kind, b.level]);
+	it("a title is as large on every page, whatever else is on it", () => {
+		expect(kinds([at("Second level", 50, 100, 14), at(L, 50, 130)])).toEqual([["title", 2], ["text", 0]]);
+		expect(kinds([at("Chapter", 50, 70, 20), at("Second level", 50, 100, 14), at(L, 50, 130)])).toEqual([["title", 1], ["title", 2], ["text", 0]]);
+	});
+	it("numbers in parts name the depth, also in letters as large as the text", () => {
+		expect(kinds([at(`${L}.`, 50, 100), at("2.1.3 The ureter", 50, 113), at(L, 50, 126), at(L, 50, 139)])).toEqual([["text", 0], ["title", 3], ["text", 0]]);
+		// A number that only begins a line of a sentence.
+		expect(kinds([at(L, 50, 100), at("2.5 Units of it", 50, 113)])).toEqual([["text", 0]]);
+	});
+	it("bold or capital lines by themselves are small titles, the points of a list are not", () => {
+		expect(kinds([at("1. Causes", 50, 100, 10, true), at(L, 50, 113), at(L, 50, 126)])).toEqual([["title", 4], ["text", 0]]);
+		expect(kinds([at("1. one", 50, 100, 10, true), at("2. two", 50, 113, 10, true), at("3. three", 50, 126, 10, true)]).every(([k]) => k === "text")).toBe(true);
+		expect(kinds([at("DIAGNOSIS", 50, 100), at(L, 50, 113), at(L, 50, 126)])).toEqual([["title", 4], ["text", 0]]);
+	});
+	it("the PDF's own contents name its titles", () => {
+		const own = new Map([[titleKey("3 The bladder"), 2]]);
+		expect(kinds([at(L, 50, 100), at("The bladder", 50, 113), at(L, 50, 126), at(L, 50, 139)], own)).toEqual([["text", 0], ["title", 2], ["text", 0]]);
+		expect(titleKey("3.2) The Bladder")).toBe(titleKey("the bladder"));
+	});
+	it("a caption stands by its figure, a sentence on it does not move", () => {
+		const area = { x: 60, y: 150, w: 300, h: 100 };
+		const b = read([at(`${L}.`, 50, 100), at("Figure 2 shows the way of it all.", 50, 330), at("Fig. 2: the way", 60, 265, 8), at(L, 50, 300)], [area]);
+		expect(b.map((x) => [x.kind, !!x.caption])).toEqual([["text", false], ["figure", false], ["text", true], ["text", false], ["text", false]]);
+		expect(b[2]!.text).toContain("Fig. 2");
 	});
 });

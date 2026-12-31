@@ -9,7 +9,7 @@ import { loadPdfJs, type App, type TFile } from "obsidian";
 import { pickNearSpan, snapToWords, textRects } from "./text-rects";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
-import { bodySize, type FlowItem } from "./reflow";
+import { bodySize, titleKey, type FlowItem } from "./reflow";
 import { tagsOf, type FlowTag, type MarkedItem, type TagNode } from "./reflow-order";
 import { buildFlow, type FlowFigure, type FlowLook } from "./reflow-page";
 import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
@@ -37,9 +37,14 @@ interface PdfPage {
 	getStructTree?(): Promise<TagNode | null>;
 	getTextContent(opts?: { includeMarkedContent?: boolean }): Promise<{ items: TextItem[]; styles: Record<string, { fontFamily?: string; ascent?: number; descent?: number; vertical?: boolean }> }>;
 }
+interface OutlineNode {
+	title: string;
+	items?: OutlineNode[];
+}
 /** An open PDF (a window on a page shares the one of its book). */
 export interface PdfDoc {
 	numPages: number;
+	getOutline?(): Promise<OutlineNode[] | null>;
 	getPage(n: number): Promise<PdfPage>;
 	destroy(): Promise<void>;
 }
@@ -70,6 +75,7 @@ interface PageView {
 }
 
 /** Names of slanted fonts (with the short endings TeX and older books use). */
+const BOLD = /bold|black|heavy|demi|grass|[-,_ ](bd|hv|blk|b|bi)(it|ital|italic)?(mt|cn)?$|^([A-Z]{6}\+)?(CMBX|CMSSBX|SFBX|SFSX)/i;
 const ITALIC = /Ital|ITAL|italic|[Oo]bliq|OBLIQ|[Ss]lant|[Kk]ursiv|[-,](It|IT|BI|BoldIt|Ita)\b|^([A-Z]{6}\+)?(CM(TI|BXTI|SL)\d|SFTI)/;
 
 const mul = (a: number[], b: number[]) => [a[0]! * b[0]! + a[2]! * b[1]!, a[1]! * b[0]! + a[3]! * b[1]!, a[0]! * b[2]! + a[2]! * b[3]!, a[1]! * b[2]! + a[3]! * b[3]!, a[0]! * b[4]! + a[2]! * b[5]! + a[4]!, a[1]! * b[4]! + a[3]! * b[5]! + a[5]!];
@@ -459,7 +465,8 @@ export class PdfSurface implements Surface {
 		const one = page.getViewport({ scale: 1 });
 		p.viewport = one;
 		const dpr = Math.min(2, window.devicePixelRatio || 1);
-		const k = Math.min(3, Math.max(1.5, (p.el.clientWidth * dpr) / one.width));
+		// (A figure is shown at least 1.6 px a point: with fewer dots than that it is not sharp.)
+		const k = Math.min(3, Math.max(1.6 * dpr, (p.el.clientWidth * dpr) / one.width));
 		const canvas = createEl("canvas");
 		canvas.width = Math.floor(one.width * k);
 		canvas.height = Math.floor(one.height * k);
@@ -480,7 +487,7 @@ export class PdfSurface implements Surface {
 			if (!b) {
 				const f = page.commonObjs?.has(font) ? page.commonObjs.get(font) : null;
 				const name = f?.name ?? "";
-				b = { bold: !!f && (!!f.bold || !!f.black || /bold|black|heavy|semibold/i.test(name)), italic: !!f && (!!f.italic || ITALIC.test(name)) };
+				b = { bold: !!f && (!!f.bold || !!f.black || BOLD.test(name)), italic: !!f && (!!f.italic || ITALIC.test(name)) };
 				fonts.set(font, b);
 			}
 			return b;
@@ -492,7 +499,7 @@ export class PdfSurface implements Surface {
 			const slant = !turned && Math.abs(t[2]!) > Math.abs(t[3]!) * 0.12;
 			return { i, str: it.str ?? "", italic: slant || fontOf(it.fontName).italic, x: t[4]!, y: t[5]!, w: it.width, size: Math.hypot(t[2]!, t[3]!) || it.height || 10, bold: fontOf(it.fontName).bold, turned };
 		});
-		const tags = await this.readTags(page, items);
+		const [tags, titles] = await Promise.all([this.readTags(page, items), this.readTitles()]);
 		if (gone()) return this.forget(canvas);
 		const letters = items.reduce((n, it) => n + it.str.trim().length, 0);
 		if (!this.flowBody && letters > 500) this.flowBody = bodySize(items);
@@ -500,7 +507,7 @@ export class PdfSurface implements Surface {
 		const before = p.el.offsetHeight;
 		const above = p.el.offsetTop + before <= this.el.scrollTop + 1;
 		p.textEl.addClass("is-flow");
-		const built = buildFlow(p.textEl, { items, page: { w: one.width, h: one.height }, canvas, k, pictures, tags }, items.length, p.n, letters < 300 && this.flowBody ? this.flowBody : undefined);
+		const built = buildFlow(p.textEl, { items, page: { w: one.width, h: one.height }, canvas, k, pictures, tags, titles }, items.length, p.n, letters < 300 && this.flowBody ? this.flowBody : undefined);
 		this.forget(canvas);
 		p.spans = built.spans;
 		p.figures = built.figures;
@@ -513,6 +520,26 @@ export class PdfSurface implements Surface {
 		else if (above) this.el.scrollTop += p.tall - before;
 		this.drawHighlights(p);
 		this.keepFew(p);
+	}
+
+	private titles: Promise<Map<string, number> | null> | null = null;
+
+	/** The titles in the PDF's own contents, read once (null: it has none). */
+	private readTitles(): Promise<Map<string, number> | null> {
+		return (this.titles ??= (async () => {
+			const out = new Map<string, number>();
+			const walk = (list: readonly OutlineNode[], level: number): void => {
+				for (const n of list) {
+					const key = titleKey(n.title ?? "");
+					if (key.length > 3 && !out.has(key)) out.set(key, level);
+					if (n.items?.length) walk(n.items, level + 1);
+				}
+			};
+			const top = (await this.doc?.getOutline?.()) ?? [];
+			// (One entry over all the others is the book itself.)
+			walk(top.length === 1 && top[0]!.items?.length ? top[0]!.items : top, 1);
+			return out.size ? out : null;
+		})().catch(() => null));
 	}
 
 	/** The PDF's own tags for a page's words (null: it has none, or this PDF.js does not read them). */
