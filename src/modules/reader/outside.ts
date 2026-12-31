@@ -4,14 +4,16 @@
  * note), to write with the book in sight. They are the reader's own windows: a part scrolled to, a
  * zoom or a size changed here is changed there too. Which are open, and where, is this layer's own.
  */
-import { TFile, type App } from "obsidian";
+import { Notice, TFile, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
+import { mainLeaf } from "../../core/panel-leaf";
 import { fasterFactor } from "../nav-speed/gain";
 import { navSpeed } from "../nav-speed/layer";
 import type { Books } from "./books";
 import { SIDECAR_SUFFIX, type HighlightStore } from "./highlights";
-import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
+import { LeafSurface, openInTab, readView } from "./leaf-surface";
+import { PageWindows, sanitizeWindows, viewWindow, type PageWindow } from "./page-windows";
 import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
 import type { ReaderSettings } from "./settings";
 
@@ -31,14 +33,14 @@ export interface OutsideHost {
 }
 
 const bookName = (path: string) => (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
-const SAVED = ["page", "x", "y", "scale", "w", "h"] as const;
+const SAVED = ["page", "x", "y", "scale", "w", "h", "view"] as const;
 
 /** What is written back for a book: views changed, made or deleted outside; the rest of each stays the reader's. */
 export function mergeWindows(stored: readonly PageWindow[], before: ReadonlyMap<string, PageWindow>, now: ReadonlyMap<string, PageWindow>, kept: boolean): PageWindow[] {
 	const out = stored.flatMap((s): PageWindow[] => {
 		const [was, is] = [before.get(s.id), now.get(s.id)];
 		if (was && !is) return [];
-		return [was && is && SAVED.some((k) => was[k] !== is[k]) ? { ...s, page: is.page, x: is.x, y: is.y, scale: is.scale, w: is.w, h: is.h } : s];
+		return [was && is && SAVED.some((k) => was[k] !== is[k]) ? { ...s, page: is.page, x: is.x, y: is.y, scale: is.scale, w: is.w, h: is.h, ...(is.view ? { view: is.view } : {}) } : s];
 	});
 	for (const [id, w] of now) {
 		if (before.has(id) || out.some((s) => s.id === id)) continue;
@@ -94,6 +96,34 @@ export class OutsideWindows {
 		this.endWhenEmpty();
 	}
 
+	/** Saves what the tab shows (its file, view, place and zoom), and opens it in a panel. */
+	async keepView(): Promise<void> {
+		const leaf = mainLeaf(this.app);
+		const view = leaf && readView(leaf);
+		if (!view) return void new Notice(this.host.ctx.t("reader.window.noFile"));
+		if (!this.listOpen) {
+			this.listOpen = true;
+			this.mount();
+			await this.load();
+		}
+		if (!this.windows) return;
+		const w = viewWindow(view, this.windows.size());
+		// As much of the board as the tab shows, not as large: the panel is smaller.
+		const tab = leaf.view.containerEl.getBoundingClientRect();
+		if (view.spot && !view.spot.modes?.length && tab.width) view.spot.zoom += Math.log2(Math.min(1, w.w / tab.width, w.h / tab.height));
+		this.windows.add(w);
+	}
+
+	private cannotOpen(w: PageWindow): void {
+		new Notice(this.host.ctx.t("reader.window.noView", { name: bookName(w.view?.file ?? "") }));
+	}
+
+	/** A file the views are on was renamed or moved. */
+	renamed(from: string, to: string): void {
+		this.views = this.views.map((w) => (w.view?.file === from ? { ...w, view: { ...w.view, file: to } } : w));
+		this.windows?.render();
+	}
+
 	/** Another tab came in front. */
 	placeChanged(): void {
 		if (!this.el) return;
@@ -114,6 +144,10 @@ export class OutsideWindows {
 		for (const ev of ["pointerdown", "mousedown", "touchstart", "dblclick", "contextmenu"]) el.addEventListener(ev, (e) => e.stopPropagation());
 		el.win.addEventListener("resize", this.onResize);
 		this.windows = new PageWindows(el, {
+			app: this.app,
+			tree: () => ctx.settings.windowTree,
+			setTree: (windowTree) => void ctx.updateSettings({ windowTree }),
+			keep: () => void this.keepView(),
 			t: (key, vars) => ctx.t(key, vars),
 			all: () => this.views,
 			save: (list) => this.save(list),
@@ -132,6 +166,7 @@ export class OutsideWindows {
 			},
 			empty: "reader.window.emptyOutside",
 			surface: (parent, w) => {
+				if (w.view) return new LeafSurface(this.app, parent, () => this.cannotOpen(w));
 				const book = this.book(w.book!);
 				if (!book) return null;
 				const jump = (path: string, anchor: string) => {
@@ -149,6 +184,11 @@ export class OutsideWindows {
 				this.paint(s);
 			},
 			goTo: (w) => {
+				if (w.view)
+					return void openInTab(this.app, w.view).catch((e) => {
+						logError("[overpowered-canvas] panel: opening in a tab", e);
+						this.cannotOpen(w);
+					});
 				const file = this.app.vault.getAbstractFileByPath(w.book!);
 				if (file instanceof TFile) this.host.openPlace(file, `#page=${w.page}`);
 			},
@@ -188,7 +228,7 @@ export class OutsideWindows {
 				// Not readable: none from there.
 			}
 		}
-		const pinned = this.host.ctx.settings.windowsKept.filter((w) => vault.getAbstractFileByPath(w.book!) instanceof TFile);
+		const pinned = this.host.ctx.settings.windowsKept.filter((w) => vault.getAbstractFileByPath(w.view?.file ?? w.book!) instanceof TFile);
 		this.kept = new Set(pinned.map((w) => w.id));
 		if (!this.el) return;
 		const here = new Map(this.views.map((w) => [w.id, w]));
@@ -207,12 +247,12 @@ export class OutsideWindows {
 		for (const id of new Set([...before.keys(), ...now.keys()])) {
 			const [was, is] = [before.get(id), now.get(id)];
 			if (was && is && SAVED.every((k) => was[k] === is[k])) continue;
-			if (this.kept.has(id)) settings = true;
+			if (this.kept.has(id) || (is ?? was)!.view) settings = true;
 			else touched.add((is ?? was)!.book!);
 		}
 		const only = (of: ReadonlyMap<string, PageWindow>, test: (w: PageWindow) => boolean) => new Map([...of].filter(([, w]) => test(w)));
 		if (settings) {
-			const mine = (w: PageWindow) => this.kept.has(w.id);
+			const mine = (w: PageWindow) => this.kept.has(w.id) || !!w.view;
 			void this.host.ctx.updateSettings({ windowsKept: mergeWindows(this.host.ctx.settings.windowsKept, only(before, mine), only(now, mine), true) });
 		}
 		for (const path of touched) {

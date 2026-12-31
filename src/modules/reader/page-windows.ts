@@ -10,9 +10,15 @@
  *
  * One panel (30 Dec, the default): the saved views take turns in it. Each has its own part of the
  * page, zoom and size; where the panel stands is one place for all, the last it was moved to.
+ *
+ * A window can also show any other file in any of its views (31 Dec): a map in the columns, a note…
+ * (leaf-surface.ts). The list keeps all of them in folders (panel-tree.ts).
  */
-import { setIcon } from "obsidian";
+import { Menu, setIcon, type App } from "obsidian";
 import type { I18nKey } from "../../i18n";
+import { TextPromptModal } from "../../ui/text-prompt";
+import { sanitizeView, viewName, type LeafSurface, type SavedView } from "./leaf-surface";
+import { dropFolder, folderAndBelow, forgetView, nameView, placeFolder, placeView, treeRows, type PanelFolder, type PanelTree } from "./panel-tree";
 import type { PagePoint, PdfSurface } from "./pdf-surface";
 
 export interface PageWindow extends PagePoint {
@@ -27,7 +33,12 @@ export interface PageWindow extends PagePoint {
 	open: boolean;
 	/** Kept in every PDF: the path of the book it shows. */
 	book?: string;
+	/** Not a page of a PDF: this file in this view (page, x, y and scale mean nothing then). */
+	view?: SavedView;
 }
+
+/** A new window on a view of a tab, about as large as fits beside what is being done. */
+export const viewWindow = (view: SavedView, room: { w: number; h: number }): Omit<PageWindow, "id" | "open"> => ({ page: 1, x: 0, y: 0, scale: 1, w: Math.max(280, Math.round(room.w * 0.45)), h: Math.max(240, Math.round(room.h * 0.55)), left: Math.max(8, room.w * 0.55 - 330), top: 60, view });
 
 /** The list of the windows: a small panel too. */
 export interface WindowList {
@@ -52,8 +63,9 @@ export function sanitizeWindowList(raw: unknown): WindowList {
 export function sanitizeWindows(raw: unknown): PageWindow[] {
 	if (!Array.isArray(raw)) return [];
 	return (raw as Partial<PageWindow>[]).flatMap((w) => {
+		const view = sanitizeView(w?.view);
 		if (!w || typeof w.id !== "string" || ![w.page, w.x, w.y, w.scale, w.left, w.top, w.w, w.h].every(real) || w.page! < 1) return [];
-		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(typeof w.book === "string" && w.book ? { book: w.book } : {}) }];
+		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(typeof w.book === "string" && w.book ? { book: w.book } : {}), ...(view ? { view } : {}) }];
 	});
 }
 
@@ -140,7 +152,11 @@ function draggable(handle: HTMLElement, start: () => { move(dx: number, dy: numb
 	});
 }
 
+type Surface = PdfSurface | LeafSurface;
+const isLeaf = (s: Surface): s is LeafSurface => "view" in s;
+
 export interface WindowsHost {
+	app: App;
 	t(key: I18nKey, vars?: Record<string, string | number>): string;
 	all(): readonly PageWindow[];
 	save(list: readonly PageWindow[]): void;
@@ -163,8 +179,13 @@ export interface WindowsHost {
 	others?(e: MouseEvent): void;
 	/** What the list says when there are none. */
 	empty?: I18nKey;
+	/** Folders, order and names of the views. */
+	tree(): PanelTree;
+	setTree(tree: PanelTree): void;
+	/** Saves the view of the tab under the panels, as a new one. */
+	keep?(): void;
 	/** What a window shows (null: its book is not open yet; the windows are drawn again when it is). */
-	surface(parent: HTMLElement, w: PageWindow): PdfSurface | null;
+	surface(parent: HTMLElement, w: PageWindow): Surface | null;
 	/** It can be used now: highlights, arrows, the tools. `clean` runs when it closes. */
 	ready(s: PdfSurface, clean: (() => void)[]): void;
 	/** The page in the book itself. */
@@ -178,7 +199,7 @@ interface Shown {
 	title: HTMLElement;
 	edgeButton: HTMLElement;
 	pin: HTMLElement;
-	surface: PdfSurface;
+	surface: Surface;
 	clean: (() => void)[];
 	timer: number;
 	/** False until it shows its place: its scroll means nothing before. */
@@ -208,14 +229,14 @@ export class PageWindows {
 	}
 
 	surfaces(): PdfSurface[] {
-		return [...this.shown.values()].map((s) => s.surface);
+		return [...this.shown.values()].flatMap((s) => (isLeaf(s.surface) ? [] : [s.surface]));
 	}
 
 	/** The window under a point of the screen: what it shows, or "bar" on the rest of it. */
 	at(x: number, y: number): PdfSurface | "bar" | null {
 		const over = [...this.shown.values()].filter((s) => inside(s.el, x, y)).sort((a, b) => Number(b.el.style.zIndex) - Number(a.el.style.zIndex))[0];
 		if (!over) return this.listEl && inside(this.listEl, x, y) ? "bar" : null;
-		return inside(over.body, x, y) ? over.surface : "bar";
+		return inside(over.body, x, y) && !isLeaf(over.surface) ? over.surface : "bar";
 	}
 
 	private room(): Room {
@@ -228,6 +249,11 @@ export class PageWindows {
 
 	private change(id: string, patch: Partial<PageWindow>): void {
 		this.host.save(this.host.all().map((w) => (w.id === id ? { ...w, ...patch } : w)));
+	}
+
+	/** The room there is for windows. */
+	size(): Room {
+		return this.room();
 	}
 
 	/** A new window, open. */
@@ -266,7 +292,8 @@ export class PageWindows {
 	private turn(w: PageWindow): void {
 		if (this.host.many()) return;
 		const s = [...this.shown.values()][0];
-		if (!s || s.id === w.id || s.first.book !== w.book) return;
+		// (Another file or view of the vault: made anew too.)
+		if (!s || s.id === w.id || w.view || s.first.view || s.first.book !== w.book) return;
 		window.clearTimeout(s.timer);
 		this.shown.delete(s.id);
 		s.id = w.id;
@@ -283,9 +310,13 @@ export class PageWindows {
 		const now = this.get(s.id);
 		if (!now) return;
 		const many = this.host.many();
-		const made = { ...now, id: Math.random().toString(36).slice(2, 10), ...(many ? { left: now.left + 24, top: now.top + 24 } : {}) };
+		const view = isLeaf(s.surface) ? (s.surface.view() ?? now.view) : undefined;
+		const made = { ...now, ...(view ? { view } : {}), id: Math.random().toString(36).slice(2, 10), ...(many ? { left: now.left + 24, top: now.top + 24 } : {}) };
 		const { page, x, y, scale, w, h } = s.first;
-		this.host.save([...this.host.all().map((q) => (q.id === now.id && !many ? { ...q, page, x, y, scale, w, h, open: false } : q)), made]);
+		this.host.save([...this.host.all().map((q) => (q.id === now.id && !many ? { ...q, page, x, y, scale, w, h, ...(s.first.view ? { view: s.first.view } : {}), open: false } : q)), made]);
+		// In the same folder, after the one it came from.
+		const folder = this.host.tree().places.find((p) => p.id === now.id)?.folder;
+		if (folder) this.host.setTree(placeView(this.host.tree(), [], made.id, folder));
 		this.turn(made);
 		this.render();
 	}
@@ -302,7 +333,8 @@ export class PageWindows {
 		const all = this.host.all();
 		for (const id of [...this.shown.keys()]) if (!all.find((w) => w.id === id)?.open) this.drop(id);
 		for (const w of all) if (w.open && !this.shown.has(w.id)) this.show(w);
-		const names = windowNames(all, (w) => this.host.name(w));
+		const own = this.host.tree().names;
+		const names = windowNames(all, (w) => own[w.id] ?? (w.view ? viewName((k) => this.host.t(k), w.view) : this.host.name(w)));
 		for (const s of this.shown.values()) {
 			s.title.setText(names.get(s.id) ?? "");
 			const scale = this.host.edge() === "scale";
@@ -342,6 +374,7 @@ export class PageWindows {
 
 	private async put(s: Shown, at: PagePoint, scale: number): Promise<void> {
 		const id = s.id;
+		if (isLeaf(s.surface)) return;
 		s.placed = false;
 		await s.surface.place(at, scale);
 		// (Gone, or another view's turn meanwhile.)
@@ -389,9 +422,12 @@ export class PageWindows {
 			if (now) this.host.pin?.(now);
 		});
 		pin.dataset.window = "pin";
-		pin.toggle(!!this.host.pin);
+		pin.toggle(!!this.host.pin && !w.view);
+		// (Its edges always show more or less: how large it is drawn is a matter of the view itself.)
+		edgeButton.toggle(!w.view);
 		button("copy-plus", "reader.window.keepNew", () => this.keepAsNew(s)).dataset.window = "new";
-		button("book-open", "reader.window.goTo", () => {
+		button(w.view ? "square-arrow-out-up-right" : "book-open", w.view ? "reader.window.inTab" : "reader.window.goTo", () => {
+			this.keepCorner(s);
 			const now = this.get(s.id);
 			if (now) this.host.goTo(now);
 		}).dataset.window = "go";
@@ -424,6 +460,18 @@ export class PageWindows {
 			window.clearTimeout(s.timer);
 			s.timer = window.setTimeout(() => this.keepCorner(s), 500);
 		};
+		if (isLeaf(surface)) {
+			el.addClass("is-leaf");
+			void surface.open(w.view!).then(
+				() => this.shown.get(s.id) === s && (s.loaded = s.placed = true),
+				() => {
+					if (this.shown.get(s.id) !== s) return;
+					this.change(s.id, { open: false });
+					this.render();
+				},
+			);
+			return;
+		}
 		void surface
 			.load()
 			.then(() => {
@@ -441,8 +489,15 @@ export class PageWindows {
 	}
 
 	private keepCorner(s: Shown): void {
-		const c = s.surface.corner();
 		const w = this.get(s.id);
+		if (isLeaf(s.surface)) {
+			const now = s.placed ? s.surface.view() : null;
+			// Moved on to another file, or out of the view it was saved in: the saved one stays as it was.
+			const kind = (v: SavedView) => [v.file, v.type, ...(v.spot?.modes ?? []).map((m) => m.id)].join("|");
+			if (now && w?.view && kind(now) === kind(w.view) && JSON.stringify(now) !== JSON.stringify(w.view)) this.change(s.id, { view: now });
+			return;
+		}
+		const c = s.surface.corner();
 		if (!c || !w || !s.placed || (c.page === w.page && Math.hypot(c.x - w.x, c.y - w.y) < 1)) return;
 		this.change(s.id, c);
 		if (c.page !== w.page) this.render();
@@ -450,10 +505,11 @@ export class PageWindows {
 
 	private edge(s: Shown, handle: HTMLElement, edge: { side: -1 | 0 | 1; foot: boolean }): void {
 		draggable(handle, () => {
-			const how = this.host.edge();
+			const pdf = isLeaf(s.surface) ? null : s.surface;
+			const how = pdf ? this.host.edge() : "more";
 			const inner = s.surface.el;
-			const from = { ...this.standing(s), scale: s.surface.pxPerUnit };
-			const corner = s.surface.corner();
+			const from = { ...this.standing(s), scale: pdf?.pxPerUnit ?? 1 };
+			const corner = pdf?.corner();
 			const scrolled = inner.scrollLeft;
 			let at = { ...from, k: 1 };
 			// Larger or smaller: a picture of it while the edge moves, drawn sharp at the end.
@@ -464,7 +520,7 @@ export class PageWindows {
 					this.stand(s, at);
 					if (how === "scale") inner.style.transform = `scale(${at.k})`;
 					// The left edge uncovers what is on the left; the rest does not move.
-					else if (edge.side < 0) inner.scrollLeft = scrolled - (at.w - from.w);
+					else if (pdf && edge.side < 0) inner.scrollLeft = scrolled - (at.w - from.w);
 				},
 				end: () => {
 					Object.assign(inner.style, { flex: "", width: "", height: "", transformOrigin: "", transform: "" });
@@ -485,6 +541,124 @@ export class PageWindows {
 		const room = this.room();
 		this.listEl.style.left = `${Math.max(4, Math.min(x, room.w - this.listEl.offsetWidth - 4))}px`;
 		this.listEl.style.top = `${Math.max(4, Math.min(y, room.h - this.listEl.offsetHeight - 4))}px`;
+	}
+
+	private reorder(tree: PanelTree): void {
+		if (tree !== this.host.tree()) this.host.setTree(tree);
+		this.render();
+	}
+
+	private ask(title: string, value: string, done: (name: string) => void): void {
+		new TextPromptModal(this.host.app, (k, v) => this.host.t(k, v), { title, value, placeholder: this.host.t("reader.window.name") }, done).open();
+	}
+
+	/** A new folder in another ("" = the top), and what goes into it at once. */
+	private newFolder(parent: string, then?: (tree: PanelTree, id: string) => PanelTree): void {
+		this.ask(this.host.t("reader.window.newFolder"), "", (name) => {
+			const id = Math.random().toString(36).slice(2, 10);
+			const tree = this.host.tree();
+			// (One opened to put something in it is seen.)
+			const made = { ...tree, folders: [...tree.folders.map((f) => (f.id === parent ? { ...f, shut: false } : f)), { id, name, parent }] };
+			this.reorder(then ? then(made, id) : made);
+		});
+	}
+
+	/** "Move to": the top, every folder by its path, a new one. */
+	private moveItems(menu: Menu, from: string, skip: ReadonlySet<string>, to: (tree: PanelTree, folder: string) => PanelTree): void {
+		const { t } = this.host;
+		const tree = this.host.tree();
+		const path = (f: PanelFolder): string => {
+			const up = tree.folders.find((q) => q.id === f.parent);
+			return up ? `${path(up)} / ${f.name}` : f.name;
+		};
+		menu.addSeparator();
+		if (from) menu.addItem((it) => it.setTitle(t("reader.window.toTop")).setIcon("corner-left-up").onClick(() => this.reorder(to(this.host.tree(), ""))));
+		for (const f of tree.folders.filter((q) => q.id !== from && !skip.has(q.id)).sort((a, b) => path(a).localeCompare(path(b))))
+			menu.addItem((it) => it.setTitle(t("reader.window.moveTo", { name: path(f) })).setIcon("folder-input").onClick(() => this.reorder(to(this.host.tree(), f.id))));
+		menu.addItem((it) => it.setTitle(t("reader.window.toNew")).setIcon("folder-plus").onClick(() => this.newFolder("", to)));
+	}
+
+	private viewMenu(w: PageWindow, name: string, order: readonly string[], e: MouseEvent): void {
+		const { t } = this.host;
+		const menu = new Menu();
+		const own = this.host.tree().names[w.id];
+		menu.addItem((it) => it.setTitle(t("reader.window.rename")).setIcon("pencil").onClick(() => this.ask(t("reader.window.rename"), own ?? name, (to) => this.reorder(nameView(this.host.tree(), w.id, to)))));
+		if (own) menu.addItem((it) => it.setTitle(t("reader.window.usualName")).setIcon("rotate-ccw").onClick(() => this.reorder(nameView(this.host.tree(), w.id, ""))));
+		const from = this.host.tree().places.find((p) => p.id === w.id)?.folder ?? "";
+		this.moveItems(menu, from, new Set(), (tree, folder) => placeView(tree, order, w.id, folder));
+		menu.showAtPosition({ x: e.clientX, y: e.clientY });
+	}
+
+	private folderMenu(f: PanelFolder, e: MouseEvent): void {
+		const { t } = this.host;
+		const menu = new Menu();
+		menu.addItem((it) => it.setTitle(t("reader.window.rename")).setIcon("pencil").onClick(() => this.ask(t("reader.window.rename"), f.name, (name) => this.reorder({ ...this.host.tree(), folders: this.host.tree().folders.map((q) => (q.id === f.id ? { ...q, name } : q)) }))));
+		menu.addItem((it) => it.setTitle(t("reader.window.newInside")).setIcon("folder-plus").onClick(() => this.newFolder(f.id)));
+		this.moveItems(menu, f.parent, folderAndBelow(this.host.tree(), f.id), (tree, to) => placeFolder(tree, f.id, to));
+		menu.addSeparator();
+		menu.addItem((it) => it.setTitle(t("reader.window.dropFolder")).setIcon("trash-2").onClick(() => this.reorder(dropFolder(this.host.tree(), f.id))));
+		menu.showAtPosition({ x: e.clientX, y: e.clientY });
+	}
+
+	/** A row dragged by its grip: into a folder, or between two rows. */
+	private dragRow(row: HTMLElement, grip: HTMLElement, rows: HTMLElement, what: { view: string } | { folder: string }, order: readonly string[]): void {
+		const marks = ["is-into", "is-before", "is-after"];
+		draggable(grip, () => {
+			const box = grip.getBoundingClientRect();
+			const from = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+			let run: ((tree: PanelTree) => PanelTree) | null = null;
+			const clear = () => rows.querySelectorAll<HTMLElement>(".opc-reader-window-row").forEach((el) => el.classList.remove(...marks));
+			const aim = (x: number, y: number): void => {
+				clear();
+				run = null;
+				const view = rows.getBoundingClientRect();
+				if (x < view.left || x > view.right || y < view.top - 30 || y > view.bottom + 30) return;
+				if (y < view.top + 20) rows.scrollTop -= 10;
+				if (y > view.bottom - 20) rows.scrollTop += 10;
+				const all = [...rows.querySelectorAll<HTMLElement>(".opc-reader-window-row")];
+				const over = all.find((el) => y < el.getBoundingClientRect().bottom) ?? all[all.length - 1]!;
+				if (over === row) return;
+				const r = over.getBoundingClientRect();
+				const at = (y - r.top) / r.height;
+				const tree = this.host.tree();
+				const [folder, view_] = [over.dataset.folder, over.dataset.id];
+				if (folder) {
+					const f = tree.folders.find((q) => q.id === folder);
+					if (!f || ("folder" in what && folderAndBelow(tree, what.folder).has(folder))) return;
+					if ("folder" in what && at < 0.3) {
+						over.addClass("is-before");
+						run = (t) => placeFolder(t, what.folder, f.parent, f.id);
+					} else {
+						over.addClass("is-into");
+						run = (t) => ("folder" in what ? placeFolder(t, what.folder, f.id) : placeView(t, order, what.view, f.id));
+					}
+					return;
+				}
+				if (!view_) return;
+				const parent = tree.places.find((p) => p.id === view_)?.folder ?? "";
+				if ("folder" in what) {
+					// Folders stand before the views: beside one means in the same place.
+					if (folderAndBelow(tree, what.folder).has(parent)) return;
+					over.addClass("is-before");
+					run = (t) => placeFolder(t, what.folder, parent);
+					return;
+				}
+				over.addClass(at < 0.5 ? "is-before" : "is-after");
+				const next = at < 0.5 ? view_ : (order.slice(order.indexOf(view_) + 1).find((id) => id !== what.view && (tree.places.find((p) => p.id === id)?.folder ?? "") === parent) ?? "last");
+				run = (t) => placeView(t, order, what.view, parent, next);
+			};
+			return {
+				move: (dx, dy) => {
+					row.addClass("is-dragged");
+					aim(from.x + dx, from.y + dy);
+				},
+				end: () => {
+					clear();
+					row.removeClass("is-dragged");
+					if (run) this.reorder(run(this.host.tree()));
+				},
+			};
+		});
 	}
 
 	private renderList(all: readonly PageWindow[], names: ReadonlyMap<string, string>): void {
@@ -516,6 +690,8 @@ export class PageWindows {
 		});
 		both.dataset.window = "many";
 		both.toggleClass("is-active", many);
+		if (this.host.keep) button(head, "bookmark-plus", t("reader.window.keepView"), () => this.host.keep?.()).dataset.window = "keep";
+		button(head, "folder-plus", t("reader.window.newFolder"), () => this.newFolder("")).dataset.window = "folder";
 		if (this.host.others) button(head, "library", t("reader.window.others"), (e) => this.host.others?.(e)).dataset.window = "others";
 		button(head, "x", t("reader.window.closeList"), () => this.host.changeList({ open: false }));
 		draggable(head, () => {
@@ -531,22 +707,48 @@ export class PageWindows {
 			};
 		});
 		const rows = el.createDiv({ cls: "opc-reader-window-rows" });
-		// This book's by page, then those of others.
-		const of = (w: PageWindow) => (this.host.foreign(w) ? (w.book ?? "") : "");
-		if (!all.length) rows.createDiv({ cls: "opc-reader-box-empty", text: t(this.host.empty ?? "reader.window.empty") });
-		for (const w of [...all].sort((a, b) => of(a).localeCompare(of(b)) || a.page - b.page)) {
-			const row = rows.createDiv({ cls: "opc-reader-window-row", attr: { "data-id": w.id, role: "button", "aria-label": t(w.open ? "reader.window.close" : "reader.window.open") } });
+		// Those in no folder: this book's by page, then those of others.
+		const of = (w: PageWindow) => w.view?.file ?? (this.host.foreign(w) ? (w.book ?? "") : "");
+		const tree = this.host.tree();
+		if (!all.length && !tree.folders.length) rows.createDiv({ cls: "opc-reader-box-empty", text: t(this.host.empty ?? "reader.window.empty") });
+		const shown = treeRows(tree, [...all].sort((a, b) => of(a).localeCompare(of(b)) || a.page - b.page));
+		const order = shown.flatMap((r) => ("view" in r ? [r.view.id] : []));
+		for (const r of shown) {
+			const row = rows.createDiv({ cls: "opc-reader-window-row", attr: { role: "button" } });
+			row.style.setProperty("--depth", String(r.depth));
+			const grip = row.createSpan({ cls: "opc-reader-window-grip", attr: { "aria-label": t("reader.window.drag") } });
+			setIcon(grip, "grip-vertical");
+			grip.addEventListener("click", (e) => e.stopPropagation());
+			if ("folder" in r) {
+				const f = r.folder;
+				row.addClass("is-folder");
+				Object.assign(row.dataset, { folder: f.id });
+				row.setAttribute("aria-expanded", String(!f.shut));
+				setIcon(row.createSpan({ cls: "opc-reader-window-eye" }), f.shut ? "folder" : "folder-open");
+				row.createSpan({ cls: "opc-reader-box-text", text: f.name });
+				row.createSpan({ cls: "opc-reader-window-count", text: String(r.count) });
+				button(row, "more-horizontal", t("reader.window.more"), (e) => this.folderMenu(f, e));
+				row.addEventListener("click", () => this.reorder({ ...this.host.tree(), folders: this.host.tree().folders.map((q) => (q.id === f.id ? { ...q, shut: !f.shut } : q)) }));
+				this.dragRow(row, grip, rows, { folder: f.id }, order);
+				continue;
+			}
+			const w = r.view;
+			row.dataset.id = w.id;
+			row.setAttribute("aria-label", t(w.open ? "reader.window.close" : "reader.window.open"));
 			row.toggleClass("is-open", w.open);
 			setIcon(row.createSpan({ cls: "opc-reader-window-eye" }), w.open ? "eye" : "eye-off");
 			row.createSpan({ cls: "opc-reader-box-text", text: names.get(w.id) ?? "" });
 			if (w.book && this.host.pin) setIcon(row.createSpan({ cls: "opc-reader-window-pin", attr: { "aria-label": t("reader.window.pinned") } }), "pin");
+			button(row, "more-horizontal", t("reader.window.more"), (e) => this.viewMenu(w, names.get(w.id) ?? "", order, e));
 			button(row, "trash-2", t("reader.window.delete"), () => {
+				this.host.setTree(forgetView(this.host.tree(), w.id));
 				this.host.save(this.host.all().filter((q) => q.id !== w.id));
 				this.render();
 			});
 			row.addEventListener("click", () => {
 				this.toggle(w.id);
 			});
+			this.dragRow(row, grip, rows, { view: w.id }, order);
 		}
 		rows.scrollTop = kept;
 		this.standList();

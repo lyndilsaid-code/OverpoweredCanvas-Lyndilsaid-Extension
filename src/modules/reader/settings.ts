@@ -2,6 +2,7 @@ import type { EpubLook } from "./epub-surface";
 import { FLOW_LOOK, type FlowLook } from "./reflow-page";
 import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
 import { WINDOW_LIST, sanitizeSpot, sanitizeWindowList, type PanelSpot, type WindowList, sanitizeWindows, type PageWindow } from "./page-windows";
+import { NO_TREE, sanitizeTree, type PanelTree } from "./panel-tree";
 
 export interface ReaderSettings {
 	/** The library: this folder of the vault, its sub-folders are shelves. */
@@ -59,8 +60,10 @@ export interface ReaderSettings {
 	/** Outside the reader: the same corner, and where the list of all saved windows stands. */
 	outsideSpot: PanelSpot | null;
 	outsideList: WindowList;
-	/** The windows kept in every PDF (each names its book). */
+	/** The windows kept in every PDF (each names its book), and those on other files and views. */
 	windowsKept: readonly PageWindow[];
+	/** Their folders, order and names, and those of the windows kept with their books. */
+	windowTree: PanelTree;
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -96,6 +99,7 @@ export const READER_DEFAULTS: ReaderSettings = {
 	outsideSpot: null,
 	outsideList: WINDOW_LIST,
 	windowsKept: [],
+	windowTree: NO_TREE,
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -151,6 +155,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		windowSpot: sanitizeSpot(s.windowSpot),
 		outsideSpot: sanitizeSpot(s.outsideSpot),
 		outsideList: { ...sanitizeWindowList(s.outsideList), open: false },
-		windowsKept: sanitizeWindows(s.windowsKept).filter((w) => !!w.book),
+		windowsKept: sanitizeWindows(s.windowsKept).filter((w) => !!w.book || !!w.view),
+		windowTree: sanitizeTree(s.windowTree),
 	};
 }

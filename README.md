@@ -855,9 +855,16 @@ arrow. Taken out of the book, a mother brings its children of the other book too
 windows follow a book that is renamed or moved.
 
 **Windows outside the reader**: the **window** button on the side bar of the canvas and the infinite paper (right under the drawer's), and in the
-bar of the A4 sheets, the maps, the tables and the other views (in the left ribbon elsewhere, or the command *Saved windows on PDF pages*) lists the saved windows of all
+bar of the A4 sheets, the maps, the tables and the other views (in the left ribbon elsewhere, or the command *Panels: saved views*) lists the saved windows of all
 your PDFs and opens them over what you are doing, to write or draw with the book in sight. A part scrolled to or a zoom
 changed there is kept for the reader too. Highlights show in them; new ones are made in the reader.
+
+**Panels on any view**: the same panels show any file in any of its views. The **bookmark** at the top of the list (or the
+command *Save this view*) saves what the tab shows: a canvas on its page, in the columns, the grid, the map or the paper, a
+note, an enhanced note, a book, each with its place and zoom. It opens in a panel as a real view, to move in and write; the
+tab keeps its own place. The views take turns in one panel or several are open at once, beside the windows on PDF pages. The
+list keeps all of them in **folders and sub-folders**: drag a row by its grip into a folder or between two rows, or use its
+**…** menu, which also gives a view a name of its own. The arrow on a panel opens its view in a tab.
 
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
@@ -1227,6 +1234,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap) | Enhanced Markdown: **Annotate** on the bar or in a line's tools; the yellow sign opens an annotation; **General index** and **Text presets** (open book) on the bar; **One paragraph** under Convert these lines (hold a word: select text, tap a sentence: its line); **This line alone** in a line's tools |
 | (none: tap / drag) | Reader (PDF): the **pin** on a window keeps it in every PDF; the button at the top of the list of windows opens one saved in another PDF; an arrow's sign goes to the other book |
 | (none: tap) | Reader (PDF): a view in the **list of windows** takes its turn in the panel; **plus** keeps what it shows as a new view; **layers** allows several panels. The **window** button of any other view's bar, or the ribbon, shows the same windows there |
+| (none: tap / drag) | Panels on any view: in the list of windows the **bookmark** saves what the tab shows; the **folder** makes a folder; a row's grip moves it, its **…** names it or moves it; the arrow on a panel opens it in a tab |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |

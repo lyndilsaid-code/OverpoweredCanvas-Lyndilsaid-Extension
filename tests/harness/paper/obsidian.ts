@@ -59,6 +59,7 @@ export const normalizePath = (p: string) => p;
 export class TFolder {}
 export class ItemView extends Component { constructor(public leaf: any) { super(); } }
 export class WorkspaceLeaf {}
+export class WorkspaceSplit { containerEl = document.createElement("div"); constructor(public ws: any, public dir: string) { this.containerEl.className = "workspace-split mod-vertical"; this.containerEl.style.display = "flex"; } }
 export class FileView extends ItemView {}
 export class MarkdownView extends ItemView {}
 export class TextFileView extends ItemView {}

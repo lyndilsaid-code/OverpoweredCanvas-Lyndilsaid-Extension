@@ -513,6 +513,8 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.window.title", body: "tut.reader.window.body", touch: "tut.reader.window.touch" },
 		{ title: "tut.reader.windowBooks.title", body: "tut.reader.windowBooks.body", touch: "tut.reader.windowBooks.touch" },
 		{ title: "tut.reader.windowOutside.title", body: "tut.reader.windowOutside.body", touch: "tut.reader.windowOutside.touch" },
+		{ title: "tut.reader.windowViews.title", body: "tut.reader.windowViews.body", touch: "tut.reader.windowViews.touch" },
+		{ title: "tut.reader.windowFolders.title", body: "tut.reader.windowFolders.body", touch: "tut.reader.windowFolders.touch" },
 		{ title: "tut.reader.flow.title", body: "tut.reader.flow.body", touch: "tut.reader.flow.touch" },
 		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },

@@ -5,6 +5,7 @@
  */
 import { Menu, Setting, setIcon, setTooltip } from "obsidian";
 import { canvasModes, textIn } from "../../core/canvas-modes";
+import { inPanel } from "../../core/panel-leaf";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -52,6 +53,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		/** The layout of the panes of a note is kept on this device, with each pane's view. */
 		const paneKey = (canvas: CanvasLike) => `opc-imap-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 		const storePanes = (canvas: CanvasLike) => {
+			if (inPanel(canvas)) return;
 			const set = sets.get(canvas);
 			// One card at a time starts from the card in hand: there is no view to remember.
 			if (!set || set.view === "cards") return;
@@ -63,6 +65,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			}
 		};
 		const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cams: Camera[] } | null => {
+			if (inPanel(canvas)) return null;
 			try {
 				const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cams?: unknown } | null;
 				if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;

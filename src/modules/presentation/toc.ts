@@ -1,5 +1,6 @@
 import { levelLayout } from "./level-layout";
 import { canvasModes, numberIn } from "../../core/canvas-modes";
+import { inPanel } from "../../core/panel-leaf";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -4501,6 +4502,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 
 	const paneKey = (canvas: CanvasLike) => `opc-toc-panes|${ctx.app.vault.getName()}|${canvas.view.file?.path ?? ""}`;
 	const loadPanes = (canvas: CanvasLike): StoredPanes | null => {
+		if (inPanel(canvas)) return null;
 		try {
 			const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as Partial<StoredPanes> | null;
 			if (!raw || !isPaneLayout(raw.layout)) return null;
@@ -4511,6 +4513,7 @@ export function enableToc(ctx: ModuleContext<object>, options: () => TocOptions,
 		}
 	};
 	const storePanes = (canvas: CanvasLike) => {
+		if (inPanel(canvas)) return;
 		const set = paneSets.get(canvas);
 		try {
 			if (!set || set.layout === "1") window.localStorage.removeItem(paneKey(canvas));
