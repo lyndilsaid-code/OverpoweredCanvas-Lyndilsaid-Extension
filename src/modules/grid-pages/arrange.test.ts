@@ -24,7 +24,7 @@ describe("the whole map on one endless page", () => {
 			const m = b.mother ? all.find((o) => o.id === b.mother)! : null;
 			if (!m) continue;
 			const side = { right: b.x >= m.x + m.w, left: b.x + b.w <= m.x, down: b.y >= m.y + m.h, up: b.y + b.h <= m.y };
-			expect(flow === "both" ? side.right || side.down : flow === "sides" ? side.right || side.left : side[flow], b.id).toBe(true);
+			expect(flow === "around" ? b.x >= m.x : flow === "both" ? side.right || side.down : flow === "sides" ? side.right || side.left : side[flow], b.id).toBe(true);
 		}
 	});
 
@@ -36,6 +36,27 @@ describe("the whole map on one endless page", () => {
 		expect(ratio("both")).toBeLessThan(ratio("right") * 0.85);
 		const sides = boxes(arrange(items, "sides")).filter((b) => b.mother === "r");
 		expect(new Set(sides.map((b) => b.x < boxes(arrange(items, "sides"))[0]!.x)).size).toBe(2);
+	});
+
+	it("round the right side: closer together than any other way, also with small child grids; mothers of small ones are near", () => {
+		const small = items.map((i) => {
+			const depth = !i.mother ? 0 : by.get(i.mother)!.mother ? 2 : 1;
+			const s = 0.5 ** depth;
+			return { ...i, w: i.w * s, h: i.h * s, s };
+		});
+		const put = (list: Item[], flow: "right" | "around") => {
+			const at = arrange(list, flow);
+			return list.map((i) => ({ ...i, ...at.get(i.id)! }));
+		};
+		for (const list of [items, small]) {
+			const area = (flow: "right" | "around") => {
+				const { w, h } = room(put(list, flow) as ReturnType<typeof boxes>);
+				return Math.max(w / 1.35, h);
+			};
+			expect(area("around")).toBeLessThan(area("right"));
+		}
+		const all = put(small, "around");
+		for (const b of all) for (const c of all) if (c !== b) expect(b.x < c.x + c.w + 5 && c.x < b.x + b.w + 5 && b.y < c.y + c.h + 5 && c.y < b.y + b.h + 5, `${b.id} by ${c.id}`).toBe(false);
 	});
 
 	it("shared out among sheets, children below too: nothing over anything, all there", () => {

@@ -1941,7 +1941,7 @@ export const toc: TutorialDefinition = {
 			title: "tut.toc.open.title",
 			body: "tut.toc.open.body",
 			task: "tut.toc.open.task",
-			target: ".opc-toc-control",
+			target: ".opc-grid-view",
 			enter: (rt) => {
 				rt.setSetting("presentation", "tocMode", "free");
 				rt.setSetting("presentation", "tocPerRow", 3);

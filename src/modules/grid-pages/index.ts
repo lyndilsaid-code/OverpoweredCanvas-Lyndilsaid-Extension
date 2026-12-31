@@ -120,7 +120,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		ctx.on("edge-removed", (e) => soon(e.canvas));
 		ctx.on("history-apply", (c) => soon(c));
 		ctx.onCanvas((canvas) => {
-			const remove = sideButton(canvas, { cls: "opc-gp-control", icon: "network", label: ctx.t("gridPages.mapCommand"), run: () => showMap(canvas) });
+			const remove = sideButton(canvas, { cls: "opc-gp-control", into: "opc-toc-control", icon: "network", label: ctx.t("gridPages.mapCommand"), run: () => showMap(canvas) });
 			return () => {
 				remove();
 				open.get(canvas)?.destroy();

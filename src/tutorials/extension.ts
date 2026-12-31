@@ -1167,6 +1167,7 @@ const gridPages: TutorialDefinition = {
 	title: "tut.gp.title",
 	summary: "tut.gp.summary",
 	modules: ["presentation", "grid-pages"],
+	restoreSettings: [{ module: "grid-pages", key: "trail" }],
 	board: (t) => ({
 		nodes: [
 			card("gp-root", t("tut.gp.board.root"), 0, 200, 220, 70, { color: "5" }),
@@ -1331,6 +1332,28 @@ const gridPages: TutorialDefinition = {
 				// The steps after this one work on the sheets.
 				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-sheets")?.click();
 				await rt.wait(500);
+			},
+		},
+		{
+			title: "tut.gp.tree.title",
+			body: "tut.gp.tree.body",
+			task: "tut.gp.tree.task",
+			touch: "tut.gp.tree.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-flows") ?? gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-flow-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				const press = async (sel: string) => {
+					gpEl(rt)?.querySelector<HTMLElement>(sel)?.click();
+					await rt.wait(900);
+				};
+				await press(".opc-gp-to-map");
+				if (!gpEl(rt)?.querySelector(".opc-gp-flow-panel")) await press(".opc-gp-flows");
+				await press('[data-choice="trail-way"]');
+				await press('.opc-gp-dot[data-id="gp-a"]');
+				await press('[data-choice="trail-all"]');
+				// The steps after this one work on the sheets.
+				await press(".opc-gp-to-sheets");
 			},
 		},
 		{

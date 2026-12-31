@@ -166,9 +166,13 @@ export interface ButtonFacts {
 	iconName?: string;
 }
 
+/** Buttons that share a group with others and are known by their own class. */
+const IN_GROUP: readonly string[] = ["opc-columns-control", "opc-gp-control"];
+
 function baseKey(b: ButtonFacts): string {
 	return (
 		b.classes.find((c) => (c.startsWith("opc-card-") && c !== "opc-card-button") || (c.startsWith("opc-menu-") && c !== "opc-menu-button")) ??
+		b.classes.find((c) => IN_GROUP.includes(c)) ??
 		b.groupClasses.find((c) => /^opc-.*-control$/.test(c)) ??
 		b.iconClasses.find((c) => c.startsWith("lucide-")) ??
 		b.iconName ??
