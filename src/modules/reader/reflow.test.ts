@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { figuresOf, flowBlocks, titleKey, type FlowItem } from "./reflow";
+import { figuresOf, flowBlocks, flowLoss, titleKey, type FlowItem } from "./reflow";
 import { inOrder, tagsOf } from "./reflow-order";
 
 let n = 0;
@@ -150,5 +150,18 @@ describe("titles, sub-paragraphs and captions", () => {
 		const b = read([at(`${L}.`, 50, 100), at("Figure 2 shows the way of it all.", 50, 330), at("Fig. 2: the way", 60, 265, 8), at(L, 50, 300)], [area]);
 		expect(b.map((x) => [x.kind, !!x.caption])).toEqual([["text", false], ["figure", false], ["text", true], ["text", false], ["text", false]]);
 		expect(b[2]!.text).toContain("Fig. 2");
+	});
+});
+
+describe("nothing is lost without a word", () => {
+	it("finds words left out, said twice, and letters without a meaning", () => {
+		const items = [at(L, 50, 100), at("ends here.", 50, 113), at("side", 580, 400)];
+		const blocks = flowBlocks(items, [], page, 10);
+		expect(flowLoss(items, blocks)).toEqual({ missing: [], twice: 0, strange: 0 });
+		const cut = blocks.map((b) => ({ ...b, parts: b.parts.filter((p) => p.i !== items[1]!.i) }));
+		expect(flowLoss(items, cut).missing).toEqual([items[1]!.i]);
+		expect(flowLoss(items, [...blocks, blocks[0]!]).twice).toBeGreaterThan(0);
+		expect(flowLoss([at("\ue010".repeat(40), 50, 100)], []).strange).toBe(40);
+		expect(flowLoss([at("\uf0b7", 50, 100), at(L, 60, 100)], []).strange).toBe(0);
 	});
 });

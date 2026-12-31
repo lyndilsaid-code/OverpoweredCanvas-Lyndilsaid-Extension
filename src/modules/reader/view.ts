@@ -274,6 +274,11 @@ export class ReaderView extends FileView {
 		if (surface instanceof PdfSurface) {
 			surface.zoom = this.ctx.settings.pdfZoom;
 			surface.setDark(this.ctx.settings.pdfDark);
+			surface.lossSign = {
+				text: (l) => [this.t("reader.flow.loss"), ...(["words", "strange", "pictures", "marks"] as const).filter((k) => l[k]).map((k) => this.t(`reader.flow.loss.${k}`, { n: l[k] }))].join(" "),
+				button: this.t("reader.flow.toPage"),
+				press: () => void this.ctx.updateSettings({ flowOn: false }),
+			};
 			if (this.ctx.settings.flowOn) surface.setFlow(this.ctx.settings.flow);
 		}
 		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next"), page: this.t("reader.pageShort") };
