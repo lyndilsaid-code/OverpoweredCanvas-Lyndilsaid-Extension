@@ -7,10 +7,11 @@ import { relayoutMap } from "../auto-layout/arrange";
 import { autoResizeHost } from "../auto-resize/api";
 import { newCardHost } from "../mindmap/new-card";
 import { orderedKids, recordChild } from "../mindmap/order-store";
-import { noteBlocksHost, type DropItem } from "../note-blocks/api";
+import { noteBlocksHost, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { cardLink, withLink } from "../pages/logic";
+import { pasteClip } from "../presentation/grid-actions";
 import { mutate, nodeType, randomId } from "../shared";
-import { branchOf, lookOf } from "./branch";
+import { branchOf, lookOf, staysBehind } from "./branch";
 import { sameMap, type CardEnd } from "./ends";
 
 /** Height a card with a size of its own gets for the line of a link. */
@@ -146,42 +147,132 @@ export class Actions {
 	/** The second card, with all that hangs under it, copied under the first: texts, looks, sizes and handwriting. */
 	copy(from: CardEnd, to: CardEnd): void {
 		if (!this.node(to) || !this.writable(from.canvas)) return;
-		const { canvas } = from;
-		const { item, ids } = this.branch(to.canvas, to.spot.id);
-		const sources = ids.map((id) => to.canvas.nodes.get(id)!);
-		const inks = new Map<string, CanvasNodeLike[]>();
-		for (const n of to.canvas.nodes.values()) {
-			const { kind, anchor } = this.ctx.data.node(n).get();
-			if (kind === "ink" && anchor && ids.includes(anchor)) inks.set(anchor, [...(inks.get(anchor) ?? []), n]);
+		const done = this.graft(from.canvas, to.canvas, [to.spot.id], ([item]) => void (item && this.under(from, item)));
+		if (done) new Notice(this.ctx.t(done.left ? "linkArrows.copiedNoInk" : "linkArrows.copied", { n: done.made }));
+	}
+
+	// ---------- cards carried to another map ----------
+
+	/** The cards on top among these: one under another goes along with it. Groups, drawings and signs are not carried. */
+	tops(canvas: CanvasLike, ids: readonly string[]): string[] {
+		const cards = ids.filter((id) => {
+			const n = canvas.nodes.get(id);
+			if (!n || nodeType(n) === "group") return false;
+			const own = this.ctx.data.node(n).get();
+			return own.kind !== "ink" && !own.linkSign;
+		});
+		const below = new Set(cards.flatMap((id) => (this.branch(canvas, id).ids.slice(1))));
+		const tops = [...new Set(cards)].filter((id) => !below.has(id));
+		// (In a circle each is under the other: the first is the top.)
+		return tops.length || !cards.length ? tops : [cards[0]!];
+	}
+
+	/** How many cards go when these are carried. */
+	count(canvas: CanvasLike, roots: readonly string[]): number {
+		return new Set(roots.flatMap((id) => this.branch(canvas, id).ids)).size;
+	}
+
+	itemsOf(canvas: CanvasLike, roots: readonly string[]): DropItem[] {
+		return roots.map((id) => this.branch(canvas, id).item);
+	}
+
+	/** These cards and their branches, made where a drag was let go; the originals stay. */
+	bring(from: CanvasLike, roots: readonly string[], to: CanvasLike, spot: ViewSpot): void {
+		if (!this.writable(to)) return;
+		const done = this.graft(to, from, roots, (items) => void spot.drop(items));
+		if (done) new Notice(this.ctx.t(done.left ? "linkArrows.copiedNoInk" : "linkArrows.copied", { n: done.made }));
+	}
+
+	/** One map in two views: moving is putting the cards elsewhere in it, where the drag knows the card it joins. */
+	canMove(from: CanvasLike, roots: readonly string[], to: CanvasLike, spot: ViewSpot): boolean {
+		if (from.readonly || to.readonly) return false;
+		if (!sameMap(from, to)) return true;
+		return !!spot.at && roots.every((id) => to.nodes.has(id) && !this.branch(to, id).ids.includes(spot.at!.id));
+	}
+
+	/** As `bring`, and the originals go, unless something of theirs could not come along. */
+	move(from: CanvasLike, roots: readonly string[], to: CanvasLike, spot: ViewSpot): void {
+		if (!this.writable(to) || !this.writable(from)) return;
+		if (sameMap(from, to)) {
+			const target = spot.at && to.nodes.get(spot.at.id);
+			if (!target) return;
+			const up = [...to.edges.values()].find((e) => e.to.node === target)?.from.node ?? null;
+			if (!pasteClip(this.ctx, to, { canvas: to, ids: [...roots], cut: true }, target, spot.at!.kind === "child", up).length) new Notice(this.ctx.t("presentation.toc.lasso.cannotMove"));
+			return;
 		}
-		let made: CanvasNodeLike[] = [];
+		const done = this.graft(to, from, roots, (items) => void spot.drop(items), true);
+		if (!done) return;
+		if (done.left) return void new Notice(this.ctx.t("cardCarry.kept", { n: done.made }), 9000);
+		const gone = done.gone.filter((n) => from.nodes.get(n.id) === n);
+		mutate(this.ctx, from, () => gone.forEach((n) => from.removeNode(n)));
+		new Notice(this.ctx.t("cardCarry.moved", { n: done.made }));
+	}
+
+	/** Each of these cards and the one under the pointer link to each other. */
+	linkAll(from: CanvasLike, roots: readonly string[], to: CardEnd): void {
+		for (const id of roots) this.link({ kind: "card", canvas: from, spot: { id, box: to.spot.box } }, to);
+	}
+
+	/**
+	 * Branches of `src` made again in `canvas` by `make`: texts, looks, sizes, handwriting, and the
+	 * connectors between their cards. `left`: something of theirs stayed behind.
+	 */
+	private graft(canvas: CanvasLike, src: CanvasLike, roots: readonly string[], make: (items: DropItem[]) => void, whole = false): { made: number; left: number; gone: CanvasNodeLike[] } | null {
+		const branches = roots.map((id) => this.branch(src, id));
+		const ids = branches.flatMap((b) => b.ids);
+		const sources = ids.map((id) => src.nodes.get(id)!);
+		const inks = new Map<string, CanvasNodeLike[]>();
 		let left = 0;
+		for (const n of src.nodes.values()) {
+			const { kind, anchor } = this.ctx.data.node(n).get();
+			if (!anchor || !ids.includes(anchor)) continue;
+			if (kind === "ink") inks.set(anchor, [...(inks.get(anchor) ?? []), n]);
+			// (A page that opens from the card, for one.)
+			else if (whole) left++;
+		}
+		const between = [...src.edges.values()].filter((e) => ids.includes(e.from.node.id) && ids.includes(e.to.node.id)).map((e) => structuredClone(e.getData()) as unknown as Record<string, unknown>);
+		let made: CanvasNodeLike[] = [];
 		const ok = mutate(this.ctx, canvas, () => {
-			made = this.under(from, item);
-			if (made.length !== sources.length) return;
+			const before = new Set(canvas.nodes.keys());
+			make(branches.map((b) => b.item));
+			made = [...canvas.nodes.values()].filter((n) => !before.has(n.id));
+			if (made.length !== sources.length) return void left++;
 			const ink: Record<string, unknown>[] = [];
 			made.forEach((n, i) => {
-				const src = sources[i]!;
-				const was = this.ctx.data.node(src).get();
+				const from = sources[i]!;
+				const was = this.ctx.data.node(from).get();
 				const data = this.ctx.data.node(n);
-				if ((n.color ?? "") !== (src.color ?? "")) n.setColor(src.color ?? "");
-				data.set(lookOf(was));
+				if ((n.color ?? "") !== (from.color ?? "")) n.setColor(from.color ?? "");
+				data.set(lookOf(was, whole));
+				if (whole && staysBehind(was)) left++;
 				const now = data.get();
 				// Deep in the infinite paper a card is as large as its place there says.
 				const deep = !!now.cardFrame || !!was.cardFrame;
 				const k = (now.cardScale ?? 1) / (was.cardScale ?? 1);
-				const [w, h] = [src.width * k, src.height * k];
+				const [w, h] = [from.width * k, from.height * k];
 				if (!deep && (Math.abs(n.width - w) > 0.5 || Math.abs(n.height - h) > 0.5)) n.resize({ width: w, height: h });
-				for (const s of inks.get(src.id) ?? []) {
+				for (const s of inks.get(from.id) ?? []) {
 					const d = s.getData() as unknown as Record<string, unknown>;
 					const { layer: _l, page: _p, inkFrame, inkAt: _a, innerOf, ...rest } = (d["x-opc"] ?? {}) as Record<string, unknown>;
 					if (deep || k !== 1 || inkFrame || innerOf) left++;
-					else ink.push({ ...d, id: randomId(), x: n.x + s.x - src.x, y: n.y + s.y - src.y, "x-opc": { ...rest, anchor: n.id, ...(now.page ? { page: now.page } : {}) } });
+					else ink.push({ ...d, id: randomId(), x: n.x + s.x - from.x, y: n.y + s.y - from.y, "x-opc": { ...rest, anchor: n.id, ...(now.page ? { page: now.page } : {}) } });
 				}
 			});
 			if (ink.length) canvas.importData({ nodes: ink as never, edges: [] }, false);
+			this.rejoin(canvas, between, new Map(ids.map((id, i) => [id, made[i]!.id])));
 		});
-		if (!ok || !made.length) return;
-		new Notice(this.ctx.t(left ? "linkArrows.copiedNoInk" : "linkArrows.copied", { n: made.length }));
+		return ok && made.length ? { made: made.length, left, gone: [...sources, ...[...inks.values()].flat()] } : null;
+	}
+
+	/** The labels of the connectors between the cards copied, and the connectors that are not of the tree. */
+	private rejoin(canvas: CanvasLike, between: readonly Record<string, unknown>[], now: ReadonlyMap<string, string>): void {
+		const extra: Record<string, unknown>[] = [];
+		for (const d of between) {
+			const [a, b] = [now.get(d.fromNode as string)!, now.get(d.toNode as string)!];
+			const made = [...canvas.edges.values()].find((e) => e.from.node.id === a && e.to.node.id === b);
+			if (!made) extra.push({ ...d, id: randomId(), fromNode: a, toNode: b });
+			else if (d.label) made.setData({ ...made.getData(), label: d.label } as never);
+		}
+		if (extra.length) canvas.importData({ nodes: [], edges: extra as never }, false);
 	}
 }

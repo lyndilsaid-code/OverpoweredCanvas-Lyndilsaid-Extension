@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "./blocks";
-import { canDrop, changeLevel, indentUnit, moveBlocks, roots, subtreeEnd } from "./outline-edit";
+import { canDrop, changeLevel, indentUnit, insertItems, itemsOfLines, moveBlocks, roots, subtreeEnd } from "./outline-edit";
 
 const at = (blocks: ReturnType<typeof parseBlocks>, body: string) => blocks.findIndex((b) => b.body === body);
 
@@ -14,6 +14,19 @@ describe("outline edits", () => {
 		expect(subtreeEnd(blocks, at(blocks, "a"))).toBe(at(blocks, "b"));
 		expect(subtreeEnd(blocks, 0)).toBe(blocks.length);
 		expect(roots(blocks, [at(blocks, "a1"), at(blocks, "a"), at(blocks, "c")])).toEqual([at(blocks, "a"), at(blocks, "c")]);
+	});
+
+	it("gives lines as cards, each once with those under it", () => {
+		const items = itemsOfLines(note, blocks, [at(blocks, "a"), at(blocks, "a1"), at(blocks, "Text.")]);
+		expect(items).toEqual([{ text: "a", children: [{ text: "a1", children: [] }, { text: "a2", children: [] }] }, { text: "Text.", children: [] }]);
+	});
+
+	it("writes cards as lines: before, after with its branch, inside", () => {
+		const items = [{ text: "x", children: [{ text: "y", children: [] }] }];
+		expect(insertItems(note, blocks, at(blocks, "a"), "before", items)).toContain("\n- x\n  - y\n- a\n");
+		expect(insertItems(note, blocks, at(blocks, "a"), "after", items)).toContain("  - a2\n- x\n  - y\n- b");
+		expect(insertItems(note, blocks, at(blocks, "a"), "child", items)).toContain("  - a2\n  - x\n    - y\n- b");
+		expect(insertItems(note, blocks, at(blocks, "a"), "after", [])).toBeNull();
 	});
 
 	it("indents an item with its children under the item above, and back", () => {

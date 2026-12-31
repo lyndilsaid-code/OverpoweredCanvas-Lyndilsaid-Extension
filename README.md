@@ -875,6 +875,12 @@ sentences its own arrows lead to. From a card to a card of another map, in a pan
 both ways, or copy the second with its whole branch, look and handwriting. Two taps of a finger do the same, and the
 reader's own arrows can end on a card too.
 
+**Cards dragged between panels and maps**: a card dragged out of its map and onto a card of another map (in a panel, or beside
+it) goes there with its whole branch, look and handwriting. Let go and choose: copy, move, or only link the two. Cards
+picked with the lasso go together. It works both ways between the board, the infinite paper, the infinite map and its table,
+the grids, the grid pages, the columns and the rooms (the 3D map only receives); a line of an Enhanced Markdown page becomes a
+card, and a card let go on such a page is written there as lines.
+
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1296,7 +1302,7 @@ pen draws, one finger scrolls (or draws too, in the settings) and two fingers sc
 wheel with a mouse); the page bar's slider jumps through the pages, and the curved arrow undoes the last highlight
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
-with a finger, hold a highlight or a drawer entry and let it go on another highlight; small squares
+with a finger, hold a highlight or a drawer entry and let it go on another highlight; cards go from a map to a panel (and back) by dragging them, with the pen, a finger or the mouse; small squares
 are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or

@@ -24,6 +24,7 @@ function addNode(s: any) {
 	const n: any = { id: s.id, x: s.x, y: s.y, width: s.width, height: s.height, color: s.color ?? "", canvas, text: s.text ?? "", zIndex: nodes.size, nodeEl: document.createElement("div"),
 		getData() { return { id: n.id, type: s.type ?? "text", text: n.text, ...(s.label === undefined ? {} : { label: s.label }), x: n.x, y: n.y, width: n.width, height: n.height, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }; },
 		moveAndResize(b: any) { Object.assign(n, { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }); emit("node-moved", n); },
+		resize(b: any) { n.moveAndResize({ x: n.x, y: n.y, ...b }); },
 		moveTo(p: any) { n.x = p.x; n.y = p.y; }, render() {}, getBBox() { return { minX: n.x, minY: n.y, maxX: n.x + n.width, maxY: n.y + n.height }; }, setColor(c: string) { n.color = c; },
 		setData(d: any) { if (typeof d.text === "string") n.text = d.text; emit("node-set-data", n); } };
 	if (s.type === "group") { n.nodeEl.classList.add("canvas-node-group"); n.label = s.label ?? ""; }
@@ -50,7 +51,7 @@ const t = (k: string, vars?: Record<string, unknown>) => String((en as any)[k] ?
 const noop = () => () => {};
 const ctx: any = new Proxy({
 	t, settings: { ...DRAWING_DEFAULTS, edgeAsk: true, schemaPens: true, schemaAutoDots: true, schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })) }, moduleId: "drawing", app: { vault: { getName: () => "v" }, workspace: { on: noop } },
-	data: { isWritable: () => true, edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id)); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
+	data: { isWritable: () => true, edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id) ?? n); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
 	history: { transaction: (_c: any, f: any) => f(), batch: (f: any) => f() },
 	events: { emit() {} },
 	on: (name: string, f: any) => { listeners.set(name, [...(listeners.get(name) ?? []), f]); },
@@ -290,7 +291,7 @@ import { pagesHost } from "../../../src/modules/pages/api";
 (window as any).readerWindowsHost = readerWindowsHost;
 
 // Session 10: the grid (classic or zoom) on the fake board, with the presentation module's options.
-import { TocView, type TocKind, type TocOptions } from "../../../src/modules/presentation/toc";
+import { embeddedSpot, TocView, type TocKind, type TocOptions } from "../../../src/modules/presentation/toc";
 (window as any).openGrid = (kind: TocKind, spec: any[], edges: any[], arrangement: any, patch: Partial<TocOptions> = {}) => {
 	const c = (window as any).setup(spec);
 	for (const ed of edges) {
@@ -479,7 +480,7 @@ import { linkArrowsHost } from "../../../src/core/arrow-ends";
 		if (s["x-opc"]) extra.set(s.id, s["x-opc"]);
 		second.nodes.set(s.id, n);
 	}
-	links.forEach(([a, b], i) => second.edges.set(`o${i}`, { id: `o${i}`, from: { node: second.nodes.get(a) }, to: { node: second.nodes.get(b) }, getData: () => ({}) }));
+	links.forEach(([a, b], i) => second.edges.set(`o${i}`, { id: `o${i}`, from: { node: second.nodes.get(a) }, to: { node: second.nodes.get(b) }, getData: () => ({ id: `o${i}`, fromNode: a, toNode: b, fromSide: "right", toSide: "left" }), setData() {} }));
 	// New cards are joined to their mother, as the real module does.
 	(noteBlocksHost as any).place = (c: any, item: any, at: any, pos: any) => {
 		const made: any[] = [];
@@ -499,4 +500,52 @@ import { linkArrowsHost } from "../../../src/core/arrow-ends";
 	(window as any).closeArrows = () => { offs.forEach((f) => f()); (window as any).closeArrows = null; };
 	linkArrowsModule.enable(actx);
 	Object.assign(window as any, { second, first, linkArrowsHost, arrowEnd: (x: number, y: number) => { const e = endAt(actx, x, y); return e ? (e.kind === "card" ? `${e.canvas === second ? "two" : "one"} ${e.spot.id}` : `place ${e.spot.key}`) : null; } });
+};
+
+// Cards dragged between two maps (31 Dec 19:46): the other map is a board of its own, new cards are made by the real module.
+import { cardCarryHost } from "../../../src/core/card-carry";
+import { noteBlocksModule } from "../../../src/modules/note-blocks";
+(window as any).openCarry = (spec: any[] = [], links: [string, string][] = []) => {
+	(window as any).openArrows(spec, links);
+	const { second, first } = window as any;
+	(window as any).canvasRef = first;
+	const add = (d: any) => {
+		const nodeEl = second.wrapperEl.createDiv({ cls: "canvas-node", text: d.text ?? "" });
+		nodeEl.style.cssText = `position:absolute;left:${d.x}px;top:${d.y}px;width:${d.width}px;height:${d.height}px;background:#446`;
+		const n: any = { ...d, color: d.color ?? "", canvas: second, nodeEl, getData: () => ({ id: n.id, type: n.type ?? "text", text: n.text, x: n.x, y: n.y, width: n.width, height: n.height, color: n.color, ...(extra.get(n.id) ? { "x-opc": extra.get(n.id) } : {}) }), setData: (v: any) => Object.assign(n, v), setColor: (v: string) => (n.color = v), moveTo: (v: any) => Object.assign(n, v), moveAndResize: (v: any) => Object.assign(n, v), resize: (v: any) => Object.assign(n, v) };
+		if (d["x-opc"]) extra.set(d.id, d["x-opc"]);
+		second.nodes.set(n.id, n);
+		return n;
+	};
+	let made = 0;
+	const at = (e: any) => { const r = second.wrapperEl.getBoundingClientRect(); return { x: (e.clientX ?? e.x) - r.left, y: (e.clientY ?? e.y) - r.top }; };
+	Object.assign(second, {
+		selection: new Set(),
+		createTextNode: (o: any) => add({ id: `s${++made}`, text: o.text, x: o.pos.x, y: o.pos.y, width: o.size.width, height: o.size.height }),
+		importData(d: any) {
+			for (const n of d.nodes) add(n);
+			for (const e of d.edges ?? []) { const x: any = { id: e.id, label: e.label, from: { node: second.nodes.get(e.fromNode), side: e.fromSide }, to: { node: second.nodes.get(e.toNode), side: e.toSide }, getData: () => ({ id: e.id, fromNode: e.fromNode, toNode: e.toNode, label: x.label }), setData: (v: any) => (x.label = v.label) }; second.edges.set(e.id, x); }
+			return new Set();
+		},
+		removeEdge: (e: any) => second.edges.delete(e.id),
+		removeNode: (n: any) => { second.nodes.delete(n.id); n.nodeEl.remove(); for (const e of [...second.edges.values()] as any[]) if (e.from.node === n || e.to.node === n) second.edges.delete(e.id); },
+		posFromClient: at, posFromEvt: at,
+	});
+	const offs: any[] = [];
+	const deep: any = new Proxy({}, { get: (_o, k) => (k === "getLeavesOfType" ? () => [] : noop) });
+	const nctx: any = new Proxy({ ...ctx, settings: { ...(noteBlocksModule as any).defaultSettings, follow: "none" }, moduleId: "note-blocks", app: { ...ctx.app, workspace: deep }, canvases: () => [second, first], onCanvas: noop, addStatusBarItem: () => Object.assign(document.createElement("div"), { onClickEvent() {} }), register: (f: any) => void offs.push(f) }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
+	document.body.addClass("opc-mod-note-blocks", "opc-mod-link-arrows");
+	noteBlocksModule.enable(nctx);
+	const close = (window as any).closeArrows;
+	(window as any).closeCarry = () => { close?.(); offs.forEach((f) => f()); };
+	second.wrapperEl.style.zIndex = "5000";
+	// The map and the grid, as their modules register them.
+	const open = (x: number, y: number) => {
+		for (const v of [(window as any).imap, (window as any).grid]) if (v?.el.isConnected) { const s = v.spotAt(x, y); if (s) return s; }
+		return embeddedSpot(x, y);
+	};
+	(HTMLElement.prototype as any).isShown ??= function (this: HTMLElement) { return this.isConnected && this.offsetParent !== null; };
+	viewTargets.add(open);
+	offs.push(() => viewTargets.delete(open));
+	Object.assign(window as any, { cardCarryHost, noteBlocksHost });
 };

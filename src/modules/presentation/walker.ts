@@ -20,6 +20,7 @@ import { tableMove } from "../infinite-map/table-edit";
 import { DropZones, dropKind } from "./column-drop";
 import { pasteClip } from "./grid-actions";
 import { ColumnView, type ColumnHost, type ColumnOptions, type ColumnTool } from "./columns";
+import { embeddedSpot } from "./toc";
 import { mapModel, shownInMap as shown } from "./map-model";
 import { clampSplits, columnPanesHost, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 import { largestRoot, orderedChildren, pathTo, tapDirection, treeParent, treeStep, walkStep } from "./walk";
@@ -953,6 +954,9 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 	const zones = new DropZones((k) => ctx.t(k));
 	const clearZones = () => zones.clear();
 	const columnsSpot = (x: number, y: number): ViewSpot | null => {
+		// The children shown as a grid: the grid's own places.
+		const grid = embeddedSpot(x, y);
+		if (grid) return grid;
 		for (const [canvas, walk] of walks) {
 			const hit = walk.columns ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
 			const pane = hit ? allViews(walk).find((v) => v.el.contains(hit)) : undefined;
@@ -994,6 +998,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 					ctx.events.emit("view-blocks-dropped", canvas, "columns", items.length);
 					return true;
 				},
+				...(ok && node ? { at: { id: node.id, kind } } : {}),
 			};
 		}
 		return null;

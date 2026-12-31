@@ -10,6 +10,7 @@
  * places. A room draws itself (room-scene.ts). The walls' order is saved in the board's x-opc
  * `rooms`; text is not edited here. Nothing runs while nothing moves.
  */
+import { cardCarryHost } from "../../core/card-carry";
 import { setIcon, type App } from "obsidian";
 import { numberIn, textIn } from "../../core/canvas-modes";
 import type { ModuleContext } from "../../core/module";
@@ -1045,11 +1046,28 @@ export class RoomsView {
 	private lift(id: string): void {
 		this.lifted = id;
 		this.scene.cards.get(id)?.el.addClass("is-lifted");
+		const pointer = [...this.pointers.keys()][0];
+		const before = this.room.walls.map((w) => [...w]);
+		if (pointer !== undefined)
+			cardCarryHost.begin?.(
+				{ canvas: this.canvas, ids: [id] },
+				{
+					el: this.stage,
+					pointerId: pointer,
+					// Over another map: the card goes back where it hung.
+					away: () => {
+						this.scene.room = this.scene.layoutNow(before);
+						this.link();
+						this.draw();
+					},
+				},
+			);
 	}
 
 	private dragLifted(x: number, y: number): void {
 		const id = this.lifted;
-		if (!id) return;
+		// (Over another map it hangs where it was: that map shows the rest.)
+		if (!id || this.el.doc.body.hasClass("opc-card-carry")) return;
 		const hit = hitWall(this.me, this.rayAt(x, y), this.room.S, this.room.H);
 		if (!hit || (this.oneWall && hit.wall)) return;
 		const idx = dropIndex(this.room, hit.wall, hit.u, hit.v, id);
@@ -1065,6 +1083,7 @@ export class RoomsView {
 		if (!id) return;
 		this.lifted = null;
 		this.scene.cards.get(id)?.el.removeClass("is-lifted");
+		if (this.el.doc.body.hasClass("opc-card-carry")) return;
 		const all = this.stored();
 		all[this.roomId] = this.room.walls.map((w) => [...w]);
 		mutate(this.ctx, this.canvas, () => this.ctx.data.root(this.canvas).set({ [this.oneWall ? "roomsOneWall" : "rooms"]: all } as never));

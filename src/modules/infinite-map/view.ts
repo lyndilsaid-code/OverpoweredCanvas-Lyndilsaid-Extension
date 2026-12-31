@@ -13,6 +13,7 @@
  * - Editing goes to the board: branch size and direction are x-opc fields of the cards, moving a
  *   branch re-links it (the same paste as the grid), text and ink are the board's own.
  */
+import { cardCarryHost } from "../../core/card-carry";
 import { areaOf, firstTag, levelRatio, mapLooks, type Area, type Looks, type MapLook } from "./look";
 import { nextCard, walkLayout, walkWire, type WalkMap, type WalkOptions } from "./walk";
 import { renderWalkPanel } from "./walk-panel";
@@ -152,7 +153,7 @@ type Press =
 	| { kind: "pan" | "card"; id: number; x: number; y: number; lastX: number; lastY: number; card: string | null; moved: boolean; type: string; timer: number; held: boolean; now?: boolean; cell?: string }
 	| { kind: "cell"; id: number; mother: string; kid: string; after: string | null | undefined }
 	| { kind: "lasso"; id: number; points: { x: number; y: number }[] }
-	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null }
+	| { kind: "branch"; id: number; card: string; moving: string[]; x: number; y: number; target: DropTarget | null; other?: InfiniteMap | null; cross?: DropTarget | null; /** Over another map. */ gone?: boolean; /** Here nothing moves: only out to another map. */ out?: boolean }
 	| { kind: "place"; id: number; card: string; dx: number; dy: number; at: [number, number]; moved: boolean }
 	| { kind: "plus"; id: number; card: string; add: "child" | "sibling"; dir?: MapDir }
 	| { kind: "scale"; id: number; ids: string[]; cx: number; cy: number; d0: number; box: { x: number; y: number; w: number; h: number }; factor: number };
@@ -3060,7 +3061,7 @@ export class InfiniteMap {
 		}
 		if (this.picking) {
 			const card = this.cardAt(x, y);
-			if (card && this.picked.has(card) && !this.gridMode()) {
+			if (card && this.picked.has(card)) {
 				// A picked card dragged carries all the picked ones at once (no hold first); held
 				// still, its menu opens for all of them.
 				const press: Press = { kind: "card", id: e.pointerId, x, y, lastX: x, lastY: y, card, moved: false, type: e.pointerType, timer: 0, held: e.pointerType === "mouse", now: true };
@@ -3139,6 +3140,7 @@ export class InfiniteMap {
 			const sr = onScreen(this.cam, this.screen(), me);
 			const at: [number, number] = [(x + p.dx - sr.ox) / sr.k - mother.w / 2, (y + p.dy - sr.oy) / sr.k - mother.h / 2];
 			if (!p.moved && Math.hypot(at[0] - (q.x + (q.w * q.f) / 2 - mother.w / 2), at[1] - (q.y + (q.h * q.f) / 2 - mother.h / 2)) * sr.k < TAP_MOVE) return;
+			if (!p.moved) this.carry([p.card]);
 			p.moved = true;
 			p.at = at;
 			this.glide = null;
@@ -3161,6 +3163,8 @@ export class InfiniteMap {
 		if (p.kind === "branch") {
 			p.x = x;
 			p.y = y;
+			p.gone = false;
+			if (p.out) return this.drawOverlay();
 			const skip = new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)]));
 			// Over another pane: that pane shows where the branch would go there.
 			const other = this.host.paneAt?.(e.clientX, e.clientY, this) ?? null;
@@ -3185,13 +3189,16 @@ export class InfiniteMap {
 				this.press.after = this.cellDrop(p.card!, p.cell, e.clientX, e.clientY);
 				return;
 			}
-			if (canMove) {
+			// Where cards cannot be moved (each at the size of a grid, one card at a time), a card held still goes out to another map.
+			const out = !canMove && p.kind === "card" && !!p.card && !this.kidsCards.has(p.card) && !!cardCarryHost.begin && (p.held || (!!p.now && this.picking));
+			if (canMove || out) {
 				const moving = this.picked.has(p.card!) && this.picked.size > 1 ? this.topPicked() : [p.card!];
 				this.el.querySelectorAll(".is-held").forEach((n) => n.removeClass("is-held"));
-				this.press = { kind: "branch", id: p.id, card: p.card!, moving, x, y, target: null };
+				this.press = { kind: "branch", id: p.id, card: p.card!, moving, x, y, target: null, ...(out ? { out } : {}) };
 				this.el.addClass("is-moving");
 				for (const id of moving) for (const b of [id, ...this.branchOf(id)]) this.cards.get(b)?.el.addClass("is-moving");
 				this.drawOverlay();
+				this.carry(moving);
 				return;
 			}
 		}
@@ -3581,6 +3588,28 @@ export class InfiniteMap {
 		return out;
 	}
 
+	/** Cards dragged here may go to another map: over it, no place shows in this one. */
+	private carry(ids: readonly string[]): void {
+		const press = this.press;
+		if (!press) return;
+		cardCarryHost.begin?.(
+			{ canvas: this.canvas, ids },
+			{
+				el: this.el,
+				pointerId: press.id,
+				away: () => {
+					if (press.kind !== "branch") return;
+					press.other?.endCross();
+					press.other = null;
+					press.target = null;
+					press.cross = null;
+					press.gone = true;
+					this.drawOverlay();
+				},
+			},
+		);
+	}
+
 	private endBranchDrag(): void {
 		this.el.removeClass("is-moving");
 		this.el.querySelectorAll(".opc-imap-card.is-moving").forEach((n) => n.removeClass("is-moving"));
@@ -3942,7 +3971,7 @@ export class InfiniteMap {
 			r.setAttribute("height", String(sh.h + 10));
 			r.setAttribute("rx", "6");
 		}
-		const drag = p?.kind === "branch" && !p.other ? { x: p.x, y: p.y, target: p.target, skip: new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])) } : this.crossing;
+		const drag = p?.kind === "branch" && !p.other && !p.gone ? { x: p.x, y: p.y, target: p.target, skip: new Set(p.moving.flatMap((id) => [id, ...this.branchOf(id)])) } : this.crossing;
 		if (drag) {
 			const p = drag;
 			const ghost = svg.createSvg("circle", { cls: "opc-imap-ghost" });
@@ -4698,11 +4727,13 @@ export class InfiniteMap {
 		if (!hit || !this.el.contains(hit) || hit.closest(".opc-imap-bar")) return null;
 		// Over the map, never on the board hidden under it.
 		const none: ViewSpot = { show: () => this.endCross(), hide: () => this.endCross(), drop: () => false };
-		if (this.canvas.readonly || this.gridMode() || !noteBlocksHost.place) return none;
+		if (this.canvas.readonly || !noteBlocksHost.place) return none;
 		const box = this.el.getBoundingClientRect();
 		const x = clientX - box.left;
 		const y = clientY - box.top;
-		const target = this.dropTarget(x, y, new Set());
+		// (At the sizes of a grid the places between cards say nothing: only the cards take something.)
+		const on = this.gridMode() ? this.shownAt(x, y) : null;
+		const target: DropTarget | null = this.gridMode() ? on && { card: on.id, dir: this.items.get(on.id)?.dir ?? "right" } : this.dropTarget(x, y, new Set());
 		if (!target || !this.canvas.nodes.has(target.card)) return none;
 		return {
 			show: () => {
@@ -4711,6 +4742,7 @@ export class InfiniteMap {
 			},
 			hide: () => this.endCross(),
 			drop: (items) => this.dropBlocks(items, target),
+			at: target.after ? { id: target.after, kind: "sibling" } : { id: target.card, kind: "child" },
 		};
 	}
 

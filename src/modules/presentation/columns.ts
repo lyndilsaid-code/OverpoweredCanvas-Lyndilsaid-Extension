@@ -1,3 +1,4 @@
+import { cardCarryHost } from "../../core/card-carry";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Notice, setIcon, type App } from "obsidian";
 import { inPolygon } from "../../geometry/ink";
@@ -242,7 +243,7 @@ export class ColumnView {
 	private study: ColumnStudy | null = null;
 	/** Moving is on: a card dragged goes elsewhere in the map. */
 	private moving = false;
-	private carry: { ids: string[]; under: Set<string>; from: string; ghost: HTMLElement; x: number; y: number; over: string; timer: number; frame: number; still: { x: number; y: number } | null; spot: { id: string; kind: DropKind } | null } | null = null;
+	private carry: { away?: boolean; ids: string[]; under: Set<string>; from: string; ghost: HTMLElement; x: number; y: number; over: string; timer: number; frame: number; still: { x: number; y: number } | null; spot: { id: string; kind: DropKind } | null } | null = null;
 	private readonly zones = new DropZones((k) => this.ctx.t(k));
 	/** Size of each level along the way down, as last measured (top to bottom only). */
 	private actualLevels = false;
@@ -716,6 +717,10 @@ export class ColumnView {
 		const edge = () => {
 			const c = this.carry;
 			if (!c) return;
+			if (c.away) {
+				c.frame = this.el.win.requestAnimationFrame(edge);
+				return;
+			}
 			const r = this.el.getBoundingClientRect();
 			const push = (at: number, from: number, to: number) => (at < from + EDGE ? EDGE_STEP : at > to - EDGE ? -EDGE_STEP : 0);
 			const dx = push(c.x, r.left, r.right);
@@ -730,11 +735,29 @@ export class ColumnView {
 			c.frame = this.el.win.requestAnimationFrame(edge);
 		};
 		this.carry.frame = this.el.win.requestAnimationFrame(edge);
+		if (this.press) cardCarryHost.begin?.({ canvas: this.canvas, ids }, { el: this.el, pointerId: this.press.id, away: () => this.restCarry() });
+	}
+
+	/** The drag is over another map: nothing moves, lights up or opens here until it is back. */
+	private restCarry(): void {
+		const c = this.carry;
+		if (!c) return;
+		c.away = true;
+		c.spot = null;
+		c.over = "";
+		this.el.win.clearTimeout(c.timer);
+		this.zones.clear();
+		c.ghost.hide();
+		for (const el of Array.from(this.el.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
 	}
 
 	private moveCarry(x: number, y: number): void {
 		const c = this.carry;
 		if (!c) return;
+		if (c.away) {
+			c.away = false;
+			c.ghost.show();
+		}
 		c.x = x;
 		c.y = y;
 		const r = this.el.getBoundingClientRect();

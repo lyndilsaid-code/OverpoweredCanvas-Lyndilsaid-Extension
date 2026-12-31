@@ -4,6 +4,8 @@
  * heading keeps its text, only its # change. Blank lines are added where Markdown needs them (a
  * list right after a paragraph) and doubled ones left by a move are taken away.
  */
+import { parseOutline, writeOutline, type OutlineItem } from "../canvas-markdown/outline";
+import type { DropItem } from "../note-blocks/api";
 import { indentOf, splitLines, type MdBlock } from "./blocks";
 
 export type DropWhere = "before" | "after" | "child";
@@ -205,6 +207,39 @@ export function moveBlocks(note: string, blocks: readonly MdBlock[], selected: r
 	out.splice(at, 0, ...head, ...moved, ...tail);
 	const next = out.join(eol);
 	return next === note ? null : next;
+}
+
+/** The blocks picked, each with what is under it, as cards to make (a card per line, the lines under it below it). */
+export function itemsOfLines(note: string, blocks: readonly MdBlock[], selected: readonly number[]): DropItem[] {
+	const { lines } = splitLines(note);
+	const conv = (i: OutlineItem): DropItem => ({ text: i.text, children: i.children.map(conv) });
+	return roots(blocks, selected).flatMap((r) => {
+		const b = blocks[r]!;
+		// A first-level line of a packed note has no bullet: given one, its bullets hang from it.
+		const part = lines.slice(b.from, blocks[subtreeEnd(blocks, r) - 1]!.to);
+		if (b.kind === "item" && (b.raw ?? 0) < 0) part.splice(0, part.length, `- ${part[0] ?? ""}`, ...part.slice(1).map((l) => `\t${l}`));
+		const items = b.kind === "item" || b.kind === "heading" ? parseOutline(part.join("\n")).map(conv) : [];
+		return items.length ? items : [{ text: b.text, children: [] }];
+	});
+}
+
+/** The note with these cards written next to block `target` (-1: at its end) as bullets, those under each one indented. */
+export function insertItems(note: string, blocks: readonly MdBlock[], target: number, where: DropWhere, items: readonly DropItem[]): string | null {
+	if (!items.length) return null;
+	const { lines, eol } = splitLines(note);
+	const unit = indentUnit(lines, blocks);
+	const conv = (i: DropItem): OutlineItem => ({ kind: "node", text: i.text, children: i.children.map(conv) });
+	const t = blocks[target];
+	const deeper = t?.kind === "item" ? Math.max(0, rawOf(t) + (where === "child" ? 1 : 0)) : 0;
+	const text = writeOutline(items.map(conv), { indent: unit, ids: false, clean: true }).replace(/^\n+|\n+$/g, "");
+	const put = text.split("\n").map((l) => shiftLine(l, deeper, unit));
+	const at = !t ? lines.length : where === "before" ? t.from : where === "child" && t.kind === "heading" ? t.to : blocks[subtreeEnd(blocks, target) - 1]!.to;
+	const listy = (l: string | undefined) => l !== undefined && (ITEM_LINE.test(l) || /^\s+\S/.test(l));
+	const blank = (l: string | undefined) => l === undefined || !l.trim();
+	const [before, after] = [lines[at - 1], lines[at]];
+	const head = blank(before) || listy(before) || /^\s{0,3}#/.test(before!) || (t?.raw !== undefined && where !== "before") ? [] : [""];
+	const tail = blank(after) || listy(after) ? [] : [""];
+	return [...lines.slice(0, at), ...head, ...put, ...tail, ...lines.slice(at)].join(eol);
 }
 
 /** The block just before (dir -1) or after (dir 1) a block at the same level under the same parent, or -1. */
