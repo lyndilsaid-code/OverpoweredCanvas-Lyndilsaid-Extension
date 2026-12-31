@@ -866,6 +866,12 @@ tab keeps its own place. The views take turns in one panel or several are open a
 list keeps all of them in **folders and sub-folders**: drag a row by its grip into a folder or between two rows, or use its
 **…** menu, which also gives a view a name of its own. The arrow on a panel opens its view in a tab.
 
+**Arrows between panels and maps**: the **arrow** button beside the window button of every view draws with the pen (or the
+mouse) from a card to an underlined sentence of a PDF panel: the sentence becomes a child of the card, with its link and the
+sentences its own arrows lead to. From a card to a card of another map, in a panel or beside it, you choose: link the two
+both ways, or copy the second with its whole branch, look and handwriting. Two taps of a finger do the same, and the
+reader's own arrows can end on a card too.
+
 The **underliner** (after the highlighter) draws a thick, bright line under the words (four line samples beside it, or a setting, set the thickness of new underlines), its colors
 taking turns so two in a row never match; an underline joined by an arrow turns fully grey, still
 visible. While it moves the words show highlighted; a stroke a little under the words or past the line's end
@@ -1235,6 +1241,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: tap / drag) | Reader (PDF): the **pin** on a window keeps it in every PDF; the button at the top of the list of windows opens one saved in another PDF; an arrow's sign goes to the other book |
 | (none: tap) | Reader (PDF): a view in the **list of windows** takes its turn in the panel; **plus** keeps what it shows as a new view; **layers** allows several panels. The **window** button of any other view's bar, or the ribbon, shows the same windows there |
 | (none: tap / drag) | Panels on any view: in the list of windows the **bookmark** saves what the tab shows; the **folder** makes a folder; a row's grip moves it, its **…** names it or moves it; the arrow on a panel opens it in a tab |
+| (none: draw / tap) | Any view: the **arrow** button beside the window button, then draw from a card to an underlined sentence or a card in a panel (finger: tap one, then the other) |
 | (none: tap / drag) | Enhanced Markdown: a window's top bar moves it, its corner resizes it; **Justify** on the bar; an arrow at a column's end goes to the next column; **Line or break before this** in a line's tools |
 | Shift+↓ / Shift+↑ (none: lasso + tap) | Enhanced Markdown: at an open block's last / first line, take the next block into the editor (select across blocks); without keys, **Edit these lines together** |
 | Hold + drag, mouse drag, Shift + click; Ctrl/Cmd+C / X / B, Delete, Enter, typing, Esc | Enhanced Markdown: select text across blocks; copy / cut / bold, delete, edit, replace, clear (touch: two handles and the bar's buttons) |

@@ -35,6 +35,7 @@ import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate,
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
+import { cardSpots, linkArrowsHost, type CardSpots } from "../../core/arrow-ends";
 import { logError, logTrace, noteSpan, timed } from "../../core/log";
 import type { CardLook } from "./render";
 import { lassoHost } from "../lasso/api";
@@ -341,6 +342,20 @@ export class InfinitePaper {
 	private readonly zoneEl: HTMLElement;
 	private zoneHide = 0;
 	private readonly spotOf = (x: number, y: number): ViewSpot | null => this.spotAt(x, y);
+	/** The card at a point of the screen, for an arrow. */
+	private readonly cardSpot: CardSpots = (canvas, hit, x, y) => {
+		if (canvas !== this.canvas || this.destroyed || !this.el.contains(hit)) return undefined;
+		const id = hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar") ? null : this.anyCardAt(x, y);
+		const card = id ? this.cards.find((c) => c.id === id) : undefined;
+		if (!card) return null;
+		const b = this.screenBox(card);
+		const r = this.el.getBoundingClientRect();
+		return {
+			id: card.id,
+			box: { x: b.x + r.left, y: b.y + r.top, w: b.w, h: b.h },
+			adopt: (items) => this.dropBlocks(items, { target: card.id, pick: "child" }, this.toBoard(x, y), this.toLocal(x, y)),
+		};
+	};
 	/** The frame the lists above were converted to (null: to do). */
 	private localFor: string | null = null;
 	private modelDirty = true;
@@ -471,6 +486,7 @@ export class InfinitePaper {
 		this.zoneEl = this.el.createDiv({ cls: "opc-paper-zones" });
 		// Blocks dragged from a note or the drawer land on the paper with its own choices.
 		viewTargets.add(this.spotOf);
+		cardSpots.add(this.cardSpot);
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
 		this.side = this.el.createDiv({ cls: "opc-paper-bar opc-paper-side", attr: { role: "toolbar", "aria-orientation": "vertical" } });
 		this.offBars = [barButtonsHost.viewBar?.(this.bar, "paper", { foldOnly: true }), barButtonsHost.viewBar?.(this.side, "paper-side", { foldOnly: true, edge: "right" })];
@@ -1326,6 +1342,8 @@ export class InfinitePaper {
 		});
 		// The reader's saved windows: a page of a PDF in sight while writing (30 Dec). On the board's own bars their button is by the drawer's.
 		if (readerWindowsHost.available && !real?.side.querySelector(`:scope > .${WINDOWS_CONTROL}`)) item("windows", true, () => button("app-window", t("reader.window.outside"), () => readerWindowsHost.toggle()));
+		// Arrows to a card or a sentence in a panel, beside the panels' button (31 Dec).
+		if (linkArrowsHost.available && !real?.side.querySelector(":scope > .opc-link-arrows-control")) item("arrows", true, () => button("move-up-right", t("linkArrows.button"), () => linkArrowsHost.toggle(), linkArrowsHost.isOn()));
 		item("pick", false, () => {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
@@ -6693,6 +6711,7 @@ export class InfinitePaper {
 		this.sideGroup?.remove();
 		this.canvas.cardMenuEl?.querySelectorAll(":scope > :is(.opc-card-drawing, .opc-card-lasso)").forEach((el) => el.removeClass("is-active"));
 		viewTargets.delete(this.spotOf);
+		cardSpots.delete(this.cardSpot);
 		// The board stays where the paper was, within its own zoom (it glides there).
 		const p = this.cam.f ? convert(this.cam.f, this.cam.cx, this.cam.cy, "") : { x: this.cam.cx, y: this.cam.cy };
 		const z = Math.min(Math.log2(CORE_MAX), Math.max(Math.log2(CORE_MIN), this.zoomLog10() * Math.log2(10)));

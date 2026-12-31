@@ -38,6 +38,7 @@
 @import "./modules/node-links/styles.css";
 @import "./modules/canvas-properties/styles.css";
 @import "./modules/focus-mode/styles.css";
+@import "./modules/link-arrows/styles.css";
 @import "./modules/flashcards/styles.css";
 @import "./modules/grid-pages/styles.css";
 @import "./modules/space-3d/styles.css";

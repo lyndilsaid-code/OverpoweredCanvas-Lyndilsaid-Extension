@@ -4,7 +4,10 @@
  * the grid, the columns, a note or the drawer it becomes its words with a 📖 link in front, the
  * same link PDF++ writes for a PDF. A tap on a highlight leads to the notes that link to it.
  */
+import { highlightLink } from "./highlight-link";
+import { linkArrowsHost, placeSpots, screenBox, type PlaceSpot } from "../../core/arrow-ends";
 import { logError, logTrace } from "../../core/log";
+import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
 import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -178,11 +181,14 @@ export class ReaderView extends FileView {
 
 	override onload(): void {
 		super.onload();
+		placeSpots.add(this.placeAt);
 		this.registerDomEvent(activeWindow, "keydown", this.fullKey);
 	}
 
 	override onunload(): void {
 		this.setFull(false);
+		placeSpots.delete(this.placeAt);
+		linkArrowsHost.reader(this, false);
 		super.onunload();
 	}
 
@@ -519,6 +525,7 @@ export class ReaderView extends FileView {
 		this.contentEl.toggleClass("is-mark", mode === "mark" || mode === "under");
 		this.contentEl.toggleClass("is-arrow", mode === "arrow");
 		if (mode !== "arrow") this.arrowErase = false;
+		linkArrowsHost.reader(this, mode === "arrow");
 		if (this.surface instanceof EpubSurface) {
 			this.surface.gestures = mode === "read";
 			this.surface.fingerSwipe = mode !== "read" && (this.ctx.settings.fingers === "scroll" || mode === "arrow");
@@ -807,13 +814,7 @@ export class ReaderView extends FileView {
 
 	/** The link (with the words) a highlight becomes in a note or a card. */
 	private linkOf(e: Entry): string {
-		const file = e.book.file;
-		const linktext = this.app.metadataCache.fileToLinktext(file, "", false);
-		const s = this.ctx.settings;
-		const link = placeLink(linktext, e.anchor, this.textOf(e), e.color, { icon: s.icon, position: s.position, withColor: s.withColor });
-		const image = e.own?.image ? this.app.vault.getAbstractFileByPath(e.own.image) : null;
-		if (image instanceof TFileClass) return `![[${this.app.metadataCache.fileToLinktext(image, "", false)}]] ${link}`;
-		return link;
+		return highlightLink(this.app, this.ctx.settings, e.book.file, { anchor: e.anchor, text: this.textOf(e), color: e.color, image: e.own?.image });
 	}
 
 	private create(anchor: Anchor, text: string, color: string, image?: string, style?: "underline", width?: number): Entry | null {
@@ -2031,13 +2032,40 @@ export class ReaderView extends FileView {
 		const to = { x: a.at.x - box.left, y: a.at.y - box.top };
 		const target = this.highlightUnder(a.at.x, a.at.y);
 		const landing = target && target !== a.from ? target : null;
-		a.svg.toggleClass("is-on", !!landing);
+		a.svg.toggleClass("is-on", !!landing || linkArrowsHost.overCard(a.at.x, a.at.y));
 		this.lightArrowEnds([a.from, landing]);
 		a.line.setAttribute("d", `M${from.x.toFixed(1)},${from.y.toFixed(1)} L${to.x.toFixed(1)},${to.y.toFixed(1)}`);
 		const ang = Math.atan2(to.y - from.y, to.x - from.x);
 		const pt = (da: number) => `${(to.x - 11 * Math.cos(ang + da)).toFixed(1)},${(to.y - 11 * Math.sin(ang + da)).toFixed(1)}`;
 		a.head.setAttribute("d", `M${to.x.toFixed(1)},${to.y.toFixed(1)} L${pt(0.45)} L${pt(-0.45)} Z`);
 	}
+
+	/** A highlight as the end of an arrow to a card: its link, with its children under it. */
+	private placeOf(key: string, s: Surface): PlaceSpot {
+		return {
+			key,
+			name: this.entry(key) ? this.textOf(this.entry(key)!) : "",
+			boxes: s.rectsOf(key).map(screenBox),
+			item: () => {
+				const e = this.entry(key);
+				if (!e) return null;
+				const { texts, tree } = this.blocksOf([e]);
+				const text = texts[0] ?? "";
+				if (!tree) return text ? { text, children: [] } : null;
+				const conv = (i: OutlineItem): DropItem => ({ text: i.text, children: i.children.map(conv) });
+				const top = parseOutline(text)[0];
+				return top ? conv(top) : null;
+			},
+		};
+	}
+
+	/** For arrows drawn from a card, here or in a panel: the highlight under a point. */
+	private readonly placeAt = (hit: Element, x: number, y: number): PlaceSpot | null => {
+		if (!this.loaded || !this.contentEl.contains(hit)) return null;
+		const s = this.surfaceAt(x, y);
+		const key = s?.el.contains(hit) ? s.highlightAt(x, y) : null;
+		return s && key ? this.placeOf(key, s) : null;
+	};
 
 	private arrowUp(p: Press, x: number, y: number): void {
 		// Let go in the book or in a window: an arrow goes from one to the other.
@@ -2056,7 +2084,10 @@ export class ReaderView extends FileView {
 			return;
 		}
 		const a = p.arrow;
+		const own = this.act;
 		this.endPress();
+		// On a card of a panel (or of a view beside the reader): the highlight goes under that card.
+		if (a && moved && own && linkArrowsHost.land(this.placeOf(a.from, own), x, y)) return;
 		if (!a || !s) return;
 		const target = s.highlightAt(x, y);
 		if (target && target !== a.from) return this.linkArrow(a.from, target);
