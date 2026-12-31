@@ -106,6 +106,20 @@ body.opc-mod-grid-pages .opc-gp-start {
 	stroke: var(--opc-gp-line-color, var(--text-normal));
 	stroke-linecap: round;
 }
+/* The whole map: a connector can be tapped; what is not on the way to the grid in hand is faded. */
+body.opc-mod-grid-pages .opc-gp-line-touch {
+	fill: none;
+	stroke: transparent;
+	stroke-linecap: round;
+	pointer-events: stroke;
+	cursor: pointer;
+}
+body.opc-mod-grid-pages .opc-gp :is(.opc-gp-line, .opc-gp-start).is-faded {
+	opacity: 0.25;
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-faded {
+	opacity: 0.3;
+}
 /* The page bar of the sheets. */
 body.opc-mod-grid-pages .opc-gp-nav {
 	position: absolute;

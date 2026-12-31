@@ -676,8 +676,9 @@ export const presentationModule = defineModule<PresentationSettings>({
 		// side bar is hidden; its own × closes it.
 		ctx.onCanvas((canvas) => {
 			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
-			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-columns-control" });
-			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("presentation.walk.columns"), "data-tooltip-position": "left" } });
+			// One group for the views made of grids: the columns, the grid, the zoom grid (grid pages add theirs).
+			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-toc-control" });
+			const item = group?.createDiv({ cls: "canvas-control-item opc-columns-control", attr: { "aria-label": ctx.t("presentation.walk.columns"), "data-tooltip-position": "left" } });
 			if (item) {
 				setIcon(item, "columns-3");
 				setTooltip(item, ctx.t("presentation.walk.columns"), { placement: "left" });
@@ -685,16 +686,11 @@ export const presentationModule = defineModule<PresentationSettings>({
 					if (!sessions.has(canvas) && !walker.walking(canvas)) startWalk(canvas, undefined, true);
 				});
 			}
-			return () => group?.remove();
-		});
-		ctx.onCanvas((canvas) => {
-			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
-			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-toc-control" });
-			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("presentation.toc.open"), "data-tooltip-position": "left" } });
-			if (item) {
-				setIcon(item, "layout-grid");
-				setTooltip(item, ctx.t("presentation.toc.open"), { placement: "left" });
-				item.addEventListener("click", () => {
+			const gridItem = group?.createDiv({ cls: "canvas-control-item opc-grid-view", attr: { "aria-label": ctx.t("presentation.toc.open"), "data-tooltip-position": "left" } });
+			if (gridItem) {
+				setIcon(gridItem, "layout-grid");
+				setTooltip(gridItem, ctx.t("presentation.toc.open"), { placement: "left" });
+				gridItem.addEventListener("click", () => {
 					if (!sessions.has(canvas)) toc.toggle(canvas);
 				});
 			}

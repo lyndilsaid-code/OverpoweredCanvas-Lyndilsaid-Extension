@@ -275,7 +275,7 @@ const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
 };
 const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && typeof raw.kind === "string" && raw.kind in SCHEMA_SHAPES ? SCHEMA_SHAPES[raw.kind as SchemaShape["kind"]](raw) : undefined);
 
-const gridFlow = oneOf(["right", "both", "down", "sides", "left", "up"] as const);
+const gridFlow = oneOf(["right", "around", "both", "down", "sides", "left", "up"] as const);
 const gridPlaces = recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(1e-6, 1e3), fit: inRange(1e-4, 100), via: oneOf(["right", "bottom", "left", "top"] as const) }, { required: ["x", "y"] }));
 
 const gridPages: Shape<Omit<GridPagesData, "saved">> = {

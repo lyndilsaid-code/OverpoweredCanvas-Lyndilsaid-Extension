@@ -38,6 +38,7 @@ import { barButtonsHost } from "../bar-buttons/api";
 import { optionsPanel, type PanelChoice } from "../../ui/options-panel";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { arrange, GRID_FLOWS } from "./arrange";
+import { GRID_PAGES_LIMITS } from "./look";
 import { SheetInk } from "./ink";
 import { SplitMode } from "./split-mode";
 import type { Item, Put } from "./split";
@@ -98,7 +99,7 @@ interface PlannedLink {
 /** What is kept of the page: its sheets or not, their look, where each grid is. */
 type Stored = GridPagesData & { mode: GridMode };
 
-const FLOW_ICONS: Record<GridFlow, string> = { right: "arrow-right", both: "move-diagonal-2", down: "arrow-down", sides: "arrow-left-right", left: "arrow-left", up: "arrow-up" };
+const FLOW_ICONS: Record<GridFlow, string> = { right: "arrow-right", around: "orbit", both: "move-diagonal-2", down: "arrow-down", sides: "arrow-left-right", left: "arrow-left", up: "arrow-up" };
 
 const ZOOM_MIN = 0.02;
 /** Always possible; with smaller grids, until the smallest is as big as this on screen. */
@@ -115,6 +116,8 @@ const LINE = 1.5;
 /** A page link's size, for a grid at its cards' own size (px of the page). */
 const LINK = 28;
 /** However small the grids are, connectors and links can still be seen (screen px). */
+/** A grid gone to on the whole map is drawn no bigger than this (1: its cards' own size). */
+const FRAMED = 1.4;
 const LINE_SEEN = 1.75;
 const LINK_SEEN = 16;
 const MOST = 6;
@@ -167,6 +170,11 @@ export class GridPagesView {
 	private selecting = false;
 	private dividing = false;
 	private active = "";
+	/** The whole map: the grid in hand (the way to it is shown, the rest faded), and the one kept framed until the page is moved. */
+	private hand = "";
+	private framed = "";
+	/** The last layout worked out for the whole map. */
+	private spread: { key: string; at: Map<string, Point> } | null = null;
 	private zoom = 1;
 	/** The page point at the stage's top left. */
 	private cam: Point = { x: 0, y: 0 };
@@ -287,7 +295,7 @@ export class GridPagesView {
 
 	/** The first card, the grid in use, the zoom and the part looked at. */
 	place(): Record<string, unknown> {
-		return { start: this.start ?? "", grid: this.active, zoom: this.zoom, x: this.cam.x, y: this.cam.y, sheet: this.turned, whole: this.whole, view: this.saved ?? "" };
+		return { start: this.start ?? "", grid: this.active, zoom: this.zoom, x: this.cam.x, y: this.cam.y, sheet: this.turned, whole: this.whole, hand: this.whole ? this.hand : "", view: this.saved ?? "" };
 	}
 
 	showPlace(p: Record<string, unknown>): void {
@@ -297,12 +305,22 @@ export class GridPagesView {
 			this.render();
 		}
 		const grid = textIn(p.grid);
+		const hand = textIn(p.hand);
+		if (hand && this.whole && this.everyGrid().includes(hand)) {
+			this.hand = hand;
+			this.sync();
+		}
 		if (grid && this.views.has(grid)) this.activate(grid);
 		const zoom = numberIn(p.zoom, ZOOM_MIN, ZOOM_DEEP);
 		const x = numberIn(p.x);
 		const y = numberIn(p.y);
 		if (zoom === null || x === null || y === null) return;
 		this.keepFit = false;
+		// The way to a grid is laid out round that grid: the place looked at was another one.
+		if (hand && this.onWay()) {
+			this.layout();
+			return this.frame(this.hand, true);
+		}
 		this.zoom = zoom;
 		this.cam = { x, y };
 		this.turned = numberIn(p.sheet, 0, 1e6) ?? 0;
@@ -566,13 +584,114 @@ export class GridPagesView {
 		const moved = !!Object.keys(this.data().map?.grids ?? {}).length;
 		p.title(this.t(moved ? "gridPages.flow.moved" : "gridPages.flow.title"), this.t("gridPages.flow.info"));
 		p.choices(this.flows(this.flow(), (f) => this.setFlow(f)));
+		const o = this.options();
+		p.title(this.t("gridPages.shrink"), this.t("gridPages.shrink.info"));
+		const [min, max] = GRID_PAGES_LIMITS.shrink;
+		p.slider({ id: "shrink", label: this.t("gridPages.shrink.label"), min, max, step: 5, value: o.shrink, show: (v) => `${v}%`, change: (shrink) => this.changeMap({ shrink }) });
+		p.title(this.t("gridPages.trail"), this.t("gridPages.trail.info"));
+		p.choices((["all", "way"] as const).map((k) => ({ id: `trail-${k}`, icon: k === "all" ? "network" : "route", label: this.t(`gridPages.trail.${k}`), on: o.trail === k, run: () => this.changeMap({ trail: k }) })));
+		p.title(this.t("gridPages.fade"), this.t("gridPages.fade.info"));
+		p.choices([false, true].map((on) => ({ id: `fade-${on ? "on" : "off"}`, icon: on ? "contrast" : "circle", label: this.t(on ? "gridPages.fade.on" : "gridPages.fade.off"), on: o.fade === on, run: () => this.changeMap({ fade: on }) })));
+		p.title(this.t("gridPages.links"), this.t("gridPages.links.info"));
+		p.choices([true, false].map((on) => ({ id: `links-${on ? "on" : "off"}`, icon: on ? "spline" : "eye-off", label: this.t(on ? "gridPages.links.on" : "gridPages.links.off"), on: o.links === on, run: () => this.changeMap({ links: on }) })));
 		p.done();
+	}
+
+	/** How the whole map is shown: kept in the settings, seen at once. */
+	private changeMap(patch: Partial<GridPagesOptions>): void {
+		this.setOptions(patch);
+		if (!this.hand || !this.everyGrid().includes(this.hand)) this.hand = this.tops[0] ?? "";
+		this.keepFit = true;
+		this.framed = "";
+		this.render();
+		this.fit(true);
+		this.fillFlows();
 	}
 
 	/** Every grid where it is now, before one of them is moved by hand. */
 	private fixed(s: Stored): Stored {
-		if (this.full() && !this.draft) for (const [id, p] of this.placed) if (!s.grids[id]) s.grids[id] = { x: fine(p.x), y: fine(p.y) };
+		if (this.full() && !this.draft)
+			for (const [id, p] of this.placed) {
+				if (s.grids[id]) continue;
+				const small = this.whole && !p.inside && !this.tops.includes(id) && this.options().shrink !== 100;
+				s.grids[id] = { x: fine(p.x), y: fine(p.y), ...(small ? { scale: round(p.s) } : {}) };
+			}
 		return s;
+	}
+
+	// ---------- the whole map: the grid in hand ----------
+
+	/** Only the way to the grid in hand is shown. */
+	private onWay(): boolean {
+		return this.whole && !this.draft && this.options().trail === "way";
+	}
+
+	/** The grid in hand and those it comes from. */
+	private way(): Set<string> {
+		const out = new Set<string>();
+		for (let at: string | undefined = this.hand; at && !out.has(at); at = this.tops.includes(at) ? undefined : this.mother.get(at)) out.add(at);
+		return out;
+	}
+
+	/** Not faded: the way to the grid in hand, and its child grids. */
+	private lit(): Set<string> | null {
+		if (!this.whole || this.draft || !this.options().fade) return null;
+		const out = this.way();
+		for (const k of this.kids(this.hand)) out.add(k);
+		return out;
+	}
+
+	/** Another grid in hand; `go`: it is framed too. */
+	private take(id: string, go: boolean): void {
+		if (!this.views.has(id)) return;
+		const other = this.hand !== id;
+		if (go) this.keepFit = false;
+		this.hand = id;
+		this.activate(id);
+		if (other && this.onWay()) {
+			this.stopGlide();
+			this.sync();
+			this.layout();
+		} else if (other) this.apply();
+		if (go) this.frame(id);
+	}
+
+	/** On the whole map a grid gone to is framed; on the sheets the zoom stays when it can be read. */
+	private goTo(id: string): void {
+		if (this.whole) this.take(id, true);
+		else this.scrollToGrid(id);
+	}
+
+	/** A tap on a card or beside the cards of grid `id` ("" beside them). */
+	private tapped(id: string, card: string): void {
+		if (!this.whole || this.selecting || this.dividing) return;
+		// Only the way is shown: a card with children goes on to their grid.
+		if (this.onWay() && card && this.views.has(card)) return this.take(card, true);
+		if (this.hand !== id) this.take(id, this.onWay() || this.options().fade);
+	}
+
+	/** The grid as big as the view lets, with its child grids where there is room for them. */
+	private frame(id: string, quick = false): void {
+		const p = this.placed.get(id);
+		const { seen } = this;
+		if (!p || !seen.w || !seen.h) return;
+		this.keepFit = false;
+		this.framed = id;
+		const all: Box[] = [p, ...this.kids(id).flatMap((k) => this.placed.get(k) ?? [])];
+		const [x, y] = [Math.min(...all.map((b) => b.x)), Math.min(...all.map((b) => b.y))];
+		const both: Box = { x, y, w: Math.max(...all.map((b) => b.x + b.w)) - x, h: Math.max(...all.map((b) => b.y + b.h)) - y };
+		const fits = (b: Box) => Math.min((seen.w - 4 * EDGE) / b.w, (seen.h - 4 * EDGE) / b.h);
+		const own = Math.min(fits(p), FRAMED / p.s);
+		const wide = fits(both);
+		const z = this.clampZoom(Math.min(own, Math.max(own * 0.6, wide)));
+		// Not all of it fits: the grid itself does, moved towards its children.
+		const middle = (from: number, size: number, all0: number, all1: number, view: number) => {
+			const room = view / z;
+			if (all1 - all0 <= room) return (all0 + all1 - room) / 2;
+			const at = Math.min(Math.max((all0 + all1 - room) / 2, from + size + (2 * EDGE) / z - room), from - (2 * EDGE) / z);
+			return size + (4 * EDGE) / z > room ? from + (size - room) / 2 : at;
+		};
+		this.glide({ z, x: middle(p.x, p.w, both.x, both.x + both.w, seen.w), y: middle(p.y, p.h, both.y, both.y + both.h, seen.h) }, quick);
 	}
 
 	private save(next: Stored): void {
@@ -659,6 +778,7 @@ export class GridPagesView {
 		const full = this.full();
 		const out: string[] = [];
 		const seen = new Set<string>();
+		const way = this.onWay() ? this.way() : null;
 		let level = this.tops;
 		while (level.length) {
 			const next: string[] = [];
@@ -666,6 +786,7 @@ export class GridPagesView {
 				if (seen.has(id)) continue;
 				seen.add(id);
 				out.push(id);
+				if (way && !way.has(id)) continue;
 				for (const k of this.kids(id)) if (this.kids(k).length && (full || places[k] || this.pending.has(k))) next.push(k);
 			}
 			level = next;
@@ -730,6 +851,7 @@ export class GridPagesView {
 				divide: () => this.setDividing(!this.dividing),
 				cells: () => this.options().cells,
 				order: () => this.colorNumber(id),
+				tap: (card, twice) => (twice ? view.edit(card) : this.tapped(id, card)),
 			},
 		);
 		view.element().dataset.grid = id;
@@ -829,6 +951,7 @@ export class GridPagesView {
 	/** A view for each grid on the page, none for those gone. */
 	private sync(): void {
 		this.readTree();
+		if (this.whole && !this.everyGrid().includes(this.hand)) this.hand = this.tops[0] ?? "";
 		const ids = this.shown(this.stored().grids);
 		const on = new Set(ids);
 		for (const [id, v] of this.views)
@@ -891,14 +1014,17 @@ export class GridPagesView {
 		const full = this.full();
 		if (auto) this.pending.clear();
 		const held = this.floating.size > 0 || this.sizing.size > 0;
-		const spread = auto && !held ? arrange(ids.map((id) => ({ id, ...sizes.get(id)!, s: 1, ...(this.tops.includes(id) ? {} : { mother: this.mother.get(id)! }) })), this.flow()) : null;
+		// On the whole map a grid with no size of its own is smaller than its mother.
+		const shrink = this.whole && !this.draft ? this.options().shrink / 100 : 1;
+		const spread = auto && !held ? this.spreadOut(ids, sizes, shrink) : null;
 		let below = paper.margin;
 		// Grids with a place first, then those that look for one beside their mother.
 		const outer = ids.filter((id) => !isInside(id));
+		const own0 = (id: string) => !!grids[id] || this.tops.includes(id);
 		for (const id of outer) {
 			const n = sizes.get(id)!;
 			const up = this.mother.get(id);
-			const wish = this.sizing.get(id) ?? grids[id]?.scale ?? fitGrid(n.w, n.h, (up && !this.tops.includes(id) ? this.outerOf(up, placed, isInside)?.s : undefined) ?? 1, mode, paper);
+			const wish = this.sizing.get(id) ?? grids[id]?.scale ?? fitGrid(n.w, n.h, (up && !this.tops.includes(id) ? this.outerOf(up, placed, isInside)?.s : undefined) ?? 1, mode, paper) * (own0(id) ? 1 : shrink);
 			// On sheets that keep up with the map, a grid that grew still fits its sheet.
 			const s = full && mode === "sheets" && !this.sizing.has(id) ? fitGrid(n.w, n.h, wish, mode, paper) : wish;
 			const box = { w: n.w * s, h: n.h * s };
@@ -950,6 +1076,30 @@ export class GridPagesView {
 		this.moved();
 		this.renderNav();
 		if (this.whole && this.keepFit && !held && !this.draft) this.fit(true, 0, true);
+		else if (this.whole && this.framed && !held && !this.draft && !this.gliding) this.frame(this.framed, true);
+	}
+
+	/** The whole map placed by itself, each child grid smaller; the grid in hand stays where it is when others come and go. */
+	private spreadOut(ids: readonly string[], sizes: ReadonlyMap<string, { w: number; h: number }>, shrink: number): Map<string, Point> {
+		const by = new Map<string, number>();
+		const items = ids.map((id) => {
+			const mother = this.tops.includes(id) ? undefined : this.mother.get(id);
+			const s = mother === undefined ? 1 : (by.get(mother) ?? 1) * shrink;
+			by.set(id, s);
+			const n = sizes.get(id)!;
+			return { id, w: n.w * s, h: n.h * s, s, ...(mother === undefined ? {} : { mother }) };
+		});
+		const flow = this.flow();
+		const key = `${flow}|${this.onWay() ? this.hand : ""}|${items.map((i) => `${i.id}:${i.mother ?? ""}:${i.w.toPrecision(7)}:${i.h.toPrecision(7)}`).join("|")}`;
+		if (this.spread?.key === key) return this.spread.at;
+		const at = arrange(items, flow);
+		const [was, now] = [this.placed.get(this.hand), at.get(this.hand)];
+		if (this.onWay() && was && now) {
+			const [dx, dy] = [was.x - now.x, was.y - now.y];
+			for (const [id, p] of at) at.set(id, { x: p.x + dx, y: p.y + dy });
+		}
+		this.spread = { key, at };
+		return at;
 	}
 
 	/** The grid on the page a grid is in: itself, or the one it is inside of. */
@@ -991,6 +1141,8 @@ export class GridPagesView {
 	/** Everything at the zoom it is now (nothing is measured). */
 	private apply(): void {
 		this.hold();
+		const lit = this.lit();
+		for (const l of Array.from(this.lines.children) as SVGElement[]) if (l.dataset.to) l.classList.toggle("is-faded", !!lit && !lit.has(l.dataset.to));
 		for (const [id, p] of this.placed) {
 			const v = this.views.get(id);
 			if (!v) continue;
@@ -999,6 +1151,8 @@ export class GridPagesView {
 			el.toggleClass("is-inside", p.inside);
 			el.toggleClass("is-picked-grid", this.pickedGrids.has(id));
 			el.toggleClass("is-floating", this.floating.has(id));
+			el.toggleClass("is-faded", !!lit && !lit.has(id));
+			el.toggleClass("is-in-hand", this.whole && !this.draft && id === this.hand && (!!lit || this.onWay()));
 			v.rescale();
 		}
 		this.moved();
@@ -1136,6 +1290,7 @@ export class GridPagesView {
 
 	/** The whole sheet in the middle; when it is there already, as wide as the view. On the endless page: every grid. */
 	fit(quick = false, sheet = this.currentSheet(), again = false): void {
+		this.framed = "";
 		const { seen } = this;
 		if (!seen.w || !seen.h) return;
 		// Beside the panel that splits the map, where there is room for both.
@@ -1233,25 +1388,38 @@ export class GridPagesView {
 			if (alone >= 0 && sheet >= 0 && sheet !== alone) return el.remove();
 			this.followers.push(at);
 		};
-		const path = (d: string, w: number, sheet: number, cls: string): SVGPathElement => {
+		const map = this.whole && !this.draft;
+		const lit = this.lit();
+		const path = (d: string, w: number, sheet: number, cls: string, seen = LINE_SEEN, wide = 0): SVGPathElement => {
 			const el = this.el.ownerDocument.createElementNS(SVG, "path");
 			el.setAttribute("class", cls);
 			this.lines.appendChild(el);
 			follow(el, sheet, () => {
 				el.setAttribute("d", mapPath(d, this.zoom, this.cam));
-				el.style.strokeWidth = String(Math.max(LINE_SEEN, w * this.zoom) * (cls === "opc-gp-start" ? 2.6 : 1));
+				el.style.strokeWidth = String(wide || Math.max(seen, w * this.zoom) * (cls.startsWith("opc-gp-start") ? 2.6 : 1));
 			});
 			return el;
 		};
 		for (const [id, p] of this.placed) this.corner(id, p, follow);
+		if (map && !this.options().links) return;
 		const { lines, links } = this.planLinks();
 		this.lines.style.setProperty("--opc-gp-line-color", this.options().lineColor || "var(--text-normal)");
 		for (const l of lines) {
-			const el = path(l.d, l.w, l.sheet, `opc-gp-line${l.edge ? " is-edge" : ""}${l.loose ? " is-loose" : ""}`);
+			// Next to a tiny grid a line as thick as elsewhere would hide it.
+			const seen = map && l.to ? Math.min(LINE_SEEN, Math.max(0.5, 60 * (this.placed.get(l.to)?.s ?? 1))) : LINE_SEEN;
+			const el = path(l.d, l.w, l.sheet, `opc-gp-line${l.edge ? " is-edge" : ""}${l.loose ? " is-loose" : ""}`, seen);
 			if (l.to) el.dataset.to = l.to;
+			if (map && l.to) this.linkLook(l.to, l.d, l.sheet, el, path, lit);
 			// A dot where it leaves the cell.
 			const { x, y } = flatten(l.d)[0]!;
-			if (l.start) path(`M${x} ${y} L${x} ${y}`, l.w, l.sheet, "opc-gp-start");
+			if (l.start) {
+				const dot = path(`M${x} ${y} L${x} ${y}`, l.w, l.sheet, "opc-gp-start", seen);
+				if (map && l.to) {
+					dot.dataset.to = l.to;
+					dot.classList.toggle("is-faded", !!lit && !lit.has(l.to));
+					dot.style.stroke = el.style.stroke;
+				}
+			}
 		}
 		for (const k of links) {
 			const near = Math.min(...links.filter((o) => o !== k && o.on === k.on).map((o) => Math.hypot(o.at.x - k.at.x, o.at.y - k.at.y)));
@@ -1261,8 +1429,23 @@ export class GridPagesView {
 				b.setCssProps({ "--opc-gp-link": `${Math.min(near * this.zoom * 0.9, Math.max(k.room * this.zoom, LINK_SEEN))}px` });
 			});
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
-			b.addEventListener("click", () => this.scrollToGrid(k.target));
+			b.addEventListener("click", () => this.goTo(k.target));
 		}
+	}
+
+	/** On the whole map a connector has its mother grid's color, and a tap goes to the child grid, or back from it. */
+	private linkLook(to: string, d: string, sheet: number, el: SVGPathElement, path: (d: string, w: number, sheet: number, cls: string, seen?: number, wide?: number) => SVGPathElement, lit: ReadonlySet<string> | null): void {
+		const up = this.mother.get(to) ?? "";
+		el.style.stroke = this.views.get(up)?.element().querySelector<HTMLElement>(".opc-toc-sheet")?.style.getPropertyValue("--opc-zg-line-color") ?? "";
+		el.classList.toggle("is-faded", !!lit && !lit.has(to));
+		const touch = path(d, 0, sheet, "opc-gp-line-touch", 0, 22);
+		touch.dataset.link = to;
+		let from: Point | null = null;
+		touch.addEventListener("pointerdown", (e) => (from = { x: e.clientX, y: e.clientY }));
+		touch.addEventListener("click", (e) => {
+			if (this.selecting || (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > DRAG_PX)) return;
+			this.goTo(this.hand === to ? up : to);
+		});
 	}
 
 	/** The connectors and page links for where everything is; worked out again only when that changes. */
@@ -1270,6 +1453,7 @@ export class GridPagesView {
 		const { mode, grids } = this.stored();
 		const paper = this.paper;
 		const border = this.options().border;
+		const map = this.whole && !this.draft;
 		const jobs = [...this.placed].flatMap(([id, p]): LinkJob[] => {
 			const up = this.mother.get(id);
 			const rel = this.cells.get(id);
@@ -1281,8 +1465,9 @@ export class GridPagesView {
 			const held = this.floating.has(id);
 			return [{
 				id, up, p, c, outer,
-				s: outer.s,
-				w: LINE * borderOf(up, (x) => this.mother.get(x), grids, border) * outer.s,
+				// On the whole map they are as thin as the child grid is small.
+				s: map ? Math.min(outer.s, p.s) : outer.s,
+				w: LINE * borderOf(up, (x) => this.mother.get(x), grids, border) * (map ? Math.min(outer.s, p.s) : outer.s),
 				floating: held || this.floating.has(this.outerId(up)),
 				here: sheetAt(outer.y, mode, paper),
 				there: sheetAt(held ? snap(p, mode, paper).y : p.y, mode, paper),
@@ -1659,7 +1844,7 @@ export class GridPagesView {
 				e.preventDefault();
 				this.dragDot(e, id);
 			});
-			if (place) dot.addEventListener("click", () => this.scrollToGrid(id));
+			if (place) dot.addEventListener("click", () => this.goTo(id));
 			return;
 		}
 		// A card that leads to a page of its own has its children there.
@@ -1965,6 +2150,8 @@ export class GridPagesView {
 				if (!at || !moved || !floats.size) {
 					this.layout();
 					if (at && !moved && this.selecting) this.pickGrid(id);
+					// A title leads back to the mother grid.
+					else if (at && !moved && this.whole && !this.draft) this.goTo(this.tops.includes(id) ? id : this.outerId(this.mother.get(id) ?? id));
 					return;
 				}
 				const s = this.fixed(this.stored());
@@ -2036,6 +2223,7 @@ export class GridPagesView {
 
 	private panBy(dx: number, dy: number): void {
 		this.keepFit = false;
+		this.framed = "";
 		this.stopGlide();
 		this.cam = { x: this.cam.x - dx / this.zoom, y: this.cam.y - dy / this.zoom };
 		this.hold();
@@ -2139,6 +2327,7 @@ export class GridPagesView {
 
 	private zoomBy(f: number, at?: Point): void {
 		this.keepFit = false;
+		this.framed = "";
 		this.stopGlide();
 		const r = this.stage.getBoundingClientRect();
 		const p = at ? { x: at.x - r.left, y: at.y - r.top } : { x: r.width / 2, y: r.height / 2 };

@@ -20,10 +20,18 @@ export interface GridPagesOptions {
 	lineStyle: "solid" | "dashed" | "dotted";
 	/** "#rrggbb", or "" for the text's color. */
 	lineColor: string;
+	/** The whole map: how big a child grid is drawn, in % of its mother's (100: as big). */
+	shrink: number;
+	/** The whole map: every grid, or only the way to the grid in hand (each grid on it with its child grids). */
+	trail: "all" | "way";
+	/** The whole map: all but the way to the grid in hand and its child grids is faded. */
+	fade: boolean;
+	/** The whole map: the connectors are drawn. */
+	links: boolean;
 }
 
-export const GRID_PAGES_DEFAULTS: GridPagesOptions = { border: 2, loose: false, cells: "card", groups: "line", strength: 12, lineStyle: "solid", lineColor: "" };
-export const GRID_PAGES_LIMITS = { border: [1, 12], strength: [4, 50] } as const;
+export const GRID_PAGES_DEFAULTS: GridPagesOptions = { border: 2, loose: false, cells: "card", groups: "line", strength: 12, lineStyle: "solid", lineColor: "", shrink: 55, trail: "all", fade: false, links: true };
+export const GRID_PAGES_LIMITS = { border: [1, 12], strength: [4, 50], shrink: [20, 100] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
 export function readGridPages(raw: unknown): GridPagesOptions {
@@ -39,6 +47,10 @@ export function readGridPages(raw: unknown): GridPagesOptions {
 		strength: num(r.strength, GRID_PAGES_LIMITS.strength, d.strength),
 		lineStyle: one(r.lineStyle, ["solid", "dashed", "dotted"], d.lineStyle),
 		lineColor: typeof r.lineColor === "string" && /^#[0-9a-f]{6}$/i.test(r.lineColor) ? r.lineColor : "",
+		shrink: num(r.shrink, GRID_PAGES_LIMITS.shrink, d.shrink),
+		trail: one(r.trail, ["all", "way"], d.trail),
+		fade: r.fade === true,
+		links: r.links !== false,
 	};
 }
 
