@@ -22,7 +22,7 @@ import java.util.Collection;
  * It always holds the whole page, opaque: nothing is swapped when the pen lifts.
  */
 @RequiresApi(Build.VERSION_CODES.Q)
-final class FrontPage {
+final class FrontPage implements Front {
 	interface Shown {
 		/** On another thread: the piece was handed to the screen. */
 		void shown(long penTime, long sent, boolean last);
@@ -108,12 +108,13 @@ final class FrontPage {
 		free.run();
 	}
 
-	boolean isReady() {
-		return renderer.isValid();
-	}
+	/** (The renderer follows the surface by itself.) */
+	@Override
+	public void surface(boolean there) {}
 
 	/** false: too many are on their way, or there is no surface yet; ask again when one is free. */
-	boolean takes() {
+	@Override
+	public boolean takes() {
 		if (!renderer.isValid()) return false;
 		synchronized (lock) {
 			if (under >= MOST && SystemClock.uptimeMillis() - lastSent > LOST_MS) under = 0;
@@ -121,8 +122,8 @@ final class FrontPage {
 		}
 	}
 
-	/** Writes this area of the page; penTime 0 when no pen asked for it. */
-	void write(Bitmap page, Rect area, long penTime, boolean last) {
+	@Override
+	public void write(Bitmap page, Rect area, long penTime, boolean last) {
 		Bitmap copy = Bitmap.createBitmap(area.width(), area.height(), Bitmap.Config.ARGB_8888);
 		new Canvas(copy).drawBitmap(page, -area.left, -area.top, null);
 		synchronized (lock) {
@@ -132,7 +133,8 @@ final class FrontPage {
 		renderer.renderFrontBufferedLayer(new Piece(copy, area.left, area.top, penTime, last));
 	}
 
-	void close() {
+	@Override
+	public void close() {
 		renderer.release(true);
 	}
 }

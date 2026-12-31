@@ -29,6 +29,11 @@ ink shows on the panel.
 picture (`slowScreen.hold`, `ink-bridge.ts`) until a button, a move, a missed stroke or another tool needs it: a page
 frame at every pen-up was seen as a refresh.
 
+**0.14: our own pencil, live, in "Matita di prova".** Drawing a piece takes 1 ms; `lockCanvas` waited about 45 ms for a free
+buffer. `Front` is the whole page on a buffer that stays on screen. `FrontPage` ("Nuovo") writes it with the graphics chip
+(androidx.graphics, about 15 ms a piece on a Note Air 2), `DirectPage` + `cpp/direct_page.cpp` ("Diretta") with the processor.
+Of several pieces in one screen frame only the last one's damage area counts, so each names the unanswered ones again.
+
 **0.12: the panel is tidied up with the firmware off.** After a move (flashless, REGAL), on "Pulisci lo schermo" and when a
 sheet is closed (one full GC) `PaperInk.tidy` closes the raw drawing first and arms it again only when the panel is done:
 armed at once, the refresh stayed partial. The fast ink goes only after the page has drawn the same strokes

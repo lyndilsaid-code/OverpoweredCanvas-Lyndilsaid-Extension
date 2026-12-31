@@ -40,11 +40,11 @@ final class OnyxInk {
 
 	private static final String TAG = "Matita";
 	/** How the panel refreshes our own live drawing, for each of Texts.SCREENS. */
-	private static final String[] SCREENS = { "HAND_WRITING_REPAINT_MODE", "ANIMATION_X", "DU", "HAND_WRITING_REPAINT_MODE", "ANIMATION_X" };
-	/** Our page on the buffer the screen already shows (FrontPage). The others post it the ordinary way. */
-	private static final int FRONT = 3;
+	private static final String[] SCREENS = { "ANIMATION_X", "ANIMATION_X", "HAND_WRITING_REPAINT_MODE" };
+	/** Our page on the buffer the screen already shows (0: DirectPage, 1: FrontPage). The others post it the ordinary way. */
+	private static final int FRONT = 2;
 	/** The whole panel in this mode while the pen is in use; null = only the page's own. */
-	private static final UpdateMode[] WHOLE = { null, UpdateMode.ANIMATION_X, UpdateMode.DU, null, UpdateMode.ANIMATION_X };
+	private static final UpdateMode[] WHOLE = { UpdateMode.ANIMATION_X, UpdateMode.ANIMATION_X, null };
 
 	private final View view;
 	private final Listener listener;
@@ -76,6 +76,10 @@ final class OnyxInk {
 		// (-1: no screen was chosen yet.)
 		if (screen < 0) return false;
 		return WHOLE[screen] != null;
+	}
+
+	static boolean isDirect(int screen) {
+		return screen == 0;
 	}
 
 	static boolean isFront(int screen) {

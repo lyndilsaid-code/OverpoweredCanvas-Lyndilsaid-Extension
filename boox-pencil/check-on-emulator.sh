@@ -81,15 +81,15 @@ timeout 40 adb shell am start -W -n $APP/.MainActivity --ez boox true
 sleep 3
 dark front-back 190-250 270-410
 # The way without waiting, then the ordinary one: the same strokes must be on screen in both.
-for i in 1 2 3; do
-	tap "Nuovo $i"
+for i in 1; do
+	tap Diretta
 	sleep 1
 	pen 40 $((400 + i * 20)) 280 $((410 + i * 20)) 700
 	sleep 1
 	shot 7-way-$i
 	dark way-$i 190-250 270-410 415-435 436-455 456-475 495-515
 done
-tap "Vecchio 1"
+tap Nuovo
 sleep 1
 pen 40 500 280 510 700
 sleep 1

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.18)
+project(matita CXX)
+add_library(matita SHARED direct_page.cpp)
+target_compile_options(matita PRIVATE -std=c++17 -O2 -Wall)
+target_link_libraries(matita android nativewindow jnigraphics log)

@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.13";
+		return "0.14";
 	}
 
 	@JavascriptInterface

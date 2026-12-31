@@ -10,6 +10,7 @@ final class FeedLog {
 		int sends;
 		final InkLog.Times lag = new InkLog.Times();
 		final InkLog.Times cost = new InkLog.Times();
+		final InkLog.Times taken = new InkLog.Times();
 	}
 
 	private final Map<String, Way> ways = new LinkedHashMap<>();
@@ -27,6 +28,11 @@ final class FeedLog {
 		way.cost.add(cost);
 	}
 
+	/** From the pen to the moment Android took the picture for the screen. */
+	synchronized void taken(long lag) {
+		way.taken.add(lag);
+	}
+
 	synchronized String text() {
 		StringBuilder b = new StringBuilder("\nPROVE\n");
 		for (Map.Entry<String, Way> e : ways.entrySet()) {
@@ -35,6 +41,7 @@ final class FeedLog {
 			b.append(e.getKey()).append(": tratti ").append(w.strokes).append(", invii ").append(w.sends);
 			b.append("\n  dalla penna all'ultimo comando: ").append(w.lag);
 			b.append("\n  solo i comandi: ").append(w.cost).append('\n');
+			if (w.taken.count() > 0) b.append("  dalla penna alla presa in carico dello schermo: ").append(w.taken).append('\n');
 		}
 		return b.toString();
 	}

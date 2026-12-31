@@ -50,7 +50,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private Stroke current;
 	private boolean currentLive;
 	/** The page on the buffer in view; null = the ordinary way. */
-	private FrontPage front;
+	private Front front;
+	private int frontWay = -1;
+	/** The last thing written to the front page, for the warm-up. */
+	private long wrote;
 	/** Changed, and not yet on the front page. */
 	private Area owed = new Area();
 	private long owedSince;
@@ -165,19 +168,49 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	/** On the page thread: the front page only for our own pencil, and only where it is asked for. */
 	private void chooseWay() {
-		boolean wanted = mode == OURS && screen >= 0 && OnyxInk.isFront(screen);
-		if (wanted == (front != null)) return;
-		if (!wanted) {
-			front.close();
-			front = null;
-			return;
-		}
+		int wanted = mode == OURS && screen >= 0 && OnyxInk.isFront(screen) ? screen : -1;
+		if (wanted == frontWay) return;
+		if (front != null) front.close();
+		front = null;
+		frontWay = wanted;
+		if (wanted < 0) return;
 		try {
-			front = new FrontPage(this, this::noteFront, () -> page.post(this::payOwed));
+			front = OnyxInk.isDirect(wanted) ? new DirectPage(this, direct) : new FrontPage(this, this::noteFront, () -> page.post(this::payOwed));
 		} catch (RuntimeException | LinkageError e) {
 			android.util.Log.w("Matita", "front page", e);
 			frontError = e.getClass().getSimpleName() + " " + e.getMessage();
 		}
+	}
+
+	private final DirectPage.Log direct = new DirectPage.Log() {
+		@Override
+		public void written(long lag, long cost, boolean last) {
+			note(3, cost);
+			log.add(last, lag, cost);
+		}
+
+		@Override
+		public void taken(long lag) {
+			log.taken(lag);
+		}
+	};
+
+	/** The pen is near: a speck of the page is written again, so nothing has to wake up when it touches. */
+	@Override
+	public boolean onHoverEvent(MotionEvent e) {
+		if (e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
+			int x = (int) e.getX();
+			int y = (int) e.getY();
+			page.post(() -> warm(x, y));
+		}
+		return super.onHoverEvent(e);
+	}
+
+	private void warm(int x, int y) {
+		long now = SystemClock.uptimeMillis();
+		if (front == null || engine == null || current != null || now - wrote < 40 || !owed.isEmpty()) return;
+		owed.add(Math.max(0, x - 2), Math.max(0, y - 2), Math.min(engine.width, x + 2), Math.min(engine.height, y + 2));
+		payOwed();
 	}
 
 	volatile String frontError = "";
@@ -194,12 +227,14 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		if (!front.takes()) {
 			// (A free place calls; this is for a surface that is not there yet.)
 			page.removeCallbacks(payLater);
+			if (!getHolder().getSurface().isValid()) return;
 			page.postDelayed(payLater, 60);
 			return;
 		}
 		Rect area = new Rect(owed.left, owed.top, owed.right, owed.bottom);
 		owed = new Area();
 		if (area.intersect(0, 0, engine.width, engine.height)) front.write(ours, area, owedSince, owedLast);
+		wrote = SystemClock.uptimeMillis();
 		owedSince = 0;
 		owedLast = false;
 	}
@@ -304,6 +339,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				current = null;
 				redrawAll();
 			}
+			if (front != null) front.surface(true);
 			show(null);
 		});
 		main.post(this::onReady);
@@ -321,6 +357,9 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	@Override
 	public void surfaceDestroyed(SurfaceHolder holder) {
+		page.post(() -> {
+			if (front != null) front.surface(false);
+		});
 		pause();
 	}
 
@@ -396,7 +435,8 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	}
 
 	String log() {
-		return log.text();
+		Front f = front;
+		return log.text() + (f instanceof DirectPage ? "Pagina diretta: " + ((DirectPage) f).about() + '\n' : "");
 	}
 
 	private void drawWaiting(long queued) {
