@@ -889,6 +889,9 @@ that stays open while you try each one, left to right or top to bottom:
 - **Last children as a grid**: the children of the card you are on are always a grid; on a cell with children they
   become the grid, and the one before goes back in a line.
 - **Grid, and what comes after it**: beside the grid, once more, its cards that have children: tap one to go on.
+- **Cards with their grid attached**: every level in a line, and beside each card (under it from top to bottom) its
+  children's grid drawn small. A tap on the small grid shows the children as that grid, another puts them back in a line;
+  on another card's small grid it goes there. Their size is a slider at the end of the list.
 - **Grid with the children's names** (extra): each card has its children's names beside it; tap one to go straight there.
 - **Column view: cards are the grid's cells** (on): each card fills its cell with its color, its text and handwriting as
   they are; off, it has its own box inside the cell.
@@ -1206,6 +1209,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | (none: pinch / tap) | Enhanced Markdown: a **zoom grid** part's sub-grids open by zooming in (pinch), the grid button on a box, or **Show every sub-grid here** in the part's menu |
 | (none: tap) | Enhanced Markdown: **Tables and diagrams** on the bar = this note's look of converted parts; drag sideways on a part past the edge to slide it |
 | (none: tap) | Column view: the sign in the top right corner shows the children as a grid, and back (turn it on with the grid button at the bottom left) |
+| (none: tap) | Column view, cards with their grid attached: the small grid beside a card shows its children as a grid, and back in a line |
 | (none: drag / tap) | Column view, a grid: drag cards and groups as in the grid view; its title goes to the mother card, a tap on the grid back to it; one finger beside the cards moves, two zoom |
 | Space / Enter, 1–4 | Column view, flash cards on: show the card and go on, answer Again / Hard / Good / Easy (all are buttons too) |
 | (none: drag) | Column view: with the four-arrows button on, drag a card onto another (child or next to it); hold it over a card to open the levels there |

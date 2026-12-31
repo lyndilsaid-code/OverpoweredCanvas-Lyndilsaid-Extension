@@ -458,6 +458,73 @@ body.opc-mod-presentation .opc-columns-grids.is-boxed .opc-toc.is-embedded.is-em
 	border: 1px solid var(--opc-card-color, var(--background-modifier-border-hover));
 	background-color: var(--opc-card-fill, var(--background-primary));
 }
+/* A card with its children's grid attached, drawn small: beside it, or under it from top to bottom. */
+body.opc-mod-presentation .opc-columns-pair {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+}
+body.opc-mod-presentation .opc-columns-pair:not(.is-actual-size) {
+	align-items: stretch;
+}
+body.opc-mod-presentation .opc-columns-pair > .opc-columns-card {
+	flex-shrink: 0;
+}
+/* Its "+" buttons over the grid beside it. */
+body.opc-mod-presentation .opc-columns-pair > .opc-columns-card.is-current {
+	z-index: 1;
+}
+body.opc-mod-presentation .opc-columns-pair:not(.is-actual-size) > .opc-columns-card {
+	width: var(--opc-columns-width, 340px);
+}
+body.opc-mod-presentation .opc-columns-small {
+	position: relative;
+	z-index: 0;
+	display: flex;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	width: var(--opc-small-w);
+	min-height: var(--opc-small-h);
+	padding-left: 4px;
+	align-items: center;
+	opacity: 0.45;
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-columns-small > .opc-columns-grids {
+	position: static;
+	display: flex;
+	flex: 1;
+}
+body.opc-mod-presentation .opc-columns-small > .opc-columns-grids > .opc-toc {
+	position: relative;
+	inset: auto;
+	overflow: visible;
+	border-radius: 2px;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-columns .opc-columns-small .opc-toc.opc-toc .opc-columns-card {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-small .opc-toc :is(button, .opc-toc-group-handle, .opc-toc-newframe) {
+	display: none;
+}
+body.opc-mod-presentation .opc-columns-card:is(.is-path, .is-child) + .opc-columns-small {
+	opacity: 0.8;
+}
+body.opc-mod-presentation .opc-columns-card.is-current + .opc-columns-small,
+body.opc-mod-presentation .opc-columns.is-bright .opc-columns-card:is(.is-child, .is-mother) + .opc-columns-small {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-small.is-open > .opc-columns-grids > .opc-toc {
+	box-shadow: 0 0 0 2px var(--color-accent);
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-pair {
+	flex-direction: column;
+	align-items: flex-start;
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-small {
+	padding: 4px 0 0;
+}
 body.opc-mod-presentation .opc-columns-gridtools {
 	display: contents;
 }
@@ -528,6 +595,11 @@ body.opc-mod-presentation .opc-columns-ways {
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-l);
 	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-way.is-slider {
+	flex-direction: column;
+	align-items: stretch;
+	cursor: default;
 }
 body.opc-mod-presentation .opc-columns-ways-part {
 	padding: var(--size-4-2) var(--size-4-2) var(--size-2-2);
