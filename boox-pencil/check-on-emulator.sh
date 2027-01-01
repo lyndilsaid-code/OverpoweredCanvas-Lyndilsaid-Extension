@@ -49,7 +49,7 @@ where_all() {
 press() {
 	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 	local b
-	b=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | tr '][,' '   ')
+	b=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"[[:space:]]*$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | tr '][,' '   ')
 	set -- $b
 	[ $# -eq 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)) || echo "SAYS: no button"
 	sleep 2
@@ -171,34 +171,33 @@ WAY=${1#own-}
 prefs() { adb shell run-as $APP sh -c "'mkdir -p shared_prefs; echo \"<map><int name=\\\"method\\\" value=\\\"0\\\" /><int name=\\\"pencil\\\" value=\\\"$1\\\" /></map>\" > shared_prefs/ink.xml; cat shared_prefs/ink.xml'"; }
 # The app must have run once to have a folder.
 prefs $WAY
+# Large enough for the whole pen bar.
+adb shell wm size 720x1280
 timeout 40 adb shell am start -W -n $APP/.PaperActivity --ez boox true
 sleep 7
 tap "New sheet"
 press "Pen, Black"
 press Pencil
-shot 14-panel
-where_all | grep -i penc
-press "Pencil, Black"
-sleep 1
-B="290-330 390-430 500-620 700-760"
+# A finger on the sheet closes the pen's panel.
+adb shell input tap 400 1000
+sleep 2
+where_all | grep -i pencil
+B="290-330 390-430 540-620 700-760"
 dark empty $B
-adb shell input stylus swipe 240 310 310 900
-adb shell input stylus swipe 240 410 410 900
-# Away and back over itself, then a slanted one.
-pen 60 560 240 600 300
+pen 160 310 560 310 900
+pen 160 410 560 410 900
+pen 160 560 560 600 300
 sleep 2
 shot 14-live
 dark live $B
-# A button that changes nothing on the sheet: the page takes the strokes over.
-press "Paper"
-sleep 1
-adb shell input keyevent 4
-sleep 2
+# Another tool: the page takes the strokes over, and the layer goes.
+press Eraser
 shot 15-page
 dark page $B
-pen 60 730 240 730 700
+press "Pencil, Black"
+pen 160 730 560 730 700
 sleep 1
-dark after-button $B
+dark and-one-more $B
 adb shell input keyevent 4
 sleep 4
 tap Diagnos
