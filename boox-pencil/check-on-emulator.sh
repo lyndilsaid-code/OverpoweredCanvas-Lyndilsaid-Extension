@@ -175,7 +175,13 @@ prefs $WAY
 adb shell wm size 720x1280
 timeout 40 adb shell am start -W -n $APP/.PaperActivity --ez boox true
 sleep 7
-tap "New sheet"
+# The first start of the page may take long.
+for try in 1 2 3 4; do
+	press "New sheet"
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	adb shell cat /sdcard/ui.xml | grep -q "Pen, Black" && break
+	sleep 3
+done
 press "Pen, Black"
 press Pencil
 # A finger on the sheet closes the pen's panel.

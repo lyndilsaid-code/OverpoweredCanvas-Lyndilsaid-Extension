@@ -60,6 +60,8 @@ final class PaperInk {
 	private final View page;
 	private final Handler main = new Handler(Looper.getMainLooper());
 	private final boolean boox;
+	/** Told to be a Boox, for the checks on an emulator. */
+	private final boolean pretending;
 	/** 1: the SDK's usual reader, as in the pencil test; 2: only the firmware's; 0: no fast ink. */
 	private volatile int way;
 	/** Our own pencil, drawn by the app over the page; null where Android is too old. */
@@ -141,6 +143,7 @@ final class PaperInk {
 		this.page = page;
 		this.layer = layer;
 		pencilWay = layer == null ? PencilLayer.NONE : context.getSharedPreferences("ink", 0).getInt("pencil", PencilLayer.DIRECT);
+		pretending = force && !OnyxInk.isBoox();
 		boox = force || OnyxInk.isBoox();
 		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
 		guard = boox ? new HandGuard(context, log) : null;
@@ -726,6 +729,14 @@ final class PaperInk {
 	boolean onTouch(MotionEvent e) {
 		int action = e.getActionMasked();
 		long now = SystemClock.uptimeMillis();
+		if (pretending && !isPen(e) && e.isFromSource(InputDevice.SOURCE_STYLUS)) {
+			// The emulator's pen does not say that it is one.
+			float[] at = { e.getX(), e.getY(), 0.5f, 0, 0 };
+			MotionEvent pen = event(e.getDownTime(), e.getEventTime(), action, at);
+			page.dispatchTouchEvent(pen);
+			pen.recycle();
+			return true;
+		}
 		if (isPen(e)) {
 			lastPen = now;
 			if (!replaying && cut) {
