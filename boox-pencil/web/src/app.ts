@@ -41,7 +41,7 @@ import { type AppFile, files, native } from "./files";
 import { showSheet, startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
 import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
-import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
+import { App, Menu, Modal, Notice, over, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { SidePanel } from "./side";
 import { say } from "./texts";
 
@@ -681,6 +681,6 @@ async function start(): Promise<void> {
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
 	drawHome();
 	(native as { ready?(): void }).ready?.();
-	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
+	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, over, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), show: openSheet, command: (id: string) => (plugin.commands.get(id) as { checkCallback(c: boolean): unknown }).checkCallback(false), files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
 }
 void start();

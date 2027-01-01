@@ -206,8 +206,8 @@ export class Notice {
 		this.noticeEl = this.messageEl = this.containerEl = createDiv({ cls: "notice", text: message as string });
 		let box = document.querySelector<HTMLElement>(".notice-container");
 		if (!box) box = document.body.createDiv({ cls: "notice-container" });
+		// No cover: the fast ink stays on around it (see BARS in ink-bridge).
 		box.appendChild(this.noticeEl);
-		over.add(this.noticeEl);
 		this.noticeEl.addEventListener("click", () => this.hide());
 		if (ms > 0) this.timer = window.setTimeout(() => this.hide(), ms);
 	}
@@ -217,7 +217,7 @@ export class Notice {
 	}
 	hide(): void {
 		window.clearTimeout(this.timer);
-		uncover(this.noticeEl);
+		this.noticeEl.remove();
 	}
 }
 

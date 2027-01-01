@@ -17,6 +17,7 @@ import { strokeOutline, unpack } from "../../geometry/ink";
 import { inkColor } from "../../geometry/ink-color";
 import { inkHost } from "../drawing/api";
 import { fillGrain } from "../drawing/grain";
+import { paintTyped, typedBox } from "../drawing/typed";
 import type { Frame } from "../drawing/carriers";
 import { convertAxis } from "../../geometry/frames";
 
@@ -216,6 +217,12 @@ const geoms = new WeakMap<Stroke, Geom>();
 export function strokeGeom(s: Stroke): Geom {
 	let g = geoms.get(s);
 	if (g) return g;
+	if (s.typed) {
+		const b = typedBox(s);
+		g = { outline: new Float64Array(0), minX: b.x0, minY: b.y0, maxX: b.x1, maxY: b.y1, path: null };
+		geoms.set(s, g);
+		return g;
+	}
 	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform);
 	const flat = new Float64Array(outline.length * 2);
 	let minX = Infinity;
@@ -533,6 +540,13 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					continue;
 				}
 				stats.strokes++;
+				if (s.typed) {
+					// Placed by its own corner: the numbers stay small however deep the zoom is.
+					g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * x0, dpr * y0);
+					g.translate(-geo.minX, -geo.minY);
+					paintTyped(g, s);
+					continue;
+				}
 				if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
 					stats.precise++;
 					g.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -3,6 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { onTypedFonts } from "../drawing/typed";
 import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
 import { canvasModes } from "../../core/canvas-modes";
 import { lassoHost } from "../lasso/api";
@@ -279,6 +280,9 @@ export const infinitePaperModule = defineModule<Settings>({
 			names();
 			papers.forEach((p) => p.refresh());
 		};
+		const fonts = () => infinitePaperHost.refreshAll?.();
+		onTypedFonts.add(fonts);
+		ctx.register(() => void onTypedFonts.delete(fonts));
 		infinitePaperHost.zoomInto = (canvas, id, rect, back) => {
 			const node = canvas.nodes.get(id);
 			if (!node) return false;

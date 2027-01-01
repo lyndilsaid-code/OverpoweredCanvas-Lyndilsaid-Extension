@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { typedBox } from "../drawing/typed";
 import { cardCarryHost } from "../../core/card-carry";
 import { readerWindowsHost, WINDOWS_CONTROL } from "../reader/api";
 import { openColorPop } from "../../ui/color-pop";
@@ -525,6 +526,8 @@ export class InfinitePaper {
 		this.notes.sync();
 		// "Write at this size": the tap goes to the picker before the pen can draw.
 		this.el.addEventListener("pointerdown", this.onPick, true);
+		this.el.addEventListener("pointerdown", this.onInkTap, true);
+		this.el.addEventListener("pointerup", this.onInkTap, true);
 		// A press on the paper itself: whatever a bar button was going to add is over (what is made
 		// from now on is made here, at its own size).
 		this.el.addEventListener("pointerdown", this.onPaperPress, true);
@@ -2016,26 +2019,33 @@ export class InfinitePaper {
 	 * "Write at this size": the stroke under (clientX, clientY), and the zoom at which the pen
 	 * draws it again at the same size (its width over the pen's width). Null: no stroke there.
 	 */
-	private strokeAt(clientX: number, clientY: number): { width: number; tool: string } | null {
+	private strokeAt(clientX: number, clientY: number): { id: string; width: number; tool: string } | null {
 		if (this.modelDirty) this.build();
 		this.localize();
 		const p = this.toLocal(clientX, clientY);
 		const reach = 14 / this.cam.z;
-		let best: { d: number; width: number; tool: string } | null = null;
+		let best: { d: number; id: string; width: number; tool: string } | null = null;
 		for (const c of this.carriers) {
 			const b = c.box;
 			if (p.x < b.x - reach || p.y < b.y - reach || p.x > b.x + b.width + reach || p.y > b.y + b.height + reach) continue;
 			const k = c.frame.s ?? 1;
 			for (const s of c.strokes) {
 				const width = s.size * k;
+				if (s.typed) {
+					// Typed words: anywhere on them.
+					const w = typedBox(s);
+					const d = Math.hypot(Math.max(0, w.x0 * k + c.frame.x - p.x, p.x - w.x1 * k - c.frame.x), Math.max(0, w.y0 * k + c.frame.y - p.y, p.y - w.y1 * k - c.frame.y));
+					if (d <= reach && (!best || d < best.d)) best = { d, id: s.id, width, tool: s.tool };
+					continue;
+				}
 				for (const q of unpack(s.pts)) {
 					const d = Math.hypot(q.x * k + c.frame.x - p.x, q.y * k + c.frame.y - p.y);
 					if (d > reach + width / 2 || (best && d >= best.d)) continue;
-					if (width > 0) best = { d, width, tool: s.tool };
+					if (width > 0) best = { d, id: s.id, width, tool: s.tool };
 				}
 			}
 		}
-		return best ? { width: best.width, tool: best.tool } : null;
+		return best ? { id: best.id, width: best.width, tool: best.tool } : null;
 	}
 
 	private updateZoomLabel(): void {
@@ -2963,6 +2973,28 @@ export class InfinitePaper {
 		}
 	};
 
+	/** A finger's short press on handwriting; a second one there asks for typed words. */
+	private inkTap: { id: number; t: number; x: number; y: number; n: number } | null = null;
+	private inkTapped = 0;
+	private onInkTap = (e: PointerEvent) => {
+		const was = this.inkTap;
+		if (e.pointerType !== "touch" || this.locked || (this.inking && !penUsed) || (e.target as HTMLElement).closest("button, a, .opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit, .opc-note-cloud")) return void (this.inkTap = null);
+		const near = was && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24;
+		if (e.type === "pointerdown") {
+			const again = near && was.n === 1 && performance.now() - was.t < 400;
+			this.inkTap = this.pointers.size && !again ? null : { id: e.pointerId, t: performance.now(), x: e.clientX, y: e.clientY, n: again ? 1 : 0 };
+			return;
+		}
+		if (!was || was.id !== e.pointerId || !near || performance.now() - was.t > 350) return void (this.inkTap = null);
+		if (!was.n) return void (this.inkTap = { ...was, t: performance.now(), n: 1 });
+		this.inkTap = null;
+		const api = inkWordsHost.api;
+		const hit = api ? this.strokeAt(e.clientX, e.clientY) : null;
+		if (!hit || !api?.tapped(this.canvas, hit.id, { x: e.clientX, y: e.clientY })) return;
+		// Not also a new card there.
+		this.inkTapped = performance.now();
+	};
+
 	private lastTap: { t: number; x: number; y: number } | null = null;
 
 	/** The text card under a point on screen (the topmost), if any. */
@@ -3017,6 +3049,7 @@ export class InfinitePaper {
 	/** A tap: a second one on a card types in it (on the paper: a new card); one selects the card under it, or nothing. */
 	private tap(x: number, y: number, card: string | null): void {
 		const now = performance.now();
+		if (now - this.inkTapped < 300) return void (this.lastTap = null);
 		const last = this.lastTap;
 		this.lastTap = { t: now, x, y };
 		if (last && now - last.t < 400 && Math.hypot(x - last.x, y - last.y) < 24) {
@@ -5697,6 +5730,13 @@ export class InfinitePaper {
 				const ids = new Set<string>();
 				for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
 				inkWordsHost.api?.writeDown(this.canvas, ids);
+			});
+		if (ink.length && inkWordsHost.api)
+			button("sparkles", t("inkWords.neat"), () => {
+				const ids = new Set<string>();
+				for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
+				const r = bar.getBoundingClientRect();
+				inkWordsHost.api?.neat(this.canvas, ids, { x: r.left, y: r.bottom + 4 });
 			});
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));

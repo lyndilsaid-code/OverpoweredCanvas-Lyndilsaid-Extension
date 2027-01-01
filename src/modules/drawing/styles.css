@@ -35,7 +35,7 @@ body.opc-mod-drawing .canvas-node > svg.opc-ink {
 	overflow: visible;
 	pointer-events: none;
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text) {
 	pointer-events: visiblePainted;
 	cursor: pointer;
 }
@@ -45,15 +45,15 @@ body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-highlighter {
 body.theme-dark.opc-mod-drawing .canvas-node > svg.opc-ink path.is-highlighter {
 	mix-blend-mode: screen;
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-selected {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text).is-selected {
 	filter: drop-shadow(0 0 1.5px var(--color-accent)) drop-shadow(0 0 1.5px var(--color-accent));
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-locked {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text).is-locked {
 	cursor: not-allowed;
 }
 
 /* The default near-black ink reads as near-white in dark themes, like ink on a dark board. */
-body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview) path[fill="#1e1e1e"] {
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) :is(path, text)[fill="#1e1e1e"] {
 	fill: #e8e8e8;
 }
 body.theme-dark.opc-mod-drawing svg.opc-ink-preview [stroke="#1e1e1e"] {
@@ -513,4 +513,8 @@ body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-co
 /* A card written on keeps its lines of text as wide as they were then (ink-text.ts). */
 body.opc-mod-drawing .canvas-node[data-opc-ink-text] .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer {
 	width: var(--opc-ink-text);
+}
+.opc-ink-typed {
+	user-select: none;
+	-webkit-user-select: none;
 }

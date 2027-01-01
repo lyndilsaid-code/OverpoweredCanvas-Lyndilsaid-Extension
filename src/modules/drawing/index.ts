@@ -235,7 +235,7 @@ class InkSession {
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
-			...(inkWordsHost.api ? { writeDown: () => this.writeDown() } : {}),
+			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
 			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
@@ -799,7 +799,8 @@ class InkSession {
 					continue;
 				}
 				changed = true;
-				if (partial) for (const run of eraseFrom(pts, p, r + (s.size * k) / 2)) next.push(makeStroke(randomId(8), run, origin, s));
+				// Typed words go as a whole. What is left of a neatened stroke has no way back to how it was.
+				if (partial && !s.typed) for (const run of eraseFrom(pts, p, r + (s.size * k) / 2)) next.push(makeStroke(randomId(8), run, origin, { ...s, neat: undefined }));
 			}
 			if (!changed) continue;
 			cur.changed = true;
@@ -940,6 +941,14 @@ class InkSession {
 		const ids = new Set<string>();
 		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
 		inkWordsHost.api?.writeDown(this.canvas, ids);
+	}
+
+	/** Neat handwriting for the lassoed strokes, which are then let go: typed words are other strokes. */
+	private neat(at: { x: number; y: number }): void {
+		const box = this.selectionBox();
+		const ids = new Set<string>();
+		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
+		if (box) inkWordsHost.api?.neat(this.canvas, ids, at, () => this.clearSelection());
 	}
 
 	/** A note on the lassoed strokes, where the view has notes. */

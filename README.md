@@ -571,6 +571,14 @@ the tablet, at a chosen hour (with the app open) or all notes at once. Obsidian 
 found, and on any device you can circle handwriting and press **Write what this says**. **Words of this note** shows every line read, to
 correct it, and keeps more words that should lead to the note. The graph of notes uses these words too.
 
+**Neat handwriting** (Lyndilsaid Extension) — circle handwriting with the lasso and press **Neat handwriting** (or run
+**Neat handwriting: everything on this page**). **Straighten and align, in my hand** levels the lines, evens out the words
+and lines up their starts, keeping your own letters. **Turn into typed words** shows them in a font, each word where you wrote it:
+three hand-like fonts come with the plugin, and any font of the device can be named. Both are reversible at any time with **Back
+to my handwriting**, also after moving or resizing them. **Align the lines** sets them to the start, the center or the end, or at the same
+distance. **By itself as I write** does it a moment after you stop. In the Boox app, two taps of a finger on handwriting read it and turn
+its lines into typed words; on typed words (and in Obsidian, which cannot read handwriting and asks what the lines say) they open the same menu.
+
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**

@@ -37,6 +37,7 @@ export function saidBy(file: InkFile): Said[] {
 	for (const n of file.nodes ?? []) {
 		const extra = (n["x-opc"] ?? {}) as Partial<OpcNode>;
 		if (extra.kind !== "ink" && typeof n.text === "string" && n.text.trim()) out.push({ text: n.text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1"), card: n.id });
+		if (Array.isArray(extra.strokes)) for (const s of extra.strokes) if (s?.typed?.text) out.push({ text: s.typed.text, ids: [s.id] });
 		if (typeof extra.inkNote?.text === "string" && extra.inkNote.text.trim()) out.push({ text: extra.inkNote.text, card: n.id });
 	}
 	return out;

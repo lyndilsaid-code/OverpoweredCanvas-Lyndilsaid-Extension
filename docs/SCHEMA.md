@@ -250,6 +250,11 @@ All kinds are `text` nodes, so vanilla Obsidian and other JSON Canvas apps still
 Other Phase 5 fields: `crop` on image file nodes (normalized rectangle; the image file is never
 changed) and `locked` on any node.
 
+**Neat handwriting:** a stroke with `typed` is shown as words in a font: its `pts` are only the corners and the middle
+line of the words' box (so every tool moves and scales it as a stroke), `typed.was` keeps the handwriting and `typed.at` the box it
+belongs to; putting it back fits the handwriting to the box as it is now. A stroke with `neat` was straightened: `neat` is
+the way back to how it was written. Readers that know neither still see strokes.
+
 **Decision on stroke storage:** strokes live on ink carrier nodes, not on the root. Carriers
 take part in z-order, culling, copy/paste, selection and undo like any card. By default every
 stroke gets its own carrier, so strokes select, move and resize on their own (resizing a carrier

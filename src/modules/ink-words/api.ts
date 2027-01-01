@@ -23,6 +23,15 @@ export interface InkWordsApi {
 	openData(canvas: CanvasLike): void;
 	/** Writes down what lassoed strokes say. */
 	writeDown(canvas: CanvasLike, strokes: Set<string>): void;
+	/** Neat handwriting: the choices for lassoed strokes, in a menu at `at`; `done` runs after a change. */
+	neat(canvas: CanvasLike, strokes: Set<string>, at: { x: number; y: number }, done?: () => void): void;
+	/**
+	 * Two taps of a finger on a stroke: its handwriting becomes typed words; on typed words (or where
+	 * nothing reads handwriting) the choices come up. False: two taps do nothing here.
+	 */
+	tapped(canvas: CanvasLike, stroke: string, at: { x: number; y: number }): boolean;
+	/** Shows lines of handwriting (top to bottom) as typed words: what each one says is known. */
+	typeAs(canvas: CanvasLike, strokes: ReadonlySet<string>, texts: readonly string[]): void;
 	/** A note was closed: reads its new handwriting, when the settings say so. */
 	closed(path: string): void;
 	openSettings(): void;

@@ -252,7 +252,7 @@ export class PaperNotes {
 			if (hit?.sig !== sig) {
 				const of = new Map<string, Stroke[]>();
 				for (const s of d.strokes) {
-					const note = want.get(s.id);
+					const note = want.get(s.id) ?? s.typed?.was.map((w) => want.get(w.id)).find((v) => v);
 					if (note) (of.get(note) ?? of.set(note, []).get(note)!).push(s);
 				}
 				hit = { sig, of: [...of] };

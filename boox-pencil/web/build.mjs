@@ -58,7 +58,7 @@ const words = {
 		b.onLoad({ filter: /i18n[\\/]locales[\\/]tutorials[\\/]en\.ts$/ }, () => ({ contents: "export const tutorialsEn = {};", loader: "js" }));
 	},
 };
-const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning", target: "chrome80" };
+const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning", target: "chrome80", loader: { ".woff2": "base64" } };
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.ts")], outfile: join(out, "app.js"), format: "iife", alias: { obsidian: join(here, "src/obsidian.ts") }, plugins: [nothing, icons, words], nodePaths: [join(here, "node_modules"), join(here, "../../node_modules")] });
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.css")], outfile: join(out, "app.css") });
 const pdf = join(here, "node_modules/pdfjs-dist/legacy/build");

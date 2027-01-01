@@ -39,7 +39,9 @@ import {
 	type Point,
 	type QuerySpec,
 	type StickyData,
+	type NeatMove,
 	type Stroke,
+	type TypedWords,
 	type TocArrangement,
 	type PaperDivider,
 	type PaperMark,
@@ -229,6 +231,11 @@ const stroke: Sanitizer<Stroke> = (raw) => {
 			grain: inRange(1e-4, 1000),
 			pts: flatTuples(3),
 			tilt: flatTuples(2),
+			typed: (v) => {
+				const t = objectOf<TypedWords>({ text: nonEmptyStr, font: nonEmptyStr, bold: bool, at: flatTuples(4), was: arrayOf(stroke, { min: 1 }) }, { required: ["text", "font", "at", "was"] })(v);
+				return t && t.at.length === 4 ? t : undefined;
+			},
+			neat: objectOf<NeatMove>({ turn: finite, k: inRange(1e-3, 1000), off: point, len: finite }, { required: ["turn", "k", "off", "len"] }),
 		},
 		{ required: ["id", "tool", "color", "size", "pts"] },
 	)(raw);

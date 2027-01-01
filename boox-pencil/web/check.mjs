@@ -418,6 +418,40 @@ await step("handwriting is read, searched with the rest, and corrected", async (
 	const read = await page.evaluate(() => window.linesRead?.length);
 	return lines > 0 && read > 0 && found["vena cava"] === 1 && found.anatomia === 1 && !found.zzzz && kept.inkData === "esame di anatomia" && kept.inkWords.some((w) => w.own && w.text === "vena cava") ? "" : JSON.stringify({ lines, read, found, kept: kept.inkWords, data: kept.inkData });
 });
+
+await step("two taps of a finger turn handwriting into typed words, and the menu puts it back", async () => {
+	const all = async () => (await data()).nodes.flatMap((n) => n["x-opc"]?.strokes ?? []);
+	const before = (await all()).length;
+	// Clear of what is already there.
+	const spot = await page.evaluate(() => {
+		const e = document.elementFromPoint(260, 620);
+		return !!e?.closest(".opc-infinite-paper, .canvas-wrapper");
+	});
+	await pen([[230, 600], [215, 612], [230, 630]]);
+	await pen([[240, 600], [240, 630]]);
+	await pen([[250, 600], [265, 615], [250, 630]]);
+	const wrote = (await all()).length - before;
+	const tap = async () => {
+		for (let i = 0; i < 2; i++) {
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 240, y: 615 }] });
+			await page.waitForTimeout(40);
+			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+			await page.waitForTimeout(90);
+		}
+		await page.waitForTimeout(700);
+	};
+	await tap();
+	const typed = (await all()).filter((s) => s.typed);
+	if (shots) await page.screenshot({ path: join(shots, "neat-typed.png") });
+	await tap();
+	await page.locator(".menu .menu-item", { hasText: "Back to my handwriting" }).click();
+	await page.waitForTimeout(400);
+	const after = await all();
+	for (let i = 0; i < 5; i++) await page.evaluate(() => window.appTest.view.canvas.undo());
+	await page.waitForTimeout(300);
+	const end = (await all()).length;
+	return spot && wrote === 3 && typed.length > 0 && typed.map((s) => s.typed.text).join(" ") === "arco aortico" && !after.some((s) => s.typed) && after.length === before + 3 && end === before ? "" : JSON.stringify({ spot, before, wrote, typed: typed.map((s) => s.typed.text), after: after.length, end });
+});
 await step("a link to another sheet: new one made, followed, back again; the graph joins them", async () => {
 	await page.evaluate(() => window.paperOf().stickyAt(700, 420, true));
 	await page.locator(".prompt-input").fill("Cuore");

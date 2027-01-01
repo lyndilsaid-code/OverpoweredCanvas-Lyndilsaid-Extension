@@ -120,12 +120,12 @@ export function shiftStroke(s: Stroke, dx: number, dy: number): Stroke {
 }
 
 /** A stroke from absolute canvas points, relative to `origin` (style.size: stored units, as the stroke keeps it). */
-export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform" | "grain">): Stroke {
+export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform" | "grain" | "typed" | "neat">): Stroke {
 	const k = scaleOf(origin);
 	const rel = points.map((p) => ({ ...p, x: (p.x - origin.x) / k, y: (p.y - origin.y) / k }));
 	// Without smoothing the line goes through every sample: a tenth of a pixel would show.
 	const packed = pack(rel, style.smoothing === 0 ? 2 : 1);
-	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...(style.grain ? { grain: style.grain } : {}), ...packed };
+	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...(style.grain ? { grain: style.grain } : {}), ...(style.typed ? { typed: style.typed } : {}), ...(style.neat ? { neat: style.neat } : {}), ...packed };
 }
 
 /**
@@ -167,4 +167,25 @@ export function stretchStrokes(strokes: Stroke[], origin: Frame, from: Box, to: 
 export function absolutePoints(s: Stroke, origin: Frame): InkPoint[] {
 	const k = scaleOf(origin);
 	return unpack(s.pts, s.tilt).map((p) => ({ ...p, x: p.x * k + origin.x, y: p.y * k + origin.y }));
+}
+
+/**
+ * A carrier whose strokes changed (in its own stored units): its box round them again and the data
+ * that places them, in whatever frame its ink is kept. Null: no strokes are left.
+ */
+export function refitCarrier(node: { x: number; y: number }, extra: Pick<OpcNode, "inkScale" | "inkOffset" | "inkFrame" | "inkAt">, strokes: Stroke[]): { box: Box; strokes: Stroke[]; extra: Pick<OpcNode, "inkScale" | "inkOffset" | "inkFrame" | "inkAt"> } | null {
+	const at = extra.inkFrame ?? "";
+	const fit = refit(strokes, carrierFrameIn(node, extra, at));
+	if (!fit) return null;
+	if (!at) return { box: fit.box, strokes: fit.strokes, extra: fit.extra };
+	// On the board the card only marks about where the ink is (whole units, at least 1).
+	const a = convert(at, fit.box.x, fit.box.y, "");
+	const b = convert(at, fit.box.x + fit.box.width, fit.box.y + fit.box.height, "");
+	const x = Math.floor(a.x);
+	const y = Math.floor(a.y);
+	return {
+		box: { x, y, width: Math.max(1, Math.ceil(b.x) - x), height: Math.max(1, Math.ceil(b.y) - y) },
+		strokes: fit.strokes,
+		extra: { inkScale: fit.frame.s ?? 1, inkOffset: [fit.frame.x, fit.frame.y], inkFrame: at, inkAt: [x, y] },
+	};
 }

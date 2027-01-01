@@ -8,9 +8,15 @@ import { mutate } from "../shared";
 import { inkWordsHost, type InkWordsApi } from "./api";
 import { saidBy, type Found, type Searched } from "./find";
 import { keptWords, keyOf, toRead, unread, withOwn, wordsFor, type InkFile } from "./lines";
+import { makeNeat, type NeatSettings } from "./neat-tool";
+import { inkLines } from "./lines";
 import { DataModal, ReadModal, SearchModal, WriteModal, type ReadSettings } from "./windows";
 
-const DEFAULTS: ReadSettings = { langs: ["it", "en"], onClose: true, idle: false, hour: "" };
+interface Settings extends ReadSettings {
+	neat: NeatSettings;
+}
+
+const DEFAULTS: Settings = { langs: ["it", "en"], onClose: true, idle: false, hour: "", neat: { auto: "off", font: "hand", bold: false, tap: true } };
 /** Left alone this long (ms), the notes still to read are read. */
 const IDLE = 120000;
 const LAST = "opc-ink-words-last";
@@ -18,7 +24,7 @@ const LAST = "opc-ink-words-last";
 type Read = Map<string, { text: string; alt?: string }>;
 
 /** What handwriting says: read where a reader is there (the Boox app), written by hand anywhere, and searched with everything else. */
-export const inkWordsModule = defineModule<ReadSettings>({
+export const inkWordsModule = defineModule<Settings>({
 	id: "ink-words",
 	name: "inkWords.name",
 	description: "inkWords.desc",
@@ -32,6 +38,10 @@ export const inkWordsModule = defineModule<ReadSettings>({
 			langs: langs.length ? langs : DEFAULTS.langs,
 			onClose: typeof r.onClose === "boolean" ? r.onClose : DEFAULTS.onClose,
 			idle: r.idle === true,
+			neat: (() => {
+				const n = (r.neat && typeof r.neat === "object" ? r.neat : {}) as Record<string, unknown>;
+				return { auto: n.auto === "neat" || n.auto === "text" ? n.auto : "off", font: typeof n.font === "string" && n.font.trim() ? n.font.slice(0, 80) : DEFAULTS.neat.font, bold: n.bold === true, tap: n.tap !== false };
+			})(),
 			hour: typeof r.hour === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.hour) ? r.hour : "",
 		};
 	},
@@ -125,6 +135,41 @@ export const inkWordsModule = defineModule<ReadSettings>({
 			tell(t("inkWords.all.done", { lines }));
 		};
 
+		// ---- neat handwriting
+
+		/** The file with only these strokes of handwriting in it. */
+		const onlyInk = (canvas: CanvasLike, strokes: ReadonlySet<string>): InkFile => {
+			const data = dataOf(canvas);
+			return { ...data, "x-opc": undefined, nodes: (data.nodes ?? []).map((n) => {
+				const x = n["x-opc"] as { strokes?: { id: string }[] } | undefined;
+				return x?.strokes ? { ...n, "x-opc": { ...x, strokes: x.strokes.filter((s) => strokes.has(s.id)) } } : n;
+			}) };
+		};
+		const neat = makeNeat({
+			ctx,
+			settings: () => ctx.settings.neat,
+			update: (patch) => void ctx.updateSettings({ neat: { ...ctx.settings.neat, ...patch } }),
+			reads: () => !!inkWordsHost.reader,
+			async read(canvas, ids) {
+				const out = new Map<string, string>();
+				const kept = keptWords(dataOf(canvas));
+				const only = onlyInk(canvas, ids);
+				const left = new Set(ids);
+				for (const line of inkLines(only)) {
+					const key = keyOf(line.ids);
+					// Written down by hand first, then what was read before.
+					const was = kept.find((w) => w.own && keyOf(w.ids) === key) ?? kept.find((w) => keyOf(w.ids) === key && w.text);
+					if (!was) continue;
+					out.set(key, was.text);
+					line.ids.forEach((id) => left.delete(id));
+				}
+				if (!left.size || !inkWordsHost.reader) return out;
+				const read = await queued(() => readLines(onlyInk(canvas, left), true));
+				for (const [key, v] of read ?? []) if (v.text) out.set(key, v.text);
+				return out;
+			},
+		});
+
 		// ---- searching
 
 		const known = new Map<string, { stamp: string; said: Searched["said"] }>();
@@ -215,15 +260,13 @@ export const inkWordsModule = defineModule<ReadSettings>({
 				const save = (start: string) => new WriteModal(app, t, start, (text) => void keep(canvas, withOwn(keptWords(dataOf(canvas)), ids, text))).open();
 				if (own || !inkWordsHost.reader) return save(own?.text ?? read.map((w) => w.text).join(" "));
 				// Only these strokes, read now, as a first guess.
-				const data = dataOf(canvas);
-				const only = { ...data, "x-opc": undefined, nodes: (data.nodes ?? []).map((n) => {
-					const x = n["x-opc"] as { strokes?: { id: string }[] } | undefined;
-					return x?.strokes ? { ...n, "x-opc": { ...x, strokes: x.strokes.filter((s) => strokes.has(s.id)) } } : n;
-				}) };
-				void queued(() => readLines(only, true))
+				void queued(() => readLines(onlyInk(canvas, strokes), true))
 					.catch(() => null)
 					.then((r) => save(r ? [...r.values()].map((v) => v.text).join(" ") : ""));
 			},
+			neat: neat.menu,
+			tapped: neat.tapped,
+			typeAs: (canvas, strokes, texts) => void neat.type(canvas, strokes, texts),
 			closed(path) {
 				if (!ctx.settings.onClose || !inkWordsHost.reader) return;
 				const file = app.vault.getAbstractFileByPath(path);
@@ -286,6 +329,20 @@ export const inkWordsModule = defineModule<ReadSettings>({
 		);
 
 		ctx.addCommand({ id: "search-notes", name: t("inkWords.search"), icon: "text-search", callback: () => api.search() });
+		ctx.addCommand({
+			id: "neat-page",
+			name: t("inkWords.neat.all"),
+			icon: "sparkles",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas || canvas.readonly) return false;
+				if (!checking) {
+					const r = canvas.wrapperEl.getBoundingClientRect();
+					neat.menu(canvas, neat.all(canvas), { x: r.left + 24, y: r.top + 64 });
+				}
+				return true;
+			},
+		});
 		ctx.addCommand({
 			id: "note-words",
 			name: t("inkWords.data"),

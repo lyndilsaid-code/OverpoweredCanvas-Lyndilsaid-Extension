@@ -202,6 +202,31 @@ export interface Stroke {
 	pts: number[];
 	/** Optional flat [tiltX, tiltY, …], one pair per point. */
 	tilt?: number[];
+	/** Handwriting shown as typed words: `pts` is then only the box of the words. */
+	typed?: TypedWords;
+	/** Handwriting neatened: how to put this stroke back as it was written. */
+	neat?: NeatMove;
+}
+
+/** Words shown in a font in place of the handwriting they come from, which is kept. */
+export interface TypedWords {
+	text: string;
+	/** A font of the plugin's list (drawing/typed.ts), or a font's own name. */
+	font: string;
+	bold?: boolean;
+	/** The words' box when they were made [left, top, right, bottom], stored units: the handwriting follows the box. */
+	at: number[];
+	/** The handwriting, in the units it had then. */
+	was: Stroke[];
+}
+
+/** The written stroke is the one shown turned by `turn` and sized by `k` about its first point, then moved by `off`. */
+export interface NeatMove {
+	turn: number;
+	k: number;
+	off: Point;
+	/** The shown stroke's extent then: `off` grows with it. */
+	len: number;
 }
 
 /** What some handwriting says, for searching. */

@@ -33,7 +33,8 @@ function strokePath(s: Stroke): Path2D {
 	let p = strokePaths.get(s);
 	if (!p) {
 		p = new Path2D();
-		const pts = unpack(s.pts);
+		// Typed words: the line they stand for.
+		const pts = s.typed ? unpack(s.pts).slice(4) : unpack(s.pts);
 		// Every other point is plenty when zoomed out.
 		pts.forEach((pt, i) => {
 			if (i === 0) p!.moveTo(pt.x, pt.y);

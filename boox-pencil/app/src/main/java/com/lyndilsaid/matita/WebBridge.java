@@ -23,7 +23,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.21";
+		return "0.22";
 	}
 
 	/** Reading handwriting: the answers come through `window.appHost.inkRead`. */

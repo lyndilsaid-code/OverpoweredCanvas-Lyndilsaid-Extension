@@ -14,7 +14,8 @@ import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
 import type { Translate } from "../i18n";
-import { SCHEMA_KEY } from "../data/schema";
+import { inkWordsHost } from "../modules/ink-words/api";
+import { SCHEMA_KEY, type OpcNode } from "../data/schema";
 
 /** The practice canvas's path (its backups are deleted when the tutorial ends). */
 const boardPath = (rt: TutorialRuntime) => rt.canvas.view.file?.path ?? "";
@@ -986,6 +987,22 @@ const infinitePaper: TutorialDefinition = {
 			touch: "tut.ipaper.words.touch",
 			check: () => !!document.querySelector(".opc-words"),
 			demo: (rt) => void rt.command("ink-words:search-notes"),
+		},
+		{
+			title: "tut.ipaper.neat.title",
+			body: "tut.ipaper.neat.body",
+			task: "tut.ipaper.neat.task",
+			touch: "tut.ipaper.neat.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.strokes?.some((s) => s.typed || s.neat)),
+			demo: (rt) => {
+				document.querySelector<HTMLElement>(".opc-words .modal-close-button")?.click();
+				// "noon", written by hand, then typed.
+				const round = (x: number) => Array.from({ length: 13 }, (_, i) => [x + 14 + 14 * Math.cos((i * Math.PI) / 6), 40 + 18 * Math.sin((i * Math.PI) / 6), 0.5]).flat();
+				const arch = (x: number) => [x, 22, 0.5, x, 58, 0.5, x, 32, 0.5, x + 12, 22, 0.5, x + 24, 32, 0.5, x + 24, 58, 0.5];
+				const strokes = [arch(10), round(46), round(86), arch(128)].map((pts, i) => ({ id: `tut-noon-${i}`, tool: "pen" as const, color: "#1e1e1e", size: 3, pts }));
+				rt.canvas.importData({ nodes: [{ id: "tut-noon", type: "text", text: "", x: 0, y: 420, width: 170, height: 80, "x-opc": { v: 1, kind: "ink", strokes } } as never], edges: [] }, false);
+				window.setTimeout(() => inkWordsHost.api?.typeAs(rt.canvas, new Set(strokes.map((s) => s.id)), ["noon"]), 700);
+			},
 		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],

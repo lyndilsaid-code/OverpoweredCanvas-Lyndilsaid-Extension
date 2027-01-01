@@ -141,7 +141,7 @@ export function inkLines(file: InkFile): InkLine[] {
 		const list = places.get(key) ?? places.set(key, []).get(key)!;
 		for (const s of extra.strokes as Stroke[]) {
 			// A highlighter marks words, it does not write them.
-			if (s.tool === "highlighter" || !Array.isArray(s.pts) || s.pts.length < 3) continue;
+			if (s.typed || s.tool === "highlighter" || !Array.isArray(s.pts) || s.pts.length < 3) continue;
 			const xy: number[] = [];
 			const p: Piece = { id: s.id, xy, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
 			for (let i = 0; i + 1 < s.pts.length; i += 3) {
@@ -213,6 +213,8 @@ export function wordsFor(file: InkFile, read: ReadonlyMap<string, { text: string
 	const old = new Map(kept.filter((w) => !w.own).map((w) => [keyOf(w.ids), w]));
 	const lines = inkLines(file);
 	const there = new Set(lines.flatMap((l) => l.ids));
+	// Shown as typed words now: what was written down of them stays with them.
+	for (const n of file.nodes ?? []) for (const s of extraOf<OpcNode>(n).strokes ?? []) for (const w of s?.typed?.was ?? []) there.add(w.id);
 	const own = kept.flatMap((w) => {
 		if (!w.own) return [];
 		const ids = w.ids.filter((id) => there.has(id));

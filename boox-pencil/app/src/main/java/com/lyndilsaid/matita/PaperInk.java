@@ -172,7 +172,7 @@ final class PaperInk {
 		boox = force || OnyxInk.isBoox();
 		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
 		cleaning = context.getSharedPreferences("ink", 0).getInt("cleaning", CLEAN_NEVER);
-		panel = context.getSharedPreferences("ink", 0).getInt("panel", PANEL_CALM);
+		panel = PANEL_CALM;
 		guard = boox ? new HandGuard(context, log) : null;
 		// Pretending to be a Boox (the emulator) is not enough for Onyx's own code.
 		pencil = new PencilDraw(context, OnyxInk.isBoox(), log);
@@ -657,11 +657,16 @@ final class PaperInk {
 		return panel;
 	}
 
+	/** Turbo is only a short test: it drives the whole panel, so it ends by itself and is never kept. */
+	private static final long TURBO_MS = 2 * 60_000;
+	private final Runnable calmAgain = () -> setPanel(PANEL_CALM);
+
 	void setPanel(int next) {
 		if (!boox || next == panel) return;
 		setFast(false);
 		panel = next;
-		context.getSharedPreferences("ink", 0).edit().putInt("panel", next).apply();
+		main.removeCallbacks(calmAgain);
+		if (next != PANEL_CALM) main.postDelayed(calmAgain, TURBO_MS);
 		log.add("schermo: impostazione " + (next == PANEL_CALM ? "tranquillo" : "turbo"));
 	}
 
@@ -1066,6 +1071,7 @@ final class PaperInk {
 			tidyUntil = 0;
 			main.removeCallbacksAndMessages(null);
 			setFast(false);
+			panel = PANEL_CALM;
 			off();
 			deafen();
 		} else if (boox) {
