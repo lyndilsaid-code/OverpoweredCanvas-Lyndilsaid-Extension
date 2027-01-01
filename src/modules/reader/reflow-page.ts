@@ -13,6 +13,8 @@ export interface FlowLook {
 	justify: boolean;
 }
 
+/** The smallest and the largest letters, in px. */
+export const FLOW_SIZES = [10, 100] as const;
 export const FLOW_LOOK: FlowLook = { size: 18, font: "", lineHeight: 1.6, width: 70, justify: false };
 
 /** A figure on the flowing page, and the part of the PDF page it shows. */

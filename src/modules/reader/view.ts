@@ -28,6 +28,7 @@ import { LeafSurface, openInTab, type SavedView } from "./leaf-surface";
 import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
+import { FLOW_SIZES } from "./reflow-page";
 import { ArrowBox, colorApart, type BoxLook } from "./arrow-box";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow, type ShownSquare } from "./arrows";
@@ -517,9 +518,9 @@ export class ReaderView extends FileView {
 	/** Flowing text: larger letters, not a larger page. */
 	private zoomFlow(from: number, factor: number): void {
 		const { flow } = this.ctx.settings;
-		const size = Math.max(10, Math.min(60, Math.round(from * factor) || from));
+		const size = Math.max(FLOW_SIZES[0], Math.min(FLOW_SIZES[1], Math.round(from * factor) || from));
 		// One step at least.
-		const next = size === from ? Math.max(10, Math.min(60, from + Math.sign(factor - 1))) : size;
+		const next = size === from ? Math.max(FLOW_SIZES[0], Math.min(FLOW_SIZES[1], from + Math.sign(factor - 1))) : size;
 		if (next !== flow.size) void this.ctx.updateSettings({ flow: { ...flow, size: next } });
 	}
 
@@ -607,7 +608,7 @@ export class ReaderView extends FileView {
 			c.createSpan({ cls: "opc-reader-look-value", text: value });
 			this.button(c, "plus", this.t("reader.look.more"), up);
 		};
-		if (flowing) stepper("reader.look.size", `${flow.size}`, () => this.zoomFlow(flow.size, 0.99), () => this.zoomFlow(flow.size, 1.01));
+		if (flowing) stepper("reader.look.size", `${flow.size}`, () => this.zoomFlow(flow.size, 0.95), () => this.zoomFlow(flow.size, 1.05));
 		else stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(400, look.fontSize + 10) }));
 		const fonts = row("reader.look.font");
 		for (const f of FONTS) {
@@ -673,7 +674,7 @@ export class ReaderView extends FileView {
 				this.lookEl?.remove();
 				this.lookEl = null;
 				this.renderBar();
-			}
+			} else this.renderLook();
 			this.surface.setFlow(next.flowOn ? next.flow : null);
 			this.updateStatus();
 		}

@@ -151,21 +151,62 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 	const step = commonest(steps) || 1.25;
 	const spans = columns(lines, page.w);
 	const columnOf = (l: Line) => spans.find((c) => l.x >= c.x - 2 && l.x <= c.r) ?? { x: l.x, r: l.r };
+	const rooms = new Map<Line, { x: number; r: number }>();
+	/** As its column, but beside a picture only the part left free: lines there are short without being the last of a paragraph. */
+	const roomOf = (l: Line): { x: number; r: number } => {
+		const known = rooms.get(l);
+		if (known) return known;
+		const c = { ...columnOf(l) };
+		const near = (o: Line, f: Area) => f.y < o.y + o.size * 0.8 && f.y + f.h > o.y - o.size * 1.8;
+		for (const f of figures) {
+			if (!near(l, f) || f.x > c.r || f.x + f.w < c.x) continue;
+			if (f.x >= l.r - l.size) {
+				const beside = lines.filter((o) => near(o, f) && o.x >= c.x - 2 && f.x >= o.r - o.size);
+				c.r = Math.min(c.r, beside.length > 2 ? Math.max(...beside.map((o) => o.r)) : f.x - l.size);
+			} else if (f.x + f.w <= l.x + l.size) {
+				const beside = lines.filter((o) => near(o, f) && f.x + f.w <= o.x + o.size && o.x < c.r);
+				c.x = Math.max(c.x, Math.min(...beside.map((o) => o.x)));
+				if (beside.length > 2) c.r = Math.min(c.r, Math.max(...beside.map((o) => o.r)));
+			}
+		}
+		c.r = Math.max(c.r, l.r);
+		rooms.set(l, c);
+		return c;
+	};
+	/** Several lines one under the other that all end early at about the same place: written beside something not seen as a figure. */
+	const narrow = (k: number): number => {
+		const a = lines[k]!;
+		const c = columnOf(a);
+		const on = (p: Line | undefined, q: Line | undefined) => !!p && !!q && Math.abs(p.x - q.x) < a.size && Math.abs(p.size - q.size) < 1 && q.y > p.y && (q.y - p.y) / p.size < step * 1.32 && Math.max(p.r, q.r) < c.r - (c.r - c.x) * 0.25;
+		let [from, to] = [k, k];
+		while (on(lines[from - 1], lines[from])) from--;
+		while (on(lines[to], lines[to + 1])) to++;
+		return to - from >= 2 ? Math.max(...lines.slice(from, to + 1).map((l) => l.r)) : 0;
+	};
 
 	/** A line that is a title by itself: in the PDF's own contents, numbered in parts, or in capitals. */
 	const alone = (l: Line): boolean => {
 		const words = l.text.trim();
 		if (words.length > 100 || l.items[0]!.turned) return false;
 		if (titles?.has(titleKey(words))) return true;
-		const c = columnOf(l);
+		const c = roomOf(l);
 		if (l.r > c.r - (c.r - c.x) * 0.15 || /[.;:,]\s*$/.test(words)) return false;
 		return NUMBERED.test(words) || CAPS(words);
 	};
 	const starts = lines.map((l, k) => {
 		const before = lines[k - 1];
 		// (A number that only begins a line of a sentence is no title.)
-		return alone(l) && (!before || titles?.has(titleKey(l.text)) || ENDS.test(before.text) || alone(before) || before.r < columnOf(before).r - (columnOf(before).r - columnOf(before).x) * 0.2);
+		return alone(l) && (!before || titles?.has(titleKey(l.text)) || ENDS.test(before.text) || alone(before) || before.r < roomOf(before).r - (roomOf(before).r - roomOf(before).x) * 0.2);
 	});
+
+	const tall = new Map<number, number>();
+	for (const l of lines) {
+		const t = tagOf(l);
+		if (t) tall.set(t.block, (tall.get(t.block) ?? 0) + 1);
+	}
+	/** Two lines the PDF calls a paragraph each, in the middle of a sentence: it only kept the ends of the lines. */
+	const torn = (a: Line, p: FlowTag, l: Line, q: FlowTag): boolean =>
+		tall.get(p.block) === 1 && tall.get(q.block) === 1 && !p.head && !q.head && !ENDS.test(a.text) && /^\s*\p{Ll}/u.test(l.text) && a.text.trim().split(/\s+/).length > 2;
 
 	const blocks: (FlowBlock & { lines: Line[] })[] = [];
 	for (const [k, l] of lines.entries()) {
@@ -173,12 +214,13 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 		const before = b?.lines.at(-1);
 		const [one, other] = [before && tagOf(before), tagOf(l)];
 		let same = one && other ? one.block === other.block : null;
+		if (same === false && torn(before!, one!, l, other!)) same = null;
 		if (same && before) {
 			// A line ended by hand inside a paragraph stays ended.
-			const c = columnOf(before);
+			const c = roomOf(before);
 			if (before.r < c.r - (c.r - c.x) * 0.25 && l.y > before.y && (ENDS.test(before.text) || BULLET.test(l.text))) same = false;
 		}
-		if (b && before && (same ?? (!starts[k] && !starts[k - 1] && goesOn(b.lines, before, l, columnOf(before), step, body)))) b.lines.push(l);
+		if (b && before && (same ?? (!starts[k] && !starts[k - 1] && goesOn(b.lines, before, l, roomOf(before), step, body, roomOf(l).x - roomOf(before).x, () => narrow(k - 1))))) b.lines.push(l);
 		else blocks.push({ kind: "text", level: 0, parts: [], bullet: BULLET.test(l.text), area: { x: 0, y: 0, w: 0, h: 0 }, lines: [l] });
 	}
 	const heads = new Set(lines.filter((_, k) => starts[k]));
@@ -207,7 +249,7 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 		else if (heads.has(first) && b.lines.length === 1) [b.kind, b.level] = ["title", deep ? Math.min(4, deep) : 4];
 		// In bold by itself; with a number or a letter too, when what follows is not the next point.
 		else if (short && b.lines.every((l) => l.bold) && (!b.bullet || (/^\s*\(?[\da-zA-Z]/.test(words) && !!next && !next.bullet)) && !/[.;,]\s*$/.test(words) && words.length <= 100 && /\p{L}{2}/u.test(words)) [b.kind, b.level] = ["title", deep ? Math.min(4, deep) : 4];
-		else b.level = Math.max(0, Math.min(8, Math.round((x - columnOf(first).x) / (body * 1.8))));
+		else b.level = Math.max(0, Math.min(8, Math.round((x - roomOf(first).x) / (body * 1.8))));
 	}
 	// (The PDF says it is a point, and it does not begin with a sign.)
 	for (const b of blocks) if (b.kind === "text" && !b.bullet && !b.said && tagOf(b.lines[0]!)?.point) b.bullet = b.dot = true;
@@ -216,7 +258,7 @@ export function flowBlocks(all: readonly FlowItem[], figures: readonly Area[], p
 	if (top && blocks.find((b) => b.kind !== "edge") === top && /^\s*\p{Ll}/u.test(top.lines[0]!.text)) top.from = true;
 	// (A short last line is a caption or a name, not a sentence that is cut.)
 	if (end && blocks.filter((b) => b.kind !== "edge").at(-1) === end && !ENDS.test(end.lines.at(-1)!.text)) {
-		const [l, c] = [end.lines.at(-1)!, columnOf(end.lines.at(-1)!)];
+		const [l, c] = [end.lines.at(-1)!, roomOf(end.lines.at(-1)!)];
 		if (l.r > c.r - (c.r - c.x) * 0.12) end.on = true;
 	}
 	const out: FlowBlock[] = blocks.map(({ lines: _, ...b }) => b);
@@ -292,8 +334,8 @@ function columns(lines: readonly Line[], width: number): { x: number; r: number 
 	return out;
 }
 
-/** Whether line `l` belongs to the paragraph whose last line is `a`. */
-function goesOn(lines: readonly Line[], a: Line, l: Line, col: { x: number; r: number }, step: number, body: number): boolean {
+/** Whether line `l` belongs to the paragraph whose last line is `a` (`shift`: how far a picture on the left moves it; `narrow`: where the short lines around it end). */
+function goesOn(lines: readonly Line[], a: Line, l: Line, col: { x: number; r: number }, step: number, body: number, shift: number, narrow: () => number): boolean {
 	const first = lines[0]!;
 	if (l.items[0]!.turned || a.items[0]!.turned) return !!l.items[0]!.turned && !!a.items[0]!.turned;
 	if (Math.abs(l.size - a.size) > Math.max(0.6, a.size * 0.08)) return false;
@@ -310,11 +352,13 @@ function goesOn(lines: readonly Line[], a: Line, l: Line, col: { x: number; r: n
 	if (a.bold && !l.bold && lines.every((x) => x.bold) && a.r < col.r - (col.r - col.x) * 0.12) return false;
 	// The first line of a paragraph set in.
 	const under = lines.length > 1 ? a.x : first.x;
-	if (!BULLET.test(first.text) && l.x > under + a.size * 0.9 && lines.length > 1) return false;
+	if (!BULLET.test(first.text) && l.x - Math.max(0, shift) > under + a.size * 0.9 && lines.length > 1) return false;
 	if (BULLET.test(first.text) && l.x < first.x - a.size * 0.5) return false;
 	// The line before was cut short although the next word had room in it: its paragraph was over.
 	const word = /^\s*\S+/.exec(l.text)?.[0].length ?? 1;
 	const need = ((l.r - l.x) / Math.max(1, l.text.trim().length)) * (word + 1);
+	const short = !ENDS.test(a.text) && /^\s*\p{Ll}/u.test(l.text) && a.text.trim().split(/\s+/).length > 2 ? narrow() : 0;
+	if (short && a.r + need * 1.15 >= short) return true;
 	return !(a.r + need * 1.15 < col.r && (ENDS.test(a.text) || a.r < col.r - (col.r - col.x) * 0.25));
 }
 

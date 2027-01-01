@@ -1,5 +1,5 @@
 import type { EpubLook } from "./epub-surface";
-import { FLOW_LOOK, type FlowLook } from "./reflow-page";
+import { FLOW_LOOK, FLOW_SIZES, type FlowLook } from "./reflow-page";
 import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
 import { WINDOW_LIST, sanitizeSpot, sanitizeWindowList, type PanelSpot, type WindowList, sanitizeWindows, type PageWindow } from "./page-windows";
 import { NO_TREE, sanitizeTree, type PanelTree } from "./panel-tree";
@@ -135,7 +135,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		},
 		flowOn: typeof s.flowOn === "boolean" ? s.flowOn : d.flowOn,
 		flow: {
-			size: Math.round(num(flow.size, 10, 60, d.flow.size)),
+			size: Math.round(num(flow.size, ...FLOW_SIZES, d.flow.size)),
 			font: typeof flow.font === "string" && !/[;{}<>]/.test(flow.font) ? flow.font : d.flow.font,
 			lineHeight: num(flow.lineHeight, 1, 3, d.flow.lineHeight),
 			width: flow.width === 0 ? 0 : num(flow.width, 20, 120, d.flow.width),

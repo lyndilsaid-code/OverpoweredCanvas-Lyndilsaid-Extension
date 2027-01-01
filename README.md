@@ -821,7 +821,7 @@ it (to more squares, on other pages too, or to highlights), and so does a stroke
 arrow's line; every highlight reached that way is a child of the first mother. A tap on a square
 shows the mother's words for a few seconds (a finger tap or a hold too); the eraser removes squares too (Undo brings them back).
 **Text that fits the screen** (a PDF's reflow, the arrow that turns back) puts the text of a PDF in lines again, with your own
-size, font, line height and width. Titles, paragraphs and bullets are told apart, and pictures, tables and drawings stay
+size (10 to 100), font, line height and width. Titles, paragraphs and bullets are told apart, and pictures, tables and drawings stay
 between the same paragraphs. It is only another view of the same places: highlights, underlines, areas, arrows and links
 (PDF++'s too) show and are made in both, nothing in the PDF is changed, and the button brings the printed pages back as
 they were. Italics and raised or lowered letters (10⁵, H₂O) are kept, titles and paragraphs follow the PDF's own tags when it
