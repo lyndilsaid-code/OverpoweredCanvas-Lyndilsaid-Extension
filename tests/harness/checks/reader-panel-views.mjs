@@ -71,6 +71,18 @@ export async function run(page, h) {
 	if ((await panel()).n || (await page.$$(`${O} .opc-reader-window .opc-pdf-pages`)).length !== 1) return "the PDF window does not take its turn after a view";
 	await click(`${O} ${row(A)}`, 1100);
 
+	// Folded away to the side (1 Jan): a small tab, that brings it back as it was.
+	const W = `${O} .opc-reader-window`;
+	const where = () => page.evaluate((w) => { const e = [...document.querySelectorAll(w)].find((x) => x.querySelector(".workspace-leaf")); const r = e?.getBoundingClientRect(); const t = document.querySelector(".opc-reader-window-tab")?.getBoundingClientRect(); return { w: Math.round(r?.width ?? 0), l: Math.round(r?.left ?? 0), tab: t ? { w: t.width, side: Math.min(t.left, innerWidth - t.right) } : null }; }, W);
+	const open = await where();
+	await click('[data-window="tuck"]');
+	const away = await where();
+	if (away.w || !away.tab || away.tab.w > 44 || Math.abs(away.tab.side) > 2) return `folded away: ${JSON.stringify(away)}`;
+	await shot("tucked");
+	await click(".opc-reader-window-tab", 400);
+	const again = await where();
+	if (again.tab || again.w !== open.w || again.l !== open.l) return `brought back: ${JSON.stringify([open, again])}`;
+
 	// Folders: a new one, one inside, names.
 	const ask = async (text) => { await page.evaluate((v) => window.lastModal.onSubmit(v), text); await h.wait(80); };
 	const pick = async (sel, title) => { await click(`${sel} [aria-label="Rename, move to a folder"]`, 60); await page.evaluate((t) => { if (!window.lastMenu.click(t)) throw new Error(`no ${t} in ${JSON.stringify(window.menuLog)}`); }, title); await h.wait(80); };

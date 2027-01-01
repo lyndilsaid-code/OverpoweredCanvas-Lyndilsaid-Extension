@@ -70,6 +70,8 @@ export interface ViewSpot {
 	result?: DropResult;
 	/** The card it would join, and how (none: a place of its own, or one only this view knows). */
 	at?: { id: string; kind: "child" | "sibling" };
+	/** Cards of this very map, brought from another view of it: they move to this place. */
+	take?(ids: readonly string[]): void;
 }
 
 /** Follows a drag over every place that takes blocks: the views, and the boards themselves. */

@@ -868,7 +868,9 @@ command *Save this view*) saves what the tab shows: a canvas on its page, in the
 note, an enhanced note, a book, each with its place and zoom. It opens in a panel as a real view, to move in and write; the
 tab keeps its own place. The views take turns in one panel or several are open at once, beside the windows on PDF pages. The
 list keeps all of them in **folders and sub-folders**: drag a row by its grip into a folder or between two rows, or use its
-**…** menu, which also gives a view a name of its own. The arrow on a panel opens its view in a tab.
+**…** menu, which also gives a view a name of its own. The arrow on a panel opens its view in a tab, and the **minus**
+folds the panel to the side as a small tab that brings it back. In a panel a view's bar starts folded and opens as one line to
+slide along.
 
 **Arrows between panels and maps**: the **arrow** button beside the window button of every view draws with the pen (or the
 mouse) from a card to an underlined sentence of a PDF panel: the sentence becomes a child of the card, with its link and the
@@ -876,9 +878,11 @@ sentences its own arrows lead to. From a card to a card of another map, in a pan
 both ways, or copy the second with its whole branch, look and handwriting. Two taps of a finger do the same, and the
 reader's own arrows can end on a card too.
 
-**Cards dragged between panels and maps**: a card dragged out of its map and onto a card of another map (in a panel, or beside
-it) goes there with its whole branch, look and handwriting. Let go and choose: copy, move, or only link the two. Cards
-picked with the lasso go together. It works both ways between the board, the infinite paper, the infinite map and its table,
+**Cards dragged between panels and maps**: a card dragged out of its map into another one (in a panel, or beside it) goes
+there with its whole branch, look and handwriting, and stands exactly where it was let go: a child, beside a card, in a group,
+a sub-group or a cell. It is cut and pasted without asking; the **scissors** on a panel's bar change that to copy, only link
+the two, or ask every time. One undo in either map puts the cards back in both. Cards picked with the lasso go together, and a
+card held until its menu opens comes along too when the finger goes on. It works both ways between the board, the infinite paper, the infinite map and its table,
 the grids, the grid pages, the columns and the rooms (the 3D map only receives); a line of an Enhanced Markdown page becomes a
 card, and a card let go on such a page is written there as lines.
 
@@ -917,7 +921,8 @@ in view. A tap on the grid's title goes to the mother card with the grid still o
 that stays open while you try each one, left to right or top to bottom:
 - **In a line**: every level in a line, a grid only with the sign (the default).
 - **Last children as a grid**: the children of the card you are on are always a grid; on a cell with children they
-  become the grid, and the one before goes back in a line.
+  become the grid, and the one before goes back in a line. A tap on that
+  grid's title goes back to the mother's level, that is the grid again, until a card is tapped.
 - **Grid, and what comes after it**: beside the grid, once more, its cards that have children: tap one to go on.
 - **Cards with their grid attached**: every level in a line, and beside each card (under it from top to bottom) its
   children's grid drawn small. A tap on the small grid shows the children as that grid, another puts them back in a line;

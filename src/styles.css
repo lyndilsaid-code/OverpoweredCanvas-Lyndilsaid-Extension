@@ -205,6 +205,14 @@ body.canvas-kit-hide-bottom-bar .canvas-card-menu.opc-has-card-buttons > .canvas
 	min-height: 0;
 }
 
+.menu.opc-menu-narrow {
+	max-width: min(380px, calc(100vw - 96px));
+}
+.menu.opc-menu-narrow .menu-item-title {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 /* Settings tabs (as in PDF++): a bar of icons at the top, sticky while scrolling. */
 .setting-group.opc-settings-tabs-group {
 	position: sticky;

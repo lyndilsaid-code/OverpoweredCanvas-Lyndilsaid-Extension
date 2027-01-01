@@ -15,6 +15,7 @@
  * (leaf-surface.ts). The list keeps all of them in folders (panel-tree.ts).
  */
 import { Menu, setIcon, type App } from "obsidian";
+import { CARRY_ICONS, CARRY_MODES, carryModeHost } from "../../core/carry-modes";
 import type { I18nKey } from "../../i18n";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { sanitizeView, viewName, type LeafSurface, type SavedView } from "./leaf-surface";
@@ -31,6 +32,8 @@ export interface PageWindow extends PagePoint {
 	w: number;
 	h: number;
 	open: boolean;
+	/** Put away at this side of the screen: only a small sign of it shows there, at the height of its top. */
+	tuck?: "left" | "right";
 	/** Kept in every PDF: the path of the book it shows. */
 	book?: string;
 	/** Not a page of a PDF: this file in this view (page, x, y and scale mean nothing then). */
@@ -65,7 +68,7 @@ export function sanitizeWindows(raw: unknown): PageWindow[] {
 	return (raw as Partial<PageWindow>[]).flatMap((w) => {
 		const view = sanitizeView(w?.view);
 		if (!w || typeof w.id !== "string" || ![w.page, w.x, w.y, w.scale, w.left, w.top, w.w, w.h].every(real) || w.page! < 1) return [];
-		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(typeof w.book === "string" && w.book ? { book: w.book } : {}), ...(view ? { view } : {}) }];
+		return [{ id: w.id, page: Math.round(w.page!), x: w.x!, y: w.y!, scale: Math.min(SCALE.max, Math.max(SCALE.min, w.scale!)), left: w.left!, top: w.top!, w: Math.max(WINDOW_MIN.w, w.w!), h: Math.max(WINDOW_MIN.h, w.h!), open: w.open !== false, ...(w.tuck === "left" || w.tuck === "right" ? { tuck: w.tuck } : {}), ...(typeof w.book === "string" && w.book ? { book: w.book } : {}), ...(view ? { view } : {}) }];
 	});
 }
 
@@ -199,6 +202,10 @@ interface Shown {
 	title: HTMLElement;
 	edgeButton: HTMLElement;
 	pin: HTMLElement;
+	/** What letting cards go in another map does. */
+	drop: HTMLElement;
+	/** The sign of a panel put away. */
+	tab: HTMLElement | null;
 	surface: Surface;
 	clean: (() => void)[];
 	timer: number;
@@ -220,9 +227,11 @@ export class PageWindows {
 		private readonly host: WindowsHost,
 	) {
 		this.layer = parent.createDiv({ cls: "opc-reader-windows" });
+		carryModeHost.watch.add(this.showDrop);
 	}
 
 	destroy(): void {
+		carryModeHost.watch.delete(this.showDrop);
 		for (const id of [...this.shown.keys()]) this.drop(id);
 		this.layer.remove();
 		this.listEl?.remove();
@@ -279,9 +288,11 @@ export class PageWindows {
 
 	/** Opens a saved view, or closes it. */
 	private toggle(id: string): void {
-		if (this.get(id)?.open) this.change(id, { open: false });
+		const was = this.get(id);
+		if (was?.open && was.tuck) this.change(id, { tuck: undefined });
+		else if (was?.open) this.change(id, { open: false });
 		else {
-			this.host.save(this.alone().map((w) => (w.id === id ? { ...w, open: true, ...this.corner() } : w)));
+			this.host.save(this.alone().map((w) => (w.id === id ? { ...w, open: true, tuck: undefined, ...this.corner() } : w)));
 			const w = this.get(id);
 			if (w) this.turn(w);
 		}
@@ -346,6 +357,7 @@ export class PageWindows {
 			s.edgeButton.setAttribute("aria-label", this.host.t(scale ? "reader.window.edgeScale" : "reader.window.edgeMore"));
 			s.edgeButton.toggleClass("is-active", scale);
 			s.el.toggleClass("is-scale", scale);
+			this.showTuck(s, names.get(s.id) ?? "");
 		}
 		this.renderList(all, names);
 	}
@@ -357,6 +369,70 @@ export class PageWindows {
 			if (w) this.stand(s, fitWindow(w, this.room()));
 		}
 		this.standList();
+	}
+
+	/** The panel put away at a side, or back; what it shows stays as it is. */
+	private tuck(id: string, side: "left" | "right" | undefined): void {
+		this.change(id, { tuck: side });
+		this.render();
+	}
+
+	private showTuck(s: Shown, name: string): void {
+		const w = this.get(s.id);
+		const side = w?.tuck;
+		s.el.toggleClass("is-tucked", !!side);
+		if (!w || !side) {
+			s.tab?.remove();
+			s.tab = null;
+			return;
+		}
+		const tall = () => this.room().h - 64;
+		if (!s.tab) {
+			const tab = (s.tab = this.layer.createDiv({ cls: "opc-reader-window-tab", attr: { role: "button", tabindex: "0" } }));
+			setIcon(tab.createSpan(), w.view ? "app-window" : "book-open");
+			tab.createSpan({ cls: "opc-reader-window-tab-name", attr: { dir: "auto" } });
+			let dragged = 0;
+			tab.addEventListener("click", () => performance.now() - dragged > 300 && this.tuck(s.id, undefined));
+			// Along the side, off what it covers: the panel comes back at that height.
+			draggable(tab, () => {
+				const from = tab.offsetTop;
+				let top = from;
+				return {
+					move: (_dx, dy) => (tab.style.top = `${(top = Math.max(4, Math.min(from + dy, tall())))}px`),
+					end: () => {
+						if (Math.abs(top - from) < 6) return;
+						dragged = performance.now();
+						this.change(s.id, { top });
+						const now = this.get(s.id);
+						if (now) this.stand(s, fitWindow(now, this.room()));
+						if (!this.host.many() && now) this.host.setSpot({ left: now.left, top });
+					},
+				};
+			});
+		}
+		s.tab.toggleClass("is-right", side === "right");
+		s.tab.style.top = `${Math.max(4, Math.min(w.top, tall()))}px`;
+		s.tab.setAttribute("aria-label", this.host.t("reader.window.untuck", { name }));
+		s.tab.querySelector(".opc-reader-window-tab-name")!.setText(name);
+	}
+
+	/** What cards let go in another map do: for every panel and map. */
+	private readonly showDrop = (): void => {
+		const mode = carryModeHost.get?.();
+		for (const s of this.shown.values()) {
+			s.drop.toggle(!!mode && isLeaf(s.surface));
+			if (!mode) continue;
+			s.drop.empty();
+			setIcon(s.drop, CARRY_ICONS[mode]);
+			s.drop.setAttribute("aria-label", this.host.t("cardCarry.mode.now", { mode: this.host.t(`cardCarry.mode.${mode}`) }));
+		}
+	};
+
+	private dropMenu(from: HTMLElement): void {
+		const menu = new Menu();
+		for (const m of CARRY_MODES) menu.addItem((i) => i.setTitle(this.host.t(`cardCarry.mode.${m}`)).setIcon(CARRY_ICONS[m]).setChecked(carryModeHost.get?.() === m).onClick(() => carryModeHost.set(m)));
+		const r = from.getBoundingClientRect();
+		menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
 	}
 
 	/** Two fingers in a window: what it shows, larger or smaller around its middle. */
@@ -390,6 +466,7 @@ export class PageWindows {
 		window.clearTimeout(s.timer);
 		for (const c of s.clean) c();
 		s.surface.destroy();
+		s.tab?.remove();
 		s.el.remove();
 		this.shown.delete(id);
 	}
@@ -425,18 +502,22 @@ export class PageWindows {
 		pin.toggle(!!this.host.pin && !w.view);
 		// (Its edges always show more or less: how large it is drawn is a matter of the view itself.)
 		edgeButton.toggle(!w.view);
+		const drop = button("scissors", "cardCarry.mode", () => this.dropMenu(drop));
+		drop.dataset.window = "drop";
 		button("copy-plus", "reader.window.keepNew", () => this.keepAsNew(s)).dataset.window = "new";
 		button(w.view ? "square-arrow-out-up-right" : "book-open", w.view ? "reader.window.inTab" : "reader.window.goTo", () => {
 			this.keepCorner(s);
 			const now = this.get(s.id);
 			if (now) this.host.goTo(now);
 		}).dataset.window = "go";
+		button("minus", "reader.window.tuck", () => this.tuck(s.id, s.el.offsetLeft + s.el.offsetWidth / 2 < this.room().w / 2 ? "left" : "right")).dataset.window = "tuck";
 		button("x", "reader.window.close", () => {
 			this.change(s.id, { open: false });
 			this.render();
 		}).dataset.window = "close";
-		const s: Shown = { id: w.id, el, body, title, edgeButton, pin, surface, clean: [], timer: 0, placed: false, loaded: false, first: w };
+		const s: Shown = { id: w.id, el, body, title, edgeButton, pin, drop, tab: null, surface, clean: [], timer: 0, placed: false, loaded: false, first: w };
 		this.shown.set(w.id, s);
+		this.showDrop();
 		el.style.zIndex = String(++this.front);
 		el.addEventListener("pointerdown", () => {
 			if (Number(el.style.zIndex) !== this.front) el.style.zIndex = String(++this.front);

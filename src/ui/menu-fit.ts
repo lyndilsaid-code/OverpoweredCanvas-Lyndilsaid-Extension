@@ -50,6 +50,8 @@ export function fitMenu(menu: Menu): void {
 	if (Platform.isPhone) return;
 	const dom = (menu as unknown as { dom?: HTMLElement }).dom;
 	if (!dom) return;
+	// Long titles take two lines: a menu is never as wide as the window, a tap beside it closes it.
+	dom.addClass("opc-menu-narrow");
 	holdListStill(menu as unknown as ScrollingMenu, dom);
 	const run = () => {
 		if (!dom.isConnected) return;

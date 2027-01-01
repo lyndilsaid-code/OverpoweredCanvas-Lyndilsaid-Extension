@@ -46,14 +46,25 @@ export class ViewBars {
 	/** Looks after a bar until the function given back is called (or the bar leaves the page). */
 	mount(el: HTMLElement, id: string, o: ViewBarOptions = {}): () => void {
 		const { ctx } = this;
-		const key = foldKey(ctx.app.vault.getName(), id);
+		let key = "";
 		let folded = false;
-		try {
-			// A tutorial points at the buttons: its bars start open and whole.
-			folded = !tutorialOn() && window.localStorage.getItem(key) === "1";
-		} catch {
-			// Storage can be off (private mode): the bar starts open.
-		}
+		/** In a panel there is little room: the bar starts folded there, and what is chosen there stays there (1 Jan). */
+		const place = () => {
+			const inPanel = !!el.closest(".opc-reader-window-leaf");
+			const now = foldKey(ctx.app.vault.getName(), inPanel ? `${id}|panel` : id);
+			if (key === now) return;
+			key = now;
+			el.toggleClass("is-panel-bar", inPanel);
+			folded = false;
+			try {
+				// A tutorial points at the buttons: its bars start open and whole.
+				const kept = window.localStorage.getItem(key);
+				folded = !tutorialOn() && (kept === null ? inPanel : kept === "1");
+			} catch {
+				// Storage can be off (private mode).
+				folded = inPanel && !tutorialOn();
+			}
+		};
 		const make = (cls: string, run: () => void) => {
 			const b = createEl(o.item?.tag ?? "button", { cls: `${o.item?.cls ?? "clickable-icon"} ${OWN} ${cls}` });
 			b.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -68,8 +79,7 @@ export class ViewBars {
 			folded = !folded;
 			if (!tutorialOn())
 				try {
-					if (folded) window.localStorage.setItem(key, "1");
-					else window.localStorage.removeItem(key);
+					window.localStorage.setItem(key, folded ? "1" : "0");
 				} catch {
 					// Not remembered.
 				}
@@ -162,6 +172,7 @@ export class ViewBars {
 
 		const bar = {
 			apply: () => {
+				place();
 				const own = kids(el).filter((b) => b !== windows && b !== arrows);
 				const added: HTMLElement[] = [];
 				if (own.length && windows && readerWindowsHost.available) added.push(windows);
@@ -234,6 +245,7 @@ export class ViewBars {
 			arrows?.remove();
 			linkArrowsHost.watch.delete(showArrows);
 			el.removeClass(FOLDED);
+			el.removeClass("is-panel-bar");
 			el.removeClass("is-bar-ordered");
 			el.removeClass(`is-fold-${spot}`);
 			for (const b of Array.from(el.querySelectorAll<HTMLElement>(`.${HIDDEN}`))) b.removeClass(HIDDEN);

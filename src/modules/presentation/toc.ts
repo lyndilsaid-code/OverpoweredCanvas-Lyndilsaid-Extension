@@ -2,6 +2,7 @@ import { cardCarryHost } from "../../core/card-carry";
 import { levelLayout } from "./level-layout";
 import { canvasModes, numberIn } from "../../core/canvas-modes";
 import { inPanel } from "../../core/panel-leaf";
+import { tableDrop, tableMove } from "../infinite-map/table-edit";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -254,7 +255,11 @@ interface Press {
 	branch?: string;
 	/** …on a cell there that has a grid of its own. */
 	trailCell?: string | null;
+	/** Its card's menu is open: the finger going on closes it and takes the card along. */
+	held?: { menu: Menu | null };
 }
+/** …once it goes this far (px): less is a hand that is not still. */
+const HELD_MOVE = 14;
 
 /** Text sizes offered in the lasso menu (px). */
 /** A long card is not made narrower than this to wrap at the widest row (px). */
@@ -2511,13 +2516,12 @@ export class TocView {
 		this.press = { id: evt.pointerId, type: evt.pointerType, x: evt.clientX, y: evt.clientY, moved: false, target: moving, card: open || up ? null : cell, grip, open, up, title, name: lasso ? null : name, lasso, ...(many ? { many } : {}) };
 		this.clearLongPress();
 		// A long press on a card: its menu (cut, copy, paste, look, delete), with the cells picked.
-		if (cell && !isSep(cell) && this.editable() && (free || this.selecting) && evt.pointerType !== "mouse") {
+		if (cell && !isSep(cell) && !open && !up && this.editable() && evt.pointerType !== "mouse") {
 			const pressed = this.press;
 			this.longPress = this.el.win.setTimeout(() => {
 				this.longPress = 0;
 				if (this.press !== pressed || pressed.moved) return;
-				this.press = null;
-				this.cardMenu(cell, pressed.x, pressed.y);
+				pressed.held = { menu: this.cardMenu(cell, pressed.x, pressed.y) };
 			}, LONG_PRESS_MS);
 		}
 		if (name && free && target.closest(".opc-toc-name")) {
@@ -2548,11 +2552,18 @@ export class TocView {
 		if (this.stroke?.id === evt.pointerId) return this.moveStroke(evt);
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId) return;
-		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < DRAG_START) return;
+		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < (press.held ? HELD_MOVE : DRAG_START)) return;
 		evt.preventDefault();
 		if (!press.moved) {
 			press.moved = true;
 			this.clearLongPress();
+			if (press.held && press.card) {
+				press.held.menu?.hide();
+				press.lasso = false;
+				const picked = [...this.picked].filter((id) => !isSep(id));
+				if (this.picked.has(press.card)) press.many = picked;
+				if (this.el.hasClass("is-free") || cardCarryHost.begin) press.target = { kind: "card", card: press.card };
+			}
 			try {
 				this.el.setPointerCapture(evt.pointerId);
 			} catch {
@@ -2584,7 +2595,7 @@ export class TocView {
 		this.el.removeClass("is-panning");
 		if (this.drag) return this.endDrag();
 		if (press.lasso && press.moved) return this.endLasso();
-		if (press.moved) return;
+		if (press.moved || press.held) return;
 		if (press.trail !== undefined) return this.tapTrail(press.trail, press.trailCell);
 		if (press.branch) {
 			// Dimming: the first tap puts a frame in focus (the others stay, dimmed); a tap on the
@@ -3024,7 +3035,8 @@ export class TocView {
 		if (!hit || !this.sheet.contains(hit)) return this.blockEdgeAt(x, y, moving) ?? this.slotAt(x, y);
 		const own = this.elementOf(moving);
 		if (own && (own === hit || own.contains(hit))) return null;
-		const cell = hit.closest<HTMLElement>(".opc-toc-cell");
+		// (The edge of a group can lie over the last line of the card above it: that card, not the group.)
+		const cell = hit.closest<HTMLElement>(".opc-toc-cell") ?? this.el.doc.elementsFromPoint(x, y).find((e): e is HTMLElement => e.instanceOf(HTMLElement) && e.hasClass("opc-toc-cell") && this.sheet.contains(e)) ?? null;
 		const id = cell?.dataset.id;
 		if (cell && id) {
 			if (moved.has(id)) return null;
@@ -3440,6 +3452,8 @@ export class TocView {
 			};
 		}
 		if (hit.closest(".opc-toc-trail-panel")) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
+		const other = this.otherLevelSpot(x, y);
+		if (other) return other;
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
 		// As for a card moved in the grid: over the middle of a card two icons show, the left half
 		// takes the blocks into its frame, the right half makes a group with it (free layout).
@@ -3462,7 +3476,70 @@ export class TocView {
 				this.dropIcons.hide();
 				return this.dropItems(items, into, drop);
 			},
+			take: (ids) => this.takeCells([...ids], into, drop && "card" in drop && ids.includes(drop.card) ? null : drop),
 			...(into ? { at: { id: into, kind: "child" as const } } : {}),
+		};
+	}
+
+	/**
+	 * Zoom grid: a cell of a grid shown in a card, or of the grid around this one. In its middle the
+	 * cards become its children, at an edge they stand there beside it, in its group (1 Jan: they
+	 * went to the level in hand, at its end).
+	 */
+	private otherLevelSpot(x: number, y: number): ViewSpot | null {
+		const over = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+		const cells = (root: HTMLElement | null) => Array.from(root?.querySelectorAll<HTMLElement>(".opc-toc-cell[data-id]") ?? []).filter((c) => over(c.getBoundingClientRect()));
+		const found = cells(this.zgSubsEl);
+		if (!found.length && !over(this.sheet.getBoundingClientRect())) found.push(...cells(this.zgCtxEl));
+		const area = (c: HTMLElement) => c.getBoundingClientRect().width * c.getBoundingClientRect().height;
+		const cell = found.sort((a, b) => area(a) - area(b))[0];
+		const id = cell?.dataset.id;
+		const node = id && !isSep(id) ? this.canvas.nodes.get(id) : undefined;
+		if (!cell || !id || !node || nodeType(node) === "group") return null;
+		const mother = [...this.canvas.edges.values()].find((e) => e.to.node === node)?.from.node;
+		const r = cell.getBoundingClientRect();
+		const spot = tableDrop(id, { x: r.left, y: r.top, w: r.width, h: r.height }, x, y, mother ? ["top", "bottom", "left", "right"] : []);
+		const inside = spot.side === "in" || !mother;
+		const sign = `is-drop-${spot.side}`;
+		const clear = () => cell.removeClass("is-drop-in", "is-drop-top", "is-drop-bottom", "is-drop-left", "is-drop-right");
+		const settle = (tops: string[]) => tableMove(this.ctx, this.canvas, inside ? id : mother.id, tops, spot, true);
+		return {
+			show: () => {
+				this.guide.hide();
+				this.dropIcons.hide();
+				clear();
+				cell.addClass(sign);
+			},
+			hide: clear,
+			drop: (items) => {
+				clear();
+				const place = noteBlocksHost.place;
+				if (!place) return false;
+				const all: CanvasNodeLike[] = [];
+				mutate(this.ctx, this.canvas, () => {
+					const tops: string[] = [];
+					for (const item of items) {
+						const made = place(this.canvas, item, { kind: "child", node: inside ? node : mother }, { x: node.x, y: node.y });
+						if (!made.length) continue;
+						tops.push(made[0]!.id);
+						all.push(...made);
+						copyCardStyle(this.ctx, node, made[0]!);
+					}
+					if (tops.length) settle(tops);
+				});
+				if (!all.length) return false;
+				this.render(true);
+				this.settleNew(all);
+				this.ctx.events.emit("view-blocks-dropped", this.canvas, "grid", all.length);
+				return true;
+			},
+			take: (ids) => {
+				clear();
+				const moved = pasteClip(this.ctx, this.canvas, { canvas: this.canvas, ids: [...ids], cut: true }, inside ? node : mother, true, null, (cards) => settle(cards.map((c) => c.id)));
+				if (!moved.length) new Notice(this.ctx.t("presentation.toc.lasso.cannotPaste"));
+				this.render(true);
+			},
+			at: inside ? { id, kind: "child" } : { id, kind: "sibling" },
 		};
 	}
 
@@ -4222,12 +4299,12 @@ export class TocView {
 	 * The menu of a card and the cells picked with it: cut, copy, paste next to it or inside it
 	 * (as its children), background, border, text size, font, delete.
 	 */
-	private cardMenu(cell: string, x: number, y: number): void {
-		if (!this.editable()) return;
+	private cardMenu(cell: string, x: number, y: number): Menu | null {
+		if (!this.editable()) return null;
 		const ids = (this.picked.has(cell) ? [...this.picked] : [cell]).filter((id) => !isSep(id) && this.canvas.nodes.has(id));
 		const target = this.canvas.nodes.get(cell);
-		if (!target || !ids.length) return;
-		showCardMenu(
+		if (!target || !ids.length) return null;
+		return showCardMenu(
 			{
 				ctx: this.ctx,
 				canvas: this.canvas,

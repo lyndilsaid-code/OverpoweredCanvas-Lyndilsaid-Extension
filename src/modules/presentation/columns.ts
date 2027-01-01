@@ -1,6 +1,6 @@
 import { cardCarryHost } from "../../core/card-carry";
 import { ZoomInto } from "./zoom-into";
-import { Component, Keymap, Notice, setIcon, type App } from "obsidian";
+import { Component, Keymap, Notice, setIcon, type App, type Menu } from "obsidian";
 import { inPolygon } from "../../geometry/ink";
 import { showCardMenu } from "./card-menu";
 import { autoResizeHost } from "../auto-resize/api";
@@ -108,6 +108,8 @@ export interface ColumnHost {
 
 const TOOL_ICONS: Record<ColumnTool, string> = { ink: "pen-tool", highlight: "highlighter", color: "baseline" };
 const TOOL_LABELS = { ink: "drawing.command", highlight: "textHighlight.button", color: "textHighlight.color.button" } as const;
+/** A card held (its menu open) comes along once the finger goes this far (px): less is a hand that is not still. */
+const HELD_MOVE = 14;
 /** A press held this long without moving opens the card's menu (finger or pen). */
 const LONG_PRESS_MS = 550;
 /** How near a card (screen px) a pen press still draws on it. */
@@ -186,7 +188,7 @@ export class ColumnView {
 	/** Extra vertical shift of each column, from dragging it (px at zoom 1). */
 	private shifts: number[] = [];
 	private pointers = new Map<number, { x: number; y: number }>();
-	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean; carried: string | null; title?: string } | null = null;
+	private press: { id: number; x: number; y: number; column: number; moved: boolean; pinch: boolean; carried: string | null; title?: string; held?: { id: string; menu: Menu | null } } | null = null;
 	private pinch: { dist: number; zoom: number } | null = null;
 	/** The last tap on a card, for a second tap that edits it. */
 	private lastTap = { id: "", at: 0 };
@@ -225,6 +227,8 @@ export class ColumnView {
 	private fit = false;
 	/** The next card opened comes to the middle itself, not its children's grid (a grid's title was tapped). */
 	private aimCard = false;
+	/** Gone back to by the title of its children's grid (1 Jan): that grid is closed, and this card's own level is the grid, until a card is tapped. */
+	private closed = "";
 	/** How each level was last shown, by its mother: once in a line, a card of it tapped leaves it so. */
 	private shownAs = new Map<string, "line" | "grid">();
 	/** The grids, each the Grid mode's own, over the columns. */
@@ -280,7 +284,7 @@ export class ColumnView {
 			tap: (id, twice) => {
 				if (!id) return this.recenter();
 				if (twice) return this.edit(id);
-				if (id === this.last?.current) return this.recenter();
+				if (id === this.last?.current) return this.closed ? this.reopen() : this.recenter();
 				this.host.open(id);
 			},
 			tools: () => this.renderTools(),
@@ -332,8 +336,11 @@ export class ColumnView {
 	// ---------- drawing ----------
 
 	/** `keep`: the same zoom, scroll and dragged columns (the board changed, not the card). */
-	show(columns: Column[], current: string, path: string[], keep = false): void {
-		this.last = { columns, current, path };
+	show(all: Column[], current: string, path: string[], keep = false): void {
+		this.last = { columns: all, current, path };
+		if (this.closed !== current) this.closed = "";
+		const columns = this.closed && all.length > 2 && !all[all.length - 1]!.active ? all.slice(0, -1) : all;
+		const shut = columns !== all;
 		this.editing = null;
 		const way = this.host.options().ways;
 		if (this.shownWay !== null && this.shownWay !== way) {
@@ -410,7 +417,7 @@ export class ColumnView {
 			};
 			const mother = level ? columns[level - 1]!.active : "";
 			let grid: HTMLElement | null = null;
-			if (level && this.isGrid(way, opts.gridSign, mother, column.active, current, level === columns.length - 1)) {
+			if (level && shut ? level === columns.length - 1 : level && this.isGrid(way, opts.gridSign, mother, column.active, current, level === columns.length - 1)) {
 				// Its place among the levels; the grid itself, the Grid mode's own, lies over it.
 				grid = columnEl.createDiv({ cls: "opc-columns-grid", attr: { "data-mother": mother } });
 				gridded.set(mother, grid);
@@ -494,6 +501,18 @@ export class ColumnView {
 		if (!last) return false;
 		// The card in hand has no children: its own level stays as it was shown.
 		return !active || this.shownAs.get(mother) !== "line";
+	}
+
+	/** A card with a level of its own above it: its children's grid can close, its level taking its place. */
+	private closes(id: string): boolean {
+		const at = this.last?.path.indexOf(id) ?? -1;
+		return at > 0;
+	}
+
+	/** The children of the card in hand are shown again. */
+	private reopen(): void {
+		this.closed = "";
+		this.redraw();
 	}
 
 	/** What the small grid of a mother shows: her children, their places and the settings. */
@@ -1526,10 +1545,9 @@ export class ColumnView {
 				if (!press || press.moved || press.pinch) return;
 				const id = this.cardIdAt(at.x, at.y);
 				if (!id) return;
-				// The release that follows is not a tap.
-				this.press = null;
+				// The release that follows is not a tap. Dragged on from here, the menu goes and the card comes along.
 				this.swallowUntil = performance.now() + 600;
-				this.cardMenu(id, at.x, at.y);
+				press.held = { id, menu: this.cardMenu(id, at.x, at.y) };
 			}, LONG_PRESS_MS);
 		}
 		this.press = { id: evt.pointerId, x: evt.clientX, y: evt.clientY, column: inColumn >= 0 ? inColumn : this.columnAtPoint(evt.clientX, evt.clientY), moved: false, pinch: false, carried };
@@ -1557,9 +1575,13 @@ export class ColumnView {
 		}
 		const press = this.press;
 		if (!press || press.id !== evt.pointerId || press.pinch) return;
-		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < TAP_MOVE) return;
+		if (!press.moved && Math.hypot(now.x - press.x, now.y - press.y) < (press.held ? HELD_MOVE : TAP_MOVE)) return;
 		if (!press.moved) {
 			press.moved = true;
+			if (press.held) {
+				press.held.menu?.hide();
+				press.carried = press.held.id;
+			}
 			if (!this.picking && !press.carried) this.fit = false;
 			this.clearLongPress();
 			if (press.carried) this.startCarry(press.carried, now.x, now.y);
@@ -1610,13 +1632,17 @@ export class ColumnView {
 			this.swallowUntil = performance.now() + 300;
 			return;
 		}
-		if (press.moved || press.pinch) {
+		if (press.moved || press.pinch || press.held) {
 			this.swallowUntil = performance.now() + 300;
 			return;
 		}
 		if (press.title && !this.owned()) {
-			// The title of a grid: to the card it belongs to, at the same zoom; its grid stays open.
-			this.aimCard = true;
+			// The title of the last grid: back to the level of the card it belongs to, that is the grid now (1 Jan).
+			// Else (and for the card at the top): to that card, at the same zoom; its grid stays open.
+			const { ways } = this.host.options();
+			const back = (ways === "last" || ways === "next" || ways === "names") && !!this.closes(press.title);
+			this.closed = back ? press.title : "";
+			this.aimCard = !back;
 			if (press.title !== this.last?.current) this.host.open(press.title);
 			else this.redraw();
 			return;
@@ -1722,7 +1748,7 @@ export class ColumnView {
 		if (twice && card.hasClass("is-current") && !this.study) {
 			this.lastTap = { id: "", at: 0 };
 			this.edit(id);
-		} else if (card.hasClass("is-current")) this.recenter();
+		} else if (card.hasClass("is-current")) this.closed ? this.reopen() : this.recenter();
 		else this.host.open(id);
 	}
 
@@ -1892,12 +1918,12 @@ export class ColumnView {
 	 * next to it (as its sibling) or inside it (as its child), background, border, text size,
 	 * font, delete. A cut card takes its branch along.
 	 */
-	private cardMenu(id: string, x: number, y: number): void {
+	private cardMenu(id: string, x: number, y: number): Menu | null {
 		const target = this.canvas.nodes.get(id);
-		if (!target || !this.host.editable()) return;
+		if (!target || !this.host.editable()) return null;
 		this.menuAt = performance.now();
 		const ids = (this.picked.has(id) ? [...this.picked] : [id]).filter((i) => this.canvas.nodes.has(i));
-		showCardMenu(
+		return showCardMenu(
 			{
 				ctx: this.ctx,
 				canvas: this.canvas,
