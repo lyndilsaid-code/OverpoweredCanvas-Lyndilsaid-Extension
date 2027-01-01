@@ -8,8 +8,8 @@
  * link leads to. The window is the paper itself made smaller, over a still picture of the page below:
  * pens, lasso, zoom and bars work in it as everywhere.
  */
-import { MarkdownRenderer, Menu, Notice, setIcon, type App, type Component } from "obsidian";
-import type { InkNote, PaperPattern, Stroke } from "../../data/schema";
+import { MarkdownRenderer, Menu, Notice, setIcon, TFile, type App, type Component } from "obsidian";
+import type { InkNote, PaperPattern, PaperPlace, Stroke } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { ModuleContext } from "../../core/module";
@@ -17,6 +17,7 @@ import { capturePointer, mutate, randomId } from "../shared";
 import { pagesHost } from "../pages/api";
 import { NameModal } from "./marks";
 import { NotePicker } from "./note-picker";
+import { copiedPlace, renamed, signName, signNode, withSign, type SignSpot } from "./place-links";
 import { noteRing, windowBox, wrapLines, type Box } from "./note-shapes";
 
 /** What the notes need of the paper that shows them. */
@@ -44,6 +45,12 @@ export interface NotesHost {
 	ink(on: boolean): boolean;
 	/** Board units per screen pixel where the view is, for a new note's size. */
 	unit(): number;
+	/** Goes to a place of this canvas; `keep`: at the zoom of now. */
+	goPlace(place: PaperPlace, keep: boolean): void;
+	/** Goes to a place of another note: opens it there. */
+	goElsewhere(link: string, place: PaperPlace, keep: boolean): void;
+	/** The canvas of a note that is open somewhere. */
+	canvasOf(path: string): CanvasLike | null;
 }
 
 interface Entry {
@@ -171,6 +178,49 @@ export class PaperNotes {
 		});
 	}
 
+	/**
+	 * A link to the place copied last, at a spot of this paper (or on lassoed strokes). `here`: this spot
+	 * as a place, for the way back, which is made too unless `both` is false.
+	 */
+	async pastePlace(spot: SignSpot, here: PaperPlace, both: boolean, ink?: Set<string>): Promise<void> {
+		const { app, canvas, ctx } = this.host;
+		const from = copiedPlace.now;
+		const own = canvas.view.file;
+		if (!from || !own || this.host.locked()) return;
+		const same = from.path === own.path;
+		const [id, back] = [randomId(), randomId()];
+		const file = app.vault.getAbstractFileByPath(from.path);
+		if (!same && !(file instanceof TFile)) return void new Notice(this.t("infinitePaper.place.gone"));
+		const linkTo = (to: TFile, in_: string) => `[[${app.metadataCache.fileToLinktext(to, in_, true)}]]`;
+		const label = this.t("infinitePaper.place.name");
+		const sign = signNode(id, spot, same ? label : linkTo(file as TFile, own.path), { link: true, place: from.place, ...(both ? { twin: back } : {}), ...(ink?.size ? { ink: [...ink] } : {}) });
+		const other = both ? signNode(back, from.spot, same ? label : linkTo(own, from.path), { link: true, place: here, twin: id }, from.used) : null;
+		// The far end first: when its note cannot be written, nothing is made.
+		const open = same ? null : this.host.canvasOf(from.path);
+		if (other && !same) {
+			if (open) {
+				if (open.readonly) return void new Notice(this.t("infinitePaper.place.gone"));
+				mutate(ctx, open, () => open.importData({ nodes: [other as never], edges: [] }, false));
+			} else {
+				let ok = true;
+				try {
+					await app.vault.process(file as TFile, (text) => {
+						const next = withSign(text, other);
+						ok = next !== null;
+						return next ?? text;
+					});
+				} catch {
+					ok = false;
+				}
+				if (!ok) return void new Notice(this.t("infinitePaper.place.gone"));
+			}
+		}
+		if (both) from.used++;
+		mutate(ctx, canvas, () => canvas.importData({ nodes: [sign, ...(other && same ? [other] : [])] as never[], edges: [] }, false));
+		this.host.changed();
+		new Notice(this.t(both ? "infinitePaper.place.both" : "infinitePaper.place.one"));
+	}
+
 	private choose(done: (text: string, name: string) => void): void {
 		const { app, canvas } = this.host;
 		const own = canvas.view.file;
@@ -181,7 +231,9 @@ export class PaperNotes {
 	/** The note a link cloud leads to, as its card writes it. */
 	private target(node: CanvasNodeLike | undefined): { link: string; name: string } | null {
 		const link = /\[\[([^\]|#]+)/.exec(node?.text ?? "")?.[1]?.trim();
-		return link ? { link, name: (link.split("/").pop() ?? link).replace(/\.(canvas|md)$/, "") } : null;
+		const name = signName(node?.text ?? "");
+		if (link) return { link, name };
+		return this.noteOf(node)?.place ? { link: "", name: name || this.t("infinitePaper.place.name") } : null;
 	}
 
 	// ---------- the clouds and the rings ----------
@@ -201,9 +253,8 @@ export class PaperNotes {
 		for (const { node, note } of notes) {
 			const ink = boxes.get(node.id);
 			const card = this.host.cardBox(node);
-			const zoom = card.h / Math.max(1e-300, node.height);
 			// The sign's round icon is 0.64 of its card: as big as it was made, at this zoom.
-			const natural = node.height * 0.64 * zoom;
+			const natural = card.h * 0.64;
 			// Too far out to read what it is on: out of the way.
 			if (natural < 7 || (ink && Math.max(ink.w, ink.h) < 12)) continue;
 			const size = Math.min(CLOUD.max, Math.max(CLOUD.min, natural));
@@ -281,7 +332,7 @@ export class PaperNotes {
 		el.dataset.name = sig;
 		el.setAttribute("aria-label", this.t("infinitePaper.noteLink.open", { name }));
 		el.addClass("is-link");
-		setIcon(el, "file-symlink");
+		setIcon(el, this.noteOf(node)?.place ? "map-pin" : "file-symlink");
 		if (shown) el.createSpan({ cls: "opc-note-name", text: name });
 	}
 
@@ -361,7 +412,17 @@ export class PaperNotes {
 	/** The ring, the name, delete: in the cloud's menu and the window's settings. */
 	private settingsItems(menu: Menu, id: string, note: InkNote): void {
 		if (note.ink) menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.ring")).setIcon("circle-dashed").setChecked(note.ring !== false).onClick(() => this.change(id, { ring: note.ring === false ? undefined : false })));
-		if (note.link) menu.addItem((i) => i.setTitle(this.t("infinitePaper.noteLink.change")).setIcon("pencil").onClick(() => this.choose((text) => {
+		if (note.place) {
+			menu.addItem((i) => i.setTitle(this.t("infinitePaper.place.keepZoom")).setIcon("zoom-in").setChecked(!!note.keepZoom).onClick(() => this.change(id, { keepZoom: note.keepZoom ? undefined : true })));
+			menu.addItem((i) => i.setTitle(this.t("infinitePaper.place.rename")).setIcon("pencil").onClick(() => {
+				const node = this.host.canvas.nodes.get(id);
+				new NameModal(this.host.app, this.t("infinitePaper.place.rename"), this.t("infinitePaper.marks.name"), signName(node?.text ?? ""), this.t("infinitePaper.marks.ok"), (name) => {
+					if (!node) return;
+					mutate(this.host.ctx, this.host.canvas, () => node.setData({ ...node.getData(), text: renamed(node.text ?? "", name) } as never));
+					this.host.changed();
+				}).open();
+			}));
+		} else if (note.link) menu.addItem((i) => i.setTitle(this.t("infinitePaper.noteLink.change")).setIcon("pencil").onClick(() => this.choose((text) => {
 			const node = this.host.canvas.nodes.get(id);
 			if (!node) return;
 			mutate(this.host.ctx, this.host.canvas, () => node.setData({ ...node.getData(), text } as never));
@@ -439,7 +500,11 @@ export class PaperNotes {
 		const node = this.host.canvas.nodes.get(id);
 		if (this.noteOf(node)?.link) {
 			const to = this.target(node);
-			if (to) void this.host.app.workspace.openLinkText(to.link, this.host.canvas.view.file?.path ?? "", "tab");
+			const { place, keepZoom } = this.noteOf(node)!;
+			if (to && place) {
+				if (to.link) this.host.goElsewhere(to.link, place, !!keepZoom);
+				else this.host.goPlace(place, !!keepZoom);
+			} else if (to) void this.host.app.workspace.openLinkText(to.link, this.host.canvas.view.file?.path ?? "", "tab");
 			return;
 		}
 		const pages = pagesHost.api;

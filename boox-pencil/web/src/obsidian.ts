@@ -296,11 +296,20 @@ export class Menu extends Component {
 	private readonly back = createDiv({ cls: "menu-back" });
 	private hidden: (() => unknown)[] = [];
 	parent: Menu | null = null;
+	/** Something was pressed since it opened. */
+	private pressed = false;
 	constructor() {
 		super();
 		this.back.addEventListener("pointerdown", (e) => {
+			this.pressed = true;
 			if (e.target === this.back) this.hide();
 		});
+		// A menu opened by a long press near the bottom comes up under the finger: lifting it chooses nothing.
+		this.back.addEventListener("click", (e) => {
+			if (this.pressed || e.detail === 0) return;
+			e.stopPropagation();
+			e.preventDefault();
+		}, true);
 		this.back.addEventListener("contextmenu", (e) => e.preventDefault());
 		this.back.appendChild(this.dom);
 	}
@@ -326,6 +335,7 @@ export class Menu extends Component {
 	showAtPosition(at: { x: number; y: number }): this {
 		if (!this.items.length) return this;
 		this.dom.replaceChildren(...this.items.map((i) => i.dom));
+		this.pressed = false;
 		cover(this.back);
 		const { width, height } = this.dom.getBoundingClientRect();
 		this.dom.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - width - 4))}px`;

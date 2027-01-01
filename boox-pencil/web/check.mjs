@@ -419,6 +419,35 @@ await step("handwriting is read, searched with the rest, and corrected", async (
 	return lines > 0 && read > 0 && found["vena cava"] === 1 && found.anatomia === 1 && !found.zzzz && kept.inkData === "esame di anatomia" && kept.inkWords.some((w) => w.own && w.text === "vena cava") ? "" : JSON.stringify({ lines, read, found, kept: kept.inkWords, data: kept.inkData });
 });
 
+await step("with the pen in use a held finger copies and pastes a link to a place, which leads there", async () => {
+	const held = async (x, y, item) => {
+		await page.waitForTimeout(1000); // one long press at a time
+		await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+		await page.waitForTimeout(750);
+		await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+		if (shots) await page.screenshot({ path: join(shots, "place-held.png") });
+		await page.locator(".menu .menu-item", { hasText: item }).first().click({ timeout: 4000 });
+		await page.waitForTimeout(500);
+	};
+	const signs = async () => (await data()).nodes.filter((n) => n["x-opc"]?.inkNote?.place);
+	await held(300, 300, "Copy a link to this place");
+	await held(420, 560, "Paste the link here:");
+	const two = await signs();
+	if (shots) await page.screenshot({ path: join(shots, "place-links.png") });
+	const paired = two.length === 2 && two[0]["x-opc"].inkNote.twin === two[1].id && two[1]["x-opc"].inkNote.twin === two[0].id;
+	// Tapped: it goes to the other end. Then both away, one from its menu.
+	await page.locator(".opc-note-cloud.is-link").last().click();
+	await page.waitForTimeout(900);
+	const at = await camera();
+	const ends = two.map((n) => n["x-opc"].inkNote.place);
+	const came = ends.some((e) => Math.abs(e.cx - at.cx) < 1 && Math.abs(e.cy - at.cy) < 1 && Math.abs(e.z / at.z - 1) < 0.01);
+	for (let i = 0; i < 2; i++) {
+		await page.evaluate((id) => { const c = window.appTest.view.canvas; c.removeNode(c.nodes.get(id)); c.requestSave(); }, two[i]?.id);
+	}
+	await page.waitForTimeout(400);
+	return paired && came ? "" : JSON.stringify({ n: two.length, came, at, ends });
+});
+
 await step("two taps of a finger turn handwriting into typed words, and the menu puts it back", async () => {
 	const all = async () => (await data()).nodes.flatMap((n) => n["x-opc"]?.strokes ?? []);
 	const before = (await all()).length;

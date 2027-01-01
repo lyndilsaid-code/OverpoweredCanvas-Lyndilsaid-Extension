@@ -174,6 +174,7 @@ interface OpcNode {
   cardFrame?: string;                     // a card placed deep in the Infinite paper: its nested frame (as inkFrame); the node box is approximate
   cardPos?: [number, number];             // with cardFrame: its top-left corner IN that frame
   cardAt?: [number, number];              // with cardFrame: the node's corner when cardPos was stored (moved on the board since: moves by as much)
+  cardSize?: [number, number, number, number]; // with cardFrame: exact width and height there, and the (rounded) board size they had
   inkAt?: [number, number];               // with inkFrame: the node's corner when the ink was stored (a node moved on the board moves its ink by as much)
   guide?: { axis: "h" | "v"; angle?: number; width: number };  // only on kind: "guide"; angle 0–180°, clockwise
   layer?: string;                         // layer id; absent or unknown = bottom layer
@@ -254,6 +255,10 @@ changed) and `locked` on any node.
 line of the words' box (so every tool moves and scales it as a stroke), `typed.was` keeps the handwriting and `typed.at` the box it
 belongs to; putting it back fits the handwriting to the box as it is now. A stroke with `neat` was straightened: `neat` is
 the way back to how it was written. Readers that know neither still see strokes.
+
+**Links to a place:** the sign of a link is a text card with `inkNote: { link: true, place: { cx, cy, z, f?, page? }, keepZoom?, twin? }`.
+Its text links to the other note (`[[note]]`, or `[[note|name]]` once renamed); with no link in it, the place is in the same canvas.
+`twin` is the id of the card at the other end; `keepZoom` arrives at the zoom of the moment instead of `place.z`.
 
 **Decision on stroke storage:** strokes live on ink carrier nodes, not on the root. Carriers
 take part in z-order, culling, copy/paste, selection and undo like any card. By default every

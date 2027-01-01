@@ -320,6 +320,16 @@ export interface OpcRoot {
 	schema?: SchemaShape[];
 }
 
+/** A point of the Infinite paper and the zoom it is seen at. */
+export interface PaperPlace {
+	cx: number;
+	cy: number;
+	z: number;
+	/** The nested frame that cx, cy and z are in; absent: the board. */
+	f?: string;
+	page?: string;
+}
+
 export interface PaperMark {
 	id: string;
 	name: string;
@@ -586,6 +596,12 @@ export interface InkNote {
 	paper?: PaperPattern;
 	/** No note of its own: a link to another note of the vault, the one in the card's text ("[[Name]]"). */
 	link?: boolean;
+	/** With `link`: the place it leads to, in that note, or in this one when the card's text links to none. */
+	place?: PaperPlace;
+	/** With `place`: arrives at the zoom of the moment, not at the one kept. */
+	keepZoom?: boolean;
+	/** With `place`: the card of the link's other end (in its own note). */
+	twin?: string;
 }
 
 export interface OpcNode {
@@ -707,6 +723,8 @@ export interface OpcNode {
 	cardFrame?: string;
 	cardPos?: Point;
 	cardAt?: Point;
+	/** Its exact size in `cardFrame`, and the board size it had then (the board rounds: deep down that is 0). */
+	cardSize?: [width: number, height: number, boardWidth: number, boardHeight: number];
 	/**
 	 * A card made deep in the Infinite paper's zoom: board units per unit of its content (text
 	 * size, padding). The card's box is its real size on the board; its content is drawn this much

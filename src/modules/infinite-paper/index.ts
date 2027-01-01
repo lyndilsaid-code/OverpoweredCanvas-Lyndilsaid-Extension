@@ -283,6 +283,10 @@ export const infinitePaperModule = defineModule<Settings>({
 		const fonts = () => infinitePaperHost.refreshAll?.();
 		onTypedFonts.add(fonts);
 		ctx.register(() => void onTypedFonts.delete(fonts));
+		infinitePaperHost.openOn = (canvas) => {
+			if (!papers.has(canvas)) open(canvas);
+			return papers.get(canvas) ?? null;
+		};
 		infinitePaperHost.zoomInto = (canvas, id, rect, back) => {
 			const node = canvas.nodes.get(id);
 			if (!node) return false;
@@ -301,6 +305,7 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
 			delete infinitePaperHost.refreshAll;
+			delete infinitePaperHost.openOn;
 			delete infinitePaperHost.zoomInto;
 			delete infinitePaperHost.pinchOver;
 		});

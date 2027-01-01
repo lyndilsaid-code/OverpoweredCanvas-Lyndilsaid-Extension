@@ -1004,6 +1004,20 @@ const infinitePaper: TutorialDefinition = {
 				window.setTimeout(() => inkWordsHost.api?.typeAs(rt.canvas, new Set(strokes.map((s) => s.id)), ["noon"]), 700);
 			},
 		},
+		{
+			title: "tut.ipaper.place.title",
+			body: "tut.ipaper.place.body",
+			task: "tut.ipaper.place.task",
+			touch: "tut.ipaper.place.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.inkNote?.place),
+			demo: (rt) => {
+				const paper = infinitePaperHost.paper?.(rt.canvas);
+				const r = document.querySelector(".opc-infinite-paper")?.getBoundingClientRect();
+				if (!paper || !r) return;
+				paper.copyPlace(r.left + r.width * 0.3, r.top + r.height * 0.35);
+				window.setTimeout(() => paper.pastePlace(r.left + r.width * 0.65, r.top + r.height * 0.6), 900);
+			},
+		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };

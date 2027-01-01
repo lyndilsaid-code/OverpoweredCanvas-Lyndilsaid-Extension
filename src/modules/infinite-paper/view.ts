@@ -26,6 +26,7 @@ import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
 import { PaperNotes } from "./notes";
+import { arrive, copiedPlace, type SignSpot } from "./place-links";
 import { noteGraphHost } from "../note-graph/api";
 import { inkWordsHost } from "../ink-words/api";
 import type { ModuleContext } from "../../core/module";
@@ -39,7 +40,7 @@ import { colorAt } from "../node-borders";
 import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, randomId } from "../shared";
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
-import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
+import type { OpcNode, PageInfo, PaperPlace, Stroke } from "../../data/schema";
 import { cardSpots, linkArrowsHost, type CardSpots } from "../../core/arrow-ends";
 import { logError, logTrace, noteSpan, timed } from "../../core/log";
 import type { CardLook } from "./render";
@@ -794,13 +795,23 @@ export class InfinitePaper {
 
 	/** A drawing as drawn here. Ink drawn deep: in its own frame, its box from its strokes (the card's is only approximate). */
 	/** Where a card is: on the board, or exactly in the nested frame it was placed in deep in the paper. */
-	static cardPlace(n: { x: number; y: number; width: number; height: number }, extra: Pick<OpcNode, "cardFrame" | "cardPos" | "cardAt">): { x: number; y: number; w: number; h: number; f?: string } {
+	static cardPlace(n: { x: number; y: number; width: number; height: number }, extra: Pick<OpcNode, "cardFrame" | "cardPos" | "cardAt" | "cardSize">): { x: number; y: number; w: number; h: number; f?: string } {
 		const f = extra.cardFrame;
 		const pos = extra.cardPos;
 		if (!f || !pos) return { x: n.x, y: n.y, w: n.width, h: n.height };
 		const per = scaleBetween("", f);
 		const at = extra.cardAt;
-		return { x: pos[0] + (at ? (n.x - at[0]) * per : 0), y: pos[1] + (at ? (n.y - at[1]) * per : 0), w: n.width * per, h: n.height * per, f };
+		// The board keeps whole numbers (loading and undo round them): that alone is no move and no resize.
+		const moved = (now: number, was: number) => (now === Math.round(was) ? 0 : (now - was) * per);
+		const size = extra.cardSize;
+		const same = (now: number, was: number) => now === was || now === Math.round(was);
+		return {
+			x: pos[0] + (at ? moved(n.x, at[0]) : 0),
+			y: pos[1] + (at ? moved(n.y, at[1]) : 0),
+			w: size && same(n.width, size[2]) ? size[0] : n.width * per,
+			h: size && same(n.height, size[3]) ? size[1] : n.height * per,
+			f,
+		};
 	}
 
 	/**
@@ -815,8 +826,8 @@ export class InfinitePaper {
 		const height = box.h * s;
 		if (n.x !== r.x || n.y !== r.y || n.width !== width || n.height !== height) n.moveAndResize({ x: r.x, y: r.y, width, height });
 		const data = this.ctx.data.node(n);
-		if (f) data.set({ cardFrame: f, cardPos: [box.x, box.y], cardAt: [n.x, n.y] });
-		else if (data.get().cardFrame) data.set({ cardFrame: undefined, cardPos: undefined, cardAt: undefined });
+		if (f) data.set({ cardFrame: f, cardPos: [box.x, box.y], cardAt: [n.x, n.y], cardSize: [box.w, box.h, n.width, n.height] });
+		else if (data.get().cardFrame) data.set({ cardFrame: undefined, cardPos: undefined, cardAt: undefined, cardSize: undefined });
 	}
 
 	/** A card's box in frame `f` ("" = the board), exact when the card was placed deep. */
@@ -2244,7 +2255,7 @@ export class InfinitePaper {
 		const kidId = randomId();
 		const data = src.getData() as unknown as Record<string, unknown>;
 		const look = { ...((data["x-opc"] as Record<string, unknown> | undefined) ?? {}) };
-		for (const key of ["cardFrame", "cardPos", "cardAt", "collapsed", "anchor", "page", "linkSign", "paperCard", "ghostOf", "locked", "layer"]) delete look[key];
+		for (const key of ["cardFrame", "cardPos", "cardAt", "cardSize", "collapsed", "anchor", "page", "linkSign", "paperCard", "ghostOf", "locked", "layer"]) delete look[key];
 		const round = (v: number) => (k >= 1 ? Math.round(v) : v);
 		let made: CanvasNodeLike | null = null;
 		const pages = pagesHost.api;
@@ -2309,7 +2320,7 @@ export class InfinitePaper {
 		const kidId = randomId();
 		const data = src.getData() as unknown as Record<string, unknown>;
 		const look = { ...((data["x-opc"] as Record<string, unknown> | undefined) ?? {}) };
-		for (const key of ["cardFrame", "cardPos", "cardAt", "collapsed", "anchor", "page", "linkSign", "paperCard", "ghostOf", "locked", "layer"]) delete look[key];
+		for (const key of ["cardFrame", "cardPos", "cardAt", "cardSize", "collapsed", "anchor", "page", "linkSign", "paperCard", "ghostOf", "locked", "layer"]) delete look[key];
 		let made: CanvasNodeLike | null = null;
 		const pages = pagesHost.api;
 		mutate(this.ctx, this.canvas, () => {
@@ -2408,6 +2419,12 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.note.here")).setIcon("message-circle-plus").onClick(() => this.stickyAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.noteLink.here")).setIcon("file-symlink").onClick(() => this.stickyAt(clientX, clientY, true)));
+		}
+		menu.addItem((i) => i.setTitle(t("infinitePaper.place.copy")).setIcon("map-pin").onClick(() => this.copyPlace(clientX, clientY)));
+		const copied = copiedPlace.now;
+		if (copied && !this.locked) {
+			menu.addItem((i) => i.setTitle(t("infinitePaper.place.paste", { name: copied.name })).setIcon("clipboard-paste").onClick(() => this.pastePlace(clientX, clientY)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.place.pasteOne")).setIcon("arrow-right-from-line").onClick(() => this.pastePlace(clientX, clientY, false)));
 		}
 		if (this.sheets.length) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.turnSheet(1)));
@@ -2955,7 +2972,9 @@ export class InfinitePaper {
 					}
 				}
 			}
-			if ((e.pointerType !== "pen" || !this.inking) && !finger)
+			// With a pen in use a held finger still opens the menu of an empty spot: its only way to what the menu
+			// holds (1 Jan). Palms never get here (the pen tools' guard), and cards stay out of a finger's reach.
+			if ((e.pointerType !== "pen" || !this.inking) && !(finger && this.anyCardAt(x, y)))
 				press.timer = this.el.win.setTimeout(() => {
 					if (this.press !== press || press.moved || this.pointers.size !== 1) return;
 					press.long = true;
@@ -5725,6 +5744,18 @@ export class InfinitePaper {
 		}
 		if (ink.length && pagesHost.api) button("message-circle-plus", t("infinitePaper.note.add"), () => this.annotateSelection());
 		if (ink.length) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.annotateSelection(true));
+		const copied = copiedPlace.now;
+		if (ink.length && copied)
+			button("map-pin", t("infinitePaper.place.paste", { name: copied.name }), () => {
+				const ids = new Set<string>();
+				for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
+				const box = this.inkSelBox();
+				const r = this.el.getBoundingClientRect();
+				if (!box) return;
+				this.select([]);
+				if (this.lassoOn) this.toggleLasso();
+				this.pastePlace(box.x + box.w / 2 + r.left, box.y + box.h / 2 + r.top, true, ids);
+			});
 		if (ink.length && inkWordsHost.api)
 			button("captions", t("inkWords.write"), () => {
 				const ids = new Set<string>();
@@ -6124,7 +6155,64 @@ export class InfinitePaper {
 				return was;
 			},
 			unit: () => 1 / InfinitePaper.zoomIn(this.cam, ""),
+			goPlace: (place, keep) => this.goPlace(place, keep),
+			goElsewhere: (link, place, keep) => void this.goElsewhere(link, place, keep),
+			canvasOf: (path) => this.ctx.canvases().find((c) => c.view.file?.path === path) ?? null,
 		};
+	}
+
+	/** Flies to a place a link leads to. */
+	goPlace(place: PaperPlace, keep: boolean): void {
+		this.goMark(arrive(place, keep, InfinitePaper.zoomIn(this.cam, place.f ?? "")));
+	}
+
+	private async goElsewhere(link: string, place: PaperPlace, keep: boolean): Promise<void> {
+		const from = this.canvas.view.file?.path ?? "";
+		const file = this.app.metadataCache.getFirstLinkpathDest(link, from);
+		const zoom = InfinitePaper.zoomIn(this.cam, place.f ?? "");
+		const ctx = this.ctx;
+		await this.app.workspace.openLinkText(link, from, "tab");
+		if (!file) return;
+		// The note and its paper come up a moment later.
+		for (let i = 0; i < 30; i++) {
+			await new Promise((r) => window.setTimeout(r, 100));
+			const canvas = ctx.activeCanvas();
+			if (i < 3 || canvas?.view.file?.path !== file.path) continue;
+			let paper = infinitePaperHost.paper?.(canvas);
+			if (!paper && i > 8) paper = infinitePaperHost.openOn?.(canvas) ?? null;
+			if (!paper) continue;
+			paper.goMark(arrive(place, keep, zoom));
+			return;
+		}
+	}
+
+	/** A point of the screen as a place, and where a link's sign stands there. */
+	private placeAt(clientX: number, clientY: number): { place: PaperPlace; spot: SignSpot } {
+		const f = this.cam.f ?? "";
+		const p = this.toLocal(clientX, clientY);
+		const page = this.page ? { page: this.page } : {};
+		const k = 1 / this.cam.z;
+		const [w, h] = [200 * k, 44 * k];
+		const [x, y] = [p.x - h * 0.32, p.y - h / 2];
+		const at = f ? convert(f, x, y, "") : { x, y };
+		const s = scaleBetween(f, "");
+		return {
+			place: { ...(f ? { f } : {}), cx: p.x, cy: p.y, z: this.cam.z, ...page },
+			spot: { x: at.x, y: at.y, width: w * s, height: h * s, extra: { ...page, ...(f ? { cardFrame: f, cardPos: [x, y], cardAt: [at.x, at.y], cardSize: [w, h, w * s, h * s] } : {}) } },
+		};
+	}
+
+	/** Keeps a point and the zoom of now, to paste a link to it somewhere else. */
+	copyPlace(clientX: number, clientY: number): void {
+		const file = this.canvas.view.file;
+		if (!file) return;
+		copiedPlace.now = { path: file.path, name: file.basename, ...this.placeAt(clientX, clientY), used: 0 };
+		new Notice(this.ctx.t("infinitePaper.place.copied"));
+	}
+
+	pastePlace(clientX: number, clientY: number, both = true, ink?: Set<string>): void {
+		const { place, spot } = this.placeAt(clientX, clientY);
+		void this.notes.pastePlace(spot, place, both, ink);
 	}
 
 	/** A note on the lassoed strokes. */
