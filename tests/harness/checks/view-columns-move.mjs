@@ -10,13 +10,13 @@ export async function run(page, h) {
 	const box = (id) => page.evaluate((id) => { const r = document.querySelector(`.opc-columns-card[data-id="${id}"]`)?.getBoundingClientRect(); return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; }, id);
 	const mothers = () => page.evaluate(() => Object.fromEntries([...window.canvasRef.edges.values()].map((e) => [e.to.node.id, e.from.node.id])));
 	const now = () => page.evaluate(() => document.querySelector(".opc-columns .is-current")?.dataset.id);
-	const lit = () => page.evaluate(() => ({ on: document.querySelector(".opc-columns-drop")?.dataset.id, mother: document.querySelector(".is-drop-mother")?.dataset.id, says: document.querySelector(".opc-columns-ghost-to")?.textContent, hot: document.querySelector(".opc-columns-zone.is-hot")?.className ?? "" }));
+	const lit = () => page.evaluate(() => ({ on: document.querySelector(".opc-columns-drop")?.dataset.id, mother: document.querySelector(".is-drop-mother")?.dataset.id, says: document.querySelector(".opc-columns-ghost-to")?.textContent, hot: document.querySelector(".opc-place")?.dataset.place ?? "" }));
 	const pick = async (id) => { const b = await box(id); await page.mouse.move(b.x + b.w / 2, b.y + b.h / 2); await page.mouse.down(); await page.mouse.move(b.x + b.w / 2 + 12, b.y + b.h / 2 + 4, { steps: 3 }); };
 	await page.addStyleTag({ content: ":root{--size-2-1:2px;--size-2-2:4px;--size-2-3:6px;--size-4-2:8px;--size-4-3:12px;--size-4-4:16px}" });
 	for (const vertical of [false, true]) for (const way of ["line", "last"]) {
 		const at = `${vertical ? "rows" : "columns"}, ${way}`;
 		// The corner of a card for each kind of drop.
-		const spot = (b, kind) => ((kind === "child") !== vertical ? [b.x + b.w - 20, b.y + 8] : [b.x + 20, b.y + b.h - 8]);
+		const spot = (b, kind) => (kind === "child" ? [b.x + b.w * 0.4, b.y + b.h / 2] : vertical ? [b.x + b.w - 8, b.y + b.h / 2] : [b.x + 20, b.y + b.h - 6]);
 		await h.board([]);
 		await page.evaluate(([n, e, vertical, way]) => {
 			document.querySelectorAll(".opc-columns, .opc-paper").forEach((x) => x.remove());
@@ -51,7 +51,7 @@ export async function run(page, h) {
 		await h.wait(80);
 		const l = await lit();
 		await shot(`mv-${vertical ? "down" : "across"}-${way}`);
-		if (l.on !== "c" || l.mother !== "n" || !l.hot.includes("is-sibling") || !l.says.includes("Card c") || !l.says.includes("Card n")) return `${at}: over a child of the other family: ${JSON.stringify(l)}`;
+		if (l.on !== "c" || l.mother !== "n" || l.hot !== (vertical ? "right" : "bottom") || !l.says.includes("Card c") || !l.says.includes("Card n")) return `${at}: over a child of the other family: ${JSON.stringify(l)}`;
 		await page.mouse.up();
 		await h.wait(600);
 		let m = await mothers();
@@ -75,12 +75,12 @@ export async function run(page, h) {
 		const d = await box("d");
 		await page.mouse.move(...spot(d, "child"), { steps: 5 });
 		await h.wait(80);
-		if (!(await lit()).hot.includes("is-child")) return `${at}: the child's place is not lit: ${JSON.stringify(await lit())}`;
+		if ((await lit()).hot !== "in") return `${at}: the child's place is not lit: ${JSON.stringify(await lit())}`;
 		await page.mouse.up();
 		await h.wait(500);
 		m = await mothers();
 		if (m.b !== "d" || m.x !== "b") return `${at}: not a child of d: ${JSON.stringify(m)}`;
-		if (await page.evaluate(() => document.querySelectorAll(".opc-columns-ghost, .opc-columns-zones, .is-carried, .is-drop-mother").length)) return `${at}: signs of the drag stay`;
+		if (await page.evaluate(() => document.querySelectorAll(".opc-columns-ghost, .opc-place, .is-carried, .is-drop-mother").length)) return `${at}: signs of the drag stay`;
 	}
 	return "";
 }

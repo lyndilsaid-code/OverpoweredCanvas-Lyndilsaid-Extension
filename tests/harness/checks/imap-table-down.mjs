@@ -92,7 +92,7 @@ export async function run(page, h) {
 		await h.wait(450);
 		await page.mouse.move(b.x + b.w * u, b.y + b.h * v, { steps: 6 });
 		await h.wait(80);
-		const side = await page.evaluate(() => document.querySelector(".opc-imap-table-bar")?.dataset.side ?? "in");
+		const side = await page.evaluate(() => document.querySelector(".opc-place")?.dataset.place ?? "none");
 		await page.mouse.up();
 		await h.wait(700);
 		return side;

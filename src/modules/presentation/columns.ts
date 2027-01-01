@@ -17,7 +17,8 @@ import { plainTitle } from "../../ui/title-text";
 import { gridOptionsHost } from "./api";
 import { COLUMN_WAYS, ColumnGrids, SmallGrids, EXTRA_WAYS, threes, WAY_ICONS, type ColumnWay } from "./column-grid";
 import { ColumnStudy } from "./column-study";
-import { DropZones, dropKind, type DropKind } from "./column-drop";
+import { cardBeside, DropZones, dropPlace, inSmallGrid, smallCellAt } from "./column-drop";
+import type { Place } from "../../ui/place-signs";
 import { studyHost } from "./study-host";
 import { columnClips, columnPositions, fitBox, keepZoom, zoomAround, type Box, type View } from "./column-layout";
 
@@ -92,8 +93,8 @@ export interface ColumnHost {
 	outline(near: string, start: string | null): string[];
 	/** The roots of that map and their children. */
 	branches(near: string): string[];
-	/** Cards moved with their branches: under `target`, or right after it. False: that can't be. */
-	move(ids: string[], target: string, kind: DropKind): boolean;
+	/** Cards moved with their branches: under `target`, beside it, or in a group with it. `grid`: on its cell in a small grid. False: that can't be. */
+	move(ids: string[], target: string, place: Place, grid: boolean): boolean;
 	/** The cards under `id`, at any depth. */
 	below(id: string): string[];
 	/** One of the view's own options was changed in its bar. */
@@ -247,7 +248,7 @@ export class ColumnView {
 	private study: ColumnStudy | null = null;
 	/** Moving is on: a card dragged goes elsewhere in the map. */
 	private moving = false;
-	private carry: { away?: boolean; ids: string[]; under: Set<string>; from: string; ghost: HTMLElement; x: number; y: number; over: string; timer: number; frame: number; still: { x: number; y: number } | null; spot: { id: string; kind: DropKind } | null } | null = null;
+	private carry: { away?: boolean; ids: string[]; under: Set<string>; from: string; ghost: HTMLElement; x: number; y: number; over: string; timer: number; frame: number; still: { x: number; y: number } | null; spot: { id: string; kind: Place; grid: boolean } | null } | null = null;
 	private readonly zones = new DropZones((k) => this.ctx.t(k));
 	/** Size of each level along the way down, as last measured (top to bottom only). */
 	private actualLevels = false;
@@ -719,6 +720,17 @@ export class ColumnView {
 		return hit && this.el.contains(hit) ? hit.closest<HTMLElement>(".opc-columns-card") : null;
 	}
 
+	/** The card something held at a point would be dropped by: the one there, or the nearest of the line in the room between two. */
+	dropCardAt(x: number, y: number): HTMLElement | null {
+		if (!this.el.contains(this.el.doc.elementFromPoint(x, y))) return null;
+		// (The "+" at a card's edges lies over the cards beside it.)
+		const hit = this.el.doc.elementsFromPoint(x, y).find((e) => !e.closest("button"));
+		if (!hit || !this.el.contains(hit)) return null;
+		const small = hit.closest<HTMLElement>(".opc-columns-small");
+		if (small) return smallCellAt(small, x, y);
+		return hit.closest<HTMLElement>(".opc-columns-card") ?? (hit.closest(".opc-toc") ? null : cardBeside(this.el, this.vertical, x, y));
+	}
+
 	private startCarry(id: string, x: number, y: number): void {
 		const all = this.picked.has(id) ? [id, ...[...this.picked].filter((i) => i !== id)] : [id];
 		const there = all.filter((i) => this.canvas.nodes.has(i));
@@ -789,7 +801,7 @@ export class ColumnView {
 	private aimCarry(): void {
 		const c = this.carry;
 		if (!c) return;
-		const card = this.cardElAt(c.x, c.y);
+		const card = this.dropCardAt(c.x, c.y);
 		const id = card?.dataset.id ?? "";
 		const node = this.canvas.nodes.get(id);
 		const able = !!card && !!node && !c.under.has(id) && nodeType(node) !== "group";
@@ -818,11 +830,11 @@ export class ColumnView {
 			return;
 		}
 		const mother = this.host.parentOf(id);
-		const kind = mother ? dropKind(card.getBoundingClientRect(), this.vertical, c.x, c.y) : "child";
-		c.spot = { id, kind };
-		this.zones.show(card, this.vertical, !!mother, kind);
-		if (kind === "sibling" && mother) this.cardEl(mother)?.addClass("is-drop-mother");
-		to.setText(kind === "child" ? this.ctx.t("presentation.columns.move.child", { name: this.nameOf(id) }) : this.ctx.t("presentation.columns.move.sibling", { name: this.nameOf(id), mother: this.nameOf(mother ?? "") }));
+		const kind = dropPlace(card, this.vertical, !!mother, c.x, c.y);
+		c.spot = { id, kind, grid: inSmallGrid(card) };
+		this.zones.show(card, !!mother, kind);
+		if (kind !== "in" && mother) this.cardEl(mother)?.addClass("is-drop-mother");
+		to.setText(kind === "in" ? this.ctx.t("presentation.columns.move.child", { name: this.nameOf(id) }) : this.ctx.t("presentation.columns.move.sibling", { name: this.nameOf(id), mother: this.nameOf(mother ?? "") }));
 	}
 
 	private markCarried(): void {
@@ -843,7 +855,7 @@ export class ColumnView {
 		this.markCarried();
 		for (const el of Array.from(this.el.querySelectorAll(".is-drop-mother"))) el.removeClass("is-drop-mother");
 		if (drop && c.spot) {
-			if (this.host.move(c.ids, c.spot.id, c.spot.kind)) {
+			if (this.host.move(c.ids, c.spot.id, c.spot.kind, c.spot.grid)) {
 				if (this.picking) {
 					this.picked.clear();
 					this.markPicked();

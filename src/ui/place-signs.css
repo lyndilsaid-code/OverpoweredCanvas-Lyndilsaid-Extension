@@ -1,0 +1,69 @@
+/* Where something held over a card would land (ui/place-signs.ts): above the card that moves. */
+.opc-place {
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--layer-dragged-item, 1000) + 1);
+	pointer-events: none;
+}
+.opc-place-bar,
+.opc-place-frame {
+	position: absolute;
+	left: var(--opc-place-x);
+	top: var(--opc-place-y);
+	width: var(--opc-place-w);
+	height: var(--opc-place-h);
+	box-sizing: border-box;
+}
+.opc-place-bar {
+	border-radius: 3px;
+	background-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px var(--background-primary);
+}
+.opc-place-frame {
+	border: 3px dashed var(--interactive-accent);
+	border-radius: var(--radius-m, 8px);
+}
+.opc-place-icons {
+	position: absolute;
+	left: calc(var(--opc-place-x) + var(--opc-place-w) / 2);
+	top: calc(var(--opc-place-y) + var(--opc-place-h) / 2);
+	display: flex;
+	gap: 8px;
+	transform: translate(-50%, -50%);
+}
+.opc-place-icons.is-beside {
+	left: calc(var(--opc-place-x) + var(--opc-place-w) + 10px);
+	transform: translateY(-50%);
+}
+.opc-place-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border: 2px solid var(--interactive-accent);
+	border-radius: 50%;
+	background-color: var(--background-primary);
+	color: var(--interactive-accent);
+	opacity: 0.8;
+}
+.opc-place-icon.is-on {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	opacity: 1;
+	transform: scale(1.12);
+}
+.opc-place-label {
+	position: absolute;
+	left: var(--opc-place-label-x, 0);
+	top: var(--opc-place-label-y, 0);
+	padding: 2px 8px;
+	border-radius: var(--radius-s, 4px);
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+	font-size: var(--font-ui-smaller, 12px);
+	white-space: nowrap;
+}
+.opc-place-label.is-no {
+	background-color: var(--background-modifier-error, #c33);
+}

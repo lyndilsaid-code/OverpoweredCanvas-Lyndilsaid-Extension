@@ -433,6 +433,8 @@ limit. Everything is set from its own bar:
   lines) puts them back. Only a way of looking: the table opens in rows again.
 - **Fitted** or **Real size**: a fitted card is only seen smaller, its text and handwriting keep their layout.
 - **Card inside the cell** or **The card is the cell** (the whole cell is colored; sisters share their color).
+- **Drag a cell**: at the edge of another it goes beside it, in the left half of its middle it becomes its child, in the right half a group
+  with it, with the place marked and in words.
 - **Colored background** (off) fills the cells with their family's color, seen through every card without a background of its own; **Condensed cells** (off) makes them as small as
   their cards allow, as in the grid. A thick dark line parts the children of two mothers.
 - **Table options**: the cells' color (one for each mother's children, the card's own, one for each level, none), four
@@ -880,7 +882,10 @@ reader's own arrows can end on a card too.
 
 **Cards dragged between panels and maps**: a card dragged out of its map into another one (in a panel, or beside it) goes
 there with its whole branch, look and handwriting, and stands exactly where it was let go: a child, beside a card, in a group,
-a sub-group or a cell. It is cut and pasted without asking; the **scissors** on a panel's bar change that to copy, only link
+a sub-group or a cell. Every view marks the place on the card under the finger and says it in words: a bar at an edge (before, after,
+above, below), and in the middle two round signs, left half **child**, right half **group** with it; the same signs as for a card of the view
+itself (grids, zoom grid, sheets, table, columns with their small grids, map at the sizes of a grid). A locked grid says so, with a button to unlock
+it, and bars fade while a card is held. It is cut and pasted without asking; the **scissors** on a panel's bar change that to copy, only link
 the two, or ask every time. One undo in either map puts the cards back in both. Cards picked with the lasso go together, and a
 card held until its menu opens comes along too when the finger goes on. It works both ways between the board, the infinite paper, the infinite map and its table,
 the grids, the grid pages, the columns and the rooms (the 3D map only receives); a line of an Enhanced Markdown page becomes a
@@ -941,7 +946,7 @@ the whole map. At the end: again in order, shuffled, or only the ones missed.
 
 **Column view: move cards by dragging** (Lyndilsaid Extension) — with the four-arrows button on, drag a card. Held for a
 moment over another card, the levels open there, so you can go anywhere in the map without letting go. The card under
-the finger shows two places, child or next to it, and the mother the card would get is lit. It moves with its whole
+the finger shows the places: a bar at an edge (next to it), left half child, right half a group with it; the mother the card would get is lit. It moves with its whole
 branch, in one undo step; let go beside the cards and nothing changes. With the lasso, drag one picked card to move all.
 
 **Column view tools** (Lyndilsaid Extension) — a card resized in the column view keeps its new size

@@ -2,6 +2,8 @@ import { cardCarryHost } from "../../core/card-carry";
 import { levelLayout } from "./level-layout";
 import { canvasModes, numberIn } from "../../core/canvas-modes";
 import { inPanel } from "../../core/panel-leaf";
+import { placeBeside } from "./grid-places";
+import { PlaceSigns } from "../../ui/place-signs";
 import { tableDrop, tableMove } from "../infinite-map/table-edit";
 import { ZoomInto } from "./zoom-into";
 import { Component, Keymap, Menu, Notice, setIcon, type App, type EventRef } from "obsidian";
@@ -424,7 +426,7 @@ const embedded = new Set<TocView>();
 /** Where cards dragged over (x, y) land in such a grid; null: none there, or one that only shows. */
 export function embeddedSpot(x: number, y: number): ViewSpot | null {
 	for (const view of embedded) {
-		const spot = view.takesDrops() ? view.spotAt(x, y) : null;
+		const spot = view.spotAt(x, y);
 		if (spot) return spot;
 	}
 	return null;
@@ -448,6 +450,8 @@ export class TocView {
 	private readonly guide: HTMLElement;
 	/** Says what a drop there does (new sub-group, join a group, move here, new row). */
 	private readonly guideLabel: HTMLElement;
+	/** The places on a card of another grid than the one in hand. */
+	private readonly signs: PlaceSigns;
 	/** Over the middle of a card while dragging: "into its frame" and "group with it", the one in use lit. */
 	private readonly dropIcons: HTMLElement;
 	private readonly backEl: HTMLElement;
@@ -568,6 +572,7 @@ export class TocView {
 			this.zoomEl.insertBefore(this.zgCtxEl, this.sheet);
 			this.zgSubsEl = this.zoomEl.createDiv({ cls: "opc-zg-subs" });
 		}
+		this.signs = new PlaceSigns((k) => ctx.t(k));
 		this.guide = this.el.createDiv({ cls: "opc-toc-guide" });
 		this.guideLabel = this.guide.createSpan({ cls: "opc-toc-guide-label" });
 		this.dropIcons = this.el.createDiv({ cls: "opc-toc-drop-icons" });
@@ -619,6 +624,7 @@ export class TocView {
 
 	destroy(): void {
 		embedded.delete(this);
+		this.signs.clear();
 		this.offBar?.();
 		this.fingerWin.removeEventListener("pointerdown", this.onFingerDown, true);
 		this.fingerWin.removeEventListener("pointermove", this.onFingerMove, true);
@@ -3068,7 +3074,7 @@ export class TocView {
 				return middle ? { kind: "cell", card: id, side } : { kind: "cell", card: id, side, stack: true };
 			}
 			// The middle of a cell of the same group: the two make a sub-group there.
-			if (middle && moving.kind !== "block" && block && block === this.sourceBlock(moving)) return { kind: "sub", card: id, side };
+			if (middle && moving.kind !== "block" && block && (block === this.sourceBlock(moving) || (sign && moving.kind === "card" && moving.card === DROP_ID))) return { kind: "sub", card: id, side };
 			return { kind: "cell", card: id, side };
 		}
 		// The free space inside a group or sub-group: next to the nearest thing in there.
@@ -3423,8 +3429,18 @@ export class TocView {
 
 	// ---------- blocks dragged in from a note or the drawer ----------
 
-	takesDrops(): boolean {
-		return this.el.isConnected && this.editable() && !this.locked();
+	/** Cards were dropped on a locked grid: why nothing landed, and the way out at hand. */
+	private lockedNotice(): void {
+		const notice = new Notice(
+			createFragment((f) => {
+				f.createDiv({ text: this.ctx.t("place.locked") });
+				f.createEl("button", { cls: "opc-unlock", text: this.ctx.t("place.unlock") }).addEventListener("click", () => {
+					if (this.locked()) this.toggleLock();
+					notice.hide();
+				});
+			}),
+			10000,
+		);
 	}
 
 	/** Where blocks dragged over (x, y) would land: into a card's frame, or a place in the grid. */
@@ -3432,7 +3448,11 @@ export class TocView {
 		const hit = this.el.doc.elementFromPoint(x, y);
 		if (!hit || !this.el.contains(hit)) return null;
 		// Over the grid, never on the board hidden under it: a grid that can't change takes nothing.
-		if (!this.editable() || this.locked() || !noteBlocksHost.place) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
+		if (!this.editable() || this.locked() || !noteBlocksHost.place) {
+			const why = this.editable() && this.locked();
+			const hide = () => (this.guide.hide(), this.signs.clear());
+			return { show: () => (this.guide.hide(), why && this.signs.say(this.el.doc, x, y, this.ctx.t("place.locked"))), hide, drop: () => (hide(), why && this.lockedNotice(), false) };
+		}
 		// A child frame of the all-frames cascade: the blocks go into it (children of its card).
 		const branch = hit.closest<HTMLElement>(".opc-toc-branch-panel");
 		if (branch?.dataset.parent) {
@@ -3452,7 +3472,7 @@ export class TocView {
 			};
 		}
 		if (hit.closest(".opc-toc-trail-panel")) return { show: () => this.guide.hide(), hide: () => this.guide.hide(), drop: () => false };
-		const other = this.otherLevelSpot(x, y);
+		const other = this.otherLevelSpot(x, y) ?? this.orderSpot(x, y);
 		if (other) return other;
 		const moving: TocMoving = { kind: "card", card: DROP_ID };
 		// As for a card moved in the grid: over the middle of a card two icons show, the left half
@@ -3493,22 +3513,36 @@ export class TocView {
 		if (!found.length && !over(this.sheet.getBoundingClientRect())) found.push(...cells(this.zgCtxEl));
 		const area = (c: HTMLElement) => c.getBoundingClientRect().width * c.getBoundingClientRect().height;
 		const cell = found.sort((a, b) => area(a) - area(b))[0];
-		const id = cell?.dataset.id;
+		return cell ? this.cellSpot(cell, x, y, ["top", "bottom", "left", "right"], true) : null;
+	}
+
+	/** A grid that arranges itself: a card stands before or after another one, or goes in it. */
+	private orderSpot(x: number, y: number): ViewSpot | null {
+		if (this.options().mode === "free") return null;
+		const cell = this.el.doc.elementFromPoint(x, y)?.closest<HTMLElement>(".opc-toc-cell");
+		return cell && this.sheet.contains(cell) ? this.cellSpot(cell, x, y, ["left", "right"], false) : null;
+	}
+
+	/** The places on one cell, with their signs. `grid`: her mother's arrangement takes the cards where they were let go. */
+	private cellSpot(cell: HTMLElement, x: number, y: number, sides: readonly Side[], grid: boolean): ViewSpot | null {
+		const id = cell.dataset.id;
 		const node = id && !isSep(id) ? this.canvas.nodes.get(id) : undefined;
-		if (!cell || !id || !node || nodeType(node) === "group") return null;
+		if (!id || !node || nodeType(node) === "group") return null;
 		const mother = [...this.canvas.edges.values()].find((e) => e.to.node === node)?.from.node;
 		const r = cell.getBoundingClientRect();
-		const spot = tableDrop(id, { x: r.left, y: r.top, w: r.width, h: r.height }, x, y, mother ? ["top", "bottom", "left", "right"] : []);
+		const spot = tableDrop(id, { x: r.left, y: r.top, w: r.width, h: r.height }, x, y, mother ? sides : []);
+		if (!grid && spot.side === "group") spot.side = "in";
 		const inside = spot.side === "in" || !mother;
-		const sign = `is-drop-${spot.side}`;
-		const clear = () => cell.removeClass("is-drop-in", "is-drop-top", "is-drop-bottom", "is-drop-left", "is-drop-right");
-		const settle = (tops: string[]) => tableMove(this.ctx, this.canvas, inside ? id : mother.id, tops, spot, true);
+		const clear = () => this.signs.clear();
+		const settle = (tops: string[]) => {
+			if (!inside) placeBeside(this.ctx, this.canvas, mother, tops, id, spot.side === "top" || spot.side === "left");
+			tableMove(this.ctx, this.canvas, inside ? id : mother.id, tops, spot, grid);
+		};
 		return {
 			show: () => {
 				this.guide.hide();
 				this.dropIcons.hide();
-				clear();
-				cell.addClass(sign);
+				this.signs.show(this.el.doc, spot.box, spot.side, grid && !!mother);
 			},
 			hide: clear,
 			drop: (items) => {

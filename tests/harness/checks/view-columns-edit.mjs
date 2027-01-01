@@ -88,7 +88,7 @@ export async function run(page, h) {
 		const n = await box('.opc-columns-column .opc-columns-card[data-id="n"]');
 		const f2 = await cell("f");
 		await shot(`ce-${at}-move`);
-		await drag({ x: f2.x + 30, y: f2.y + f2.h / 2 }, vertical ? { x: n.x + n.w / 2, y: n.b - 6 } : { x: n.r - 6, y: n.y + n.h / 2 });
+		await drag({ x: f2.x + 30, y: f2.y + f2.h / 2 }, { x: n.x + n.w * 0.4, y: n.y + n.h / 2 });
 		await h.wait(300);
 		const mother = await page.evaluate(() => window.canvasRef.getData().edges.find((x) => x.toNode === "f")?.fromNode);
 		if (mother !== "n") return `${at}: with moving on, a card of the grid does not go under another (${mother})`;
