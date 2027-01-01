@@ -24,7 +24,7 @@ describe("the whole map on one endless page", () => {
 			const m = b.mother ? all.find((o) => o.id === b.mother)! : null;
 			if (!m) continue;
 			const side = { right: b.x >= m.x + m.w, left: b.x + b.w <= m.x, down: b.y >= m.y + m.h, up: b.y + b.h <= m.y };
-			expect(flow === "around" ? b.x >= m.x : flow === "both" ? side.right || side.down : flow === "sides" ? side.right || side.left : side[flow], b.id).toBe(true);
+			expect(flow === "star" ? true : flow === "around" ? b.x >= m.x : flow === "both" ? side.right || side.down : flow === "sides" ? side.right || side.left : side[flow], b.id).toBe(true);
 		}
 	});
 

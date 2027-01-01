@@ -7,7 +7,7 @@
 import type { GridFlow } from "../../data/schema";
 import type { Item } from "./split";
 
-export const GRID_FLOWS: readonly GridFlow[] = ["right", "around", "both", "down", "sides", "left", "up"];
+export const GRID_FLOWS: readonly GridFlow[] = ["right", "around", "star", "both", "down", "sides", "left", "up"];
 
 type Point = { x: number; y: number };
 /** Grids placed from (0, 0), and the room they take. */
@@ -115,9 +115,10 @@ const grown = (at: Clump["at"]): Clump => ({
 
 /**
  * The branches of a mother's children round her right side, from above her to under her, in order, each as near
- * as it can be: grids fit into the gaps other branches leave (whole boxes would keep them apart).
+ * as it can be: grids fit into the gaps other branches leave (whole boxes would keep them apart). None goes
+ * further left than `edge` (her left side: the way back to her own mother is there).
  */
-function clump(own: { id: string; box: Rect }, kids: readonly Clump[]): Clump {
+function clump(own: { id: string; box: Rect }, kids: readonly Clump[], edge = 0, most = TALL): Clump {
 	const m = own.box;
 	const all: Clump["at"] = [own];
 	const boxes: Clump[] = [grown([own])];
@@ -128,7 +129,7 @@ function clump(own: { id: string; box: Rect }, kids: readonly Clump[]): Clump {
 	while (from > 0 || to < kids.length) {
 		const down = to < kids.length && (to - (kids.length >> 1) <= (kids.length >> 1) - from || from === 0);
 		const next = tall(kids[down ? to : from - 1]!);
-		if (high && high + next > m.h * TALL) break;
+		if (high && high + next > m.h * most) break;
 		high += next;
 		if (down) to++;
 		else from--;
@@ -147,13 +148,12 @@ function clump(own: { id: string; box: Rect }, kids: readonly Clump[]): Clump {
 			const k = kids[i]!;
 			const c = k.at[0]!.box;
 			const gap = between(AWAY, m.s, c.s);
-			wishes[i] = { x: Math.max(0, x - k.r), y: up ? -gap - c.h : m.h + gap };
+			wishes[i] = { x: Math.max(edge - k.l, x - k.r), y: up ? -gap - c.h : m.h + gap };
 			x -= k.r - k.l + BESIDE * c.s;
 		}
 	}
 	const free = (k: Clump, x: number, y: number): boolean => {
-		// Never past the mother's left side: the way back to her own mother is there.
-		if (k.l + x < -0.01) return false;
+		if (k.l + x < edge - 0.01) return false;
 		const far = BESIDE * 2;
 		const [l, t, r, b] = [k.l + x - far, k.t + y - far, k.r + x + far, k.b + y + far];
 		for (const { box: p } of all) {
@@ -247,9 +247,24 @@ export function arrange(items: readonly Item[], flow: GridFlow): Map<string, Poi
 		const c = packed(i);
 		return { w: c.r - c.l, h: c.b - c.t, at: c.at.map(({ id, box }) => [id, box.x - c.l, box.y - c.t]) };
 	};
-	const trees = tops.map(flow === "sides" ? sides : flow === "around" ? near : branch);
+	/** All around the first grid: the first half round her right side, the rest round her left one, each from the top (as its cells are, so the connectors need no way round). */
+	const star = (i: Item): Block => {
+		const under = (kids.get(i.id) ?? []).map(packed);
+		if (under.length < 2) return near(i);
+		const size = under.map((k) => k.b - k.t + BESIDE * k.at[0]!.box.s);
+		const sum = (a: number, b: number) => size.slice(a, b).reduce((n, h) => n + h, 0);
+		let j = 1;
+		while (j < under.length - 1 && Math.max(sum(0, j + 1), sum(j + 1, under.length)) <= Math.max(sum(0, j), sum(j, under.length))) j++;
+		const own = { id: i.id, box: { x: 0, y: 0, w: i.w, h: i.h, s: i.s } };
+		// Each half keeps to its side of the middle, so they are never in each other's way.
+		const edge = i.w / 2 + (BESIDE * under[0]!.at[0]!.box.s) / 2;
+		const left = clump(own, under.slice(j), edge, 1).at.slice(1).map(({ id, box }) => ({ id, box: { ...box, x: i.w - box.x - box.w } }));
+		const c = grown([...clump(own, under.slice(0, j), edge, 1).at, ...left]);
+		return { w: c.r - c.l, h: c.b - c.t, at: c.at.map(({ id, box }) => [id, box.x - c.l, box.y - c.t]) };
+	};
+	const trees = tops.map(flow === "sides" ? sides : flow === "around" ? near : flow === "star" ? star : branch);
 	let all: Block;
-	if (flow === "both" || flow === "around") {
+	if (flow === "both" || flow === "around" || flow === "star") {
 		const total = trees.reduce((n, b) => n + b.w + TREES, 0);
 		all = [1, 2, 3, 4, 6].map((n) => rows(trees, Math.max(total / n, ...trees.map((b) => b.w)), TREES)).reduce((a, b) => (span(b.w, b.h) < span(a.w, a.h) ? b : a));
 	} else all = line(trees, !flat, TREES);

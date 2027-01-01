@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EDGE_DEFAULTS, NODE_DEFAULTS } from "./schema";
-import { applyPatch, EDGE_SHAPE, InvalidExtraDataError, isJsonSafe, NODE_SHAPE, readEdge, readNode, readRoot } from "./validate";
+import { applyPatch, EDGE_SHAPE, InvalidExtraDataError, isJsonSafe, NODE_SHAPE, readEdge, readNode, readRoot, ROOT_SHAPE } from "./validate";
 
 describe("readNode", () => {
 	it("returns {} for missing or non-object data", () => {
@@ -119,5 +119,14 @@ describe("isJsonSafe", () => {
 	it("allows the same object twice when it is not a cycle", () => {
 		const shared = { a: 1 };
 		expect(isJsonSafe({ x: shared, y: shared })).toBe(true);
+	});
+
+	it("keeps the layout of a map none of whose grids was placed by hand", () => {
+		const gridPages = { grids: {}, map: { flow: "star" as const } };
+		expect(applyPatch({}, { gridPages }, ROOT_SHAPE)).toEqual({ gridPages });
+		expect(readRoot({ v: 1, gridPages })?.gridPages).toEqual(gridPages);
+		// The first way to show a saved view can be "as the map": an empty look, that holds its place.
+		const imapViews = [{ id: "v1", card: "a", looks: [{}, { shape: "left" as const }], look: 1 }];
+		expect(applyPatch({}, { imapViews }, ROOT_SHAPE)).toEqual({ imapViews });
 	});
 });

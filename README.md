@@ -168,11 +168,12 @@ dots with their color and the color around them; **One page at a time** shows a 
 **Center the page** shows all of it (again: as wide as the view). The zoom has no practical limit, so tiny grids can be
 zoomed into, with lines and connectors in proportion. The **grid pages icon** beside the canvas (or **The whole map as
 grids** on the bar) shows every grid of the map at once on one endless page, placed by itself. **Layout of the whole
-map** chooses which way the children go: right, around the right side (as close together as possible), right and down
+map** chooses which way the children go: right, around the right side (as close together as possible), all around the
+first grid, right and down
 (filling the page), down, both sides, left or up. Each level of child grids is drawn smaller than its mother, by as much as
 you choose (20 to 100%), to be zoomed into. The same panel shows every grid or **only the way to the grid in hand**, level by
 level as in the column view (a tap on a card with children opens and frames their grid), can fade all but the grid in hand,
-its mothers and its child grids, and hides the connectors, which have their mother grid's color. A tap on a connector goes to the
+its mother and its child grids, each staying in its place (also the **focus button** on the bar), and hides the connectors, which have their mother grid's color. A tap on a connector goes to the
 child grid and another comes back; a tap on a grid's title goes to its mother grid. The column view, the grid, the zoom grid and this
 map stand together in one group beside the canvas. A grid
 dragged there stays, a new one finds its place, and handwriting on that page is not on the sheets. From it, or from the

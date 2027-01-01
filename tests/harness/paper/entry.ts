@@ -1,6 +1,7 @@
 import { readGridPages } from "../../../src/modules/grid-pages/look";
 import { spaceHost } from "../../../src/modules/space-3d/host";
 import "./shim";
+import { applyPatch, NODE_SHAPE, ROOT_SHAPE } from "../../../src/data/validate";
 import { DEFAULT_PRESETS } from "../../../src/modules/schema/auto";
 import { drawingModule } from "../../../src/modules/drawing/index";
 import { lassoModule } from "../../../src/modules/lasso/index";
@@ -51,7 +52,7 @@ const t = (k: string, vars?: Record<string, unknown>) => String((en as any)[k] ?
 const noop = () => () => {};
 const ctx: any = new Proxy({
 	t, settings: { ...DRAWING_DEFAULTS, edgeAsk: true, schemaPens: true, schemaAutoDots: true, schemaPresets: DEFAULT_PRESETS.map((p) => ({ ...p })) }, moduleId: "drawing", app: { vault: { getName: () => "v" }, workspace: { on: noop } },
-	data: { isWritable: () => true, edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, { ...(extra.get(n.id) ?? {}), ...p }); emit("node-extra-change", nodes.get(n.id) ?? n); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = { ...((window as any).rootData ?? {}), ...p }; } }) },
+	data: { isWritable: () => true, edge: (e: any) => ({ get: () => e.extra ?? {}, set() {} }), node: (n: any) => ({ get: () => extra.get(n.id) ?? {}, set: (p: any) => { extra.set(n.id, (applyPatch(extra.get(n.id), p, NODE_SHAPE) ?? {}) as any); emit("node-extra-change", nodes.get(n.id) ?? n); } }), root: () => ({ get: () => (window as any).rootData ?? {}, set: (p: any) => { (window as any).rootData = applyPatch((window as any).rootData, p, ROOT_SHAPE) ?? {}; } }) },
 	history: { transaction: (_c: any, f: any) => f(), batch: (f: any) => f() },
 	events: { emit() {} },
 	on: (name: string, f: any) => { listeners.set(name, [...(listeners.get(name) ?? []), f]); },
