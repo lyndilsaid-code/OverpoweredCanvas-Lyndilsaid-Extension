@@ -61,7 +61,9 @@ const pwPath = (() => {
 const { chromium } = require(pwPath);
 const browser = await chromium.launch();
 const only = process.argv[2];
-const files = (await readdir(join(here, "checks"))).filter((f) => f.endsWith(".mjs") && (!only || f.includes(only))).sort();
+// SHARD=2/3: the second third of the checks, for runs side by side.
+const [part, parts] = (process.env.SHARD ?? "1/1").split("/").map(Number);
+const files = (await readdir(join(here, "checks"))).filter((f) => f.endsWith(".mjs") && (!only || f.includes(only))).sort().filter((_, i) => i % parts === part - 1);
 let failed = 0;
 for (const f of files) {
 	const check = await import(pathToFileURL(join(here, "checks", f)).href);
