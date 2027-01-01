@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.18";
+		return "0.19";
 	}
 
 	@JavascriptInterface
@@ -156,6 +156,17 @@ final class WebBridge {
 	@JavascriptInterface
 	public void setHand(int next) {
 		activity.runOnUiThread(() -> ink.setHand(next));
+	}
+
+	/** How the panel is driven: PaperInk's numbers. */
+	@JavascriptInterface
+	public int panel() {
+		return ink.panel();
+	}
+
+	@JavascriptInterface
+	public void setPanel(int next) {
+		activity.runOnUiThread(() -> ink.setPanel(next));
 	}
 
 	/** When the panel cleans itself: PaperInk's numbers. */

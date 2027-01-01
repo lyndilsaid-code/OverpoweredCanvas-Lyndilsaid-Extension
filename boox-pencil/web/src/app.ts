@@ -446,9 +446,20 @@ function speedCheck(fast: Partial<NativeInk>): void {
 			});
 		}
 		m.contentEl.createEl("p", { cls: "app-hint", text: say("handText") });
+		const panel = m.contentEl.createDiv({ cls: "app-ways" });
+		panel.createSpan({ text: say("panel") });
+		for (const [way, key] of [[0, "panel0"], [1, "panel1"]] as const) {
+			const b = panel.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.panel?.() === way);
+			b.addEventListener("click", () => {
+				fast.setPanel?.(way);
+				window.setTimeout(draw, 150);
+			});
+		}
+		m.contentEl.createEl("p", { cls: "app-hint", text: say("panelText") });
 		const tidy = m.contentEl.createDiv({ cls: "app-ways" });
 		tidy.createSpan({ text: say("cleaning") });
-		for (const [way, key] of [[1, "cleaning1"], [0, "cleaning0"], [2, "cleaning2"]] as const) {
+		for (const [way, key] of [[0, "cleaning0"], [1, "cleaning1"], [2, "cleaning2"]] as const) {
 			const b = tidy.createEl("button", { text: say(key) });
 			b.toggleClass("mod-cta", fast.cleaning?.() === way);
 			b.addEventListener("click", () => {

@@ -47,6 +47,8 @@ export interface NativeInk {
 	hand(): number;
 	setHand(way: number): void;
 	/** The panel cleans itself: 0 = never, 1 = when nobody touches it, 2 = after each move. */
+	panel?(): number;
+	setPanel?(way: number): void;
 	cleaning(): number;
 	setCleaning(way: number): void;
 }

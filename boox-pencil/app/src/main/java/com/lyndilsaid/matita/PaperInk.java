@@ -61,6 +61,12 @@ final class PaperInk {
 	private static final long IDLE_MS = 4000;
 	/** The pen over a bar for this long is about to tap it. */
 	private static final long AIM_MS = 60;
+	/**
+	 * How the panel is driven. Calm: only the views' own handwriting mode, as other note apps do; nothing
+	 * that holds for the whole tablet. Turbo: until 0.18, the panel's animation state with its speed-up at
+	 * the most; going in and out of it may flash, and he heard noises from the tablet.
+	 */
+	static final int PANEL_CALM = 0, PANEL_TURBO = 1;
 	/** When the panel cleans itself: never, when nobody touches it, or after each move as until 0.16. */
 	static final int CLEAN_NEVER = 0, CLEAN_IDLE = 1, CLEAN_MOVES = 2;
 
@@ -85,6 +91,9 @@ final class PaperInk {
 	/** The firmware's reader is open, though it may rest. */
 	private boolean session;
 	private int cleaning;
+	private volatile int panel;
+	/** What the app asked of the panel, for the report. */
+	private int askedClean, askedFull, askedFast, askedPage;
 	/** Something may have left a shadow on the panel. */
 	private boolean stained;
 	private long aimedAt;
@@ -162,7 +171,8 @@ final class PaperInk {
 		pretending = force && !OnyxInk.isBoox();
 		boox = force || OnyxInk.isBoox();
 		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
-		cleaning = context.getSharedPreferences("ink", 0).getInt("cleaning", CLEAN_IDLE);
+		cleaning = context.getSharedPreferences("ink", 0).getInt("cleaning", CLEAN_NEVER);
+		panel = context.getSharedPreferences("ink", 0).getInt("panel", PANEL_CALM);
 		guard = boox ? new HandGuard(context, log) : null;
 		// Pretending to be a Boox (the emulator) is not enough for Onyx's own code.
 		pencil = new PencilDraw(context, OnyxInk.isBoox(), log);
@@ -216,7 +226,11 @@ final class PaperInk {
 			long rest = full ? FULL_MS : TIDY_MS;
 			tidyUntil = Math.min(tidyUntil, SystemClock.uptimeMillis() + rest);
 			guard("tidy", () -> {
-				UpdateMode mode = full ? UpdateMode.GC : EpdController.supportRegal() ? UpdateMode.REGAL : UpdateMode.GU;
+				// (Not REGAL: on dark parts it flashes, and it may refresh the whole panel for a small change.)
+				UpdateMode mode = full ? UpdateMode.GC : UpdateMode.GU;
+				if (full) askedFull++;
+				else askedClean++;
+				log.add(full ? "schermo: refresh completo" : "schermo: pulizia senza lampo");
 				EpdController.enablePost(page, 1);
 				EpdController.setViewDefaultUpdateMode(page, mode);
 				EpdController.setViewDefaultUpdateMode(over, mode);
@@ -231,7 +245,15 @@ final class PaperInk {
 
 	private final Runnable tidyOver = () -> {
 		tidyUntil = 0;
+		// It moves again: the next stop puts things back.
+		if (moving) return;
 		quietScreen();
+		if (movedCalm) {
+			// Moving drops the greys: the sheet at rest is shown once more, in the pen's own mode.
+			movedCalm = false;
+			askedPage++;
+			page.invalidate();
+		}
 		apply();
 	};
 
@@ -242,11 +264,15 @@ final class PaperInk {
 				// The list of sheets is an ordinary page.
 				EpdController.resetViewUpdateMode(page);
 				EpdController.resetViewUpdateMode(over);
+				if (page.getRootView() != page) EpdController.resetViewUpdateMode(page.getRootView());
 				EpdController.enablePost(page, 1);
 				return;
 			}
 			EpdController.setViewDefaultUpdateMode(page, UpdateMode.HAND_WRITING_REPAINT_MODE);
 			EpdController.setViewDefaultUpdateMode(over, UpdateMode.HAND_WRITING_REPAINT_MODE);
+			// Our pencil's layer has a surface of its own: it may follow the window's mode, not the view's.
+			if (layer != null) EpdController.setViewDefaultUpdateMode(layer, UpdateMode.HAND_WRITING_REPAINT_MODE);
+			if (page.getRootView() != page) EpdController.setViewDefaultUpdateMode(page.getRootView(), UpdateMode.HAND_WRITING_REPAINT_MODE);
 			EpdController.enablePost(page, 1);
 		});
 	}
@@ -351,6 +377,7 @@ final class PaperInk {
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
 		b.append("\nArresti mentre la penna si muove: ").append(halts);
+		b.append("\n\nCOMANDI ALLO SCHERMO\nModo: ").append(panel == PANEL_CALM ? "tranquillo" : "turbo").append("\nModo del Boox per questa app: ").append(boxMode()).append("\nRefresh completi: ").append(askedFull).append(", pulizie: ").append(askedClean).append(", entrate e uscite dal turbo: ").append(askedFast).append(", foglio rimostrato dopo uno spostamento: ").append(askedPage);
 		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nInchiostro ripreso senza riaprirlo: ").append(resumed).append(", schermo lasciato ai pulsanti: ").append(yields).append("\nPulizia da sola: ").append(cleaning == CLEAN_NEVER ? "mai" : cleaning == CLEAN_IDLE ? "quando non tocchi lo schermo" : "dopo ogni spostamento").append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
@@ -610,7 +637,30 @@ final class PaperInk {
 			if (!moving) return;
 			off();
 			setFast(true);
+			calmMove();
 		});
+	}
+
+	/** The sheet moved with its view alone in a fast mode. */
+	private boolean movedCalm;
+
+	/** The sheet's own view follows the finger; the rest of the panel keeps its state. */
+	private void calmMove() {
+		if (panel != PANEL_CALM || movedCalm) return;
+		movedCalm = true;
+		guard("calm move", () -> EpdController.setViewDefaultUpdateMode(page, UpdateMode.ANIMATION_QUALITY));
+	}
+
+	int panel() {
+		return panel;
+	}
+
+	void setPanel(int next) {
+		if (!boox || next == panel) return;
+		setFast(false);
+		panel = next;
+		context.getSharedPreferences("ink", 0).edit().putInt("panel", next).apply();
+		log.add("schermo: impostazione " + (next == PANEL_CALM ? "tranquillo" : "turbo"));
 	}
 
 	private final Runnable stopped = this::stopped;
@@ -630,6 +680,16 @@ final class PaperInk {
 		tidyUntil = SystemClock.uptimeMillis() + SETTLE_MS;
 		main.removeCallbacks(tidyOver);
 		main.postDelayed(tidyOver, SETTLE_MS);
+	}
+
+	/** The tablet's own refresh mode for this app (E Ink Center): it wins over what the app asks. */
+	private String boxMode() {
+		if (!OnyxInk.isBoox()) return "non è un Boox";
+		try {
+			return String.valueOf(EpdController.getAppScopeRefreshMode());
+		} catch (Throwable e) {
+			return "non si legge";
+		}
 	}
 
 	int cleaning() {
@@ -971,7 +1031,8 @@ final class PaperInk {
 	 * black on white), and leaving it asks for no repaint: that comes later, when nobody is at work.
 	 */
 	private void setFast(boolean want) {
-		if (fast == want) return;
+		if (want && panel == PANEL_CALM || fast == want) return;
+		askedFast++;
 		fast = want;
 		if (want) quick++;
 		else stain();
@@ -999,6 +1060,7 @@ final class PaperInk {
 			finishCut(null);
 			penDown = false;
 			moving = false;
+			movedCalm = false;
 			tidyUntil = 0;
 			main.removeCallbacksAndMessages(null);
 			setFast(false);
