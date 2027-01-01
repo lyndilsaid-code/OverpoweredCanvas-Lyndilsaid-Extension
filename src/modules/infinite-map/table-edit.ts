@@ -17,11 +17,12 @@ import type { Rgb } from "../space-3d/boxes";
 import type { ModelSplit } from "../space-3d/model";
 import { gridOf } from "../space-3d/model-grid";
 import type { Rect } from "./indent-table";
+import { isBeside, placeOn, type Place } from "../../ui/place-signs";
 
-/** Where something is dropped: beside the cell of `ref`, or in it. `box`: that cell on screen. */
+/** Where something is dropped: beside the cell of `ref`, in it, or in a group with it. `box`: that cell on screen. */
 export interface TableSpot {
 	ref: string;
-	side: Side | "in";
+	side: Place;
 	box: Rect;
 }
 
@@ -53,17 +54,9 @@ export function tableSplit(ctx: Ctx, canvas: CanvasLike, kidsOf: (id: string) =>
 	return (id, kids) => (always(id) || stored[id] ? grid(id, kids) : null);
 }
 
-/** The place in cell `ref` a point is over: inside it, or beside it on one of `sides`. */
+/** The place in cell `ref` a point is over: beside it on one of `sides`; in its middle, in it or in a group with it. */
 export function tableDrop(ref: string, box: Rect, x: number, y: number, sides: readonly Side[]): TableSpot {
-	const u = (x - box.x) / Math.max(1, box.w);
-	const v = (y - box.y) / Math.max(1, box.h);
-	let side: TableSpot["side"] = "in";
-	if (sides.length) {
-		const far: Record<Side, number> = { top: v, bottom: 1 - v, left: u, right: 1 - u };
-		const near = sides.map((s): [Side, number] => [s, far[s]]).reduce((a, b) => (b[1] < a[1] ? b : a));
-		if (near[1] < 0.28) side = near[0];
-	}
-	return { ref, side, box };
+	return { ref, side: placeOn(box, x, y, sides), box };
 }
 
 /** The children of a card now, in order. */
@@ -93,12 +86,24 @@ export function cardsOfGroup(arr: TocArrangement, id: string): string[] {
 /** Inside the caller's undo step: cards already moved under `mother` take their place in her arrangement. */
 export function tableMove(ctx: Ctx, canvas: CanvasLike, mother: string, ids: string[], spot: TableSpot | undefined, grid: boolean): void {
 	const { arr, children, stored } = arrangementOf(ctx, canvas, mother);
-	if (!stored && !grid) return;
+	if (!stored && !grid && spot?.side !== "group") return;
 	if (!spot || spot.side === "in" || !ids.length || ids.includes(spot.ref)) {
 		if (stored) write(ctx, canvas, mother, arr);
 		return;
 	}
 	let next = arr;
+	if (spot.side === "group") {
+		// A group of the two; of a card that is in one already, a sub-group there.
+		const block = arr.rows.flat().find((b) => cardsOf(b.tree).includes(spot.ref));
+		const alone = !block || typeof block.tree === "string";
+		let ref = spot.ref;
+		ids.forEach((id, i) => {
+			next = moveIn(next, { kind: "card", card: id }, { kind: i || alone ? "cell" : "sub", card: ref, side: "bottom" }, children, newId());
+			ref = id;
+		});
+		return write(ctx, canvas, mother, next);
+	}
+	if (!isBeside(spot.side)) return;
 	// One after the other in a table that goes down: before and after, as in one that goes right (a grid's sides are its own).
 	const side: Side = grid ? spot.side : spot.side === "left" ? "top" : spot.side === "right" ? "bottom" : spot.side;
 	// A group's cards all together: the group moves, with its outline.

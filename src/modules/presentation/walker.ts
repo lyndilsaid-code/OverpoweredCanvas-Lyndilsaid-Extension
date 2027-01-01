@@ -17,7 +17,9 @@ import { pagesHost } from "../pages/api";
 import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { marksHost, type MarkMode } from "../text-highlight/api";
 import { tableMove } from "../infinite-map/table-edit";
-import { DropZones, dropKind } from "./column-drop";
+import { DropZones, dropPlace, inSmallGrid } from "./column-drop";
+import { placeBeside } from "./grid-places";
+import type { Place } from "../../ui/place-signs";
 import { pasteClip } from "./grid-actions";
 import { ColumnView, type ColumnHost, type ColumnOptions, type ColumnTool } from "./columns";
 import { embeddedSpot } from "./toc";
@@ -613,6 +615,12 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		canvasModes.changed(canvas);
 	};
 
+	/** Inside the undo step that brings them: cards dropped by one of a line take that very place, in the order and in the grid of their mother. */
+	const settleBeside = (canvas: CanvasLike, mother: CanvasNodeLike, ids: string[], beside: string, place: Place, grid: boolean): void => {
+		placeBeside(ctx, canvas, mother, ids, beside, place === "top" || place === "left");
+		tableMove(ctx, canvas, mother.id, ids, { ref: beside, side: place, box: { x: 0, y: 0, w: 1, h: 1 } }, grid);
+	};
+
 	/** A view of the column view (one per pane): what the user does in it happens in its pane. */
 	const makeView = (canvas: CanvasLike): ColumnView => {
 		// eslint-disable-next-line prefer-const
@@ -701,18 +709,16 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				const { edges } = model(canvas, pageOf(canvas.nodes.get(id)));
 				return descendants(edges, id);
 			},
-			move: (ids, target, kind) => {
+			move: (ids, target, kind, grid) => {
 				mine();
 				const w = walks.get(canvas);
 				const to = canvas.nodes.get(target);
 				if (!w || !to || w.wasReadonly) return false;
 				const { nodes, edges } = model(canvas, pageOf(to));
-				const mother = kind === "sibling" ? treeParent(nodes, edges, target, w.visited) : null;
-				if (kind === "sibling" && !mother) return false;
-				const moved = pasteClip(ctx, canvas, { canvas, ids, cut: true }, to, kind === "child", mother ? (canvas.nodes.get(mother) ?? null) : null, (placed) => {
-					// Its place in a grid arranged by hand, right after the card it was dropped by.
-					if (mother) tableMove(ctx, canvas, mother, placed.map((n) => n.id), { ref: target, side: "bottom", box: { x: 0, y: 0, w: 1, h: 1 } }, false);
-				});
+				const mother = kind !== "in" ? treeParent(nodes, edges, target, w.visited) : null;
+				if (kind !== "in" && !mother) return false;
+				const up = mother ? (canvas.nodes.get(mother) ?? null) : null;
+				const moved = pasteClip(ctx, canvas, { canvas, ids, cut: true }, to, kind === "in", up, (placed) => up && settleBeside(canvas, up, placed.map((n) => n.id), target, kind, grid));
 				if (!moved.length) return false;
 				const first = moved[0]!.id;
 				w.visited.set(mother ?? target, first);
@@ -961,18 +967,22 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			const hit = walk.columns ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
 			const pane = hit ? allViews(walk).find((v) => v.el.contains(hit)) : undefined;
 			if (!hit || !pane) continue;
-			const card = hit.closest<HTMLElement>(".opc-columns-card");
+			const card = pane.dropCardAt(x, y);
 			const node = card?.dataset.id ? canvas.nodes.get(card.dataset.id) : undefined;
 			const place = noteBlocksHost.place;
 			// Over the column view, never on the board hidden under it: no card there takes nothing.
 			const ok = !!card && !!node && !!place && !walk.wasReadonly && !canvas.readonly && nodeType(node) !== "group";
-			const hasParent = !!node && [...canvas.edges.values()].some((e) => e.to.node === node);
-			const vertical = options().columns.vertical;
-			const kind = ok && hasParent ? dropKind(card.getBoundingClientRect(), vertical, x, y) : "child";
+			const mother = node ? ([...canvas.edges.values()].find((e) => e.to.node === node)?.from.node ?? null) : null;
+			const where: Place = ok ? dropPlace(card, options().columns.vertical, !!mother, x, y) : "in";
+			const up = where === "in" ? null : mother;
+			const done = (first: string) => {
+				walk.visited.set(up?.id ?? node!.id, first);
+				go(canvas, walk, first);
+			};
 			return {
 				show: () => {
 					if (!ok || !card) return clearZones();
-					zones.show(card, vertical, hasParent, kind);
+					zones.show(card, !!mother, where);
 				},
 				hide: clearZones,
 				drop: (items) => {
@@ -980,25 +990,31 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 					if (!ok || !node || !place) return false;
 					// Dropped in a pane: that pane is the one in use.
 					activate(canvas, walk, pane);
-					let first: CanvasNodeLike | null = null;
+					const tops: string[] = [];
 					let prev: CanvasNodeLike = node;
 					mutate(ctx, canvas, () => {
 						for (const item of items) {
-							// Siblings one after the other, in order; children each at the end.
-							const made = place(canvas, item, kind === "sibling" ? { kind, node: prev } : { kind, node }, { x: node.x, y: node.y })[0] ?? null;
+							const made = place(canvas, item, up ? { kind: "sibling", node: prev } : { kind: "child", node }, { x: node.x, y: node.y })[0];
 							if (!made) continue;
-							first ??= made;
+							tops.push(made.id);
 							prev = made;
 						}
+						if (up && tops.length) settleBeside(canvas, up, tops, node.id, where, inSmallGrid(card));
 					});
-					if (!first) return false;
-					const created = first as CanvasNodeLike;
-					if (kind === "child") walk.visited.set(node.id, created.id);
-					go(canvas, walk, created.id);
+					if (!tops.length) return false;
+					done(tops[0]!);
 					ctx.events.emit("view-blocks-dropped", canvas, "columns", items.length);
 					return true;
 				},
-				...(ok && node ? { at: { id: node.id, kind } } : {}),
+				take: (ids) => {
+					clearZones();
+					if (!ok || !node) return;
+					activate(canvas, walk, pane);
+					const moved = pasteClip(ctx, canvas, { canvas, ids: [...ids], cut: true }, node, !up, up, (placed) => up && settleBeside(canvas, up, placed.map((n) => n.id), node.id, where, inSmallGrid(card!)));
+					if (!moved.length) return void new Notice(ctx.t("presentation.toc.lasso.cannotMove"));
+					done(moved[0]!.id);
+				},
+				...(ok && node ? { at: { id: node.id, kind: up ? ("sibling" as const) : ("child" as const) } } : {}),
 			};
 		}
 		return null;

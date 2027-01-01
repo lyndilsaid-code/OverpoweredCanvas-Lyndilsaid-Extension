@@ -35,7 +35,8 @@ export class Menu {
 	click(title: string) { const i = this.items.find((x) => x.title === title); i?.cb?.({}); return i; }
 	get dom() { return document.createElement("div"); }
 }
-export class Notice { constructor(m: any) { console.log("NOTICE", String(m)); (window as any).notices = [...((window as any).notices ?? []), String(m)]; } setMessage() { return this; } hide() {} }
+(window as any).createFragment ??= (fill?: (f: any) => void) => { const f: any = document.createDocumentFragment(); for (const k of ["createDiv", "createEl", "createSpan"]) f[k] = (...a: any[]) => { const e = (document.createElement("div") as any)[k](...a); f.appendChild(e); return e; }; fill?.(f); return f; };
+export class Notice { constructor(m: any) { if (m instanceof DocumentFragment) { const b = document.createElement("div"); b.className = "notice"; b.appendChild(m); document.body.appendChild(b); m = b.textContent; (this as any).box = b; } console.log("NOTICE", String(m)); (window as any).notices = [...((window as any).notices ?? []), String(m)]; } setMessage() { return this; } hide() { (this as any).box?.remove(); } }
 export const Platform = { isMobile: false, isPhone: false, isTablet: false, isDesktop: true, isIosApp: false, isMacOS: false };
 export const Keymap = { isModEvent: () => false, isModifier: () => false };
 // A line's ==highlights== become <mark> (as Obsidian renders them), the rest plain text.

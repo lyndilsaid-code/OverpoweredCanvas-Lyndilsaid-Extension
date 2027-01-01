@@ -4,7 +4,8 @@
  * know them, put them in a cell of their own at its end (1 Jan).
  */
 import type { ModuleContext } from "../../core/module";
-import type { CanvasLike } from "../../internals/types";
+import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
+import { orderedKids, recordChild } from "../mindmap/order-store";
 import { cardsOf, insertCells, withoutCells } from "./toc-layout";
 
 /** Inside the caller's undo step. A level never arranged by hand needs nothing: its grid follows the order. */
@@ -14,4 +15,16 @@ export function keepBeside(ctx: ModuleContext<object>, canvas: CanvasLike, ids: 
 	const key = Object.keys(all).find((k) => all[k]!.rows.some((row) => row.some((b) => cardsOf(b.tree).includes(beside))));
 	if (!key || !ids.length || ids.includes(beside)) return;
 	root.set({ tocLayouts: { ...all, [key]: insertCells(withoutCells(all[key]!, new Set(ids)), ids, beside) } });
+}
+
+/** Inside the caller's undo step: these children of `mother` right before or after `beside` among her children. */
+export function placeBeside(ctx: ModuleContext<object>, canvas: CanvasLike, mother: CanvasNodeLike, ids: readonly string[], beside: string, before: boolean): void {
+	const kids = orderedKids(ctx, canvas, mother, new Set(ids)).map((n) => n.id);
+	let prev: string | null = before ? (kids[kids.indexOf(beside) - 1] ?? null) : beside;
+	for (const id of ids) {
+		const n = canvas.nodes.get(id);
+		if (!n) continue;
+		recordChild(ctx, canvas, mother, n, prev);
+		prev = id;
+	}
 }
