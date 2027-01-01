@@ -26,6 +26,7 @@ import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
 import { PaperNotes } from "./notes";
 import { noteGraphHost } from "../note-graph/api";
+import { inkWordsHost } from "../ink-words/api";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -1459,6 +1460,7 @@ export class InfinitePaper {
 					}, this.placingNote),
 				);
 			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
+			if (inkWordsHost.api) item("words", false, () => button("text-search", t("inkWords.search"), () => inkWordsHost.api?.search()));
 			if (noteGraphHost.api) item("graph", false, () => button("waypoints", t("noteGraph.command"), () => noteGraphHost.api?.open(this.canvas.view.file?.path)));
 			if (pages.pages(this.canvas).length > 1) item("allPages", false, () => button("network", t(this.allPages ? "infinitePaper.allPages.on" : "infinitePaper.allPages"), () => this.toggleAllPages(), this.allPages));
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
@@ -1960,6 +1962,34 @@ export class InfinitePaper {
 		}
 		this.stopFly();
 		this.flyTo({ ...(m.f ? { f: m.f } : {}), cx: m.cx, cy: m.cy, z: m.z });
+	}
+
+	/** Shows the handwriting or the card that says something, on its page, big enough to read. */
+	showWords(said: { ids?: string[]; card?: string }): void {
+		const ids = new Set(said.ids ?? []);
+		const node = said.card
+			? this.canvas.nodes.get(said.card)
+			: [...this.canvas.nodes.values()].find((n) => this.ctx.data.node(n).get().strokes?.some((s) => ids.has(s.id)));
+		if (!node) return;
+		const pages = pagesHost.api;
+		const page = pages?.pageOf(node) ?? "";
+		if (pages && page !== this.page) {
+			pages.show(this.canvas, page);
+			this.pageShown();
+		}
+		const f = said.card ? "" : (this.ctx.data.node(node).get().inkFrame ?? "");
+		let box: { x: number; y: number; width: number; height: number };
+		if (said.card) {
+			const p = this.placeIn(node, f);
+			box = { x: p.x, y: p.y, width: p.w, height: p.h };
+		} else {
+			const extra = this.ctx.data.node(node).get();
+			box = inkBox((extra.strokes ?? []).filter((s) => ids.has(s.id)), carrierFrameIn(node, extra, f));
+		}
+		const r = this.el.getBoundingClientRect();
+		const z = Math.min((r.width * 0.6) / Math.max(1e-300, box.width), (r.height * 0.25) / Math.max(1e-300, box.height));
+		this.stopFly();
+		this.flyTo({ ...(f ? { f } : {}), cx: box.x + box.width / 2, cy: box.y + box.height / 2, z });
 	}
 
 	/** The zoom as on the board, readable however deep: 250%, 1:400, or 3.2·10¹⁵ %. */
@@ -5662,6 +5692,12 @@ export class InfinitePaper {
 		}
 		if (ink.length && pagesHost.api) button("message-circle-plus", t("infinitePaper.note.add"), () => this.annotateSelection());
 		if (ink.length) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.annotateSelection(true));
+		if (ink.length && inkWordsHost.api)
+			button("captions", t("inkWords.write"), () => {
+				const ids = new Set<string>();
+				for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
+				inkWordsHost.api?.writeDown(this.canvas, ids);
+			});
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));

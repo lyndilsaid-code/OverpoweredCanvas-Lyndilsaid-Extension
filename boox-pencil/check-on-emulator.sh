@@ -56,6 +56,11 @@ press() {
 }
 mkdir -p shots
 case "$1" in
+read)
+timeout 60 adb shell am start -W -n $APP/.PaperActivity
+sleep 8
+timeout 400 node boox-pencil/read-on-emulator.mjs || READ_FAILED=1
+;;
 test)
 timeout 40 adb shell am start -W -n $APP/.MainActivity
 sleep 4
@@ -215,5 +220,7 @@ esac
 adb logcat -d > shots/log.txt
 grep -E " [IWE] Fogli|chromium" shots/log.txt | cut -c1-300 | head -30
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40
-grep -A20 "FATAL EXCEPTION" shots/log.txt && exit 1
+# (Only the app itself: the emulator's own tools crash now and then.)
+grep -A20 "FATAL EXCEPTION" shots/log.txt | grep -A20 "Process: $APP" && exit 1
+[ -n "$READ_FAILED" ] && exit 1
 exit 0

@@ -76,6 +76,9 @@ export function readCanvas(text: string): NoteText {
 		if (n.type === "file" && typeof n.file === "string") out.links.push(n.file);
 		for (const v of [n.text, n.label, extra.inkNote?.text]) if (typeof v === "string") read(v, out, own);
 	}
+	const root = (data["x-opc"] ?? {}) as { inkWords?: unknown; inkData?: unknown };
+	for (const w of list(root.inkWords)) for (const v of [w.text, w.alt]) if (typeof v === "string" && v.trim()) out.words.push(v);
+	if (typeof root.inkData === "string" && root.inkData.trim()) out.words.push(...root.inkData.split("\n").filter((l) => l.trim()));
 	for (const e of list(data.edges)) if (typeof e.label === "string") read(e.label, out, own);
 	return out;
 }

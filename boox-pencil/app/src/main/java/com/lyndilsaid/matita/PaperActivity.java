@@ -42,6 +42,8 @@ public class PaperActivity extends Activity {
 		super.onCreate(state);
 		files = new NoteFiles(this);
 		files.onFailed = () -> runOnUiThread(() -> call("unsaved"));
+		// Over a cable only, for the checks on an emulator.
+		if (Build.HARDWARE.contains("ranchu")) WebView.setWebContentsDebuggingEnabled(true);
 		web = new WebView(this);
 		web.setBackgroundColor(Color.WHITE);
 		web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -86,7 +88,7 @@ public class PaperActivity extends Activity {
 			ink.onHover(e);
 			return false;
 		});
-		web.addJavascriptInterface(new WebBridge(this, files, ink), "Native");
+		web.addJavascriptInterface(new WebBridge(this, files, ink, new InkReader((id, text, error) -> call("inkRead", id, text, error))), "Native");
 		web.loadUrl("file:///android_asset/web/index.html");
 		if (state == null) receive(getIntent());
 	}

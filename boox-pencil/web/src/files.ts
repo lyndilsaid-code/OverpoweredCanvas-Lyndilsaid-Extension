@@ -7,7 +7,8 @@ export interface NoteMeta {
 	name: string;
 	changed: number;
 	/** The note in Obsidian's vault it goes with: where it is, and what was there at the last exchange. */
-	link?: { uri: string; name: string; base: string };
+	/** The note of Obsidian it goes with. base: both at the last exchange; words: ours since, when only the words read from it were added. */
+	link?: { uri: string; name: string; base: string; words?: string };
 }
 
 export interface NativeFiles {

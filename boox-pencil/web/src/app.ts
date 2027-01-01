@@ -27,6 +27,9 @@ import { lassoModule } from "../../../src/modules/lasso";
 import { nodeBordersModule } from "../../../src/modules/node-borders";
 import { noteGraphModule } from "../../../src/modules/note-graph";
 import { noteGraphHost } from "../../../src/modules/note-graph/api";
+import { inkWordsModule } from "../../../src/modules/ink-words";
+import { inkWordsHost } from "../../../src/modules/ink-words/api";
+import { inkRead, makeReader, type NativeReader } from "./ink-reader";
 import { renameLinks } from "../../../src/modules/note-graph/logic";
 import { pagesModule } from "../../../src/modules/pages";
 import { paperModule } from "../../../src/modules/paper";
@@ -40,7 +43,7 @@ import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsi
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
-const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule] as unknown as AnyModule[];
+const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule, inkWordsModule] as unknown as AnyModule[];
 
 const app = new App();
 const obsidianApp = app as unknown as import("obsidian").App;
@@ -148,22 +151,29 @@ function goTo(file: AppFile): void {
 	const was = view.file;
 	if (was === file) return;
 	if (was) {
-		view.leave();
+		leaveSheet();
 		trail.push(was);
 	}
 	openSheet(file);
 }
 
+/** Saves and leaves the sheet; its new handwriting is read then, when the settings say so. */
+function leaveSheet(): void {
+	const path = view.file?.path;
+	view.leave();
+	if (path) inkWordsHost.api?.closed(path);
+}
+
 function goBack(): void {
 	const last = trail.pop();
 	if (!last || !files.all().includes(last)) return goHome();
-	view.leave();
+	leaveSheet();
 	openSheet(last);
 }
 
 function goHome(): void {
 	trail = [];
-	view.leave();
+	leaveSheet();
 	app.workspace.closeDrawer();
 	document.body.removeClass("is-sheet");
 	drawHome();
@@ -194,6 +204,7 @@ function drawHome(): void {
 	const row = homeEl.createDiv({ cls: "app-actions" });
 	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }))), say("new")).addClass("mod-cta");
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
+	button(row, "text-search", say("search"), () => inkWordsHost.api?.search(), say("search"));
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
 	const all = files.all();
 	if (!all.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
@@ -343,7 +354,7 @@ function send(file: AppFile): void {
 	if (theirs === mine) return void new Notice(say("same"));
 	const put = () => {
 		if (!native.writeLink(link.uri, mine)) return void new Notice(say("failWrite"), 0);
-		files.change(file, { link: { ...link, base: mark(mine) } });
+		files.change(file, { link: { uri: link.uri, name: link.name, base: mark(mine) } });
 		new Notice(say("saved", { name: link.name }));
 	};
 	if (mark(theirs) === link.base) put();
@@ -362,7 +373,7 @@ function take(file: AppFile): void {
 	const mine = files.read(file);
 	if (theirs === mine) return void new Notice(say("same"));
 	// Mine untouched since the last exchange: nothing of it can be lost.
-	if (mark(mine) === link.base) replaceWith(file, theirs);
+	if (mark(mine) === link.base || mark(mine) === link.words) replaceWith(file, theirs);
 	else if (mark(theirs) === link.base) ask(say("take"), say("changedText"), [[say("keepTheirs"), () => replaceWith(file, theirs)]]);
 	else
 		ask(say("changed", { name: link.name }), say("changedText"), [
@@ -374,7 +385,7 @@ function replaceWith(file: AppFile, text: string): void {
 	if (!isCanvas(text)) return void new Notice(say("failOpen"));
 	const link = files.info(file).link!;
 	const shown = view.file === file;
-	if (shown) view.leave();
+	if (shown) leaveSheet();
 	files.write(file, text);
 	files.change(file, { link: { ...link, base: mark(text) } });
 	if (shown) openSheet(file);
@@ -501,6 +512,7 @@ function speedCheck(fast: Partial<NativeInk>): void {
 
 /** What the Android side calls back. */
 const host = {
+	inkRead,
 	/** A note chosen in Android's file chooser, or handed over by another app. */
 	picked(uri: string, name: string, text: string): void {
 		if (!isCanvas(text)) return void new Notice(say("failOpen"));
@@ -573,6 +585,13 @@ async function start(): Promise<void> {
 		if (view.file && !(e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]")) view.scope?.run(e);
 	});
 	document.addEventListener("visibilitychange", () => document.hidden && void view.save());
+	if ("readerRead" in native)
+		inkWordsHost.reader = makeReader(native as unknown as NativeReader, (path, before, after) => {
+			// Only the words read were added: that is not a change of mine for the exchange with Obsidian.
+			const file = files.get(path);
+			const link = file && files.info(file).link;
+			if (link && [link.base, link.words].includes(mark(before))) files.change(file, { link: { ...link, words: mark(after) } });
+		});
 	const modules = await startModules();
 	// The graph reads the sheets as they are kept: the open one is written first.
 	const graph = noteGraphHost.api;

@@ -7,11 +7,13 @@ final class WebBridge {
 	private final PaperActivity activity;
 	private final NoteFiles files;
 	private final PaperInk ink;
+	private final InkReader reader;
 
-	WebBridge(PaperActivity activity, NoteFiles files, PaperInk ink) {
+	WebBridge(PaperActivity activity, NoteFiles files, PaperInk ink, InkReader reader) {
 		this.activity = activity;
 		this.files = files;
 		this.ink = ink;
+		this.reader = reader;
 	}
 
 	@JavascriptInterface
@@ -21,7 +23,23 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.19";
+		return "0.20";
+	}
+
+	/** Reading handwriting: the answers come through `window.appHost.inkRead`. */
+	@JavascriptInterface
+	public void readerReady(String id, String lang) {
+		activity.runOnUiThread(() -> reader.ready(id, lang));
+	}
+
+	@JavascriptInterface
+	public void readerPrepare(String id, String lang) {
+		activity.runOnUiThread(() -> reader.prepare(id, lang));
+	}
+
+	@JavascriptInterface
+	public void readerRead(String id, String lang, String line, String before) {
+		activity.runOnUiThread(() -> reader.read(id, lang, line, before));
 	}
 
 	@JavascriptInterface

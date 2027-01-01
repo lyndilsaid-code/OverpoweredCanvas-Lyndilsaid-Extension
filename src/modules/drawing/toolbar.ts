@@ -187,6 +187,8 @@ export interface ToolbarHost {
 	toPage?(at: { x: number; y: number }): void;
 	/** A note on the lasso's strokes. */
 	annotate?(link?: boolean): void;
+	/** Writes down what the lassoed strokes say. */
+	writeDown?(): void;
 	/** The pen's width: kept on the paper, or the same on screen at every zoom (views that zoom far). */
 	widthOnPaper?: { get(): boolean; set(on: boolean): void };
 	/** For the bar's customization dialog. */
@@ -416,6 +418,7 @@ export class InkToolbar {
 			}).addClass("opc-ink-embed");
 		if (this.host.hasSelection() && this.host.annotate) button("message-circle-plus", t("infinitePaper.note.add"), () => this.host.annotate?.());
 		if (this.host.hasSelection() && this.host.annotate) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.host.annotate?.(true));
+		if (this.host.hasSelection() && this.host.writeDown) button("captions", t("inkWords.write"), () => this.host.writeDown?.());
 		if (this.host.hasSelection() && this.host.toPage)
 			button("file-output", t("drawing.toPage.button"), (b) => {
 				const r = b.getBoundingClientRect();

@@ -37,6 +37,7 @@
 @import "./modules/readonly-plus/styles.css";
 @import "./modules/canvas-search/styles.css";
 @import "./modules/note-graph/styles.css";
+@import "./modules/ink-words/styles.css";
 @import "./modules/node-links/styles.css";
 @import "./modules/canvas-properties/styles.css";
 @import "./modules/focus-mode/styles.css";

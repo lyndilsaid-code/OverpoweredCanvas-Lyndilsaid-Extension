@@ -1,0 +1,52 @@
+/* Searching the notes and the words of the handwriting. */
+.modal.opc-words {
+	width: min(720px, 94vw);
+	max-height: 90vh;
+}
+.opc-words .modal-content {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.opc-words-field,
+.opc-words-area {
+	width: 100%;
+	font-size: var(--font-ui-large);
+}
+.opc-words-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+.opc-words-row button {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+}
+.opc-words-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.opc-words-found {
+	display: block;
+	width: 100%;
+	height: auto;
+	padding: 8px 10px;
+	text-align: start;
+	white-space: normal;
+}
+.opc-words-found > div {
+	display: flex;
+	gap: 6px;
+	color: var(--text-muted);
+}
+.opc-words-line {
+	display: flex;
+	gap: 6px;
+}
+.opc-words-line input {
+	flex: 1;
+	min-width: 0;
+}

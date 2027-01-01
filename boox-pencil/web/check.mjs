@@ -58,6 +58,12 @@ await page.addInitScript(() => {
 		method: () => 1,
 		setMethod: () => {},
 		version: () => "0.3",
+		readerReady: (id, lang) => setTimeout(() => window.appHost.inkRead(id, window.langs?.includes(lang) ? "yes" : "", ""), 5),
+		readerPrepare: (id, lang) => setTimeout(() => ((window.langs ??= []).push(lang), window.appHost.inkRead(id, "yes", "")), 5),
+		readerRead: (id, lang, line) => {
+			(window.linesRead ??= []).push(JSON.parse(line));
+			setTimeout(() => window.appHost.inkRead(id, lang === "it" ? "arco aortico" : "", ""), 5);
+		},
 	};
 });
 await page.goto(`file://${join(built, "index.html")}`);
@@ -365,6 +371,41 @@ await step("a sticky note where the paper is tapped; moved, and deleted with its
 	const left = (await noteData()).length;
 	if (shots) await page.screenshot({ path: join(shots, "note-ring.png") });
 	return open === 1 && near < 4 && moved < 4 && !still && pages === 2 && left === 1 && d["x-opc"].pages.length === 1 ? "" : JSON.stringify({ open, near, moved, still, pages, left, now: d["x-opc"].pages });
+});
+await step("handwriting is read, searched with the rest, and corrected", async () => {
+	await press("Search the notes");
+	await page.locator(".opc-words-row button", { hasText: "Reading handwriting" }).click();
+	await page.locator(".opc-words button", { hasText: "Download" }).first().click();
+	await page.waitForTimeout(200);
+	if (shots) await page.screenshot({ path: join(shots, "words-settings.png") });
+	await page.locator(".opc-words .modal-close-button").click();
+	await press("Search the notes");
+	await page.locator(".opc-words-row button", { hasText: "Words of this note" }).click();
+	await page.locator(".opc-words-free").fill("esame di anatomia");
+	await page.locator(".opc-words-row button", { hasText: "Read now" }).click();
+	await page.waitForTimeout(600);
+	const lines = await page.locator(".opc-words-line input").count();
+	if (shots) await page.screenshot({ path: join(shots, "words-note.png") });
+	await page.locator(".opc-words-line input").first().fill("vena cava");
+	await page.locator(".opc-words-line input").first().press("Tab");
+	await page.locator(".opc-words .modal-close-button").click();
+	await page.waitForTimeout(200);
+	const found = {};
+	for (const q of ["vena cava", "anatomia", "zzzz"]) {
+		await press("Search the notes");
+		await page.locator(".opc-words-field").fill(q);
+		await page.waitForTimeout(450);
+		found[q] = await page.locator(".opc-words-found").count();
+		if (q === "vena cava") {
+			if (shots) await page.screenshot({ path: join(shots, "words-search.png") });
+			await page.locator(".opc-words-found").first().click();
+			await page.waitForTimeout(700);
+			if (shots) await page.screenshot({ path: join(shots, "words-shown.png") });
+		} else await page.locator(".opc-words .modal-close-button").click();
+	}
+	const kept = (await page.evaluate(() => window.appTest.view.canvas.getData()["x-opc"])) ?? {};
+	const read = await page.evaluate(() => window.linesRead?.length);
+	return lines > 0 && read > 0 && found["vena cava"] === 1 && found.anatomia === 1 && !found.zzzz && kept.inkData === "esame di anatomia" && kept.inkWords.some((w) => w.own && w.text === "vena cava") ? "" : JSON.stringify({ lines, read, found, kept: kept.inkWords, data: kept.inkData });
 });
 await step("a link to another sheet: new one made, followed, back again; the graph joins them", async () => {
 	await page.evaluate(() => window.paperOf().stickyAt(700, 420, true));

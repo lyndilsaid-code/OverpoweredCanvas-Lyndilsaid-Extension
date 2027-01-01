@@ -23,8 +23,8 @@ android {
         // Android 9: also the older Boox tablets (Max 3).
         minSdk 28
         targetSdk 34
-        versionCode 21
-        versionName "0.19"
+        versionCode 22
+        versionName "0.20"
         // (The library is only loaded from Android 10 on.)
         externalNativeBuild { cmake { arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static" } }
         ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
@@ -66,5 +66,7 @@ dependencies {
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
     // One buffer that stays on screen: our own pencil without waiting for a free one.
     implementation "androidx.graphics:graphics-core:1.0.4"
+    // Reads handwriting on the device; each language is downloaded once, when asked for.
+    implementation "com.google.mlkit:digital-ink-recognition:19.0.0"
     testImplementation "junit:junit:4.13.2"
 }

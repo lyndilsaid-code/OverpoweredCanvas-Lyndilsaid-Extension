@@ -1,3 +1,4 @@
+import { inkWordsHost } from "../ink-words/api";
 import { Menu, Notice } from "obsidian";
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { TextPromptModal } from "../../ui/text-prompt";
@@ -234,6 +235,7 @@ class InkSession {
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
+			...(inkWordsHost.api ? { writeDown: () => this.writeDown() } : {}),
 			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
@@ -931,6 +933,13 @@ class InkSession {
 		this.selection.clear();
 		this.renderSelection();
 		this.toolbar.render();
+	}
+
+	/** What the lassoed strokes say, for the search. */
+	private writeDown(): void {
+		const ids = new Set<string>();
+		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
+		inkWordsHost.api?.writeDown(this.canvas, ids);
 	}
 
 	/** A note on the lassoed strokes, where the view has notes. */

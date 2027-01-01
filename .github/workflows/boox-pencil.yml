@@ -66,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [test, sheets, own-1, own-2]
+        part: [test, sheets, own-1, own-2, read]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v8

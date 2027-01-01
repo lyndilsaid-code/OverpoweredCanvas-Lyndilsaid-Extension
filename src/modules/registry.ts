@@ -4,6 +4,7 @@ import { canvasMetadataModule } from "./canvas-metadata";
 import { canvasPropertiesModule } from "./canvas-properties";
 import { canvasSearchModule } from "./canvas-search";
 import { noteGraphModule } from "./note-graph";
+import { inkWordsModule } from "./ink-words";
 import { canvasCommandsModule } from "./canvas-commands";
 import { collapsibleGroupsModule } from "./collapsible-groups";
 import { encapsulateModule } from "./encapsulate";
@@ -116,6 +117,7 @@ export const MODULES: readonly AnyModule[] = [
 	nodeLinksModule,
 	canvasSearchModule,
 	noteGraphModule,
+	inkWordsModule,
 	readonlyPlusModule,
 	imageExportModule,
 	canvasCommandsModule,

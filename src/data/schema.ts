@@ -204,6 +204,17 @@ export interface Stroke {
 	tilt?: number[];
 }
 
+/** What some handwriting says, for searching. */
+export interface InkWords {
+	/** Its strokes. */
+	ids: string[];
+	text: string;
+	/** As the second language reads it. */
+	alt?: string;
+	/** Written by the person, not read by a machine. */
+	own?: boolean;
+}
+
 export interface OpcRoot {
 	v: number;
 	frontmatter?: Record<string, unknown>;
@@ -228,6 +239,10 @@ export interface OpcRoot {
 	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
 	pages?: PageInfo[];
+	/** What the handwriting says (ink-words): one entry a line, or lassoed words. */
+	inkWords?: InkWords[];
+	/** Words the person added so this note is found by them, one a line. */
+	inkData?: string;
 	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */
 	pageIndexCards?: string[];
 	/** Parent card id → its children's ids in outline order (sibling order kept by every layout). */
