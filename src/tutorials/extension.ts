@@ -979,6 +979,14 @@ const infinitePaper: TutorialDefinition = {
 			check: () => !!document.querySelector(".opc-graph"),
 			demo: (rt) => void rt.command("note-graph:open-note-graph"),
 		},
+		{
+			title: "tut.ipaper.words.title",
+			body: "tut.ipaper.words.body",
+			task: "tut.ipaper.words.task",
+			touch: "tut.ipaper.words.touch",
+			check: () => !!document.querySelector(".opc-words"),
+			demo: (rt) => void rt.command("ink-words:search-notes"),
+		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };

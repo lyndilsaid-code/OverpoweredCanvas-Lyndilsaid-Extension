@@ -32,7 +32,7 @@ final class InkReader {
 		void done(String id, String text, String error);
 	}
 
-	private static final long READ_MS = 10000, GET_MS = 180000;
+	private static final long READY_MS = 30000, READ_MS = 10000, GET_MS = 180000;
 	private final Handler main = new Handler(Looper.getMainLooper());
 	private final Map<String, DigitalInkRecognizer> readers = new HashMap<>();
 	private final Answer answer;
@@ -71,7 +71,8 @@ final class InkReader {
 	}
 
 	void ready(String id, String lang) {
-		Once once = new Once(id, READ_MS);
+		// (The library's first answer takes its time.)
+		Once once = new Once(id, READY_MS);
 		try {
 			once.from(RemoteModelManager.getInstance().isModelDownloaded(model(lang)), yes -> yes ? "yes" : "");
 		} catch (Exception | LinkageError e) {

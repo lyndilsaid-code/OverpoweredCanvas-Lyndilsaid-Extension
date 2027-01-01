@@ -58,6 +58,12 @@ jobs:
         with:
           path: boox-pencil/foglio-infinito-*.apk
           archive: false
+      # For the emulator's check of the reader of handwriting only.
+      - run: gradle --no-daemon -PemulatorAbi=x86_64 :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-test-x86
+          path: boox-pencil/app/build/outputs/apk/debug/*.apk
 
   # Draws in the app on an ordinary Android 11 (a small screen) and keeps pictures.
   screen:
@@ -73,6 +79,13 @@ jobs:
         with:
           pattern: foglio-infinito-*.apk
           merge-multiple: true
+          path: apk
+      - if: matrix.part == 'read'
+        run: rm -r apk
+      - if: matrix.part == 'read'
+        uses: actions/download-artifact@v8
+        with:
+          name: reader-test-x86
           path: apk
       - name: Allow KVM
         run: |

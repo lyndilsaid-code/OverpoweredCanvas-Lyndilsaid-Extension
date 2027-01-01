@@ -564,6 +564,13 @@ name of a new one) and a sign stays there; a tap on it goes to that note. **Grap
 bar) draws every note and canvas of the vault, flat or in three dimensions: full lines are links, dashed ones join a note to another whose title it says,
 even with no link. Tap a note for its connections and **Open**; show only what is around the current note, or find one by name.
 
+**Words in handwriting** (Lyndilsaid Extension) — **Search the notes** (command, and a button of the paper's bar) looks in titles,
+cards, sticky notes, notes and in what the handwriting says, and flies to what it finds. The Boox app reads handwriting on the
+tablet itself, two languages at a time (each is downloaded once, then no internet is needed): when a sheet is closed, while nobody uses
+the tablet, at a chosen hour (with the app open) or all notes at once. Obsidian has no reader of handwriting: there the words the app read are
+found, and on any device you can circle handwriting and press **Write what this says**. **Words of this note** shows every line read, to
+correct it, and keeps more words that should lead to the note. The graph of notes uses these words too.
+
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**
