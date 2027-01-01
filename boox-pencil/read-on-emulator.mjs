@@ -1,5 +1,5 @@
 // Reads synthetic handwriting with the app's own reader, in the app's page (over adb), on an emulator with network.
-import { leave, run } from "./page-on-emulator.mjs";
+import { leave, run, sh, wait } from "./page-on-emulator.mjs";
 
 // Letters as a hand would draw them: x-height 50 to 100, the line's base at 100.
 const arc = (cx, cy, rx, ry, from, to) => Array.from({ length: 15 }, (_v, i) => {
@@ -47,5 +47,26 @@ for (const lang of ["it", "en"]) {
 		if (said[1]) bad++;
 	}
 }
+// A recording in Android's web view, with the microphone allowed: recorded, and played back.
+sh("adb shell pm grant com.lyndilsaid.matita android.permission.RECORD_AUDIO");
+const sound = await run(`(async () => {
+	const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+	const type = ["audio/mp4;codecs=mp4a.40.2", "audio/webm;codecs=opus"].find((k) => MediaRecorder.isTypeSupported(k));
+	const r = new MediaRecorder(s, { mimeType: type });
+	const parts = [];
+	r.ondataavailable = (e) => parts.push(e.data);
+	r.start();
+	await new Promise((ok) => setTimeout(ok, 3000));
+	await new Promise((ok) => ((r.onstop = ok), r.stop()));
+	s.getTracks().forEach((t) => t.stop());
+	const b = new Blob(parts, { type });
+	const a = new Audio(URL.createObjectURL(b));
+	a.muted = true;
+	await new Promise((ok, no) => ((a.oncanplay = ok), (a.onerror = () => no(new Error("cannot play: " + a.error?.message)))));
+	return type + " " + b.size + " bytes, plays";
+})()`).catch((e) => String(e.message).slice(0, 400));
+console.log("READ: recording ->", sound);
+if (!/plays$/.test(sound)) bad++;
+await wait(200);
 leave();
 process.exit(bad ? 1 : 0);

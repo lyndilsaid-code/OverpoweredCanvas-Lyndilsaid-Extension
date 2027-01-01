@@ -1041,3 +1041,36 @@ body.opc-mod-infinite-paper .opc-note-name {
 	align-items: center;
 	gap: 8px;
 }
+
+/* A recording, or the one that plays: on the window, over whatever note is open. */
+.opc-sound {
+	position: fixed;
+	left: 50%;
+	bottom: calc(84px + env(safe-area-inset-bottom));
+	transform: translateX(-50%);
+	z-index: var(--layer-popover, 30);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	max-width: 94vw;
+	padding: var(--size-2-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+}
+.opc-sound .opc-paper-button {
+	min-width: 40px;
+	height: 40px;
+}
+.opc-sound-on {
+	display: flex;
+	color: var(--text-error);
+}
+.opc-sound-time {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.opc-sound-bar {
+	width: min(320px, 36vw);
+}

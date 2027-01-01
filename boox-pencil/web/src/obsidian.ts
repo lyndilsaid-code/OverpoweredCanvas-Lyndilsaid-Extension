@@ -5,7 +5,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import icons from "app-icons";
-import { AppFile, AppFolder, FILE_URL, files } from "./files";
+import { AppFile, AppFolder, FILE_URL, files, SOUNDS } from "./files";
 
 type Fn = (...args: unknown[]) => unknown;
 
@@ -177,9 +177,11 @@ export const getLanguage = () => navigator.language || "en";
 export const requestUrl = () => Promise.reject(new Error("The app has no network access"));
 export const sanitizeHTMLToDom = (html: string): DocumentFragment => DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
-	let out = "";
-	for (const b of new Uint8Array(buffer)) out += String.fromCharCode(b);
-	return btoa(out);
+	// In pieces: a long recording is tens of megabytes.
+	const all = new Uint8Array(buffer);
+	const out: string[] = [];
+	for (let i = 0; i < all.length; i += 24_576) out.push(btoa(String.fromCharCode(...all.subarray(i, i + 24_576))));
+	return out.join("");
 }
 
 // ---- what lies over the page: the pen must not draw through it
@@ -853,9 +855,13 @@ class Vault extends Events {
 		return Promise.resolve();
 	}
 	/** Beside the books it is kept; anything else made here (a page as PDF or picture) goes to another app. */
-	createBinary(path: string, data: ArrayBuffer): Promise<void> {
-		if (path.includes("/")) this.trigger("create", files.put(path, null, arrayBufferToBase64(data)));
-		else files.share(path, arrayBufferToBase64(data));
+	createBinary(path: string, data: ArrayBuffer): Promise<AppFile | void> {
+		if (path.includes("/")) {
+			const file = files.put(path, null, arrayBufferToBase64(data));
+			this.trigger("create", file);
+			return Promise.resolve(file);
+		}
+		files.share(path, arrayBufferToBase64(data));
 		return Promise.resolve();
 	}
 	getResourcePath(file?: AppFile): string {
@@ -1139,6 +1145,7 @@ export class App {
 			for (const [f, was] of files.move(item, path)) this.vault.trigger("rename", f, was);
 			return Promise.resolve();
 		},
+		getAvailablePathForAttachment: (name: string): Promise<string> => Promise.resolve(files.freePath(`${SOUNDS}/${name}`)),
 		trashFile: (item: AppFile | AppFolder): Promise<void> => {
 			if (item instanceof AppFile) files.remove(item);
 			for (const f of item instanceof AppFile ? [item] : files.removeFolder(item)) this.vault.trigger("delete", f);

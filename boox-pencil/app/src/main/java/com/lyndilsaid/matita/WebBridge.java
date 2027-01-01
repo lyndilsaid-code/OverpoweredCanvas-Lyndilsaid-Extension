@@ -23,7 +23,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.26";
+		return "0.27";
 	}
 
 	/** Reading handwriting: the answers come through `window.appHost.inkRead`. */
@@ -184,6 +184,11 @@ final class WebBridge {
 	@JavascriptInterface
 	public void setHand(int next) {
 		activity.runOnUiThread(() -> ink.setHand(next));
+	}
+
+	@JavascriptInterface
+	public void awake(boolean on) {
+		activity.runOnUiThread(() -> activity.awake(on));
 	}
 
 	/** How the panel is driven: PaperInk's numbers. */

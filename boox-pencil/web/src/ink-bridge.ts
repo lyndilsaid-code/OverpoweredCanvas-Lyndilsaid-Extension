@@ -75,7 +75,7 @@ export interface InkState {
 const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
-const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .notice, .notice";
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .opc-sound, .notice, .notice";
 /** What may cover much of a sheet, or hold one itself. */
 const PANELS = ".opc-reader-window, .opc-reader-window-tab, .opc-reader-box";
 

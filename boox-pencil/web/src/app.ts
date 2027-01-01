@@ -21,6 +21,7 @@ import { inkHost } from "../../../src/modules/drawing/api";
 import { drawingModule } from "../../../src/modules/drawing";
 import type { DrawingSettings } from "../../../src/modules/drawing/toolbar";
 import { edgeRoutingModule } from "../../../src/modules/edge-routing";
+import { layersModule } from "../../../src/modules/layers/index";
 import { infinitePaperModule } from "../../../src/modules/infinite-paper";
 import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
 import { lassoModule } from "../../../src/modules/lasso";
@@ -39,16 +40,16 @@ import { pagesModule } from "../../../src/modules/pages";
 import { paperModule } from "../../../src/modules/paper";
 import { sanitizeSettings } from "../../../src/settings/settings";
 import { BoardView } from "./board";
-import { type AppFile, files, native } from "./files";
+import { type AppFile, files, native, SOUNDS } from "./files";
 import { showSheet, startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
 import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
-import { App, Menu, Modal, Notice, over, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
+import { App, arrayBufferToBase64, Menu, Modal, Notice, over, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { SidePanel } from "./side";
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
-const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule, inkWordsModule, readerModule] as unknown as AnyModule[];
+const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, layersModule, noteGraphModule, inkWordsModule, readerModule] as unknown as AnyModule[];
 
 const app = new App();
 const obsidianApp = app as unknown as import("obsidian").App;
@@ -150,6 +151,8 @@ function openSheet(file: AppFile): boolean {
 		document.body.removeClass("is-sheet");
 		return false;
 	}
+	if (!tabs.includes(file)) tabs.push(file);
+	keepTabs();
 	drawBar();
 	app.workspace.trigger("file-open", file);
 	app.workspace.trigger("layout-change");
@@ -167,6 +170,63 @@ function takePen(board: BoardView): void {
 
 /** The sheets a link or the graph left behind: the arrow goes back to them, last one first. */
 let trail: AppFile[] = [];
+
+/** The sheets kept open, in the order of their tabs over the sheet (as Obsidian's tabs); kept for the next time. */
+let tabs: AppFile[] = [];
+const TABS = "sheet-tabs";
+function keepTabs(): void {
+	const there = files.all();
+	tabs = tabs.filter((f) => there.includes(f));
+	app.saveLocalStorage(TABS, tabs.map((f) => f.path));
+}
+function readTabs(): void {
+	const kept = app.loadLocalStorage(TABS);
+	tabs = (Array.isArray(kept) ? kept : []).map((p) => files.all().find((f) => f.path === p)).filter((f): f is AppFile => !!f);
+}
+
+/** To the sheet of another tab: the arrow leads to the list again. */
+function toTab(file: AppFile): void {
+	if (view.file === file) return;
+	trail = [];
+	if (view.file) leaveSheet();
+	openSheet(file);
+}
+
+/** Closes a tab; its sheet is saved. The one beside it is shown, or the list after the last. */
+function closeTab(file: AppFile): void {
+	const at = tabs.indexOf(file);
+	tabs = tabs.filter((f) => f !== file);
+	trail = trail.filter((f) => f !== file);
+	keepTabs();
+	if (view.file !== file) return drawBar();
+	const next = tabs[Math.min(at, tabs.length - 1)];
+	if (next) toTab(next);
+	else goHome();
+}
+
+/** Another sheet in a tab of its own: a new one, or one there is. */
+function moreTabs(el: HTMLElement): void {
+	const menu = new Menu();
+	menu.addItem((i) => i.setTitle(say("new")).setIcon("file-plus-2").onClick(() => {
+		const was = view.file;
+		const file = newSheet(was?.folder ?? "");
+		toTab(file);
+	}));
+	if (tabs.length > 1)
+		menu.addItem((i) => i.setTitle(say("closeOthers")).setIcon("x").onClick(() => {
+			tabs = tabs.filter((f) => f === view.file);
+			trail = [];
+			keepTabs();
+			drawBar();
+		}));
+	menu.addSeparator();
+	const rest = files.all().filter((f) => !tabs.includes(f)).sort((a, b) => (files.info(b).changed ?? 0) - (files.info(a).changed ?? 0));
+	for (const f of rest.slice(0, 12)) menu.addItem((i) => i.setTitle(f.folder ? `${f.basename} · ${f.folder}` : f.basename).setIcon("file").onClick(() => toTab(f)));
+	const r = el.getBoundingClientRect();
+	menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+}
+
+const newSheet = (folder: string) => files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }), folder);
 
 /** From a sheet to another one (a link, the graph). */
 function goTo(file: AppFile): void {
@@ -220,10 +280,32 @@ function drawBar(): void {
 	const file = view.file;
 	if (!file) return;
 	button(bar, "arrow-left", trail.length ? say("backTo", { name: trail[trail.length - 1]!.basename }) : say("back"), goBack);
-	bar.createDiv({ cls: "app-name", text: file.basename });
+	const strip = bar.createDiv({ cls: "app-tabs", attr: { role: "tablist" } });
+	for (const f of tabs) {
+		const here = f === file;
+		const tab = strip.createDiv({ cls: "app-tab" });
+		tab.toggleClass("is-here", here);
+		const name = tab.createEl("button", { cls: here ? "app-tab-name app-name" : "app-tab-name", text: f.basename, attr: { role: "tab", "aria-selected": String(here) } });
+		name.addEventListener("click", () => toTab(f));
+		if (here && tabs.length > 1) button(tab, "x", say("closeTab"), () => closeTab(f));
+		if (here) window.setTimeout(() => tab.scrollIntoView({ block: "nearest", inline: "nearest" }), 0);
+	}
+	button(bar, "plus", say("moreTabs"), moreTabs);
 	button(bar, "panel-right", say("beside"), () => (side.shown ? side.close() : side.choose()));
 	button(bar, "send", say("send"), (el) => exchangeMenu(file, el));
 }
+
+// While a recording goes on the screen must stay on; the web view has no wake lock of its own.
+const awake = (on: boolean) => (native as unknown as { awake?(on: boolean): void }).awake?.(on);
+Object.defineProperty(navigator, "wakeLock", {
+	configurable: true,
+	value: {
+		request: () => {
+			awake(true);
+			return Promise.resolve({ release: () => Promise.resolve(awake(false)) });
+		},
+	},
+});
 
 // ---- the list
 
@@ -235,7 +317,7 @@ const LIBRARY = "Library";
 const sheetFolders = () => {
 	const out = new Set<string>();
 	for (const f of files.all()) for (let p = f.folder; p; p = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "") out.add(p);
-	for (const f of files.folders()) if (f && f !== LIBRARY && !f.startsWith(`${LIBRARY}/`)) out.add(f);
+	for (const f of files.folders()) if (f && f !== LIBRARY && f !== SOUNDS && !f.startsWith(`${LIBRARY}/`)) out.add(f);
 	return [...out].sort((a, b) => a.localeCompare(b));
 };
 
@@ -289,7 +371,7 @@ function drawHome(): void {
 	homeEl.empty();
 	homeEl.createEl("h1", { text: say("title") });
 	const row = homeEl.createDiv({ cls: "app-actions" });
-	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }), homeDir)), say("new")).addClass("mod-cta");
+	button(row, "file-plus-2", say("new"), () => openSheet(newSheet(homeDir)), say("new")).addClass("mod-cta");
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
 	button(row, "text-search", say("search"), () => inkWordsHost.api?.search(), say("search"));
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
@@ -363,6 +445,11 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 	}
 	menu.addItem((i) => i.setTitle(say("sendNew")).setIcon("file-plus-2").onClick(() => sendNew(file)));
 	menu.addItem((i) => i.setTitle(say("share")).setIcon("share-2").onClick(() => native.share(file.name, toBase64(files.read(file)), "application/json")));
+	// The sheet only points to its recordings: each goes by itself.
+	const text = files.read(file);
+	for (const f of files.every())
+		if (f.folder === SOUNDS && text.includes(f.name))
+			menu.addItem((i) => i.setTitle(say("shareSound", { name: f.basename })).setIcon("mic").onClick(() => void files.bytes(f).then((b) => files.share(f.name, arrayBufferToBase64(b)))));
 	if (!manage && (native as unknown as Partial<NativeInk>).fastInk?.()) {
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(say("hand")).setIcon("hand").onClick(() => speedCheck(native as unknown as Partial<NativeInk>)));
@@ -779,6 +866,7 @@ async function start(): Promise<void> {
 	};
 	watchPauses();
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
+	readTabs();
 	drawHome();
 	(native as { ready?(): void }).ready?.();
 	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, over, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), show: openSheet, command: (id: string) => { const c = plugin.commands.get(id) as { checkCallback?(c: boolean): unknown; callback?(): unknown }; return c.checkCallback ? c.checkCallback(false) : c.callback?.(); }, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });

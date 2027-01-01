@@ -41,6 +41,9 @@ export interface PaperCarrier {
 	/** The carrier card's box on the board (it holds all its strokes). */
 	box: { x: number; y: number; width: number; height: number };
 	zIndex: number;
+	/** As for a card (below). */
+	layer?: number;
+	fixed?: boolean;
 	/**
 	 * Ink stored in a frame above the camera's: its frame there, and the camera's frame. A stroke
 	 * placed point by point is converted from there point by point, so its edge stays exact at any
@@ -63,6 +66,9 @@ export interface PaperCard {
 	label: string;
 	group: boolean;
 	zIndex: number;
+	/** Its layer (0: the bottom one), when the canvas has more; `fixed`: that layer is locked. */
+	layer?: number;
+	fixed?: boolean;
 	/** A link to another page (Pages): marked, and a tap follows it. */
 	link?: boolean;
 	/** A text card's whole text (as read: marks and link targets taken out), wrapped to the card. */

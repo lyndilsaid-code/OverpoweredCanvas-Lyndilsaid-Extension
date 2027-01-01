@@ -9,7 +9,8 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const built = process.env.APP_DIR ?? join(here, "../app/src/main/assets/web");
-const browser = await chromium.launch();
+// A microphone that beeps, allowed without asking.
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const context = await browser.newContext({ viewport: { width: 936, height: 702 }, deviceScaleFactor: 2, hasTouch: true, locale: "it-IT" });
 const page = await context.newPage();
 page.setDefaultTimeout(4000);
@@ -41,6 +42,7 @@ await page.addInitScript(() => {
 		share: (name, data, type) => (window.shared = { name, type, text: new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0))) }),
 		events: () => "1.000 an event",
 		note: () => {},
+		awake: (on) => (window.awakes ??= []).push(on),
 		fastInk: () => true,
 		ink: (s) => window.inkSaid.push(JSON.parse(s)),
 		refresh: () => {},
@@ -76,7 +78,7 @@ const printer = await (await browser.newContext()).newPage();
 await printer.setContent(`<h1>Cardiology</h1>${"<p>The mitral valve closes at the first heart sound.</p>".repeat(50)}`);
 const book = await printer.pdf({ format: "A4" });
 await printer.close();
-await page.route("https://app.files/**", (r) => r.fulfill({ body: book, headers: { "access-control-allow-origin": "*" } }));
+await page.route("https://app.files/**", async (r) => r.fulfill({ body: r.request().url().endsWith(".bin") ? Buffer.from(await page.evaluate((id) => window.Native.read(id), r.request().url().split("/").pop()), "base64") : book, headers: { "access-control-allow-origin": "*" } }));
 await page.goto(`file://${join(built, "index.html")}`);
 await page.waitForFunction(() => window.appReady, null, { timeout: 15000 });
 
@@ -900,6 +902,126 @@ await step("a ruler on the paper: the pen draws along its edge, the lasso measur
 	if (shots) await page.screenshot({ path: join(shots, "dashed.png") });
 	const sum = { why, straight: straight < 0.6, length: Math.round(Math.max(...xs) - Math.min(...xs)), said, turned, round, away, was: Math.abs(was - 5) < 0.1, long: Math.round(long / (96 / 2.54)), back, dash: dashed.dash, opacity: dashed.opacity };
 	return JSON.stringify(sum) === JSON.stringify({ why: "righello", straight: true, length: 189, said: "0°", turned: "15°", round: "circle", away: 0, was: true, long: 10, back: true, dash: "dash", opacity: 0.5 }) ? "" : JSON.stringify(sum);
+});
+await step("layers: new ink goes on the active one; hidden it is gone, locked it stays as it is", async () => {
+	while (await page.evaluate(() => window.appHost.back())) await page.waitForTimeout(50);
+	await page.getByText("Nuovo foglio").click();
+	await page.waitForTimeout(500);
+	const ink = async () => (await data()).nodes.filter((n) => n["x-opc"]?.kind === "ink");
+	const seen = () => page.evaluate(() => { const p = window.paperOf(); p.build(); return p.carriers.length; });
+	await pen([[150, 250], [300, 250]]);
+	await press("Open layers panel");
+	await page.waitForTimeout(300);
+	await press("New layer");
+	await page.waitForTimeout(300);
+	if (shots) await page.screenshot({ path: join(shots, "layers.png") });
+	const rows = await page.locator(".opc-layers-item").count();
+	const away = () => page.evaluate(() => window.appTest.app.workspace.closeDrawer());
+	await away();
+	await pen([[150, 400], [300, 400]]);
+	await page.waitForTimeout(200);
+	const layers = (await ink()).map((n) => !!n["x-opc"].layer);
+	const toggle = async (label) => {
+		await press("Open layers panel");
+		await page.waitForTimeout(200);
+		await page.locator(".opc-layers-item").first().locator(`[aria-label="${label}"]`).click();
+		await page.waitForTimeout(300);
+		await away();
+	};
+	await toggle("Hide layer");
+	const hidden = await seen();
+	await toggle("Show layer");
+	const shown = await seen();
+	await toggle("Lock layer");
+	await page.locator('.opc-ink-toolbar [aria-label^="Eraser"]').first().click();
+	await pen([[200, 380], [205, 420]]);
+	await pen([[200, 230], [205, 270]]);
+	const left = (await ink()).map((n) => !!n["x-opc"].layer);
+	const sum = { rows, layers, hidden, shown, left };
+	return JSON.stringify(sum) === JSON.stringify({ rows: 2, layers: [false, true], hidden: 1, shown: 2, left: [true] }) ? "" : JSON.stringify(sum);
+});
+await step("open sheets are tabs: changed with a tap, each where it was left, closed one by one", async () => {
+	const names = () => page.locator(".app-tab").count();
+	await press("Apri un altro foglio in una scheda");
+	if ((await page.locator(".menu").getByText("Chiudi le altre schede").count())) await page.getByText("Chiudi le altre schede").click();
+	else await page.keyboard.press("Escape");
+	const one = await names();
+	const first = await page.evaluate(() => window.appTest.view.file.path);
+	await page.evaluate(() => { const p = window.paperOf(); p.setCamera({ ...p.camera(), cx: 4321, z: 2.5 }); });
+	await page.waitForTimeout(900);
+	await press("Apri un altro foglio in una scheda");
+	await page.locator(".menu").getByText("Nuovo foglio").click();
+	await page.waitForTimeout(600);
+	const two = await names();
+	const other = await page.evaluate(() => window.appTest.view.file.path);
+	if (shots) await page.screenshot({ path: join(shots, "tabs.png") });
+	await page.locator(".app-tab-name").first().click();
+	await page.waitForTimeout(700);
+	const back = await page.evaluate(() => [window.appTest.view.file.path, Math.round(window.paperOf().camera().cx), window.paperOf().camera().z]);
+	await page.locator('.app-tab [aria-label="Chiudi la scheda di questo foglio"]').click();
+	await page.waitForTimeout(500);
+	const left = [await names(), await page.evaluate(() => window.appTest.view.file.path)];
+	const sum = { one, two, back: back[0] === first && back[1] === 4321 && Math.abs(back[2] - 2.5) < 0.01, left: left[0] === 1 && left[1] === other };
+	return JSON.stringify(sum) === JSON.stringify({ one: 1, two: 2, back: true, left: true }) ? "" : JSON.stringify({ ...sum, at: back });
+});
+await step("a recording: its sign on the paper, heard from when a stroke was written, deleted with its sound", async () => {
+	const signs = async () => (await noteData()).filter((n) => n["x-opc"].inkNote.sound);
+	const sounds = () => page.evaluate(() => JSON.parse(window.Native.list()).filter((f) => /\.(m4a|webm|ogg)$|\.bin$/.test(f)).length);
+	const had = await sounds();
+	await page.locator(".opc-ink-pen").nth(1).click();
+	await pen([[150, 300], [300, 300]]);
+	await press("Record sound");
+	await page.locator(".opc-sound").waitFor();
+	await page.waitForTimeout(1500);
+	await pen([[150, 450], [300, 450]]);
+	await page.waitForTimeout(500);
+	if (shots) await page.screenshot({ path: join(shots, "recording.png") });
+	await page.locator('.opc-sound [aria-label="Stop recording"]').click();
+	await page.waitForTimeout(700);
+	const [made] = await signs();
+	const sound = made?.["x-opc"].inkNote.sound;
+	const marks = Object.values(sound?.said ?? {});
+	const kept = (await sounds()) - had;
+	await page.locator('.opc-note-cloud[aria-label="Listen"]').click();
+	await page.waitForTimeout(900);
+	const heard = await page.evaluate(() => { const a = document.querySelector(".opc-sound audio"); return a ? [a.currentTime > 0.2, a.error?.message ?? ""] : null; });
+	if (shots) await page.screenshot({ path: join(shots, "listening.png") });
+	await page.locator('.opc-sound [aria-label="Close the player"]').click();
+	// The message that it was kept lies over the pens for a moment.
+	await page.evaluate(() => document.querySelectorAll(".notice").forEach((n) => n.remove()));
+	await page.locator('.opc-ink-toolbar [aria-label^="Lasso select"]').first().click();
+	await pen([[120, 420], [330, 420], [330, 480], [120, 480], [120, 420]]);
+	await page.waitForTimeout(400);
+	const ask = page.locator('[aria-label="Hear what was said while writing this"]:visible');
+	if (shots) await page.screenshot({ path: join(shots, "hear.png") });
+	const offered = await ask.count();
+	if (offered) await ask.first().click();
+	await page.waitForTimeout(400);
+	const plays = await page.locator(".opc-sound audio").count();
+	if (plays) await page.locator('.opc-sound [aria-label="Close the player"]').click();
+	await page.locator(".opc-note-cloud").last().click({ button: "right" });
+	await page.locator(".menu-item", { hasText: "Delete the recording" }).click();
+	await page.waitForTimeout(400);
+	const sum = { kept, text: /\[\[Recordings\/Recording .*\]\]/.test(made?.text ?? ""), len: sound?.len > 1.5 && sound.len < 6, marks: marks.length === 1 && marks[0] >= 1, heard, offered, plays, left: [(await signs()).length, (await sounds()) - had], awake: await page.evaluate(() => window.awakes) };
+	return JSON.stringify(sum) === JSON.stringify({ kept: 1, text: true, len: true, marks: true, heard: [true, ""], offered: 1, plays: 1, left: [0, 0], awake: [true, false] }) ? "" : JSON.stringify({ ...sum, made });
+});
+await step("a recording goes on over another sheet, and ends up in its own", async () => {
+	const path = () => page.evaluate(() => window.appTest.view.file.path);
+	const own = await path();
+	await press("Record sound");
+	await page.locator(".opc-sound").waitFor();
+	await press("Apri un altro foglio in una scheda");
+	await page.locator(".menu").getByText("Nuovo foglio").click();
+	await page.waitForTimeout(900);
+	const other = await path();
+	await page.locator('.opc-sound [aria-label="Stop recording"]').click();
+	await page.waitForTimeout(700);
+	const here = (await noteData()).filter((n) => n["x-opc"].inkNote.sound).length;
+	await page.locator(".app-tab-name").first().click();
+	await page.waitForTimeout(800);
+	const there = (await noteData()).filter((n) => n["x-opc"].inkNote.sound).length;
+	const sum = { moved: own !== other, back: (await path()) === own, here, there, strips: await page.locator(".opc-sound").count() };
+	return JSON.stringify(sum) === JSON.stringify({ moved: true, back: true, here: 0, there: 1, strips: 0 }) ? "" : JSON.stringify(sum);
 });
 await browser.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");

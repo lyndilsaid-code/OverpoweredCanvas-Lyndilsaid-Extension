@@ -13,6 +13,7 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { layersHost } from "../layers/api";
 import { typedBox } from "../drawing/typed";
 import { cardCarryHost } from "../../core/card-carry";
 import { readerWindowsHost, WINDOWS_CONTROL } from "../reader/api";
@@ -26,6 +27,7 @@ import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
 import { HandMap } from "./hand-map-tool";
+import { recordingNow } from "./sound";
 import { PaperNotes } from "./notes";
 import { arrive, copiedPlace, type SignSpot } from "./place-links";
 import { noteGraphHost } from "../note-graph/api";
@@ -633,6 +635,11 @@ export class InfinitePaper {
 		const orphans = new Set<string>();
 		const copyTexts: [CanvasNodeLike, string][] = [];
 		const lines: PaperEdge[] = [];
+		const layers = layersHost.api;
+		const layerOf = (n: CanvasNodeLike): { layer?: number; fixed?: boolean } => {
+			const layer = layers?.depthOf(n);
+			return { ...(layer ? { layer } : {}), ...(layers?.blocked(n) ? { fixed: true } : {}) };
+		};
 		for (const n of this.canvas.nodes.values()) {
 			// Another page, a hidden layer, a folded branch: not drawn, as on the board (other pages are, in the map of all pages).
 			const extra = this.ctx.data.node(n).get();
@@ -664,7 +671,7 @@ export class InfinitePaper {
 					c.frame = { ...c.frame, x: c.frame.x + shift.x * k, y: c.frame.y + shift.y * k };
 					if (c.box) c.box = { ...c.box, x: c.box.x + shift.x * k, y: c.box.y + shift.y * k };
 				}
-				carriers.push(c);
+				carriers.push(Object.assign(c, layerOf(n)));
 				continue;
 			}
 			const label = type === "group" ? (n.label ?? "") : type === "text" ? firstLine(n.text ?? "") : type === "file" ? (n.file?.basename ?? n.filePath ?? "") : String((n.getData() as { url?: string }).url ?? "");
@@ -686,11 +693,11 @@ export class InfinitePaper {
 				if (line) lines.push(line);
 			}
 			const look = type === "group" || extra.kind === "line" || extra.kind === "guide" ? undefined : this.lookOf(n);
-			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, ...(look ? { look } : {}), group: type === "group", zIndex: n.zIndex, ...(extra.kind === "line" || extra.kind === "guide" ? { bare: true } : {}), ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
+			cards.push({ id: n.id, ...place, fill: usable ? fill : "", border: usable ? fill : "", label, ...(look ? { look } : {}), group: type === "group", zIndex: n.zIndex, ...layerOf(n), ...(extra.kind === "line" || extra.kind === "guide" ? { bare: true } : {}), ...(isLink ? { link: true } : {}), ...(text ? { text } : {}), ...(extra.fontSize ? { fontSize: extra.fontSize } : {}), ...(extra.cardScale ? { scale: extra.cardScale } : {}) });
 		}
 		// Groups under everything, then the board's own order.
-		cards.sort((a, b) => Number(b.group) - Number(a.group) || a.zIndex - b.zIndex);
-		carriers.sort((a, b) => a.zIndex - b.zIndex);
+		cards.sort((a, b) => Number(b.group) - Number(a.group) || (a.layer ?? 0) - (b.layer ?? 0) || a.zIndex - b.zIndex);
+		carriers.sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0) || a.zIndex - b.zIndex);
 		// Connectors between cards shown (drawn from the cards' places, in any frame).
 		const shown = new Set(cards.map((c) => c.id));
 		const edges: PaperEdge[] = [];
@@ -1512,6 +1519,13 @@ export class InfinitePaper {
 						if (this.placingNote) new Notice(t("infinitePaper.note.hint"));
 						this.renderBar();
 					}, this.placingNote),
+				);
+			if (!this.locked || recordingNow())
+				item("sound", false, () =>
+					button(recordingNow() ? "square" : "mic", t(recordingNow() ? "infinitePaper.sound.stop" : "infinitePaper.sound.record"), () => {
+						const r = this.el.getBoundingClientRect();
+						this.recordAt(r.left + 70, r.top + 130);
+					}, !!recordingNow()),
 				);
 			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
 			if (inkWordsHost.api) item("words", false, () => button("text-search", t("inkWords.search"), () => inkWordsHost.api?.search()));
@@ -2485,6 +2499,7 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.note.here")).setIcon("message-circle-plus").onClick(() => this.stickyAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.noteLink.here")).setIcon("file-symlink").onClick(() => this.stickyAt(clientX, clientY, true)));
 		}
+		if (!this.locked && !recordingNow()) menu.addItem((i) => i.setTitle(t("infinitePaper.sound.here")).setIcon("mic").onClick(() => this.recordAt(clientX, clientY)));
 		menu.addItem((i) => i.setTitle(t("infinitePaper.place.copy")).setIcon("map-pin").onClick(() => this.copyPlace(clientX, clientY)));
 		const copied = copiedPlace.now;
 		if (copied && !this.locked) {
@@ -3090,7 +3105,7 @@ export class InfinitePaper {
 			const c = this.cards[i]!;
 			// Inside a card: only it is there.
 			if (this.inside && c.id !== this.inside.id) continue;
-			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+			if (c.group || c.link || c.fixed || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
 			const n = this.canvas.nodes.get(c.id);
 			if (n && nodeType(n) === "text" && this.ctx.data.node(n).get().kind !== "ink") return c.id;
 		}
@@ -3108,7 +3123,7 @@ export class InfinitePaper {
 			const c = this.cards[i]!;
 			// Inside a card: only it is there.
 			if (this.inside && c.id !== this.inside.id) continue;
-			if (c.group || c.link || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
+			if (c.group || c.link || c.fixed || p.x < c.x || p.y < c.y || p.x > c.x + c.w || p.y > c.y + c.h) continue;
 			return c.id;
 		}
 		return null;
@@ -5314,9 +5329,10 @@ export class InfinitePaper {
 		const m = this.mid();
 		const z = this.cam.z;
 		const poly = pts.map((p) => ({ x: (p.x - m.x) / z + this.cam.cx, y: (p.y - m.y) / z + this.cam.cy }));
-		const cards = this.cards.filter((c) => !c.group && pointIn(c.x + c.w / 2, c.y + c.h / 2, poly)).map((c) => c.id);
+		const cards = this.cards.filter((c) => !c.group && !c.fixed && pointIn(c.x + c.w / 2, c.y + c.h / 2, poly)).map((c) => c.id);
 		const picks = new Map<string, Set<string>>();
 		for (const c of this.carriers) {
+			if (c.fixed) continue;
 			const k = c.frame.s ?? 1;
 			const ids = new Set<string>();
 			for (const st of c.strokes) {
@@ -5346,7 +5362,7 @@ export class InfinitePaper {
 		const pick = strokes.filter((st) => ids.has(st.id));
 		if (pick.length === strokes.length || !pick.length) return id;
 		const fresh = randomId();
-		this.canvas.importData({ nodes: [{ id: fresh, type: "text", text: n.text ?? "", x: n.x, y: n.y, width: n.width, height: n.height, "x-opc": { kind: "ink", strokes: pick, ...(extra.inkScale ? { inkScale: extra.inkScale } : {}), ...(extra.inkOffset ? { inkOffset: extra.inkOffset } : {}), ...(extra.inkFrame ? { inkFrame: extra.inkFrame, inkAt: extra.inkAt } : {}), ...(extra.anchor ? { anchor: extra.anchor } : {}) } } as never], edges: [] }, false);
+		this.canvas.importData({ nodes: [{ id: fresh, type: "text", text: n.text ?? "", x: n.x, y: n.y, width: n.width, height: n.height, "x-opc": { kind: "ink", strokes: pick, ...(extra.inkScale ? { inkScale: extra.inkScale } : {}), ...(extra.inkOffset ? { inkOffset: extra.inkOffset } : {}), ...(extra.inkFrame ? { inkFrame: extra.inkFrame, inkAt: extra.inkAt } : {}), ...(extra.anchor ? { anchor: extra.anchor } : {}), ...(extra.layer ? { layer: extra.layer } : {}) } } as never], edges: [] }, false);
 		this.ctx.data.node(n).set({ strokes: strokes.filter((st) => !ids.has(st.id)) });
 		return fresh;
 	}
@@ -5863,6 +5879,12 @@ export class InfinitePaper {
 		}
 		if (ink.length && pagesHost.api) button("message-circle-plus", t("infinitePaper.note.add"), () => this.annotateSelection());
 		if (ink.length) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.annotateSelection(true));
+		if (ink.length) {
+			const ids = new Set<string>();
+			for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
+			const listen = this.notes.heard(ids);
+			if (listen) button("volume-2", t("infinitePaper.sound.heard"), listen);
+		}
 		const copied = copiedPlace.now;
 		if (ink.length && copied)
 			button("map-pin", t("infinitePaper.place.paste", { name: copied.name }), () => {
@@ -6334,6 +6356,11 @@ export class InfinitePaper {
 	pastePlace(clientX: number, clientY: number, both = true, ink?: Set<string>): void {
 		const { place, spot } = this.placeAt(clientX, clientY);
 		void this.notes.pastePlace(spot, place, both, ink);
+	}
+
+	/** Records (a second time: stops); the sound's sign goes to this point of the screen's paper. */
+	recordAt(clientX: number, clientY: number): void {
+		this.notes.record(this.placeAt(clientX, clientY).spot);
 	}
 
 	/** A note on the lassoed strokes. */
@@ -7064,6 +7091,7 @@ export class InfinitePaper {
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
 			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }, link?: boolean) => void (link ? this.notes.linkTo(mid, ids) : this.notes.annotate(ids, mid)) } : {}),
+			heard: (ids) => this.notes.heard(ids),
 			contents: (ids) => void this.contentsFrom(ids),
 			// Inside a card: what is drawn is that card's own (it moves with it).
 			card: () => this.inside?.id ?? null,

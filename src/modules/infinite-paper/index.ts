@@ -14,6 +14,7 @@ import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { infinitePaperHost } from "./api";
 import { readBarSettings, type BarPlace } from "./bars";
+import { stopPlaying, stopSound } from "./sound";
 import { InfinitePaper, readState, type PaperState } from "./view";
 
 interface Settings {
@@ -255,6 +256,7 @@ export const infinitePaperModule = defineModule<Settings>({
 
 
 		ctx.register(() => [...papers.keys()].forEach(close));
+		ctx.register(() => (stopSound(), stopPlaying()));
 		// A card's background (squares, lines, dots): on the board and in every view copying its card.
 		ctx.decorateNodes({
 			apply: (node) => {

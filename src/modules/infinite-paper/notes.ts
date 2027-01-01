@@ -18,6 +18,8 @@ import { pagesHost } from "../pages/api";
 import { NameModal } from "./marks";
 import { NotePicker } from "./note-picker";
 import { copiedPlace, renamed, signName, signNode, withSign, type SignSpot } from "./place-links";
+import { playSound, recordSound, soundLook } from "./sound";
+import { clock, heardAt } from "./sound-marks";
 import { noteRing, windowBox, wrapLines, type Box } from "./note-shapes";
 
 /** What the notes need of the paper that shows them. */
@@ -221,6 +223,52 @@ export class PaperNotes {
 		new Notice(this.t(both ? "infinitePaper.place.both" : "infinitePaper.place.one"));
 	}
 
+	/** Records, or stops: the sign of the sound goes at `spot` when it ends, whatever is shown then. */
+	record(spot: SignSpot): void {
+		const { app, canvas, el, ctx } = this.host;
+		const own = canvas.view.file;
+		if (!own) return;
+		const path = own.path;
+		const page = this.host.page();
+		void recordSound(app, this.t, el.win, path, async (file, sound) => {
+			const sign = signNode(randomId(), spot, `[[${app.metadataCache.fileToLinktext(file, path, false)}]]`, { link: true, sound });
+			const open = this.host.canvasOf(path);
+			if (open && !open.readonly) {
+				mutate(ctx, open, () => open.importData({ nodes: [sign as never], edges: [] }, false));
+				this.host.changed();
+			} else {
+				const note = app.vault.getAbstractFileByPath(path);
+				if (!(note instanceof TFile)) throw new Error("its note is gone");
+				await app.vault.process(note, (text) => {
+					const next = withSign(text, sign);
+					if (next === null) throw new Error("its note cannot be read");
+					return next;
+				});
+			}
+			new Notice(this.t("infinitePaper.sound.kept", { time: clock(sound.len) }));
+		}, () => this.host.changed());
+		soundLook(path, page, () => this.host.drawings());
+	}
+
+	private soundFile(node: CanvasNodeLike): TFile | null {
+		const link = this.target(node)?.link ?? "";
+		return link ? this.host.app.metadataCache.getFirstLinkpathDest(link, this.host.canvas.view.file?.path ?? "") : null;
+	}
+
+	/** The recording some strokes were written during, and the moment; null when there is none. */
+	heard(strokes: Set<string>): (() => void) | null {
+		if (![...this.host.canvas.nodes.values()].some((n) => this.noteOf(n)?.sound?.said)) return null;
+		// Words made neat since were written as other strokes.
+		const ids = new Set(strokes);
+		for (const d of this.host.drawings()) for (const s of d.strokes) if (s.typed && strokes.has(s.id)) for (const w of s.typed.was) ids.add(w.id);
+		for (const node of this.host.canvas.nodes.values()) {
+			const note = this.noteOf(node);
+			const at = heardAt(note?.sound, ids);
+			if (note && at !== null) return () => void playSound(this.host.app, this.t, this.host.el.win, this.soundFile(node), note, at);
+		}
+		return null;
+	}
+
 	private choose(done: (text: string, name: string) => void): void {
 		const { app, canvas } = this.host;
 		const own = canvas.view.file;
@@ -240,6 +288,7 @@ export class PaperNotes {
 
 	/** Draws the rings on `g` and puts each cloud in its place (`w`, `h`: the view). */
 	draw(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, color: string, hidden: boolean): void {
+		soundLook(this.host.canvas.view.file?.path, this.host.page(), () => this.host.drawings());
 		const seen = new Set<string>();
 		const notes: Entry[] = [];
 		if (!hidden) {
@@ -326,13 +375,14 @@ export class PaperNotes {
 
 	/** A link's cloud says where it leads: in its label, and beside it when no handwriting does. */
 	private nameLink(el: HTMLElement, node: CanvasNodeLike, shown: boolean): void {
-		const name = this.target(node)?.name ?? "";
+		const sound = this.noteOf(node)?.sound;
+		const name = sound ? clock(sound.len) : (this.target(node)?.name ?? "");
 		const sig = `${shown ? "+" : ""}${name}`;
 		if (el.dataset.name === sig) return;
 		el.dataset.name = sig;
-		el.setAttribute("aria-label", this.t("infinitePaper.noteLink.open", { name }));
+		el.setAttribute("aria-label", sound ? this.t("infinitePaper.sound.listen") : this.t("infinitePaper.noteLink.open", { name }));
 		el.addClass("is-link");
-		setIcon(el, this.noteOf(node)?.place ? "map-pin" : "file-symlink");
+		setIcon(el, sound ? "mic" : this.noteOf(node)?.place ? "map-pin" : "file-symlink");
 		if (shown) el.createSpan({ cls: "opc-note-name", text: name });
 	}
 
@@ -403,6 +453,17 @@ export class PaperNotes {
 		const note = this.noteOf(this.host.canvas.nodes.get(id));
 		if (!note) return;
 		const menu = new Menu();
+		if (note.sound) {
+			menu.addItem((i) => i.setTitle(this.t("infinitePaper.sound.listen")).setIcon("play").onClick(() => this.open(id)));
+			if (!this.host.locked())
+				menu.addItem((i) => i.setTitle(this.t("infinitePaper.sound.delete")).setIcon("trash-2").setWarning(true).onClick(() => {
+					const node = this.host.canvas.nodes.get(id);
+					const file = node && this.soundFile(node);
+					this.remove(id);
+					if (file) void this.host.app.fileManager.trashFile(file);
+				}));
+			return void menu.showAtPosition({ x, y });
+		}
 		const to = note.link ? this.target(this.host.canvas.nodes.get(id)) : null;
 		menu.addItem((i) => i.setTitle(to ? this.t("infinitePaper.noteLink.open", { name: to.name }) : this.t("infinitePaper.note.open")).setIcon(to ? "file-symlink" : "message-circle").onClick(() => this.open(id)));
 		if (!this.host.locked()) this.settingsItems(menu, id, note);
@@ -467,7 +528,7 @@ export class PaperNotes {
 	private remove(id: string): void {
 		const { canvas, ctx } = this.host;
 		const at = this.pageOf(id);
-		const link = !!this.noteOf(canvas.nodes.get(id))?.link;
+		const was = this.noteOf(canvas.nodes.get(id));
 		if (this.openId === id) this.close(true);
 		mutate(ctx, canvas, () => {
 			const root = ctx.data.root(canvas);
@@ -481,7 +542,7 @@ export class PaperNotes {
 			if (gone.size) root.set({ pages: all.filter((p) => !gone.has(p.id)) });
 		});
 		this.host.changed();
-		new Notice(this.t(link ? "infinitePaper.noteLink.deleted" : "infinitePaper.note.deleted"));
+		new Notice(this.t(was?.sound ? "infinitePaper.sound.deleted" : was?.link ? "infinitePaper.noteLink.deleted" : "infinitePaper.note.deleted"));
 	}
 
 	// ---------- the window ----------
@@ -498,7 +559,9 @@ export class PaperNotes {
 	/** Opens a note: its paper in a window over a picture of the page it is on. */
 	open(id: string): void {
 		const node = this.host.canvas.nodes.get(id);
-		if (this.noteOf(node)?.link) {
+		const note = this.noteOf(node);
+		if (node && note?.sound) return void playSound(this.host.app, this.t, this.host.el.win, this.soundFile(node), note);
+		if (note?.link) {
 			const to = this.target(node);
 			const { place, keepZoom } = this.noteOf(node)!;
 			if (to && place) {

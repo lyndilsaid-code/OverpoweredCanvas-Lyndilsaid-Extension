@@ -11,6 +11,7 @@
  *   painted. The text is real text, so it is sharp at every zoom.
  * - The ink is drawn on one canvas over the sheets, stroke by stroke from the block it sticks to.
  */
+import { soundName, startRecorder, type Recorder } from "../recorder";
 import { viewTargets, type ViewSpot } from "../note-blocks/api";
 import { cardCarryHost } from "../../core/card-carry";
 import { PalmGuard } from "../../ui/palm-guard";
@@ -423,7 +424,7 @@ export class MdSurface {
 	/** Session 8: the yellow signs of annotations, the last words chosen in the editor, the annotation open now. */
 	private noteSignEls: HTMLElement[] = [];
 	private editSel: { index: number; start: number; end: number; text: string; at: number } | null = null;
-	private notePane: { id: string; el: HTMLElement; surface: MdSurface; recorder?: MediaRecorder } | null = null;
+	private notePane: { id: string; el: HTMLElement; surface: MdSurface; recorder?: Recorder } | null = null;
 	/** Where a portal inside the note was taken from (its sign back sits at the target). */
 	private back: { cam: SmdCamera; target: number; page: number } | null = null;
 	text = "";
@@ -5426,7 +5427,7 @@ export class MdSurface {
 	closeNote(): void {
 		const pane = this.notePane;
 		if (!pane) return;
-		if (pane.recorder && pane.recorder.state !== "inactive") pane.recorder.stop();
+		pane.recorder?.stop();
 		const anchor = (this.inkFile.notes ?? []).find((x) => x.id === pane.id);
 		if (anchor) {
 			anchor.cam = { ...pane.surface.cam };
@@ -5451,48 +5452,27 @@ export class MdSurface {
 		const pane = this.notePane;
 		if (!pane) return;
 		const { t } = this.host;
-		if (pane.recorder && pane.recorder.state !== "inactive") {
-			pane.recorder.stop();
-			return;
-		}
-		const media = this.el.ownerDocument.defaultView?.navigator.mediaDevices;
-		const Rec = (this.el.ownerDocument.defaultView as unknown as { MediaRecorder?: typeof MediaRecorder } | null)?.MediaRecorder;
-		if (!media?.getUserMedia || !Rec) {
-			this.host.notice(t("superMd.note.noMic"));
-			return;
-		}
-		let stream: MediaStream;
-		try {
-			stream = await media.getUserMedia({ audio: true });
-		} catch {
-			this.host.notice(t("superMd.note.noMic"));
-			return;
-		}
-		const rec = new Rec(stream);
-		const chunks: Blob[] = [];
-		rec.addEventListener("dataavailable", (e) => e.data.size && chunks.push(e.data));
-		rec.addEventListener("stop", () => {
-			for (const tr of stream.getTracks()) tr.stop();
+		if (pane.recorder) return pane.recorder.stop();
+		const win = this.el.ownerDocument.defaultView;
+		const rec = win && (await startRecorder(win, async (data, ext) => {
 			button.removeClass("is-recording");
-			void (async () => {
-				const type = rec.mimeType || chunks[0]?.type || "audio/webm";
-				const ext = /mp4|aac|m4a/.test(type) ? "m4a" : /ogg/.test(type) ? "ogg" : "webm";
-				const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
-				const data = await new Blob(chunks, { type }).arrayBuffer();
-				const link = await this.host.saveAttachment(`Recording ${stamp}.${ext}`, data);
-				const id = pane.id;
-				const body = readNotes(this.text).get(id)?.body ?? "";
-				const next = `${body.replace(/\s+$/, "")}${body.trim() ? "\n\n" : ""}![[${link}]]`;
-				const cur = this.text;
-				const after = writeNote(cur, id, next);
-				this.pushStep({ kind: "text", before: cur, after });
-				this.host.write(cur, after);
-				await this.setText(after);
-				if (this.notePane?.id === id) await this.notePane.surface.setText(next);
-			})();
-		});
+			pane.recorder = undefined;
+			const link = await this.host.saveAttachment(soundName(ext), data);
+			const id = pane.id;
+			const body = readNotes(this.text).get(id)?.body ?? "";
+			const next = `${body.replace(/\s+$/, "")}${body.trim() ? "\n\n" : ""}![[${link}]]`;
+			const cur = this.text;
+			const after = writeNote(cur, id, next);
+			this.pushStep({ kind: "text", before: cur, after });
+			this.host.write(cur, after);
+			await this.setText(after);
+			if (this.notePane?.id === id) await this.notePane.surface.setText(next);
+		}));
+		if (!rec) {
+			this.host.notice(t("superMd.note.noMic"));
+			return;
+		}
 		pane.recorder = rec;
-		rec.start();
 		button.addClass("is-recording");
 		this.host.notice(t("superMd.note.recording"));
 	}

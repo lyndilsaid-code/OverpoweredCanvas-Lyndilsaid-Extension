@@ -265,6 +265,10 @@ With `typed.math`, `typed.text` is a formula in a small part of LaTeX (`src/geom
 Its text links to the other note (`[[note]]`, or `[[note|name]]` once renamed); with no link in it, the place is in the same canvas.
 `twin` is the id of the card at the other end; `keepZoom` arrives at the zoom of the moment instead of `place.z`.
 
+**Recordings:** the sign of a sound is a text card linking to its file (`[[Recording ….m4a]]`) with
+`inkNote: { link: true, sound: { len, said? } }`: `len` is its length in seconds, `said` gives for each stroke written meanwhile
+(by id) the second it landed.
+
 **Decision on stroke storage:** strokes live on ink carrier nodes, not on the root. Carriers
 take part in z-order, culling, copy/paste, selection and undo like any card. By default every
 stroke gets its own carrier, so strokes select, move and resize on their own (resizing a carrier

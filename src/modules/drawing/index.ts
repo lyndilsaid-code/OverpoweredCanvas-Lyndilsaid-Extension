@@ -1,3 +1,4 @@
+import { layersHost } from "../layers/api";
 import { PX_PER_MM } from "../paper/layout";
 import { Ruler } from "./ruler";
 import type { Along } from "./ruler-geometry";
@@ -247,6 +248,7 @@ class InkSession {
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
 			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), tag: () => inkWordsHost.api?.tag(this.canvas, this.selectedIds()), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
 			...(surface.contents ? { contents: () => surface.contents?.(this.selectedIds()) } : {}),
+			...(surface.heard ? { heard: () => surface.heard?.(this.selectedIds()) ?? null } : {}),
 			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
@@ -785,7 +787,7 @@ class InkSession {
 	private carriersNear(box: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): CanvasNodeLike[] {
 		const space = this.surface.space;
 		return (space ? space.near(box, margin) : this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }))
-			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~") && this.sheetOf(n) === this.sheetHere());
+			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~") && !layersHost.api?.blocked(n) && this.sheetOf(n) === this.sheetHere());
 	}
 
 	private commitStroke(points: InkPoint[], recognized: ReturnType<typeof recognize>): void {
@@ -806,7 +808,7 @@ class InkSession {
 			// Ink drawn at another zoom joins only ink of the same scale.
 			const k = this.inkScale();
 			const stored = { ...style, size: style.size / k, ...(style.grain ? { grain: Number((style.grain / k).toPrecision(4)) } : {}) };
-			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k) : [];
+			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k && (!layersHost.api || layersHost.api.layerOf(c) === layersHost.api.active(this.canvas))) : [];
 			const carrier = this.lastCarrier && near.includes(this.lastCarrier) ? this.lastCarrier : near.sort((a, b) => b.zIndex - a.zIndex)[0];
 			const id = randomId(8);
 			if (this.ruler) inkHost.drawnHere?.(id);

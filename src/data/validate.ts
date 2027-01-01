@@ -57,6 +57,7 @@ import {
 	CARD_REP_KINDS,
 	type CardRep,
 	type InkNote,
+	type InkSound,
 	type InkTagged,
 	type InkWords,
 	TOC_LINES,
@@ -401,7 +402,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	innerOf: str,
 	paperCard: bool,
 	// A sticky note with nothing set yet is an empty record: still a note.
-	inkNote: orEmpty(objectOf<InkNote>({ link: bool, ink: arrayOf(nonEmptyStr), ring: bool, text: str, paper: oneOf(PAPER_PATTERNS), keepZoom: bool, twin: nonEmptyStr, place: objectOf<PaperPlace>({ cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr }, { required: ["cx", "cy", "z"] }) })),
+	inkNote: orEmpty(objectOf<InkNote>({ link: bool, ink: arrayOf(nonEmptyStr), ring: bool, text: str, paper: oneOf(PAPER_PATTERNS), keepZoom: bool, twin: nonEmptyStr, sound: objectOf<InkSound>({ len: inRange(0, 1e6), said: recordOf(finite) }, { required: ["len"] }), place: objectOf<PaperPlace>({ cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr }, { required: ["cx", "cy", "z"] }) })),
 	ghostOf: str,
 	motherCopy: bool,
 	cardPattern: oneOf(PAPER_PATTERNS),

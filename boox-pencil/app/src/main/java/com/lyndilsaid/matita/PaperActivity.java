@@ -1,8 +1,10 @@
 package com.lyndilsaid.matita;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -11,7 +13,9 @@ import android.os.Parcelable;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -27,6 +31,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -76,6 +81,18 @@ public class PaperActivity extends Activity {
 			public boolean onConsoleMessage(ConsoleMessage m) {
 				Log.println(m.messageLevel() == ConsoleMessage.MessageLevel.ERROR ? Log.WARN : Log.INFO, TAG, m.message() + " @" + m.lineNumber());
 				return true;
+			}
+
+			@Override
+			public void onPermissionRequest(PermissionRequest r) {
+				String[] mic = { PermissionRequest.RESOURCE_AUDIO_CAPTURE };
+				if (!Arrays.equals(mic, r.getResources())) r.deny();
+				else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) r.grant(mic);
+				else {
+					if (micAsked != null) micAsked.deny();
+					micAsked = r;
+					requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MIC);
+				}
 			}
 		});
 		web.setWebViewClient(new WebViewClient() {
@@ -147,6 +164,26 @@ public class PaperActivity extends Activity {
 
 	void pick() {
 		start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK);
+	}
+
+	private static final int MIC = 41;
+	/** The page waits for the person's answer about the microphone. */
+	private PermissionRequest micAsked;
+
+	@Override
+	public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+		super.onRequestPermissionsResult(code, names, results);
+		PermissionRequest r = micAsked;
+		if (code != MIC || r == null) return;
+		micAsked = null;
+		if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) r.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+		else r.deny();
+	}
+
+	/** While a recording goes on the screen stays on: a sleeping app gets no sound. */
+	void awake(boolean on) {
+		if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 	}
 
 	private String shelf = "";

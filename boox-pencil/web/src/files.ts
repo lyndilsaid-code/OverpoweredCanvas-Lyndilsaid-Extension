@@ -51,6 +51,8 @@ function tagsOf(text: string): string[] {
 const META = "meta.json";
 const FOLDERS = "folders.json";
 /** Where the page reads the app's own files as bytes: the Android side answers, nothing goes to the network. */
+/** Where recordings go: no folder of sheets. */
+export const SOUNDS = "Recordings";
 export const FILE_URL = "https://app.files/";
 
 const browser: NativeFiles = {
@@ -287,7 +289,7 @@ class Files {
 		this.share(name, btoa(bytes));
 	}
 	share(name: string, base64: string): void {
-		const mime = name.endsWith(".pdf") ? "application/pdf" : name.endsWith(".png") ? "image/png" : name.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
+		const mime = name.endsWith(".pdf") ? "application/pdf" : name.endsWith(".png") ? "image/png" : /\.(m4a|webm|ogg)$/.test(name) ? `audio/${name.endsWith(".m4a") ? "mp4" : name.replace(/^.*\./, "")}` : name.endsWith(".svg") ? "image/svg+xml" : "application/octet-stream";
 		native.share(name, base64, mime);
 	}
 }

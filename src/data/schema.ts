@@ -601,6 +601,14 @@ export type CardFont = (typeof CARD_FONTS)[number];
 export const FONT_FAMILY = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 
 /** A note on the Infinite paper: on handwriting (`ink`), or set at a point. */
+/** A recording on the paper; the card's text links to its file. */
+export interface InkSound {
+	/** How long it is (s). */
+	len: number;
+	/** The strokes written while it was recorded: id → the second it landed. */
+	said?: Record<string, number>;
+}
+
 export interface InkNote {
 	/** The strokes it is on (their ids, whatever drawing holds them). Absent: a sticky note. */
 	ink?: string[];
@@ -618,6 +626,8 @@ export interface InkNote {
 	keepZoom?: boolean;
 	/** With `place`: the card of the link's other end (in its own note). */
 	twin?: string;
+	/** With `link`: a recording, played where it is. */
+	sound?: InkSound;
 }
 
 export interface OpcNode {

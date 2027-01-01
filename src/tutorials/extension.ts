@@ -1019,6 +1019,17 @@ const infinitePaper: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.ipaper.sound.title",
+			body: "tut.ipaper.sound.body",
+			task: "tut.ipaper.sound.task",
+			touch: "tut.ipaper.sound.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.inkNote?.sound),
+			// A sign like the one a recording leaves: the demo never turns the microphone on.
+			demo: (rt) => {
+				rt.canvas.importData({ nodes: [{ id: "tut-sound", type: "text", text: "[[Recording.m4a]]", x: 0, y: 520, width: 200, height: 44, "x-opc": { v: 1, inkNote: { link: true, sound: { len: 65 } } } } as never], edges: [] }, false);
+			},
+		},
+		{
 			title: "tut.ipaper.handmap.title",
 			body: "tut.ipaper.handmap.body",
 			task: "tut.ipaper.handmap.task",

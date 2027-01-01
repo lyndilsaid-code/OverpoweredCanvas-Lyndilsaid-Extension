@@ -46,6 +46,9 @@ const icons = {
 				const name = f.replace(/\.svg$/, "");
 				if (words.has(name)) set[name] = (await readFile(join(dir, f), "utf8")).replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s+/g, " ").trim();
 			}
+			// Names Obsidian still knows, from before the set renamed them.
+			for (const [old, now] of [["more-vertical", "ellipsis-vertical"], ["more-horizontal", "ellipsis"], ["alert-circle", "circle-alert"], ["check-circle", "circle-check"], ["file-edit", "file-pen"]])
+				if (words.has(old) && !set[old]) set[old] = (await readFile(join(dir, `${now}.svg`), "utf8")).replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s+/g, " ").trim();
 			return { contents: `export default ${JSON.stringify(set)}`, loader: "js" };
 		});
 	},

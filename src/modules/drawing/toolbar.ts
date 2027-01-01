@@ -204,6 +204,8 @@ export interface ToolbarHost {
 	toPage?(at: { x: number; y: number }): void;
 	/** A note on the lasso's strokes. */
 	annotate?(link?: boolean): void;
+	/** Plays what was said while the lasso's strokes were written, if anything was recorded. */
+	heard?(): (() => void) | null;
 	/** Writes down what the lassoed strokes say. */
 	writeDown?(): void;
 	/** Tags for the lassoed strokes. */
@@ -441,6 +443,8 @@ export class InkToolbar {
 				const r = b.getBoundingClientRect();
 				this.host.embed?.({ x: r.left, y: r.bottom + 4 });
 			}).addClass("opc-ink-embed");
+		const heard = this.host.hasSelection() ? this.host.heard?.() : null;
+		if (heard) button("volume-2", t("infinitePaper.sound.heard"), heard);
 		if (this.host.hasSelection() && this.host.annotate) button("message-circle-plus", t("infinitePaper.note.add"), () => this.host.annotate?.());
 		if (this.host.hasSelection() && this.host.annotate) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.host.annotate?.(true));
 		if (this.host.hasSelection() && this.host.writeDown) button("captions", t("inkWords.write"), () => this.host.writeDown?.());

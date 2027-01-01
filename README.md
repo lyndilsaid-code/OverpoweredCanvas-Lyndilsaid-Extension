@@ -571,6 +571,14 @@ anywhere else, in the same note or in another one, and choose **Paste the link h
 other's exact point and zoom, however deep (**one way only** leaves the far end alone). Handwriting circled with the lasso can carry the link: its bar shows a pin once a place is copied.
 Hold a sign to rename it, delete it, or **Arrive at the zoom I am at** instead of the one kept. Links to another note count in the graph of notes; those inside one note do not.
 
+**Sound while you write** (Lyndilsaid Extension, in the Infinite paper) — the **microphone** on the bar (or hold a finger, **Record sound
+here**) records while you go on writing; the sound is kept with the attachments and a small microphone on the paper plays it, with a bar to
+move in it and a faster speed. Lasso some handwriting written meanwhile and press **Hear what was said while writing this**: it plays from that
+moment. Hold the sign to delete it with its sound. On a tablet the app must stay in front while it records.
+
+**Layers in the Infinite paper** (Lyndilsaid Extension) — the board's layers hold there too: handwriting goes on the active layer, a hidden
+layer is not shown, and the pen, the eraser and the lasso leave a locked one alone. The three dots on a layer's row open its menu for a finger.
+
 **Words in handwriting** (Lyndilsaid Extension) — **Search the notes** (command, and a button of the paper's bar) looks in titles,
 cards, sticky notes, notes and in what the handwriting says, and flies to what it finds. The Boox app reads handwriting on the
 tablet itself, two languages at a time (each is downloaded once, then no internet is needed): when a sheet is closed, while nobody uses
@@ -1288,6 +1296,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ------------------------------------- | --------------------------------------------------------- |
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
+| (none: tap) | Infinite paper: the **microphone** on the bar records, a second tap stops; tap its sign to listen; lasso handwriting, then **Hear what was said while writing this** |
+| (none: tap) | Layers panel: the **three dots** on a layer open its menu, as a right-click does |
 | (none: press / tap) | Drawing: **Ruler** on the bar, then press the pen by its edge to draw along it; one finger moves it, two turn and stretch it, its buttons do the same |
 | Hold a tool (finger, pen or mouse)    | Every bar and menu: what the tool does, without running it |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
