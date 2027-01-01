@@ -88,7 +88,7 @@ export async function run(page, h) {
 	const wide = await page.evaluate(async () => {
 		const r = window.reader;
 		r.contentEl.style.width = "390px";
-		await r.ctx.updateSettings({ flow: { ...r.ctx.settings.flow, size: 26 } });
+		await r.ctx.updateSettings({ flow: { ...r.ctx.settings.flow, size: 100 } });
 		await new Promise((ok) => setTimeout(ok, 900));
 		const el = r.surface.el;
 		const out = [el.scrollWidth - el.clientWidth, r.surface.pages[1].drawn];
@@ -96,6 +96,18 @@ export async function run(page, h) {
 		return out;
 	});
 	if (wide[0] > 1) return `flowing text sticks out by ${wide[0]} px in a narrow view`;
+	// The text's panel (1 Jan): + goes on tap after tap, up to 100, and the number beside it follows; it stopped one step after 18.
+	const panel = await page.evaluate(async () => {
+		const r = window.reader;
+		await r.ctx.updateSettings({ flow: { ...r.ctx.settings.flow, size: 18 } });
+		r.toggleLook(r.contentEl);
+		const tap = async (n, i) => { for (let k = 0; k < n; k++) { document.querySelectorAll(".opc-reader-look-row")[0].querySelectorAll("button")[i].click(); await new Promise((ok) => setTimeout(ok, 5)); } return [r.ctx.settings.flow.size, Number(document.querySelector(".opc-reader-look-value").textContent)]; };
+		const out = [await tap(4, 1), await tap(60, 1), await tap(80, 0)];
+		r.toggleLook(r.contentEl);
+		await r.ctx.updateSettings({ flow: { ...r.ctx.settings.flow, size: 26 } });
+		return out;
+	});
+	if (panel[0][0] < 22 || panel[1][0] !== 100 || panel[2][0] !== 10 || panel.some(([a, b]) => a !== b)) return `the size of the flowing text from its panel (set, shown): ${JSON.stringify(panel)}`;
 	await h.wait(500);
 	const writes = await page.evaluate(() => window.readerWrites.length);
 	// And back.

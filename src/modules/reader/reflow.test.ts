@@ -46,6 +46,24 @@ describe("a page's text put back together", () => {
 		const c = read([at(L, 50, 100), at("ends here.", 50, 113), at("After it.", 50, 300)], [{ x: 60, y: 150, w: 300, h: 120 }]);
 		expect(c.map((x) => x.kind)).toEqual(["text", "figure", "text"]);
 	});
+	it("lines beside a picture, short for want of room, are one paragraph (1 Jan)", () => {
+		const fig = [{ x: 230, y: 170, w: 170, h: 150 }];
+		const beside = ["It is a matter on which they", "insist again and again, as", "in these infections the", "hands of the people (or not)", "have a part."];
+		const lines = (x: number, last = 400) => [at(L, 50, 120), at("ends here.", 50, 133), ...beside.map((t, k) => at(t, x, 180 + k * 13)), at("Another one that begins here", x, 245), at("and goes on.", x, 258), at(L, 50, last), at("the end.", 50, last + 13)];
+		const text = beside.join(" ");
+		// At its right, with or without the picture being found.
+		for (const f of [fig, []]) expect(read(lines(50), f).filter((b) => b.kind === "text").map((b) => b.text).slice(1, 3)).toEqual([text, "Another one that begins here and goes on."]);
+		// At its left: no deeper than the rest.
+		const right = read(lines(250), [{ x: 50, y: 170, w: 180, h: 150 }]).filter((b) => b.kind === "text");
+		expect(right.map((b) => [b.text, b.level]).slice(1, 3)).toEqual([[text, 0], ["Another one that begins here and goes on.", 0]]);
+		// A sentence that begins over the picture goes on beside it, and under it again.
+		const through = read([at(L, 50, 150), at(L, 50, 163), ...beside.slice(0, 4).map((t, k) => at(k ? t : t.toLowerCase(), 250, 180 + k * 13)), at(`and under it ${L}`, 50, 232), at("it ends.", 50, 245)], [{ x: 50, y: 170, w: 180, h: 48 }]);
+		expect(through.filter((b) => b.kind === "text")).toHaveLength(1);
+	});
+	it("short lines that are each a thing of their own stay apart", () => {
+		expect(read([at(L, 50, 100), at(`${L}.`, 50, 113), at("Clean hands", 50, 140), at("Gloves", 50, 153), at("Gown", 50, 166), at("Mask", 50, 179)])).toHaveLength(5);
+		expect(read([at(L, 50, 100), at(`${L}.`, 50, 113), at("water", 50, 140), at("soap", 50, 153), at("gel", 50, 166), at("gloves", 50, 179)])).toHaveLength(5);
+	});
 	it("no word is lost or said twice", () => {
 		const items = [at("12", 300, 790, 8), at(L, 50, 100), at(" ", 400, 100), at("side", 580, 400), at("ends here.", 50, 113), at("Kidney", 100, 200)];
 		const all = read(items, [{ x: 60, y: 150, w: 300, h: 120 }]).flatMap((b) => b.parts.map((p) => p.i));
@@ -88,6 +106,14 @@ describe("what the PDF itself says", () => {
 		// The other reading cuts the words elsewhere.
 		const tags = tagsOf(items, [...mark("a", "Small ", "heading"), ...mark("b", L, L), ...mark("c", L.slice(0, 9), L.slice(9) + L)], tree);
 		expect(words(items, tags)).toEqual([["title", 2, 1], ["text", 0, 2], ["text", 0, 2]]);
+	});
+	it("a sentence torn in tags of one line each is whole again", () => {
+		n = 0;
+		const items = [at(L, 50, 100), at(`${L}.`, 50, 113), at("It is a matter on which", 50, 140), at("they insist again and as", 50, 153), at("in these infections the", 50, 166), at("hands have a part.", 50, 179)];
+		const tree = { role: "Root", children: [node("P", "a"), ...[1, 2, 3, 4].map((k) => node("P", `l${k}`))] };
+		const tags = tagsOf(items, [...mark("a", L, `${L}.`), ...[1, 2, 3, 4].flatMap((k) => mark(`l${k}`, items[k + 1]!.str))], tree);
+		expect(tags).not.toBeNull();
+		expect(words(items, tags)).toEqual([["text", 0, 2], ["text", 0, 4]]);
 	});
 	it("tags that say nothing, or are of other words, are left alone", () => {
 		n = 0;
