@@ -53,6 +53,7 @@ import { layoutTable, type TableCell, type TableFrame, type TableOptions, withBo
 import { cellColors, drawTable } from "./table-draw";
 import { keepBeside } from "../presentation/grid-places";
 import { groupItems, groupSisters, tableDrop, tableMove, tableSplit, type TableSpot } from "./table-edit";
+import { isBeside, placeOn, PlaceSigns } from "../../ui/place-signs";
 import { renderTablePanel } from "./table-panel";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
 import { ViewsModal } from "./views-modal";
@@ -169,6 +170,8 @@ interface DropTarget {
 	dir: MapDir;
 	after?: string | null;
 	slot?: { ref: string; before: boolean };
+	/** On an entry of a cell's list: only into that card. */
+	listed?: boolean;
 	/**
 	 * Dropped on the connector to `ref`: the piece hit (screen), the point on it, whether the piece
 	 * lies flat, and the side taken (above or left: `before`).
@@ -352,6 +355,8 @@ export class InfiniteMap {
 	private destroyed = false;
 	private offBar: (() => void) | null = null;
 	/** A branch dragged in from another pane: where it is over here and where it would go. */
+	/** Where something held over a cell would land. */
+	private readonly signs = new PlaceSigns((k) => this.ctx.t(k));
 	private crossing: { x: number; y: number; skip: Set<string>; target: DropTarget | null } | null = null;
 
 	constructor(
@@ -3491,7 +3496,7 @@ export class InfiniteMap {
 	private tableTarget(x: number, y: number, skip: ReadonlySet<string>): DropTarget | null {
 		// On a card in the list of a cell: into that card.
 		const again = this.againAt(x, y, skip);
-		if (again) return { card: again.id, dir: "right", spot: { ref: again.id, side: "in", box: again.box } };
+		if (again) return { card: again.id, dir: "right", spot: { ref: again.id, side: "in", box: again.box }, listed: true };
 		const id = this.cellAt(x, y, skip);
 		const p = id ? this.placed.get(id) : undefined;
 		if (!id || !p) return null;
@@ -3501,6 +3506,7 @@ export class InfiniteMap {
 		const { flow } = this.tableOptions();
 		const spot = tableDrop(id, box, x, y, p.parent === WORLD ? [] : this.familyGrid(p.parent) ? ["top", "bottom", "left", "right"] : flow === "down" ? ["left", "right"] : ["top", "bottom"]);
 		if (spot.side === "in") return { card: id, dir: "right", spot };
+		if (spot.side === "group") return { card: p.parent, dir: "right", after: id, spot };
 		const kids = (this.placed.get(p.parent)?.kids ?? []).filter((k) => !skip.has(k));
 		const first = spot.side === "top" || spot.side === "left";
 		return { card: p.parent, dir: "right", after: first ? (kids[kids.indexOf(id) - 1] ?? null) : id, spot };
@@ -3685,7 +3691,8 @@ export class InfiniteMap {
 				prev = n.id;
 			}
 			// From elsewhere: in the grids too, in the group of the card it comes after.
-			if (resize && first) keepBeside(this.ctx, this.canvas, moved.map((n) => n.id), first);
+			if (spot) tableMove(this.ctx, this.canvas, target, moved.map((n) => n.id), spot, false);
+			else if (resize && first) keepBeside(this.ctx, this.canvas, moved.map((n) => n.id), first);
 		};
 		if (cards.every((id) => this.placed.get(id)?.parent === target)) {
 			// Same parent: only the order and the direction change.
@@ -3985,10 +3992,14 @@ export class InfiniteMap {
 			const skip = p.skip;
 			const cut = p.target?.spot;
 			if (cut) {
+				const on = this.el.getBoundingClientRect();
+				this.signs.show(this.el.doc, { ...cut.box, x: cut.box.x + on.left, y: cut.box.y + on.top }, cut.side, !this.topCard(cut.ref) && !this.kidsCards.has(cut.ref) && !p.target!.listed);
+			} else this.signs.clear();
+			if (cut) {
 				const b = cut.box;
-				const bar = svg.createSvg("rect", { cls: cut.side === "in" ? "opc-imap-drop-card" : "opc-imap-table-bar", attr: { "data-side": cut.side } });
+				const bar = svg.createSvg("rect", { cls: isBeside(cut.side) ? "opc-imap-table-bar" : "opc-imap-drop-card", attr: { "data-side": cut.side } });
 				const flat = cut.side === "top" || cut.side === "bottom";
-				const at = cut.side === "in" ? [b.x + 3, b.y + 3, b.w - 6, b.h - 6] : flat ? [b.x, (cut.side === "top" ? b.y : b.y + b.h) - 3, b.w, 6] : [(cut.side === "left" ? b.x : b.x + b.w) - 3, b.y, 6, b.h];
+				const at = !isBeside(cut.side) ? [b.x + 3, b.y + 3, b.w - 6, b.h - 6] : flat ? [b.x, (cut.side === "top" ? b.y : b.y + b.h) - 3, b.w, 6] : [(cut.side === "left" ? b.x : b.x + b.w) - 3, b.y, 6, b.h];
 				["x", "y", "width", "height"].forEach((k, i) => bar.setAttribute(k, String(i > 1 ? Math.max(1, at[i]!) : at[i]!)));
 			}
 			if (!this.table) for (const slot of this.slots(skip)) {
@@ -4053,6 +4064,7 @@ export class InfiniteMap {
 				}
 			}
 		}
+		else this.signs.clear();
 		for (const b of this.foldButtons()) {
 			const g = svg.createSvg("g", { cls: b.count !== null ? ["opc-imap-fold", "is-folded"] : "opc-imap-fold" });
 			const w = b.count !== null ? Math.max(20, 10 + String(b.count).length * 7) : 20;
@@ -4764,16 +4776,24 @@ export class InfiniteMap {
 		return { id: s.id, box: { x: box.left + s.x, y: box.top + s.y, w: s.w, h: s.h }, adopt: (items) => this.dropBlocks(items, { card: s.id, dir }) };
 	}
 
-	/** At the sizes of a grid: the middle of a card takes children, its top and bottom edge a card before or after it. */
+	/** A card no other one has among its children here. */
+	private topCard(id: string): boolean {
+		const up = this.placed.get(id)?.parent;
+		return up === undefined || up === WORLD;
+	}
+
+	/** At the sizes of a grid: the middle of a card takes children or makes a group, its top and bottom edge a card before or after it. */
 	private gridTarget(x: number, y: number): DropTarget | null {
 		const on = this.shownAt(x, y);
 		if (!on) return null;
 		const dir = this.items.get(on.id)?.dir ?? "right";
 		const mother = this.placed.get(on.id)?.parent;
-		const v = (y - on.y) / Math.max(1, on.h);
-		if (mother === undefined || mother === WORLD || this.kidsCards.has(on.id) || (v > 0.25 && v < 0.75)) return { card: on.id, dir };
+		const box = { x: on.x, y: on.y, w: on.w, h: on.h };
+		const alone = mother === undefined || mother === WORLD || this.kidsCards.has(on.id);
+		const spot: TableSpot = { ref: on.id, side: placeOn(box, x, y, alone ? [] : ["top", "bottom"]), box };
+		if (spot.side === "in" || mother === undefined) return { card: on.id, dir, spot };
 		const kids = this.placed.get(mother)?.kids ?? [];
-		return { card: mother, dir, after: v >= 0.75 ? on.id : (kids[kids.indexOf(on.id) - 1] ?? null) };
+		return { card: mother, dir, after: spot.side !== "top" ? on.id : (kids[kids.indexOf(on.id) - 1] ?? null), spot };
 	}
 
 	/** Cards for dropped blocks, placed as a branch dropped on `target` would be. */
@@ -4846,6 +4866,7 @@ export class InfiniteMap {
 		this.textView?.sheets?.destroy();
 		this.textView = null;
 		this.destroyed = true;
+		this.signs.clear();
 		this.stopFly();
 		if (this.frame) this.el.win.cancelAnimationFrame(this.frame);
 		if (this.inking) inkHost.api?.stop(this.canvas);

@@ -52,6 +52,14 @@
 	pointer-events: auto;
 }
 /* Cards carried to another map: a small token above the finger, so the place under it stays in sight. */
+/* While a card is held, no bar or pad of a view may hide the place it is going to. */
+body.opc-card-carry :is(.opc-walk-pad, .opc-columns-tools, .opc-toc-controls, .opc-imap-bar, .opc-gp-bar, .opc-gp-pickbar) {
+	opacity: 0.12;
+	pointer-events: none;
+}
+body.opc-card-carry :is(.opc-walk-pad, .opc-columns-tools, .opc-toc-controls, .opc-imap-bar, .opc-gp-bar, .opc-gp-pickbar) * {
+	pointer-events: none !important;
+}
 .opc-card-carry-ghost {
 	position: fixed;
 	left: 0;
