@@ -246,7 +246,9 @@ final class PaperInk {
 	/** The sheet moved with its view alone in a fast mode. */
 	private boolean movedCalm;
 
-	private final Runnable tidyOver = () -> {
+	private final Runnable tidyOver = this::tidyOver;
+
+	private void tidyOver() {
 		tidyUntil = 0;
 		// It moves again: the next stop puts things back.
 		if (moving) return;
@@ -258,7 +260,7 @@ final class PaperInk {
 			page.invalidate();
 		}
 		apply();
-	};
+	}
 
 	/** The page's own changes come without the slow, flashing full refresh. */
 	private void quietScreen() {
