@@ -521,3 +521,80 @@ body.opc-mod-drawing .canvas-node[data-opc-ink-text] .markdown-embed-content > .
 	user-select: none;
 	-webkit-user-select: none;
 }
+
+/* The ruler on the paper: over the ink, under the bars. */
+body.opc-mod-drawing .opc-ruler {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-normal);
+	pointer-events: none;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-drawing .opc-ruler-body {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 1px;
+	height: 1px;
+	overflow: visible;
+}
+body.opc-mod-drawing .opc-ruler-shape {
+	fill: color-mix(in srgb, var(--background-primary) 82%, transparent);
+	stroke: currentColor;
+	stroke-width: 1.5;
+	pointer-events: all;
+	touch-action: none;
+	cursor: move;
+}
+body.opc-mod-drawing .opc-ruler-marks {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1;
+	pointer-events: none;
+}
+body.opc-mod-drawing .opc-ruler-number {
+	fill: currentColor;
+	font-size: 10px;
+	text-anchor: middle;
+	pointer-events: none;
+}
+body.opc-mod-drawing .opc-ruler-tools {
+	position: relative;
+	display: flex;
+	flex: none;
+}
+body.opc-mod-drawing .opc-ruler-tools > button {
+	width: 32px;
+	height: 30px;
+	padding: 0;
+	pointer-events: auto;
+	box-shadow: none;
+	background: none;
+}
+body.opc-mod-drawing .opc-ruler-readout {
+	position: relative;
+	flex: none;
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	line-height: 1.1;
+}
+body.opc-mod-drawing .opc-ruler[data-kind="ruler"] {
+	flex-direction: row;
+	gap: var(--size-4-2);
+}
+body.opc-mod-drawing .opc-ruler-readout.is-measure {
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-drawing .opc-ink-measure input[type="number"] {
+	width: 7em;
+}

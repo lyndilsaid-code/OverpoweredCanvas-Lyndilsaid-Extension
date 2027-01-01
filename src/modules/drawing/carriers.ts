@@ -120,12 +120,12 @@ export function shiftStroke(s: Stroke, dx: number, dy: number): Stroke {
 }
 
 /** A stroke from absolute canvas points, relative to `origin` (style.size: stored units, as the stroke keeps it). */
-export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform" | "grain" | "typed" | "neat">): Stroke {
+export function makeStroke(id: string, points: InkPoint[], origin: Frame, style: Pick<Stroke, "tool" | "color" | "size" | "smoothing" | "uniform" | "grain" | "typed" | "neat" | "opacity" | "dash">): Stroke {
 	const k = scaleOf(origin);
 	const rel = points.map((p) => ({ ...p, x: (p.x - origin.x) / k, y: (p.y - origin.y) / k }));
 	// Without smoothing the line goes through every sample: a tenth of a pixel would show.
 	const packed = pack(rel, style.smoothing === 0 ? 2 : 1);
-	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...(style.grain ? { grain: style.grain } : {}), ...(style.typed ? { typed: style.typed } : {}), ...(style.neat ? { neat: style.neat } : {}), ...packed };
+	return { id, tool: style.tool, color: style.color, size: style.size, ...(style.smoothing !== undefined ? { smoothing: style.smoothing } : {}), ...(style.uniform ? { uniform: true } : {}), ...(style.grain ? { grain: style.grain } : {}), ...(style.opacity !== undefined ? { opacity: style.opacity } : {}), ...(style.dash ? { dash: style.dash } : {}), ...(style.typed ? { typed: style.typed } : {}), ...(style.neat ? { neat: style.neat } : {}), ...packed };
 }
 
 /**

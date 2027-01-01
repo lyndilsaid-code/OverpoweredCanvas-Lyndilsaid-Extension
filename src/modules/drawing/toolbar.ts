@@ -5,6 +5,7 @@
  * then the view, then the rest. A button with a corner mark opens its panel when tapped again.
  * Every item can be shown, hidden and moved (More options → Customize the bar).
  */
+import { formatLength } from "./ruler-geometry";
 import { grainAreas } from "../../geometry/grain";
 import { GrainSvg } from "./grain";
 import { Modal, setIcon, setTooltip, type App } from "obsidian";
@@ -28,10 +29,13 @@ export interface PenPreset {
 	pressure: boolean;
 	/** 0–1; absent (pens saved before it was a pen's own): the smoothing in use stays. */
 	smoothing?: number;
+	/** 0–1; absent: the tool's own. */
+	opacity?: number;
+	dash?: "dash" | "dot";
 }
 
 /** Most pens the rack holds. */
-export const MAX_PENS = 10;
+export const MAX_PENS = 16;
 
 export interface DrawingSettings {
 	tool: InkTool;
@@ -49,6 +53,10 @@ export interface DrawingSettings {
 	stickToCards: boolean;
 	/** Stylus pressure changes the width; off: every stroke has one width. */
 	pressure: boolean;
+	/** How much the pen in use covers, 0–1; null: the tool's own. */
+	opacity: number | null;
+	/** The line of the pen in use: whole, dashes or dots. */
+	dash: "" | "dash" | "dot";
 	/** The pen rack. */
 	pens: PenPreset[];
 	/** New strokes join a nearby drawing; off: every stroke is its own drawing. */
@@ -66,14 +74,14 @@ export interface DrawingSettings {
 }
 
 /** The pen bar's items in their default order (see PEN_BAR_GROUP). */
-export const PEN_BAR_ITEMS = ["pens", "penType", "highlighter", "tool:pen", "tool:fountain", "tool:ballpoint", "tool:pencil", "tool:marker", "color", "palette", "size", "sizeSlider", "eraser", "select", "lines", "line", "arrow", "pan", "palm", "more"] as const;
+export const PEN_BAR_ITEMS = ["pens", "penType", "highlighter", "tool:pen", "tool:fountain", "tool:ballpoint", "tool:pencil", "tool:marker", "color", "palette", "size", "sizeSlider", "eraser", "select", "lines", "line", "arrow", "ruler", "pan", "palm", "more"] as const;
 /** Hidden until shown: what the pens' own panel already holds, and the lines each on its own. */
 export const PEN_BAR_HIDDEN: readonly string[] = ["penType", "highlighter", "tool:pen", "tool:fountain", "tool:ballpoint", "tool:pencil", "tool:marker", "color", "palette", "size", "sizeSlider", "line", "arrow", "palm"];
 /** Pen types under the pen button. */
 export const PEN_KINDS = ["pen", "fountain", "ballpoint", "pencil", "marker"] as const;
 
 const PEN_BAR_GROUP = (id: string): string =>
-	id === "pan" || id === "palm" ? "nav" : id === "more" ? "more" : ["eraser", "select", "lines", "line", "arrow"].includes(id) ? "tools" : ["color", "palette", "size", "sizeSlider"].includes(id) ? "style" : "pens";
+	id === "pan" || id === "palm" ? "nav" : id === "more" ? "more" : ["eraser", "select", "lines", "line", "arrow", "ruler"].includes(id) ? "tools" : ["color", "palette", "size", "sizeSlider"].includes(id) ? "style" : "pens";
 
 /** The bar's items as shown: the person's order, the others in their default place, hidden ones left out. */
 export function penBarItems(s: Pick<DrawingSettings, "barOrder" | "barHidden">): string[] {
@@ -97,6 +105,8 @@ export const DRAWING_DEFAULTS: DrawingSettings = {
 	holdMs: 600,
 	stickToCards: true,
 	pressure: true,
+	opacity: null,
+	dash: "",
 	pens: [
 		{ tool: "pen", color: INK_DEFAULT, size: 4, pressure: true },
 		{ tool: "pen", color: "#1971c2", size: 2, pressure: true },
@@ -111,7 +121,7 @@ export const DRAWING_DEFAULTS: DrawingSettings = {
 	barVersion: 2,
 };
 
-const samePen = (a: PenPreset, b: PenPreset) => a.tool === b.tool && a.color === b.color && a.size === b.size && a.pressure === b.pressure;
+const samePen = (a: PenPreset, b: PenPreset) => a.tool === b.tool && a.color === b.color && a.size === b.size && a.pressure === b.pressure && a.opacity === b.opacity && a.dash === b.dash;
 
 /**
  * Settings made for the bar before the pens held everything (28 Dec): its order and hidden items
@@ -146,7 +156,7 @@ export function sanitizePens(raw: unknown, fallback: PenPreset[]): PenPreset[] {
 		if (!(PEN_TOOLS as readonly string[]).includes(p.tool as string)) continue;
 		if (typeof p.color !== "string" || !p.color) continue;
 		if (typeof p.size !== "number" || !(p.size >= MIN_SIZE && p.size <= MAX_SIZE)) continue;
-		pens.push({ tool: p.tool as PenTool, color: p.color, size: p.size, pressure: p.pressure !== false, ...(typeof p.smoothing === "number" && p.smoothing >= 0 && p.smoothing <= 1 ? { smoothing: p.smoothing } : {}) });
+		pens.push({ tool: p.tool as PenTool, color: p.color, size: p.size, pressure: p.pressure !== false, ...(typeof p.smoothing === "number" && p.smoothing >= 0 && p.smoothing <= 1 ? { smoothing: p.smoothing } : {}), ...(typeof p.opacity === "number" && p.opacity > 0 && p.opacity <= 1 ? { opacity: p.opacity } : {}), ...(p.dash === "dash" || p.dash === "dot" ? { dash: p.dash } : {}) });
 	}
 	return pens.slice(0, MAX_PENS);
 }
@@ -174,6 +184,13 @@ export interface ToolbarHost {
 	/** The drag button is on: the pen, a finger or the mouse drags the view. */
 	panning(): boolean;
 	togglePan(): void;
+	/** The ruler lies on the paper. */
+	ruling(): boolean;
+	toggleRuler(): void;
+	/** The lassoed strokes' size and the length of their lines, in millimeters. */
+	measure(): { width: number; height: number; length: number; strokes: number } | null;
+	/** Scales the lassoed strokes. */
+	resize(factor: number): void;
 	close(): void;
 	/** Names a color for people ("Red"), or returns it as is. */
 	colorName(color: string): string;
@@ -356,7 +373,8 @@ export class InkToolbar {
 				const b = button(toolInfo(now ?? "line").icon, t("drawing.lines"), (el) => this.openPop("lines", el, (p) => this.linesPanel(p, shown)), !panning && !!now);
 				b.createSpan({ cls: "opc-ink-caret" });
 				anchors.set(id, b);
-			} else if (id === "pan") button("move", t("drawing.pan"), () => this.host.togglePan(), panning);
+			} else if (id === "ruler") button("ruler", t("drawing.ruler"), () => this.host.toggleRuler(), this.host.ruling(), "opc-ink-ruler");
+			else if (id === "pan") button("move", t("drawing.pan"), () => this.host.togglePan(), panning);
 			else if (id === "palm") button("hand", t("drawing.palm"), () => this.host.update({ penOnly: !s.penOnly }), s.penOnly);
 			else if (id === "pens") this.renderPens(anchors);
 			else if (id === "color") {
@@ -393,7 +411,7 @@ export class InkToolbar {
 		const at = s.pens[s.penAt];
 		if (at && !patch.pens && (PEN_TOOLS as readonly string[]).includes(s.tool)) {
 			const tool = s.tool as PenTool;
-			patch.pens = s.pens.map((p, i) => (i === s.penAt ? { tool, color: s.color, size: s.sizes[tool], pressure: s.pressure, smoothing: s.smoothing } : p));
+			patch.pens = s.pens.map((p, i) => (i === s.penAt ? { tool, color: s.color, size: s.sizes[tool], pressure: s.pressure, smoothing: s.smoothing, ...(s.opacity !== null ? { opacity: s.opacity } : {}), ...(s.dash ? { dash: s.dash } : {}) } : p));
 		}
 		this.host.update(patch, render);
 	}
@@ -402,7 +420,7 @@ export class InkToolbar {
 	private pickTool(tool: InkTool): void {
 		const s = this.host.settings();
 		const pen = (PEN_TOOLS as readonly string[]).includes(tool);
-		this.host.update({ tool, ...(pen && s.pens[s.penAt]?.tool !== tool ? { penAt: s.pens.findIndex((p) => p.tool === tool && p.color === s.color && p.size === s.sizes[tool as PenTool]) } : {}) });
+		this.host.update({ tool, ...(pen && s.pens[s.penAt]?.tool !== tool ? { opacity: null, dash: "" as const, penAt: s.pens.findIndex((p) => p.tool === tool && p.color === s.color && p.size === s.sizes[tool as PenTool]) } : {}) });
 	}
 
 	/** Writes with a pen of the rack. */
@@ -410,12 +428,13 @@ export class InkToolbar {
 		const s = this.host.settings();
 		const pen = (more.pens ?? s.pens)[i];
 		if (!pen) return;
-		this.host.update({ ...more, penAt: i, tool: pen.tool, color: pen.color, pressure: pen.pressure, sizes: { ...s.sizes, [pen.tool]: pen.size }, ...(pen.smoothing !== undefined ? { smoothing: pen.smoothing } : {}), ...(pen.tool !== "highlighter" ? { penKind: pen.tool } : {}) });
+		this.host.update({ ...more, penAt: i, tool: pen.tool, color: pen.color, pressure: pen.pressure, opacity: pen.opacity ?? null, dash: pen.dash ?? "", sizes: { ...s.sizes, [pen.tool]: pen.size }, ...(pen.smoothing !== undefined ? { smoothing: pen.smoothing } : {}), ...(pen.tool !== "highlighter" ? { penKind: pen.tool } : {}) });
 	}
 
 	/** Lock, put into a card, move to another page, handwriting: shown when they apply. */
 	private selectionButtons(button: (icon: string, label: string, onClick: (b: HTMLElement) => void) => HTMLElement): void {
 		const { t } = this.host;
+		if (this.host.hasSelection()) button("move-diagonal", t("drawing.measure"), (b) => this.openPop("measure", b, (p) => this.measurePanel(p)));
 		if (this.host.hasSelection()) button("lock", t("drawing.lockSelection"), () => this.host.lockSelection());
 		if (this.host.hasSelection() && this.host.embed)
 			button("square-plus", t("drawing.embedCard.button"), (b) => {
@@ -660,6 +679,42 @@ export class InkToolbar {
 	}
 
 	/** A few choices of which one is on, side by side. */
+	/** How large the lassoed strokes are, with the size to give them instead. */
+	private measurePanel(el: HTMLElement): void {
+		const { t } = this.host;
+		el.addClass("opc-ink-measure");
+		const now = this.host.measure();
+		if (!now) return;
+		const box = this.part(el, t("drawing.measure"));
+		// In the unit the width reads best in, for both.
+		const larger = Math.max(now.width, now.height);
+		const [unit, one] = larger >= 1000 ? ["m", 1000] : larger >= 5 ? ["cm", 10] : larger >= 0.005 ? ["mm", 1] : ["µm", 0.001];
+		const field = (key: "drawing.measure.width" | "drawing.measure.height", mm: number) => {
+			const row = box.createEl("label", { cls: "opc-ink-more-row" });
+			row.createSpan({ text: `${t(key)} (${unit})` });
+			const input = row.createEl("input", { type: "number", attr: { min: "0", step: "any", inputmode: "decimal" } });
+			input.value = String(Number((mm / one).toPrecision(4)));
+			input.disabled = !(mm > 0);
+			input.addEventListener("keydown", (e) => e.key === "Enter" && input.blur());
+			input.addEventListener("change", () => {
+				const want = Number(input.value) * one;
+				if (want > 0 && mm > 0) this.host.resize(Math.min(1000, Math.max(0.001, want / mm)));
+				el.empty();
+				this.measurePanel(el);
+			});
+		};
+		field("drawing.measure.width", now.width);
+		field("drawing.measure.height", now.height);
+		const row = box.createDiv({ cls: "opc-ink-more-row" });
+		row.createSpan({ text: t("drawing.measure.length") });
+		row.createSpan({ text: formatLength(now.length) });
+		this.choice(box, [0.5, 0.75, 1.5, 2].map((f) => ({ label: `×${f}`, on: false, pick: () => {
+			this.host.resize(f);
+			el.empty();
+			this.measurePanel(el);
+		} })));
+	}
+
 	private choice(el: HTMLElement, options: { label: string; on: boolean; pick: () => void }[]): void {
 		const box = el.createDiv({ cls: "opc-ink-choice" });
 		for (const o of options) {
@@ -686,7 +741,8 @@ export class InkToolbar {
 				grain.set(grainAreas(pts, Math.min(40, now.sizes[tool]), now.smoothing, !now.pressure), now.color, 1 / (el.win.devicePixelRatio || 1), 0, 0);
 				return;
 			}
-			path.setAttribute("d", strokePath(pts, tool, Math.min(40, now.sizes[tool]), now.smoothing, !now.pressure));
+			path.setAttribute("d", strokePath(pts, tool, Math.min(40, now.sizes[tool]), now.smoothing, !now.pressure, now.dash || undefined));
+			path.style.opacity = String(now.opacity ?? (tool === "highlighter" ? 0.35 : 1));
 			path.setAttribute("fill", now.color);
 			path.setAttribute("opacity", tool === "highlighter" ? "0.4" : "1");
 		};
@@ -735,6 +791,18 @@ export class InkToolbar {
 			window.setTimeout(draw, 0);
 		});
 		this.toggleRow(stroke, t("drawing.pressure"), s.pressure, (v) => this.change({ pressure: v }));
+		const cover = stroke.createEl("label", { cls: "opc-ink-more-row" });
+		cover.createSpan({ text: t("drawing.opacity") });
+		const opacity = cover.createEl("input", { type: "range", attr: { min: "10", max: "100", step: "5" } });
+		const own = tool === "highlighter" ? 0.35 : 1;
+		opacity.value = String(Math.round((s.opacity ?? own) * 100));
+		opacity.addEventListener("input", () => {
+			const v = Number(opacity.value) / 100;
+			this.change({ opacity: Math.abs(v - own) < 0.01 ? null : v }, false);
+			window.setTimeout(draw, 0);
+		});
+		if (tool !== "pencil")
+			this.choice(this.part(el, t("drawing.dash")), ([["", "drawing.dash.solid"], ["dash", "drawing.dash.dash"], ["dot", "drawing.dash.dot"]] as const).map(([v, label]) => ({ label: t(label), on: s.dash === v, pick: () => this.change({ dash: v }) })));
 
 		if (s.pens.length > 1) {
 			const remove = el.createEl("button", { cls: "opc-ink-pop-item opc-ink-pen-remove" });

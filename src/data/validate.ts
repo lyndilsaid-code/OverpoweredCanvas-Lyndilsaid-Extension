@@ -231,6 +231,7 @@ const stroke: Sanitizer<Stroke> = (raw) => {
 			locked: bool,
 			uniform: bool,
 			grain: inRange(1e-4, 1000),
+			dash: oneOf(["dash", "dot"] as const),
 			pts: flatTuples(3),
 			tilt: flatTuples(2),
 			typed: (v) => {

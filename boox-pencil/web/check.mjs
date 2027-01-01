@@ -140,7 +140,7 @@ await step("a tap on the pen in use opens its panel", async () => {
 	await page.locator(".opc-ink-pen.is-active").click();
 	await page.waitForTimeout(150);
 	const parts = await page.locator(".opc-ink-pen-panel .opc-ink-part-title").allTextContents();
-	return parts.length === 5 ? "" : JSON.stringify(parts);
+	return parts.length === 6 ? "" : JSON.stringify(parts);
 });
 await step("fast ink off while a panel covers the page", async () => {
 	const last = await page.evaluate(() => window.inkSaid.at(-1));
@@ -838,6 +838,68 @@ await step("a mind map by hand: rectangles become cards, arrows connectors", asy
 	const first = one.cards[0];
 	const sum = { off: [off.cards.length, off.free], one: [one.cards.length, one.free, strokes({ nodes: one.ink }), Math.round((first?.width * z) / 2) * 2], two: [two.cards.length, two.edges.length, two.free], written: [written.cards.length, written.free], all: [all.cards.length, all.edges.length, all.free, all.edges.map((e) => `${e.fromSide}-${e.toSide}`)], undone: [undone.edges.length, undone.free], deep: [deep.cards.length, deep.edges.length, deep.free], moved };
 	return JSON.stringify(sum) === JSON.stringify({ off: [0, 3], one: [1, 0, 2, 130], two: [2, 1, 0], written: [2, 0], all: [3, 2, 0, ["right-left", "bottom-top"]], undone: [1, 1], deep: [5, 3, 0], moved: [50, 80, 50, 80] }) ? "" : JSON.stringify(sum);
+});
+await step("a ruler on the paper: the pen draws along its edge, the lasso measures and resizes; a dashed see-through pen", async () => {
+	await page.evaluate(() => { const p = window.paperOf(); window.appTest.view.canvas.setReadonly?.(false); p.setCamera({ f: "", cx: 90000, cy: 90000, z: 1 }); if (!document.querySelector(".opc-ink-toolbar")) p.toggleInk(); });
+	await page.waitForTimeout(500);
+	const ids = () => page.evaluate(() => window.appTest.view.canvas.getData().nodes.flatMap((n) => (n["x-opc"]?.strokes ?? []).map((s) => s.id)));
+	const old = new Set(await ids());
+	const fresh = () => page.evaluate((old) => window.appTest.view.canvas.getData().nodes.flatMap((n) => (n["x-opc"]?.strokes ?? []).map((s) => ({ ...s, ox: n.x, oy: n.y }))).filter((s) => !old.includes(s.id)), [...old]);
+	await page.locator('.opc-ink-toolbar [aria-label="Ruler"]').click();
+	const shape = page.locator(".opc-ruler-shape");
+	const r = await shape.boundingBox();
+	await page.waitForTimeout(300);
+	const why = await page.evaluate(() => window.inkSaid.at(-1).why);
+	// By the upper edge, the hand unsteady.
+	await pen([[r.x + 60, r.y - 8], [r.x + 110, r.y + 4], [r.x + 170, r.y - 14], [r.x + 249, r.y - 5]]);
+	const [line] = await fresh();
+	const ys = line.pts.filter((_v, i) => i % 3 === 1);
+	const xs = line.pts.filter((_v, i) => i % 3 === 0);
+	const straight = Math.max(...ys) - Math.min(...ys);
+	const said = await page.locator(".opc-ruler-readout").textContent();
+	// The finger moves it; its buttons turn and change it.
+	await page.locator('.opc-ruler [aria-label="Turn by 15 degrees"]').click();
+	const turned = await page.locator(".opc-ruler-readout").textContent();
+	if (shots) await page.screenshot({ path: join(shots, "ruler.png") });
+	await page.locator('.opc-ruler [aria-label="Ruler, set square or circle"]').click();
+	if (shots) await page.screenshot({ path: join(shots, "ruler-square.png") });
+	await page.locator('.opc-ruler [aria-label="Ruler, set square or circle"]').click();
+	const round = await shape.evaluate((el) => el.tagName);
+	if (shots) await page.screenshot({ path: join(shots, "ruler-circle.png") });
+	await page.locator('.opc-ruler [aria-label="Put the ruler away"]').click();
+	const away = await page.locator(".opc-ruler").count();
+	// The lasso round it: its size, and another one.
+	await page.locator('.opc-ink-toolbar [aria-label^="Lasso select"]').first().click();
+	await pen([[r.x + 30, r.y - 60], [r.x + 290, r.y - 60], [r.x + 290, r.y + 40], [r.x + 30, r.y + 40], [r.x + 30, r.y - 58]]);
+	await page.locator('.opc-ink-toolbar [aria-label="Measure and resize"]').click();
+	const width = page.locator(".opc-ink-measure input").first();
+	const was = Number(await width.inputValue());
+	if (shots) await page.screenshot({ path: join(shots, "measure.png") });
+	await width.fill("10");
+	await width.press("Enter");
+	await page.waitForTimeout(300);
+	const [big] = await fresh();
+	const bx = big.pts.filter((_v, i) => i % 3 === 0);
+	const long = Math.max(...bx) - Math.min(...bx);
+	await page.evaluate(() => window.appTest.view.canvas.undo());
+	await page.waitForTimeout(200);
+	const back = (await fresh())[0].pts.length === line.pts.length && Math.abs((await fresh())[0].size - line.size) < 0.01;
+	// Another pen: dashes, half see-through.
+	await page.evaluate(() => { const p = window.paperOf(); p.toggleInk(); p.toggleInk(); });
+	// (The first may be the pencil by now, which has no dashes.)
+	await page.locator(".opc-ink-pen").nth(1).click();
+	if (!(await page.locator(".opc-ink-pen-panel").count())) await page.locator(".opc-ink-pen.is-active").click();
+	await page.getByRole("button", { name: "Dashed" }).click();
+	if (!(await page.locator(".opc-ink-pen-panel").count())) await page.locator(".opc-ink-pen.is-active").click();
+	await page.locator(".opc-ink-pen-panel input[type=range][min='10']").evaluate((el) => { el.value = "50"; el.dispatchEvent(new Event("input", { bubbles: true })); });
+	if (shots) await page.screenshot({ path: join(shots, "pen-panel.png") });
+	await page.keyboard.press("Escape").catch(() => {});
+	await page.evaluate(() => { const p = window.paperOf(); if (document.querySelector(".opc-ink-pop")) document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); if (!document.querySelector(".opc-ink-toolbar")) p.toggleInk(); });
+	await pen([[150, 560], [300, 540], [450, 580]]);
+	const dashed = (await fresh()).at(-1);
+	if (shots) await page.screenshot({ path: join(shots, "dashed.png") });
+	const sum = { why, straight: straight < 0.6, length: Math.round(Math.max(...xs) - Math.min(...xs)), said, turned, round, away, was: Math.abs(was - 5) < 0.1, long: Math.round(long / (96 / 2.54)), back, dash: dashed.dash, opacity: dashed.opacity };
+	return JSON.stringify(sum) === JSON.stringify({ why: "righello", straight: true, length: 189, said: "0°", turned: "15°", round: "circle", away: 0, was: true, long: 10, back: true, dash: "dash", opacity: 0.5 }) ? "" : JSON.stringify(sum);
 });
 await browser.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");

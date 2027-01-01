@@ -49,7 +49,7 @@ jobs:
       # The APK as it is, not in a zip: a tablet installs it with one tap (some cannot open the zip).
       # The file's name becomes the artifact's; the version in it keeps old downloads apart.
       - run: |
-          APK="foglio-infinito-$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle).apk"
+          APK="foglio-infinito-$(grep versionName app/build.gradle | tr -cd '0-9.').apk"
           cp app/build/outputs/apk/debug/*.apk "$APK"
           unzip -tq "$APK"
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"

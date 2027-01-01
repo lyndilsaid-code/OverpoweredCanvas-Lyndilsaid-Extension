@@ -648,6 +648,19 @@ const drawing: TutorialDefinition = {
 			},
 		},
 		{
+			title: "tut.drawing.ruler.title",
+			body: "tut.drawing.ruler.body",
+			task: "tut.drawing.ruler.task",
+			target: ".opc-ink-ruler",
+			check: (rt) => !!rt.canvas.wrapperEl.querySelector(".opc-ruler"),
+			demo: async (rt) => {
+				const bar = () => rt.canvas.wrapperEl.querySelector(".opc-ink-toolbar");
+				if (!bar()) rt.command("drawing:toggle-drawing");
+				await rt.wait(200);
+				if (!rt.canvas.wrapperEl.querySelector(".opc-ruler")) bar()?.querySelector<HTMLElement>(".opc-ink-ruler")?.click();
+			},
+		},
+		{
 			title: "tut.drawing.s3.title",
 			body: "tut.drawing.s3.body",
 			task: "tut.drawing.s3.task",

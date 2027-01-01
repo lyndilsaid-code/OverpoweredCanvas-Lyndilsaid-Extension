@@ -223,7 +223,7 @@ export function strokeGeom(s: Stroke): Geom {
 		geoms.set(s, g);
 		return g;
 	}
-	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform);
+	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform, s.dash);
 	const flat = new Float64Array(outline.length * 2);
 	let minX = Infinity;
 	let minY = Infinity;

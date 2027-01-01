@@ -23,6 +23,8 @@ export interface InkSurface {
 	toCanvas(x: number, y: number, press: boolean): InkPoint2 | null;
 	/** Screen pixels per board unit, where the gesture is. */
 	scale(): number;
+	/** Board units in one of the surface's own, when they are not the board's (lengths are said in the board's). */
+	unit?(): number;
 	/** Shows the live preview layer (board coordinates) where the pointer at (x, y) is. */
 	placePreview(svg: SVGSVGElement, layer: SVGGElement, x: number, y: number): void;
 	/** Moves the view by a screen distance (the drag button). */
@@ -99,6 +101,8 @@ export const inkHost: {
 	api: InkApi | null;
 	/** Asked at each move of the pen: something else already shows the stroke under it (a Boox's own ink), so it is not drawn here too. */
 	shownElsewhere?: () => boolean;
+	/** Strokes drawn by the page rather than by what shows them elsewhere: they stay as the page drew them. */
+	drawnHere?: (id: string) => void;
 	/** No ring that follows the pen (a slow screen shows it late, in jumps); the eraser has one while it rubs. */
 	noRing?: boolean;
 	/**

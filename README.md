@@ -1069,13 +1069,18 @@ Scribble on; a pinch right after writing still zooms), palm navigation and a dra
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card (in the infinite map and the columns also when most of the stroke runs past the card's edge). A card written on keeps its lines of text as they are, so words stay under their marks when borders or styles change; if they had already moved, **Text under the handwriting** in the card's menu makes its lines longer or shorter until they fit.
-The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in
+The drawing bar starts with **your pens** side by side (up to 16): one tap picks one up, a second tap on the pen in
 use (or holding any pen) opens **its own panel** with all that belongs to it, in parts: pen type (pen, fountain pen,
-ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing) and, on the Infinite paper, the width
+ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing, opacity), line (solid, dashed, dotted) and, on the Infinite paper, the width
 when you zoom. What you change stays with that pen; **+** adds a copy of the pen in use. After the pens come the eraser
 (tap it again for whole/partial and its size), the lasso and **Lines and arrows**; panels close when you tap
 elsewhere. **More options** has the rest in three parts (strokes on the page, hand and fingers, this bar) and **Customize
 the bar**, which picks the buttons it shows (also every pen type, the colors and the size slider) and their order.
+The **ruler** button lays a ruler, a set square (30, 60 and 90 degrees) or a circle on the paper: a pen pressed by its edge
+draws along it, with the line's length shown. One finger moves it, two turn it (stopping at every 15 degrees) and make it
+longer; its own buttons do the same with the pen or the mouse. Its marks are centimeters at 100% and follow the zoom.
+**Measure and resize**, with strokes picked by the lasso, tells their width, height and the length of their lines, and gives
+them an exact size.
 Drawings picked with cards (the board's lasso, the selection box): **Strokes: color and thickness** in the selection's toolbar
 recolors their strokes or makes them thinner or thicker (×0.5 … ×2), in one undo step.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made
@@ -1283,6 +1288,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ------------------------------------- | --------------------------------------------------------- |
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
+| (none: press / tap) | Drawing: **Ruler** on the bar, then press the pen by its edge to draw along it; one finger moves it, two turn and stretch it, its buttons do the same |
 | Hold a tool (finger, pen or mouse)    | Every bar and menu: what the tool does, without running it |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |

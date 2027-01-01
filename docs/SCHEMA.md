@@ -205,6 +205,7 @@ interface Stroke {
   id: string; tool: "pen" | "pencil" | "marker" | "highlighter";
   color: string; size: number; opacity?: number; smoothing?: number; locked?: boolean;
   uniform?: boolean; // drawn without pressure sensitivity: one width all along
+  dash?: "dash" | "dot"; // the line in dashes or dots, as long as its width asks; absent: whole
   grain?: number;    // pencil with grain: side of one point of the paper (stored units); absent: plain pencil
   pts: number[];   // flat [x, y, pressure, …] relative to the carrier node
   tilt?: number[]; // flat [tiltX, tiltY, …], one pair per point

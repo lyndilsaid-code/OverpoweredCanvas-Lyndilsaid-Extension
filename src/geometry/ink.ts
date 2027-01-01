@@ -247,8 +247,8 @@ export function throughSamples(points: InkPoint[], size: number): InkPoint[] {
 }
 
 /** SVG path of the filled stroke outline. */
-export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): string {
-	const outline = strokeOutline(points, tool, size, smoothing, uniform);
+export function strokePath(points: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false, dash?: "dash" | "dot"): string {
+	const outline = strokeOutline(points, tool, size, smoothing, uniform, dash);
 	if (outline.length < 2) return "";
 	let d = `M${round(outline[0]![0]!)} ${round(outline[0]![1]!)}`;
 	for (let i = 1; i < outline.length; i++) {
@@ -268,10 +268,45 @@ export function strokeCenter(drawn: InkPoint[], tool: StrokeTool, size: number, 
 }
 
 /**
+ * A dashed stroke's outline: its dashes one after the other as one closed line, so every view draws
+ * it as any other stroke. The way from a dash to the next is gone back over at the end: it holds no
+ * area, so nothing shows there. Points said twice keep the corners of the way straight.
+ */
+function dashed(points: InkPoint[], size: number, dash: "dash" | "dot", outlineOf: (run: InkPoint[]) => number[][]): number[][] {
+	const [on, off] = dash === "dash" ? [size * 3, size * 2.5] : [size * 0.05, size * 2];
+	const runs: InkPoint[][] = [];
+	let run: InkPoint[] | null = points[0] ? [points[0]] : null;
+	let left = on;
+	for (let i = 1; i < points.length; i++) {
+		const a = points[i - 1]!;
+		const b = points[i]!;
+		const len = Math.hypot(b.x - a.x, b.y - a.y);
+		let at = 0;
+		while (len - at > left) {
+			at += left;
+			const k = at / len;
+			const p = { ...b, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, p: a.p + (b.p - a.p) * k };
+			if (run) runs.push([...run, p]);
+			run = run ? null : [p];
+			left = run ? on : off;
+		}
+		left -= len - at;
+		run?.push(b);
+	}
+	if (run && run.length > 1) runs.push(run);
+	const parts = runs.map(outlineOf).filter((o) => o.length > 1);
+	const out: number[][] = [];
+	for (const o of parts) out.push(o[0]!, o[0]!, ...o.slice(1), o[0]!, o[0]!);
+	for (let i = parts.length - 2; i >= 0; i--) out.push(parts[i]![0]!, parts[i]![0]!);
+	return out;
+}
+
+/**
  * The filled stroke outline as points (the path above joins them with curves through their
  * midpoints). Views that draw ink on a 2D canvas use it directly.
  */
-export function strokeOutline(drawn: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false): number[][] {
+export function strokeOutline(drawn: InkPoint[], tool: StrokeTool, size: number, smoothing?: number, uniform = false, dash?: "dash" | "dot"): number[][] {
+	if (dash) return dashed(drawn, size, dash, (run) => strokeOutline(run, tool, size, smoothing, uniform));
 	// Smoothing 0 is the stroke exactly as drawn: nothing evens it out or pulls it behind the pen, only
 	// the steps of the screen's pixels are taken out.
 	const raw = smoothing === 0;

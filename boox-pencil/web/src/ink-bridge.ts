@@ -145,6 +145,8 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit, .opc-note-text")) return no("menu o finestra aperta");
 		if (c.readonly || !inkHost.api?.active(c)) return no("penna non attiva");
 		if (!PENS.includes(s.tool)) return no(`altro strumento (${s.tool})`);
+		if (document.querySelector(".opc-ruler")) return no("righello");
+		if (s.opacity !== null || (s.dash && s.tool !== "pencil")) return no("penna trasparente o tratteggiata");
 		const surface = inkSurfaceOf(c);
 		if (!surface) return no("penna non attiva");
 		const px = window.devicePixelRatio || 1;

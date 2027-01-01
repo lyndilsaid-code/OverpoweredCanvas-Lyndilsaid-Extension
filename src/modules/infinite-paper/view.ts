@@ -7032,6 +7032,7 @@ export class InfinitePaper {
 				return p;
 			},
 			scale: () => this.cam.z,
+			unit: () => scaleBetween(this.cam.f ?? "", ""),
 			penScale: () => this.penScale(),
 			widthOnPaper: { get: () => this.penFixed(), set: (on) => this.setPenFixed(on) },
 			inkScale: () => inkBucket(this.cam.z),

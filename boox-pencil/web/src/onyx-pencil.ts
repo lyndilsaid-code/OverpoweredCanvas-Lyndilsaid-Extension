@@ -99,13 +99,16 @@ function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number
 export function startOnyxPencil(native: Partial<NativeInk>): void {
 	if (!native.pencil) return;
 	way = native.pencilWay?.() ?? 0;
+	// What the page drew live (along the ruler) keeps the page's look when the pen lifts.
+	const here = new Set<string>();
+	inkHost.drawnHere = (id) => void here.add(id);
 	shown = () => {
 		if (slowScreen.hold?.()) return void slowScreen.held?.();
 		infinitePaperHost.refreshAll?.();
 		window.setTimeout(() => again || native.refresh?.(), 200);
 	};
 	inkHost.paintPencil = (g, s, color, scale) => {
-		if (s.pts.length < 6 || (!s.grain && !PENS.includes(s.tool))) return false;
+		if (s.pts.length < 6 || s.dash || s.opacity !== undefined || here.has(s.id) || (!s.grain && !PENS.includes(s.tool))) return false;
 		// Without pressure the plugin's pens are the even ones; the ballpoint is even here.
 		if (s.uniform && s.tool !== "ballpoint" && !(s.grain && way)) return false;
 		const m = g.getTransform();
