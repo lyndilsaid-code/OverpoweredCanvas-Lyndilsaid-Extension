@@ -115,6 +115,8 @@ export function readState(raw: unknown): PaperState | null {
 const FLY_MS = 420;
 /** A finger held this long without moving opens the paper's menu. */
 const LONG_PRESS_MS = 550;
+/** A card held (its menu open) comes along once the finger goes this far (px): less is a hand that is not still. */
+const HELD_MOVE = 14;
 /** A press that moves less than this (px) is a tap. */
 const TAP_SLOP = 8;
 
@@ -424,6 +426,8 @@ export class InfinitePaper {
 		t: number;
 		moved: boolean;
 		long: boolean;
+		/** A card held, its menu open: the finger going on takes it along. */
+		held?: boolean;
 		timer: number;
 		link?: string | null;
 		lx?: number;
@@ -1823,6 +1827,7 @@ export class InfinitePaper {
 	/** The paper's own items in the board's card menu (`ids` null: the selection's menu). */
 	menuItems(menu: Menu, ids: string[] | null): void {
 		if (this.destroyed || this.otherView()) return;
+		this.heldMenu = menu;
 		const list = ids ?? [...this.sel];
 		const t = this.ctx.t;
 		const one = list.length === 1 ? list[0]! : null;
@@ -2269,6 +2274,8 @@ export class InfinitePaper {
 	/** A finger held still: the paper's menu at that point. */
 	/** When the last long press opened its menu: the system's own long press (contextmenu) coming after ours opens no second one. */
 	private longAt = 0;
+	/** The menu the last long press on a card opened. */
+	private heldMenu: Menu | null = null;
 
 	private longPress(clientX: number, clientY: number): void {
 		const t = this.ctx.t;
@@ -2830,8 +2837,15 @@ export class InfinitePaper {
 				press.timer = this.el.win.setTimeout(() => {
 					if (this.press !== press || press.moved || this.pointers.size !== 1) return;
 					press.long = true;
+					this.heldMenu = null;
 					// A card held: moved as soon as the finger goes (selected), or the paper's menu.
 					this.longPress(x, y);
+					// A card held comes along when the finger goes on, its menu closed (1 Jan): also one too large to drag at once.
+					const held = this.locked || this.linkAt(x, y) ? null : this.anyCardAt(x, y);
+					if (!held || !this.sel.has(held)) return;
+					press.held = true;
+					press.drag = this.native.cards.filter((c) => this.sel.has(c.id));
+					this.pan = null;
 				}, LONG_PRESS_MS);
 			this.press = press;
 		}
@@ -6278,8 +6292,9 @@ export class InfinitePaper {
 	private onMove = (e: PointerEvent) => {
 		if (!this.pointers.has(e.pointerId)) return;
 		const press = this.press;
-		if (press && press.id === e.pointerId && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP) {
+		if (press && press.id === e.pointerId && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.held ? HELD_MOVE : TAP_SLOP)) {
 			press.moved = true;
+			if (press.held) this.heldMenu?.hide();
 			this.el.win.clearTimeout(press.timer);
 			// The selection's bars step aside while cards are dragged: the drop choices showed under them (10 Dec).
 			if (press.drag?.length || press.ink?.length) this.canvas.wrapperEl.addClass("opc-paper-dragging");

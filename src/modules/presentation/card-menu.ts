@@ -89,10 +89,10 @@ export interface CardMenuHost {
 }
 
 /** The menu of `target` and the cards `ids` picked with it. */
-export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNodeLike, x: number, y: number): void {
+export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNodeLike, x: number, y: number): Menu | null {
 	const { ctx, canvas } = host;
 	const t = ctx.t;
-	if (!ids.length || canvas.readonly) return;
+	if (!ids.length || canvas.readonly) return null;
 	const look = (patch: CardLook) => {
 		if (!styleCards(ctx, canvas, ids, patch)) new Notice(t("presentation.columns.saveFailed"));
 		host.done();
@@ -211,4 +211,5 @@ export function showCardMenu(host: CardMenuHost, ids: string[], target: CanvasNo
 		(i as unknown as { setWarning?(on: boolean): void }).setWarning?.(true);
 	});
 	menu.showAtPosition({ x, y }, host.el.doc);
+	return menu;
 }

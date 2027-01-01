@@ -16,6 +16,7 @@ import { canvasDirection, centerOn, isHiddenNode, isTextBox, mutate, nodeType, r
 import { blockAt, type Block } from "./block";
 import { drawerHost, noteBlocksHost, viewTargets, type BlockAim, type DropItem, type DropResult, type ViewSpot } from "./api";
 import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
+import { keepBeside } from "../presentation/grid-places";
 import { CropModal, loadImage } from "./crop";
 import { logError, logTrace, timed } from "../../core/log";
 
@@ -989,7 +990,10 @@ export const noteBlocksModule = defineModule<NoteBlocksSettings>({
 				made.push(card);
 				for (const child of it.children) tree({ canvas, pos, zone: { kind: "child", node: card } }, child);
 			};
-			timed("drop: make the cards", () => mutate(ctx, canvas, () => tree({ canvas, pos, zone: at }, item)), () => `${made.length} cards`);
+			timed("drop: make the cards", () => mutate(ctx, canvas, () => {
+				tree({ canvas, pos, zone: at }, item);
+				if (at?.kind === "sibling" && made.length) keepBeside(ctx, canvas, [made[0]!.id], at.node.id);
+			}), () => `${made.length} cards`);
 			if (quiet) settleTree({ canvas, pos, zone: at }, made);
 			return made;
 		};

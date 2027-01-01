@@ -505,7 +505,10 @@ import { linkArrowsHost } from "../../../src/core/arrow-ends";
 
 // Cards dragged between two maps (31 Dec 19:46): the other map is a board of its own, new cards are made by the real module.
 import { cardCarryHost } from "../../../src/core/card-carry";
+import { fitMenu } from "../../../src/ui/menu-fit";
+import { carryModeHost } from "../../../src/core/carry-modes";
 import { noteBlocksModule } from "../../../src/modules/note-blocks";
+(window as any).fitMenu = fitMenu;
 (window as any).openCarry = (spec: any[] = [], links: [string, string][] = []) => {
 	(window as any).openArrows(spec, links);
 	const { second, first } = window as any;
@@ -532,6 +535,26 @@ import { noteBlocksModule } from "../../../src/modules/note-blocks";
 		removeNode: (n: any) => { second.nodes.delete(n.id); n.nodeEl.remove(); for (const e of [...second.edges.values()] as any[]) if (e.from.node === n || e.to.node === n) second.edges.delete(e.id); },
 		posFromClient: at, posFromEvt: at,
 	});
+	// Both keep a history of their own, a step per change, as the app's maps do.
+	let inside = 0;
+	const push = (c: any) => { const d = JSON.parse(JSON.stringify(c.getData())); if (JSON.stringify(d) === JSON.stringify(c.history.data[c.history.current])) return; c.history.data.splice(c.history.current + 1); c.history.data.push(d); c.history.current = c.history.data.length - 1; };
+	const restore = (c: any, way: number) => {
+		const d = c.history.data[c.history.current + way];
+		if (!d) return;
+		c.history.current += way;
+		for (const n of [...c.nodes.values()]) if (!d.nodes.some((x: any) => x.id === n.id)) c.removeNode(n);
+		const nodes = d.nodes.filter((x: any) => !c.nodes.has(x.id));
+		for (const e of [...c.edges.values()] as any[]) if (!d.edges.some((x: any) => x.id === e.id)) c.edges.delete(e.id);
+		c.importData({ nodes: structuredClone(nodes), edges: d.edges.filter((x: any) => !c.edges.has(x.id)) });
+		emit("history-apply", c, way < 0 ? "undo" : "redo");
+	};
+	second.getData = () => ({ nodes: [...second.nodes.values()].map((n: any) => n.getData()), edges: [...second.edges.values()].map((e: any) => e.getData()) });
+	for (const c of [first, second]) {
+		c.history = { data: [], current: -1 };
+		push(c);
+		Object.assign(c, { requestPushHistory: Object.assign(() => {}, { run: () => push(c), cancel: () => {} }), undo: () => restore(c, -1), redo: () => restore(c, 1) });
+	}
+	ctx.history.transaction = (c: any, f: any) => { inside++; try { return f(); } finally { if (!--inside && c?.history?.data) push(c); } };
 	const offs: any[] = [];
 	const deep: any = new Proxy({}, { get: (_o, k) => (k === "getLeavesOfType" ? () => [] : noop) });
 	const nctx: any = new Proxy({ ...ctx, settings: { ...(noteBlocksModule as any).defaultSettings, follow: "none" }, moduleId: "note-blocks", app: { ...ctx.app, workspace: deep }, canvases: () => [second, first], onCanvas: noop, addStatusBarItem: () => Object.assign(document.createElement("div"), { onClickEvent() {} }), register: (f: any) => void offs.push(f) }, { get: (o: any, k: string) => (k in o ? o[k] : noop) });
@@ -548,5 +571,5 @@ import { noteBlocksModule } from "../../../src/modules/note-blocks";
 	(HTMLElement.prototype as any).isShown ??= function (this: HTMLElement) { return this.isConnected && this.offsetParent !== null; };
 	viewTargets.add(open);
 	offs.push(() => viewTargets.delete(open));
-	Object.assign(window as any, { cardCarryHost, noteBlocksHost });
+	Object.assign(window as any, { cardCarryHost, carryModeHost, noteBlocksHost });
 };

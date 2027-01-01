@@ -70,11 +70,13 @@ export async function run(page, h) {
 		if (l.grids.length || ids(l, (c) => c.now) !== "a") return `${at}, last: a sister tapped turns her level into a grid`;
 		l = await card("e");
 		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== "z") return `${at}, last: a sister with children does not show them as the grid`;
-		// The grid's title: to its mother, who comes to the middle; the grid stays.
+		// The grid's title (1 Jan): back to its mother's level, that is the grid again; her children show when a card of it is tapped.
 		await press(".opc-columns-grids .opc-toc-title");
 		l = await look();
-		const e = l.cards.find((c) => c.id === "e");
-		if (l.grids.length !== 1 || !e.now || Math.abs((e.x + e.r) / 2 - 600) > 3 || Math.abs((e.y + e.b) / 2 - 400) > 3) return `${at}, last: the title does not go to the mother ${JSON.stringify(e)}`;
+		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== kids.join("") || ids(l, (c) => c.now) !== "e" || ids(l, (c) => !c.grid) !== "Rmn") return `${at}, last: the title does not go back to the mother's level as the grid ${JSON.stringify(l.cards.map((c) => [c.id, c.grid, c.now]))}`;
+		if (!whole(l.grids[0])) return `${at}, last: gone back, the grid is not in view`;
+		l = await card("e");
+		if (l.grids.length !== 1 || ids(l, (c) => c.grid) !== "z" || ids(l, (c) => !c.grid) !== `Rmn${kids.join("")}`) return `${at}, last: gone back, a tap on the card does not show her children again ${JSON.stringify(l.cards.map((c) => [c.id, c.grid]))}`;
 		if (l.zoom !== 0.5) return `${at}, last: the zoom changed to ${l.zoom}`;
 		// A zoom by hand stays, on opening too.
 		await page.mouse.move(600, 300);

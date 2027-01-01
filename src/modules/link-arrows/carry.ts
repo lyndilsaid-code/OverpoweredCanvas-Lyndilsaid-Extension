@@ -1,9 +1,10 @@
 /**
  * Cards dragged from one map to another (31 Dec 19:46): the other map shows where they would land,
- * with the signs it has for any block dropped on it, and a menu asks: a copy, the cards themselves,
- * or only a link. Whatever hangs under them comes along.
+ * with the signs it has for any block dropped on it. Let go there, the cards move, with whatever hangs
+ * under them; or a copy goes, or only a link, or a menu asks: as chosen on the panel (core/carry-modes).
  */
 import { Menu, Notice } from "obsidian";
+import { carryModeHost, type CarryMode } from "../../core/carry-modes";
 import { cardCarryHost, type Carried, type CarryStart } from "../../core/card-carry";
 import { logError, logTrace } from "../../core/log";
 import type { ModuleContext } from "../../core/module";
@@ -11,7 +12,7 @@ import type { CanvasLike, SelectionDragLike } from "../../internals/types";
 import { noteBlocksHost, type BlockAim, type ViewSpot } from "../note-blocks/api";
 import { nodeType } from "../shared";
 import { nameOf, type Actions } from "./actions";
-import { endAt } from "./ends";
+import { endAt, type CardEnd } from "./ends";
 
 export class CardCarry {
 	private aim: BlockAim | null = null;
@@ -106,12 +107,26 @@ export class CardCarry {
 		const under = spot.at ? null : endAt(ctx, x, y);
 		const card = spot.at ? { kind: "card" as const, canvas: to, spot: { id: spot.at.id, box: { x, y, w: 0, h: 0 } } } : under;
 		logTrace("cards carried", `${n} cards`, spot.at?.kind ?? "free");
+		const mode = carryModeHost.get?.() ?? "ask";
+		if (mode !== "ask") return this.guarded(() => this.act(mode, from, roots, to, spot, card?.kind === "card" ? card : null));
 		const menu = new Menu();
 		menu.addItem((i) => i.setTitle(ctx.t("cardCarry.copy", { n })).setIcon("copy-plus").onClick(() => this.guarded(() => actions.bring(from, roots, to, spot))));
 		if (actions.canMove(from, roots, to, spot)) menu.addItem((i) => i.setTitle(ctx.t("cardCarry.move", { n })).setIcon("move").onClick(() => this.guarded(() => actions.move(from, roots, to, spot))));
 		if (card?.kind === "card" && !from.readonly) menu.addItem((i) => i.setTitle(ctx.t("linkArrows.link")).setIcon("arrow-left-right").onClick(() => this.guarded(() => actions.linkAll(from, roots, card))));
 		// After the release (and the click it makes) is over, or that click closes the menu.
 		window.setTimeout(() => menu.showAtPosition({ x, y }), 30);
+	}
+
+	private act(mode: Exclude<CarryMode, "ask">, from: CanvasLike, roots: string[], to: CanvasLike, spot: ViewSpot, card: CardEnd | null): void {
+		const { ctx, actions } = this;
+		if (mode === "link") {
+			if (!card || from.readonly) return void new Notice(ctx.t("cardCarry.linkOnCard"));
+			return actions.linkAll(from, roots, card);
+		}
+		if (mode === "move" && actions.canMove(from, roots, to, spot)) return actions.move(from, roots, to, spot);
+		// (A map that cannot be changed gives a copy.)
+		if (mode === "copy" || from.readonly) return actions.bring(from, roots, to, spot);
+		new Notice(ctx.t("presentation.toc.lasso.cannotMove"));
 	}
 
 	/** Follows the pointer of a view's own drag ahead of the view, for as long as it lasts. */

@@ -51,6 +51,7 @@ import { routingState } from "../edge-routing";
 import { INFINITE_MAP_DEFAULTS, type InfiniteMapSettings } from "./settings";
 import { layoutTable, type TableCell, type TableFrame, type TableOptions, withBorders } from "./indent-table";
 import { cellColors, drawTable } from "./table-draw";
+import { keepBeside } from "../presentation/grid-places";
 import { groupItems, groupSisters, tableDrop, tableMove, tableSplit, type TableSpot } from "./table-edit";
 import { renderTablePanel } from "./table-panel";
 import { newViewId, outlineOrder, viewIndex, viewOf, type MapTree } from "./views";
@@ -3683,6 +3684,8 @@ export class InfiniteMap {
 				recordChild(this.ctx, this.canvas, parent, n, prev);
 				prev = n.id;
 			}
+			// From elsewhere: in the grids too, in the group of the card it comes after.
+			if (resize && first) keepBeside(this.ctx, this.canvas, moved.map((n) => n.id), first);
 		};
 		if (cards.every((id) => this.placed.get(id)?.parent === target)) {
 			// Same parent: only the order and the direction change.
@@ -4732,8 +4735,7 @@ export class InfiniteMap {
 		const x = clientX - box.left;
 		const y = clientY - box.top;
 		// (At the sizes of a grid the places between cards say nothing: only the cards take something.)
-		const on = this.gridMode() ? this.shownAt(x, y) : null;
-		const target: DropTarget | null = this.gridMode() ? on && { card: on.id, dir: this.items.get(on.id)?.dir ?? "right" } : this.dropTarget(x, y, new Set());
+		const target: DropTarget | null = this.gridMode() ? this.gridTarget(x, y) : this.dropTarget(x, y, new Set());
 		if (!target || !this.canvas.nodes.has(target.card)) return none;
 		return {
 			show: () => {
@@ -4742,6 +4744,7 @@ export class InfiniteMap {
 			},
 			hide: () => this.endCross(),
 			drop: (items) => this.dropBlocks(items, target),
+			take: (ids) => this.moveBranches([...ids], target.card, target.dir, target.after, target.hang, target.spot),
 			at: target.after ? { id: target.after, kind: "sibling" } : { id: target.card, kind: "child" },
 		};
 	}
@@ -4759,6 +4762,18 @@ export class InfiniteMap {
 		const kids = this.placed.get(s.id)?.kids ?? [];
 		const dir = this.items.get(kids[kids.length - 1] ?? "")?.dir ?? this.items.get(s.id)?.dir ?? "right";
 		return { id: s.id, box: { x: box.left + s.x, y: box.top + s.y, w: s.w, h: s.h }, adopt: (items) => this.dropBlocks(items, { card: s.id, dir }) };
+	}
+
+	/** At the sizes of a grid: the middle of a card takes children, its top and bottom edge a card before or after it. */
+	private gridTarget(x: number, y: number): DropTarget | null {
+		const on = this.shownAt(x, y);
+		if (!on) return null;
+		const dir = this.items.get(on.id)?.dir ?? "right";
+		const mother = this.placed.get(on.id)?.parent;
+		const v = (y - on.y) / Math.max(1, on.h);
+		if (mother === undefined || mother === WORLD || this.kidsCards.has(on.id) || (v > 0.25 && v < 0.75)) return { card: on.id, dir };
+		const kids = this.placed.get(mother)?.kids ?? [];
+		return { card: mother, dir, after: v >= 0.75 ? on.id : (kids[kids.indexOf(on.id) - 1] ?? null) };
 	}
 
 	/** Cards for dropped blocks, placed as a branch dropped on `target` would be. */
@@ -4791,7 +4806,7 @@ export class InfiniteMap {
 			(e) => logError("[overpowered-canvas] map: size new cards", e),
 		);
 		// Their place among the card's children, their side, a hang on a connector.
-		this.moveBranches(tops, target.card, target.dir, target.after, target.hang);
+		this.moveBranches(tops, target.card, target.dir, target.after, target.hang, target.spot);
 		this.ctx.events.emit("view-blocks-dropped", this.canvas, "map", tops.length);
 		return true;
 	}

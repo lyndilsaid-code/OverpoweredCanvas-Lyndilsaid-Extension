@@ -25,7 +25,7 @@ export async function run(page, h) {
 	const other = () => page.evaluate(() => ({ cards: [...window.second.nodes.values()].map((n) => ({ id: n.id, text: n.text, color: n.color, w: n.width, o: window.extra.get(n.id) ?? {} })), links: [...window.second.edges.values()].map((e) => [e.from.node?.text ?? `?${JSON.stringify(e.getData())}`, e.to.node?.text ?? "?"].join(">")) }));
 	const click = (t) => page.evaluate((t) => window.lastMenu.click(t), t);
 	const T = [card("T", "Target", 60, 60), card("U", "Under", 60, 240)];
-	const carry = () => page.evaluate(([s, l]) => window.openCarry(s, l), [T, [["T", "U"]]]);
+	const carry = () => page.evaluate(([s, l]) => { window.openCarry(s, l); window.carryModeHost.get = () => "ask"; }, [T, [["T", "U"]]]);
 	const target = { x: 840 + 60 + 80, y: 60 + 30 };
 	// The middle of a sign on the other map.
 	const sign = (kind) => page.evaluate((k) => { const r = document.querySelector(`.opc-note-blocks-zone.is-${k}`)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; }, kind);

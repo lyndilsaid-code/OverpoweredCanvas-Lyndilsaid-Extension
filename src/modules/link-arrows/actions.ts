@@ -13,6 +13,7 @@ import { pasteClip } from "../presentation/grid-actions";
 import { mutate, nodeType, randomId } from "../shared";
 import { branchOf, lookOf, staysBehind } from "./branch";
 import { sameMap, type CardEnd } from "./ends";
+import type { PairUndo } from "./pair-undo";
 
 /** Height a card with a size of its own gets for the line of a link. */
 const LINK_ROOM = 44;
@@ -35,7 +36,10 @@ export function nameOf(n: CanvasNodeLike): string {
 }
 
 export class Actions {
-	constructor(private readonly ctx: ModuleContext<object>) {}
+	constructor(
+		private readonly ctx: ModuleContext<object>,
+		private readonly pairs: PairUndo,
+	) {}
 
 	private node(e: CardEnd): CanvasNodeLike | null {
 		return e.canvas.nodes.get(e.spot.id) ?? null;
@@ -187,25 +191,30 @@ export class Actions {
 	canMove(from: CanvasLike, roots: readonly string[], to: CanvasLike, spot: ViewSpot): boolean {
 		if (from.readonly || to.readonly) return false;
 		if (!sameMap(from, to)) return true;
-		return !!spot.at && roots.every((id) => to.nodes.has(id) && !this.branch(to, id).ids.includes(spot.at!.id));
+		if (!spot.at) return !!spot.take && roots.every((id) => to.nodes.has(id));
+		return roots.every((id) => to.nodes.has(id) && !this.branch(to, id).ids.includes(spot.at!.id));
 	}
 
 	/** As `bring`, and the originals go, unless something of theirs could not come along. */
 	move(from: CanvasLike, roots: readonly string[], to: CanvasLike, spot: ViewSpot): void {
 		if (!this.writable(to) || !this.writable(from)) return;
 		if (sameMap(from, to)) {
+			if (spot.take) return spot.take(roots);
 			const target = spot.at && to.nodes.get(spot.at.id);
 			if (!target) return;
 			const up = [...to.edges.values()].find((e) => e.to.node === target)?.from.node ?? null;
 			if (!pasteClip(this.ctx, to, { canvas: to, ids: [...roots], cut: true }, target, spot.at!.kind === "child", up).length) new Notice(this.ctx.t("presentation.toc.lasso.cannotMove"));
 			return;
 		}
-		const done = this.graft(to, from, roots, (items) => void spot.drop(items), true);
-		if (!done) return;
-		if (done.left) return void new Notice(this.ctx.t("cardCarry.kept", { n: done.made }), 9000);
-		const gone = done.gone.filter((n) => from.nodes.get(n.id) === n);
-		mutate(this.ctx, from, () => gone.forEach((n) => from.removeNode(n)));
-		new Notice(this.ctx.t("cardCarry.moved", { n: done.made }));
+		this.pairs.record(from, to, () => {
+			const done = this.graft(to, from, roots, (items) => void spot.drop(items), true);
+			if (!done) return false;
+			if (done.left) return new Notice(this.ctx.t("cardCarry.kept", { n: done.made }), 9000), false;
+			const gone = done.gone.filter((n) => from.nodes.get(n.id) === n);
+			if (!mutate(this.ctx, from, () => gone.forEach((n) => from.removeNode(n)))) return false;
+			new Notice(this.ctx.t("cardCarry.moved", { n: done.made }));
+			return true;
+		});
 	}
 
 	/** Each of these cards and the one under the pointer link to each other. */

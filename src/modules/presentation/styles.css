@@ -2153,6 +2153,22 @@ body.opc-mod-presentation .opc-zg-sub {
 	transform-origin: 0 0;
 	width: max-content;
 }
+/* Cards dragged from elsewhere over a cell of another level: into it, or beside it. */
+body.opc-mod-presentation .opc-toc-cell.is-drop-in {
+	box-shadow: inset 0 0 0 3px var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-top {
+	box-shadow: 0 -4px 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-bottom {
+	box-shadow: 0 4px 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-left {
+	box-shadow: -4px 0 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-right {
+	box-shadow: 4px 0 0 0 var(--interactive-accent);
+}
 body.opc-mod-presentation .opc-zg-sub .opc-toc-frames,
 body.opc-mod-presentation .opc-zg-context .opc-toc-frames {
 	z-index: auto;

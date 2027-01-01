@@ -270,3 +270,35 @@ body.opc-mod-bar-buttons .is-bar-folded .opc-bar-family {
 	color: var(--text-faint);
 	font-size: var(--font-ui-smaller);
 }
+
+/* A bar in a panel (1 Jan): one line, no wider than the panel, moved along with a finger. */
+body.opc-mod-bar-buttons .is-panel-bar {
+	box-sizing: border-box;
+	flex-wrap: nowrap;
+	justify-content: flex-start;
+	max-width: calc(100% - 16px);
+	overflow: auto hidden;
+	overscroll-behavior: contain;
+	touch-action: pan-x;
+	scrollbar-width: none;
+}
+body.opc-mod-bar-buttons .is-panel-bar::-webkit-scrollbar {
+	display: none;
+}
+body.opc-mod-bar-buttons .is-panel-bar > * {
+	flex: 0 0 auto;
+}
+body.opc-mod-bar-buttons .is-panel-bar :is([class*="-seg"], [class*="-tools"]) {
+	flex-wrap: nowrap;
+}
+/* The button that folds it stays in sight at the end of the line. */
+body.opc-mod-bar-buttons .is-panel-bar > button.opc-bar-fold {
+	position: sticky;
+	right: 0;
+	background: var(--background-secondary);
+}
+/* The walking pad has the bottom of a panel to itself. */
+body.opc-mod-bar-buttons .opc-columns-tools.is-panel-bar {
+	top: var(--size-4-2);
+	bottom: auto;
+}
