@@ -650,3 +650,13 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+---
+
+## MathWriting (formulas written by hand)
+
+`src/assets/math/signs.bin`, the small network that reads the signs of handwritten formulas, was trained for this plugin with
+MathWriting: A Dataset For Handwritten Mathematical Expression Recognition (Philippe Gervais, Asya Fadeeva, Andrii Maksai,
+Google Research, 2024, https://arxiv.org/abs/2404.10690). The dataset is under the Creative Commons
+Attribution-NonCommercial-ShareAlike 4.0 licence (https://creativecommons.org/licenses/by-nc-sa/4.0/). None of its formulas is
+included; the file of the network is offered under the same licence, so it may not be used commercially.

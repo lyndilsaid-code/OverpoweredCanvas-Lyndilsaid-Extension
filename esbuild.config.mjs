@@ -52,7 +52,7 @@ const jsContext = await esbuild.context({
 	bundle: true,
 	plugins: [elkWorkerText, emojiDataPlugin],
 	external,
-	loader: { ".woff2": "base64" },
+	loader: { ".woff2": "base64", ".bin": "base64" },
 	format: "cjs",
 	target: "es2022",
 	logLevel: "info",

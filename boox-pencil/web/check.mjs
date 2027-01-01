@@ -67,7 +67,7 @@ await page.addInitScript(() => {
 		readerPrepare: (id, lang) => setTimeout(() => ((window.langs ??= []).push(lang), window.appHost.inkRead(id, "yes", "")), 5),
 		readerRead: (id, lang, line) => {
 			(window.linesRead ??= []).push(JSON.parse(line));
-			setTimeout(() => window.appHost.inkRead(id, lang === "it" ? "arco aortico" : "", ""), 5);
+			setTimeout(() => window.appHost.inkRead(id, lang === "it" ? (window.says ?? "arco aortico") : "", ""), 5);
 		},
 	};
 });
@@ -481,6 +481,65 @@ await step("two taps of a finger turn handwriting into typed words, and the menu
 	const end = (await all()).length;
 	return spot && wrote === 3 && typed.length > 0 && typed.map((s) => s.typed.text).join(" ") === "arco aortico" && !after.some((s) => s.typed) && after.length === before + 3 && end === before ? "" : JSON.stringify({ spot, before, wrote, typed: typed.map((s) => s.typed.text), after: after.length, end });
 });
+await step("two taps on a handwritten fraction set it as a formula", async () => {
+	const all = async () => (await data()).nodes.flatMap((n) => n["x-opc"]?.strokes ?? []);
+	const before = (await all()).length;
+	await page.evaluate(() => (window.says = "1 2"));
+	await pen([[250, 560], [250, 590]]);
+	await pen([[226, 600], [276, 600]]);
+	await pen([[240, 617], [241, 613], [244, 611], [248, 609], [252, 609], [255, 610], [258, 613], [260, 616], [260, 619], [259, 623], [256, 625], [255, 625], [249, 631], [241, 638], [250, 637], [263, 638]]);
+	for (let i = 0; i < 2; i++) {
+		await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 250, y: 600 }] });
+		await page.waitForTimeout(40);
+		await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+		await page.waitForTimeout(90);
+	}
+	await page.waitForTimeout(900);
+	const typed = (await all()).filter((s) => s.typed).map((s) => (s.typed.math ? "" : "words: ") + s.typed.text);
+	if (shots) await page.screenshot({ path: join(shots, "formula.png") });
+	await page.evaluate(() => (window.says = undefined));
+	for (let i = 0; i < 4; i++) await page.evaluate(() => window.appTest.view.canvas.undo());
+	await page.waitForTimeout(300);
+	return typed.join() === "\\frac{1}{2}" && (await all()).length === before ? "" : JSON.stringify({ typed, before, end: (await all()).length });
+});
+await step("lassoed handwriting becomes a chapter and gets a tag; the list finds the sheet by it", async () => {
+	const root = async () => (await data())["x-opc"];
+	await pen([[230, 600], [215, 612], [230, 630]]);
+	await pen([[240, 600], [240, 630]]);
+	const circle = async () => {
+		await page.evaluate(() => window.appTest.tool("select"));
+		await page.waitForTimeout(200);
+		await pen([[205, 590], [255, 590], [255, 640], [205, 640], [205, 592]]);
+		await page.waitForTimeout(300);
+	};
+	await circle();
+	await press("Add to the contents");
+	await page.locator(".modal input").first().waitFor();
+	const words = await page.locator(".modal input").inputValue();
+	await page.locator(".modal .mod-cta").click();
+	await page.waitForTimeout(300);
+	const line = await page.locator(".opc-paper-marks .opc-paper-mark-go").allInnerTexts();
+	if (shots) await page.screenshot({ path: join(shots, "contents.png") });
+	await page.locator(".opc-paper-marks-head button").last().click();
+	await circle();
+	await press("Tags of this handwriting");
+	await page.locator(".modal input").fill("cuore, da ripassare");
+	await page.locator(".modal .mod-cta").click();
+	await page.evaluate(() => window.appTest.command("ink-words:note-tags"));
+	await page.locator(".modal input").fill("esame");
+	if (shots) await page.screenshot({ path: join(shots, "tags.png") });
+	await page.locator(".modal .mod-cta").click();
+	await page.evaluate(() => window.appTest.command("ink-words:search-notes"));
+	await page.locator(".opc-words-tag", { hasText: "cuore" }).click();
+	await page.waitForTimeout(200);
+	const found = await page.locator(".opc-words-found").count();
+	if (shots) await page.screenshot({ path: join(shots, "tag-search.png") });
+	await page.locator(".modal-close-button").click();
+	const x = await root();
+	await page.evaluate(() => window.appTest.tool("ballpoint"));
+	await page.waitForTimeout(200);
+	return words === "arco aortico" && line.join() === words && x.paperMarks?.at(-1)?.level === 1 && x.inkTagged?.[0]?.tags.join() === "cuore,da-ripassare" && x.inkTags?.join() === "esame" && found === 1 ? "" : JSON.stringify({ words, line, tagged: x.inkTagged, tags: x.inkTags, found });
+});
 await step("a link to another sheet: new one made, followed, back again; the graph joins them", async () => {
 	await page.evaluate(() => window.paperOf().stickyAt(700, 420, true));
 	await page.locator(".prompt-input").fill("Cuore");
@@ -651,6 +710,24 @@ await step("the log is shared from the sheet's menu", async () => {
 	await page.getByText("Condividi il log").click({ timeout: 2000 });
 	const s = await page.evaluate(() => window.shared);
 	return s?.type === "text/plain" && /^foglio-infinito-log-.*\.txt$/.test(s.name) && s.text.includes("an event") && s.text.includes("PAGINA") ? "" : JSON.stringify(s);
+});
+await step("a sheet goes into a folder, and its tag finds it from the list", async () => {
+	while (await page.evaluate(() => window.appHost.back())) await page.waitForTimeout(50);
+	await page.locator(".app-tag", { hasText: "#esame" }).click();
+	const tagged = await page.locator(".app-item .app-item-name").allInnerTexts();
+	await page.locator('.app-item [aria-label="Invia a Obsidian"]').first().click();
+	await page.locator(".menu .menu-item", { hasText: "Sposta in una cartella" }).click();
+	await page.locator(".menu .menu-item", { hasText: "Nuova cartella" }).click();
+	await page.locator(".modal input").fill("Anatomia/Cuore");
+	await page.locator(".modal .mod-cta").click();
+	await page.locator(".app-tag", { hasText: "#esame" }).click();
+	await page.locator(".app-item", { hasText: "Anatomia" }).locator(".app-item-main").click();
+	await page.locator(".app-item", { hasText: "Cuore" }).locator(".app-item-main").first().click();
+	const inside = await page.locator(".app-item:not(.app-folder-head) .app-item-name").allInnerTexts();
+	if (shots) await page.screenshot({ path: join(shots, "folders.png") });
+	await page.locator(".app-folder-head button").click();
+	await page.locator(".app-folder-head button").click();
+	return tagged.length === 1 && inside.join() === tagged.join() ? "" : JSON.stringify({ tagged, inside });
 });
 await step("a book is taken in, read beside a sheet and marked with the pen", async () => {
 	while (await page.evaluate(() => window.appHost.back())) await page.waitForTimeout(50);

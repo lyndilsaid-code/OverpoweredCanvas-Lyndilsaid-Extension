@@ -1,7 +1,16 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+/** Files the builds keep as base64. */
+const base64 = {
+	name: "base64",
+	enforce: "pre" as const,
+	load: (id: string) => (/\.(bin|woff2)$/.test(id) ? `export default ${JSON.stringify(readFileSync(id).toString("base64"))}` : null),
+};
+
 export default defineConfig({
+	plugins: [base64],
 	resolve: {
 		// Neither exists at run time: "obsidian" ships only types, the worker comes from the build.
 		alias: {

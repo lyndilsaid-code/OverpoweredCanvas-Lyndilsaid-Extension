@@ -57,6 +57,7 @@ import {
 	CARD_REP_KINDS,
 	type CardRep,
 	type InkNote,
+	type InkTagged,
 	type InkWords,
 	TOC_LINES,
 	type TocBlock,
@@ -233,7 +234,7 @@ const stroke: Sanitizer<Stroke> = (raw) => {
 			pts: flatTuples(3),
 			tilt: flatTuples(2),
 			typed: (v) => {
-				const t = objectOf<TypedWords>({ text: nonEmptyStr, font: nonEmptyStr, bold: bool, at: flatTuples(4), was: arrayOf(stroke, { min: 1 }) }, { required: ["text", "font", "at", "was"] })(v);
+				const t = objectOf<TypedWords>({ text: nonEmptyStr, font: nonEmptyStr, bold: bool, math: bool, at: flatTuples(4), was: arrayOf(stroke, { min: 1 }) }, { required: ["text", "font", "at", "was"] })(v);
 				return t && t.at.length === 4 ? t : undefined;
 			},
 			neat: objectOf<NeatMove>({ turn: finite, k: inRange(1e-3, 1000), off: point, len: finite }, { required: ["turn", "k", "off", "len"] }),
@@ -321,6 +322,8 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	activeLayer: nonEmptyStr,
 	inkWords: arrayOf(objectOf<InkWords>({ ids: arrayOf(nonEmptyStr, { min: 1 }), text: str, alt: str, own: bool }, { required: ["ids", "text"] })),
 	inkData: str,
+	inkTags: arrayOf(nonEmptyStr),
+	inkTagged: arrayOf(objectOf<InkTagged>({ tags: arrayOf(nonEmptyStr, { min: 1 }), ids: arrayOf(nonEmptyStr, { min: 1 }) }, { required: ["tags", "ids"] })),
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
 	imapSectors: oneOf(IMAP_SECTORS),
@@ -355,7 +358,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
 	schema: arrayOf(schemaShape),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
-	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
+	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr, folder: nonEmptyStr, level: inRange(1, 3) }, { required: ["id", "name", "cx", "cy", "z"] })),
 };
 
 export const NODE_SHAPE: Shape<OpcNode> = {

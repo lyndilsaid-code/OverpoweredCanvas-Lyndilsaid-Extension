@@ -5,15 +5,17 @@
  */
 import { Menu, Modal, Notice, Setting, type App } from "obsidian";
 import type { ModuleContext } from "../../core/module";
-import type { OpcNode, Stroke } from "../../data/schema";
+import type { OpcNode, Stroke, TypedWords } from "../../data/schema";
 import type { Translate } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { addSubmenu } from "../../ui/submenu";
 import { inkHost } from "../drawing/api";
 import { absolutePoints, carrierFrameIn, makeStroke, refitCarrier, shiftStroke, type Frame } from "../drawing/carriers";
-import { BASE, boxPts, loadTypedFonts, neaten, TYPED_FONTS, typedBox, typedWidth, unneat, writtenBehind } from "../drawing/typed";
+import { BASE, boxPts, loadTypedFonts, neaten, TYPED_FONTS, typedBox, typedMath, typedSvg, typedWidth, unneat, writtenBehind } from "../drawing/typed";
 import { canvasDirection, mutate, randomId } from "../shared";
+import { parseMath, plainMath, toLatex, type MathNode } from "../../geometry/math";
 import { keyOf, rows } from "./lines";
+import { cellsOf, cellText, isMath, nearTo, readMath, tableNode } from "./math-ink";
 import { alignLines, fontSize, neatLines, place, readWords, wordsOf, type Align, type Mark, type NeatLine } from "./neat";
 
 export interface NeatSettings {
@@ -142,7 +144,7 @@ export function makeNeat(host: NeatHost) {
 		const s = item.stroke;
 		return { ...makeStroke(s.id, absolutePoints(s, item.frame), home, s), size: s.size * k, ...(s.opacity !== undefined ? { opacity: s.opacity } : {}), ...(s.grain ? { grain: s.grain * k } : {}) };
 	};
-	const typedStroke = (text: string, look: { font: string; bold: boolean }, box: { x: number; base: number; em: number; w: number }, of: Item[]): { home: Item; stroke: Stroke } => {
+	const typedStroke = (text: string, look: { font: string; bold: boolean }, box: { x: number; base: number; em: number; w: number }, of: Item[], math = false): { home: Item; stroke: Stroke } => {
 		// The carrier that keeps the finest detail.
 		const home = of.reduce((a, b) => ((b.frame.s ?? 1) < (a.frame.s ?? 1) ? b : a));
 		const f = home.frame;
@@ -151,7 +153,7 @@ export function makeNeat(host: NeatHost) {
 		const pts = boxPts({ x0: (box.x - f.x) / k, y0: (top - f.y) / k, x1: (box.x + box.w - f.x) / k, y1: (top + box.em - f.y) / k });
 		const first = of[0]!.stroke;
 		const was = of.map((i) => into(i, f));
-		const stroke: Stroke = { id: randomId(8), tool: "pen", color: first.color, size: home.stroke.size, pts, typed: { text, font: look.font, ...(look.bold ? { bold: true } : {}), at: [pts[0]!, pts[1]!, pts[3]!, pts[7]!], was } };
+		const stroke: Stroke = { id: randomId(8), tool: "pen", color: first.color, size: home.stroke.size, pts, typed: { text, font: look.font, ...(look.bold ? { bold: true } : {}), ...(math ? { math } : {}), at: [pts[0]!, pts[1]!, pts[3]!, pts[7]!], was } };
 		return { home, stroke };
 	};
 
@@ -161,7 +163,7 @@ export function makeNeat(host: NeatHost) {
 		const x1 = Math.max(...line.words.map((w) => w.x1));
 		let best: { em: number; base: number; d: number } | null = null;
 		for (const i of typed) {
-			if (i.where !== where) continue;
+			if (i.where !== where || i.stroke.typed?.math) continue;
 			const em = i.y1 - i.y0;
 			const base = i.y0 + em * BASE;
 			const d = Math.max(0, x0 - i.x1, i.x0 - x1);
@@ -231,6 +233,10 @@ export function makeNeat(host: NeatHost) {
 				const bold = look.bold ?? was.bold ?? false;
 				const next = { ...rest, text: texts?.get(i.id) || was.text, font: look.font ?? was.font, ...(bold ? { bold: true } : {}) };
 				const k = i.frame.s ?? 1;
+				if (was.math) {
+					put(change, i, [remade(i, next)]);
+					continue;
+				}
 				const em = i.y1 - i.y0;
 				const w = typedWidth(next.text, next.font, bold) * em;
 				const x = rtl ? Math.min(i.x1, edge - em * 0.24) - w : Math.max(i.x0, edge + em * 0.24);
@@ -244,6 +250,72 @@ export function makeNeat(host: NeatHost) {
 			}
 		}
 		apply(canvas, change);
+	};
+
+	/** A formula with another look or other signs: of the size it had, about its middle line. */
+	const remade = (i: Item, next: TypedWords): Stroke => {
+		const was = i.stroke.typed!;
+		const b = typedBox(i.stroke);
+		const [a, m] = [typedMath(was.text, was.font, was.bold), typedMath(next.text, next.font, next.bold)];
+		const em = (b.y1 - b.y0) / (a.up + a.down);
+		const wide = (b.x1 - b.x0) / Math.max(1e-6, a.w);
+		const mid = (b.y0 + b.y1) / 2;
+		const box = { x0: b.x0, y0: mid - ((m.up + m.down) * em) / 2, x1: b.x0 + m.w * wide, y1: mid + ((m.up + m.down) * em) / 2 };
+		// The handwriting behind stays as large as it is and where it is.
+		const [ax, ay, bx, by] = was.at as [number, number, number, number];
+		const [kx, ky] = [(bx - ax) / Math.max(1e-6, b.x1 - b.x0), (by - ay) / Math.max(1e-6, b.y1 - b.y0)];
+		return { ...i.stroke, pts: boxPts(box), typed: { ...next, at: [ax, ay + (box.y0 - b.y0) * ky, ax + (box.x1 - box.x0) * kx, ay + (box.y1 - b.y0) * ky] } };
+	};
+
+	/** Strokes in the order they were written, as the formula's reader wants them. */
+	const flat = (items: readonly Item[]) => items.map((i) => i.xy);
+	/** Shows strokes as a formula or a table, as large as they were written. */
+	const typeMath = (canvas: CanvasLike, items: readonly Item[], text: string, look: { font: string; bold: boolean }): boolean => {
+		const ink = items.filter((i) => !i.stroke.typed);
+		if (!ink.length || !text.trim()) return false;
+		const [x0, y0, x1, y1] = [Math.min(...ink.map((i) => i.x0)), Math.min(...ink.map((i) => i.y0)), Math.max(...ink.map((i) => i.x1)), Math.max(...ink.map((i) => i.y1))];
+		const m = typedMath(text, look.font, look.bold);
+		const em = Math.min((y1 - y0) / (m.up + m.down), ((x1 - x0) / Math.max(1e-6, m.w)) * 1.15) || (x1 - x0) / Math.max(1e-6, m.w);
+		const h = em * (m.up + m.down);
+		const { home, stroke } = typedStroke(text, look, { x: x0, base: (y0 + y1) / 2 - h / 2 + h * BASE, em: h, w: em * m.w }, [...ink], true);
+		const change: Change = new Map();
+		for (const i of ink) put(change, i, i === home ? [stroke] : []);
+		return apply(canvas, change);
+	};
+	/** Strokes of one place: the one with the most of them. */
+	const onePlace = (items: readonly Item[]): Item[] => groups(items.filter((i) => !i.stroke.typed), (i) => i.where).sort((a, b) => b.length - a.length)[0] ?? [];
+
+	const toFormula = async (canvas: CanvasLike, ids: ReadonlySet<string>): Promise<void> => {
+		const { font, bold } = host.settings();
+		await loadTypedFonts(canvas.wrapperEl.ownerDocument);
+		const items = onePlace(itemsOf(canvas, ids));
+		const m = readMath(flat(items));
+		if (!m || !typeMath(canvas, items, toLatex(m.node), { font, bold })) new Notice(t("inkWords.neat.nothing"));
+	};
+
+	/** What a cell says: as words where something reads them, else as signs. */
+	const cellOf = async (canvas: CanvasLike, items: readonly Item[]): Promise<string | MathNode> => {
+		if (!items.length) return "";
+		const said = [...(await host.read(canvas, new Set(items.map((i) => i.id))).catch(() => new Map<string, string>())).values()].join(" ").trim();
+		const m = readMath(flat(items));
+		if (m && isMath(m, said)) return m.node;
+		return said || (m ? plainMath(m.node) : "");
+	};
+	const toTable = async (canvas: CanvasLike, ids: ReadonlySet<string>): Promise<boolean> => {
+		const { font, bold } = host.settings();
+		const items = onePlace(itemsOf(canvas, ids));
+		const cells = cellsOf(flat(items));
+		if (!cells) return false;
+		const node: (string | MathNode)[][] = [];
+		for (const r of cells) {
+			const row: (string | MathNode)[] = [];
+			for (const c of r) row.push(await cellOf(canvas, c.map((n) => items[n]!)));
+			node.push(row);
+		}
+		await loadTypedFonts(canvas.wrapperEl.ownerDocument);
+		// The canvas may have changed while it was read.
+		const now = itemsOf(canvas, new Set(items.map((i) => i.id)));
+		return now.length === items.length && typeMath(canvas, now, toLatex(tableNode(node)), { font, bold });
 	};
 
 	const back = (canvas: CanvasLike, items: readonly Item[]): void => {
@@ -318,12 +390,47 @@ export function makeNeat(host: NeatHost) {
 		if (!block.length) return false;
 		const ids = new Set(block.map((i) => i.id));
 		if (block[0]!.stroke.typed || !host.reads()) menu(canvas, ids, at);
-		else void toText(canvas, ids, false);
+		else void read(canvas, id, ids);
 		return true;
 	};
 
+	/** What was tapped twice: a formula becomes a formula, anything else words. */
+	const read = async (canvas: CanvasLike, id: string, ids: ReadonlySet<string>): Promise<void> => {
+		// A formula is not made of lines: what stands close to the tapped stroke, on every side.
+		const all = itemsOf(canvas).filter((i) => !i.stroke.typed);
+		const one = all.find((i) => i.id === id);
+		const near = one ? all.filter((i) => i.where === one.where) : [];
+		const items = nearTo(near, near.indexOf(one!)).map((n) => near[n]!);
+		const m = items.length && items.length <= 120 ? readMath(flat(items)) : null;
+		// Only what may be one is read as words first: reading takes a moment.
+		if (m && isMath(m)) {
+			const said = [...(await host.read(canvas, new Set(items.map((i) => i.id))).catch(() => new Map<string, string>())).values()].join(" ");
+			if (isMath(m, said)) return toFormula(canvas, new Set(items.map((i) => i.id)));
+		}
+		return toText(canvas, ids, false);
+	};
+
 	const correct = (canvas: CanvasLike, ids: ReadonlySet<string>): void => {
-		const lines = linesOf(itemsOf(canvas, ids).filter((i) => i.stroke.typed)).map((l) => {
+		const [math, words] = [itemsOf(canvas, ids).filter((i) => i.stroke.typed?.math), itemsOf(canvas, ids).filter((i) => i.stroke.typed && !i.stroke.typed.math)];
+		if (math.length && !words.length) {
+			const one = math[0]!;
+			const node = parseMath(one.stroke.typed!.text);
+			const save = (text: string) => {
+				const now = itemsOf(canvas, new Set([one.id]));
+				if (text.trim()) retype(canvas, now, {}, new Map([[one.id, text.trim()]]));
+			};
+			if (node.k === "mat" && node.ruled) {
+				// A cell with a formula in it is shown as it is typed, between dollar signs.
+				const show = (c: MathNode) => cellText(c) || (c.k === "sym" ? "" : `$${toLatex(c)}$`);
+				new LinesModal(ctx.app, t, t("inkWords.table.correct"), node.rows.map((r) => r.map(show).join(" | ")), (texts) => {
+					const cells = texts.map((l) => l.split("|").map((c) => (/^\s*\$.*\$\s*$/.test(c) ? parseMath(c.trim().slice(1, -1)) : c.trim())));
+					const cols = Math.max(...cells.map((r) => r.length));
+					save(toLatex(tableNode(cells.map((r) => Array.from({ length: cols }, (_, n) => r[n] ?? "")))));
+				}).open();
+			} else new FormulaModal(ctx.app, t, one.stroke, save).open();
+			return;
+		}
+		const lines = linesOf(words).map((l) => {
 			const rtl = l.some((i) => RTL.test(i.stroke.typed!.text));
 			return [...l].sort((a, b) => (rtl ? b.x1 - a.x1 : a.x0 - b.x0));
 		});
@@ -352,6 +459,13 @@ export function makeNeat(host: NeatHost) {
 		if (items.some((i) => !i.stroke.typed)) {
 			m.addItem((i) => i.setTitle(t("inkWords.neat.neat")).setIcon("sparkles").onClick(run(() => void (neat(canvas, itemsOf(canvas, ids)) || new Notice(t("inkWords.neat.nothing"))))));
 			m.addItem((i) => i.setTitle(t("inkWords.neat.text")).setIcon("type").onClick(run(() => toText(canvas, ids))));
+			m.addItem((i) => i.setTitle(t("inkWords.math.make")).setIcon("sigma").onClick(run(() => toFormula(canvas, ids))));
+			m.addItem((i) =>
+				i
+					.setTitle(t("inkWords.table.make"))
+					.setIcon("table")
+					.onClick(run(async () => void ((await toTable(canvas, ids)) || new Notice(t("inkWords.table.none"))))),
+			);
 		}
 		if (typed) m.addItem((i) => i.setTitle(t("inkWords.neat.correct")).setIcon("pencil").onClick(run(() => correct(canvas, ids))));
 		if (typed || items.some((i) => i.stroke.neat)) m.addItem((i) => i.setTitle(t("inkWords.neat.back")).setIcon("undo-2").onClick(run(() => back(canvas, itemsOf(canvas, ids)))));
@@ -444,6 +558,8 @@ export function makeNeat(host: NeatHost) {
 		tapped,
 		neat: (canvas: CanvasLike, ids: ReadonlySet<string>) => neat(canvas, itemsOf(canvas, ids)),
 		toText,
+		toFormula,
+		toTable,
 		back: (canvas: CanvasLike, ids: ReadonlySet<string>) => back(canvas, itemsOf(canvas, ids)),
 		/** Every stroke of handwriting of a canvas (on the page shown, when one is given). */
 		all: (canvas: CanvasLike, page = "") => new Set(itemsOf(canvas).filter((i) => i.where.startsWith(`${page}|`)).map((i) => i.id)),
@@ -452,6 +568,49 @@ export function makeNeat(host: NeatHost) {
 			return type(canvas, lines, new Map(lines.map((l, i) => [keyOf(l.map((m) => m.id)), texts[i] ?? ""])), look);
 		},
 	};
+}
+
+/** A formula as it is typed, and under it as it looks. */
+class FormulaModal extends Modal {
+	constructor(
+		app: App,
+		private readonly t: Translate,
+		private readonly stroke: Stroke,
+		private readonly done: (text: string) => void,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		this.setTitle(this.t("inkWords.math.correct"));
+		const field = this.contentEl.createEl("textarea", { cls: "opc-math-field", attr: { rows: "2", dir: "ltr", spellcheck: "false", autocapitalize: "off", autocomplete: "off", "aria-label": this.t("inkWords.math.correct") } });
+		field.value = this.stroke.typed!.text;
+		const look = this.contentEl.createDiv({ cls: "opc-math-look" });
+		const draw = () => {
+			const typed = { ...this.stroke.typed!, text: field.value.trim() || " " };
+			const m = typedMath(typed.text, typed.font, typed.bold);
+			const [w, h] = [m.w * 40 + 8, (m.up + m.down) * 40 + 8];
+			look.empty();
+			const svg = look.createSvg("svg", { attr: { viewBox: `0 0 ${w} ${h}`, width: String(w), height: String(h) } });
+			svg.appendChild(typedSvg(svg.ownerDocument, { ...this.stroke, color: "currentColor", pts: boxPts({ x0: 4, y0: 4, x1: w - 4, y1: h - 4 }), typed }));
+		};
+		field.addEventListener("input", draw);
+		draw();
+		this.contentEl.createDiv({ cls: "setting-item-description", text: this.t("inkWords.math.help") });
+		new Setting(this.contentEl).addButton((b) =>
+			b
+				.setButtonText(this.t("infinitePaper.marks.ok"))
+				.setCta()
+				.onClick(() => {
+					this.close();
+					this.done(field.value);
+				}),
+		);
+	}
+
+	override onClose(): void {
+		this.contentEl.empty();
+	}
 }
 
 /** What each line says, one line of text for each. */

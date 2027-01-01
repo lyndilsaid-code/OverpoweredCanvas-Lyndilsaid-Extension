@@ -3,6 +3,7 @@ import { Modal, Notice, Setting, setIcon, type App } from "obsidian";
 import type { InkWords } from "../../data/schema";
 import type { Translate } from "../../i18n";
 import { around, find, type Found, type Searched } from "./find";
+import { countTags, readTags } from "./tags";
 
 const WAIT = 180;
 
@@ -10,6 +11,8 @@ export class SearchModal extends Modal {
 	private list!: HTMLElement;
 	private notes: Searched[] | null = null;
 	private timer = 0;
+	private chips!: HTMLElement;
+	private field!: HTMLInputElement;
 
 	constructor(
 		app: App,
@@ -27,6 +30,7 @@ export class SearchModal extends Modal {
 		this.modalEl.addClass("opc-words");
 		this.setTitle(this.t("inkWords.search"));
 		const field = this.contentEl.createEl("input", { type: "search", cls: "opc-words-field", attr: { placeholder: this.t("inkWords.search.hint"), "aria-label": this.t("inkWords.search") } });
+		this.field = field;
 		field.value = this.query;
 		field.addEventListener("input", () => {
 			this.query = field.value;
@@ -43,6 +47,7 @@ export class SearchModal extends Modal {
 				e.act();
 			});
 		}
+		this.chips = this.contentEl.createDiv({ cls: "opc-words-row opc-words-tags" });
 		this.list = this.contentEl.createDiv({ cls: "opc-words-list", attr: { "aria-live": "polite" } });
 		window.setTimeout(() => field.focus(), 0);
 		void this.load().then((n) => {
@@ -56,8 +61,29 @@ export class SearchModal extends Modal {
 		this.contentEl.empty();
 	}
 
+	/** The tags of the notes, to tap: shown until words are asked. */
+	private drawTags(): void {
+		this.chips.empty();
+		const asked = this.query.split(/\s+/).filter((w) => w.startsWith("#")).map((w) => w.slice(1).toLowerCase());
+		if (this.query.trim() && !asked.length) return;
+		for (const [tag, n] of countTags(this.notes ?? []).slice(0, 60)) {
+			const on = asked.includes(tag.toLowerCase());
+			const b = this.chips.createEl("button", { cls: "opc-words-tag", attr: { "aria-pressed": String(on) } });
+			b.createSpan({ text: `#${tag}` });
+			b.createSpan({ cls: "opc-words-count", text: String(n) });
+			b.addEventListener("click", () => {
+				// A word still being typed after "#" gives way to the tag tapped.
+				const rest = this.query.split(/\s+/).filter((w) => w && w.toLowerCase() !== `#${tag.toLowerCase()}` && !(w.startsWith("#") && !countTags(this.notes ?? []).some(([g]) => `#${g.toLowerCase()}` === w.toLowerCase())));
+				this.query = [...rest, ...(on ? [] : [`#${tag}`])].join(" ");
+				this.field.value = this.query;
+				this.draw();
+			});
+		}
+	}
+
 	private draw(): void {
 		if (!this.notes || !this.list.isConnected) return;
+		this.drawTags();
 		this.list.empty();
 		const found = find(this.notes, this.query);
 		if (!found.length) {
@@ -77,6 +103,71 @@ export class SearchModal extends Modal {
 				this.open2(f);
 			});
 		}
+	}
+}
+
+/** The tags of a note or of some handwriting: the ones in use to tap, and new ones to write. */
+export class TagModal extends Modal {
+	constructor(
+		app: App,
+		private readonly t: Translate,
+		private readonly title: string,
+		private readonly now: readonly string[],
+		/** Tags used anywhere, the most used first. */
+		private readonly known: () => Promise<string[]>,
+		private readonly done: (tags: string[]) => void,
+	) {
+		super(app);
+	}
+
+	override onOpen(): void {
+		const { t, contentEl } = this;
+		this.modalEl.addClass("opc-words");
+		this.setTitle(this.title);
+		let tags = [...this.now];
+		let known: string[] = [];
+		const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+		const field = contentEl.createEl("input", { type: "text", cls: "opc-words-field", attr: { placeholder: t("inkWords.tags.hint"), "aria-label": t("inkWords.tags.new") } });
+		const chips = contentEl.createDiv({ cls: "opc-words-row opc-words-tags" });
+		const draw = () => {
+			chips.empty();
+			for (const tag of [...tags, ...known.filter((k) => !tags.some((o) => same(o, k)))]) {
+				const on = tags.includes(tag);
+				const b = chips.createEl("button", { cls: "opc-words-tag", text: `#${tag}`, attr: { "aria-pressed": String(on) } });
+				b.addEventListener("click", () => {
+					tags = on ? tags.filter((o) => o !== tag) : [...tags, tag];
+					if (on && !known.some((k) => same(k, tag))) known = [tag, ...known];
+					draw();
+				});
+			}
+		};
+		const take = () => {
+			for (const tag of readTags(field.value)) if (!tags.some((o) => same(o, tag))) tags.push(known.find((k) => same(k, tag)) ?? tag);
+			field.value = "";
+		};
+		field.addEventListener("keydown", (e) => {
+			if (e.key !== "Enter" || e.isComposing) return;
+			e.preventDefault();
+			if (!field.value.trim()) return save();
+			take();
+			draw();
+		});
+		const save = () => {
+			take();
+			this.close();
+			this.done(tags);
+		};
+		draw();
+		new Setting(contentEl).addButton((b) => b.setButtonText(t("infinitePaper.marks.ok")).setCta().onClick(save));
+		void this.known().then((k) => {
+			known = k.slice(0, 60);
+			if (chips.isConnected) draw();
+		});
+		window.setTimeout(() => field.focus(), 0);
+	}
+
+	override onClose(): void {
+		this.contentEl.empty();
 	}
 }
 

@@ -9,6 +9,8 @@ export interface NoteMeta {
 	/** Not a sheet: a book, or what goes with one (its highlights, a picture of it), and the shelf it is on. */
 	ext?: string;
 	folder?: string;
+	/** A sheet's own tags, as its file says them: the list shows them without opening every file. */
+	tags?: string[];
 	/** The note in Obsidian's vault it goes with: where it is, and what was there at the last exchange. */
 	/** The note of Obsidian it goes with. base: both at the last exchange; words: ours since, when only the words read from it were added. */
 	link?: { uri: string; name: string; base: string; words?: string };
@@ -34,6 +36,16 @@ export interface NativeFiles {
 	version(): string;
 	/** Hands a file to another app. */
 	share(name: string, base64: string, mime: string): void;
+}
+
+/** The tags of a whole sheet (`x-opc.inkTags`). */
+function tagsOf(text: string): string[] {
+	const m = /"inkTags"\s*:\s*(\[[^\]]*\])/.exec(text);
+	try {
+		return m ? (JSON.parse(m[1]!) as unknown[]).filter((t): t is string => typeof t === "string") : [];
+	} catch {
+		return [];
+	}
 }
 
 const META = "meta.json";
@@ -83,7 +95,7 @@ export class AppFile {
 	}
 }
 
-/** A shelf of the library ("" is the top, where the sheets are). */
+/** A folder: a shelf of the library, or one of sheets ("" is the top). */
 export class AppFolder {
 	constructor(readonly at: string) {}
 	get path(): string {
@@ -178,7 +190,8 @@ class Files {
 	/** Throws when the tablet did not take it: the caller says so. */
 	write(file: AppFile, text: string): void {
 		if (!native.write(file.id, text)) throw new Error("not saved");
-		this.change(file, { changed: Date.now() });
+		const tags = file.extension === "canvas" ? tagsOf(text) : [];
+		this.change(file, { changed: Date.now(), ...(tags.length || this.info(file).tags ? { tags: tags.length ? tags : undefined } : {}) });
 	}
 	change(file: AppFile, patch: Partial<NoteMeta>): void {
 		this.meta[file.id] = { ...this.info(file), ...patch };
@@ -195,12 +208,14 @@ class Files {
 		for (let i = 2; this.get(out); i++) out = `${clean} ${i}`;
 		return out;
 	}
-	create(name: string, text: string): AppFile {
+	create(name: string, text: string, folder = ""): AppFile {
 		const id = newId("canvas");
-		const file = new AppFile(id, this.free(name));
+		const file = new AppFile(id, this.free(name), "canvas", folder);
 		if (!native.write(id, text)) throw new Error("not saved");
 		this.known.set(id, file);
-		this.meta[id] = { name: file.basename, changed: Date.now() };
+		const tags = tagsOf(text);
+		this.meta[id] = { name: file.basename, changed: Date.now(), ...(folder ? { folder } : {}), ...(tags.length ? { tags } : {}) };
+		this.shelve(folder);
 		native.write(META, JSON.stringify(this.meta));
 		return file;
 	}
@@ -244,6 +259,13 @@ class Files {
 		this.keepShelves();
 		for (const [f] of moved) this.change(f, { folder: to(f.folder) });
 		return moved;
+	}
+	/** A folder goes, what is in it goes one step up. */
+	dissolve(at: string): void {
+		const to = up(at);
+		for (const f of this.every()) if (inside(f.folder, at)) this.change(f, { folder: f.folder === at ? to : (to ? `${to}/` : "") + f.folder.slice(at.length + 1) });
+		this.shelves = new Set([...this.shelves].map((s) => (inside(s, at) ? (s === at ? to : (to ? `${to}/` : "") + s.slice(at.length + 1)) : s)).filter(Boolean));
+		this.keepShelves();
 	}
 	/** A shelf goes with all that is on it. Returns the files gone. */
 	removeFolder(folder: AppFolder): AppFile[] {

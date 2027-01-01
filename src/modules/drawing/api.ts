@@ -65,6 +65,8 @@ export interface InkSurface {
 	page?(): string;
 	/** Attaches a note to lassoed strokes (their ids; `mid`: their middle on the board). */
 	annotate?(strokes: Set<string>, mid: InkPoint2, link?: boolean): void;
+	/** Makes lassoed strokes a line of the note's contents. */
+	contents?(strokes: Set<string>): void;
 	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
 	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */

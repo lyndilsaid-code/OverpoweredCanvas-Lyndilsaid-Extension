@@ -126,7 +126,7 @@ export function rows(pieces: readonly Piece[]): Piece[][] {
 	});
 }
 
-const extraOf = <T>(v: { "x-opc"?: unknown } | undefined): Partial<T> => (v && v["x-opc"] && typeof v["x-opc"] === "object" ? (v["x-opc"] as Partial<T>) : {});
+export const extraOf = <T>(v: { "x-opc"?: unknown } | undefined): Partial<T> => (v && v["x-opc"] && typeof v["x-opc"] === "object" ? (v["x-opc"] as Partial<T>) : {});
 
 /** Every line of handwriting of a file, top to bottom. */
 export function inkLines(file: InkFile): InkLine[] {

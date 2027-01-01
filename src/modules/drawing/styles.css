@@ -53,8 +53,11 @@ body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text).is-locked {
 }
 
 /* The default near-black ink reads as near-white in dark themes, like ink on a dark board. */
-body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) :is(path, text)[fill="#1e1e1e"] {
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) :is(path, text, g)[fill="#1e1e1e"] {
 	fill: #e8e8e8;
+}
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) .opc-ink-typed [stroke="#1e1e1e"] {
+	stroke: #e8e8e8;
 }
 body.theme-dark.opc-mod-drawing svg.opc-ink-preview [stroke="#1e1e1e"] {
 	stroke: #e8e8e8;

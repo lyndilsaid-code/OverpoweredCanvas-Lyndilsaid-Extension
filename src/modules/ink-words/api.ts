@@ -23,6 +23,10 @@ export interface InkWordsApi {
 	openData(canvas: CanvasLike): void;
 	/** Writes down what lassoed strokes say. */
 	writeDown(canvas: CanvasLike, strokes: Set<string>): void;
+	/** What lassoed strokes say, as far as is known or can be read now ("" = nothing). */
+	guess(canvas: CanvasLike, strokes: ReadonlySet<string>): Promise<string>;
+	/** Chooses the tags of lassoed strokes, or of the whole note. */
+	tag(canvas: CanvasLike, strokes?: ReadonlySet<string>): void;
 	/** Neat handwriting: the choices for lassoed strokes, in a menu at `at`; `done` runs after a change. */
 	neat(canvas: CanvasLike, strokes: Set<string>, at: { x: number; y: number }, done?: () => void): void;
 	/**

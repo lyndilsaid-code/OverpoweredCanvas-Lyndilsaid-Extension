@@ -1,7 +1,9 @@
 /** Searching the notes: their titles, cards, notes and handwriting (read by a machine, so nearly right is right). */
+import { parseMath, plainMath } from "../../geometry/math";
 import type { OpcNode, OpcRoot } from "../../data/schema";
 import { plain } from "../note-graph/logic";
 import { keptWords, type InkFile } from "./lines";
+import { answers, type TagAt } from "./tags";
 
 export interface Said {
 	text: string;
@@ -19,6 +21,7 @@ export interface Searched {
 	path: string;
 	title: string;
 	said: Said[];
+	tags?: TagAt[];
 }
 
 export interface Found {
@@ -37,7 +40,7 @@ export function saidBy(file: InkFile): Said[] {
 	for (const n of file.nodes ?? []) {
 		const extra = (n["x-opc"] ?? {}) as Partial<OpcNode>;
 		if (extra.kind !== "ink" && typeof n.text === "string" && n.text.trim()) out.push({ text: n.text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1"), card: n.id });
-		if (Array.isArray(extra.strokes)) for (const s of extra.strokes) if (s?.typed?.text) out.push({ text: s.typed.text, ids: [s.id] });
+		if (Array.isArray(extra.strokes)) for (const s of extra.strokes) if (s?.typed?.text) out.push({ text: s.typed.math ? plainMath(parseMath(s.typed.text)) : s.typed.text, ids: [s.id] });
 		if (typeof extra.inkNote?.text === "string" && extra.inkNote.text.trim()) out.push({ text: extra.inkNote.text, card: n.id });
 	}
 	return out;
@@ -81,8 +84,28 @@ function fits(text: string, asked: readonly string[], loose: boolean): number {
 	return score;
 }
 
-/** The notes that say all the words asked, best first. Words of a title may be nearly right too. */
+/**
+ * The notes that say all the words asked, best first. Words of a title may be nearly right too.
+ * "#tag" asks for notes with that tag: alone, every place that has it.
+ */
 export function find(notes: readonly Searched[], query: string, most = 80): Found[] {
+	const tags = [...query.matchAll(/(?:^|\s)#(\S+)/gu)].map((m) => m[1]!);
+	if (tags.length) {
+		const words = query.replace(/(^|\s)#\S*/gu, " ").trim();
+		const with_ = notes.filter((n) => tags.every((a) => n.tags?.some((at) => at.tags.some((g) => answers(g, a)))));
+		if (words) return find(with_, words, most);
+		return with_
+			.flatMap((n) =>
+				n.tags!.flatMap((at): Found[] => {
+					const mine = at.tags.filter((g) => tags.some((a) => answers(g, a)));
+					if (!mine.length) return [];
+					const { text, ids, card } = at;
+					return [{ path: n.path, title: n.title, score: ids || card ? 1 : 2, ...(ids || card ? { said: { text: text ?? mine.map((g) => `#${g}`).join(" "), ...(ids ? { ids } : {}), ...(card ? { card } : {}) } } : {}) }];
+				}),
+			)
+			.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title))
+			.slice(0, most);
+	}
 	const asked = plain(query).split(" ").filter(Boolean);
 	if (!asked.length) return [];
 	const out: Found[] = [];

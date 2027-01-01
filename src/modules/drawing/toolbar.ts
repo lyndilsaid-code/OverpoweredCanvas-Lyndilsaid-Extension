@@ -189,6 +189,10 @@ export interface ToolbarHost {
 	annotate?(link?: boolean): void;
 	/** Writes down what the lassoed strokes say. */
 	writeDown?(): void;
+	/** Tags for the lassoed strokes. */
+	tag?(): void;
+	/** The lassoed strokes as a line of the note's contents. */
+	contents?(): void;
 	/** Neat handwriting: the choices for the lassoed strokes, by the button at `at`. */
 	neat?(at: { x: number; y: number }): void;
 	/** The pen's width: kept on the paper, or the same on screen at every zoom (views that zoom far). */
@@ -421,6 +425,8 @@ export class InkToolbar {
 		if (this.host.hasSelection() && this.host.annotate) button("message-circle-plus", t("infinitePaper.note.add"), () => this.host.annotate?.());
 		if (this.host.hasSelection() && this.host.annotate) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.host.annotate?.(true));
 		if (this.host.hasSelection() && this.host.writeDown) button("captions", t("inkWords.write"), () => this.host.writeDown?.());
+		if (this.host.hasSelection() && this.host.tag) button("tag", t("inkWords.tags.ink"), () => this.host.tag?.());
+		if (this.host.hasSelection() && this.host.contents) button("list-tree", t("infinitePaper.contents.fromInk"), () => this.host.contents?.());
 		if (this.host.hasSelection() && this.host.neat)
 			button("sparkles", t("inkWords.neat"), (b) => {
 				const r = b.getBoundingClientRect();

@@ -51,7 +51,7 @@ export function renderInk(node: CanvasNodeLike, strokes: Stroke[] | undefined, s
 	strokes.forEach((s, i) => {
 		keep.add(s.id);
 		let path = existing.get(s.id);
-		if (path && (!!s.grain !== grains.has(path) || !!s.typed !== path.classList.contains("opc-ink-typed"))) {
+		if (path && (!!s.grain !== grains.has(path) || !!s.typed !== path.classList.contains("opc-ink-typed") || (s.typed && !!s.typed.math !== (path.tagName === "g")))) {
 			path.remove();
 			path = undefined;
 		}

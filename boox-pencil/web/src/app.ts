@@ -29,6 +29,8 @@ import { noteGraphModule } from "../../../src/modules/note-graph";
 import { noteGraphHost } from "../../../src/modules/note-graph/api";
 import { inkWordsModule } from "../../../src/modules/ink-words";
 import { inkWordsHost } from "../../../src/modules/ink-words/api";
+import { countTags } from "../../../src/modules/ink-words/tags";
+import { cleanFolder, NameModal } from "../../../src/modules/infinite-paper/marks";
 import { inkRead, makeReader, type NativeReader } from "./ink-reader";
 import { libraryHost } from "../../../src/modules/reader/api";
 import { readerModule } from "../../../src/modules/reader";
@@ -225,24 +227,121 @@ function drawBar(): void {
 
 // ---- the list
 
+/** The folder of sheets shown, and the tag they are chosen by. */
+let homeDir = "";
+let homeTag = "";
+/** The books' own shelves are in the library. */
+const LIBRARY = "Library";
+const sheetFolders = () => {
+	const out = new Set<string>();
+	for (const f of files.all()) for (let p = f.folder; p; p = p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "") out.add(p);
+	for (const f of files.folders()) if (f && f !== LIBRARY && !f.startsWith(`${LIBRARY}/`)) out.add(f);
+	return [...out].sort((a, b) => a.localeCompare(b));
+};
+
+function newFolder(): void {
+	new NameModal(app as never, say("newFolder"), say("folderName"), "", say("save"), (name) => {
+		const path = cleanFolder(homeDir ? `${homeDir}/${name}` : name);
+		if (!cleanFolder(name)) return;
+		files.shelve(path);
+		homeDir = path;
+		drawHome();
+	}).open();
+}
+
+/** Puts a sheet into a folder: one there is, or a new one. */
+function moveTo(file: AppFile, el: HTMLElement): void {
+	const menu = new Menu();
+	const go = (folder: string) => {
+		files.move(file, folder ? `${folder}/${file.name}` : file.name);
+		drawHome();
+	};
+	if (file.folder) menu.addItem((i) => i.setTitle(say("noFolder")).setIcon("home").onClick(() => go("")));
+	for (const f of sheetFolders()) if (f !== file.folder) menu.addItem((i) => i.setTitle(f).setIcon("folder").onClick(() => go(f)));
+	menu.addItem((i) => i.setTitle(say("newFolder")).setIcon("folder-plus").onClick(() =>
+		new NameModal(app as never, say("newFolder"), say("folderName"), "", say("save"), (name) => cleanFolder(name) && go(cleanFolder(name))).open(),
+	));
+	const r = el.getBoundingClientRect();
+	menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+}
+
+/** Another name for a folder, or its sheets put back one step up and the folder gone. */
+function folderMenu(path: string, el: HTMLElement): void {
+	const menu = new Menu();
+	const up = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+	menu.addItem((i) => i.setTitle(say("rename")).setIcon("pencil").onClick(() =>
+		new NameModal(app as never, say("rename"), say("folderName"), path.slice(up ? up.length + 1 : 0), say("save"), (name) => {
+			const to = cleanFolder(up ? `${up}/${name}` : name);
+			if (!cleanFolder(name) || to === path) return;
+			files.move(files.folder(path)!, to);
+			drawHome();
+		}).open(),
+	));
+	menu.addItem((i) => i.setTitle(say("dissolve")).setIcon("folder-minus").onClick(() => {
+		files.dissolve(path);
+		drawHome();
+	}));
+	const r = el.getBoundingClientRect();
+	menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+}
+
 function drawHome(): void {
 	homeEl.empty();
 	homeEl.createEl("h1", { text: say("title") });
 	const row = homeEl.createDiv({ cls: "app-actions" });
-	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }))), say("new")).addClass("mod-cta");
+	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }), homeDir)), say("new")).addClass("mod-cta");
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
 	button(row, "text-search", say("search"), () => inkWordsHost.api?.search(), say("search"));
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
 	button(row, "library", say("books"), () => side.openLibrary(), say("books"));
-	const all = files.all();
-	if (!all.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
+	button(row, "folder-plus", say("newFolder"), newFolder, say("newFolder"));
+	const every = files.all();
+	const folders = sheetFolders();
+	if (homeDir && !folders.includes(homeDir)) homeDir = "";
+	const tags = countTags(every.map((f) => ({ tags: [{ tags: files.info(f).tags ?? [] }] })));
+	if (homeTag && !tags.some(([t]) => t === homeTag)) homeTag = "";
+	if (tags.length) {
+		const chips = homeEl.createDiv({ cls: "app-tags", attr: { role: "group", "aria-label": say("tags") } });
+		for (const [tag, n] of tags) {
+			const b = chips.createEl("button", { cls: "app-tag", text: `#${tag} ${n}`, attr: { "aria-pressed": String(tag === homeTag) } });
+			b.addEventListener("click", () => {
+				homeTag = tag === homeTag ? "" : tag;
+				drawHome();
+			});
+		}
+	}
+	if (homeDir && !homeTag) {
+		const head = homeEl.createDiv({ cls: "app-item app-folder-head" });
+		const up = homeDir.includes("/") ? homeDir.slice(0, homeDir.lastIndexOf("/")) : "";
+		button(head, "arrow-left", say("folderUp"), () => {
+			homeDir = up;
+			drawHome();
+		});
+		head.createDiv({ cls: "app-item-name", text: homeDir });
+	}
+	// A tag finds its sheets in every folder.
+	if (!homeTag)
+		for (const f of folders.filter((p) => (homeDir ? p.startsWith(`${homeDir}/`) && !p.slice(homeDir.length + 1).includes("/") : !p.includes("/")))) {
+			const item = homeEl.createDiv({ cls: "app-item" });
+			setIcon(item.createSpan({ cls: "app-folder-icon" }), "folder");
+			const main = item.createDiv({ cls: "app-item-main" });
+			main.createDiv({ cls: "app-item-name", text: f.slice(homeDir ? homeDir.length + 1 : 0) });
+			main.createDiv({ cls: "app-item-info", text: say("sheets", { n: String(every.filter((x) => x.folder === f || x.folder.startsWith(`${f}/`)).length) }) });
+			main.addEventListener("click", () => {
+				homeDir = f;
+				drawHome();
+			});
+			button(item, "ellipsis-vertical", say("folderMenu"), (el) => folderMenu(f, el));
+		}
+	const all = every.filter((f) => (homeTag ? files.info(f).tags?.includes(homeTag) : f.folder === homeDir));
+	if (!every.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
 	for (const file of all) {
 		const info = files.info(file);
 		const item = homeEl.createDiv({ cls: "app-item" });
 		const main = item.createDiv({ cls: "app-item-main" });
 		main.createDiv({ cls: "app-item-name", text: file.basename });
 		const when = info.changed ? new Date(info.changed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
-		main.createDiv({ cls: "app-item-info", text: [when, info.link ? say("linked", { name: info.link.name }) : ""].filter(Boolean).join(" · ") });
+		main.createDiv({ cls: "app-item-info", text: [when, homeTag ? file.folder : "", (info.tags ?? []).map((t) => `#${t}`).join(" "), info.link ? say("linked", { name: info.link.name }) : ""].filter(Boolean).join(" · ") });
 		main.addEventListener("click", () => openSheet(file));
 		button(item, "ellipsis-vertical", say("send"), (el) => exchangeMenu(file, el, true));
 	}
@@ -273,8 +372,9 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 	if (manage) {
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(say("rename")).setIcon("pencil").onClick(() => rename(file)));
+		menu.addItem((i) => i.setTitle(say("moveTo")).setIcon("folder-input").onClick(() => window.setTimeout(() => moveTo(file, el), 0)));
 		menu.addItem((i) => i.setTitle(say("copy")).setIcon("copy").onClick(() => {
-			files.create(file.basename, files.read(file));
+			files.create(file.basename, files.read(file), file.folder);
 			drawHome();
 		}));
 		menu.addItem((i) => i.setTitle(say("remove")).setIcon("trash-2").setWarning(true).onClick(() =>
@@ -681,6 +781,6 @@ async function start(): Promise<void> {
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
 	drawHome();
 	(native as { ready?(): void }).ready?.();
-	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, over, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), show: openSheet, command: (id: string) => (plugin.commands.get(id) as { checkCallback(c: boolean): unknown }).checkCallback(false), files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
+	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, over, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), show: openSheet, command: (id: string) => { const c = plugin.commands.get(id) as { checkCallback?(c: boolean): unknown; callback?(): unknown }; return c.checkCallback ? c.checkCallback(false) : c.callback?.(); }, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
 }
 void start();

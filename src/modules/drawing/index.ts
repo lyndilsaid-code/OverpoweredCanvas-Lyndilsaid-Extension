@@ -235,7 +235,8 @@ class InkSession {
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
-			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
+			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), tag: () => inkWordsHost.api?.tag(this.canvas, this.selectedIds()), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
+			...(surface.contents ? { contents: () => surface.contents?.(this.selectedIds()) } : {}),
 			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
@@ -938,9 +939,11 @@ class InkSession {
 
 	/** What the lassoed strokes say, for the search. */
 	private writeDown(): void {
-		const ids = new Set<string>();
-		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
-		inkWordsHost.api?.writeDown(this.canvas, ids);
+		inkWordsHost.api?.writeDown(this.canvas, this.selectedIds());
+	}
+
+	private selectedIds(): Set<string> {
+		return new Set([...this.selection.values()].flatMap((of) => [...of]));
 	}
 
 	/** Neat handwriting for the lassoed strokes, which are then let go: typed words are other strokes. */

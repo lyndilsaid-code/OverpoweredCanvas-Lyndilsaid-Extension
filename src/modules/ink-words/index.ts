@@ -10,7 +10,8 @@ import { saidBy, type Found, type Searched } from "./find";
 import { keptWords, keyOf, toRead, unread, withOwn, wordsFor, type InkFile } from "./lines";
 import { makeNeat, type NeatSettings } from "./neat-tool";
 import { inkLines } from "./lines";
-import { DataModal, ReadModal, SearchModal, WriteModal, type ReadSettings } from "./windows";
+import { countTags, hashtags, keptTagged, tagStrokes, taggedWith, tagsIn, type TagAt } from "./tags";
+import { DataModal, ReadModal, SearchModal, TagModal, WriteModal, type ReadSettings } from "./windows";
 
 interface Settings extends ReadSettings {
 	neat: NeatSettings;
@@ -172,7 +173,7 @@ export const inkWordsModule = defineModule<Settings>({
 
 		// ---- searching
 
-		const known = new Map<string, { stamp: string; said: Searched["said"] }>();
+		const known = new Map<string, { stamp: string; said: Searched["said"]; tags: TagAt[] }>();
 		const load = async (): Promise<Searched[]> => {
 			const files = app.vault.getFiles().filter((f) => f.extension === "canvas" || f.extension === "md");
 			const out: Searched[] = [];
@@ -183,19 +184,29 @@ export const inkWordsModule = defineModule<Settings>({
 							const open = shown(f.path);
 							const stamp = f.stat.mtime && !open ? `${f.stat.mtime} ${f.stat.size}` : "";
 							const was = known.get(f.path);
-							if (stamp && was?.stamp === stamp) return { path: f.path, title: f.basename, said: was.said };
+							if (stamp && was?.stamp === stamp) return { path: f.path, title: f.basename, said: was.said, tags: was.tags };
 							let said: Searched["said"] = [];
+							let tags: TagAt[] = [];
 							try {
-								if (open) said = saidBy(dataOf(open));
-								else {
+								if (open) {
+									const data = dataOf(open);
+									said = saidBy(data);
+									tags = tagsIn(data);
+								} else if (f.extension === "canvas") {
+									const data = JSON.parse((await app.vault.cachedRead(f)) || "{}") as InkFile;
+									said = saidBy(data);
+									tags = tagsIn(data);
+								} else {
 									const text = await app.vault.cachedRead(f);
-									said = f.extension === "canvas" ? saidBy(JSON.parse(text || "{}") as InkFile) : text.split(/\n{2,}/).filter((p) => p.trim()).map((p) => ({ text: p }));
+									said = text.split(/\n{2,}/).filter((p) => p.trim()).map((p) => ({ text: p }));
+									const own = hashtags(text);
+									if (own.length) tags = [{ tags: own }];
 								}
-								known.set(f.path, { stamp, said });
+								known.set(f.path, { stamp, said, tags });
 							} catch {
 								// A broken file is found by its title only.
 							}
-							return { path: f.path, title: f.basename, said };
+							return { path: f.path, title: f.basename, said, tags };
 						}),
 					)),
 				);
@@ -228,7 +239,7 @@ export const inkWordsModule = defineModule<Settings>({
 			search(query = "") {
 				const canvas = ctx.activeCanvas();
 				new SearchModal(app, t, load, query, (f) => void go(f), [
-					...(canvas ? [{ icon: "captions", label: t("inkWords.data"), act: () => api.openData(canvas) }] : []),
+					...(canvas ? [{ icon: "captions", label: t("inkWords.data"), act: () => api.openData(canvas) }, ...(canvas.readonly ? [] : [{ icon: "tags", label: t("inkWords.tags.note"), act: () => api.tag(canvas) }])] : []),
 					...(inkWordsHost.reader ? [{ icon: "scan-text", label: t("inkWords.settings"), act: () => api.openSettings() }] : []),
 				]).open();
 			},
@@ -253,16 +264,34 @@ export const inkWordsModule = defineModule<Settings>({
 			},
 			writeDown(canvas, strokes) {
 				if (canvas.readonly || !strokes.size) return;
-				const words = keptWords(dataOf(canvas));
 				const ids = [...strokes];
+				void api.guess(canvas, strokes).then((start) => new WriteModal(app, t, start, (text) => void keep(canvas, withOwn(keptWords(dataOf(canvas)), ids, text))).open());
+			},
+			async guess(canvas, strokes) {
+				const words = keptWords(dataOf(canvas));
 				const own = words.find((w) => w.own && w.ids.every((id) => strokes.has(id)));
-				const read = words.filter((w) => !w.own && w.ids.some((id) => strokes.has(id)));
-				const save = (start: string) => new WriteModal(app, t, start, (text) => void keep(canvas, withOwn(keptWords(dataOf(canvas)), ids, text))).open();
-				if (own || !inkWordsHost.reader) return save(own?.text ?? read.map((w) => w.text).join(" "));
-				// Only these strokes, read now, as a first guess.
-				void queued(() => readLines(onlyInk(canvas, strokes), true))
-					.catch(() => null)
-					.then((r) => save(r ? [...r.values()].map((v) => v.text).join(" ") : ""));
+				if (own) return own.text;
+				const typed = [...canvas.nodes.values()].flatMap((n) => (ctx.data.node(n).get().strokes ?? []).filter((s) => strokes.has(s.id) && s.typed && !s.typed.math).map((s) => s.typed!.text));
+				if (typed.length) return typed.join(" ");
+				if (!inkWordsHost.reader) return words.filter((w) => !w.own && w.ids.some((id) => strokes.has(id))).map((w) => w.text).join(" ");
+				// Only these strokes, read now.
+				const r = await queued(() => readLines(onlyInk(canvas, strokes), true)).catch(() => null);
+				return r ? [...r.values()].map((v) => v.text).join(" ") : "";
+			},
+			tag(canvas, strokes) {
+				if (canvas.readonly || strokes?.size === 0) return;
+				const root = ctx.data.root(canvas);
+				// Typed words keep their handwriting, which may be what was tagged.
+				const ids = new Set(strokes);
+				if (strokes) for (const n of canvas.nodes.values()) for (const s of ctx.data.node(n).get().strokes ?? []) if (ids.has(s.id)) for (const w of s.typed?.was ?? []) ids.add(w.id);
+				const now = strokes ? (taggedWith(keptTagged(dataOf(canvas)), ids)?.tags ?? []) : (root.get().inkTags ?? []);
+				new TagModal(app, t, t(strokes ? "inkWords.tags.ink" : "inkWords.tags.note"), now, async () => countTags(await load()).map(([tag]) => tag), (tags) =>
+					void mutate(ctx, canvas, () => {
+						if (!strokes) return root.set({ inkTags: tags.length ? tags : undefined });
+						const list = tagStrokes(keptTagged(dataOf(canvas)), ids, tags);
+						root.set({ inkTagged: list.length ? list : undefined });
+					}),
+				).open();
 			},
 			neat: neat.menu,
 			tapped: neat.tapped,
@@ -340,6 +369,17 @@ export const inkWordsModule = defineModule<Settings>({
 					const r = canvas.wrapperEl.getBoundingClientRect();
 					neat.menu(canvas, neat.all(canvas), { x: r.left + 24, y: r.top + 64 });
 				}
+				return true;
+			},
+		});
+		ctx.addCommand({
+			id: "note-tags",
+			name: t("inkWords.tags.note"),
+			icon: "tags",
+			checkCallback: (checking) => {
+				const canvas = ctx.activeCanvas();
+				if (!canvas || canvas.readonly) return false;
+				if (!checking) api.tag(canvas);
 				return true;
 			},
 		});

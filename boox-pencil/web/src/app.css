@@ -212,6 +212,24 @@ body.opc-mod-drawing .opc-ink-pop {
 	align-items: center;
 	border-top: 1.5px solid #000;
 }
+.app-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+.app-tag {
+	min-height: 40px;
+	padding: 4px 14px;
+}
+.app-tag[aria-pressed="true"] {
+	background: #000;
+	color: #fff;
+}
+.app-folder-icon {
+	display: inline-flex;
+	padding-inline-end: 10px;
+}
 .app-item-main {
 	flex: 1;
 	min-width: 0;
@@ -607,4 +625,9 @@ button.is-pressed,
 }
 .canvas-card-menu > * {
 	flex-shrink: 0;
+}
+
+/* The bookmarks and the contents: beside the column of buttons, not under it. */
+body.opc-mod-infinite-paper .opc-paper-marks {
+	right: 64px;
 }

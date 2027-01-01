@@ -40,7 +40,7 @@ import { colorAt } from "../node-borders";
 import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, randomId } from "../shared";
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
-import type { OpcNode, PageInfo, PaperPlace, Stroke } from "../../data/schema";
+import type { OpcNode, PageInfo, PaperMark, PaperPlace, Stroke } from "../../data/schema";
 import { cardSpots, linkArrowsHost, type CardSpots } from "../../core/arrow-ends";
 import { logError, logTrace, noteSpan, timed } from "../../core/log";
 import type { CardLook } from "./render";
@@ -1958,12 +1958,37 @@ export class InfinitePaper {
 				readonly: this.locked,
 				list: () => root().get().paperMarks ?? [],
 				save: (list) => void mutate(this.ctx, this.canvas, () => root().set({ paperMarks: list.length ? list : undefined })),
-				here: () => ({ ...(this.cam.f ? { f: this.cam.f } : {}), cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) }),
+				here: () => this.hereNow(),
 				go: (m) => this.goMark(m),
 				newId: () => randomId(8),
 			}, () => this.toggleMarks());
 		}
 		this.renderBar();
+	}
+
+	/** The ids of the strokes chosen. */
+	private selectedInk(): Set<string> {
+		return new Set(this.carriers.filter((c) => this.selInk.has(c.id)).flatMap((c) => c.strokes.map((s) => s.id)));
+	}
+
+	/** This view as a line of the note's contents, named by what the handwriting says. */
+	private async contentsFrom(strokes: Set<string>): Promise<void> {
+		const t = this.ctx.t;
+		const root = this.ctx.data.root(this.canvas);
+		const at = this.hereNow();
+		const words = ((await inkWordsHost.api?.guess(this.canvas, strokes)) ?? "").trim();
+		new NameModal(this.app, t("infinitePaper.contents.fromInk"), t("infinitePaper.marks.name"), words, t("infinitePaper.marks.ok"), (name) => {
+			if (!name) return;
+			const list = root.get().paperMarks ?? [];
+			void mutate(this.ctx, this.canvas, () => root.set({ paperMarks: [...list, { id: randomId(8), name, ...at, level: list.filter((m) => m.level).pop()?.level ?? 1 }] }));
+			MarksPanel.contents = true;
+			if (this.marks) this.marks.render();
+			else this.toggleMarks();
+		}).open();
+	}
+
+	private hereNow(): Omit<PaperMark, "id" | "name"> {
+		return { ...(this.cam.f ? { f: this.cam.f } : {}), cx: this.cam.cx, cy: this.cam.cy, z: this.cam.z, ...(this.page ? { page: this.page } : {}) };
 	}
 
 	/** Flies to a bookmark (showing its page first). */
@@ -5762,6 +5787,8 @@ export class InfinitePaper {
 				for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
 				inkWordsHost.api?.writeDown(this.canvas, ids);
 			});
+		if (ink.length && inkWordsHost.api) button("tag", t("inkWords.tags.ink"), () => inkWordsHost.api?.tag(this.canvas, this.selectedInk()));
+		if (ink.length && !this.locked) button("list-tree", t("infinitePaper.contents.fromInk"), () => void this.contentsFrom(this.selectedInk()));
 		if (ink.length && inkWordsHost.api)
 			button("sparkles", t("inkWords.neat"), () => {
 				const ids = new Set<string>();
@@ -6942,6 +6969,7 @@ export class InfinitePaper {
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
 			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }, link?: boolean) => void (link ? this.notes.linkTo(mid, ids) : this.notes.annotate(ids, mid)) } : {}),
+			contents: (ids) => void this.contentsFrom(ids),
 			// Inside a card: what is drawn is that card's own (it moves with it).
 			card: () => this.inside?.id ?? null,
 		};

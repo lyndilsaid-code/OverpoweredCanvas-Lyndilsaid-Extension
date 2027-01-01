@@ -108,7 +108,9 @@ interface OpcRoot {                       // file root "x-opc"
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step
   paperDividers?: Record<string, { x1: number; y1: number; x2: number; y2: number }[]>; // infinite paper: lines dividing a frame or group (box id), ends as fractions of its box
   schema?: SchemaShape[]; // schema mode (src/data/schema-shapes.ts): boxes, bars (arrows, + tags), consequence signs (bar / brace / arrow, preset), dots (bracket: a ⊢—⊣ bar keeping a row together), H marks, connectors card→box or box→box (same: same level, else one level down); each with f (nested frame) and page; look (a preset id, or "auto" = the preset of its level, worked out when drawn), color, width; boxes: fit (automatic mode: the outline follows the cards it holds); H marks: frame "tab" (card = title of box `box`, in a tab on its top border) or "corner" (card = title of the section it sits in, framed in its top-left corner)
-  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
+  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string; level?: number }[]; // f: nested frame of cx/cy/z (see inkFrame); level (1 to 3): a line of the contents, not a bookmark
+  inkTags?: string[]; // tags of the whole note, without "#"
+  inkTagged?: { tags: string[]; ids: string[] }[]; // tags of lassoed strokes (their ids; typed words keep the ids of their handwriting)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)
 }
@@ -255,6 +257,8 @@ changed) and `locked` on any node.
 line of the words' box (so every tool moves and scales it as a stroke), `typed.was` keeps the handwriting and `typed.at` the box it
 belongs to; putting it back fits the handwriting to the box as it is now. A stroke with `neat` was straightened: `neat` is
 the way back to how it was written. Readers that know neither still see strokes.
+With `typed.math`, `typed.text` is a formula in a small part of LaTeX (`src/geometry/math.ts`), drawn to fill the box; a table is
+`\begin{table}…\end{table}` with `&` and `\\` between its cells.
 
 **Links to a place:** the sign of a link is a text card with `inkNote: { link: true, place: { cx, cy, z, f?, page? }, keepZoom?, twin? }`.
 Its text links to the other note (`[[note]]`, or `[[note|name]]` once renamed); with no link in it, the place is in the same canvas.

@@ -511,7 +511,9 @@ past the pen's range). **Width when you zoom**, in the pen's own panel on the dr
 or **Fixed on the paper** (zoom in and the line looks thicker; the pipette then sets that kept size). **Bookmarks**
 (bookmark button): a panel of named places and zooms kept in the canvas, in folders and subfolders that open like a file
 browser (a folder shows only what is in it, the arrow goes back, new bookmarks go into the open folder); tap to fly there,
-rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
+rename, move to a folder, move to the view of now, delete, sort. Its second tab, **Contents**, lists the chapters of the
+note on three levels, each with its place and zoom: **+** adds the view of now, and with the lasso **Add to the contents** makes
+a chapter of a title written by hand; the arrows beside a line move it a level in or out. The zoom buttons step by a set amount
 (×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Cards made, moved or resized deep in the zoom are kept
@@ -575,6 +577,9 @@ tablet itself, two languages at a time (each is downloaded once, then no interne
 the tablet, at a chosen hour (with the app open) or all notes at once. Obsidian has no reader of handwriting: there the words the app read are
 found, and on any device you can circle handwriting and press **Write what this says**. **Words of this note** shows every line read, to
 correct it, and keeps more words that should lead to the note. The graph of notes uses these words too.
+**Tags**: circled handwriting takes tags of its own (**Tags of this handwriting**), and so does the whole note (**Tags of this
+note**, command and a button of the search). The search lists every tag to tap, the #tags written in cards and notes included;
+`#tag` shows every place that has it, and words after it are looked for only in the notes with that tag.
 
 **Neat handwriting** (Lyndilsaid Extension) — circle handwriting with the lasso and press **Neat handwriting** (or run
 **Neat handwriting: everything on this page**). **Straighten and align, in my hand** levels the lines, evens out the words
@@ -583,6 +588,12 @@ three hand-like fonts come with the plugin, and any font of the device can be na
 to my handwriting**, also after moving or resizing them. **Align the lines** sets them to the start, the center or the end, or at the same
 distance. **By itself as I write** does it a moment after you stop. In the Boox app, two taps of a finger on handwriting read it and turn
 its lines into typed words; on typed words (and in Obsidian, which cannot read handwriting and asks what the lines say) they open the same menu.
+
+**Formulas and tables from handwriting** (Lyndilsaid Extension) — in the same menu, **Turn into a formula** reads what you circled
+as a formula (fractions, roots, powers and indices, sums and integrals with their limits, accents, matrices) and shows it typeset in
+your font and color; two taps of a finger do it when the handwriting looks like a formula. **Turn into a table** makes a table with lines
+from words, numbers or formulas written in rows and columns, with or without lines drawn between them. Everything is read on the device,
+in Obsidian too, without internet. **Correct the formula** edits it as in LaTeX with a preview; **Back to my handwriting** undoes it.
 
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another

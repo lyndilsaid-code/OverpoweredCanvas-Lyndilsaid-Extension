@@ -214,6 +214,8 @@ export interface TypedWords {
 	/** A font of the plugin's list (drawing/typed.ts), or a font's own name. */
 	font: string;
 	bold?: boolean;
+	/** `text` is a formula, in a small part of LaTeX (geometry/math.ts). */
+	math?: boolean;
 	/** The words' box when they were made [left, top, right, bottom], stored units: the handwriting follows the box. */
 	at: number[];
 	/** The handwriting, in the units it had then. */
@@ -227,6 +229,12 @@ export interface NeatMove {
 	off: Point;
 	/** The shown stroke's extent then: `off` grows with it. */
 	len: number;
+}
+
+/** Tags on some handwriting. */
+export interface InkTagged {
+	tags: string[];
+	ids: string[];
 }
 
 /** What some handwriting says, for searching. */
@@ -268,6 +276,10 @@ export interface OpcRoot {
 	inkWords?: InkWords[];
 	/** Words the person added so this note is found by them, one a line. */
 	inkData?: string;
+	/** Tags of the whole note (no "#"; "a/b" for one inside another). */
+	inkTags?: string[];
+	/** Tags of lassoed strokes. */
+	inkTagged?: InkTagged[];
 	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */
 	pageIndexCards?: string[];
 	/** Parent card id → its children's ids in outline order (sibling order kept by every layout). */
@@ -341,6 +353,8 @@ export interface PaperMark {
 	/** The page (Pages) it is on; absent = the main page. */
 	page?: string;
 	folder?: string;
+	/** A line of the note's contents, and how deep it is (1 = a chapter). Absent: a bookmark. */
+	level?: number;
 }
 
 export const PAPER_PATTERNS = ["grid", "lines", "dots"] as const;
