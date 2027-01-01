@@ -31,6 +31,9 @@ export interface NativeInk {
 	/** How the fast ink is done: 0 = off, 1 and 2 = two ways to compare. */
 	method(): number;
 	setMethod(way: number): void;
+	/** The pencil: 0 = the Boox's own; 1 and 2 = ours, on screen in two ways to compare. */
+	pencilWay(): number;
+	setPencilWay(way: number): void;
 	/** Opens the pencil test. */
 	openTest(): void;
 	/** Draws a stroke with the Boox's own pen (onyx-pencil.ts). */
@@ -58,6 +61,8 @@ export interface InkState {
 	pen?: string;
 	/** Width on screen, pixels. */
 	width?: number;
+	/** Pressure is off. */
+	even?: boolean;
 	/** 0–1 of black, for pens that are lighter. */
 	color?: string;
 }
@@ -145,7 +150,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		const bars = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
 		// A layer as large as the sheet is no bar: left out, the fast ink would draw nowhere (as in 0.3 and 0.4).
 		const out = bars.filter((b) => size(b) < size(area) / 2);
-		return { on: true, area, out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color };
+		return { on: true, area, out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color, even: !s.pressure };
 	};
 	const tell = () => {
 		const now = JSON.stringify(state());

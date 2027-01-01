@@ -150,6 +150,42 @@ where
 tap Diagnos
 sleep 1
 where_all | grep -iE "pulizie|redrawn|Foglio" | head
+# Our own pencil on a sheet: the page must show the very strokes the layer held, and the layer go.
+press() {
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	local b
+	b=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"$1[^>]*bounds=\"[^\"]*\"" | head -1 | grep -o '\[[0-9,]*\]\[[0-9,]*\]' | tr '][,' '   ')
+	set -- $b
+	[ $# -eq 4 ] && adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)) || echo "SAYS: no button"
+	sleep 2
+}
+for way in 1 2; do
+	adb shell am force-stop $APP
+	adb shell run-as $APP sh -c "'echo \"<map><int name=\\\"method\\\" value=\\\"0\\\" /><int name=\\\"pencil\\\" value=\\\"$way\\\" /></map>\" > shared_prefs/ink.xml'"
+	timeout 40 adb shell am start -W -n $APP/.PaperActivity --ez boox true
+	sleep 5
+	tap "New sheet"
+	press Pencil
+	where_all
+	dark sheet-$way-empty 290-330 390-430
+	pen 60 310 240 310 900
+	pen 60 410 240 410 900
+	sleep 2
+	shot 14-own-$way
+	dark sheet-$way-live 290-330 390-430
+	press Pencil
+	sleep 1
+	adb shell input keyevent 4
+	sleep 2
+	shot 15-own-$way-page
+	dark sheet-$way-page 290-330 390-430
+	adb shell input keyevent 4
+	sleep 3
+	tap Diagnos
+	sleep 1
+	adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+	adb shell cat /sdcard/ui.xml | sed 's/&#10;/\n/g' | grep -A22 "LA NOSTRA MATITA" | cut -c1-300 | sed 's/^/OWN: /'
+done
 adb logcat -d > shots/log.txt
 grep -E " [IWE] Fogli|chromium" shots/log.txt | cut -c1-300 | head -30
 grep -E " W Matita|Fatal signal|ANR in|F DEBUG" shots/log.txt | head -40

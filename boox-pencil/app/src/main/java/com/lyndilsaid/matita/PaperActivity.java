@@ -77,8 +77,10 @@ public class PaperActivity extends Activity {
 		root.setFitsSystemWindows(true);
 		root.addView(web);
 		root.addView(over);
+		PencilLayer layer = PencilLayer.works() ? new PencilLayer(this) : null;
+		if (layer != null) root.addView(layer);
 		setContentView(root);
-		ink = new PaperInk(this, over, web, getIntent().getBooleanExtra("boox", false), () -> call("show"));
+		ink = new PaperInk(this, over, web, layer, getIntent().getBooleanExtra("boox", false), () -> call("show"));
 		web.setOnTouchListener((v, e) -> ink.onTouch(e));
 		web.setOnHoverListener((v, e) -> {
 			ink.onHover(e);

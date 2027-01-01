@@ -28,6 +28,9 @@ public final class PencilEngine {
 	/** Black points only; otherwise the points have grey edges (for ordinary screens). */
 	private boolean mono = true;
 
+	/** Where the paper's grain begins. */
+	private int anchorX, anchorY;
+
 	private PencilSettings pen;
 	private int points;
 	private float px, py, pp, pt, pa;
@@ -51,6 +54,23 @@ public final class PencilEngine {
 
 	public void setMono(boolean mono) {
 		this.mono = mono;
+	}
+
+	/** The grain goes with the stroke: the same wherever on the sheet, or on a picture of its own, it is drawn. */
+	public void anchor(int x, int y) {
+		anchorX = x;
+		anchorY = y;
+	}
+
+	/** Takes away all ink of an area, between strokes. */
+	public void clear(Area a) {
+		for (int y = Math.max(0, a.top); y < Math.min(height, a.bottom); y++) {
+			int from = y * width + Math.max(0, a.left);
+			int to = y * width + Math.min(width, a.right);
+			if (to <= from) continue;
+			Arrays.fill(done, from, to, (byte) 0);
+			Arrays.fill(live, from, to, (byte) 0);
+		}
 	}
 
 	public void clear() {
@@ -136,7 +156,7 @@ public final class PencilEngine {
 				int d = done[row + x] & 0xFF;
 				int s = live[row + x] & 0xFF;
 				if (s != 0) d = over(d, s);
-				out[k++] = d == 0 ? PAPER : color(d, paper.at(x, y));
+				out[k++] = d == 0 ? PAPER : color(d, paper.at(x - anchorX, y - anchorY));
 			}
 		}
 	}

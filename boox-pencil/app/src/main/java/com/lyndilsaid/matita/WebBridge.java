@@ -21,7 +21,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.15";
+		return "0.16";
 	}
 
 	@JavascriptInterface
@@ -102,6 +102,17 @@ final class WebBridge {
 		ink.log.add(text);
 	}
 
+	/** The pencil: 0 = the Boox's, 1 and 2 = ours, two ways to put it on the screen. */
+	@JavascriptInterface
+	public int pencilWay() {
+		return ink.pencilWay();
+	}
+
+	@JavascriptInterface
+	public void setPencilWay(int way) {
+		activity.runOnUiThread(() -> ink.setPencilWay(way));
+	}
+
 	@JavascriptInterface
 	public int method() {
 		return ink.method();
@@ -121,7 +132,7 @@ final class WebBridge {
 	/** A saved stroke drawn with Onyx's own pen (PencilDraw). */
 	@JavascriptInterface
 	public String pencil(String stroke) {
-		return ink.pencil.draw(stroke);
+		return ink.draw(stroke);
 	}
 
 	/** The sheet moves. */

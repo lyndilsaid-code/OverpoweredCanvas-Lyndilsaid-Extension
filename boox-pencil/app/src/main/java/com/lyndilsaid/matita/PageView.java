@@ -175,7 +175,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		frontWay = wanted;
 		if (wanted < 0) return;
 		try {
-			front = OnyxInk.isDirect(wanted) ? new DirectPage(this, direct) : new FrontPage(this, this::noteFront, () -> page.post(this::payOwed));
+			front = OnyxInk.isDirect(wanted) ? new DirectPage(this, direct, false) : new FrontPage(this, this::noteFront, () -> page.post(this::payOwed));
 		} catch (RuntimeException | LinkageError e) {
 			android.util.Log.w("Matita", "front page", e);
 			frontError = e.getClass().getSimpleName() + " " + e.getMessage();

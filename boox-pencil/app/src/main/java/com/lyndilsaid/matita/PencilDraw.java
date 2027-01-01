@@ -423,7 +423,7 @@ final class PencilDraw {
 	}
 
 	/** Only the part with ink. */
-	private static String cut(int[] px, int w, int h, int left, int top) {
+	static String cut(int[] px, int w, int h, int left, int top) {
 		blackOnly(px);
 		int x0 = w, y0 = h, x1 = -1, y1 = -1;
 		for (int y = 0, i = 0; y < h; y++)

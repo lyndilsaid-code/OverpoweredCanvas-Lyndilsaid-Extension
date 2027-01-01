@@ -62,6 +62,16 @@ final class PaperInk {
 	private final boolean boox;
 	/** 1: the SDK's usual reader, as in the pencil test; 2: only the firmware's; 0: no fast ink. */
 	private volatile int way;
+	/** Our own pencil, drawn by the app over the page; null where Android is too old. */
+	private final PencilLayer layer;
+	private volatile int pencilWay;
+	/** `on` is our pencil's, and the firmware is off. */
+	private boolean ownOn;
+	/** The stroke under the pen is our pencil's. */
+	private boolean ownStroke;
+	/** The whole panel is in its fastest state for it. */
+	private boolean ownFast;
+	private int ownStrokes;
 	private TouchHelper helper;
 	private JSONObject state;
 	private boolean on;
@@ -124,11 +134,13 @@ final class PaperInk {
 	private boolean replaying;
 	private final List<float[]> stroke = new ArrayList<>();
 
-	PaperInk(Context context, View over, View page, boolean force, Runnable showPage) {
+	PaperInk(Context context, View over, View page, PencilLayer layer, boolean force, Runnable showPage) {
 		this.showPage = showPage;
 		this.context = context;
 		this.over = over;
 		this.page = page;
+		this.layer = layer;
+		pencilWay = layer == null ? PencilLayer.NONE : context.getSharedPreferences("ink", 0).getInt("pencil", PencilLayer.DIRECT);
 		boox = force || OnyxInk.isBoox();
 		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
 		guard = boox ? new HandGuard(context, log) : null;
@@ -229,6 +241,69 @@ final class PaperInk {
 		return way;
 	}
 
+	int pencilWay() {
+		return boox ? pencilWay : PencilLayer.NONE;
+	}
+
+	void setPencilWay(int next) {
+		if (!boox || layer == null || next == pencilWay) return;
+		context.getSharedPreferences("ink", 0).edit().putInt("pencil", next).apply();
+		log.add("matita: modo " + pencilWay + " -> " + next);
+		pencilWay = next;
+		off();
+		apply();
+	}
+
+	/** A saved stroke as it was drawn live, for the page. Not on the main thread. */
+	String draw(String json) {
+		return pencilWay() != PencilLayer.NONE && json.contains("\"pen\":\"pencil\"") ? layer.draw(json) : pencil.draw(json);
+	}
+
+	/** Does our pencil draw with what the page asks for now? */
+	private boolean own() {
+		return pencilWay() != PencilLayer.NONE && state != null && "pencil".equals(state.optString("pen"));
+	}
+
+	/**
+	 * The panel's fastest state for the whole tablet: what the layer writes shows at once. Buttons and
+	 * pages would look coarse in it, so it goes with each of them, and comes back with the pen.
+	 */
+	private void setOwnFast(boolean want) {
+		if (ownFast == want) return;
+		ownFast = want;
+		if (!OnyxInk.isBoox()) return;
+		guard("scheme", () -> EpdController.setDisplayScheme(want ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
+		guard("turbo", () -> EpdController.setEpdTurbo(want ? 100 : 0));
+		guard("own " + want, () -> {
+			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
+			else EpdController.clearTransientUpdate(true);
+		});
+	}
+
+	/** The page draws the strokes our layer holds, then the layer gives way. Never with a stroke the page lacks. */
+	private void handOver() {
+		main.removeCallbacks(handOverLater);
+		if (!ownOn) return;
+		if (penDown) {
+			main.postDelayed(handOverLater, 80);
+			return;
+		}
+		int had = layer.strokes;
+		showPage.run();
+		shown(400, () -> {
+			if (!ownOn) return;
+			if (penDown || layer.strokes != had) {
+				main.removeCallbacks(handOverLater);
+				main.postDelayed(handOverLater, 80);
+				return;
+			}
+			setOwnFast(false);
+			layer.clear();
+		});
+	}
+
+	private final Runnable handOverLater = this::handOver;
+
 	/** Another way of doing the fast ink; kept for the next start only when the person chose it. */
 	void setMethod(int next, boolean chosen) {
 		if (!boox) return;
@@ -261,6 +336,7 @@ final class PaperInk {
 		b.append("Dispositivo: ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(", ").append(android.os.Build.DISPLAY);
 		b.append("\nMetodo in uso: ").append(way == 0 ? "spento (disegna la pagina)" : way == 1 ? "1 (Boox, lettore completo)" : "2 (Boox, solo firmware)").append(live ? ", acceso ora" : ", non acceso ora: " + why());
 		b.append("\n\nTRATTI\nPenna appoggiata sul foglio: ").append(seen).append("\nDisegnati dal Boox: ").append(raw).append("\nDisegnati dalla pagina: ").append(byPage + missed).append(" (di cui non presi dal Boox: ").append(missed).append(")\nRicevuti solo dal Boox: ").append(replayed).append("\nTocchi della penna su pulsanti o con altri strumenti: ").append(taps);
+		if (layer != null) b.append("\n\nLA NOSTRA MATITA\nTratti: ").append(ownStrokes).append('\n').append(layer.report());
 		b.append("\n\nASPETTO DEI TRATTI SALVATI\n").append(pencil.report());
 		b.append("\n\nMANO\nImpostazione: ").append(hand == HandGuard.AUTO ? "automatica" : hand == HandGuard.PEN_ONLY ? "sul foglio solo la penna" : "le dita sempre attive");
 		b.append("\nTocchi della mano ignorati: ").append(hands).append(" (di cui mentre la penna scriveva: ").append(handsWriting).append(")");
@@ -272,7 +348,7 @@ final class PaperInk {
 		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
-		if (boox && way > 0 && seen > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
+		if (boox && way > 0 && seen - ownStrokes > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
 		if (boox && way == 0) b.append("\n- L'inchiostro veloce è spento.");
 		if (raw > 0 && missed * 10 > raw) b.append("\n- Il Boox salta più di un tratto su dieci: quelli compaiono in ritardo.");
 		if (raw > 0 && byPage * 5 > raw) b.append("\n- Molti tratti iniziano mentre l'inchiostro veloce è spento: vedi il motivo negli eventi.");
@@ -296,6 +372,7 @@ final class PaperInk {
 		if (atHome != home) {
 			home = atHome;
 			// Another page altogether: nothing of the last one may stay on the panel.
+			if (home && layer != null) layer.away();
 			if (home) tidy(true);
 			else if (tidyUntil == 0) quietScreen();
 		}
@@ -303,7 +380,7 @@ final class PaperInk {
 	}
 
 	private boolean wanted() {
-		return way > 0 && state != null && state.optBoolean("on") && !asleep && !moving;
+		return (way > 0 || own()) && state != null && state.optBoolean("on") && !asleep && !moving;
 	}
 
 	/** Never while the pen writes: the firmware would lose the stroke it is on. */
@@ -340,6 +417,30 @@ final class PaperInk {
 		}
 		// The SDK ignores an empty list, and would keep the one before.
 		if (out.isEmpty()) out.add(new Rect(0, 0, 1, 1));
+		if (on && ownOn && !own()) {
+			// Another pen: the page draws the pencil's strokes before the layer goes.
+			live = false;
+			showPage.run();
+			shown(300, () -> {
+				if (ownOn && !own()) off();
+				apply();
+			});
+			return;
+		}
+		if (on && !ownOn && own()) off();
+		if (own()) {
+			layer.arm(pencilWay, (float) state.optDouble("width", 3), state.optString("color"), state.optBoolean("even"), out);
+			if (!on) {
+				opened++;
+				log.add("matita nostra pronta, modo " + pencilWay + ": " + state);
+			}
+			on = ownOn = live = true;
+			openArea = area;
+			openOut = out;
+			deafen();
+			return;
+		}
+		if (layer != null) layer.away();
 		String pen = state.optString("pen") + "|" + state.optString("color") + "|" + state.optDouble("width", 3);
 		boolean open = on && openWay == way && area.equals(openArea);
 		if (open && out.equals(openOut)) {
@@ -510,6 +611,13 @@ final class PaperInk {
 		live = false;
 		if (!on) return;
 		on = false;
+		if (ownOn) {
+			ownOn = false;
+			ownStroke = false;
+			setOwnFast(false);
+			layer.clear();
+			return;
+		}
 		log.add("inchiostro veloce spento" + (moving ? ": il foglio si muove" : asleep ? ": app in pausa" : ""));
 		guard("off", () -> {
 			helper.setRawDrawingEnabled(false);
@@ -556,6 +664,10 @@ final class PaperInk {
 		}
 		shown++;
 		strokes.button(SystemClock.uptimeMillis());
+		if (ownOn) {
+			handOver();
+			return;
+		}
 		log.add("pagina mostrata dopo un pulsante");
 		live = false;
 		main.removeCallbacks(again);
@@ -604,6 +716,10 @@ final class PaperInk {
 		if (moving) {
 			if (e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && lastPen - movedAt > 250) stopped();
 		} else deafenSoon();
+		if (ownOn && live && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && sheetAt(e.getX(), e.getY())) {
+			setOwnFast(true);
+			layer.warm(e.getX(), e.getY());
+		}
 	}
 
 	/** Every touch on its way to the page; true: the page must not get it. */
@@ -656,10 +772,17 @@ final class PaperInk {
 					lastMove = 0;
 					if (!live) byPage++;
 					strokes.press(now, live ? null : why());
-					if (live) main.postDelayed(() -> checkDrawn(now), MISSED_MS);
+					if (ownOn && live) startOwn(e);
+					else if (live) main.postDelayed(() -> checkDrawn(now), MISSED_MS);
 				}
 			}
-			if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) penEnds();
+			if (ownStroke) layer.pen(e);
+			if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+				penEnds();
+				// The page dropped the stroke: it must go from the layer too.
+				if (ownStroke && action == MotionEvent.ACTION_CANCEL) handOver();
+				ownStroke = false;
+			}
 			return false;
 		}
 		if (!boox) return false;
@@ -672,6 +795,22 @@ final class PaperInk {
 			log.add("dito " + (dropped ? "ignorato (mano)" : "passato alla pagina") + ", grande " + Math.round(e.getTouchMajor()) + " px, " + (penDown ? "penna appoggiata" : "penna usata " + Math.min(99999, now - lastPen) + " ms fa"));
 		}
 		return dropped;
+	}
+
+	private void startOwn(MotionEvent e) {
+		int rubs = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY;
+		if (e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (e.getButtonState() & rubs) != 0) {
+			// Rubbing out happens on the page: it must be seen.
+			showPage.run();
+			setOwnFast(false);
+			shown(150, layer::clear);
+			return;
+		}
+		ownStroke = true;
+		ownStrokes++;
+		strokes.own();
+		setOwnFast(true);
+		page.requestUnbufferedDispatch(e);
 	}
 
 	// ---- a stroke Android took away
@@ -763,6 +902,7 @@ final class PaperInk {
 		penDown = false;
 		setFast(false);
 		off();
+		if (layer != null) layer.release();
 		if (guard != null) guard.close();
 	}
 

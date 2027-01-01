@@ -54,9 +54,16 @@ function later(key: string, make: () => void): void {
 	again = window.setTimeout(work, REST);
 }
 
+/** Who draws the pencil (NativeInk.pencilWay): a picture of the other one is no use. */
+let way = 0;
+export function setPencilLook(next: number): void {
+	way = next;
+	infinitePaperHost.refreshAll?.();
+}
+
 const keyOf = (s: Stroke): string => {
 	const n = s.pts.length;
-	return `${s.id}|${n}|${s.size}|${s.grain}|${(s.pts[n - 3]! - s.pts[0]!).toFixed(1)}|${(s.pts[n - 2]! - s.pts[1]!).toFixed(1)}`;
+	return `${s.grain && way ? "own|" : ""}${s.id}|${n}|${s.size}|${s.grain}|${(s.pts[n - 3]! - s.pts[0]!).toFixed(1)}|${(s.pts[n - 2]! - s.pts[1]!).toFixed(1)}`;
 };
 
 function paint(c: HTMLCanvasElement, black: Uint8Array | null, color: string): void {
@@ -75,7 +82,7 @@ function paint(c: HTMLCanvasElement, black: Uint8Array | null, color: string): v
 
 /** at: where the stored units' zero is on screen now, in pixels; k: pixels for each unit as written. */
 function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number, at: { x: number; y: number }): Picture | null {
-	const pts = s.pts.map((v, i) => (i % 3 === 2 ? v : Math.round((v * k + (i % 3 ? at.y : at.x)) * 100) / 100));
+	const pts = s.pts.map((v, i) => (i % 3 === 2 ? (s.uniform ? 0.5 : v) : Math.round((v * k + (i % 3 ? at.y : at.x)) * 100) / 100));
 	const said = native.pencil!(JSON.stringify({ pen: s.tool, pts, tilt: s.tilt, width: Math.round(s.size * k * 10) / 10 }));
 	const cut = said.indexOf(";");
 	if (cut < 0) return null;
@@ -91,6 +98,7 @@ function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number
 
 export function startOnyxPencil(native: Partial<NativeInk>): void {
 	if (!native.pencil) return;
+	way = native.pencilWay?.() ?? 0;
 	shown = () => {
 		if (slowScreen.hold?.()) return void slowScreen.held?.();
 		infinitePaperHost.refreshAll?.();
@@ -99,7 +107,7 @@ export function startOnyxPencil(native: Partial<NativeInk>): void {
 	inkHost.paintPencil = (g, s, color, scale) => {
 		if (s.pts.length < 6 || (!s.grain && !PENS.includes(s.tool))) return false;
 		// Without pressure the plugin's pens are the even ones; the ballpoint is even here.
-		if (s.uniform && s.tool !== "ballpoint") return false;
+		if (s.uniform && s.tool !== "ballpoint" && !(s.grain && way)) return false;
 		const m = g.getTransform();
 		// The paper's points were one pixel each when the stroke was written.
 		let k = s.grain ? 1 / s.grain : scale;

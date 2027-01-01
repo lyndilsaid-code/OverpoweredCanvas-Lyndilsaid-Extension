@@ -33,6 +33,10 @@ struct Page {
 	int stride = 0;
 	int64_t usage = 0;
 	bool shown = false;
+	bool clear = false;
+	// Opening and closing the memory took 7 of the 8 ms of each piece on a Note Air 2 (it goes over the
+	// whole page), the copy 0.01: kept open, only the lines written are sent out of the cache.
+	void *open_at = nullptr;
 
 	std::mutex lock;
 	int64_t next = 1;
@@ -47,6 +51,7 @@ struct Page {
 	std::vector<jlong> tried;
 
 	~Page() {
+		if (open_at) AHardwareBuffer_unlock(buffer, nullptr);
 		if (layer) ASurfaceControl_release(layer);
 		if (buffer) AHardwareBuffer_release(buffer);
 	}
@@ -104,11 +109,29 @@ int64_t measure(AHardwareBuffer *buffer, uint64_t usage) {
 	return times[times.size() / 2];
 }
 
+// Brings what the processor wrote to the memory the screen reads. 32 is the shortest cache line there is.
+void send_out(const void *from, size_t bytes) {
+#if defined(__aarch64__)
+	uintptr_t at = reinterpret_cast<uintptr_t>(from) & ~static_cast<uintptr_t>(31);
+	const uintptr_t end = reinterpret_cast<uintptr_t>(from) + bytes;
+	for (; at < end; at += 32) __asm__ volatile("dc cvac, %0" : : "r"(at) : "memory");
+#else
+	(void)from;
+	(void)bytes;
+#endif
+}
+
+void sent_out() {
+#if defined(__aarch64__)
+	__asm__ volatile("dsb sy" : : : "memory");
+#endif
+}
+
 std::shared_ptr<Page> *of(jlong handle) { return reinterpret_cast<std::shared_ptr<Page> *>(handle); }
 
 }  // namespace
 
-extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_open(JNIEnv *env, jclass, jobject surface, jint width, jint height) {
+extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_open(JNIEnv *env, jclass, jobject surface, jint width, jint height, jboolean clear, jboolean stay) {
 	ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
 	if (!window) return 0;
 	auto page = std::make_shared<Page>();
@@ -141,6 +164,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_open(JN
 	AHardwareBuffer_Desc got = {};
 	AHardwareBuffer_describe(page->buffer, &got);
 	page->stride = static_cast<int>(got.stride);
+	page->clear = clear;
+#if defined(__aarch64__)
+	if (stay && AHardwareBuffer_lock(page->buffer, writing(page->usage), -1, nullptr, &page->open_at) != 0) page->open_at = nullptr;
+#else
+	(void)stay;
+#endif
 	return reinterpret_cast<jlong>(new std::shared_ptr<Page>(page));
 }
 
@@ -163,13 +192,20 @@ extern "C" JNIEXPORT jint JNICALL Java_com_lyndilsaid_matita_DirectPage_write(JN
 	// The screen waits for the memory to be ready if it must; the pen's thread does not.
 	int ready = -1;
 	int64_t t0 = micros(), t1 = t0, t2 = t0;
-	int bad = AHardwareBuffer_lock(page->buffer, writing(page->usage), -1, &area, &to);
+	const bool stays = page->open_at != nullptr;
+	int bad = 0;
+	if (stays) to = page->open_at;
+	else bad = AHardwareBuffer_lock(page->buffer, writing(page->usage), -1, &area, &to);
 	t1 = t2 = micros();
 	if (bad == 0) {
-		for (int y = t; y < b; y++)
-			std::memcpy(static_cast<uint32_t *>(to) + static_cast<size_t>(y) * page->stride + l, static_cast<uint8_t *>(from) + static_cast<size_t>(y) * info.stride + l * 4, (r - l) * 4);
+		for (int y = t; y < b; y++) {
+			uint32_t *row = static_cast<uint32_t *>(to) + static_cast<size_t>(y) * page->stride + l;
+			std::memcpy(row, static_cast<uint8_t *>(from) + static_cast<size_t>(y) * info.stride + l * 4, (r - l) * 4);
+			if (stays) send_out(row, (r - l) * 4);
+		}
+		if (stays) sent_out();
 		t2 = micros();
-		bad = AHardwareBuffer_unlock(page->buffer, &ready);
+		if (!stays) bad = AHardwareBuffer_unlock(page->buffer, &ready);
 	}
 	AndroidBitmap_unlockPixels(env, bitmap);
 	int64_t t3 = micros();
@@ -194,7 +230,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_lyndilsaid_matita_DirectPage_write(JN
 		ARect whole = { 0, 0, page->width, page->height };
 		ASurfaceTransaction_setZOrder(send, page->layer, 1);
 		ASurfaceTransaction_setGeometry(send, page->layer, whole, whole, ANATIVEWINDOW_TRANSFORM_IDENTITY);
-		ASurfaceTransaction_setBufferTransparency(send, page->layer, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+		ASurfaceTransaction_setBufferTransparency(send, page->layer, page->clear ? ASURFACE_TRANSACTION_TRANSPARENCY_TRANSLUCENT : ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
 		ASurfaceTransaction_setVisibility(send, page->layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
 	}
 	ASurfaceTransaction_setBuffer(send, page->layer, page->buffer, ready);
@@ -230,6 +266,8 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_lyndilsaid_matita_DirectPage_ta
 	}
 	return numbers(env, times.data(), times.size());
 }
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_lyndilsaid_matita_DirectPage_stays(JNIEnv *, jclass, jlong handle) { return (*of(handle))->open_at != nullptr; }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_usage(JNIEnv *, jclass, jlong handle) { return (*of(handle))->usage; }
 

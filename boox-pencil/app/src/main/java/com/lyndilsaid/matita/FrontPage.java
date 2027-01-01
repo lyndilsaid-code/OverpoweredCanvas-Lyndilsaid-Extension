@@ -2,6 +2,9 @@ package com.lyndilsaid.matita;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.Build;
@@ -51,6 +54,12 @@ final class FrontPage implements Front {
 	/** An answer that never comes must not stop the drawing. */
 	private static final long LOST_MS = 150;
 
+	/** What was there is replaced, clear parts too. */
+	private static final Paint COPY = new Paint();
+	static {
+		COPY.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+	}
+
 	private final CanvasFrontBufferedRenderer<Piece> renderer;
 	private final Shown shown;
 	private final Runnable free;
@@ -68,7 +77,7 @@ final class FrontPage implements Front {
 			@Override
 			public void onDrawFrontBufferedLayer(Canvas canvas, int width, int height, Object param) {
 				Piece p = (Piece) param;
-				canvas.drawBitmap(p.map, p.x, p.y, null);
+				canvas.drawBitmap(p.map, p.x, p.y, COPY);
 				synchronized (lock) {
 					drawn.add(p);
 				}

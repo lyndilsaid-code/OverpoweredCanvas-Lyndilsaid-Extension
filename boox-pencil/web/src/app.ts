@@ -30,6 +30,7 @@ import { sanitizeSettings } from "../../../src/settings/settings";
 import { BoardView } from "./board";
 import { type AppFile, files, native } from "./files";
 import { showSheet, startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
+import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { say } from "./texts";
@@ -403,6 +404,20 @@ function speedCheck(fast: Partial<NativeInk>): void {
 				window.setTimeout(draw, 150);
 			});
 		}
+		const own = m.contentEl.createDiv({ cls: "app-ways" });
+		own.createSpan({ text: say("pencilWay") });
+		for (const [way, key] of [[1, "pencil1"], [2, "pencil2"], [0, "pencil0"]] as const) {
+			const b = own.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.pencilWay?.() === way);
+			b.addEventListener("click", () => {
+				fast.setPencilWay?.(way);
+				window.setTimeout(() => {
+					setPencilLook(fast.pencilWay?.() ?? 0);
+					draw();
+				}, 150);
+			});
+		}
+		m.contentEl.createEl("p", { cls: "app-hint", text: say("pencilText") });
 		button(m.contentEl, "share-2", say("shareLog"), shareLog, say("shareLog")).addClass("mod-cta");
 		m.contentEl.createEl("pre", { cls: "app-report", text: report() });
 	};

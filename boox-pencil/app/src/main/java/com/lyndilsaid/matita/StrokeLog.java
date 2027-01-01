@@ -25,6 +25,8 @@ final class StrokeLog {
 		long end;
 		boolean android;
 		boolean firmware;
+		/** Our own pencil drew it. */
+		boolean own;
 		long androidAt;
 		long firmwareAt;
 		/** Not null: the page draws it, and why. */
@@ -103,6 +105,10 @@ final class StrokeLog {
 		now.firmwareAt = t;
 	}
 
+	void own() {
+		if (now != null) now.own = true;
+	}
+
 	/** The firmware did not take the stroke: the page shows it. */
 	void missed() {
 		if (now != null) now.page = "il Boox non l'ha preso";
@@ -136,7 +142,7 @@ final class StrokeLog {
 		if (s.halt > HALT) why.add("arresto durante il tratto");
 		s.slow = !why.isEmpty();
 		s.score = Math.max(answer, Math.max(s.late, s.halt)) + (s.page != null ? 100 : 0);
-		s.line = "tratto " + s.number + (s.slow ? " LENTO" : " ok") + ", " + (s.page != null ? "pagina" : s.firmware ? "Boox" : "non si sa chi")
+		s.line = "tratto " + s.number + (s.slow ? " LENTO" : " ok") + ", " + (s.page != null ? "pagina" : s.own ? "matita nostra" : s.firmware ? "Boox" : "non si sa chi")
 				+ (answer >= 0 ? ", risposta " + answer + " ms" : "") + (s.android ? ", ritardo massimo " + s.late + " ms, arresto massimo " + s.halt + " ms" : "")
 				+ ", durata " + (s.end - s.at) + " ms, " + s.moment + (s.slow ? " (" + String.join("; ", why) + ")" : "");
 		events.accept(s.line);

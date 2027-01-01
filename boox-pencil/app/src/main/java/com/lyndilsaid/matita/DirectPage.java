@@ -2,6 +2,7 @@ package com.lyndilsaid.matita;
 
 import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.SystemClock;
 import android.view.Surface;
 import android.view.SurfaceView;
@@ -22,10 +23,15 @@ final class DirectPage implements Front {
 	private static boolean loaded;
 	private final SurfaceView view;
 	private final Log log;
+	private final boolean clear;
+	/** Real 64-bit ARM, not translated (an emulator): there the memory can stay open, see direct_page.cpp. */
+	private static final boolean STAYS = Build.SUPPORTED_ABIS[0].equals("arm64-v8a");
 	private long page;
 	private String about = "";
 
-	DirectPage(SurfaceView view, Log log) {
+	/** clear: it holds ink only, and what is below shows through. */
+	DirectPage(SurfaceView view, Log log, boolean clear) {
+		this.clear = clear;
 		if (!loaded) System.loadLibrary("matita");
 		loaded = true;
 		this.view = view;
@@ -38,8 +44,8 @@ final class DirectPage implements Front {
 		close();
 		Surface s = view.getHolder().getSurface();
 		if (!there || !s.isValid() || view.getWidth() <= 0) return;
-		page = open(s, view.getWidth(), view.getHeight());
-		about = page == 0 ? "non aperta" : "aperta, tipo " + Long.toHexString(usage(page)) + ", prove di memoria (µs) " + java.util.Arrays.toString(tried(page));
+		page = open(s, view.getWidth(), view.getHeight(), clear, STAYS);
+		about = page == 0 ? "non aperta" : "aperta, memoria " + (stays(page) ? "sempre aperta" : "aperta a ogni pezzetto") + ", tipo " + Long.toHexString(usage(page)) + ", prove di memoria (µs) " + java.util.Arrays.toString(tried(page));
 	}
 
 	String about() {
@@ -79,7 +85,9 @@ final class DirectPage implements Front {
 		page = 0;
 	}
 
-	private static native long open(Surface surface, int width, int height);
+	private static native long open(Surface surface, int width, int height, boolean clear, boolean stay);
+
+	private static native boolean stays(long page);
 
 	private static native int write(long page, Bitmap map, int left, int top, int right, int bottom, long penTime);
 

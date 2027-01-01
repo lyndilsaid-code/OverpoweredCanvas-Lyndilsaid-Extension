@@ -44,6 +44,11 @@ const en = {
 	way1: "Way 1",
 	way2: "Way 2",
 	way0: "Off",
+	pencilWay: "Pencil",
+	pencil1: "Ours, Direct",
+	pencil2: "Ours, New",
+	pencil0: "The Boox's",
+	pencilText: "With ours the texture is already the final one under the pen. Direct and New draw the same: only the way to the screen differs.",
 	elsewhere: "“{name}” is another note of Obsidian: open it from the list of sheets.",
 };
 const it: typeof en = {
@@ -91,6 +96,11 @@ const it: typeof en = {
 	way1: "Metodo 1",
 	way2: "Metodo 2",
 	way0: "Spento",
+	pencilWay: "Matita",
+	pencil1: "Nostra, Diretta",
+	pencil2: "Nostra, Nuovo",
+	pencil0: "Del Boox",
+	pencilText: "Con la nostra la texture è già quella finale sotto la penna. Diretta e Nuovo disegnano lo stesso tratto: cambia solo la strada verso lo schermo.",
 	elsewhere: "“{name}” è un'altra nota di Obsidian: aprila dall'elenco dei fogli.",
 };
 const table = navigator.language.toLowerCase().startsWith("it") ? it : en;

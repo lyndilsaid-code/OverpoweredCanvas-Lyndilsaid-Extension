@@ -23,6 +23,12 @@ public class PencilEngineTest {
 		return out;
 	}
 
+	private static Area whole() {
+		Area a = new Area();
+		a.add(0, 0, W, H);
+		return a;
+	}
+
 	private static Stroke scribble(long seed, PencilSettings s) {
 		Random r = new Random(seed);
 		Stroke k = new Stroke(s, false);
@@ -151,6 +157,30 @@ public class PencilEngineTest {
 		int trembling = 0;
 		for (int c : page(t)) if (c == PencilEngine.INK) trembling++;
 		assertTrue(still + " " + trembling, trembling <= still * 1.3 + 4);
+	}
+
+	/** The page's picture of a stroke, made elsewhere and smaller, has the very points drawn live. */
+	@Test
+	public void theSameStrokeElsewhereHasTheSameGrain() {
+		Stroke s = scribble(3, new PencilSettings());
+		PencilEngine live = engine();
+		int ox = Math.round(s.get(0, 0));
+		int oy = Math.round(s.get(0, 1));
+		live.anchor(ox, oy);
+		live.draw(s);
+		int[] a = page(live);
+		Stroke moved = new Stroke(new PencilSettings(), false);
+		for (int i = 0; i < s.size(); i++) moved.add(s.get(i, 0) + 128, s.get(i, 1) + 64, s.get(i, 2), s.get(i, 3), s.get(i, 4));
+		PencilEngine other = new PencilEngine(W + 256, H + 128, 9, new Paper(0.5f, 1));
+		other.anchor(ox + 128, oy + 64);
+		other.draw(moved);
+		int[] b = new int[W * H];
+		other.render(128, 64, 128 + W, 64 + H, b);
+		int different = 0;
+		for (int i = 0; i < a.length; i++) if (a[i] != b[i]) different++;
+		assertTrue("" + different, different <= 20);
+		live.clear(whole());
+		for (int c : page(live)) assertTrue(c == PencilEngine.PAPER);
 	}
 
 	@Test
