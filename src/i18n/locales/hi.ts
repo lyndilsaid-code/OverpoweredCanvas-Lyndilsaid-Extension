@@ -1451,6 +1451,8 @@ export const hi: Record<I18nKey, string> = {
 	"infinitePaper.card.leave": "कार्ड से बाहर निकलें (पूरे कागज़ पर वापस)",
 	"infinitePaper.inner.back": "{name} पर वापस",
 	"infinitePaper.note.add": "इस लिखावट पर नोट जोड़ें",
+	"infinitePaper.handMap": "हाथ से माइंड मैप",
+	"infinitePaper.handMap.hint": "लिखावट के चारों ओर आयत बनाएँ तो वह कार्ड बन जाती है; एक कार्ड से दूसरे तक तीर बनाएँ तो वे जुड़ जाते हैं। सामान्य ड्रॉइंग के लिए बटन फिर दबाएँ।",
 	"infinitePaper.note.place": "स्टिकी नोट",
 	"infinitePaper.note.here": "यहाँ स्टिकी नोट",
 	"infinitePaper.note.hint": "जहाँ नोट चाहिए वहाँ टैप करें।",

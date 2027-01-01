@@ -1451,6 +1451,8 @@ export const ru: Record<I18nKey, string> = {
 	"infinitePaper.card.leave": "Выйти из карточки (назад ко всей бумаге)",
 	"infinitePaper.inner.back": "Назад к {name}",
 	"infinitePaper.note.add": "Добавить заметку к рукописному тексту",
+	"infinitePaper.handMap": "Карта мыслей от руки",
+	"infinitePaper.handMap.hint": "Обведите рукописный текст прямоугольником, и он станет карточкой; стрелка от карточки к карточке соединит их. Нажмите кнопку ещё раз, чтобы просто рисовать.",
 	"infinitePaper.note.place": "Заметка-стикер",
 	"infinitePaper.note.here": "Заметка-стикер здесь",
 	"infinitePaper.note.hint": "Нажмите туда, где будет заметка.",

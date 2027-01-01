@@ -1018,6 +1018,14 @@ const infinitePaper: TutorialDefinition = {
 				window.setTimeout(() => paper.pastePlace(r.left + r.width * 0.65, r.top + r.height * 0.6), 900);
 			},
 		},
+		{
+			title: "tut.ipaper.handmap.title",
+			body: "tut.ipaper.handmap.body",
+			task: "tut.ipaper.handmap.task",
+			touch: "tut.ipaper.handmap.touch",
+			check: (rt) => !!paperOf(rt)?.isHandMap(),
+			demo: (rt) => paperOf(rt)?.setHandMap(true),
+		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };

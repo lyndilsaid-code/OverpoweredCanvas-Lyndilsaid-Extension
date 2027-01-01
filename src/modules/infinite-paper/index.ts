@@ -229,7 +229,7 @@ export const infinitePaperModule = defineModule<Settings>({
 			paper?.snapEdgeSigns();
 		}));
 		// A stroke drawn from inside a card: it is that card's own.
-		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (c: CanvasLike, carrier: CanvasNodeLike) => void): EventRef }).on("overpowered-canvas:stroke-added", (c, carrier) => papers.get(c)?.strokeAdded(carrier)));
+		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (c: CanvasLike, carrier: CanvasNodeLike, stroke: string) => void): EventRef }).on("overpowered-canvas:stroke-added", (c, carrier, stroke) => papers.get(c)?.strokeAdded(carrier, stroke)));
 		// The board's full card menu (every module's items) opened from the paper: the paper's own items join it.
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, node: CanvasNodeLike) => void): EventRef }).on("canvas:node-menu", (menu, node) => node.canvas && papers.get(node.canvas)?.menuItems(menu, [node.id])));
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, canvas: CanvasLike) => void): EventRef }).on("canvas:selection-menu", (menu, canvas) => papers.get(canvas)?.menuItems(menu, null)));

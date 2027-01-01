@@ -774,6 +774,71 @@ await step("a sheet in a floating panel, kept out of the fast ink below", async 
 	await page.locator(".opc-reader-outside .opc-reader-box button").last().click();
 	return there ? "" : JSON.stringify([r, out]).slice(0, 400);
 });
+await step("a mind map by hand: rectangles become cards, arrows connectors", async () => {
+	while (await page.evaluate(() => window.appHost.back())) await page.waitForTimeout(50);
+	await page.getByText("Nuovo foglio").click();
+	await page.waitForTimeout(500);
+	const z = await page.evaluate(() => window.paperOf().camera().z);
+	const now = async () => {
+		const d = await data();
+		const cards = d.nodes.filter((n) => n["x-opc"]?.kind !== "ink");
+		return { cards, edges: d.edges, ink: d.nodes.filter((n) => n["x-opc"]?.kind === "ink"), free: strokes({ nodes: d.nodes.filter((n) => !n["x-opc"]?.anchor) }) };
+	};
+	const word = async (x, y) => {
+		await pen([[x, y], [x + 12, y + 30], [x + 24, y], [x + 36, y + 30]]);
+		await pen([[x + 50, y + 30], [x + 62, y + 4], [x + 74, y + 30]]);
+	};
+	const rect = (x, y, w, h) => pen([[x, y], [x + w, y + 3], [x + w - 2, y + h], [x + 2, y + h - 2], [x + 3, y + 4]]);
+	// Off: a rectangle stays a drawing.
+	await word(150, 200);
+	await rect(130, 180, 130, 76);
+	const off = await now();
+	await page.evaluate(() => window.appTest.view.canvas.undo());
+	await page.waitForTimeout(200);
+	await press("Mind map by hand");
+	await rect(130, 180, 130, 76);
+	const one = await now();
+	// An arrow to empty paper, then writing in the new card, and a second card connected by a line.
+	await pen([[262, 215], [395, 215], [380, 204], [395, 215], [381, 228]]);
+	const two = await now();
+	await word(430, 200);
+	const written = await now();
+	await word(170, 420);
+	await rect(150, 400, 130, 76);
+	await pen([[200, 260], [205, 396]]);
+	await page.waitForTimeout(300);
+	const all = await now();
+	if (shots) await page.screenshot({ path: join(shots, "hand-map.png") });
+	// Undone: the line is there again as it was drawn.
+	await page.evaluate(() => window.appTest.view.canvas.undo());
+	await page.waitForTimeout(200);
+	const undone = await now();
+	await page.evaluate(() => window.appTest.view.canvas.redo());
+	await page.waitForTimeout(200);
+	// Very deep in the zoom: the same, and the handwriting goes along with its card.
+	await page.evaluate(() => { const p = window.paperOf(); const c = p.camera(); p.setCamera({ ...c, cx: c.cx + 900, z: c.z * 1e5 }); });
+	await page.waitForTimeout(600);
+	await word(150, 200);
+	await rect(130, 180, 130, 76);
+	await pen([[262, 215], [395, 215], [380, 204], [395, 215], [381, 228]]);
+	await word(430, 200);
+	const deep = await now();
+	if (shots) await page.screenshot({ path: join(shots, "hand-map-deep.png") });
+	await press("Mind map by hand");
+	await page.evaluate(() => window.paperOf().toggleInk());
+	const at = () => page.evaluate((id) => { const p = window.paperOf(); p.build?.(); p.localize?.(); const c = p.cards.find((v) => v.id === id); const k = p.carriers.find((v) => window.appTest.view.canvas.nodes.get(v.id).getData()["x-opc"].anchor === id); return [c.x, c.y, k.frame.x, k.frame.y].map((v) => v * p.cam.z); }, deep.cards.find((c) => !all.cards.some((a) => a.id === c.id)).id);
+	const before = await at();
+	await page.mouse.move(250, 250);
+	await page.mouse.down();
+	await page.mouse.move(300, 330, { steps: 5 });
+	await page.mouse.up();
+	await page.waitForTimeout(300);
+	const moved = (await at()).map((v, i) => Math.round(v - before[i]));
+	if (shots) await page.screenshot({ path: join(shots, "hand-map-deep.png") });
+	const first = one.cards[0];
+	const sum = { off: [off.cards.length, off.free], one: [one.cards.length, one.free, strokes({ nodes: one.ink }), Math.round((first?.width * z) / 2) * 2], two: [two.cards.length, two.edges.length, two.free], written: [written.cards.length, written.free], all: [all.cards.length, all.edges.length, all.free, all.edges.map((e) => `${e.fromSide}-${e.toSide}`)], undone: [undone.edges.length, undone.free], deep: [deep.cards.length, deep.edges.length, deep.free], moved };
+	return JSON.stringify(sum) === JSON.stringify({ off: [0, 3], one: [1, 0, 2, 130], two: [2, 1, 0], written: [2, 0], all: [3, 2, 0, ["right-left", "bottom-top"]], undone: [1, 1], deep: [5, 3, 0], moved: [50, 80, 50, 80] }) ? "" : JSON.stringify(sum);
+});
 await browser.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");
 process.exit(failed ? 1 : 0);

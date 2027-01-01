@@ -631,3 +631,14 @@ button.is-pressed,
 body.opc-mod-infinite-paper .opc-paper-marks {
 	right: 64px;
 }
+
+/* Cards, as Obsidian's own style gives them there: a box with a border (black and thin for e-ink). */
+.canvas-node-container {
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	border: 1.5px solid #000;
+	border-radius: 8px;
+	background: #fff;
+}

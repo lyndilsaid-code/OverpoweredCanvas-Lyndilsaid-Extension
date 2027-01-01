@@ -25,6 +25,7 @@ import { Menu, Notice, setIcon, type App } from "obsidian";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
+import { HandMap } from "./hand-map-tool";
 import { PaperNotes } from "./notes";
 import { arrive, copiedPlace, type SignSpot } from "./place-links";
 import { noteGraphHost } from "../note-graph/api";
@@ -34,7 +35,7 @@ import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { inkHost, type InkSpace, type InkSurface } from "../drawing/api";
 import { CARRIER_PAD, carrierFrame, carrierFrameIn, type Frame } from "../drawing/carriers";
-import { anchor, boardZoomLog10, cellsOf, convert, depthOf, idOf, isFrameId, scaleBetween, SPAN } from "../../geometry/frames";
+import { anchor, boardZoomLog10, cellsOf, childAt, convert, depthOf, idOf, isFrameId, LEVEL, scaleBetween, SPAN } from "../../geometry/frames";
 import { unpack } from "../../geometry/ink";
 import { colorAt } from "../node-borders";
 import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate, nodeType, randomId } from "../shared";
@@ -87,6 +88,8 @@ export interface PaperState {
 	fixedF?: string;
 	/** Schema mode was on (16 Dec 17:08: after reopening, cards dropped on cards no longer made boxes). */
 	schema?: boolean;
+	/** Mind map mode (shapes drawn by hand become cards and connectors) was on. */
+	handMap?: boolean;
 }
 
 const okCam = (c: Partial<PaperCamera> | null | undefined): c is PaperCamera => !!c && [c.cx, c.cy, c.z].every((v) => typeof v === "number" && Number.isFinite(v)) && (c.z ?? 0) > 0 && (c.f === undefined || isFrameId(c.f));
@@ -388,6 +391,9 @@ export class InfinitePaper {
 	private readonly schema: SchemaTool;
 	/** Schema mode's buttons shown in the bar. */
 	private schemaOn = false;
+	/** Mind map mode: rectangles and arrows drawn with the pen become cards and connectors. */
+	private handMapOn = false;
+	private handMap: HandMap;
 	/** Automatic schema mode: the drop choice under the finger, what it is over, the palette's symbol waiting for a tap. */
 	private schemaPick: DropOption | null = null;
 	private schemaHover: string | null = null;
@@ -455,6 +461,8 @@ export class InfinitePaper {
 		drag?: PaperCard[];
 		/** Cards dragged in the view's frame (deep): moved exactly there. */
 		framed?: boolean;
+		/** The handwriting on the dragged cards is among the drawings that move. */
+		inkWith?: boolean;
 		/** A corner of the selected card being dragged, and the card's box when it started (board units). */
 		resize?: { id: string; corner: string; x: number; y: number; w: number; h: number };
 		/** Drawings a drag moves, and how far each moved in its own frame's units. */
@@ -508,6 +516,7 @@ export class InfinitePaper {
 		this.offBars = [barButtonsHost.viewBar?.(this.bar, "paper", { foldOnly: true }), barButtonsHost.viewBar?.(this.side, "paper-side", { foldOnly: true, edge: "right" })];
 		this.stage = createDiv();
 		this.notes = new PaperNotes(this.notesHost());
+		this.handMap = new HandMap(this.handMapHost());
 		// Back where the note was left on this device: its page, its view, each page's view.
 		const pages = pagesHost.api;
 		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
@@ -518,6 +527,7 @@ export class InfinitePaper {
 		this.fixedF = start?.fixedF ?? "";
 		// Schema mode stays on when the paper is opened again (16 Dec 17:08).
 		this.schemaOn = !!start?.schema;
+		this.handMapOn = !!start?.handMap;
 		this.cam = { cx: canvas.x, cy: canvas.y, z: canvas.scale || 1 };
 		this.build();
 		for (const c of this.native.carriers) for (const st of c.strokes) this.seen.add(st);
@@ -820,6 +830,19 @@ export class InfinitePaper {
 	 * Run inside the caller's undo step.
 	 */
 	private storeCard(n: CanvasNodeLike, f: string, box: { x: number; y: number; w: number; h: number }): void {
+		if (!f && InfinitePaper.tooSmall(box.w, box.h)) {
+			const c = childAt("", box.x, box.y);
+			f = c.id;
+			box = { x: c.x, y: c.y, w: box.w * LEVEL, h: box.h * LEVEL };
+		}
+		// Handwriting on a card kept in a frame goes along here, exactly: on the board the move rounds to nothing.
+		const was = f ? this.placeIn(n, f) : null;
+		const ink = was ? this.carriers.flatMap((c) => {
+			const node = this.anchorOfInk(c.id) === n.id ? this.canvas.nodes.get(c.id) : undefined;
+			if (!node) return [];
+			const extra = this.ctx.data.node(node).get();
+			return [{ node, strokes: extra.strokes, frame: carrierFrameIn(node, extra, f) }];
+		}) : [];
 		const s = scaleBetween(f, "");
 		const r = f ? convert(f, box.x, box.y, "") : { x: box.x, y: box.y };
 		const width = box.w * s;
@@ -828,6 +851,20 @@ export class InfinitePaper {
 		const data = this.ctx.data.node(n);
 		if (f) data.set({ cardFrame: f, cardPos: [box.x, box.y], cardAt: [n.x, n.y], cardSize: [box.w, box.h, n.width, n.height] });
 		else if (data.get().cardFrame) data.set({ cardFrame: undefined, cardPos: undefined, cardAt: undefined, cardSize: undefined });
+		if (!was?.w || !was.h) return;
+		// Made larger or smaller as a whole, its handwriting too; only wider or taller, it stays as written.
+		const wide = box.w / was.w;
+		const by = Math.abs(box.h / was.h / wide - 1) < 0.01 ? wide : 1;
+		for (const it of ink) {
+			const frame = { x: box.x + (it.frame.x - was.x) * by, y: box.y + (it.frame.y - was.y) * by, s: (it.frame.s ?? 1) * by };
+			this.ctx.data.node(it.node).set({ strokes: it.strokes });
+			this.placeCarrier(it.node, this.ctx.data.node(it.node).get(), frame, f, { dx: 0, dy: 0, f: 1 });
+		}
+	}
+
+	/** A card made well zoomed in, before the first nested frame: the board's whole numbers would lose its size, so it is kept in a frame too. */
+	private static tooSmall(w: number, h: number): boolean {
+		return Math.min(w, h) < 16;
 	}
 
 	/** A card's box in frame `f` ("" = the board), exact when the card was placed deep. */
@@ -839,12 +876,12 @@ export class InfinitePaper {
 	}
 
 	/** A card just made at a point of the view (camera frame): placed exactly there when the view is deep. */
-	private pinNew(n: CanvasNodeLike, local: { x: number; y: number }, center = true): void {
+	private pinNew(n: CanvasNodeLike, local: { x: number; y: number }, width: number, height: number, center = true): void {
 		const f = this.cam.f ?? "";
-		if (!f) return;
+		if (!f && !InfinitePaper.tooSmall(width, height)) return;
 		const k = scaleBetween("", f);
-		const w = n.width * k;
-		const h = n.height * k;
+		const w = width * k;
+		const h = height * k;
 		this.storeCard(n, f, { x: center ? local.x - w / 2 : local.x, y: center ? local.y - h / 2 : local.y, w, h });
 	}
 
@@ -1216,7 +1253,7 @@ export class InfinitePaper {
 	state(): PaperState {
 		const pages: Record<string, PaperCamera> = {};
 		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
-		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.sheetCams.size ? { sheets: Object.fromEntries(this.sheetCams) } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.sheetCams.size ? { sheets: Object.fromEntries(this.sheetCams) } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}), ...(this.handMapOn ? { handMap: true } : {}) };
 	}
 
 	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
@@ -1425,6 +1462,7 @@ export class InfinitePaper {
 		item("schema", false, () => {
 			button("network", t("schema.mode"), () => {
 				this.schemaOn = !this.schemaOn;
+				if (this.schemaOn) this.handMapOn = false;
 				if (!this.schemaOn) {
 					this.schema.setPen(null);
 					this.schema.select(null);
@@ -1438,6 +1476,8 @@ export class InfinitePaper {
 			}, this.schemaOn);
 			// Its tools are on the schema bar at the top (15 Dec 21:00: not in the bottom bar).
 		});
+		// Mind maps by hand: what the pen draws becomes cards and connectors.
+		if (inkHost.api && !this.locked) item("handmap", false, () => button("workflow", t("infinitePaper.handMap"), () => this.setHandMap(!this.handMapOn), this.handMapOn));
 		// Sheets of paper: turn them (the last "next" adds one), and the page format.
 		item("sheets", false, () => {
 		this.sheetLabel = null;
@@ -3200,11 +3240,11 @@ export class InfinitePaper {
 			if (made && source) copyCardStyle(this.ctx, source, made, true, true);
 			// Deep in the paper: exactly where it was let go, in the view's frame.
 			const f = this.cam.f ?? "";
-			if (made && f) {
+			if (made && (f || InfinitePaper.tooSmall(width, height))) {
 				const p = this.toLocal(clientX, clientY);
 				const kf = scaleBetween("", f);
-				const w = made.width * kf;
-				const h = made.height * kf;
+				const w = width * kf;
+				const h = height * kf;
 				this.storeCard(made, f, { x: toSide === "left" ? p.x : toSide === "right" ? p.x - w : p.x - w / 2, y: toSide === "top" ? p.y : toSide === "bottom" ? p.y - h : p.y - h / 2, w, h });
 			}
 		});
@@ -3296,6 +3336,13 @@ export class InfinitePaper {
 				const b = boxIn(c.f ?? "", { x: c.x, y: c.y, width: c.w, height: c.h }, f);
 				Object.assign(c, { x: b.x, y: b.y, w: b.width, h: b.height, f });
 			}
+		}
+		// The handwriting on the cards dragged is seen going along.
+		if (press.drag?.length && !press.inkWith) {
+			press.inkWith = true;
+			const ids = new Set(press.drag.map((c) => c.id));
+			const held = new Set(press.ink?.map((it) => it.c.id));
+			press.ink = [...(press.ink ?? []), ...this.native.carriers.filter((c) => !held.has(c.id) && ids.has(this.anchorOfInk(c.id) ?? "")).map((c) => ({ c, dx: 0, dy: 0 }))];
 		}
 		for (const c of press.drag ?? []) {
 			if (c.f) {
@@ -4399,11 +4446,58 @@ export class InfinitePaper {
 	setSchemaOn(on: boolean): void {
 		if (this.schemaOn === on) return;
 		this.schemaOn = on;
+		if (on) this.handMapOn = false;
 		this.host.moved(this.state());
 		if (!on) this.schema.setPen(null);
 		this.renderBar();
 		this.selSig = "\u0000";
 		this.draw();
+	}
+
+	/** Mind map mode on or off; it starts with the pen in hand. */
+	setHandMap(on: boolean): void {
+		if (this.handMapOn === on || this.locked) return;
+		this.handMapOn = on;
+		this.handMap.reset();
+		if (on) {
+			if (this.schemaOn) this.setSchemaOn(false);
+			if (!this.inking) this.toggleInk();
+			new Notice(this.ctx.t("infinitePaper.handMap.hint"));
+		}
+		this.host.moved(this.state());
+		this.renderBar();
+	}
+
+	isHandMap(): boolean {
+		return this.handMapOn;
+	}
+
+	private handMapHost(): ConstructorParameters<typeof HandMap>[0] {
+		return {
+			ctx: this.ctx,
+			canvas: this.canvas,
+			ready: () => this.handMapOn && !this.locked && !this.inside && !this.destroyed,
+			cards: () => {
+				if (this.modelDirty) this.build();
+				this.localize();
+				return this.cards.filter((c) => !c.group && !c.link).map((c) => ({ id: c.id, x: c.x, y: c.y, w: c.w, h: c.h }));
+			},
+			drawings: () => {
+				if (this.modelDirty) this.build();
+				this.localize();
+				return this.carriers;
+			},
+			unit: () => 1 / this.cam.z,
+			cardScale: () => inkBucket(InfinitePaper.zoomIn(this.cam, "")),
+			newSize: () => this.newSize(),
+			board: () => scaleBetween(this.cam.f ?? "", ""),
+			place: (n, b) => this.storeCard(n, this.cam.f ?? "", b),
+			split: (id, ids) => this.splitCarrier(id, ids),
+			changed: () => {
+				this.boardChanged();
+				this.request();
+			},
+		};
 	}
 
 	isSchemaOn(): boolean {
@@ -6097,7 +6191,7 @@ export class InfinitePaper {
 		mutate(this.ctx, this.canvas, () => {
 			this.canvas.importData({ nodes: [{ id, type: "text", text: "", x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
 			const made = this.canvas.nodes.get(id);
-			if (made) this.pinNew(made, local);
+			if (made) this.pinNew(made, local, width, height);
 		});
 		this.sel = new Set([id]);
 		this.boardChanged();
@@ -6135,7 +6229,7 @@ export class InfinitePaper {
 			mutate(this.ctx, this.canvas, () => {
 				this.canvas.importData({ nodes: [{ id, type: "text", text, x: round(at.x - width / 2), y: round(at.y - height / 2), width, height, ...(k < 1 ? { "x-opc": { v: 1, cardScale: k } } : {}) } as never], edges: [] }, false);
 				const made = this.canvas.nodes.get(id);
-				if (made) this.pinNew(made, local);
+				if (made) this.pinNew(made, local, width, height);
 			});
 			this.boardChanged();
 		}).open();
@@ -6976,7 +7070,17 @@ export class InfinitePaper {
 	}
 
 	/** A stroke landed: drawn from inside a card, its drawing belongs to that card's own paper. */
-	strokeAdded(carrier: CanvasNodeLike): void {
+	strokeAdded(carrier: CanvasNodeLike, stroke = ""): void {
+		if (this.handMapOn && stroke) {
+			this.handMap.stroke(carrier.id, stroke);
+			this.el.win.setTimeout(() => {
+				try {
+					if (!this.destroyed) this.handMap.read();
+				} catch (e) {
+					logError("infinite-paper: map by hand", e);
+				}
+			}, 30);
+		}
 		const id = this.inside?.id;
 		if (!id || !this.canvas.nodes.has(id) || this.ctx.data.node(carrier).get().kind !== "ink") return;
 		const extra = this.ctx.data.node(carrier).get();

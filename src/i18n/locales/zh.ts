@@ -1451,6 +1451,8 @@ export const zh: Record<I18nKey, string> = {
 	"infinitePaper.card.leave": "离开卡片（回到整张纸）",
 	"infinitePaper.inner.back": "返回 {name}",
 	"infinitePaper.note.add": "为这段手写添加注释",
+	"infinitePaper.handMap": "手绘思维导图",
+	"infinitePaper.handMap.hint": "在手写内容周围画一个矩形，它就会变成卡片；从一张卡片画箭头到另一张即可连接。再次点按按钮恢复普通绘图。",
 	"infinitePaper.note.place": "便签",
 	"infinitePaper.note.here": "在此放便签",
 	"infinitePaper.note.hint": "点按要放便签的位置。",

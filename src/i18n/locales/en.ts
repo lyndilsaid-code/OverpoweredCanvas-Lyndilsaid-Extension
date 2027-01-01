@@ -1453,6 +1453,8 @@ export const en = {
 	"infinitePaper.card.leave": "Leave the card (back to the whole paper)",
 	"infinitePaper.inner.back": "Back to {name}",
 	"infinitePaper.note.add": "Add a note to this handwriting",
+	"infinitePaper.handMap": "Mind map by hand",
+	"infinitePaper.handMap.hint": "Draw a rectangle round some handwriting to make it a card, and an arrow from card to card to connect them. Tap the button again for plain drawing.",
 	"infinitePaper.note.place": "Sticky note",
 	"infinitePaper.note.here": "Sticky note here",
 	"infinitePaper.note.hint": "Tap where the note goes.",

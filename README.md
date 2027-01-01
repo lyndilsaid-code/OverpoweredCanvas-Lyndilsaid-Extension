@@ -595,6 +595,13 @@ your font and color; two taps of a finger do it when the handwriting looks like 
 from words, numbers or formulas written in rows and columns, with or without lines drawn between them. Everything is read on the device,
 in Obsidian too, without internet. **Correct the formula** edits it as in LaTeX with a preview; **Back to my handwriting** undoes it.
 
+**Mind maps drawn by hand** (Lyndilsaid Extension, in the Infinite paper) — with **Mind map by hand** on in the paper's bar, a
+rectangle drawn round handwriting makes it a real card with the writing inside, still editable; an empty rectangle is an empty card
+to write in. A line or an arrow from one card to another becomes a connector (the card it reaches is the child), and an arrow with its head
+that ends on empty paper makes a new connected card there. Rectangles and arrows may be drawn in more than one stroke, at any zoom.
+The cards stay where you drew them and are those of any mind map: move them, fold them, lay them out when you want. Undo gives the drawn
+strokes back; with the button off, rectangles and arrows are plain drawings.
+
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**

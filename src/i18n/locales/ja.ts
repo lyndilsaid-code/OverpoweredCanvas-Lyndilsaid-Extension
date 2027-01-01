@@ -1451,6 +1451,8 @@ export const ja: Record<I18nKey, string> = {
 	"infinitePaper.card.leave": "カードから出る（紙全体に戻る）",
 	"infinitePaper.inner.back": "{name} に戻る",
 	"infinitePaper.note.add": "この手書きにメモを付ける",
+	"infinitePaper.handMap": "手書きマインドマップ",
+	"infinitePaper.handMap.hint": "手書きを四角で囲むとカードになり、カードからカードへ矢印を描くとつながります。普通の描画に戻すにはもう一度ボタンをタップします。",
 	"infinitePaper.note.place": "付箋メモ",
 	"infinitePaper.note.here": "ここに付箋メモ",
 	"infinitePaper.note.hint": "メモを置く場所をタップしてください。",
