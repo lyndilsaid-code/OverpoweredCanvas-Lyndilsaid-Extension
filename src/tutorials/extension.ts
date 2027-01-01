@@ -971,6 +971,14 @@ const infinitePaper: TutorialDefinition = {
 				if (p && r) p.stickyAt(r.left + r.width * 0.6, r.top + r.height * 0.4);
 			},
 		},
+		{
+			title: "tut.ipaper.graph.title",
+			body: "tut.ipaper.graph.body",
+			task: "tut.ipaper.graph.task",
+			touch: "tut.ipaper.graph.touch",
+			check: () => !!document.querySelector(".opc-graph"),
+			demo: (rt) => void rt.command("note-graph:open-note-graph"),
+		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };

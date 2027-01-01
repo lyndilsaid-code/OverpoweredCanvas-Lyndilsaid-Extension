@@ -64,7 +64,7 @@ export interface InkSurface {
 	/** The private page new ink goes on where the pen is now ("": the board's cards), see pages/api.ts; ink of other places is left alone. */
 	page?(): string;
 	/** Attaches a note to lassoed strokes (their ids; `mid`: their middle on the board). */
-	annotate?(strokes: Set<string>, mid: InkPoint2): void;
+	annotate?(strokes: Set<string>, mid: InkPoint2, link?: boolean): void;
 	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
 	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */

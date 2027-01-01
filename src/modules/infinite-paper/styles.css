@@ -1002,3 +1002,20 @@ body.opc-mod-infinite-paper .canvas-wrapper.opc-note-writing > :is(.canvas-contr
 body.opc-mod-infinite-paper .canvas-wrapper.opc-note-open .opc-pages-bar {
 	display: none;
 }
+/* A cloud that leads to another note, with the note's name beside it. */
+body.opc-mod-infinite-paper .opc-note-name {
+	position: absolute;
+	inset-inline-start: calc(100% + 4px);
+	max-width: 220px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui-medium);
+	color: var(--text-normal);
+	text-decoration: underline;
+}
+.opc-note-choice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}

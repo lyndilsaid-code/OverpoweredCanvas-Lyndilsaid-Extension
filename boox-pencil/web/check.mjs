@@ -194,7 +194,7 @@ await step("under the Boox's ink a stroke changes nothing on the page; a button 
 	}).join());
 	const before = await look();
 	await pen([[300, 600], [380, 640], [420, 610]]);
-	await pen([[300, 680], [380, 700], [420, 690]]);
+	await pen([[300, 500], [380, 520], [420, 510]]);
 	await page.waitForTimeout(500);
 	const during = await look();
 	const changes = await page.evaluate(() => (window.watcher.disconnect(), window.changes));
@@ -365,6 +365,38 @@ await step("a sticky note where the paper is tapped; moved, and deleted with its
 	const left = (await noteData()).length;
 	if (shots) await page.screenshot({ path: join(shots, "note-ring.png") });
 	return open === 1 && near < 4 && moved < 4 && !still && pages === 2 && left === 1 && d["x-opc"].pages.length === 1 ? "" : JSON.stringify({ open, near, moved, still, pages, left, now: d["x-opc"].pages });
+});
+await step("a link to another sheet: new one made, followed, back again; the graph joins them", async () => {
+	await page.evaluate(() => window.paperOf().stickyAt(700, 420, true));
+	await page.locator(".prompt-input").fill("Cuore");
+	await page.locator(".suggestion-item", { hasText: "Cuore" }).last().click();
+	await page.waitForTimeout(300);
+	const cloud = page.locator(".opc-note-cloud.is-link").first();
+	const label = (await cloud.textContent()).trim();
+	await cloud.click();
+	await page.waitForTimeout(500);
+	const there = await page.locator(".app-name").textContent();
+	await page.locator(".app-bar [aria-label]").first().click();
+	await page.waitForTimeout(500);
+	const back = await page.locator(".app-name").textContent();
+	const graphs = [];
+	await press("Graph of notes");
+	await page.waitForTimeout(700);
+	for (const deep of [false, true]) {
+		if (deep) await page.locator('.opc-graph [aria-label="Three dimensions"]').click();
+		await page.waitForTimeout(700);
+		graphs.push(await page.locator(".opc-graph-list button").count());
+		if (shots) await page.screenshot({ path: join(shots, deep ? "graph-3d.png" : "graph.png") });
+	}
+	await page.locator('.opc-graph [aria-label="Three dimensions"]').click();
+	await page.locator(".opc-graph-list button").first().click();
+	const other = await page.locator(".opc-graph-head strong").textContent();
+	await page.locator(".opc-graph .modal-close-button").click();
+	await page.locator(".opc-note-cloud.is-link").first().click({ button: "right" });
+	await page.locator(".menu-item", { hasText: "Delete the link" }).click();
+	await page.waitForTimeout(300);
+	const left = await page.locator(".opc-note-cloud.is-link").count();
+	return label === "Cuore" && there === "Cuore" && back !== "Cuore" && graphs.join() === "1,1" && other === "Cuore" && !left ? "" : JSON.stringify({ label, there, back, graphs, other, left });
 });
 await step("very deep zoom keeps drawing", async () => {
 	await page.mouse.click(600, 600);

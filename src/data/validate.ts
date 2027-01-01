@@ -385,7 +385,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	innerOf: str,
 	paperCard: bool,
 	// A sticky note with nothing set yet is an empty record: still a note.
-	inkNote: orEmpty(objectOf<InkNote>({ ink: arrayOf(nonEmptyStr), ring: bool, text: str, paper: oneOf(PAPER_PATTERNS) })),
+	inkNote: orEmpty(objectOf<InkNote>({ link: bool, ink: arrayOf(nonEmptyStr), ring: bool, text: str, paper: oneOf(PAPER_PATTERNS) })),
 	ghostOf: str,
 	motherCopy: bool,
 	cardPattern: oneOf(PAPER_PATTERNS),

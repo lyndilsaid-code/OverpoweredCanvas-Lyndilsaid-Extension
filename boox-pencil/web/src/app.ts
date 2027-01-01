@@ -25,6 +25,9 @@ import { infinitePaperModule } from "../../../src/modules/infinite-paper";
 import { infinitePaperHost } from "../../../src/modules/infinite-paper/api";
 import { lassoModule } from "../../../src/modules/lasso";
 import { nodeBordersModule } from "../../../src/modules/node-borders";
+import { noteGraphModule } from "../../../src/modules/note-graph";
+import { noteGraphHost } from "../../../src/modules/note-graph/api";
+import { renameLinks } from "../../../src/modules/note-graph/logic";
 import { pagesModule } from "../../../src/modules/pages";
 import { paperModule } from "../../../src/modules/paper";
 import { sanitizeSettings } from "../../../src/settings/settings";
@@ -37,7 +40,7 @@ import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsi
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
-const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule] as unknown as AnyModule[];
+const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule] as unknown as AnyModule[];
 
 const app = new App();
 const obsidianApp = app as unknown as import("obsidian").App;
@@ -137,7 +140,29 @@ function openSheet(file: AppFile): boolean {
 	return true;
 }
 
+/** The sheets a link or the graph left behind: the arrow goes back to them, last one first. */
+let trail: AppFile[] = [];
+
+/** From a sheet to another one (a link, the graph). */
+function goTo(file: AppFile): void {
+	const was = view.file;
+	if (was === file) return;
+	if (was) {
+		view.leave();
+		trail.push(was);
+	}
+	openSheet(file);
+}
+
+function goBack(): void {
+	const last = trail.pop();
+	if (!last || !files.all().includes(last)) return goHome();
+	view.leave();
+	openSheet(last);
+}
+
 function goHome(): void {
+	trail = [];
 	view.leave();
 	app.workspace.closeDrawer();
 	document.body.removeClass("is-sheet");
@@ -156,7 +181,7 @@ function drawBar(): void {
 	bar.empty();
 	const file = view.file;
 	if (!file) return;
-	button(bar, "arrow-left", say("back"), goHome);
+	button(bar, "arrow-left", trail.length ? say("backTo", { name: trail[trail.length - 1]!.basename }) : say("back"), goBack);
 	bar.createDiv({ cls: "app-name", text: file.basename });
 	button(bar, "send", say("send"), (el) => exchangeMenu(file, el));
 }
@@ -169,6 +194,7 @@ function drawHome(): void {
 	const row = homeEl.createDiv({ cls: "app-actions" });
 	button(row, "file-plus-2", say("new"), () => openSheet(files.create(say("sheet"), JSON.stringify({ nodes: [], edges: [], "x-opc": { v: 1, paperView: true } }))), say("new")).addClass("mod-cta");
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
+	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
 	const all = files.all();
 	if (!all.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
 	for (const file of all) {
@@ -249,7 +275,11 @@ function rename(file: AppFile): void {
 	input.value = file.basename;
 	const done = () => {
 		m.close();
-		if (input.value.trim() && input.value.trim() !== file.basename) files.change(file, { name: files.free(input.value) });
+		if (input.value.trim() && input.value.trim() !== file.basename) {
+			const old = file.basename;
+			files.change(file, { name: files.free(input.value) });
+			renamed(old, file.basename);
+		}
 		drawHome();
 	};
 	input.addEventListener("keydown", (e) => e.key === "Enter" && done());
@@ -257,6 +287,27 @@ function rename(file: AppFile): void {
 	m.open();
 	input.focus();
 	input.select();
+}
+
+/** The other sheets' links to a renamed one follow it, as in Obsidian. */
+function renamed(from: string, to: string): void {
+	for (const f of files.all()) {
+		const text = files.read(f);
+		if (!text.includes(`[[${from}`)) continue;
+		try {
+			const data = JSON.parse(text) as { nodes?: { text?: unknown }[] };
+			let any = false;
+			for (const n of data.nodes ?? []) {
+				if (typeof n.text !== "string") continue;
+				const next = renameLinks(renameLinks(n.text, from, to), `${from}.canvas`, `${to}.canvas`);
+				any ||= next !== n.text;
+				n.text = next;
+			}
+			if (any) files.write(f, JSON.stringify(data, null, "\t"));
+		} catch (e) {
+			console.error(e);
+		}
+	}
 }
 
 // ---- the exchange with Obsidian
@@ -502,12 +553,25 @@ async function start(): Promise<void> {
 	leaf.containerEl.replaceChildren(view.containerEl);
 	view.load();
 	app.workspace.main = leaf;
-	app.workspace.openLink = (name) => new Notice(say("elsewhere", { name }));
+	app.workspace.openLink = (name) => {
+		const file = files.get(name);
+		if (file) goTo(file);
+		else new Notice(say("elsewhere", { name }));
+	};
 	window.addEventListener("keydown", (e) => {
 		if (view.file && !(e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]")) view.scope?.run(e);
 	});
 	document.addEventListener("visibilitychange", () => document.hidden && void view.save());
 	const modules = await startModules();
+	// The graph reads the sheets as they are kept: the open one is written first.
+	const graph = noteGraphHost.api;
+	if (graph) {
+		const open = graph.open;
+		graph.open = (path) => {
+			if (view.file) void view.save();
+			open(path);
+		};
+	}
 	watchSurfaces();
 	const canvas = () => (view.file ? (view.canvas as unknown as CanvasLike) : null);
 	watchPauses();

@@ -544,6 +544,8 @@ export interface InkNote {
 	text?: string;
 	/** The ruling of its own paper. */
 	paper?: PaperPattern;
+	/** No note of its own: a link to another note of the vault, the one in the card's text ("[[Name]]"). */
+	link?: boolean;
 }
 
 export interface OpcNode {

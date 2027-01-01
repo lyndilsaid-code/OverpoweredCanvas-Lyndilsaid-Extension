@@ -3,6 +3,7 @@ import { autoEdgesModule } from "./auto-edges";
 import { canvasMetadataModule } from "./canvas-metadata";
 import { canvasPropertiesModule } from "./canvas-properties";
 import { canvasSearchModule } from "./canvas-search";
+import { noteGraphModule } from "./note-graph";
 import { canvasCommandsModule } from "./canvas-commands";
 import { collapsibleGroupsModule } from "./collapsible-groups";
 import { encapsulateModule } from "./encapsulate";
@@ -114,6 +115,7 @@ export const MODULES: readonly AnyModule[] = [
 	autoLinkModule,
 	nodeLinksModule,
 	canvasSearchModule,
+	noteGraphModule,
 	readonlyPlusModule,
 	imageExportModule,
 	canvasCommandsModule,

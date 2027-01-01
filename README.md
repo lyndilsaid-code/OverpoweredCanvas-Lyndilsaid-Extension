@@ -558,6 +558,12 @@ same pens and zoom and a choice of squares, lines or dots, and a **text** sectio
 lists). The window can be made larger by its corner or fill the page; its arrow closes it and you are back at the same
 place and zoom. Hold a cloud (or right-click it) for the ring, the name and **Delete the note**.
 
+**Links between notes and their graph** (Lyndilsaid Extension) — in the Infinite paper hold a finger and choose **Link to another
+note here**, or circle handwriting with the lasso and press **Link this handwriting to another note**: choose the note (or type the
+name of a new one) and a sign stays there; a tap on it goes to that note. **Graph of notes** (command, and a button of the paper's
+bar) draws every note and canvas of the vault, flat or in three dimensions: full lines are links, dashed ones join a note to another whose title it says,
+even with no link. Tap a note for its connections and **Open**; show only what is around the current note, or find one by name.
+
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**

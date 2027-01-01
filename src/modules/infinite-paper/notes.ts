@@ -13,9 +13,10 @@ import type { InkNote, PaperPattern, Stroke } from "../../data/schema";
 import type { I18nKey } from "../../i18n";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { ModuleContext } from "../../core/module";
-import { capturePointer, mutate } from "../shared";
+import { capturePointer, mutate, randomId } from "../shared";
 import { pagesHost } from "../pages/api";
 import { NameModal } from "./marks";
+import { NotePicker } from "./note-picker";
 import { noteRing, windowBox, wrapLines, type Box } from "./note-shapes";
 
 /** What the notes need of the paper that shows them. */
@@ -87,7 +88,7 @@ export class PaperNotes {
 		this.resizer.observe(host.canvas.wrapperEl);
 	}
 
-	private t = (key: I18nKey, vars?: Record<string, string>) => this.host.ctx.t(key, vars);
+	private t = (key: I18nKey, vars?: Record<string, string | number>) => this.host.ctx.t(key, vars);
 
 	private noteOf(node: CanvasNodeLike | undefined): InkNote | undefined {
 		return node ? this.host.ctx.data.node(node).get().inkNote : undefined;
@@ -150,6 +151,39 @@ export class PaperNotes {
 		return made;
 	}
 
+	/** A link to another note of the vault, on these strokes or at a point: asks which one (or makes it). */
+	linkTo(at: { x: number; y: number }, ink?: Set<string>, pin?: (n: CanvasNodeLike) => void): void {
+		const { canvas, ctx } = this.host;
+		this.choose((text, name) => {
+			const id = randomId();
+			const k = this.host.unit();
+			const [width, height] = [200 * k, 44 * k];
+			const page = this.host.page();
+			const note: InkNote = { link: true, ...(ink?.size ? { ink: [...ink] } : {}) };
+			mutate(ctx, canvas, () => {
+				// Its round icon, 0.64 of the height, is centered on the point.
+				canvas.importData({ nodes: [{ id, type: "text", x: at.x - height * 0.32, y: at.y - height / 2, width, height, text, "x-opc": { v: 1, inkNote: note, ...(page ? { page } : {}) } } as never], edges: [] }, false);
+				const made = canvas.nodes.get(id);
+				if (made) pin?.(made);
+			});
+			this.host.changed();
+			new Notice(this.t("infinitePaper.noteLink.made", { name }));
+		});
+	}
+
+	private choose(done: (text: string, name: string) => void): void {
+		const { app, canvas } = this.host;
+		const own = canvas.view.file;
+		if (this.host.locked()) return;
+		new NotePicker(app, this.t, own?.path ?? "", (file) => done(`[[${app.metadataCache.fileToLinktext(file, own?.path ?? "", true)}]]`, file.basename)).open();
+	}
+
+	/** The note a link cloud leads to, as its card writes it. */
+	private target(node: CanvasNodeLike | undefined): { link: string; name: string } | null {
+		const link = /\[\[([^\]|#]+)/.exec(node?.text ?? "")?.[1]?.trim();
+		return link ? { link, name: (link.split("/").pop() ?? link).replace(/\.(canvas|md)$/, "") } : null;
+	}
+
 	// ---------- the clouds and the rings ----------
 
 	/** Draws the rings on `g` and puts each cloud in its place (`w`, `h`: the view). */
@@ -196,6 +230,7 @@ export class PaperNotes {
 			seen.add(node.id);
 			const el = this.clouds.get(node.id) ?? this.cloud(node.id);
 			el.toggleClass("has-text", !!note.text?.trim());
+			if (note.link) this.nameLink(el, node, !ink);
 			el.setCssStyles({ width: `${size}px`, height: `${size}px`, transform: `translate(${Math.round(x - size / 2)}px, ${Math.round(y - size / 2)}px)` });
 		}
 		for (const [id, el] of this.clouds)
@@ -236,6 +271,18 @@ export class PaperNotes {
 			}
 		}
 		return out;
+	}
+
+	/** A link's cloud says where it leads: in its label, and beside it when no handwriting does. */
+	private nameLink(el: HTMLElement, node: CanvasNodeLike, shown: boolean): void {
+		const name = this.target(node)?.name ?? "";
+		const sig = `${shown ? "+" : ""}${name}`;
+		if (el.dataset.name === sig) return;
+		el.dataset.name = sig;
+		el.setAttribute("aria-label", this.t("infinitePaper.noteLink.open", { name }));
+		el.addClass("is-link");
+		setIcon(el, "file-symlink");
+		if (shown) el.createSpan({ cls: "opc-note-name", text: name });
 	}
 
 	private cloud(id: string): HTMLElement {
@@ -305,7 +352,8 @@ export class PaperNotes {
 		const note = this.noteOf(this.host.canvas.nodes.get(id));
 		if (!note) return;
 		const menu = new Menu();
-		menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.open")).setIcon("message-circle").onClick(() => this.open(id)));
+		const to = note.link ? this.target(this.host.canvas.nodes.get(id)) : null;
+		menu.addItem((i) => i.setTitle(to ? this.t("infinitePaper.noteLink.open", { name: to.name }) : this.t("infinitePaper.note.open")).setIcon(to ? "file-symlink" : "message-circle").onClick(() => this.open(id)));
 		if (!this.host.locked()) this.settingsItems(menu, id, note);
 		menu.showAtPosition({ x, y });
 	}
@@ -313,9 +361,15 @@ export class PaperNotes {
 	/** The ring, the name, delete: in the cloud's menu and the window's settings. */
 	private settingsItems(menu: Menu, id: string, note: InkNote): void {
 		if (note.ink) menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.ring")).setIcon("circle-dashed").setChecked(note.ring !== false).onClick(() => this.change(id, { ring: note.ring === false ? undefined : false })));
-		menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.rename")).setIcon("pencil").onClick(() => this.rename(id)));
+		if (note.link) menu.addItem((i) => i.setTitle(this.t("infinitePaper.noteLink.change")).setIcon("pencil").onClick(() => this.choose((text) => {
+			const node = this.host.canvas.nodes.get(id);
+			if (!node) return;
+			mutate(this.host.ctx, this.host.canvas, () => node.setData({ ...node.getData(), text } as never));
+			this.host.changed();
+		})));
+		else menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.rename")).setIcon("pencil").onClick(() => this.rename(id)));
 		menu.addSeparator();
-		menu.addItem((i) => i.setTitle(this.t("infinitePaper.note.delete")).setIcon("trash-2").setWarning(true).onClick(() => this.remove(id)));
+		menu.addItem((i) => i.setTitle(this.t(note.link ? "infinitePaper.noteLink.delete" : "infinitePaper.note.delete")).setIcon("trash-2").setWarning(true).onClick(() => this.remove(id)));
 	}
 
 	private change(id: string, patch: Partial<InkNote>): void {
@@ -352,6 +406,7 @@ export class PaperNotes {
 	private remove(id: string): void {
 		const { canvas, ctx } = this.host;
 		const at = this.pageOf(id);
+		const link = !!this.noteOf(canvas.nodes.get(id))?.link;
 		if (this.openId === id) this.close(true);
 		mutate(ctx, canvas, () => {
 			const root = ctx.data.root(canvas);
@@ -365,7 +420,7 @@ export class PaperNotes {
 			if (gone.size) root.set({ pages: all.filter((p) => !gone.has(p.id)) });
 		});
 		this.host.changed();
-		new Notice(this.t("infinitePaper.note.deleted"));
+		new Notice(this.t(link ? "infinitePaper.noteLink.deleted" : "infinitePaper.note.deleted"));
 	}
 
 	// ---------- the window ----------
@@ -381,6 +436,12 @@ export class PaperNotes {
 
 	/** Opens a note: its paper in a window over a picture of the page it is on. */
 	open(id: string): void {
+		const node = this.host.canvas.nodes.get(id);
+		if (this.noteOf(node)?.link) {
+			const to = this.target(node);
+			if (to) void this.host.app.workspace.openLinkText(to.link, this.host.canvas.view.file?.path ?? "", "tab");
+			return;
+		}
 		const pages = pagesHost.api;
 		const at = this.pageOf(id);
 		if (!pages || !at) return;

@@ -25,6 +25,7 @@ import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
 import { PaperNotes } from "./notes";
+import { noteGraphHost } from "../note-graph/api";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -1458,6 +1459,7 @@ export class InfinitePaper {
 					}, this.placingNote),
 				);
 			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
+			if (noteGraphHost.api) item("graph", false, () => button("waypoints", t("noteGraph.command"), () => noteGraphHost.api?.open(this.canvas.view.file?.path)));
 			if (pages.pages(this.canvas).length > 1) item("allPages", false, () => button("network", t(this.allPages ? "infinitePaper.allPages.on" : "infinitePaper.allPages"), () => this.toggleAllPages(), this.allPages));
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
 			if (info && !this.notes.noteOfPage(this.page)) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
@@ -2365,6 +2367,7 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.note.here")).setIcon("message-circle-plus").onClick(() => this.stickyAt(clientX, clientY)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.noteLink.here")).setIcon("file-symlink").onClick(() => this.stickyAt(clientX, clientY, true)));
 		}
 		if (this.sheets.length) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.turnSheet(1)));
@@ -5658,6 +5661,7 @@ export class InfinitePaper {
 			});
 		}
 		if (ink.length && pagesHost.api) button("message-circle-plus", t("infinitePaper.note.add"), () => this.annotateSelection());
+		if (ink.length) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.annotateSelection(true));
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
@@ -6048,7 +6052,7 @@ export class InfinitePaper {
 	}
 
 	/** A note on the lassoed strokes. */
-	annotateSelection(): void {
+	annotateSelection(link = false): void {
 		const ids = new Set<string>();
 		for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
 		const box = this.inkSelBox();
@@ -6057,18 +6061,22 @@ export class InfinitePaper {
 		const mid = this.toBoard(box.x + box.w / 2 + r.left, box.y + box.h / 2 + r.top);
 		this.select([]);
 		if (this.lassoOn) this.toggleLasso();
-		this.notes.annotate(ids, mid);
+		if (link) this.notes.linkTo(mid, ids);
+		else this.notes.annotate(ids, mid);
 	}
 
 	/** A sticky note where the screen was tapped. */
-	stickyAt(clientX: number, clientY: number): void {
+	stickyAt(clientX: number, clientY: number, link = false): void {
 		const local = this.toLocal(clientX, clientY);
-		this.notes.stick(this.toBoard(clientX, clientY), (n) => {
+		const pin = (n: CanvasNodeLike) => {
 			const f = this.cam.f ?? "";
 			if (!f) return;
 			const k = scaleBetween("", f);
 			this.storeCard(n, f, { x: local.x - n.height * k * 0.32, y: local.y - (n.height * k) / 2, w: n.width * k, h: n.height * k });
-		});
+		};
+		const at = this.toBoard(clientX, clientY);
+		if (link) this.notes.linkTo(at, undefined, pin);
+		else this.notes.stick(at, pin);
 	}
 
 	// ---------- cards that hold an infinite paper of their own ----------
@@ -6769,7 +6777,7 @@ export class InfinitePaper {
 				}),
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
-			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }) => void this.notes.annotate(ids, mid) } : {}),
+			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }, link?: boolean) => void (link ? this.notes.linkTo(mid, ids) : this.notes.annotate(ids, mid)) } : {}),
 			// Inside a card: what is drawn is that card's own (it moves with it).
 			card: () => this.inside?.id ?? null,
 		};

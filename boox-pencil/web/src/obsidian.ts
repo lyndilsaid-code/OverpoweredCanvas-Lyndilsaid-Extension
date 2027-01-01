@@ -860,6 +860,9 @@ export class WorkspaceLeaf {
 		this.view.load();
 		await (this.view as unknown as { onOpen(): Promise<void> }).onOpen();
 	}
+	openFile(file: AppFile): Promise<void> {
+		return this.app.workspace.openLinkText(file.path);
+	}
 	getViewState(): { type: string } {
 		return { type: this.view?.getViewType() ?? "empty" };
 	}

@@ -234,7 +234,7 @@ class InkSession {
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
-			...(surface.annotate ? { annotate: () => this.annotate() } : {}),
+			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
 		this.overlay.addEventListener("pointerdown", this.onDown);
@@ -934,14 +934,14 @@ class InkSession {
 	}
 
 	/** A note on the lassoed strokes, where the view has notes. */
-	private annotate(): void {
+	private annotate(link?: boolean): void {
 		const box = this.selectionBox();
 		if (!box || this.canvas.readonly) return;
 		const middle = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
 		const ids = new Set<string>();
 		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
 		this.clearSelection();
-		this.surface.annotate?.(ids, this.surface.space?.toBoard(middle) ?? middle);
+		this.surface.annotate?.(ids, this.surface.space?.toBoard(middle) ?? middle, link);
 	}
 
 	/**
