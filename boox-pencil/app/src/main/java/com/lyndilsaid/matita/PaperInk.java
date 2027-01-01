@@ -243,6 +243,9 @@ final class PaperInk {
 		});
 	}
 
+	/** The sheet moved with its view alone in a fast mode. */
+	private boolean movedCalm;
+
 	private final Runnable tidyOver = () -> {
 		tidyUntil = 0;
 		// It moves again: the next stop puts things back.
@@ -640,9 +643,6 @@ final class PaperInk {
 			calmMove();
 		});
 	}
-
-	/** The sheet moved with its view alone in a fast mode. */
-	private boolean movedCalm;
 
 	/** The sheet's own view follows the finger; the rest of the panel keeps its state. */
 	private void calmMove() {
