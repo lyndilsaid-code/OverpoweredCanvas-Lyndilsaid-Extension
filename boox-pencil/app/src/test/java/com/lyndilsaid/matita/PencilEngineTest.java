@@ -106,6 +106,53 @@ public class PencilEngineTest {
 		assertTrue(blackness(0.2f, s) == blackness(1, s));
 	}
 
+	/** Black points between x 150 and 250 of a line drawn `passes` times, without lifting the pen or with. */
+	private static int passes(int passes, boolean lift, float step) {
+		PencilEngine e = engine();
+		Stroke k = new Stroke(new PencilSettings(), false);
+		for (int n = 0; n < passes; n++) {
+			if (lift && n > 0) {
+				e.draw(k);
+				k = new Stroke(new PencilSettings(), false);
+			}
+			for (float x = 0; x <= 300; x += step) k.add(50 + (n % 2 == 0 ? x : 300 - x), 200, 0.4f, 0, 0);
+		}
+		e.draw(k);
+		int n = 0;
+		int[] out = page(e);
+		for (int y = 0; y < H; y++) for (int x = 150; x < 250; x++) if (out[y * W + x] == PencilEngine.INK) n++;
+		return n;
+	}
+
+	/** Going back over a line darkens it as much as lifting the pen and drawing it again. */
+	@Test
+	public void goingBackOverTheLineDarkensIt() {
+		int one = passes(1, false, 6);
+		int two = passes(2, false, 6);
+		int three = passes(3, false, 6);
+		assertTrue(one * 1.2 < two && two < three);
+		assertTrue(Math.abs(two - passes(2, true, 6)) <= two * 0.03);
+	}
+
+	/** Only coming back darkens: not going slowly, nor a hand that trembles on the spot. */
+	@Test
+	public void goingSlowlyDoesNotDarken() {
+		int fast = passes(1, false, 10);
+		assertTrue(Math.abs(fast - passes(1, false, 0.5f)) <= fast * 0.03);
+		PencilEngine e = engine();
+		Stroke k = new Stroke(new PencilSettings(), false);
+		k.add(200, 200, 0.4f, 0, 0);
+		e.draw(k);
+		int still = 0;
+		for (int c : page(e)) if (c == PencilEngine.INK) still++;
+		for (int i = 0; i < 200; i++) k.add(200 + (i % 2) * 0.6f, 200, 0.4f, 0, 0);
+		PencilEngine t = engine();
+		t.draw(k);
+		int trembling = 0;
+		for (int c : page(t)) if (c == PencilEngine.INK) trembling++;
+		assertTrue(still + " " + trembling, trembling <= still * 1.3 + 4);
+	}
+
 	@Test
 	public void drawsOffThePageWithoutFailing() {
 		PencilEngine e = engine();

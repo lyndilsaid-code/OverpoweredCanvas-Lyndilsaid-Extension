@@ -187,11 +187,18 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		public void written(long lag, long cost, boolean last) {
 			note(3, cost);
 			log.add(last, lag, cost);
+			if (lag >= STALL_MS) log.stall("tratto in ritardo di " + lag + " ms: " + late + ", scrittura " + cost + " ms");
+		}
+
+		@Override
+		public void steps(long[] micros) {
+			log.steps(micros);
 		}
 
 		@Override
 		public void taken(long lag) {
 			log.taken(lag);
+			if (lag >= STALL_MS) log.stall("schermo in ritardo: preso in carico dopo " + lag + " ms");
 		}
 	};
 
@@ -214,6 +221,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	}
 
 	volatile String frontError = "";
+
+	private static final long STALL_MS = 80;
+	/** Where the time of the last points went, for the log. */
+	private String late = "";
 
 	private void noteFront(long penTime, long sent, boolean last) {
 		long now = SystemClock.uptimeMillis();
@@ -485,6 +496,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			note(2, drawn - start);
 			if (owedSince == 0) owedSince = queued - (long) batch.get(0)[6];
 			owedLast |= show;
+			late = "consegna della penna " + (long) batch.get(0)[6] + " ms, attesa " + (start - queued) + " ms, disegno " + (drawn - start) + " ms, punti insieme " + batch.size();
 			owed.add(dirty);
 			payOwed();
 			return;

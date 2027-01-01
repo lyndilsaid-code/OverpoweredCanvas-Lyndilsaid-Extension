@@ -34,6 +34,10 @@ buffer. `Front` is the whole page on a buffer that stays on screen. `FrontPage` 
 (androidx.graphics, about 15 ms a piece on a Note Air 2), `DirectPage` + `cpp/direct_page.cpp` ("Diretta") with the processor.
 Of several pieces in one screen frame only the last one's damage area counts, so each names the unanswered ones again.
 
+Going back over a line darkens it without lifting the pen too (`PencilEngine`: a point left behind for
+more than a tip and a half starts a new pass). The direct page measures two kinds of memory when it
+opens and keeps the quicker one; the log has the steps of each write and every wait over 80 ms.
+
 **0.12: the panel is tidied up with the firmware off.** After a move (flashless, REGAL), on "Pulisci lo schermo" and when a
 sheet is closed (one full GC) `PaperInk.tidy` closes the raw drawing first and arms it again only when the panel is done:
 armed at once, the refresh stayed partial. The fast ink goes only after the page has drawn the same strokes

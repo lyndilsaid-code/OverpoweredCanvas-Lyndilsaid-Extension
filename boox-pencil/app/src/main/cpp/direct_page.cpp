@@ -8,7 +8,10 @@
 #include <android/surface_control.h>
 #include <jni.h>
 
+#include <unistd.h>
+
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -38,6 +41,10 @@ struct Page {
 	std::deque<Piece> open;
 	// For the log: pen to the moment Android took the picture, in ms.
 	std::vector<jlong> taken;
+	// The steps of the last write, in microseconds: lock, copy, unlock, send.
+	jlong steps[4] = {};
+	// How long the kinds of memory took for a small piece, for the log.
+	std::vector<jlong> tried;
 
 	~Page() {
 		if (layer) ASurfaceControl_release(layer);
@@ -60,6 +67,43 @@ void complete(void *context, ASurfaceTransactionStats *stats) {
 	if (sent->penTime > 0 && latch > 0 && sent->page->taken.size() < 512) sent->page->taken.push_back(latch / 1000000 - sent->penTime);
 }
 
+int64_t micros() {
+	return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The kind the processor reads and writes "often" goes through its cache, and some tablets then clean
+// the cache for the whole page at every piece; "rarely" has none. Which one costs less is measured.
+uint64_t writing(uint64_t usage) { return usage & AHARDWAREBUFFER_USAGE_CPU_WRITE_MASK; }
+
+AHardwareBuffer *make(int width, int height, uint64_t usage) {
+	AHardwareBuffer_Desc want = {};
+	want.width = width;
+	want.height = height;
+	want.layers = 1;
+	want.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+	want.usage = usage;
+	AHardwareBuffer *buffer = nullptr;
+	return AHardwareBuffer_allocate(&want, &buffer) == 0 ? buffer : nullptr;
+}
+
+// A small piece written nine times: the middle time in microseconds, -1 if it can't be written.
+int64_t measure(AHardwareBuffer *buffer, uint64_t usage) {
+	AHardwareBuffer_Desc got = {};
+	AHardwareBuffer_describe(buffer, &got);
+	std::vector<int64_t> times;
+	for (int i = 0; i < 9; i++) {
+		int64_t start = micros();
+		ARect area = { 0, 0, 48, 48 };
+		void *to = nullptr;
+		if (AHardwareBuffer_lock(buffer, writing(usage), -1, &area, &to) != 0) return -1;
+		for (int y = 0; y < 48; y++) std::memset(static_cast<uint32_t *>(to) + static_cast<size_t>(y) * got.stride, 255, 48 * 4);
+		if (AHardwareBuffer_unlock(buffer, nullptr) != 0) return -1;
+		times.push_back(micros() - start);
+	}
+	std::sort(times.begin(), times.end());
+	return times[times.size() / 2];
+}
+
 std::shared_ptr<Page> *of(jlong handle) { return reinterpret_cast<std::shared_ptr<Page> *>(handle); }
 
 }  // namespace
@@ -73,21 +117,25 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_open(JN
 	page->layer = ASurfaceControl_createFromWindow(window, "pencil");
 	ANativeWindow_release(window);
 	if (!page->layer) return 0;
-	const uint64_t base = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
 	const uint64_t overlay = 1ULL << 11, front = 1ULL << 32;
-	for (uint64_t usage : { base | overlay | front, base | overlay, base }) {
-		AHardwareBuffer_Desc want = {};
-		want.width = width;
-		want.height = height;
-		want.layers = 1;
-		want.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
-		want.usage = usage;
-		if (AHardwareBuffer_allocate(&want, &page->buffer) != 0) {
-			page->buffer = nullptr;
-			continue;
+	int64_t best = -1;
+	for (uint64_t cpu : { AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, AHARDWAREBUFFER_USAGE_CPU_WRITE_RARELY }) {
+		const uint64_t base = static_cast<uint64_t>(cpu) | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+		for (uint64_t usage : { base | overlay | front, base | overlay, base }) {
+			AHardwareBuffer *buffer = make(width, height, usage);
+			if (!buffer) continue;
+			int64_t cost = measure(buffer, usage);
+			page->tried.push_back(cost);
+			if (cost >= 0 && (best < 0 || cost < best)) {
+				if (page->buffer) AHardwareBuffer_release(page->buffer);
+				page->buffer = buffer;
+				page->usage = static_cast<int64_t>(usage);
+				best = cost;
+			} else {
+				AHardwareBuffer_release(buffer);
+			}
+			break;
 		}
-		page->usage = static_cast<int64_t>(usage);
-		break;
 	}
 	if (!page->buffer) return 0;
 	AHardwareBuffer_Desc got = {};
@@ -112,14 +160,23 @@ extern "C" JNIEXPORT jint JNICALL Java_com_lyndilsaid_matita_DirectPage_write(JN
 	if (AndroidBitmap_lockPixels(env, bitmap, &from) != 0) return 2;
 	void *to = nullptr;
 	ARect area = { l, t, r, b };
-	int bad = AHardwareBuffer_lock(page->buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, &area, &to);
+	// The screen waits for the memory to be ready if it must; the pen's thread does not.
+	int ready = -1;
+	int64_t t0 = micros(), t1 = t0, t2 = t0;
+	int bad = AHardwareBuffer_lock(page->buffer, writing(page->usage), -1, &area, &to);
+	t1 = t2 = micros();
 	if (bad == 0) {
 		for (int y = t; y < b; y++)
 			std::memcpy(static_cast<uint32_t *>(to) + static_cast<size_t>(y) * page->stride + l, static_cast<uint8_t *>(from) + static_cast<size_t>(y) * info.stride + l * 4, (r - l) * 4);
-		bad = AHardwareBuffer_unlock(page->buffer, nullptr);
+		t2 = micros();
+		bad = AHardwareBuffer_unlock(page->buffer, &ready);
 	}
 	AndroidBitmap_unlockPixels(env, bitmap);
-	if (bad != 0) return 3;
+	int64_t t3 = micros();
+	if (bad != 0) {
+		if (ready >= 0) ::close(ready);
+		return 3;
+	}
 
 	std::vector<ARect> damage;
 	int64_t number;
@@ -140,12 +197,29 @@ extern "C" JNIEXPORT jint JNICALL Java_com_lyndilsaid_matita_DirectPage_write(JN
 		ASurfaceTransaction_setBufferTransparency(send, page->layer, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
 		ASurfaceTransaction_setVisibility(send, page->layer, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
 	}
-	ASurfaceTransaction_setBuffer(send, page->layer, page->buffer, -1);
+	ASurfaceTransaction_setBuffer(send, page->layer, page->buffer, ready);
 	ASurfaceTransaction_setDamageRegion(send, page->layer, damage.data(), static_cast<uint32_t>(damage.size()));
 	ASurfaceTransaction_setOnComplete(send, new Sent{ page, number, penTime }, complete);
 	ASurfaceTransaction_apply(send);
 	ASurfaceTransaction_delete(send);
+	page->steps[0] = t1 - t0;
+	page->steps[1] = t2 - t1;
+	page->steps[2] = t3 - t2;
+	page->steps[3] = micros() - t3;
 	return 0;
+}
+
+static jlongArray numbers(JNIEnv *env, const jlong *from, size_t n) {
+	jlongArray out = env->NewLongArray(static_cast<jsize>(n));
+	if (out) env->SetLongArrayRegion(out, 0, static_cast<jsize>(n), from);
+	return out;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_lyndilsaid_matita_DirectPage_steps(JNIEnv *env, jclass, jlong handle) { return numbers(env, (*of(handle))->steps, 4); }
+
+extern "C" JNIEXPORT jlongArray JNICALL Java_com_lyndilsaid_matita_DirectPage_tried(JNIEnv *env, jclass, jlong handle) {
+	const auto &tried = (*of(handle))->tried;
+	return numbers(env, tried.data(), tried.size());
 }
 
 extern "C" JNIEXPORT jlongArray JNICALL Java_com_lyndilsaid_matita_DirectPage_taken(JNIEnv *env, jclass, jlong handle) {
@@ -154,9 +228,7 @@ extern "C" JNIEXPORT jlongArray JNICALL Java_com_lyndilsaid_matita_DirectPage_ta
 		std::lock_guard<std::mutex> hold((*of(handle))->lock);
 		times.swap((*of(handle))->taken);
 	}
-	jlongArray out = env->NewLongArray(static_cast<jsize>(times.size()));
-	if (out) env->SetLongArrayRegion(out, 0, static_cast<jsize>(times.size()), times.data());
-	return out;
+	return numbers(env, times.data(), times.size());
 }
 
 extern "C" JNIEXPORT jlong JNICALL Java_com_lyndilsaid_matita_DirectPage_usage(JNIEnv *, jclass, jlong handle) { return (*of(handle))->usage; }
