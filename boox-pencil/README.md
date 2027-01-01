@@ -29,6 +29,12 @@ ink shows on the panel.
 picture (`slowScreen.hold`, `ink-bridge.ts`) until a button, a move, a missed stroke or another tool needs it: a page
 frame at every pen-up was seen as a refresh.
 
+**0.16: our own pencil live on the sheets.** `PencilLayer` is a clear surface over the WebView holding only the strokes the
+page has not drawn yet; the grain starts at each stroke's first point (`PencilEngine.anchor`), so the page shows the very same
+points (`PencilLayer.draw`, through `onyx-pencil.ts`) wherever the sheet goes, and then the layer is cleared (`PaperInk.handOver`).
+The direct page keeps its memory open on real 64-bit ARM and sends the written lines out of the cache itself; an emulator
+cannot check that part. The emulator's checks run in four parts (`check-on-emulator.sh test|sheets|own-1|own-2`).
+
 **0.14: our own pencil, live, in "Matita di prova".** Drawing a piece takes 1 ms; `lockCanvas` waited about 45 ms for a free
 buffer. `Front` is the whole page on a buffer that stays on screen. `FrontPage` ("Nuovo") writes it with the graphics chip
 (androidx.graphics, about 15 ms a piece on a Note Air 2), `DirectPage` + `cpp/direct_page.cpp` ("Diretta") with the processor.
