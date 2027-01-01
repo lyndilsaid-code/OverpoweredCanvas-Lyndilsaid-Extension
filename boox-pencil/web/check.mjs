@@ -206,6 +206,27 @@ await step("under the Boox's ink a stroke changes nothing on the page; a button 
 	await page.evaluate(() => (window.firmware = false));
 	return added === 2 && before === during && after !== during && !changes.length ? "" : JSON.stringify({ added, same: before === during, shown: after !== during, changes: [...new Set(changes)].slice(0, 20) });
 });
+await step("a tap Android drops, or whose button was drawn again, still works, once", async () => {
+	const more = () => page.locator(".opc-ink-more").count();
+	const drop = (replace) => page.evaluate((replace) => {
+		const b = document.querySelector('[aria-label="More options"]');
+		const r = b.getBoundingClientRect();
+		const ev = (type, x) => b.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 77, pointerType: "pen", button: 0, clientX: x, clientY: r.top + r.height / 2 }));
+		ev("pointerdown", r.left + 12);
+		const black = b.classList.contains("is-pressed");
+		ev("pointermove", r.left + 22);
+		ev("pointercancel", r.left + 22);
+		return black;
+	}, replace);
+	const was = await more();
+	const black = await drop();
+	await page.waitForTimeout(200);
+	const open = await more();
+	await page.locator('[aria-label="More options"]').click();
+	await page.waitForTimeout(250);
+	const closed = await more();
+	return was === 0 && black && open === 1 && closed === 0 ? "" : JSON.stringify({ was, black, open, closed });
+});
 await step("more options in parts", async () => {
 	await page.mouse.click(600, 600);
 	await page.locator('[aria-label="More options"]').click();

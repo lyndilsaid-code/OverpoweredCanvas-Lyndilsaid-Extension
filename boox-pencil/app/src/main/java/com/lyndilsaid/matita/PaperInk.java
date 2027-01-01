@@ -50,8 +50,19 @@ final class PaperInk {
 	/** The panel tidies up what is left of old ink: nothing of the firmware may start before it is over. */
 	private static final long TIDY_MS = 350;
 	private static final long FULL_MS = 1100;
-	/** Time for the page to reach the panel before the firmware takes it again. */
-	private static final long SHOW_MS = 140;
+	/**
+	 * Time for the page to reach the panel before the firmware takes it again. Sooner, the panel never
+	 * shows what a button did, and the button seems dead (measured by others on black and white models).
+	 */
+	private static final long SHOW_MS = 300;
+	/** The sheet stopped: its last picture reaches the panel before the firmware takes it. */
+	private static final long SETTLE_MS = 180;
+	/** Nobody touches the tablet for this long: the panel may be cleaned without disturbing. */
+	private static final long IDLE_MS = 4000;
+	/** The pen over a bar for this long is about to tap it. */
+	private static final long AIM_MS = 60;
+	/** When the panel cleans itself: never, when nobody touches it, or after each move as until 0.16. */
+	static final int CLEAN_NEVER = 0, CLEAN_IDLE = 1, CLEAN_MOVES = 2;
 
 	private final Context context;
 	/** The page draws the strokes it left to the firmware. */
@@ -71,8 +82,13 @@ final class PaperInk {
 	private boolean ownOn;
 	/** The stroke under the pen is our pencil's. */
 	private boolean ownStroke;
-	/** The whole panel is in its fastest state for it. */
-	private boolean ownFast;
+	/** The firmware's reader is open, though it may rest. */
+	private boolean session;
+	private int cleaning;
+	/** Something may have left a shadow on the panel. */
+	private boolean stained;
+	private long aimedAt;
+	private int yields, resumed;
 	private int ownStrokes;
 	private TouchHelper helper;
 	private JSONObject state;
@@ -146,6 +162,7 @@ final class PaperInk {
 		pretending = force && !OnyxInk.isBoox();
 		boox = force || OnyxInk.isBoox();
 		hand = context.getSharedPreferences("ink", 0).getInt("hand", HandGuard.AUTO);
+		cleaning = context.getSharedPreferences("ink", 0).getInt("cleaning", CLEAN_IDLE);
 		guard = boox ? new HandGuard(context, log) : null;
 		// Pretending to be a Boox (the emulator) is not enough for Onyx's own code.
 		pencil = new PencilDraw(context, OnyxInk.isBoox(), log);
@@ -186,6 +203,7 @@ final class PaperInk {
 	 * itself and the refresh was only partial (0.11).
 	 */
 	private void tidy(boolean full) {
+		stained = false;
 		tidyUntil = SystemClock.uptimeMillis() + (full ? FULL_MS : TIDY_MS) + 300;
 		live = false;
 		if (full) tidiedFull++;
@@ -194,6 +212,7 @@ final class PaperInk {
 			// The pen came first, or the app went away.
 			if (tidyUntil == 0) return;
 			off();
+			setFast(false);
 			long rest = full ? FULL_MS : TIDY_MS;
 			tidyUntil = Math.min(tidyUntil, SystemClock.uptimeMillis() + rest);
 			guard("tidy", () -> {
@@ -267,22 +286,6 @@ final class PaperInk {
 		return pencilWay() != PencilLayer.NONE && state != null && "pencil".equals(state.optString("pen"));
 	}
 
-	/**
-	 * The panel's fastest state for the whole tablet: what the layer writes shows at once. Buttons and
-	 * pages would look coarse in it, so it goes with each of them, and comes back with the pen.
-	 */
-	private void setOwnFast(boolean want) {
-		if (ownFast == want) return;
-		ownFast = want;
-		if (!OnyxInk.isBoox()) return;
-		guard("scheme", () -> EpdController.setDisplayScheme(want ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
-		guard("turbo", () -> EpdController.setEpdTurbo(want ? 100 : 0));
-		guard("own " + want, () -> {
-			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
-			else EpdController.clearTransientUpdate(true);
-		});
-	}
-
 	/** The page draws the strokes our layer holds, then the layer gives way. Never with a stroke the page lacks. */
 	private void handOver() {
 		main.removeCallbacks(handOverLater);
@@ -300,7 +303,6 @@ final class PaperInk {
 				main.postDelayed(handOverLater, 80);
 				return;
 			}
-			setOwnFast(false);
 			layer.clear();
 		});
 	}
@@ -317,6 +319,7 @@ final class PaperInk {
 		guard("way", () -> {
 			if (helper != null) helper.closeRawDrawing();
 			helper = null;
+			session = false;
 		});
 		way = next;
 		missedInRow = 0;
@@ -348,7 +351,7 @@ final class PaperInk {
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
 		b.append("\nArresti mentre la penna si muove: ").append(halts);
-		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
+		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nInchiostro ripreso senza riaprirlo: ").append(resumed).append(", schermo lasciato ai pulsanti: ").append(yields).append("\nPulizia da sola: ").append(cleaning == CLEAN_NEVER ? "mai" : cleaning == CLEAN_IDLE ? "quando non tocchi lo schermo" : "dopo ogni spostamento").append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
 		if (boox && way > 0 && seen - ownStrokes > 3 && raw == 0) b.append("\n- Il Boox non ha disegnato nessun tratto: li disegna la pagina, più lenta.");
@@ -376,7 +379,7 @@ final class PaperInk {
 			home = atHome;
 			// Another page altogether: nothing of the last one may stay on the panel.
 			if (home && layer != null) layer.away();
-			if (home) tidy(true);
+			if (home) tidy(false);
 			else if (tidyUntil == 0) quietScreen();
 		}
 		apply();
@@ -438,12 +441,15 @@ final class PaperInk {
 				log.add("matita nostra pronta, modo " + pencilWay + ": " + state);
 			}
 			on = ownOn = live = true;
+			setFast(true);
 			openArea = area;
 			openOut = out;
 			deafen();
 			return;
 		}
 		if (layer != null) layer.away();
+		// The firmware needs the panel in its ordinary state.
+		setFast(false);
 		String pen = state.optString("pen") + "|" + state.optString("color") + "|" + state.optDouble("width", 3);
 		boolean open = on && openWay == way && area.equals(openArea);
 		if (open && out.equals(openOut)) {
@@ -463,6 +469,21 @@ final class PaperInk {
 			main.postDelayed(applyLater, CALM_MS);
 			return;
 		}
+		if (!on && session && openWay == way && area.equals(openArea) && out.equals(openOut)) {
+			// It only rested (a menu, a sheet that moved): nothing to open again.
+			guard("rest", () -> {
+				setPen();
+				helper.setRawDrawingEnabled(true);
+				helper.setRawDrawingRenderEnabled(true);
+				helper.setPenUpRefreshEnabled(false);
+				on = live = true;
+				openPen = pen;
+				resumed++;
+				log.add("inchiostro veloce ripreso");
+			});
+			deafen();
+			return;
+		}
 		if (open) shownForBars++;
 		String cause = !on ? "" : open ? ", è cambiata una barra" : ", è cambiata l'area";
 		guard("on", () -> {
@@ -480,6 +501,7 @@ final class PaperInk {
 			EpdController.enablePost(over, 1);
 			on = true;
 			live = true;
+			session = true;
 			openArea = area;
 			openOut = out;
 			openWay = way;
@@ -598,9 +620,46 @@ final class PaperInk {
 		if (!moving) return;
 		moving = false;
 		strokes.moved(SystemClock.uptimeMillis());
-		setFast(false);
-		tidy(false);
+		stain();
+		if (cleaning == CLEAN_MOVES) {
+			tidy(false);
+			return;
+		}
+		if (!own()) setFast(false);
+		// No refresh of its own: the sheet's last picture shows, then the pen is ready again.
+		tidyUntil = SystemClock.uptimeMillis() + SETTLE_MS;
+		main.removeCallbacks(tidyOver);
+		main.postDelayed(tidyOver, SETTLE_MS);
 	}
+
+	int cleaning() {
+		return cleaning;
+	}
+
+	void setCleaning(int next) {
+		if (!boox || next == cleaning) return;
+		cleaning = next;
+		context.getSharedPreferences("ink", 0).edit().putInt("cleaning", next).apply();
+		log.add("pulizia da sola: impostazione " + next);
+	}
+
+	private void stain() {
+		stained = true;
+		idleSoon();
+	}
+
+	/** Somebody is at work: the clean-up waits for a longer rest. */
+	private void idleSoon() {
+		if (!stained || cleaning != CLEAN_IDLE) return;
+		main.removeCallbacks(idle);
+		main.postDelayed(idle, IDLE_MS);
+	}
+
+	private final Runnable idle = () -> {
+		if (!stained || asleep || home || moving || penDown || tidyUntil > 0 || cleaning != CLEAN_IDLE) return;
+		log.add("pulizia leggera: nessuno tocca lo schermo");
+		tidy(false);
+	};
 
 	/** One full refresh, asked for by the person: it takes away what is left of old ink. */
 	void clean() {
@@ -617,16 +676,37 @@ final class PaperInk {
 		if (ownOn) {
 			ownOn = false;
 			ownStroke = false;
-			setOwnFast(false);
 			layer.clear();
 			return;
 		}
 		log.add("inchiostro veloce spento" + (moving ? ": il foglio si muove" : asleep ? ": app in pausa" : ""));
 		guard("off", () -> {
 			helper.setRawDrawingEnabled(false);
-			helper.closeRawDrawing();
+			// Opening it again is slow and shows: on the same sheet it only rests.
+			if (home || asleep) {
+				helper.closeRawDrawing();
+				session = false;
+			}
 			over.invalidate();
 			page.invalidate();
+		});
+	}
+
+	/**
+	 * The pen or a finger is on a bar: the firmware lets the panel go now, not after the button did its
+	 * work, so the button shows at once that it was pressed.
+	 */
+	private void giveWay() {
+		if (!on || ownOn || tidyUntil > 0 || moving) return;
+		main.removeCallbacks(again);
+		main.postDelayed(again, SHOW_MS * 2);
+		if (!live) return;
+		live = false;
+		yields++;
+		showPage.run();
+		shown(120, () -> {
+			if (!on || live || ownOn) return;
+			guard("give way", () -> helper.setRawDrawingEnabled(false));
 		});
 	}
 
@@ -672,6 +752,7 @@ final class PaperInk {
 			return;
 		}
 		log.add("pagina mostrata dopo un pulsante");
+		stain();
 		live = false;
 		main.removeCallbacks(again);
 		shown(300, () -> {
@@ -690,7 +771,7 @@ final class PaperInk {
 	private void goOn() {
 		main.removeCallbacks(again);
 		if (!on || live) return;
-		if (penDown) {
+		if (penDown || aimedAt > 0) {
 			main.postDelayed(again, 60);
 			return;
 		}
@@ -711,6 +792,10 @@ final class PaperInk {
 	void onHover(MotionEvent e) {
 		if (!boox || !isPen(e)) return;
 		lastPen = SystemClock.uptimeMillis();
+		idleSoon();
+		if (e.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT || !barAt(e.getX(), e.getY())) aimedAt = 0;
+		else if (aimedAt == 0) aimedAt = lastPen;
+		else if (lastPen - aimedAt > AIM_MS) giveWay();
 		if (tidyUntil > 0 && tidyUntil - lastPen < FULL_MS / 2 && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
 			// Nearly over, and the pen is here: it comes first.
 			main.removeCallbacks(tidyOver);
@@ -720,7 +805,7 @@ final class PaperInk {
 			if (e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && lastPen - movedAt > 250) stopped();
 		} else deafenSoon();
 		if (ownOn && live && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT && sheetAt(e.getX(), e.getY())) {
-			setOwnFast(true);
+			setFast(true);
 			layer.warm(e.getX(), e.getY());
 		}
 	}
@@ -737,6 +822,8 @@ final class PaperInk {
 			pen.recycle();
 			return true;
 		}
+		idleSoon();
+		if (action == MotionEvent.ACTION_DOWN && boox && barAt(e.getX(), e.getY())) giveWay();
 		if (isPen(e)) {
 			lastPen = now;
 			if (!replaying && cut) {
@@ -813,14 +900,14 @@ final class PaperInk {
 		if (e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER || (e.getButtonState() & rubs) != 0) {
 			// Rubbing out happens on the page: it must be seen.
 			showPage.run();
-			setOwnFast(false);
+			stain();
 			shown(150, layer::clear);
 			return;
 		}
 		ownStroke = true;
 		ownStrokes++;
 		strokes.own();
-		setOwnFast(true);
+		setFast(true);
 		page.requestUnbufferedDispatch(e);
 	}
 
@@ -878,16 +965,31 @@ final class PaperInk {
 		penDown = false;
 	}
 
-	/** The panel's fastest refresh while the page moves under a finger; it must always end. */
+	/**
+	 * The panel's fastest state: while the sheet moves, and as long as our own pencil is in hand.
+	 * Going in and out is what the eye sees as a refresh, so menus and buttons stay in it (they are
+	 * black on white), and leaving it asks for no repaint: that comes later, when nobody is at work.
+	 */
 	private void setFast(boolean want) {
 		if (fast == want) return;
 		fast = want;
 		if (want) quick++;
-		log.add(want ? "schermo rapido: il foglio si muove" : "schermo normale");
+		else stain();
+		log.add(want ? "schermo rapido" : "schermo normale");
+		if (!OnyxInk.isBoox()) return;
+		guard("scheme", () -> EpdController.setDisplayScheme(want ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
+		guard("turbo", () -> EpdController.setEpdTurbo(want ? 100 : 0));
 		guard("fast " + want, () -> {
 			if (want) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
-			else EpdController.clearTransientUpdate(true);
+			else EpdController.clearTransientUpdate(false);
 		});
+	}
+
+	/** One of the bars over the sheet, as the page last told. */
+	private boolean barAt(float x, float y) {
+		if (!on) return false;
+		for (Rect o : openOut) if (o.width() > 1 && o.contains((int) x, (int) y)) return true;
+		return false;
 	}
 
 	void sleep(boolean yes) {

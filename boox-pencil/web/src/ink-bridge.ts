@@ -12,6 +12,7 @@ import type { CanvasLike } from "../../../src/internals/types";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { over } from "./obsidian";
 import { startOnyxPencil } from "./onyx-pencil";
+import { startTaps } from "./taps";
 
 export interface NativeInk {
 	/** True on a Boox whose fast ink answers. */
@@ -45,6 +46,9 @@ export interface NativeInk {
 	/** Touches on the sheet: 0 = fingers always, 1 = not while the pen is in use, 2 = only the pen. */
 	hand(): number;
 	setHand(way: number): void;
+	/** The panel cleans itself: 0 = never, 1 = when nobody touches it, 2 = after each move. */
+	cleaning(): number;
+	setCleaning(way: number): void;
 }
 export interface InkState {
 	on: boolean;
@@ -84,6 +88,7 @@ export function showSheet(why: string): void {
 const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
 
 export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
+	startTaps((text) => native?.note?.(text));
 	if (!native?.ink) return;
 	// The Boox's screen takes long to show a change: less to draw while the sheet moves.
 	if (native.fastInk?.()) {
@@ -168,10 +173,11 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	window.setInterval(tell, 120);
 	for (const type of ["pointerup", "click"])
 		window.addEventListener(type, (e) => {
-			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) showSheet("pulsante");
+			const button = type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay");
+			if (button) showSheet("pulsante");
 			window.setTimeout(tell, 0);
-			// After what the button does is drawn.
-			if (type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) window.setTimeout(() => native.refresh?.(), 30);
+			// Once what the button does is on the page.
+			if (button) requestAnimationFrame(() => native.refresh?.());
 		}, true);
 }
 

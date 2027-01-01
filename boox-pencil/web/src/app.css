@@ -523,6 +523,16 @@ input[type="color"] {
 	user-select: text;
 }
 
+/* Seen at once, before what the button does. */
+button.is-pressed,
+.is-pressed {
+	background: #000 !important;
+	color: #fff !important;
+}
+.opc-ink-swatch.is-pressed {
+	outline: 4px solid #000;
+}
+
 /* No pointer trailing the pen on a screen that shows it late. */
 .is-boox * {
 	cursor: none !important;

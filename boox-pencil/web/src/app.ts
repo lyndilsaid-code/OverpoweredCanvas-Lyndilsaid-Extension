@@ -394,6 +394,17 @@ function speedCheck(fast: Partial<NativeInk>): void {
 			});
 		}
 		m.contentEl.createEl("p", { cls: "app-hint", text: say("handText") });
+		const tidy = m.contentEl.createDiv({ cls: "app-ways" });
+		tidy.createSpan({ text: say("cleaning") });
+		for (const [way, key] of [[1, "cleaning1"], [0, "cleaning0"], [2, "cleaning2"]] as const) {
+			const b = tidy.createEl("button", { text: say(key) });
+			b.toggleClass("mod-cta", fast.cleaning?.() === way);
+			b.addEventListener("click", () => {
+				fast.setCleaning?.(way);
+				window.setTimeout(draw, 150);
+			});
+		}
+		m.contentEl.createEl("p", { cls: "app-hint", text: say("cleaningText") });
 		const row = m.contentEl.createDiv({ cls: "app-ways" });
 		row.createSpan({ text: say("inkWay") });
 		for (const [way, key] of [[1, "way1"], [2, "way2"], [0, "way0"]] as const) {
