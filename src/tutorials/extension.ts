@@ -959,6 +959,18 @@ const infinitePaper: TutorialDefinition = {
 				if (p && r) p.newLinkedPage(r.left + r.width * 0.3, r.top + r.height * 0.3, rt.t("tut.ipaper.link.title"));
 			},
 		},
+		{
+			title: "tut.ipaper.note.title",
+			body: "tut.ipaper.note.body",
+			task: "tut.ipaper.note.task",
+			touch: "tut.ipaper.note.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as { inkNote?: unknown } | undefined)?.inkNote),
+			demo: (rt) => {
+				const p = paperOf(rt);
+				const r = p?.el.getBoundingClientRect();
+				if (p && r) p.stickyAt(r.left + r.width * 0.6, r.top + r.height * 0.4);
+			},
+		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };

@@ -24,6 +24,7 @@ import { Menu, Notice, setIcon, type App } from "obsidian";
 import { CardTextModal, MarksPanel, NameModal } from "./marks";
 import { BarsModal, barLayout, DEFAULT_BAR_ORDER } from "./bars";
 import { infinitePaperHost, slowScreen } from "./api";
+import { PaperNotes } from "./notes";
 import type { ModuleContext } from "../../core/module";
 import type { PaperPattern } from "../../data/schema";
 import type { CanvasEdgeLike, CanvasLike, CanvasNodeLike } from "../../internals/types";
@@ -375,6 +376,10 @@ export class InfinitePaper {
 	private picking = false;
 	/** "Link to a new page": the next tap places the link. */
 	private linking = false;
+	/** Notes on handwriting and sticky notes, and the window one opens in (notes.ts). */
+	private readonly notes: PaperNotes;
+	/** "Sticky note": the next tap places it. */
+	private placingNote = false;
 	/** Schema mode (15 Dec): its pens, symbols and outline. */
 	private readonly schema: SchemaTool;
 	/** Schema mode's buttons shown in the bar. */
@@ -394,6 +399,8 @@ export class InfinitePaper {
 	/** Around the sheets is paper too (ink and cards anywhere). */
 	private free = false;
 	private pattern: "grid" | "lines" | "dots" | undefined;
+	/** Ruling all over a paper without sheets (a note's own). */
+	private ground: "grid" | "lines" | "dots" | undefined;
 	private ruling: Ruling = {};
 	/** One page at a time: how far a finger pushed past the sheet's top or bottom (px); far enough turns the page. */
 	private overscroll = 0;
@@ -496,6 +503,7 @@ export class InfinitePaper {
 		this.side = this.el.createDiv({ cls: "opc-paper-bar opc-paper-side", attr: { role: "toolbar", "aria-orientation": "vertical" } });
 		this.offBars = [barButtonsHost.viewBar?.(this.bar, "paper", { foldOnly: true }), barButtonsHost.viewBar?.(this.side, "paper-side", { foldOnly: true, edge: "right" })];
 		this.stage = createDiv();
+		this.notes = new PaperNotes(this.notesHost());
 		// Back where the note was left on this device: its page, its view, each page's view.
 		const pages = pagesHost.api;
 		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
@@ -512,6 +520,7 @@ export class InfinitePaper {
 		const saved = start && (start.page ?? "") === this.page ? start.cam : this.pageCams.get(this.page);
 		if (saved) this.cam = { ...saved };
 		this.jump(this.cam, false);
+		this.notes.sync();
 		// "Write at this size": the tap goes to the picker before the pen can draw.
 		this.el.addEventListener("pointerdown", this.onPick, true);
 		// A press on the paper itself: whatever a bar button was going to add is over (what is made
@@ -598,6 +607,11 @@ export class InfinitePaper {
 		this.innerInk.clear();
 		const pages = pagesHost.api;
 		this.pageShift = this.allPages && pages ? this.layoutPages() : new Map();
+		const noteRoots = new Set<string>();
+		for (const l of pages?.links(this.canvas) ?? []) {
+			const a = this.canvas.nodes.get(l.anchor);
+			if (a && this.ctx.data.node(a).get().inkNote) noteRoots.add(l.root);
+		}
 		const ghosts = new Map<string, string>();
 		const copies = new Map<string, string>();
 		const orphans = new Set<string>();
@@ -615,6 +629,8 @@ export class InfinitePaper {
 				ghosts.set(n.id, extra.ghostOf);
 				continue;
 			}
+			// A note shows as its cloud (notes.ts); its own paper has no sign back: the window has the way out.
+			if (extra.inkNote || noteRoots.has(n.id)) continue;
 			if (extra.motherCopy) {
 				const m = extra.ghostOf ? this.canvas.nodes.get(extra.ghostOf) : undefined;
 				if (m) {
@@ -726,7 +742,7 @@ export class InfinitePaper {
 			for (const l of pages.links(this.canvas)) if (shownIds.has(l.anchor) && shownIds.has(l.root)) edges.push({ from: l.anchor, to: l.root, fromSide: "right", toSide: "left", color: "", fromEnd: false, toEnd: true, label: "" });
 		}
 		this.nativeEdges = hidden.size ? edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to)) : edges;
-		this.native = { cards, carriers, sheets: paperHost.api?.sheets(this.canvas) ?? [] };
+		this.native = { cards, carriers, sheets: this.notes.noteOfPage(this.page) ? [] : (paperHost.api?.sheets(this.canvas) ?? []) };
 		this.localFor = null;
 		this.localize();
 		this.readSpec();
@@ -757,7 +773,10 @@ export class InfinitePaper {
 		const spec = paperHost.api?.spec?.(this.canvas) ?? this.ctx.data.root(this.canvas).get().paper;
 		this.single = !!spec?.single && this.native.sheets.length > 0;
 		this.free = !!spec?.free && !this.single;
-		this.pattern = spec?.pattern;
+		// A note's own paper has its own ruling, without sheets.
+		const note = this.notes.noteOfPage(this.page)?.note;
+		this.pattern = note ? undefined : spec?.pattern;
+		this.ground = note?.paper;
 		this.ruling = { ...(spec?.ruleColor ? { color: spec.ruleColor } : {}), ...(spec?.ruleWidth ? { width: spec.ruleWidth } : {}), ...(spec?.ruleGap ? { gap: spec.ruleGap } : {}) };
 		// The desk's color is the note's own (read on every build: the theme is read once).
 		if (this.theme) this.theme.desk = spec?.desk;
@@ -1064,10 +1083,11 @@ export class InfinitePaper {
 		if (this.g && this.gi) {
 			// Frames and groups under the cards, one connector to each frame instead of one to each of its cards.
 			const shown = inside ? { cards: viewCards, edges: [] as PaperEdge[] } : this.structured();
-			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real });
+			const under = drawPaper(this.g, w, h, dpr, this.cam, shown.cards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, shown.edges, { part: "under", skip: real, ground: this.ground });
 			if (!inside && this.schemaOn) this.schema.drawUnder(this.g, w, h, dpr);
 			const ink = drawPaper(this.gi, w, h, dpr, this.cam, viewCards, viewCarriers, this.theme, sheets, this.pattern, this.ruling, inside ? [] : this.edges, { part: "ink", free: this.free || !!inside });
 			drawBadges(this.gi, this.badges, dpr, this.theme);
+			this.notes.draw(this.gi, w, h, dpr, this.theme.accent ?? this.theme.text, !!inside || this.allPages);
 			const carry = this.press?.carry;
 			if (carry) {
 				const c = this.cards.find((v) => v.id === carry.id);
@@ -1381,6 +1401,7 @@ export class InfinitePaper {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
 			this.linking = false;
+			this.placingNote = false;
 			this.renderBar();
 		}, this.picking);
 		});
@@ -1420,15 +1441,26 @@ export class InfinitePaper {
 				item("link", false, () =>
 					button("file-plus-2", t("infinitePaper.link"), () => {
 						this.linking = !this.linking;
+						this.placingNote = false;
 						this.picking = false;
 						if (this.linking) new Notice(t("infinitePaper.link.hint"));
 						this.renderBar();
 					}, this.linking),
 				);
+			if (!this.locked)
+				item("note", false, () =>
+					button("message-circle-plus", t("infinitePaper.note.place"), () => {
+						this.placingNote = !this.placingNote;
+						this.linking = false;
+						this.picking = false;
+						if (this.placingNote) new Notice(t("infinitePaper.note.hint"));
+						this.renderBar();
+					}, this.placingNote),
+				);
 			item("index", false, () => button("list-tree", t("infinitePaper.index"), () => void pages.openIndex()));
 			if (pages.pages(this.canvas).length > 1) item("allPages", false, () => button("network", t(this.allPages ? "infinitePaper.allPages.on" : "infinitePaper.allPages"), () => this.toggleAllPages(), this.allPages));
 			const info = this.page ? pages.pages(this.canvas).find((p) => p.id === this.page) : undefined;
-			if (info) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
+			if (info && !this.notes.noteOfPage(this.page)) item("parent", false, () => button("arrow-up-left", t("infinitePaper.parent"), () => this.follow(info.root)));
 		}
 		if (!this.locked) {
 			const pinned = !!this.ctx.data.root(this.canvas).get().paperView;
@@ -2072,6 +2104,7 @@ export class InfinitePaper {
 		if (saved) this.jump(saved);
 		else if (this.sheets.length) this.goSheet(0);
 		else this.fitAll();
+		this.notes.sync();
 		this.request();
 	}
 
@@ -2331,6 +2364,7 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.link")).setIcon("file-plus-2").onClick(() => this.newLinkedPage(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.longPress.index")).setIcon("list-tree").onClick(() => this.indexCardAt(clientX, clientY)));
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.note.here")).setIcon("message-circle-plus").onClick(() => this.stickyAt(clientX, clientY)));
 		}
 		if (this.sheets.length) {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.turnSheet(1)));
@@ -2729,6 +2763,23 @@ export class InfinitePaper {
 			this.linking = false;
 			this.renderBar();
 			this.newLinkedPage(e.clientX, e.clientY);
+			return;
+		}
+		if (this.placingNote && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-note-cloud")) {
+			e.preventDefault();
+			e.stopImmediatePropagation();
+			this.placingNote = false;
+			this.renderBar();
+			// Once the finger or pen is up: its release would land on the window that opens.
+			const [x, y, win] = [e.clientX, e.clientY, this.el.win];
+			const up = (u: Event) => {
+				if ((u as PointerEvent).pointerId !== e.pointerId) return;
+				win.removeEventListener("pointerup", up, true);
+				win.removeEventListener("pointercancel", up, true);
+				win.setTimeout(() => !this.destroyed && this.stickyAt(x, y), 30);
+			};
+			win.addEventListener("pointerup", up, true);
+			win.addEventListener("pointercancel", up, true);
 			return;
 		}
 		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar") && this.schema.press(e)) return;
@@ -5606,6 +5657,7 @@ export class InfinitePaper {
 				this.repMenu(ids, b);
 			});
 		}
+		if (ink.length && pagesHost.api) button("message-circle-plus", t("infinitePaper.note.add"), () => this.annotateSelection());
 		const one = ids.length === 1 && !ink.length ? this.canvas.nodes.get(ids[0]!) : undefined;
 		if (one && nodeType(one) === "text" && !this.ctx.data.node(one).get().paperCard) button("pencil", t("infinitePaper.card.edit"), () => this.startEdit(one.id));
 		if (one && this.innerPageOf(one.id) !== null) button("log-in", t("infinitePaper.inner.enter"), () => this.enterPaperCard(one.id));
@@ -5949,6 +6001,74 @@ export class InfinitePaper {
 			});
 			this.boardChanged();
 		}).open();
+	}
+
+	// ---------- notes (notes.ts) ----------
+
+	private notesHost(): ConstructorParameters<typeof PaperNotes>[0] {
+		return {
+			app: this.app,
+			ctx: this.ctx,
+			canvas: this.canvas,
+			el: this.el,
+			page: () => this.page,
+			locked: () => this.locked,
+			drawings: () => this.carriers,
+			strokeBox: (id, strokes) => {
+				const c = this.carriers.find((v) => v.id === id);
+				if (!c) return null;
+				const s = inkBox(strokes, c.frame);
+				const [a, b] = this.toScreen([{ x: s.x, y: s.y }, { x: s.x + s.width, y: s.y + s.height }]);
+				return { x: a!.x, y: a!.y, w: b!.x - a!.x, h: b!.y - a!.y };
+			},
+			cardBox: (n) => {
+				const p = this.placeIn(n, this.cam.f ?? "");
+				const [a] = this.toScreen([p]);
+				return { x: a!.x, y: a!.y, w: p.w * this.cam.z, h: p.h * this.cam.z };
+			},
+			pageShown: () => this.pageShown(),
+			startView: (page, at) => {
+				if (!this.pageCams.has(page)) this.pageCams.set(page, { cx: at.x, cy: at.y, z: 1 });
+			},
+			moveBy: (n, dx, dy) => {
+				const f = this.cam.f ?? "";
+				const p = this.placeIn(n, f);
+				mutate(this.ctx, this.canvas, () => this.storeCard(n, f, { ...p, x: p.x + dx / this.cam.z, y: p.y + dy / this.cam.z }));
+				this.boardChanged();
+			},
+			changed: () => !this.destroyed && this.boardChanged(),
+			ink: (on) => {
+				const was = this.inking;
+				if (was && !on) inkHost.api?.stop(this.canvas);
+				else if (!was && on) this.toggleInk();
+				return was;
+			},
+			unit: () => 1 / InfinitePaper.zoomIn(this.cam, ""),
+		};
+	}
+
+	/** A note on the lassoed strokes. */
+	annotateSelection(): void {
+		const ids = new Set<string>();
+		for (const c of this.carriers) if (this.selInk.has(c.id)) for (const s of c.strokes) ids.add(s.id);
+		const box = this.inkSelBox();
+		if (!box) return;
+		const r = this.el.getBoundingClientRect();
+		const mid = this.toBoard(box.x + box.w / 2 + r.left, box.y + box.h / 2 + r.top);
+		this.select([]);
+		if (this.lassoOn) this.toggleLasso();
+		this.notes.annotate(ids, mid);
+	}
+
+	/** A sticky note where the screen was tapped. */
+	stickyAt(clientX: number, clientY: number): void {
+		const local = this.toLocal(clientX, clientY);
+		this.notes.stick(this.toBoard(clientX, clientY), (n) => {
+			const f = this.cam.f ?? "";
+			if (!f) return;
+			const k = scaleBetween("", f);
+			this.storeCard(n, f, { x: local.x - n.height * k * 0.32, y: local.y - (n.height * k) / 2, w: n.width * k, h: n.height * k });
+		});
 	}
 
 	// ---------- cards that hold an infinite paper of their own ----------
@@ -6649,6 +6769,7 @@ export class InfinitePaper {
 				}),
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
+			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }) => void this.notes.annotate(ids, mid) } : {}),
 			// Inside a card: what is drawn is that card's own (it moves with it).
 			card: () => this.inside?.id ?? null,
 		};
@@ -6741,6 +6862,7 @@ export class InfinitePaper {
 	destroy(): void {
 		this.destroyed = true;
 		for (const off of this.offBars) off?.();
+		this.notes.destroy();
 		this.el.win.clearTimeout(this.sharpAt);
 		this.el.win.clearTimeout(this.waiting);
 		this.schema.destroy();

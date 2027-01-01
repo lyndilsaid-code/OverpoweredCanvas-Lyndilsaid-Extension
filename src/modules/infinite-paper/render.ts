@@ -295,6 +295,8 @@ export interface DrawPart {
 	skip?: ReadonlySet<string>;
 	/** Ink shows around the sheets too (the paper without limits around them). */
 	free?: boolean;
+	/** Without sheets: a ruling all over the paper, its step kept readable at every zoom. */
+	ground?: SheetPattern;
 }
 
 export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = [], only: DrawPart = {}): DrawStats {
@@ -356,6 +358,15 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					g.globalAlpha = 1;
 				}
 			});
+		} else if (only.ground) {
+			// Five times finer or coarser as the zoom goes on, so there are always lines to write on.
+			const unit = (ruling.gap ?? 5) * MM;
+			const k = 5 ** Math.ceil(Math.log(15 / (unit * z)) / Math.log(5));
+			const stepX = unit * k;
+			const stepY = only.ground === "lines" ? stepX * 1.5 : stepX;
+			const x = (Math.floor((cam.cx - w / 2 / z) / stepX) - 1) * stepX;
+			const y = (Math.floor((cam.cy - h / 2 / z) / stepY) - 1) * stepY;
+			drawRuling(g, only.ground, { ...ruling, color: ruling.color ?? (theme.dark ? "#4a4a4a" : "#c0c0c0"), gap: (ruling.gap ?? 5) * k }, { x, y, width: w / z + 3 * stepX, height: h / z + 3 * stepY }, 0, 0, w, h, sx, sy, z, theme);
 		}
 
 		// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:

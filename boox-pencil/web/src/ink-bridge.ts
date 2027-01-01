@@ -73,7 +73,7 @@ export interface InkState {
 const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
-const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .notice";
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .notice";
 
 /** The firmware's ink shows strokes the sheet has not drawn: drawing it now would be seen as a refresh. */
 let holding = false;
@@ -138,7 +138,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		const s = settings();
 		const no = (why: string): InkState => ({ on: false, why });
 		if (!c || !s) return { ...no("nessun foglio aperto"), home: true };
-		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit")) return no("menu o finestra aperta");
+		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit, .opc-note-text")) return no("menu o finestra aperta");
 		if (c.readonly || !inkHost.api?.active(c)) return no("penna non attiva");
 		if (!PENS.includes(s.tool)) return no(`altro strumento (${s.tool})`);
 		const surface = inkSurfaceOf(c);
@@ -150,7 +150,8 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			const r = el.getBoundingClientRect();
 			return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));
 		};
-		const area = box(c.wrapperEl);
+		// The sheet, or the window a note is open in.
+		const area = box(surface.host ?? c.wrapperEl);
 		const size = ([l, t, r, b]: number[]) => (r! - l!) * (b! - t!);
 		const bars = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
 		// A layer as large as the sheet is no bar: left out, the fast ink would draw nowhere (as in 0.3 and 0.4).
@@ -182,7 +183,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 }
 
 /** The surface the pen is on now (the paper's), noted as the drawing module gets it. */
-const surfaces = new WeakMap<object, { scale(): number; penScale?(): number }>();
+const surfaces = new WeakMap<object, { host?: HTMLElement; scale(): number; penScale?(): number }>();
 export function watchSurfaces(): void {
 	const api = inkHost.api;
 	if (!api) return;

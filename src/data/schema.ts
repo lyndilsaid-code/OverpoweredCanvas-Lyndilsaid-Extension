@@ -534,6 +534,18 @@ export type CardFont = (typeof CARD_FONTS)[number];
 /** A font family name that is safe to put in CSS: letters, digits, spaces, dashes, dots. */
 export const FONT_FAMILY = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 
+/** A note on the Infinite paper: on handwriting (`ink`), or set at a point. */
+export interface InkNote {
+	/** The strokes it is on (their ids, whatever drawing holds them). Absent: a sticky note. */
+	ink?: string[];
+	/** False: no ring round the strokes. */
+	ring?: boolean;
+	/** Its page of plain text (Markdown). */
+	text?: string;
+	/** The ruling of its own paper. */
+	paper?: PaperPattern;
+}
+
 export interface OpcNode {
 	kind?: NodeKind;
 	shape?: ShapeName;
@@ -593,6 +605,8 @@ export interface OpcNode {
 	innerOf?: string;
 	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
 	paperCard?: boolean;
+	/** Infinite paper: this page link is a note, its page the note's own paper (notes.ts). */
+	inkNote?: InkNote;
 	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */
 	ghostOf?: string;
 	/** Infinite paper: with ghostOf, a copy of the mother card (ghostOf) beside her children, outside the hierarchy (it shows which card of a group they belong to). */

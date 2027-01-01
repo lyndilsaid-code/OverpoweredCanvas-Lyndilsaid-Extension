@@ -17,6 +17,7 @@ import { ShortcutStore } from "../../../src/core/shortcuts/store";
 import { createCanvasDataApi } from "../../../src/data/access";
 import { createTranslator } from "../../../src/i18n";
 import type { CanvasLike } from "../../../src/internals/types";
+import { inkHost } from "../../../src/modules/drawing/api";
 import { drawingModule } from "../../../src/modules/drawing";
 import type { DrawingSettings } from "../../../src/modules/drawing/toolbar";
 import { edgeRoutingModule } from "../../../src/modules/edge-routing";
@@ -513,6 +514,6 @@ async function start(): Promise<void> {
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
 	drawHome();
 	(native as { ready?(): void }).ready?.();
-	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { view, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!) } });
+	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { view, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
 }
 void start();

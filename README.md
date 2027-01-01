@@ -550,6 +550,14 @@ tap and opens the new page, whose first card leads back (Pages module); a tap on
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
 
+**Notes on handwriting and sticky notes** (Lyndilsaid Extension, in the Infinite paper) — circle one or more
+handwritten words with the lasso and press **Add a note to this handwriting**: a thin ring stays around them (it
+can be turned off) with a small cloud on its corner. **Sticky note** in the bar, then a tap, puts a cloud anywhere;
+drag it to move it. A tap on a cloud opens the note in a window over the page: an infinite paper of its own, with the
+same pens and zoom and a choice of squares, lines or dots, and a **text** section (type, dictate or paste; bold, italic, headings,
+lists). The window can be made larger by its corner or fill the page; its arrow closes it and you are back at the same
+place and zoom. Hold a cloud (or right-click it) for the ring, the name and **Delete the note**.
+
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
 and lift it on an indicator: a strip along a side, whose two halves mean **child** (with an arrow) and **sibling**
