@@ -62,7 +62,10 @@ const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.ts")], outfile: join(out, "app.js"), format: "iife", alias: { obsidian: join(here, "src/obsidian.ts") }, plugins: [nothing, icons, words], nodePaths: [join(here, "node_modules"), join(here, "../../node_modules")] });
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.css")], outfile: join(out, "app.css") });
 const pdf = join(here, "node_modules/pdfjs-dist/legacy/build");
-await copyFile(join(pdf, "pdf.min.js"), join(out, "pdf.js"));
+// Its "legacy" files still hold syntax an old WebView (83, Android 11 as sold) cannot read.
+const older = async (file) => (await esbuild.transform(await readFile(join(pdf, file), "utf8"), { minify: true, charset: "utf8", target: "chrome80", legalComments: "inline" })).code;
+const [lib, worker] = await Promise.all(["pdf.min.js", "pdf.worker.min.js"].map(older));
+await writeFile(join(out, "pdf.js"), lib);
 // A page opened from a file starts a worker only from its text.
-await writeFile(join(out, "pdf-worker.js"), `window.pdfWorkerText = ${JSON.stringify(await readFile(join(pdf, "pdf.worker.min.js"), "utf8"))};`);
+await writeFile(join(out, "pdf-worker.js"), `window.pdfWorkerText = ${JSON.stringify(worker)};`);
 await copyFile(join(here, "src/index.html"), join(out, "index.html"));
