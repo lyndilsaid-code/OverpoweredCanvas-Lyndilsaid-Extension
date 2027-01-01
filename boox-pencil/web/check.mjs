@@ -27,6 +27,11 @@ await page.addInitScript(() => {
 		write: (id, t) => ((store[id] = t), true),
 		remove: (id) => void delete store[id],
 		pick: () => {},
+		writeBytes: (id, b) => ((store[id] = b), true),
+		pickBooks: (folder) => {
+			store["book1.pdf"] = "its bytes are in the check";
+			setTimeout(() => window.appHost.books(folder, JSON.stringify([{ id: "book1.pdf", name: "Heart.pdf" }])), 10);
+		},
 		saveAs: (name, text) => {
 			vault[`uri:${name}`] = text;
 			setTimeout(() => window.appHost.saved(`uri:${name}`, name), 10);
@@ -66,6 +71,12 @@ await page.addInitScript(() => {
 		},
 	};
 });
+// A book, as the Android side hands out the app's own files.
+const printer = await (await browser.newContext()).newPage();
+await printer.setContent(`<h1>Cardiology</h1>${"<p>The mitral valve closes at the first heart sound.</p>".repeat(50)}`);
+const book = await printer.pdf({ format: "A4" });
+await printer.close();
+await page.route("https://app.files/**", (r) => r.fulfill({ body: book, headers: { "access-control-allow-origin": "*" } }));
 await page.goto(`file://${join(built, "index.html")}`);
 await page.waitForFunction(() => window.appReady, null, { timeout: 15000 });
 
@@ -577,6 +588,51 @@ await step("the log is shared from the sheet's menu", async () => {
 	await page.getByText("Condividi il log").click({ timeout: 2000 });
 	const s = await page.evaluate(() => window.shared);
 	return s?.type === "text/plain" && /^foglio-infinito-log-.*\.txt$/.test(s.name) && s.text.includes("an event") && s.text.includes("PAGINA") ? "" : JSON.stringify(s);
+});
+await step("a book is taken in, read beside a sheet and marked with the pen", async () => {
+	while (await page.evaluate(() => window.appHost.back())) await page.waitForTimeout(50);
+	await page.locator(".app-actions").getByText("Libri").click();
+	await page.locator(".opc-library-actions button").last().click();
+	await page.locator(".opc-library-tile.is-book img").waitFor();
+	await page.locator(".app-side .app-bar button").first().click();
+	await page.getByText("Nuovo foglio").click();
+	await press("Apri accanto al foglio");
+	await page.locator(".suggestion-item", { hasText: "Heart" }).click();
+	await page.locator(".app-side .opc-pdf-pages canvas").first().waitFor();
+	await page.waitForTimeout(500);
+	await page.locator('.app-side .opc-reader-bar [aria-label="Highlighter: drag over words to highlight them in the chosen color"]').click();
+	const s = await page.locator(".app-side .opc-reader-stage").boundingBox();
+	await pen([[s.x + 30, s.y + 70], [s.x + 120, s.y + 70], [s.x + 200, s.y + 70]]);
+	await page.waitForTimeout(600);
+	const marks = await page.evaluate(() => window.appTest.files.read(window.appTest.files.get("Library/Heart.pdf.highlights.json")));
+	return /mitral/.test(marks) ? "" : marks.slice(0, 200);
+});
+const both = () => page.evaluate(() => [window.appTest.view, window.appTest.side.leaf.view].map((v) => v.canvas.getData().nodes.flatMap((n) => n["x-opc"]?.strokes ?? []).length));
+await step("the same sheet beside itself: what is written in one is in the other, and nothing is lost", async () => {
+	await page.evaluate(() => window.appTest.side.open(window.appTest.view.file));
+	await page.waitForTimeout(700);
+	const spots = await page.evaluate(() => [window.appTest.view, window.appTest.side.leaf.view].map((v) => { const r = v.contentEl.getBoundingClientRect(); return [r.left + 60, r.top + 150]; }));
+	for (const [i, [x, y]] of [...spots, ...spots].entries()) {
+		const d = i > 1 ? 40 : 0;
+		await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: y + d, pointerType: "pen" });
+		await page.waitForTimeout(200);
+		const area = await page.evaluate(() => window.inkSaid.at(-1).area);
+		if (!area || Math.abs(area[0] / 2 - (x - 60)) > 2) return `the fast ink is not where the pen is: ${area}`;
+		await pen([[x, y + d], [x + 50, y + 20 + d], [x + 90, y + d]]);
+	}
+	await page.waitForTimeout(1800);
+	const n = await both();
+	return n[0] === 4 && n[1] === 4 ? "" : `strokes ${n}`;
+});
+await step("a sheet in a floating panel, kept out of the fast ink below", async () => {
+	await page.evaluate(() => (window.appTest.side.close(), window.appTest.keep()));
+	await page.locator(".opc-reader-window .opc-paper").waitFor();
+	await page.waitForTimeout(500);
+	const r = await page.locator(".opc-reader-window").boundingBox();
+	const out = await page.evaluate(() => window.inkSaid.at(-1));
+	const there = out.out?.some((b) => Math.abs(b[0] / 2 - r.x) < 2 && Math.abs(b[3] / 2 - r.y - r.height) < 2);
+	await page.locator(".opc-reader-outside .opc-reader-box button").last().click();
+	return there ? "" : JSON.stringify([r, out]).slice(0, 400);
 });
 await browser.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");

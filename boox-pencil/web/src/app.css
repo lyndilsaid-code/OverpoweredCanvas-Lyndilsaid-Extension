@@ -171,6 +171,7 @@ body.opc-mod-drawing .opc-ink-pop {
 
 /* the list of sheets, the sheet */
 .app-root,
+.app-work,
 .app-sheet,
 .app-leaf,
 .workspace-leaf-content,
@@ -240,13 +241,73 @@ body.opc-mod-drawing .opc-ink-pop {
 	border: 1.5px solid #000;
 	border-radius: var(--radius-m);
 }
+.app-work,
 .app-sheet,
-body.is-sheet .app-home {
+.app-side,
+.app-side-grip,
+body:is(.is-sheet, .is-side) .app-home {
 	display: none;
+}
+body:is(.is-sheet, .is-side) .app-work {
+	display: flex;
+	position: relative;
+}
+body.is-side-under .app-work {
+	flex-direction: column;
+}
+body.is-side .app-side {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 var(--side);
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+body.is-side-whole .app-side {
+	flex: 1;
+}
+body.is-side-whole .app-sheet {
+	display: none !important;
+}
+body.is-side:not(.is-side-whole) .app-side-grip {
+	display: block;
+	flex: 0 0 14px;
+	background: #fff;
+	border-inline: 1.5px solid #000;
+	cursor: col-resize;
+	touch-action: none;
+}
+body.is-side-under:not(.is-side-whole) .app-side-grip {
+	border-inline: 0;
+	border-block: 1.5px solid #000;
+	cursor: row-resize;
+}
+.app-side-line {
+	position: absolute;
+	z-index: 60;
+	inset: 0 auto;
+	border-inline-start: 4px solid #000;
+}
+body.is-side-under .app-side-line {
+	inset: auto 0;
+	border-inline-start: 0;
+	border-block-start: 4px solid #000;
+}
+.workspace-split,
+.workspace-leaf {
+	height: 100%;
+}
+.app-choice {
+	display: flex;
+	align-items: center;
+	gap: 10px;
 }
 body.is-sheet .app-sheet {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
 }
 .app-bar {
 	display: flex;
@@ -536,4 +597,14 @@ button.is-pressed,
 /* No pointer trailing the pen on a screen that shows it late. */
 .is-boox * {
 	cursor: none !important;
+}
+
+/* A narrow sheet beside a panel: its bar is scrolled, its buttons stay large enough to hit. */
+.canvas-card-menu {
+	max-width: calc(100% - 8px);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.canvas-card-menu > * {
+	flex-shrink: 0;
 }

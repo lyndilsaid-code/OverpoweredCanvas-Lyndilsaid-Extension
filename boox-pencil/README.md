@@ -16,7 +16,9 @@ What each side lacks (tools must stay the same on both):
 | | Plugin | App |
 | --- | --- | --- |
 | Pens, papers, page formats, linked pages, infinite zoom | yes | yes, same code |
-| Mind map, grids, 3D, reader, enhanced Markdown | yes | no (kept in the file) |
+| Notes on handwriting, sticky notes, links and graph of notes, words in handwriting | yes (finds the words) | yes (also reads the handwriting) |
+| Reader and library (PDF, EPUB), floating panels | yes | yes, same code; books are copies in the app |
+| Mind map, grids, 3D, enhanced Markdown | yes | no (kept in the file) |
 | Pictures and PDFs of the vault | yes | no (kept in the file) |
 | Pencil with grain | yes | yes, same code (the live stroke is the firmware's charcoal) |
 | Log to share with the pen's delays | Diagnostics → Debug log | Diagnosi, or the menu of a sheet |
@@ -29,11 +31,18 @@ ink shows on the panel.
 picture (`slowScreen.hold`, `ink-bridge.ts`) until a button, a move, a missed stroke or another tool needs it: a page
 frame at every pen-up was seen as a refresh.
 
+**0.21: books and panels.** The reader module runs as it is: `web/src/obsidian.ts` gives it folders, leaves with states and the
+plugin's floating panels; `web/src/side.ts` is the split (a book, the library or another sheet beside or under the sheet). Books are
+copied into the app's folder by Android (`NoteFiles.copyBook`); the page gets its own files as bytes from `https://app.files/<id>`,
+which `PaperActivity` answers itself (nothing goes to the network). Highlights are the plugin's `<book>.highlights.json`: shared
+from the panel's bar, and taken in when one is opened with the app. PDF.js is loaded with the first PDF. The fast ink follows the
+sheet the pen is over (`Workspace.activeLeaf`); two boards on one file follow each other (`BoardView`, the vault's `modify`).
+
 **0.16: our own pencil live on the sheets.** `PencilLayer` is a clear surface over the WebView holding only the strokes the
 page has not drawn yet; the grain starts at each stroke's first point (`PencilEngine.anchor`), so the page shows the very same
 points (`PencilLayer.draw`, through `onyx-pencil.ts`) wherever the sheet goes, and then the layer is cleared (`PaperInk.handOver`).
 The direct page keeps its memory open on real 64-bit ARM and sends the written lines out of the cache itself; an emulator
-cannot check that part. The emulator's checks run in four parts (`check-on-emulator.sh test|sheets|own-1|own-2`).
+cannot check that part. The emulator's checks run in parts (`check-on-emulator.sh test|sheets|own-1|own-2|read|book`).
 
 **0.14: our own pencil, live, in "Matita di prova".** Drawing a piece takes 1 ms; `lockCanvas` waited about 45 ms for a free
 buffer. `Front` is the whole page on a buffer that stays on screen. `FrontPage` ("Nuovo") writes it with the graphics chip

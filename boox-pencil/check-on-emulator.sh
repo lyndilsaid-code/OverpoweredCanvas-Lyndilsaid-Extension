@@ -61,6 +61,11 @@ timeout 60 adb shell am start -W -n $APP/.PaperActivity
 sleep 8
 timeout 400 node boox-pencil/read-on-emulator.mjs || READ_FAILED=1
 ;;
+book)
+timeout 60 adb shell am start -W -n $APP/.PaperActivity
+sleep 8
+timeout 200 node boox-pencil/book-on-emulator.mjs || READ_FAILED=1
+;;
 test)
 timeout 40 adb shell am start -W -n $APP/.MainActivity
 sleep 4

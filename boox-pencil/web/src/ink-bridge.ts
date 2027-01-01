@@ -76,6 +76,8 @@ const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "mark
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
 const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .notice";
+/** What may cover much of a sheet, or hold one itself. */
+const PANELS = ".opc-reader-window, .opc-reader-window-tab, .opc-reader-box";
 
 /** The firmware's ink shows strokes the sheet has not drawn: drawing it now would be seen as a refresh. */
 let holding = false;
@@ -158,6 +160,11 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		const bars = Array.from(document.querySelectorAll(BARS), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
 		// A layer as large as the sheet is no bar: left out, the fast ink would draw nowhere (as in 0.3 and 0.4).
 		const out = bars.filter((b) => size(b) < size(area) / 2);
+		const host = surface.host ?? c.wrapperEl;
+		for (const p of Array.from(document.querySelectorAll(PANELS))) {
+			const b = box(p);
+			if (!p.contains(host) && b[2]! > b[0]! && b[3]! > b[1]!) out.push(b);
+		}
 		return { on: true, area, out, pen: s.tool, width: Math.round(width * 10) / 10, color: s.color, even: !s.pressure };
 	};
 	const tell = () => {

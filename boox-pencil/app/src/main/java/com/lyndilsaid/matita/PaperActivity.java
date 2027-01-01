@@ -1,6 +1,7 @@
 package com.lyndilsaid.matita;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -14,12 +15,25 @@ import android.webkit.ConsoleMessage;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * The sheets: a page (assets/web, built from boox-pencil/web) with the plugin's own Infinite paper,
@@ -29,6 +43,9 @@ public class PaperActivity extends Activity {
 	static final String TAG = "Fogli";
 	private static final int PICK = 1;
 	private static final int SAVE = 2;
+	private static final int BOOKS = 3;
+	/** The page asks for its own files here (web/src/files.ts, FILE_URL): they are read from the app's folder. */
+	private static final String FILES_HOST = "app.files";
 
 	private WebView web;
 	private PaperInk ink;
@@ -65,6 +82,16 @@ public class PaperActivity extends Activity {
 			@Override
 			public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
 				return true;
+			}
+
+			@Override
+			public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+				if (!FILES_HOST.equals(r.getUrl().getHost())) return null;
+				String id = String.valueOf(r.getUrl().getLastPathSegment());
+				InputStream in = files.open(id);
+				Map<String, String> allow = Collections.singletonMap("Access-Control-Allow-Origin", "*");
+				if (in == null) return new WebResourceResponse("text/plain", "utf-8", 404, "Not there", allow, new ByteArrayInputStream(new byte[0]));
+				return new WebResourceResponse("application/octet-stream", null, 200, "OK", allow, in);
 			}
 
 			@Override
@@ -122,6 +149,33 @@ public class PaperActivity extends Activity {
 		start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK);
 	}
 
+	private String shelf = "";
+
+	void pickBooks(String folder) {
+		shelf = folder;
+		start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "application/epub+zip", "application/octet-stream" }).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), BOOKS);
+	}
+
+	/** Copies them in, which takes a while for large ones, and tells the page. */
+	private void takeBooks(List<Uri> uris, String folder) {
+		copier.execute(() -> {
+			JSONArray made = new JSONArray();
+			for (Uri uri : uris) {
+				String id = files.copyBook(uri);
+				String name = files.nameOf(uri);
+				String end = id.replaceAll("^.*\\.", ".");
+				if (!name.toLowerCase(Locale.ROOT).endsWith(end)) name += end;
+				// (Map.of came with Android 11.)
+				Map<String, String> one = new HashMap<>();
+				one.put("id", id);
+				one.put("name", name);
+				made.put(new JSONObject(one));
+			}
+			runOnUiThread(() -> call("books", folder, made.toString()));
+		});
+	}
+
+	private final ExecutorService copier = Executors.newSingleThreadExecutor();
 	private String toSave = "";
 
 	void saveAs(String name, String text) {
@@ -144,6 +198,13 @@ public class PaperActivity extends Activity {
 		super.onActivityResult(code, result, data);
 		Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
 		if (code == PICK && uri != null) open(uri);
+		if (code == BOOKS && result == RESULT_OK && data != null) {
+			List<Uri> uris = new ArrayList<>();
+			ClipData many = data.getClipData();
+			for (int i = 0; many != null && i < many.getItemCount(); i++) uris.add(many.getItemAt(i).getUri());
+			if (uris.isEmpty() && uri != null) uris.add(uri);
+			takeBooks(uris, shelf);
+		}
 		if (code == SAVE) {
 			if (uri == null) call("saved", "", "");
 			else if (files.keep(uri) && files.writeLink(uri, toSave)) call("saved", uri.toString(), files.nameOf(uri));
@@ -153,7 +214,15 @@ public class PaperActivity extends Activity {
 	}
 
 	private void open(Uri uri) {
+		if (files.bookKind(uri) != null) {
+			takeBooks(Collections.singletonList(uri), "");
+			return;
+		}
 		String text = files.readLink(uri);
+		if (text != null && files.nameOf(uri).endsWith(".highlights.json")) {
+			call("highlights", files.nameOf(uri), text);
+			return;
+		}
 		if (text == null) {
 			call("unreadable");
 			return;
@@ -204,6 +273,7 @@ public class PaperActivity extends Activity {
 	@Override
 	protected void onDestroy() {
 		ink.close();
+		copier.shutdown();
 		web.destroy();
 		super.onDestroy();
 	}

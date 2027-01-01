@@ -32,6 +32,8 @@ import java.util.concurrent.TimeoutException;
 final class NoteFiles {
 	/** No note is near this; a film chosen by mistake is. */
 	private static final int LARGEST = 64 << 20;
+	/** Names in the app's folder: sheets, settings and highlights, books, and pictures taken from them. */
+	private static final String KEPT = "[a-z0-9]+\\.(canvas|json|pdf|epub|bin)";
 	private final ContentResolver resolver;
 	private final File folder;
 
@@ -43,7 +45,7 @@ final class NoteFiles {
 
 	/** Names come from the page: only plain ones, inside the folder. */
 	private AtomicFile file(String id) {
-		if (!id.matches("[a-z0-9]+\\.(canvas|json)")) throw new IllegalArgumentException(id);
+		if (!id.matches(KEPT)) throw new IllegalArgumentException(id);
 		return new AtomicFile(new File(folder, id));
 	}
 
@@ -51,7 +53,7 @@ final class NoteFiles {
 		flush();
 		JSONArray out = new JSONArray();
 		String[] names = folder.list();
-		if (names != null) for (String n : names) if (n.matches("[a-z0-9]+\\.(canvas|json)")) out.put(n);
+		if (names != null) for (String n : names) if (n.matches(KEPT)) out.put(n);
 		return out.toString();
 	}
 
@@ -114,6 +116,63 @@ final class NoteFiles {
 			Log.w(PaperActivity.TAG, "write", e);
 			if (out != null) f.failWrite(out);
 			return false;
+		}
+	}
+
+	/** A kept file as bytes, for the page. null when there is none. */
+	InputStream open(String id) {
+		if (!id.matches(KEPT)) return null;
+		try {
+			return file(id).openRead();
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	boolean writeBytes(String id, String base64) {
+		try {
+			return copy(new java.io.ByteArrayInputStream(Base64.decode(base64, Base64.DEFAULT)), id);
+		} catch (IOException | RuntimeException e) {
+			Log.w(PaperActivity.TAG, "write bytes", e);
+			return false;
+		}
+	}
+
+	/** "pdf" or "epub", from its name or its type; null for anything else. */
+	String bookKind(Uri uri) {
+		String name = nameOf(uri).toLowerCase(java.util.Locale.ROOT);
+		String type = String.valueOf(resolver.getType(uri));
+		if (name.endsWith(".pdf") || type.equals("application/pdf")) return "pdf";
+		if (name.endsWith(".epub") || type.equals("application/epub+zip")) return "epub";
+		return null;
+	}
+
+	/** Copies a book in, as large as it is: off the main thread. "" when it cannot be. */
+	String copyBook(Uri uri) {
+		String kind = bookKind(uri);
+		if (kind == null) return "";
+		String id = Long.toString(System.currentTimeMillis(), 36) + Integer.toString(new java.util.Random().nextInt(36 * 36 * 36), 36) + "." + kind;
+		try (InputStream in = resolver.openInputStream(uri)) {
+			return in != null && copy(in, id) ? id : "";
+		} catch (IOException | RuntimeException e) {
+			Log.w(PaperActivity.TAG, "book", e);
+			return "";
+		}
+	}
+
+	private boolean copy(InputStream in, String id) throws IOException {
+		AtomicFile f = file(id);
+		FileOutputStream out = f.startWrite();
+		try {
+			byte[] part = new byte[1 << 16];
+			long all = 0;
+			for (int n; (n = in.read(part)) > 0; all += n) out.write(part, 0, n);
+			if (all == 0) throw new IOException("empty");
+			f.finishWrite(out);
+			return true;
+		} catch (IOException | RuntimeException e) {
+			f.failWrite(out);
+			throw e;
 		}
 	}
 

@@ -3,7 +3,7 @@
  * stand-in for Obsidian in src/. One plain script: Android opens it from a file, where modules do
  * not load. `node build.mjs [folder]`
  */
-import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,4 +61,8 @@ const words = {
 const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning", target: "chrome80" };
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.ts")], outfile: join(out, "app.js"), format: "iife", alias: { obsidian: join(here, "src/obsidian.ts") }, plugins: [nothing, icons, words], nodePaths: [join(here, "node_modules"), join(here, "../../node_modules")] });
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.css")], outfile: join(out, "app.css") });
+const pdf = join(here, "node_modules/pdfjs-dist/legacy/build");
+await copyFile(join(pdf, "pdf.min.js"), join(out, "pdf.js"));
+// A page opened from a file starts a worker only from its text.
+await writeFile(join(out, "pdf-worker.js"), `window.pdfWorkerText = ${JSON.stringify(await readFile(join(pdf, "pdf.worker.min.js"), "utf8"))};`);
 await copyFile(join(here, "src/index.html"), join(out, "index.html"));

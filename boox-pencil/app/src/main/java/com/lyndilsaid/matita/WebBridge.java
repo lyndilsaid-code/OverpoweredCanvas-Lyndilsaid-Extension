@@ -23,7 +23,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.20";
+		return "0.21";
 	}
 
 	/** Reading handwriting: the answers come through `window.appHost.inkRead`. */
@@ -55,6 +55,16 @@ final class WebBridge {
 	@JavascriptInterface
 	public boolean write(String id, String text) {
 		return files.write(id, text);
+	}
+
+	@JavascriptInterface
+	public boolean writeBytes(String id, String base64) {
+		return files.writeBytes(id, base64);
+	}
+
+	@JavascriptInterface
+	public void pickBooks(String folder) {
+		activity.runOnUiThread(() -> activity.pickBooks(folder));
 	}
 
 	@JavascriptInterface

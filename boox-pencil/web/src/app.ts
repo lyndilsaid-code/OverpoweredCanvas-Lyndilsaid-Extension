@@ -30,6 +30,8 @@ import { noteGraphHost } from "../../../src/modules/note-graph/api";
 import { inkWordsModule } from "../../../src/modules/ink-words";
 import { inkWordsHost } from "../../../src/modules/ink-words/api";
 import { inkRead, makeReader, type NativeReader } from "./ink-reader";
+import { libraryHost } from "../../../src/modules/reader/api";
+import { readerModule } from "../../../src/modules/reader";
 import { renameLinks } from "../../../src/modules/note-graph/logic";
 import { pagesModule } from "../../../src/modules/pages";
 import { paperModule } from "../../../src/modules/paper";
@@ -40,20 +42,31 @@ import { showSheet, startInkBridge, watchSurfaces, type NativeInk } from "./ink-
 import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, Menu, Modal, Notice, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
+import { SidePanel } from "./side";
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
-const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule, inkWordsModule] as unknown as AnyModule[];
+const MODULES = [drawingModule, paperModule, pagesModule, lassoModule, nodeBordersModule, edgeRoutingModule, infinitePaperModule, noteGraphModule, inkWordsModule, readerModule] as unknown as AnyModule[];
 
 const app = new App();
 const obsidianApp = app as unknown as import("obsidian").App;
 const plugin = new Plugin(app);
 const root = document.body.createDiv({ cls: "app-root" });
 const homeEl = root.createDiv({ cls: "app-home" });
-const sheetEl = root.createDiv({ cls: "app-sheet" });
+/** The sheet, and beside it or under it the panel with a book or another sheet. */
+const work = root.createDiv({ cls: "app-work" });
+const sheetEl = work.createDiv({ cls: "app-sheet" });
 const bar = sheetEl.createDiv({ cls: "app-bar" });
 const leaf = new WorkspaceLeaf(app, sheetEl.createDiv({ cls: "app-leaf" }));
 let view: BoardView;
+const side = new SidePanel(app, work, {
+	say,
+	sheet: () => (document.body.hasClass("is-sheet") ? view.file : null),
+	closed: () => {
+		if (!view.file) drawHome();
+	},
+	library: () => plugin.runCommand("reader:library"),
+});
 
 // ---- the plugin's modules
 
@@ -70,6 +83,8 @@ async function startModules(): Promise<ModuleManager> {
 	// The app is the paper: every note opens in it.
 	const paper = settings.modules["infinite-paper"]!.settings;
 	paper.openAll = true;
+	// Every book opens in the reader: there is nothing else for it here.
+	settings.modules.reader!.settings.pdfDefault = true;
 	// Nothing lies behind the paper here, and the schema's tools are for cards: their buttons wait in "Customize".
 	paper.barPlace ??= { pin: "off", close: "off", schema: "off" };
 	const translate = createTranslator("en");
@@ -136,11 +151,16 @@ function openSheet(file: AppFile): boolean {
 	drawBar();
 	app.workspace.trigger("file-open", file);
 	app.workspace.trigger("layout-change");
-	// The app is for writing: the pen is ready, and fingers move the sheet.
-	window.setTimeout(() => {
-		if (view.file === file && !document.querySelector(".opc-ink-toolbar")) document.querySelector<HTMLElement>(".opc-card-drawing")?.click();
-	}, 150);
+	takePen(view);
 	return true;
+}
+
+/** The app is for writing: the pen is ready, and fingers move the sheet. */
+function takePen(board: BoardView): void {
+	const { file, contentEl } = board;
+	window.setTimeout(() => {
+		if (board.file === file && !contentEl.querySelector(".opc-ink-toolbar")) contentEl.querySelector<HTMLElement>(".opc-card-drawing")?.click();
+	}, 150);
 }
 
 /** The sheets a link or the graph left behind: the arrow goes back to them, last one first. */
@@ -155,6 +175,11 @@ function goTo(file: AppFile): void {
 		trail.push(was);
 	}
 	openSheet(file);
+}
+
+/** Every sheet on screen is written now. */
+function saveAll(): void {
+	for (const v of BoardView.open) void v.save();
 }
 
 /** Saves and leaves the sheet; its new handwriting is read then, when the settings say so. */
@@ -174,6 +199,7 @@ function goBack(): void {
 function goHome(): void {
 	trail = [];
 	leaveSheet();
+	side.close();
 	app.workspace.closeDrawer();
 	document.body.removeClass("is-sheet");
 	drawHome();
@@ -193,6 +219,7 @@ function drawBar(): void {
 	if (!file) return;
 	button(bar, "arrow-left", trail.length ? say("backTo", { name: trail[trail.length - 1]!.basename }) : say("back"), goBack);
 	bar.createDiv({ cls: "app-name", text: file.basename });
+	button(bar, "panel-right", say("beside"), () => (side.shown ? side.close() : side.choose()));
 	button(bar, "send", say("send"), (el) => exchangeMenu(file, el));
 }
 
@@ -206,6 +233,7 @@ function drawHome(): void {
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
 	button(row, "text-search", say("search"), () => inkWordsHost.api?.search(), say("search"));
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
+	button(row, "library", say("books"), () => side.openLibrary(), say("books"));
 	const all = files.all();
 	if (!all.length) homeEl.createEl("p", { cls: "app-empty", text: say("empty") });
 	for (const file of all) {
@@ -251,7 +279,7 @@ function exchangeMenu(file: AppFile, el: HTMLElement, manage = false): void {
 		}));
 		menu.addItem((i) => i.setTitle(say("remove")).setIcon("trash-2").setWarning(true).onClick(() =>
 			ask(say("remove"), say("removeAsk", { name: file.basename }), [[say("remove"), () => {
-				files.remove(file);
+				void app.fileManager.trashFile(file);
 				drawHome();
 			}]]),
 		));
@@ -513,6 +541,36 @@ function speedCheck(fast: Partial<NativeInk>): void {
 /** What the Android side calls back. */
 const host = {
 	inkRead,
+	/** Books were copied from the tablet into a shelf ("" when one could not be). */
+	books(folder: string, list: string): void {
+		const made = JSON.parse(list) as { id: string; name: string }[];
+		const good = made.filter((b) => b.id);
+		if (good.length < made.length) new Notice(say("failBook"), 0);
+		const added = good.map((b) => files.adopt(b.id, files.freePath(`${folder || "Library"}/${b.name.replace(/[\\/:*?"<>|#^[\]]/g, "-")}`)));
+		for (const f of added) app.vault.trigger("create", f);
+		// One opened or handed over from another app is there to be read.
+		if (!folder && added.length) side.open(added[0]!);
+	},
+	/** The highlights of a book, made in Obsidian. */
+	highlights(name: string, text: string): void {
+		const book = files.every().find((f) => `${f.name}.highlights.json` === name);
+		let ok = false;
+		try {
+			ok = Array.isArray((JSON.parse(text) as { highlights?: unknown } | null)?.highlights);
+		} catch {
+			// Said below.
+		}
+		if (!book || !ok) return void new Notice(say(ok ? "noBook" : "failOpen"), 0);
+		const put = () => {
+			side.leaveBook(book);
+			const there = files.get(`${book.path}.highlights.json`);
+			if (there) files.write(there, text);
+			else files.put(`${book.path}.highlights.json`, text);
+			side.open(book);
+		};
+		if (files.get(`${book.path}.highlights.json`)) ask(say("highlights"), say("highlightsAsk", { name: book.basename }), [[say("keepTheirs"), put]]);
+		else put();
+	},
 	/** A note chosen in Android's file chooser, or handed over by another app. */
 	picked(uri: string, name: string, text: string): void {
 		if (!isCanvas(text)) return void new Notice(say("failOpen"));
@@ -548,7 +606,7 @@ const host = {
 	/** The app goes to the background or the tablet to sleep: nothing may wait to be saved. */
 	pause(): void {
 		showSheet("app in pausa");
-		void view.save();
+		saveAll();
 	},
 	/** The firmware missed a stroke: the sheet shows it. */
 	show(): void {
@@ -560,6 +618,7 @@ const host = {
 		const menu = document.querySelector<HTMLElement>(".menu-back");
 		if (menu) menu.dispatchEvent(new PointerEvent("pointerdown"));
 		else if (close?.isConnected) close.click();
+		else if (side.shown) side.close();
 		else if (view.file) goHome();
 		else return false;
 		return true;
@@ -576,15 +635,24 @@ async function start(): Promise<void> {
 	leaf.containerEl.replaceChildren(view.containerEl);
 	view.load();
 	app.workspace.main = leaf;
+	app.workspace.views.set("canvas", (l) => {
+		const board = new BoardView(l);
+		board.onSaveFailed = view.onSaveFailed;
+		board.onLoaded = () => takePen(board);
+		return board;
+	});
+	libraryHost.pick = (folder) => native.pickBooks(folder);
 	app.workspace.openLink = (name) => {
 		const file = files.get(name);
 		if (file) goTo(file);
 		else new Notice(say("elsewhere", { name }));
 	};
 	window.addEventListener("keydown", (e) => {
+		const used = app.workspace.activeLeaf?.view;
+		if (used instanceof BoardView && used !== view) return void (!(e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]") && used.scope?.run(e));
 		if (view.file && !(e.target as HTMLElement).closest?.("input, textarea, [contenteditable=true]")) view.scope?.run(e);
 	});
-	document.addEventListener("visibilitychange", () => document.hidden && void view.save());
+	document.addEventListener("visibilitychange", () => document.hidden && saveAll());
 	if ("readerRead" in native)
 		inkWordsHost.reader = makeReader(native as unknown as NativeReader, (path, before, after) => {
 			// Only the words read were added: that is not a change of mine for the exchange with Obsidian.
@@ -598,16 +666,21 @@ async function start(): Promise<void> {
 	if (graph) {
 		const open = graph.open;
 		graph.open = (path) => {
-			if (view.file) void view.save();
+			saveAll();
 			open(path);
 		};
 	}
 	watchSurfaces();
-	const canvas = () => (view.file ? (view.canvas as unknown as CanvasLike) : null);
+	// The sheet the pen is over: the page's own, the one beside it, or one in a floating panel.
+	const canvas = () => {
+		const { activeLeaf } = app.workspace;
+		const at = [activeLeaf?.containerEl.isConnected ? activeLeaf.view : null, view, side.leaf.view].find((v): v is BoardView => v instanceof BoardView && !!v.file);
+		return at ? (at.canvas as unknown as CanvasLike) : null;
+	};
 	watchPauses();
 	startInkBridge(canvas, () => (modules.contextOf("drawing")?.settings as DrawingSettings | undefined) ?? null);
 	drawHome();
 	(native as { ready?(): void }).ready?.();
-	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { view, files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
+	Object.assign(window as unknown as Record<string, unknown>, { appReady: true, appTest: { app, side, view, keep: () => void (plugin.commands.get("reader:keep-view") as { checkCallback(c: boolean): void }).checkCallback(false), files, modules, paper: () => infinitePaperHost.paper?.(canvas()!), tool: (t: string) => inkHost.api?.setTool?.(canvas()!, t) } });
 }
 void start();

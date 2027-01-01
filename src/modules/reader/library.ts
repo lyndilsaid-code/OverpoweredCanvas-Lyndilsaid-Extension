@@ -8,6 +8,7 @@ import { FuzzySuggestModal, ItemView, Menu, Modal, Notice, Setting, TFile, TFold
 import type { ModuleContext } from "../../core/module";
 import { pressable } from "../../ui/press";
 import { TextPromptModal } from "../../ui/text-prompt";
+import { libraryHost } from "./api";
 import { EpubBook } from "./epub-book";
 import { SIDECAR_SUFFIX } from "./highlights";
 import type { ReaderSettings } from "./settings";
@@ -321,6 +322,7 @@ export class LibraryView extends ItemView {
 
 	/** Books picked on the device are copied into the shelf shown. */
 	private importBooks(folder: TFolder): void {
+		if (libraryHost.pick) return libraryHost.pick(folder.path);
 		// On a tablet the picker needs the field in the page (a field outside it never hears back).
 		document.body.querySelectorAll(".opc-library-file").forEach((el) => el.remove());
 		const input = document.body.createEl("input", { cls: "opc-library-file", attr: { type: "file", multiple: "", accept: ".pdf,.epub,application/pdf,application/epub+zip" } });
