@@ -431,7 +431,7 @@ export interface SavedGridView extends Omit<GridPagesData, "saved"> {
 }
 
 /** Which way the children's grids go from their mother's ("both": right and down, filling the page; "around": round her right side, as close as can be). */
-export type GridFlow = "right" | "around" | "both" | "down" | "sides" | "left" | "up";
+export type GridFlow = "right" | "around" | "star" | "both" | "down" | "sides" | "left" | "up";
 
 /** A cut line: down at x = `at`, or across at y = `at`, through the areas it was drawn over. */
 export interface GridCut {

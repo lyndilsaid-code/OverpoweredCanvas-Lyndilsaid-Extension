@@ -510,3 +510,15 @@ body.opc-mod-grid-pages .opc-gp-split-buttons {
 	padding: 6px 0;
 	background: var(--background-primary);
 }
+/* Far away: the cells without their letters, too small to be read. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-far :is(.opc-toc-card, .opc-toc-head) > * {
+	visibility: hidden;
+}
+/* One grid drawn again leaves the others alone. */
+body.opc-mod-grid-pages .opc-gp .opc-gp-layer > .opc-toc.is-embedded {
+	contain: layout;
+}
+/* Carried along with the page, what was just out of view comes in. */
+body.opc-mod-grid-pages :is(.opc-gp-lines, .opc-gp-ink) {
+	overflow: visible;
+}

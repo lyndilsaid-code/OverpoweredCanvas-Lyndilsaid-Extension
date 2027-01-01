@@ -99,13 +99,19 @@ interface PlannedLink {
 /** What is kept of the page: its sheets or not, their look, where each grid is. */
 type Stored = GridPagesData & { mode: GridMode };
 
-const FLOW_ICONS: Record<GridFlow, string> = { right: "arrow-right", around: "orbit", both: "move-diagonal-2", down: "arrow-down", sides: "arrow-left-right", left: "arrow-left", up: "arrow-up" };
+const FLOW_ICONS: Record<GridFlow, string> = { right: "arrow-right", around: "orbit", star: "sun", both: "move-diagonal-2", down: "arrow-down", sides: "arrow-left-right", left: "arrow-left", up: "arrow-up" };
 
 const ZOOM_MIN = 0.02;
 /** Always possible; with smaller grids, until the smallest is as big as this on screen. */
 const ZOOM_MAX = 8;
 const ZOOM_DEEP = 5e4;
 const GLIDE_MS = 320;
+/** Texts of the grids are waited for this long before they are placed without the last ones (ms). */
+const DRAWN_MS = 500;
+/** The page stood still this long after a move: everything is put where it is (ms). */
+const SETTLE_MS = 130;
+/** Grids drawn smaller than this show their cells without their contents (letters of 1 to 2 px). */
+const FAR = 0.1;
 const DRAG_PX = 6;
 /** Room around the sheets (screen px). */
 const EDGE = 16;
@@ -285,6 +291,8 @@ export class GridPagesView {
 		win.cancelAnimationFrame(this.inkTimer);
 		this.stageWatcher.disconnect();
 		win.clearTimeout(this.layoutTimer);
+		win.clearTimeout(this.drawnTimer);
+		win.clearTimeout(this.slideTimer);
 		win.clearTimeout(this.renderTimer);
 		this.abort?.();
 		this.watcher.disconnect();
@@ -546,7 +554,7 @@ export class GridPagesView {
 		this.keepFit = on;
 		this.turned = 0;
 		this.render();
-		this.fit(true, 0);
+		this.fit(true, 0, true);
 	}
 
 	/** The whole map laid out another way, by itself again. */
@@ -555,8 +563,8 @@ export class GridPagesView {
 		this.pending.clear();
 		this.keepRoot({ ...g, map: { flow } });
 		this.keepFit = true;
-		this.render();
-		this.fit(true);
+		this.render(false);
+		this.fit(true, 0, true);
 		if (this.flowPanel) this.fillFlows();
 	}
 
@@ -601,10 +609,11 @@ export class GridPagesView {
 	private changeMap(patch: Partial<GridPagesOptions>): void {
 		this.setOptions(patch);
 		if (!this.hand || !this.everyGrid().includes(this.hand)) this.hand = this.tops[0] ?? "";
-		this.keepFit = true;
+		this.keepFit = !patch.fade;
 		this.framed = "";
-		this.render();
-		this.fit(true);
+		this.render(false);
+		if (patch.fade) this.frame(this.hand);
+		else this.fit(true, 0, true);
 		this.fillFlows();
 	}
 
@@ -633,10 +642,12 @@ export class GridPagesView {
 		return out;
 	}
 
-	/** Not faded: the way to the grid in hand, and its child grids. */
+	/** Not faded: the grid in hand, its mother and its child grids. */
 	private lit(): Set<string> | null {
 		if (!this.whole || this.draft || !this.options().fade) return null;
-		const out = this.way();
+		const out = new Set([this.hand]);
+		const up = this.tops.includes(this.hand) ? undefined : this.mother.get(this.hand);
+		if (up) out.add(up);
 		for (const k of this.kids(this.hand)) out.add(k);
 		return out;
 	}
@@ -666,7 +677,7 @@ export class GridPagesView {
 	private tapped(id: string, card: string): void {
 		if (!this.whole || this.selecting || this.dividing) return;
 		// Only the way is shown: a card with children goes on to their grid.
-		if (this.onWay() && card && this.views.has(card)) return this.take(card, true);
+		if ((this.onWay() || (this.options().fade && this.hand === id)) && card && this.views.has(card)) return this.take(card, true);
 		if (this.hand !== id) this.take(id, this.onWay() || this.options().fade);
 	}
 
@@ -823,6 +834,28 @@ export class GridPagesView {
 		};
 	}
 
+	/** Grids whose texts are not there yet: nothing is placed anew for each of them, but once for all. */
+	private readonly undrawn = new Set<string>();
+	private drawnTimer = 0;
+
+	private drawn(id: string, whole: boolean): void {
+		if (!whole) {
+			this.undrawn.add(id);
+			if (!this.drawnTimer)
+				this.drawnTimer = this.el.win.setTimeout(() => {
+					// One of them takes long (a picture, a note): the rest does not wait for it.
+					this.drawnTimer = 0;
+					this.undrawn.clear();
+					this.queueLayout();
+				}, DRAWN_MS);
+			return;
+		}
+		if (!this.undrawn.delete(id) || this.undrawn.size) return;
+		this.el.win.clearTimeout(this.drawnTimer);
+		this.drawnTimer = 0;
+		this.queueLayout();
+	}
+
 	private makeGrid(id: string): void {
 		const view = new TocView(
 			this.app,
@@ -840,7 +873,7 @@ export class GridPagesView {
 				parent: this.layer,
 				scale: () => this.zoom * (this.placed.get(id)?.s ?? 1),
 				depth: () => this.depthOf(id),
-				drawn: () => this.queueLayout(),
+				drawn: (whole) => this.drawn(id, whole === true),
 				pan: (dx, dy) => this.panBy(dx, dy),
 				pressed: () => this.activate(id),
 				grab: (e) => this.dragGrid(e, id),
@@ -924,19 +957,22 @@ export class GridPagesView {
 		this.renderBar();
 	}
 
-	/** Everything drawn again now. */
-	render(): void {
+	/** Everything drawn again now; `cards` false: only placed again (nothing in the grids changed). */
+	render(cards = true): void {
 		if (this.destroyed) return;
+		const had = new Set(this.views.keys());
 		this.sync();
 		this.ink.draw();
-		for (const v of this.views.values()) if (!v.isEditing()) v.refresh();
+		// (Those just made are drawn already.)
+		if (cards) for (const [id, v] of this.views) if (had.has(id) && !v.isEditing()) v.refresh();
 		this.renderBar();
 		this.layout();
 	}
 
-	/** The board changed: drawn again soon. */
-	changed(): void {
-		for (const v of this.views.values()) v.schedule();
+	/** The board changed: drawn again soon. `card`: only how that card is. */
+	changed(card?: string): void {
+		if (card === undefined) for (const v of this.views.values()) v.schedule();
+		else for (const id of [card, this.mother.get(card) ?? ""]) this.views.get(id)?.schedule();
 		if (this.renderTimer) return;
 		this.renderTimer = this.el.win.setTimeout(() => {
 			this.renderTimer = 0;
@@ -959,6 +995,7 @@ export class GridPagesView {
 				this.watcher.unobserve(v.sheetElement());
 				v.destroy();
 				this.views.delete(id);
+				this.undrawn.delete(id);
 				this.pickedGrids.delete(id);
 			}
 		for (const id of ids) if (!this.views.has(id)) this.makeGrid(id);
@@ -1071,8 +1108,11 @@ export class GridPagesView {
 		}
 		this.measure(mode);
 		this.apply();
-		this.readCells();
-		this.drawLinks();
+		// (The connectors once, when every grid has its size.)
+		if (!this.undrawn.size) {
+			this.readCells();
+			this.drawLinks();
+		}
 		this.moved();
 		this.renderNav();
 		if (this.whole && this.keepFit && !held && !this.draft) this.fit(true, 0, true);
@@ -1147,6 +1187,8 @@ export class GridPagesView {
 			const v = this.views.get(id);
 			if (!v) continue;
 			const el = v.element();
+			// Letters smaller than a dot: only the cells are drawn (many grids far away are slow on a tablet).
+			el.toggleClass("is-far", p.s * this.zoom < FAR);
 			el.setCssStyles({ width: `${p.w * this.zoom}px`, height: `${p.h * this.zoom}px`, zIndex: String(this.floating.has(id) ? 90 : 1 + p.depth) });
 			el.toggleClass("is-inside", p.inside);
 			el.toggleClass("is-picked-grid", this.pickedGrids.has(id));
@@ -1173,7 +1215,14 @@ export class GridPagesView {
 
 	/** The camera moved: everything where it is on screen now; what is out of view is not painted. */
 	private moved(): void {
+		this.el.win.clearTimeout(this.slideTimer);
+		this.slideTimer = 0;
 		const { cam, zoom: z, seen } = this;
+		this.put = { ...cam, z };
+		for (const el of this.sliding()) {
+			el.style.transform = "";
+			el.style.willChange = "";
+		}
 		const alone = this.single() ? this.turned : -1;
 		for (const [id, p] of this.placed) {
 			const el = this.views.get(id)?.element();
@@ -1190,6 +1239,45 @@ export class GridPagesView {
 		for (const f of this.followers) f();
 		this.splitting?.place();
 		this.livePen?.();
+		const shown = this.drawSheets();
+		const s = this.stored();
+		this.ink.place(cam, z, seen, s.mode === "endless" || this.look(s).free ? null : shown);
+	}
+
+	/** Where everything was last put (`moved`). */
+	private put: Point & { z: number } = { x: 0, y: 0, z: 1 };
+	private slideTimer = 0;
+
+	private sliding(): (HTMLElement | SVGElement)[] {
+		return [this.lines, this.layer, this.ink.element(), this.marks];
+	}
+
+	/**
+	 * While the page moves under fingers or glides, all of it is carried along from where it was last
+	 * put, as one picture: putting hundreds of cards at each step froze a tablet. Put again when it
+	 * stops, or once it has gone far from there.
+	 */
+	private slide(): void {
+		const { cam, put, seen } = this;
+		const k = this.zoom / put.z;
+		const [x, y] = [(put.x - cam.x) * this.zoom, (put.y - cam.y) * this.zoom];
+		const far = k > 2.2 || k < 0.45 || Math.abs(x + ((k - 1) * seen.w) / 2) > seen.w * 0.6 || Math.abs(y + ((k - 1) * seen.h) / 2) > seen.h * 0.6;
+		// Very close to a grid, one picture of it would be huge.
+		if (far || this.inking || this.splitting || this.floating.size || this.zoom * Math.max(...[...this.placed.values()].map((p) => p.s)) > 6) return this.apply();
+		for (const el of this.sliding()) {
+			el.style.willChange = "transform";
+			el.style.transformOrigin = "0 0";
+			el.style.transform = `translate(${x}px, ${y}px) scale(${k})`;
+		}
+		this.drawSheets();
+		this.el.win.clearTimeout(this.slideTimer);
+		this.slideTimer = this.el.win.setTimeout(() => !this.destroyed && this.apply(), SETTLE_MS);
+	}
+
+	/** The sheets (or the ruling) in view, where they are on screen. */
+	private drawSheets(): Box[] {
+		const { cam, zoom: z, seen } = this;
+		const alone = this.single() ? this.turned : -1;
 		const s = this.stored();
 		const spec = this.look(s);
 		this.stage.toggleClass("is-endless", s.mode === "endless");
@@ -1216,10 +1304,10 @@ export class GridPagesView {
 				el.remove();
 				this.sheetEls.delete(k);
 			}
-		this.ink.place(cam, z, seen, s.mode === "endless" || spec.free ? null : shown);
 		const n = this.nav.querySelector(".opc-gp-nav-n");
 		const text = this.pageText();
 		if (n && n.textContent !== text) this.renderNav();
+		return shown;
 	}
 
 	/** A sheet as in handwriting (its part in view); -1 is the endless page's ruling. */
@@ -1269,7 +1357,11 @@ export class GridPagesView {
 			// The way goes with the size of what is seen: near the end of a zoom in, slowly.
 			const k = t >= 1 ? 1 : Math.abs(to.z / from.z - 1) < 0.01 ? e : (1 / from.z - 1 / this.zoom) / (1 / from.z - 1 / to.z);
 			this.cam = { x: from.x + (end.x - from.x) * k - this.seen.w / 2 / this.zoom, y: from.y + (end.y - from.y) * k - this.seen.h / 2 / this.zoom };
-			this.apply();
+			if (t >= 1) this.apply();
+			else {
+				this.hold();
+				this.slide();
+			}
 		};
 		if (quick) return go(1);
 		const start = win.performance.now();
@@ -1722,6 +1814,7 @@ export class GridPagesView {
 		this.views.get(this.active)?.toolsInto(own);
 		const tools = this.bar.createDiv({ cls: "opc-gp-tools" });
 		if (this.whole) {
+			this.button(tools, "focus", "focus", this.t("gridPages.focus"), () => this.changeMap({ fade: !this.options().fade }), this.options().fade);
 			this.button(tools, "flows", "layout-template", this.t("gridPages.flow"), () => this.toggleFlows(), !!this.flowPanel);
 			this.splitButtons(tools);
 			if (Object.keys(this.data().grids).length) this.button(tools, "to-sheets", "files", this.t("gridPages.mySheets"), () => this.showWhole(false));
@@ -2227,7 +2320,7 @@ export class GridPagesView {
 		this.stopGlide();
 		this.cam = { x: this.cam.x - dx / this.zoom, y: this.cam.y - dy / this.zoom };
 		this.hold();
-		this.moved();
+		this.slide();
 	}
 
 	// ---------- lasso: cards of any grid, or whole grids ----------
@@ -2337,7 +2430,8 @@ export class GridPagesView {
 		this.cam = { x: this.cam.x + p.x / this.zoom - p.x / next, y: this.cam.y + p.y / this.zoom - p.y / next };
 		this.zoom = next;
 		this.closePicker();
-		this.apply();
+		this.hold();
+		this.slide();
 	}
 
 	private readonly onWheel = (e: WheelEvent): void => {

@@ -148,7 +148,8 @@ export interface TocEmbed {
 	/** How deep the grid is on that surface (0 = its first grids): higher grids have thicker lines. */
 	depth(): number;
 	/** Drawn again: its size may have changed. */
-	drawn(): void;
+	/** Drawn; `whole`: with its texts too (they come a moment later). */
+	drawn(whole?: boolean): void;
 	pan(dx: number, dy: number): void;
 	/** Pressed: this grid is the one the bar works on. */
 	pressed(evt: PointerEvent): void;
@@ -689,6 +690,7 @@ export class TocView {
 	hold(holes: ReadonlyMap<string, { w: number; h: number }>): Map<string, { x: number; y: number }> {
 		const card = (id: string) => this.sheet.querySelector<HTMLElement>(`.opc-toc-card[data-id="${CSS.escape(id)}"]`);
 		for (const c of Array.from(this.sheet.querySelectorAll<HTMLElement>(".opc-toc-card.is-zg-holder"))) this.zgUnhold(c);
+		if (!holes.size) return new Map();
 		for (const [id, s] of holes) {
 			const c = card(id);
 			if (c) this.zgHold(c, s.w, s.h);
@@ -1102,7 +1104,8 @@ export class TocView {
 			if (nextLine < MAX_FRAME_LINES) add(this.sheet, nextLine * FRAME_LINE, true);
 		}
 		if (!this.embed) this.renderControls(opts);
-		if (this.kind === "zoom") this.wrapLong();
+		// On a page of grids the texts are wrapped once, when they are there (a page has many grids).
+		if (this.kind === "zoom" && (!this.embed || !pending.length)) this.wrapLong();
 		this.zgLayers(true);
 		this.zgKeep = null;
 		this.placeView(keepView);
@@ -1127,11 +1130,13 @@ export class TocView {
 		Promise.all(pending).then(
 			() => {
 				const settle = () => {
-					this.wrapLong();
+					if (!this.embed || pending.length) this.wrapLong();
 					this.stretchSeps();
 					this.zgLayers();
-					this.embed?.drawn();
+					this.embed?.drawn(true);
 				};
+				// (On a page of grids the page holds them where they are.)
+				if (this.embed) return settle();
 				if (this.kind === "zoom" && keepView) return this.zgStill(settle);
 				settle();
 				this.placeView(keepView);
