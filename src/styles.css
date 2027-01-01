@@ -38,6 +38,7 @@
 @import "./modules/node-links/styles.css";
 @import "./modules/canvas-properties/styles.css";
 @import "./modules/focus-mode/styles.css";
+@import "./modules/link-arrows/styles.css";
 @import "./modules/flashcards/styles.css";
 @import "./modules/grid-pages/styles.css";
 @import "./modules/space-3d/styles.css";
@@ -202,6 +203,14 @@ body.canvas-kit-hide-bottom-bar .canvas-card-menu.opc-has-card-buttons > .canvas
 .menu.opc-menu-fit > .menu-scroll {
 	overflow-y: auto;
 	min-height: 0;
+}
+
+.menu.opc-menu-narrow {
+	max-width: min(380px, calc(100vw - 96px));
+}
+.menu.opc-menu-narrow .menu-item-title {
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 /* Settings tabs (as in PDF++): a bar of icons at the top, sticky while scrolling. */

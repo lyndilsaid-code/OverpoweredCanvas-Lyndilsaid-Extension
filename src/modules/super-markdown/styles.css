@@ -233,6 +233,27 @@ body.opc-mod-super-markdown .opc-smd-sheet .opc-smd-block.has-font :is(h1, h2, h
 body.opc-mod-super-markdown .opc-smd.has-head-font .opc-smd-sheet .opc-smd-block:not(.has-font) :is(h1, h2, h3, h4, h5, h6) {
 	font-family: var(--opc-smd-head-font);
 }
+/* 30 Dec: themes give paragraphs, lists or Obsidian's own reading view a font of their own, which kept
+   the chosen one off the text (only the headings changed). A font chosen here reaches all the words;
+   code, formulas and headings keep theirs. */
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet {
+	--font-text: var(--opc-smd-font);
+}
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet .opc-smd-block:not(.has-font) :not(:is(h1, h2, h3, h4, h5, h6, code, pre, .math, mjx-container, .katex, svg, .opc-smd-symbol), :is(h1, h2, h3, h4, h5, h6, code, pre, .math, mjx-container, .katex, svg) *),
+body.opc-mod-super-markdown .opc-smd.has-text-font .opc-smd-sheet .opc-smd-conv :not(:is(code, pre, .math, mjx-container, .katex, svg), :is(code, pre, .math, mjx-container, .katex, svg) *) {
+	font-family: var(--opc-smd-font) !important;
+}
+body.opc-mod-super-markdown .opc-smd-sheet .opc-smd-block.has-font :not(:is(code, pre, .math, mjx-container, .katex, svg, .opc-smd-symbol), :is(code, pre, .math, mjx-container, .katex, svg) *) {
+	font-family: var(--opc-smd-line-font) !important;
+}
+body.opc-mod-super-markdown .opc-smd-own-format .opc-smd-opt-label {
+	flex: 1;
+}
+body.opc-mod-super-markdown .opc-smd-own-format input {
+	width: 64px;
+	min-height: 32px;
+	text-align: center;
+}
 body.opc-mod-super-markdown .opc-smd-font-list {
 	display: flex;
 	flex-direction: column;
@@ -990,8 +1011,8 @@ body.opc-mod-super-markdown .opc-smd-rule {
 }
 body.opc-mod-super-markdown .opc-smd-rule.is-section {
 	height: 0;
-	border-top: 3px solid var(--opc-smd-rule);
-	transform: translateY(-1.5px);
+	border-top: var(--opc-smd-rule-size, 3px) solid var(--opc-smd-rule);
+	transform: translateY(-50%);
 }
 body.opc-mod-super-markdown .opc-smd-rule.is-row {
 	height: 0;
@@ -1417,6 +1438,39 @@ body.opc-mod-super-markdown .opc-smd-zg-pin {
 body.opc-mod-super-markdown .opc-smd-zg-pin svg {
 	width: 100%;
 	height: 100%;
+}
+
+/* The indented table with infinite zoom in a note (30 Dec): boxes of words over drawn cells. */
+body.opc-mod-super-markdown .opc-smd-conv.is-itable > .opc-smd-conv-inner > .opc-smd-conv-node {
+	position: absolute;
+	width: max-content;
+	padding: 0;
+	border: none !important;
+	border-radius: 0;
+	background: none;
+	transform-origin: 0 0;
+}
+body.opc-mod-super-markdown .opc-smd-it-cell {
+	fill: var(--background-primary);
+	stroke: var(--background-modifier-border-hover);
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-colored.is-paint-fill .opc-smd-it-cell {
+	fill: color-mix(in srgb, var(--opc-smd-color, transparent) 14%, var(--background-primary));
+}
+body.opc-mod-super-markdown .opc-smd-conv.is-itable.is-colored.is-paint-text .opc-smd-conv-node {
+	color: var(--opc-smd-color);
+}
+body.opc-mod-super-markdown .opc-smd-it-title {
+	fill: color-mix(in srgb, var(--opc-smd-color, var(--text-muted)) 45%, var(--background-primary));
+	stroke: none;
+}
+body.opc-mod-super-markdown .opc-smd-it-frame {
+	fill: none;
+	stroke: var(--opc-smd-color, var(--text-muted));
+}
+body.opc-mod-super-markdown .opc-smd-it text {
+	fill: var(--text-normal);
+	font-weight: 600;
 }
 
 /* Zoom "as a title" (23 Dec): the zoomed line looks like a level 1 heading, headings under it go up */

@@ -106,6 +106,20 @@ body.opc-mod-grid-pages .opc-gp-start {
 	stroke: var(--opc-gp-line-color, var(--text-normal));
 	stroke-linecap: round;
 }
+/* The whole map: a connector can be tapped; what is not on the way to the grid in hand is faded. */
+body.opc-mod-grid-pages .opc-gp-line-touch {
+	fill: none;
+	stroke: transparent;
+	stroke-linecap: round;
+	pointer-events: stroke;
+	cursor: pointer;
+}
+body.opc-mod-grid-pages .opc-gp :is(.opc-gp-line, .opc-gp-start).is-faded {
+	opacity: 0.25;
+}
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-faded {
+	opacity: 0.3;
+}
 /* The page bar of the sheets. */
 body.opc-mod-grid-pages .opc-gp-nav {
 	position: absolute;
@@ -158,83 +172,12 @@ body.opc-mod-grid-pages .opc-gp-empty {
 	color: var(--text-muted);
 	white-space: nowrap;
 }
-/* A grid on the page: the Grid mode without a view of its own. */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded {
-	inset: auto;
-	overflow: visible;
-	background: none;
-	cursor: default;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-dragging-cell {
-	z-index: 91 !important;
-}
-/* A card over another grid: that grid is under the finger, not the places for a new frame of its own. */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-over-other :is(.opc-toc-clip, .opc-toc-clip *) {
-	pointer-events: none !important;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-over-other .opc-toc-newframe {
-	visibility: hidden;
-}
 body.opc-mod-grid-pages .opc-gp-layer:has(> .is-dragging-cell) ~ .opc-gp-marks > * {
 	pointer-events: none;
 }
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded > .opc-toc-clip {
-	overflow: visible;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded > .opc-toc-clip > .opc-toc-zoom {
-	width: max-content;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded > :is(.opc-toc-back, .opc-toc-controls) {
-	display: none;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-sheet {
-	background-color: var(--background-primary);
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-head {
-	min-height: 48px;
-	cursor: grab;
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-head.is-colored {
-	background-color: color-mix(in srgb, var(--opc-toc-head-color) 32%, var(--background-primary));
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-title {
-	flex: 1 1 auto;
-}
 /* The cell's side: its children's button, clear of the text. */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell:not(.is-sep) {
-	position: relative;
-	padding: var(--size-4-2);
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-embedded .opc-toc-cell:not(.is-sep) {
 	padding-right: 38px;
-}
-/* A card's color fills its cell (its background when it has one, else a tint, as on the board). */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell.has-color {
-	background-color: color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary));
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell.has-fill {
-	background-color: var(--opc-card-fill);
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded .opc-toc-cell:is(.has-color, .has-fill) > .opc-toc-card {
-	background: none;
-}
-/* All the cards of a grid in its color, faintly (29 Dec), or without any color. */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-grid .opc-toc-sheet {
-	--opc-cell-bg: color-mix(in srgb, var(--opc-zg-own, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-cells-none .opc-toc-sheet {
-	--opc-cell-bg: var(--background-primary);
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none) .opc-toc-cell.opc-toc-cell {
-	background-color: var(--opc-cell-bg);
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded:is(.is-cells-grid, .is-cells-none, .is-look-colors) .opc-toc-card.opc-toc-card {
-	background-color: transparent;
-}
-/* Groups by color win over their cards' own. */
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
-	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
-}
-body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
-	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) calc(var(--opc-zg-strength, 12%) + 8%), var(--background-primary));
 }
 body.opc-mod-grid-pages .opc-gp .opc-gp-panel {
 	z-index: 97;
@@ -566,4 +509,16 @@ body.opc-mod-grid-pages .opc-gp-split-buttons {
 	justify-content: flex-end;
 	padding: 6px 0;
 	background: var(--background-primary);
+}
+/* Far away: the cells without their letters, too small to be read. */
+body.opc-mod-grid-pages .opc-gp .opc-toc.is-embedded.is-far :is(.opc-toc-card, .opc-toc-head) > * {
+	visibility: hidden;
+}
+/* One grid drawn again leaves the others alone. */
+body.opc-mod-grid-pages .opc-gp .opc-gp-layer > .opc-toc.is-embedded {
+	contain: layout;
+}
+/* Carried along with the page, what was just out of view comes in. */
+body.opc-mod-grid-pages :is(.opc-gp-lines, .opc-gp-ink) {
+	overflow: visible;
 }

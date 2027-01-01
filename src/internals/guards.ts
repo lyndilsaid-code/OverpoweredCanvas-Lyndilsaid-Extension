@@ -1,4 +1,5 @@
-import type { App } from "obsidian";
+import type { App, WorkspaceLeaf } from "obsidian";
+import { isPanelLeaf } from "../core/panel-leaf";
 import type { CanvasLike, CanvasViewLike } from "./types";
 
 /** Members the core relies on. If any is missing, Obsidian changed and we must not touch the view. */
@@ -47,6 +48,8 @@ export function isCanvasView(view: unknown): view is CanvasViewLike {
 }
 
 export function getActiveCanvas(app: App): CanvasLike | null {
-	const view = app.workspace.getMostRecentLeaf()?.view;
+	// (A panel in use is no tab: Obsidian does not count it as the most recent one.)
+	const active = (app.workspace as unknown as { activeLeaf?: WorkspaceLeaf | null }).activeLeaf;
+	const view = (isPanelLeaf(active) ? active : app.workspace.getMostRecentLeaf())?.view;
 	return isCanvasView(view) ? view.canvas : null;
 }

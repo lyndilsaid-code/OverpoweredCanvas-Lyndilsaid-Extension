@@ -5,6 +5,9 @@ import { defineModule, type ModuleContext } from "../../core/module";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { GROUPINGS, type Grouping } from "./decks";
+import { cover } from "./cloze";
+import { schedule, today } from "./schedule";
+import { studyHost } from "../presentation/study-host";
 import { AT_END, FlashView, type FlashOptions } from "./view";
 
 type FlashSettings = FlashOptions;
@@ -44,6 +47,28 @@ export const flashcardsModule = defineModule<FlashSettings>({
 
 	enable(ctx) {
 		const open = new Map<CanvasLike, FlashView>();
+		// The column view asks its own cards, with the same cover and answers.
+		const stateOf = (canvas: CanvasLike, id: string) => {
+			const n = canvas.nodes.get(id);
+			return n ? ctx.data.node(n).get().flash : undefined;
+		};
+		studyHost.api = {
+			cover: (root, id, asked) => cover(root, id, asked ? ctx.settings.cover : "marks"),
+			when: (canvas, id, g) => {
+				const { ivl } = schedule(stateOf(canvas, id), g, today());
+				return ivl === 0 ? ctx.t("flash.now") : ctx.t("flash.days", { n: String(ivl) });
+			},
+			answer: (canvas, id, g) => {
+				const n = canvas.nodes.get(id);
+				if (!n || canvas.readonly) return;
+				try {
+					ctx.data.node(n).set({ flash: schedule(stateOf(canvas, id), g, today()) }, { history: false });
+				} catch {
+					// A canvas written by a newer version is read only: the answer only counts this round.
+				}
+			},
+		};
+		ctx.register(() => (studyHost.api = null));
 		const study = (canvas: CanvasLike, start: CanvasNodeLike | null) => {
 			open.get(canvas)?.destroy();
 			const view = new FlashView(ctx.app, ctx as unknown as ModuleContext<object>, canvas, () => ctx.settings, (patch) => void ctx.updateSettings(patch), () => {

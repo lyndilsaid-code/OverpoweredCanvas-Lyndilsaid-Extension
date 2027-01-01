@@ -7,11 +7,15 @@
 import { MarkdownView, Setting, TFile, type WorkspaceLeaf } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
+import { mainLeaf } from "../../core/panel-leaf";
 import type { CanvasViewLike } from "../../internals/types";
 import { cardRevealHost } from "../presentation/api";
 import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highlights";
 import { LIBRARY_VIEW, LibraryView } from "./library";
+import { readerWindowsHost } from "./api";
+import { mountWindowsButton } from "./board-button";
 import { Books } from "./books";
+import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
 import { READER_DEFAULTS, sanitizeReader, type ReaderSettings } from "./settings";
 import { READER_VIEW, ReaderView } from "./view";
@@ -212,6 +216,38 @@ export const readerModule = defineModule<ReaderSettings>({
 			}
 		});
 
+		// The saved windows over any other view (30 Dec): a button in every view's bar, the ribbon, a command.
+		const outside = new OutsideWindows({ ctx, books, openPlace: (book, sub) => openPlace(book, sub, false), readerInFront: () => mainLeaf(app)?.view instanceof ReaderView });
+		const toggleOutside = () => {
+			const reader = mainLeaf(app)?.view;
+			if (reader instanceof ReaderView) reader.toggleWindowList();
+			else outside.toggle();
+		};
+		Object.assign(readerWindowsHost, { available: true, isOpen: () => outside.isOpen(), toggle: toggleOutside });
+		ctx.register(() => {
+			Object.assign(readerWindowsHost, { available: false, isOpen: () => false, toggle: () => {} });
+			outside.destroy();
+		});
+		ctx.registerEvent(app.workspace.on("active-leaf-change", () => outside.placeChanged()));
+		ctx.onSettingsChange((next, prev) => {
+			if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.windowTree !== prev.windowTree || next.pdfDark !== prev.pdfDark) outside.settingsChanged();
+		});
+		ctx.onCanvas((canvas) => mountWindowsButton(canvas.wrapperEl, ctx.t("reader.window.outside"), toggleOutside));
+		ctx.addRibbonIcon("app-window", ctx.t("reader.window.outside"), toggleOutside);
+		ctx.addCommand({ id: "windows", name: ctx.t("reader.window.outside"), icon: "app-window", callback: toggleOutside });
+		ctx.addCommand({
+			id: "keep-view",
+			name: ctx.t("reader.window.keepView"),
+			icon: "bookmark-plus",
+			checkCallback: (checking) => {
+				const view = mainLeaf(app)?.view as { file?: unknown } | undefined;
+				// (In the reader a part of the page is drawn round.)
+				if (!view?.file || view instanceof ReaderView) return false;
+				if (!checking) void outside.keepView();
+				return true;
+			},
+		});
+
 		ctx.addRibbonIcon("library", ctx.t("reader.library"), () => openLibrary());
 		ctx.addCommand({ id: "library", name: ctx.t("reader.openLibrary"), icon: "library", callback: () => openLibrary() });
 		ctx.addCommand({
@@ -253,6 +289,11 @@ export const readerModule = defineModule<ReaderSettings>({
 					void books.renamed(oldPath, file).catch((e) => logError("[overpowered-canvas] reader: rename in other books", e));
 					const kept = ctx.settings.windowsKept;
 					if (kept.some((w) => w.book === oldPath)) void ctx.updateSettings({ windowsKept: kept.map((w) => (w.book === oldPath ? { ...w, book: file.path } : w)) });
+				}
+				const views = ctx.settings.windowsKept;
+				if (views.some((w) => w.view?.file === oldPath)) {
+					void ctx.updateSettings({ windowsKept: views.map((w) => (w.view?.file === oldPath ? { ...w, view: { ...w.view, file: file.path } } : w)) });
+					outside.renamed(oldPath, file.path);
 				}
 				refs.forget(oldPath);
 				for (const l of libraries()) {
@@ -310,6 +351,10 @@ export const readerModule = defineModule<ReaderSettings>({
 					.setValue(ctx.settings.linkTab)
 					.onChange((v) => void ctx.updateSettings({ linkTab: v === "new" ? "new" : "reuse" })),
 			);
+		new Setting(el)
+			.setName(t("reader.windowsMany.name"))
+			.setDesc(t("reader.windowsMany.desc"))
+			.addToggle((x) => x.setValue(ctx.settings.windowsMany).onChange((v) => void ctx.updateSettings({ windowsMany: v })));
 		new Setting(el)
 			.setName(t("reader.fingers.name"))
 			.setDesc(t("reader.fingers.desc"))

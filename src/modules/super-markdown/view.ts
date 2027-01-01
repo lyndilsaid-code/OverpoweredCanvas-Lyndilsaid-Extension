@@ -8,6 +8,7 @@ import { Component, FileView, MarkdownRenderer, Notice, TFile, normalizePath, ty
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { viewMemory } from "../../core/view-memory";
+import { isPanelLeaf } from "../../core/panel-leaf";
 import { packedHost } from "../canvas-markdown/packed-view";
 import { looksPacked } from "./blocks";
 import { FontPickerModal } from "../text-align/fonts";
@@ -138,7 +139,7 @@ export class SuperMdView extends FileView {
 	/** Where the sheets are, for the next time this note opens (also after closing its tab). */
 	private keepPlace(): void {
 		const cam = this.surface?.cam;
-		if (cam && this.file && this.placeOf === this.file.path) viewMemory.setNote(this.file.path, { cam: { x: cam.x, y: cam.y, z: cam.z } });
+		if (cam && this.file && this.placeOf === this.file.path && !isPanelLeaf(this.leaf)) viewMemory.setNote(this.file.path, { cam: { x: cam.x, y: cam.y, z: cam.z } });
 	}
 
 	override async onUnloadFile(): Promise<void> {

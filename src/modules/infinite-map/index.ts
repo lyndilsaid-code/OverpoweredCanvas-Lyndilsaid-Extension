@@ -5,7 +5,9 @@
  */
 import { Menu, Setting, setIcon, setTooltip } from "obsidian";
 import { canvasModes, textIn } from "../../core/canvas-modes";
+import { inPanel } from "../../core/panel-leaf";
 import { defineModule, type ModuleContext } from "../../core/module";
+import { cardSpots } from "../../core/arrow-ends";
 import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { INFINITE_MAP_DEFAULTS, MAP_EDGES, parseSteps, sanitizeInfiniteMap, type InfiniteMapSettings } from "./settings";
@@ -52,6 +54,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		/** The layout of the panes of a note is kept on this device, with each pane's view. */
 		const paneKey = (canvas: CanvasLike) => `opc-imap-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 		const storePanes = (canvas: CanvasLike) => {
+			if (inPanel(canvas)) return;
 			const set = sets.get(canvas);
 			// One card at a time starts from the card in hand: there is no view to remember.
 			if (!set || set.view === "cards") return;
@@ -63,6 +66,7 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 			}
 		};
 		const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cams: Camera[] } | null => {
+			if (inPanel(canvas)) return null;
 			try {
 				const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cams?: unknown } | null;
 				if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;
@@ -306,6 +310,9 @@ export const infiniteMapModule = defineModule<InfiniteMapSettings>({
 		};
 		viewTargets.add(target);
 		ctx.register(() => viewTargets.delete(target));
+		const spot = (canvas: CanvasLike, hit: Element, x: number, y: number) => allMaps().find((m) => m.shows(canvas) && m.el.contains(hit))?.cardSpot(hit, x, y);
+		cardSpots.add(spot);
+		ctx.register(() => cardSpots.delete(spot));
 		infiniteMapHost.map = (canvas) => activeOf(canvas);
 		infiniteMapHost.setLayout = (canvas, layout) => setLayout(canvas, layout, [], defaultSplits(layout));
 		ctx.register(() => {

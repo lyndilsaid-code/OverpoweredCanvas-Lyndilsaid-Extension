@@ -93,17 +93,17 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		});
 		// The map changed under the open pages: drawn again a moment later (ink: only the ink).
 		const soon = (canvas: CanvasLike) => open.get(canvas)?.changed();
-		const card = (n: CanvasNodeLike) => {
+		const card = (n: CanvasNodeLike, data = false) => {
 			const view = open.get(n.canvas);
 			if (!view) return;
 			const extra = ctx.data.node(n).get();
 			if (extra.kind === "ink") view.inkChanged(extra.anchor, isPrivatePage(extra.page));
-			else view.changed();
+			else view.changed(data ? n.id : undefined);
 		};
-		ctx.on("node-set-data", card);
-		ctx.on("node-added", card);
-		ctx.on("node-removed", card);
-		ctx.on("node-extra-change", card);
+		ctx.on("node-set-data", (n) => card(n, true));
+		ctx.on("node-added", (n) => card(n));
+		ctx.on("node-removed", (n) => card(n));
+		ctx.on("node-extra-change", (n) => card(n, true));
 		ctx.on("node-moved", (n) => {
 			if (ctx.data.node(n).get().kind === "ink") card(n);
 		});
@@ -120,7 +120,7 @@ export const gridPagesModule = defineModule<GridPagesOptions>({
 		ctx.on("edge-removed", (e) => soon(e.canvas));
 		ctx.on("history-apply", (c) => soon(c));
 		ctx.onCanvas((canvas) => {
-			const remove = sideButton(canvas, { cls: "opc-gp-control", icon: "network", label: ctx.t("gridPages.mapCommand"), run: () => showMap(canvas) });
+			const remove = sideButton(canvas, { cls: "opc-gp-control", into: "opc-toc-control", icon: "network", label: ctx.t("gridPages.mapCommand"), run: () => showMap(canvas) });
 			return () => {
 				remove();
 				open.get(canvas)?.destroy();

@@ -30,8 +30,8 @@ type Ctx = ModuleContext<object>;
 const perRow = () => gridLookHost.look?.()?.perRow ?? 3;
 const newId = () => `b-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
 
-/** The arrangement of each card's children; `always` false: only where one was made by hand (rows need no other). */
-export function tableSplit(ctx: Ctx, canvas: CanvasLike, kidsOf: (id: string) => string[], always: boolean): (id: string, kids: readonly string[]) => ModelSplit | null {
+/** The arrangement of each card's children; `always` false for one: only where one was made by hand (rows need no other). `columns`: a level never arranged there goes in columns of so many cards. */
+export function tableSplit(ctx: Ctx, canvas: CanvasLike, kidsOf: (id: string) => string[], always: (id: string) => boolean, columns: number | null = null): (id: string, kids: readonly string[]) => ModelSplit | null {
 	const stored = ctx.data.root(canvas).get().tocLayouts ?? {};
 	const slots = readPresets(canvas.wrapperEl.doc);
 	const pen = canvas.wrapperEl.doc.createElement("canvas").getContext("2d");
@@ -49,8 +49,8 @@ export function tableSplit(ctx: Ctx, canvas: CanvasLike, kidsOf: (id: string) =>
 		known.set(c, out);
 		return out;
 	};
-	const grid = gridOf(ctx, canvas, kidsOf, color);
-	return (id, kids) => (always || stored[id] ? grid(id, kids) : null);
+	const grid = gridOf(ctx, canvas, kidsOf, color, columns);
+	return (id, kids) => (always(id) || stored[id] ? grid(id, kids) : null);
 }
 
 /** The place in cell `ref` a point is over: inside it, or beside it on one of `sides`. */

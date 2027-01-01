@@ -28,7 +28,9 @@ export const noteBlocksHost: {
 	 * sibling of `at.node`, or a card of its own centered on `pos`. Null while the module is off.
 	 */
 	place: ((canvas: CanvasLike, item: DropItem, at: { kind: "child" | "sibling"; node: CanvasNodeLike } | null, pos: { x: number; y: number }) => CanvasNodeLike[]) | null;
-} = { drag: null, place: null };
+	/** For a drag of another kind (cards carried to another map). Null while the module is off. */
+	aim: (() => BlockAim) | null;
+} = { drag: null, place: null, aim: null };
 
 /** The drawer, as a place blocks can be dropped on (set by the drawer module). */
 export const drawerHost: {
@@ -66,6 +68,19 @@ export interface ViewSpot {
 	drop(items: readonly DropItem[]): boolean;
 	/** What a drop here counts as (default "view": placed). */
 	result?: DropResult;
+	/** The card it would join, and how (none: a place of its own, or one only this view knows). */
+	at?: { id: string; kind: "child" | "sibling" };
+	/** Cards of this very map, brought from another view of it: they move to this place. */
+	take?(ids: readonly string[]): void;
+}
+
+/** Follows a drag over every place that takes blocks: the views, and the boards themselves. */
+export interface BlockAim {
+	/** Shows where a release at a point of the screen would land; null where nothing takes blocks. */
+	move(x: number, y: number): ViewSpot | null;
+	/** Let go there: what it lands on, its signs gone. */
+	take(x: number, y: number): ViewSpot | null;
+	clear(): void;
 }
 
 /** Views that take dragged blocks: each says what is under a screen point (set by the views' modules). */

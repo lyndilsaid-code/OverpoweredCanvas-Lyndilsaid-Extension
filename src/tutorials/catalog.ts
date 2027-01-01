@@ -1403,6 +1403,10 @@ export const columns: TutorialDefinition = {
 		{ module: "presentation", key: "columnActualSize" },
 		{ module: "presentation", key: "columnFontSize" },
 		{ module: "presentation", key: "columnWidth" },
+		{ module: "presentation", key: "columnGridSign" },
+		{ module: "presentation", key: "columnWays" },
+		{ module: "presentation", key: "columnCells" },
+		{ module: "presentation", key: "columnSmall" },
 	],
 	board: (t) => {
 		const weeks = Array.from({ length: 16 }, (_, i) => `- ${t("tut.columns.board.week", { n: i + 1 })}`).join("\n");
@@ -1685,6 +1689,87 @@ export const columns: TutorialDefinition = {
 				}
 			},
 		},
+		{
+			title: "tut.columns.grid.title",
+			body: "tut.columns.grid.body",
+			task: "tut.columns.grid.task",
+			touch: "tut.columns.grid.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign") ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="gridSign"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				rt.setSetting("presentation", "columnWays", "line");
+				rt.setSetting("presentation", "columnGridSign", false);
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.querySelector(".opc-columns-grid"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (rt.setting("presentation", "columnGridSign") !== true) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="gridSign"]')?.click();
+				await rt.wait(600);
+				if (!columnsEl(rt)?.querySelector(".opc-columns-grid")) columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-sign")?.click();
+				await rt.wait(700);
+			},
+		},
+		{
+			title: "tut.columns.ways.title",
+			body: "tut.columns.ways.body",
+			task: "tut.columns.ways.task",
+			touch: "tut.columns.ways.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>(".opc-columns-ways") ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="ways"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				rt.setSetting("presentation", "columnWays", "line");
+				void ensureColumns(rt);
+			},
+			check: (rt) => rt.setting("presentation", "columnWays") !== "line",
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (!columnsEl(rt)?.querySelector(".opc-columns-ways")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="ways"]')?.click();
+				await rt.wait(600);
+				columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-way[data-way="last"]')?.click();
+				await rt.wait(900);
+			},
+		},
+		{
+			title: "tut.columns.study.title",
+			body: "tut.columns.study.body",
+			task: "tut.columns.study.task",
+			touch: "tut.columns.study.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>('[data-study="show"]') ?? columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="study"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.querySelector(".opc-columns-card.is-current.is-revealed"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				if (!columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="study"]')?.click();
+				await rt.wait(900);
+				columnsEl(rt)?.querySelector<HTMLElement>('[data-study="show"]')?.click();
+				await rt.wait(900);
+			},
+		},
+		{
+			title: "tut.columns.move.title",
+			body: "tut.columns.move.body",
+			task: "tut.columns.move.task",
+			touch: "tut.columns.move.touch",
+			target: (rt) => columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="move"]') ?? null,
+			enter: (rt) => {
+				columnPanesHost.setLayout?.(rt.canvas, "1");
+				if (columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('[data-study="end"]')?.click();
+				void ensureColumns(rt);
+			},
+			check: (rt) => !!columnsEl(rt)?.hasClass("is-moving-cards"),
+			demo: async (rt) => {
+				await ensureColumns(rt);
+				// The flash cards of the step before take the editing buttons away.
+				if (columnsEl(rt)?.hasClass("is-studying")) columnsEl(rt)?.querySelector<HTMLElement>('[data-study="end"]')?.click();
+				await rt.wait(400);
+				if (!columnsEl(rt)?.hasClass("is-moving-cards")) columnsEl(rt)?.querySelector<HTMLElement>('.opc-columns-tool[data-tool="move"]')?.click();
+				await rt.wait(700);
+			},
+		},
 		{ title: "tut.columns.end.title", body: "tut.columns.end.body" },
 	],
 };
@@ -1856,7 +1941,7 @@ export const toc: TutorialDefinition = {
 			title: "tut.toc.open.title",
 			body: "tut.toc.open.body",
 			task: "tut.toc.open.task",
-			target: ".opc-toc-control",
+			target: ".opc-grid-view",
 			enter: (rt) => {
 				rt.setSetting("presentation", "tocMode", "free");
 				rt.setSetting("presentation", "tocPerRow", 3);

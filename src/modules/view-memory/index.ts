@@ -2,6 +2,7 @@ import { MarkdownView, Setting, TFile, type EventRef } from "obsidian";
 import { defineModule, type ModuleContext } from "../../core/module";
 import { viewMemory } from "../../core/view-memory";
 import { canvasModes } from "../../core/canvas-modes";
+import { inPanel, isPanelLeaf } from "../../core/panel-leaf";
 import type { CanvasLike } from "../../internals/types";
 import { mergeWithDefaults } from "../../settings/settings";
 import { pagesHost } from "../pages/api";
@@ -66,7 +67,8 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 
 		/** Canvases just opened, until their place is restored for good (see SETTLE_MS). */
 		const pending = new Map<CanvasLike, { path: string; until: number }>();
-		const pathOf = (canvas: CanvasLike) => canvas.view.file?.path ?? "";
+		/** (A canvas in a panel has its own place, kept with the panel: the file's is that of its tab.) */
+		const pathOf = (canvas: CanvasLike) => (inPanel(canvas) ? "" : (canvas.view.file?.path ?? ""));
 
 		/** When each canvas last loaded a file: a tab that opens another canvas keeps its canvas. */
 		const loaded = new WeakMap<CanvasLike, number>();
@@ -253,7 +255,7 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 		const opened = new WeakMap<MarkdownView, { path: string; at: number; jumped: boolean }>();
 		const saveNote = (view: MarkdownView) => {
 			const file = view.file;
-			if (!file) return;
+			if (!file || isPanelLeaf(view.leaf)) return;
 			const scroll = (view.getEphemeralState() as { scroll?: unknown }).scroll;
 			if (typeof scroll === "number" && Number.isFinite(scroll)) viewMemory.setNote(file.path, { scroll: Math.round(scroll * 100) / 100 });
 		};
@@ -262,7 +264,7 @@ export const viewMemoryModule = defineModule<ViewMemorySettings>({
 			window.setTimeout(() => {
 				const o = opened.get(view);
 				const spot = viewMemory.note(file.path);
-				if (!o || o.jumped || o.path !== view.file?.path || spot?.scroll === undefined) return;
+				if (!o || o.jumped || isPanelLeaf(view.leaf) || o.path !== view.file?.path || spot?.scroll === undefined) return;
 				view.setEphemeralState({ scroll: spot.scroll });
 			}, JUMP_MS);
 		ctx.patch("MarkdownView (view memory)", MarkdownView.prototype, {

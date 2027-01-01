@@ -114,6 +114,10 @@ export class SheetInk {
 		else this.root.removeAttribute("clip-path");
 	}
 
+	element(): SVGSVGElement {
+		return this.svg;
+	}
+
 	/** The pen's units on the sheets: px of the page. */
 	space(): InkSpace {
 		return {

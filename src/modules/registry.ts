@@ -8,6 +8,7 @@ import { collapsibleGroupsModule } from "./collapsible-groups";
 import { encapsulateModule } from "./encapsulate";
 import { eventsApiModule } from "./events-api";
 import { focusModeModule } from "./focus-mode";
+import { linkArrowsModule } from "./link-arrows";
 import { portalsModule } from "./portals";
 import { presentationModule } from "./presentation";
 import { flashcardsModule } from "./flashcards";
@@ -127,6 +128,7 @@ export const MODULES: readonly AnyModule[] = [
 	portalsModule,
 	collapsibleGroupsModule,
 	focusModeModule,
+	linkArrowsModule,
 	encapsulateModule,
 	styleAttributesModule,
 	eventsApiModule,

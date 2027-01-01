@@ -1,7 +1,8 @@
 import type { EpubLook } from "./epub-surface";
-import { FLOW_LOOK, type FlowLook } from "./reflow-page";
+import { FLOW_LOOK, FLOW_SIZES, type FlowLook } from "./reflow-page";
 import { BOX_LOOK, sanitizeBox, type BoxLook } from "./arrow-box";
-import { WINDOW_LIST, sanitizeWindowList, type WindowList, sanitizeWindows, type PageWindow } from "./page-windows";
+import { WINDOW_LIST, sanitizeSpot, sanitizeWindowList, type PanelSpot, type WindowList, sanitizeWindows, type PageWindow } from "./page-windows";
+import { NO_TREE, sanitizeTree, type PanelTree } from "./panel-tree";
 
 export interface ReaderSettings {
 	/** The library: this folder of the vault, its sub-folders are shelves. */
@@ -53,8 +54,16 @@ export interface ReaderSettings {
 	windowEdge: "more" | "scale";
 	/** The list of those windows: open or not, and where. */
 	windowList: WindowList;
-	/** The windows kept in every PDF (each names its book). */
+	/** Several windows open at once; off, the saved views take turns in one panel, whose corner is `windowSpot`. */
+	windowsMany: boolean;
+	windowSpot: PanelSpot | null;
+	/** Outside the reader: the same corner, and where the list of all saved windows stands. */
+	outsideSpot: PanelSpot | null;
+	outsideList: WindowList;
+	/** The windows kept in every PDF (each names its book), and those on other files and views. */
 	windowsKept: readonly PageWindow[];
+	/** Their folders, order and names, and those of the windows kept with their books. */
+	windowTree: PanelTree;
 }
 
 export const DEFAULT_COLORS = ["#ffd43b", "#8ce99a", "#74c0fc", "#faa2c1", "#ffa94d", "#b197fc"];
@@ -85,7 +94,12 @@ export const READER_DEFAULTS: ReaderSettings = {
 	box: BOX_LOOK,
 	windowEdge: "more",
 	windowList: WINDOW_LIST,
+	windowsMany: false,
+	windowSpot: null,
+	outsideSpot: null,
+	outsideList: WINDOW_LIST,
 	windowsKept: [],
+	windowTree: NO_TREE,
 };
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -121,7 +135,7 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		},
 		flowOn: typeof s.flowOn === "boolean" ? s.flowOn : d.flowOn,
 		flow: {
-			size: Math.round(num(flow.size, 10, 60, d.flow.size)),
+			size: Math.round(num(flow.size, ...FLOW_SIZES, d.flow.size)),
 			font: typeof flow.font === "string" && !/[;{}<>]/.test(flow.font) ? flow.font : d.flow.font,
 			lineHeight: num(flow.lineHeight, 1, 3, d.flow.lineHeight),
 			width: flow.width === 0 ? 0 : num(flow.width, 20, 120, d.flow.width),
@@ -137,6 +151,11 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 		box: sanitizeBox(s.box),
 		windowEdge: s.windowEdge === "scale" ? "scale" : "more",
 		windowList: sanitizeWindowList(s.windowList),
-		windowsKept: sanitizeWindows(s.windowsKept).filter((w) => !!w.book),
+		windowsMany: s.windowsMany === true,
+		windowSpot: sanitizeSpot(s.windowSpot),
+		outsideSpot: sanitizeSpot(s.outsideSpot),
+		outsideList: { ...sanitizeWindowList(s.outsideList), open: false },
+		windowsKept: sanitizeWindows(s.windowsKept).filter((w) => !!w.book || !!w.view),
+		windowTree: sanitizeTree(s.windowTree),
 	};
 }

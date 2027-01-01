@@ -4,7 +4,10 @@
  * the grid, the columns, a note or the drawer it becomes its words with a 📖 link in front, the
  * same link PDF++ writes for a PDF. A tap on a highlight leads to the notes that link to it.
  */
-import { logTrace } from "../../core/log";
+import { highlightLink } from "./highlight-link";
+import { linkArrowsHost, placeSpots, screenBox, type PlaceSpot } from "../../core/arrow-ends";
+import { logError, logTrace } from "../../core/log";
+import { parseOutline, type OutlineItem } from "../canvas-markdown/outline";
 import { FileView, Menu, Notice, normalizePath, setIcon, TFile as TFileClass, type TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type { ModuleContext } from "../../core/module";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
@@ -21,9 +24,11 @@ import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, sel
 import { ConfirmModal } from "./library";
 import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
 import type { Books } from "./books";
+import { LeafSurface, openInTab, type SavedView } from "./leaf-surface";
 import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
 import { textRects } from "./text-rects";
 import type { ReaderSettings } from "./settings";
+import { FLOW_SIZES } from "./reflow-page";
 import { ArrowBox, colorApart, type BoxLook } from "./arrow-box";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { treeOutline, type ShownArrow, type ShownSquare } from "./arrows";
@@ -177,11 +182,14 @@ export class ReaderView extends FileView {
 
 	override onload(): void {
 		super.onload();
+		placeSpots.add(this.placeAt);
 		this.registerDomEvent(activeWindow, "keydown", this.fullKey);
 	}
 
 	override onunload(): void {
 		this.setFull(false);
+		placeSpots.delete(this.placeAt);
+		linkArrowsHost.reader(this, false);
 		super.onunload();
 	}
 
@@ -267,6 +275,11 @@ export class ReaderView extends FileView {
 		if (surface instanceof PdfSurface) {
 			surface.zoom = this.ctx.settings.pdfZoom;
 			surface.setDark(this.ctx.settings.pdfDark);
+			surface.lossSign = {
+				text: (l) => [this.t("reader.flow.loss"), ...(["words", "strange", "pictures", "marks"] as const).filter((k) => l[k]).map((k) => this.t(`reader.flow.loss.${k}`, { n: l[k] }))].join(" "),
+				button: this.t("reader.flow.toPage"),
+				press: () => void this.ctx.updateSettings({ flowOn: false }),
+			};
 			if (this.ctx.settings.flowOn) surface.setFlow(this.ctx.settings.flow);
 		}
 		if (surface instanceof EpubSurface) surface.labels = { previous: this.t("reader.chapter.previous"), next: this.t("reader.chapter.next"), page: this.t("reader.pageShort") };
@@ -505,9 +518,9 @@ export class ReaderView extends FileView {
 	/** Flowing text: larger letters, not a larger page. */
 	private zoomFlow(from: number, factor: number): void {
 		const { flow } = this.ctx.settings;
-		const size = Math.max(10, Math.min(60, Math.round(from * factor) || from));
+		const size = Math.max(FLOW_SIZES[0], Math.min(FLOW_SIZES[1], Math.round(from * factor) || from));
 		// One step at least.
-		const next = size === from ? Math.max(10, Math.min(60, from + Math.sign(factor - 1))) : size;
+		const next = size === from ? Math.max(FLOW_SIZES[0], Math.min(FLOW_SIZES[1], from + Math.sign(factor - 1))) : size;
 		if (next !== flow.size) void this.ctx.updateSettings({ flow: { ...flow, size: next } });
 	}
 
@@ -518,6 +531,7 @@ export class ReaderView extends FileView {
 		this.contentEl.toggleClass("is-mark", mode === "mark" || mode === "under");
 		this.contentEl.toggleClass("is-arrow", mode === "arrow");
 		if (mode !== "arrow") this.arrowErase = false;
+		linkArrowsHost.reader(this, mode === "arrow");
 		if (this.surface instanceof EpubSurface) {
 			this.surface.gestures = mode === "read";
 			this.surface.fingerSwipe = mode !== "read" && (this.ctx.settings.fingers === "scroll" || mode === "arrow");
@@ -594,7 +608,7 @@ export class ReaderView extends FileView {
 			c.createSpan({ cls: "opc-reader-look-value", text: value });
 			this.button(c, "plus", this.t("reader.look.more"), up);
 		};
-		if (flowing) stepper("reader.look.size", `${flow.size}`, () => this.zoomFlow(flow.size, 0.99), () => this.zoomFlow(flow.size, 1.01));
+		if (flowing) stepper("reader.look.size", `${flow.size}`, () => this.zoomFlow(flow.size, 0.95), () => this.zoomFlow(flow.size, 1.05));
 		else stepper("reader.look.size", `${look.fontSize}%`, () => set({ fontSize: Math.max(50, look.fontSize - 10) }), () => set({ fontSize: Math.min(400, look.fontSize + 10) }));
 		const fonts = row("reader.look.font");
 		for (const f of FONTS) {
@@ -649,7 +663,7 @@ export class ReaderView extends FileView {
 			this.box?.render();
 			if (next.box.open !== prev.box.open) this.renderBar();
 		}
-		if (next.windowEdge !== prev.windowEdge || next.windowList !== prev.windowList || next.windowsKept !== prev.windowsKept) {
+		if (next.windowEdge !== prev.windowEdge || next.windowsMany !== prev.windowsMany || next.windowList !== prev.windowList || next.windowTree !== prev.windowTree || next.windowsKept !== prev.windowsKept) {
 			this.windows?.render();
 			if (next.windowList.open !== prev.windowList.open) this.renderBar();
 		}
@@ -660,7 +674,7 @@ export class ReaderView extends FileView {
 				this.lookEl?.remove();
 				this.lookEl = null;
 				this.renderBar();
-			}
+			} else this.renderLook();
 			this.surface.setFlow(next.flowOn ? next.flow : null);
 			this.updateStatus();
 		}
@@ -806,13 +820,7 @@ export class ReaderView extends FileView {
 
 	/** The link (with the words) a highlight becomes in a note or a card. */
 	private linkOf(e: Entry): string {
-		const file = e.book.file;
-		const linktext = this.app.metadataCache.fileToLinktext(file, "", false);
-		const s = this.ctx.settings;
-		const link = placeLink(linktext, e.anchor, this.textOf(e), e.color, { icon: s.icon, position: s.position, withColor: s.withColor });
-		const image = e.own?.image ? this.app.vault.getAbstractFileByPath(e.own.image) : null;
-		if (image instanceof TFileClass) return `![[${this.app.metadataCache.fileToLinktext(image, "", false)}]] ${link}`;
-		return link;
+		return highlightLink(this.app, this.ctx.settings, e.book.file, { anchor: e.anchor, text: this.textOf(e), color: e.color, image: e.own?.image });
 	}
 
 	private create(anchor: Anchor, text: string, color: string, image?: string, style?: "underline", width?: number): Entry | null {
@@ -2030,13 +2038,40 @@ export class ReaderView extends FileView {
 		const to = { x: a.at.x - box.left, y: a.at.y - box.top };
 		const target = this.highlightUnder(a.at.x, a.at.y);
 		const landing = target && target !== a.from ? target : null;
-		a.svg.toggleClass("is-on", !!landing);
+		a.svg.toggleClass("is-on", !!landing || linkArrowsHost.overCard(a.at.x, a.at.y));
 		this.lightArrowEnds([a.from, landing]);
 		a.line.setAttribute("d", `M${from.x.toFixed(1)},${from.y.toFixed(1)} L${to.x.toFixed(1)},${to.y.toFixed(1)}`);
 		const ang = Math.atan2(to.y - from.y, to.x - from.x);
 		const pt = (da: number) => `${(to.x - 11 * Math.cos(ang + da)).toFixed(1)},${(to.y - 11 * Math.sin(ang + da)).toFixed(1)}`;
 		a.head.setAttribute("d", `M${to.x.toFixed(1)},${to.y.toFixed(1)} L${pt(0.45)} L${pt(-0.45)} Z`);
 	}
+
+	/** A highlight as the end of an arrow to a card: its link, with its children under it. */
+	private placeOf(key: string, s: Surface): PlaceSpot {
+		return {
+			key,
+			name: this.entry(key) ? this.textOf(this.entry(key)!) : "",
+			boxes: s.rectsOf(key).map(screenBox),
+			item: () => {
+				const e = this.entry(key);
+				if (!e) return null;
+				const { texts, tree } = this.blocksOf([e]);
+				const text = texts[0] ?? "";
+				if (!tree) return text ? { text, children: [] } : null;
+				const conv = (i: OutlineItem): DropItem => ({ text: i.text, children: i.children.map(conv) });
+				const top = parseOutline(text)[0];
+				return top ? conv(top) : null;
+			},
+		};
+	}
+
+	/** For arrows drawn from a card, here or in a panel: the highlight under a point. */
+	private readonly placeAt = (hit: Element, x: number, y: number): PlaceSpot | null => {
+		if (!this.loaded || !this.contentEl.contains(hit)) return null;
+		const s = this.surfaceAt(x, y);
+		const key = s?.el.contains(hit) ? s.highlightAt(x, y) : null;
+		return s && key ? this.placeOf(key, s) : null;
+	};
 
 	private arrowUp(p: Press, x: number, y: number): void {
 		// Let go in the book or in a window: an arrow goes from one to the other.
@@ -2055,7 +2090,10 @@ export class ReaderView extends FileView {
 			return;
 		}
 		const a = p.arrow;
+		const own = this.act;
 		this.endPress();
+		// On a card of a panel (or of a view beside the reader): the highlight goes under that card.
+		if (a && moved && own && linkArrowsHost.land(this.placeOf(a.from, own), x, y)) return;
 		if (!a || !s) return;
 		const target = s.highlightAt(x, y);
 		if (target && target !== a.from) return this.linkArrow(a.from, target);
@@ -2156,9 +2194,16 @@ export class ReaderView extends FileView {
 		void this.ctx.updateSettings({ windowList: { ...this.ctx.settings.windowList, ...patch } });
 	}
 
+	toggleWindowList(): void {
+		this.changeWindowList({ open: !this.ctx.settings.windowList.open });
+	}
+
 	private mountWindows(): void {
 		this.windows?.destroy();
 		this.windows = new PageWindows(this.contentEl, {
+			app: this.app,
+			tree: () => this.ctx.settings.windowTree,
+			setTree: (windowTree) => void this.ctx.updateSettings({ windowTree }),
 			t: (key, vars) => this.t(key, vars),
 			all: () => (this.surface instanceof PdfSurface ? [...(this.store?.windows() ?? []), ...this.ctx.settings.windowsKept] : []),
 			save: (list) => this.saveWindows(list),
@@ -2171,9 +2216,14 @@ export class ReaderView extends FileView {
 			others: (e) => void this.otherWindows(e),
 			edge: () => this.ctx.settings.windowEdge,
 			setEdge: (windowEdge) => void this.ctx.updateSettings({ windowEdge }),
+			many: () => this.ctx.settings.windowsMany,
+			setMany: (windowsMany) => void this.ctx.updateSettings({ windowsMany }),
+			spot: () => this.ctx.settings.windowSpot,
+			setSpot: (windowSpot) => void this.ctx.updateSettings({ windowSpot }),
 			list: () => (this.surface instanceof PdfSurface ? this.ctx.settings.windowList : { ...this.ctx.settings.windowList, open: false }),
 			changeList: (patch) => this.changeWindowList(patch),
 			surface: (parent, w) => {
+				if (w.view) return new LeafSurface(this.app, parent, () => new Notice(this.t("reader.window.noView", { name: bookName(w.view!.file) })));
 				const guest = w.book && w.book !== this.file?.path ? this.guest(w.book) : null;
 				if (guest === undefined) return null;
 				const doc = guest?.doc ?? (this.surface instanceof PdfSurface ? this.surface.document : null);
@@ -2196,14 +2246,20 @@ export class ReaderView extends FileView {
 				this.paint(s);
 			},
 			goTo: (w) => {
-				if (w.book && w.book !== this.file?.path) this.goPlace(w.book, `page=${w.page}`);
+				if (w.view) void openInTab(this.app, w.view).catch((e) => this.cannotOpen(w.view!, e));
+				else if (w.book && w.book !== this.file?.path) this.goPlace(w.book, `page=${w.page}`);
 				else if (this.surface instanceof PdfSurface) this.surface.goToPage(w.page);
 			},
 		});
 	}
 
+	private cannotOpen(v: SavedView, e: unknown): void {
+		logError("[overpowered-canvas] panel: opening in a tab", e);
+		new Notice(this.t("reader.window.noView", { name: bookName(v.file) }));
+	}
+
 	private saveWindows(list: readonly PageWindow[]): void {
-		const [own, kept] = [list.filter((w) => !w.book), list.filter((w) => w.book)];
+		const [own, kept] = [list.filter((w) => !w.book && !w.view), list.filter((w) => w.book || w.view)];
 		const same = (a: readonly PageWindow[], b: readonly PageWindow[]) => a.length === b.length && a.every((w, i) => w === b[i]);
 		if (this.store && !same(own, this.store.windows())) this.store.setWindows(own);
 		if (!same(kept, this.ctx.settings.windowsKept)) void this.ctx.updateSettings({ windowsKept: kept });

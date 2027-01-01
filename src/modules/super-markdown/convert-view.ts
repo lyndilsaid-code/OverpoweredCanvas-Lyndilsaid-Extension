@@ -7,6 +7,7 @@
  */
 import { setIcon, type Component } from "obsidian";
 import type { MdBlock } from "./blocks";
+import { layoutPart } from "./convert-table";
 import { capAt, endMark, isReference, startsAnew } from "./paragraph";
 import { BOX_KINDS, allNodes, boxMarkdown, cellKey, convTree, familyColors, layoutConv, mermaidOf, motherTree, pruneTree, shrinkAt, tableRows, type Conv, type ConvDrawing, type ConvKind, type ConvNode, type ConvStyle } from "./convert";
 
@@ -121,7 +122,7 @@ export class ConvView {
 		const colorOfNode = (n: ConvNode, column?: number) => (family ? pick(family.get(n.i) ?? 0) : pick(column ?? n.depth - base));
 		const colorOf = (depth: number) => pick(depth - base);
 		/** Deeper levels a little smaller (not in the column table, whose lines are a list). */
-		const shrinks = style.shrink && kind !== "columns" && kind !== "zgrid" && kind !== "para";
+		const shrinks = style.shrink && kind !== "columns" && kind !== "zgrid" && kind !== "itable" && kind !== "para";
 		const waits: Promise<void>[] = [];
 		const box = (parent: HTMLElement, n: ConvNode, cls = "", column?: number) => {
 			const b = blocks[n.i]!;
@@ -230,6 +231,72 @@ export class ConvView {
 			this.inner.style.height = `${Math.ceil(d.height)}px`;
 			this.width = Math.ceil(d.width);
 			this.height = Math.ceil(d.height);
+			return;
+		}
+		if (kind === "itable") {
+			// 30 Dec: the indented table with infinite zoom. The boxes keep their lines as measured and are only seen smaller.
+			const els = new Map<number, HTMLElement>();
+			for (const n of allNodes(tree)) {
+				if (n.i < 0) continue;
+				const el = box(this.inner, n, " is-cell");
+				el.style.maxWidth = `${style.boxWidth * size}px`;
+				els.set(n.i, el);
+			}
+			await Promise.all(waits);
+			const sizes = new Map([...els].map(([i, el]) => [i, { w: Math.ceil(el.offsetWidth) + 1, h: Math.ceil(el.offsetHeight) }]));
+			const d = layoutPart(tree, (i) => sizes.get(i)!, style, size, avail);
+			const colorAt = (i: number) => (style.colors ? els.get(i)?.style.getPropertyValue("--opc-smd-color") || null : null);
+			for (const b of d.boxes) {
+				const first = els.get(b.i)!;
+				const el = b.again ? (first.cloneNode(true) as HTMLElement) : first;
+				if (b.again) {
+					el.addClass("is-again");
+					this.inner.appendChild(el);
+				}
+				Object.assign(el.style, { left: `${b.x}px`, top: `${b.y}px`, width: `${sizes.get(b.i)!.w}px`, transform: `scale(${b.k})` });
+			}
+			const doc = this.el.ownerDocument;
+			const svg = doc.createElementNS(SVG, "svg");
+			svg.classList.add("opc-smd-conv-lines", "opc-smd-it");
+			svg.setAttribute("width", String(d.width));
+			svg.setAttribute("height", String(d.height));
+			const rect = (r: { x: number; y: number; w: number; h: number }, cls: string, color: string | null, line = 0) => {
+				const e = doc.createElementNS(SVG, "rect");
+				e.classList.add(cls);
+				for (const [k, v] of [["x", r.x + line / 2], ["y", r.y + line / 2], ["width", Math.max(0, r.w - line)], ["height", Math.max(0, r.h - line)]] as const) e.setAttribute(k, String(v));
+				if (line) e.style.strokeWidth = `${line}px`;
+				if (color) e.style.setProperty("--opc-smd-color", color);
+				svg.appendChild(e);
+			};
+			for (const c of d.cells) rect(c, "opc-smd-it-cell", colorAt(c.i), c.line);
+			for (const b of d.bars) rect(b, "opc-smd-it-title", colorAt(b.kid));
+			for (const [n, f] of d.frames.entries()) {
+				if (f.title > 0) {
+					rect({ ...f, h: f.title }, "opc-smd-it-title", colorAt(f.kid));
+					const clip = doc.createElementNS(SVG, "clipPath");
+					clip.id = `opc-smd-it-${this.conv.id}-${n}`;
+					const r = doc.createElementNS(SVG, "rect");
+					for (const [k, v] of [["x", f.x], ["y", f.y], ["width", Math.max(0, f.w - f.title * 0.3)], ["height", f.title]] as const) r.setAttribute(k, String(v));
+					clip.appendChild(r);
+					const text = doc.createElementNS(SVG, "text");
+					text.setAttribute("x", String(f.x + f.title * 0.35));
+					text.setAttribute("y", String(f.y + f.line / 2 + f.title * 0.68));
+					text.setAttribute("clip-path", `url(#${clip.id})`);
+					const name = (els.get(f.mother)?.textContent ?? "").replace(/\s+/g, " ").trim();
+					// A long name a little smaller, then cut with … (about 0.58 of the text's height a letter).
+					const letters = (px: number) => Math.max(1, Math.floor((f.w - f.title * 0.7) / (px * 0.58)));
+					const px = Math.max(f.title * 0.3, Math.min(f.title * 0.5, (f.w - f.title * 0.7) / (name.length * 0.58 || 1)));
+					text.style.fontSize = `${px}px`;
+					text.textContent = name.length > letters(px) ? `${name.slice(0, Math.max(1, letters(px) - 1)).trimEnd()}…` : name;
+					svg.append(clip, text);
+				}
+				rect(f, "opc-smd-it-frame", colorAt(f.kid), f.line);
+			}
+			this.inner.prepend(svg);
+			this.width = Math.ceil(d.width);
+			this.height = Math.ceil(d.height);
+			this.inner.style.width = `${this.width}px`;
+			this.inner.style.height = `${this.height}px`;
 			return;
 		}
 		if (kind === "para") {

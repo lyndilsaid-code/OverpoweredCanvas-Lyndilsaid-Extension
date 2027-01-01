@@ -188,3 +188,8 @@ body.opc-mod-note-blocks .opc-note-blocks-count {
 	line-height: 22px;
 	text-align: center;
 }
+/* A card of a view that shows no signs of its own (3D), under a drag. */
+.opc-note-blocks-over {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 2px;
+}

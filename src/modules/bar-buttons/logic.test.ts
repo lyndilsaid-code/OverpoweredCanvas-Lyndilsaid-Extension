@@ -15,6 +15,10 @@ describe("buttonKeys", () => {
 		const keys = buttonKeys([button({ groupClasses: ["canvas-control-group", "mod-raised", "opc-grid-control"], iconClasses: ["lucide-grid"] }), button({ groupClasses: ["canvas-control-group", "mod-raised"], iconClasses: ["lucide-plus"] })]);
 		expect(keys).toEqual(["opc-grid-control", "lucide-plus"]);
 	});
+	it("knows the views made of grids one by one, in the group they share", () => {
+		const of = (cls: string) => button({ classes: ["canvas-control-item", cls], groupClasses: ["canvas-control-group", "opc-toc-control"] });
+		expect(buttonKeys(["opc-columns-control", "opc-grid-view", "opc-zoom-grid-control", "opc-gp-control"].map(of))).toEqual(["opc-columns-control", "opc-toc-control", "opc-toc-control#2", "opc-gp-control"]);
+	});
 	it("does not depend on the label when there is an icon", () => {
 		const facts = (label: string) => button({ iconClasses: ["lucide-plus"], label });
 		expect(buttonKeys([facts("Zoom in")])).toEqual(buttonKeys([facts("ズームイン")]));

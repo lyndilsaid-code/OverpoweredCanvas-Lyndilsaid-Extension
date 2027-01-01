@@ -348,6 +348,7 @@ body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-resize {
 }
 body.opc-mod-presentation .opc-columns.is-settling .opc-columns-track,
 body.opc-mod-presentation .opc-columns.is-settling .opc-columns-column,
+body.opc-mod-presentation .opc-columns.is-settling .opc-columns-grids > .opc-toc,
 body.opc-mod-presentation .opc-columns.is-settling .opc-columns-zoom {
 	transition: transform 160ms ease-out;
 }
@@ -399,6 +400,348 @@ body.opc-mod-presentation .opc-columns-card.is-current {
 	opacity: 1;
 	box-shadow: 0 0 0 2px var(--color-accent);
 	background-color: var(--background-primary);
+}
+/* The children of the card in hand, and the mother of the one in hand, in full color (setting, on). */
+body.opc-mod-presentation .opc-columns.is-bright .opc-columns-card:is(.is-child, .is-mother) {
+	opacity: 1;
+}
+/* The children as a grid: the Grid mode's own (column-grid.ts), over the place kept for it among the columns. */
+body.opc-mod-presentation .opc-columns .opc-columns-column.has-grid:not(.is-clipped) {
+	width: max-content;
+}
+body.opc-mod-presentation .opc-columns-grid {
+	flex-shrink: 0;
+}
+body.opc-mod-presentation .opc-columns-grids {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-columns-grids > .opc-toc {
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+	pointer-events: auto;
+}
+body.opc-mod-presentation .opc-columns .opc-columns-grids > .opc-toc .opc-toc-head {
+	cursor: pointer;
+}
+/* Asked by the cards themselves: no title that gives a covered word away. */
+body.opc-mod-presentation .opc-columns.is-studying .opc-columns-grids .opc-toc-title {
+	visibility: hidden;
+}
+/* The card fills its cell; a faded one fades with what is in it. */
+body.opc-mod-presentation .opc-columns-grids .opc-toc-cell > .opc-columns-card {
+	flex: 1 0 auto;
+}
+body.opc-mod-presentation .opc-columns-grids .opc-toc-cell > .opc-columns-card.is-actual {
+	flex: 0 0 auto;
+}
+body.opc-mod-presentation .opc-columns-grids .opc-toc.opc-toc .opc-columns-card:not(.is-current, .is-child, .is-path) {
+	opacity: 0.45;
+}
+body.opc-mod-presentation .opc-columns-grids .opc-toc.opc-toc .opc-columns-card.is-path {
+	opacity: 0.8;
+}
+body.opc-mod-presentation .opc-columns:not(.is-bright) .opc-columns-grids .opc-toc.opc-toc .opc-columns-card.is-child {
+	opacity: 0.75;
+}
+body.opc-mod-presentation .opc-columns-grids .opc-toc.opc-toc.is-embedded.is-embedded .opc-toc-cell.has-fill:has(> .opc-columns-card:not(.is-current, .is-child, .is-path)) {
+	background-color: color-mix(in srgb, var(--opc-card-fill) 40%, var(--background-primary));
+}
+/* Each card with its own box inside its cell. */
+body.opc-mod-presentation .opc-columns-grids.is-boxed .opc-toc.is-embedded.is-embedded .opc-toc-cell.opc-toc-cell:not(.is-sep) {
+	padding: 12px;
+	background-color: var(--background-primary);
+}
+body.opc-mod-presentation .opc-columns-grids.is-boxed .opc-toc.is-embedded.is-embedded .opc-toc-cell.opc-toc-cell > .opc-toc-card {
+	border: 1px solid var(--opc-card-color, var(--background-modifier-border-hover));
+	background-color: var(--opc-card-fill, var(--background-primary));
+}
+/* A card with its children's grid attached, drawn small: beside it, or under it from top to bottom. */
+body.opc-mod-presentation .opc-columns-pair {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+}
+body.opc-mod-presentation .opc-columns-pair:not(.is-actual-size) {
+	align-items: stretch;
+}
+body.opc-mod-presentation .opc-columns-pair > .opc-columns-card {
+	flex-shrink: 0;
+}
+/* Its "+" buttons over the grid beside it. */
+body.opc-mod-presentation .opc-columns-pair > .opc-columns-card.is-current {
+	z-index: 1;
+}
+body.opc-mod-presentation .opc-columns-pair:not(.is-actual-size) > .opc-columns-card {
+	width: var(--opc-columns-width, 340px);
+}
+body.opc-mod-presentation .opc-columns-small {
+	position: relative;
+	z-index: 0;
+	display: flex;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	width: var(--opc-small-w);
+	min-height: var(--opc-small-h);
+	padding-left: 4px;
+	align-items: center;
+	opacity: 0.45;
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-columns-small > .opc-columns-grids {
+	position: static;
+	display: flex;
+	flex: 1;
+}
+body.opc-mod-presentation .opc-columns-small > .opc-columns-grids > .opc-toc {
+	position: relative;
+	inset: auto;
+	overflow: visible;
+	border-radius: 2px;
+	pointer-events: none;
+}
+body.opc-mod-presentation .opc-columns .opc-columns-small .opc-toc.opc-toc .opc-columns-card {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-small .opc-toc :is(button, .opc-toc-group-handle, .opc-toc-newframe) {
+	display: none;
+}
+body.opc-mod-presentation .opc-columns-card:is(.is-path, .is-child) + .opc-columns-small {
+	opacity: 0.8;
+}
+body.opc-mod-presentation .opc-columns-card.is-current + .opc-columns-small,
+body.opc-mod-presentation .opc-columns.is-bright .opc-columns-card:is(.is-child, .is-mother) + .opc-columns-small {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-small.is-open > .opc-columns-grids > .opc-toc {
+	box-shadow: 0 0 0 2px var(--color-accent);
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-pair {
+	flex-direction: column;
+	align-items: flex-start;
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-small {
+	padding: 4px 0 0;
+}
+body.opc-mod-presentation .opc-columns-gridtools {
+	display: contents;
+}
+/* Beside the grid, its cards that have children, in lines of three. */
+body.opc-mod-presentation .opc-columns-beside {
+	display: flex;
+	flex-shrink: 0;
+	gap: var(--opc-columns-gap);
+}
+body.opc-mod-presentation .opc-columns-beside-line {
+	display: flex;
+	flex-direction: column;
+	gap: var(--opc-columns-gap);
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-beside {
+	flex-direction: column;
+}
+body.opc-mod-presentation .opc-columns.is-vertical .opc-columns-beside-line {
+	flex-direction: row;
+	justify-content: center;
+}
+body.opc-mod-presentation .opc-columns-beside .opc-columns-card:not(.is-actual) {
+	width: var(--opc-columns-width, 340px);
+	flex-shrink: 0;
+}
+/* The names of a card's children, beside it in its cell. */
+body.opc-mod-presentation .opc-columns-grids .opc-toc-cell.has-names {
+	align-items: center;
+	gap: 10px;
+}
+body.opc-mod-presentation .opc-columns-names {
+	display: flex;
+	flex: 0 0 auto;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	max-width: 220px;
+}
+body.opc-mod-presentation .opc-columns-name {
+	max-width: 100%;
+	padding: 6px 10px;
+	border: 1px solid var(--background-modifier-border-hover);
+	border-radius: var(--radius-m);
+	background-color: var(--background-secondary);
+	font-size: calc(var(--opc-columns-font-size, var(--font-text-size)) * 0.85);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+body.opc-mod-presentation .opc-columns-name.is-more {
+	color: var(--text-muted);
+	cursor: default;
+}
+body.opc-mod-presentation .opc-columns-ways {
+	position: absolute;
+	/* Above the bar with its button. */
+	bottom: calc(var(--size-4-4) + var(--opc-pad-lift, 0px) + 64px);
+	left: var(--size-4-4);
+	z-index: 21;
+	box-sizing: border-box;
+	width: min(380px, calc(100% - 2 * var(--size-4-4)));
+	max-height: calc(100% - var(--opc-pad-lift, 0px) - 96px);
+	overflow-y: auto;
+	touch-action: pan-y;
+	padding: var(--size-4-2);
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-way.is-slider {
+	flex-direction: column;
+	align-items: stretch;
+	cursor: default;
+}
+body.opc-mod-presentation .opc-columns-ways-part {
+	padding: var(--size-4-2) var(--size-4-2) var(--size-2-2);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+body.opc-mod-presentation .opc-columns-way {
+	display: flex;
+	align-items: flex-start;
+	justify-content: flex-start;
+	gap: var(--size-4-2);
+	width: 100%;
+	height: auto;
+	min-height: 44px;
+	padding: var(--size-4-2);
+	text-align: start;
+	white-space: normal;
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+body.opc-mod-presentation .opc-columns-way.is-active {
+	background-color: var(--background-modifier-active-hover);
+	color: var(--text-accent);
+}
+body.opc-mod-presentation .opc-columns-way-name {
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-presentation .opc-columns-way-desc {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+/* Flash cards in place: the bar at the top, the cards covered by the flash cards module. */
+body.opc-mod-presentation .opc-columns-card.is-veiling > * {
+	visibility: hidden;
+}
+body.opc-mod-presentation .opc-columns-study {
+	position: absolute;
+	top: var(--size-4-2);
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 20;
+	box-sizing: border-box;
+	max-width: calc(100% - 2 * var(--size-4-2));
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	padding: var(--size-2-3);
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-study-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: var(--size-2-3);
+}
+body.opc-mod-presentation .opc-columns-study-count {
+	min-width: 72px;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+body.opc-mod-presentation .opc-columns-study-word {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-width: 72px;
+	min-height: 44px;
+	height: auto;
+	padding: var(--size-2-2) var(--size-4-3);
+}
+body.opc-mod-presentation .opc-columns-study-when {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+/* Moving cards: what is dragged, and the family it would join. */
+body.opc-mod-presentation .opc-columns.is-moving-cards .opc-columns-card {
+	cursor: grab;
+}
+body.opc-mod-presentation .opc-columns-card.is-carried {
+	outline: 2px dashed var(--text-faint);
+	opacity: 0.35;
+}
+body.opc-mod-presentation .opc-columns .opc-columns-card.is-drop-mother {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns.is-carrying .opc-columns-card.opc-columns-drop {
+	opacity: 1;
+}
+body.opc-mod-presentation .opc-columns-ghost {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 30;
+	max-width: 280px;
+	padding: var(--size-4-2) var(--size-4-3);
+	pointer-events: none;
+	background-color: var(--background-primary);
+	border: 2px solid var(--interactive-accent);
+	border-radius: var(--radius-m);
+	box-shadow: var(--shadow-l);
+}
+body.opc-mod-presentation .opc-columns-ghost-name {
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body.opc-mod-presentation .opc-columns-ghost-to {
+	color: var(--text-accent);
+	font-size: var(--font-ui-smaller);
+}
+body.opc-mod-presentation .opc-columns-signs {
+	position: absolute;
+	top: var(--size-4-4);
+	right: var(--size-4-4);
+	z-index: 20;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-4-2);
+}
+body.opc-mod-presentation .opc-columns-sign {
+	width: 44px;
+	height: 44px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background-color: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-presentation .opc-columns-sign.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
 }
 body.opc-mod-presentation .opc-columns-card:not(.has-color).is-current {
 	border-color: var(--color-accent);
@@ -1810,6 +2153,22 @@ body.opc-mod-presentation .opc-zg-sub {
 	transform-origin: 0 0;
 	width: max-content;
 }
+/* Cards dragged from elsewhere over a cell of another level: into it, or beside it. */
+body.opc-mod-presentation .opc-toc-cell.is-drop-in {
+	box-shadow: inset 0 0 0 3px var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-top {
+	box-shadow: 0 -4px 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-bottom {
+	box-shadow: 0 4px 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-left {
+	box-shadow: -4px 0 0 0 var(--interactive-accent);
+}
+body.opc-mod-presentation .opc-toc-cell.is-drop-right {
+	box-shadow: 4px 0 0 0 var(--interactive-accent);
+}
 body.opc-mod-presentation .opc-zg-sub .opc-toc-frames,
 body.opc-mod-presentation .opc-zg-context .opc-toc-frames {
 	z-index: auto;
@@ -2128,4 +2487,78 @@ body.opc-mod-presentation .opc-zg-line {
 	position: absolute;
 	height: 0;
 	border-top: 1px solid var(--text-faint);
+}
+
+/* A grid on another surface (grid pages, the column view): the Grid mode without a view of its own. */
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded {
+	inset: auto;
+	overflow: visible;
+	background: none;
+	cursor: default;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-dragging-cell {
+	z-index: 91 !important;
+}
+/* A card over another grid: that grid is under the finger, not the places for a new frame of its own. */
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-over-other :is(.opc-toc-clip, .opc-toc-clip *) {
+	pointer-events: none !important;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-over-other .opc-toc-newframe {
+	visibility: hidden;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded > .opc-toc-clip {
+	overflow: visible;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded > .opc-toc-clip > .opc-toc-zoom {
+	width: max-content;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded > :is(.opc-toc-back, .opc-toc-controls) {
+	display: none;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-sheet {
+	background-color: var(--background-primary);
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-head {
+	min-height: 48px;
+	cursor: grab;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-head.is-colored {
+	background-color: color-mix(in srgb, var(--opc-toc-head-color) 32%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-title {
+	flex: 1 1 auto;
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-cell:not(.is-sep) {
+	position: relative;
+	padding: var(--size-4-2);
+}
+/* A card's color fills its cell (its background when it has one, else a tint, as on the board). */
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-cell.has-color {
+	background-color: color-mix(in srgb, var(--opc-card-color) 10%, var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-cell.has-fill {
+	background-color: var(--opc-card-fill);
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded .opc-toc-cell:is(.has-color, .has-fill) > .opc-toc-card {
+	background: none;
+}
+/* All the cards of a grid in its color, faintly (29 Dec), or without any color. */
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-cells-grid .opc-toc-sheet {
+	--opc-cell-bg: color-mix(in srgb, var(--opc-zg-own, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-cells-none .opc-toc-sheet {
+	--opc-cell-bg: var(--background-primary);
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded:is(.is-cells-grid, .is-cells-none) .opc-toc-cell.opc-toc-cell {
+	background-color: var(--opc-cell-bg);
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded:is(.is-cells-grid, .is-cells-none, .is-look-colors) .opc-toc-card.opc-toc-card {
+	background-color: transparent;
+}
+/* Groups by color win over their cards' own. */
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-group-fill :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) var(--opc-zg-strength, 12%), var(--background-primary));
+}
+body.opc-mod-presentation .opc-toc.is-embedded.is-embedded.is-look-colors :is(.opc-toc-block.is-group, .opc-toc-split.is-subgroup):not(.is-plain-group) .opc-toc-cell.opc-toc-cell {
+	background-color: color-mix(in srgb, var(--opc-toc-group, var(--color-accent)) calc(var(--opc-zg-strength, 12%) + 8%), var(--background-primary));
 }

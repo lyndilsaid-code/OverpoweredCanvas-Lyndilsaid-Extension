@@ -1099,6 +1099,25 @@ body.opc-mod-reader .opc-flow-number {
 	user-select: none;
 	-webkit-user-select: none;
 }
+/* What this page may not show, and the way to the printed one. */
+body.opc-mod-reader .opc-flow-loss {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 8px 0 14px;
+	padding: 8px 12px;
+	border-inline-start: 3px solid var(--text-warning, #d9822b);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font: 13px/1.4 var(--font-interface);
+	text-align: start;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-reader .opc-flow-loss > div {
+	flex: 1 1 200px;
+}
 body.opc-mod-reader .opc-flow-text {
 	margin: 0 0 0.7em;
 	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em);
@@ -1107,6 +1126,13 @@ body.opc-mod-reader .opc-flow-text.is-bullet {
 	margin-bottom: 0.35em;
 	padding-inline-start: calc(var(--opc-flow-in, 0) * 1.3em + 1.2em);
 	text-indent: -1.2em;
+}
+body.opc-mod-reader .opc-flow-text.is-dot::before {
+	content: "•";
+	display: inline-block;
+	width: 1.2em;
+	text-indent: 0;
+	text-align: center;
 }
 body.opc-mod-reader .opc-flow-title {
 	margin: 1.2em 0 0.5em;
@@ -1121,6 +1147,24 @@ body.opc-mod-reader .opc-flow-title[data-level="1"] {
 body.opc-mod-reader .opc-flow-title[data-level="2"] {
 	font-size: 1.35em;
 }
+body.opc-mod-reader .opc-flow-title[data-level="4"] {
+	font-size: 1.04em;
+	margin: 0.9em 0 0.3em;
+}
+/* What a figure's own words say, close to it. */
+body.opc-mod-reader .opc-flow-text.is-caption {
+	max-width: 92%;
+	margin: -0.3em auto 1.2em;
+	padding: 0;
+	text-align: center;
+	text-indent: 0;
+	font-size: 0.82em;
+	line-height: 1.4;
+	opacity: 0.85;
+}
+body.opc-mod-reader .opc-flow-text.is-caption:has(+ .opc-flow-figure) {
+	margin: 1.2em auto -0.3em;
+}
 body.opc-mod-reader .opc-flow-edge {
 	margin: 0 0 0.6em;
 	font-size: 0.7em;
@@ -1128,6 +1172,30 @@ body.opc-mod-reader .opc-flow-edge {
 }
 body.opc-mod-reader .opc-pdf-text.is-flow .is-bold {
 	font-weight: 700;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow .is-italic {
+	font-style: italic;
+}
+/* Raised and lowered letters do not push the lines apart. */
+body.opc-mod-reader .opc-pdf-text.is-flow :is(.is-raised, .is-lowered) {
+	position: relative;
+	font-size: 0.68em;
+	line-height: 0;
+	top: -0.5em;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow .is-lowered {
+	top: 0.25em;
+}
+/* A sentence cut by the end of the page: less room before the rest of it. */
+body.opc-mod-reader .opc-pdf-text.is-flow:has(> .is-on) {
+	padding-bottom: 4px;
+}
+body.opc-mod-reader .opc-pdf-text.is-flow > .is-on {
+	margin-bottom: 0.2em;
+	text-align-last: var(--opc-flow-align);
+}
+body.opc-mod-reader .opc-pdf-text.is-flow:has(> .is-from) {
+	padding-top: 4px;
 }
 body.opc-mod-reader .opc-flow-figure {
 	position: relative;
@@ -1160,6 +1228,17 @@ body.opc-mod-reader .opc-pdf-scroll.is-flow.is-dark .opc-pdf-page .opc-reader-hl
 	mix-blend-mode: screen;
 }
 
+/* The same windows outside the reader: over any view, under menus. */
+body.opc-mod-reader .opc-reader-outside {
+	position: fixed;
+	inset: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) 0 var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) 0;
+	z-index: var(--layer-popover, 30);
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-reader-outside > .opc-reader-box {
+	pointer-events: auto;
+}
+
 /* Windows on parts of the pages, over the book (30 Dec) */
 body.opc-mod-reader .opc-reader-windows {
 	position: absolute;
@@ -1175,6 +1254,57 @@ body.opc-mod-reader .opc-reader-window {
 	outline: 2px solid var(--interactive-accent);
 	box-shadow: var(--shadow-l);
 	background: var(--background-primary);
+}
+/* Folded away: a small tab at the side (1 Jan) */
+body.opc-mod-reader .opc-reader-window.is-tucked {
+	display: none;
+}
+body.opc-mod-reader .opc-reader-window-tab {
+	position: absolute;
+	left: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 56px;
+	pointer-events: auto;
+	touch-action: none;
+	cursor: pointer;
+	border-radius: 0 var(--radius-m) var(--radius-m) 0;
+	outline: 2px solid var(--interactive-accent);
+	box-shadow: var(--shadow-l);
+	background: var(--background-secondary);
+	color: var(--interactive-accent);
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+}
+body.opc-mod-reader .opc-reader-window-tab.is-right {
+	left: auto;
+	right: 0;
+	border-radius: var(--radius-m) 0 0 var(--radius-m);
+}
+body.opc-mod-reader .opc-reader-window-tab-name {
+	position: absolute;
+	left: 36px;
+	max-width: 180px;
+	padding: 2px 8px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	border-radius: var(--radius-s);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: var(--font-ui-smaller);
+	opacity: 0;
+	pointer-events: none;
+}
+body.opc-mod-reader .opc-reader-window-tab.is-right .opc-reader-window-tab-name {
+	left: auto;
+	right: 36px;
+}
+body.opc-mod-reader .opc-reader-window-tab:is(:hover, :focus-visible) .opc-reader-window-tab-name {
+	opacity: 1;
 }
 body.opc-mod-reader .opc-reader-window-bar {
 	display: flex;
@@ -1284,7 +1414,8 @@ body.opc-mod-reader .opc-reader-window-edge.is-foot-right::after {
 	border-bottom-right-radius: var(--radius-m);
 }
 body.opc-mod-reader .opc-reader-window-list {
-	width: 250px;
+	width: 310px;
+	max-width: calc(100% - 8px);
 	max-height: 60%;
 }
 body.opc-mod-reader .opc-reader-window-rows {
@@ -1297,8 +1428,9 @@ body.opc-mod-reader .opc-reader-window-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
+	position: relative;
 	min-height: 40px;
-	padding: 0 2px 0 8px;
+	padding: 0 2px 0 calc(4px + var(--depth, 0) * 16px);
 	border-radius: var(--radius-s);
 	color: var(--text-muted);
 	cursor: pointer;
@@ -1315,6 +1447,80 @@ body.opc-mod-reader .opc-reader-window-row button.clickable-icon {
 }
 body.opc-mod-reader .opc-reader-window-eye {
 	display: inline-flex;
+	flex: 0 0 auto;
+}
+body.opc-mod-reader .opc-reader-window-row .opc-reader-box-text {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+body.opc-mod-reader .opc-reader-window-row button.clickable-icon {
+	flex: 0 0 auto;
+}
+/* Folders of saved views, and the grip that moves a row among them (31 Dec) */
+body.opc-mod-reader .opc-reader-window-row.is-folder {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-reader .opc-reader-window-grip {
+	display: inline-flex;
+	flex: 0 0 auto;
+	align-items: center;
+	align-self: stretch;
+	justify-content: center;
+	width: 24px;
+	color: var(--text-faint);
+	cursor: grab;
+	touch-action: none;
+	--icon-size: 16px;
+}
+body.opc-mod-reader .opc-reader-window-count {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+	font-weight: var(--font-normal);
+}
+body.opc-mod-reader .opc-reader-window-row.is-dragged {
+	opacity: 0.45;
+}
+body.opc-mod-reader .opc-reader-window-row.is-into {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+body.opc-mod-reader .opc-reader-window-row.is-before::before,
+body.opc-mod-reader .opc-reader-window-row.is-after::before {
+	content: "";
+	position: absolute;
+	right: 0;
+	left: calc(var(--depth, 0) * 16px);
+	height: 3px;
+	border-radius: 2px;
+	background: var(--interactive-accent);
+}
+body.opc-mod-reader .opc-reader-window-row.is-before::before {
+	top: -1px;
+}
+body.opc-mod-reader .opc-reader-window-row.is-after::before {
+	bottom: -1px;
+}
+/* A window on any other view: Obsidian's own, without the tab's frame. */
+body.opc-mod-reader .opc-reader-window-leaf {
+	display: flex;
+	flex: 1 1 0;
+	min-width: 0;
+	height: 100%;
+}
+body.opc-mod-reader .opc-reader-window-leaf > .workspace-split {
+	flex: 1 1 0;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+}
+body.opc-mod-reader .opc-reader-window-leaf .workspace-tab-header-container,
+body.opc-mod-reader .opc-reader-window-leaf .view-header,
+body.opc-mod-reader .opc-reader-window-leaf .workspace-leaf-resize-handle {
+	display: none;
 }
 /* Kept in every PDF. */
 body.opc-mod-reader .opc-reader-window-pin {

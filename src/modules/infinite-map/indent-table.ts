@@ -28,6 +28,8 @@ export interface TableOptions {
 	kids: "rows" | "grid" | "both";
 	/** Rows: the mother's name above her children, to know whose they are once she is out of view (grids always have it). */
 	names: boolean;
+	/** Rows: a sign on each mother's children that shows only them as a grid for a while, and back. */
+	signs: boolean;
 	/** Every column as wide as its widest cell in the whole table, or only among sisters. */
 	align: boolean;
 	/** What colors the cells: a color for each mother's children, each card's own, one a level, none. */
@@ -64,7 +66,7 @@ export const TABLE_PALETTES = {
 } as const;
 export type TablePalette = keyof typeof TABLE_PALETTES;
 
-export const TABLE_DEFAULTS: TableOptions = { flow: "right", size: "fit", look: "inside", kids: "rows", names: true, align: false, paint: "mother", palette: "soft", tint: false, strength: 22, compact: false, line: 2, lineColor: "", pad: 12, family: 6, gap: 28, over: true, group: 4 };
+export const TABLE_DEFAULTS: TableOptions = { flow: "right", size: "fit", look: "inside", kids: "rows", names: true, signs: true, align: false, paint: "mother", palette: "soft", tint: false, strength: 22, compact: false, line: 2, lineColor: "", pad: 12, family: 6, gap: 28, over: true, group: 4 };
 export const TABLE_LIMITS = { strength: [0, 100], line: [0, 10], pad: [0, 60], family: [0, 24], gap: [0, 90], group: [1, 12] } as const;
 
 /** Options as kept in the settings, or anything else: always whole and in their limits. */
@@ -79,6 +81,7 @@ export function readTableOptions(raw: unknown): TableOptions {
 		look: one(r.look, ["inside", "cell"], d.look),
 		kids: one(r.kids, ["rows", "grid", "both"], d.kids),
 		names: typeof r.names === "boolean" ? r.names : d.names,
+		signs: typeof r.signs === "boolean" ? r.signs : d.signs,
 		align: typeof r.align === "boolean" ? r.align : d.align,
 		paint: one(r.paint, ["mother", "card", "level", "none"], d.paint),
 		palette: one(r.palette, Object.keys(TABLE_PALETTES) as TablePalette[], d.palette),
@@ -136,6 +139,8 @@ export interface TableFrame extends Rect {
 	groups: TableGroup[];
 	/** The second part of the cell: the bar before it, and the cards with children shown again, in the card's units. */
 	strip?: { bar: Rect; slots: TableSlot[] };
+	/** In a table of rows: this family is shown as a grid for now. */
+	grid?: true;
 }
 
 /** Where a card with children is shown a second time: its place, and the card in it (`f` as big as its mother). */
@@ -244,11 +249,15 @@ function spread(n: Leaf | Knot, box: Rect, cell: (id: string, r: Rect) => void, 
 	}
 }
 
-/** `grid`: how the Grid mode arranges a card's children (null: rows of three). */
-export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly string[], o: TableOptions, grid: (id: string, kids: readonly string[]) => ModelSplit | null = () => null): TableLayout {
-	if (o.flow !== "down") return layoutAlong(items, roots, o, grid, false);
+/**
+ * `grid`: how the Grid mode arranges a card's children (null: rows of three). `asGrids`: in a table of
+ * rows, the mothers whose children are a grid for now; what is under those children stays in the
+ * rows it had, to the right of the grid.
+ */
+export function layoutTable(items: ReadonlyMap<string, MapItem>, roots: readonly string[], o: TableOptions, grid: (id: string, kids: readonly string[]) => ModelSplit | null = () => null, asGrids: ReadonlySet<string> = new Set()): TableLayout {
+	if (o.flow !== "down") return layoutAlong(items, roots, o, grid, false, asGrids);
 	const side = new Map([...items].map(([id, it]): [string, MapItem] => [id, { ...it, w: it.h, h: it.w }]));
-	return turned(layoutAlong(side, roots, o, grid, true));
+	return turned(layoutAlong(side, roots, o, grid, true, asGrids));
 }
 
 /** A table laid out on its side, set upright. */
@@ -273,7 +282,7 @@ function turned(l: TableLayout): TableLayout {
  * Columns from left to right: x goes from a mother to her children, y from a card to its sister.
  * `down`: on its side (every width a height), so titles are before the cards instead of over them.
  */
-function layoutAlong(items: ReadonlyMap<string, MapItem>, roots: readonly string[], o: TableOptions, grid: (id: string, kids: readonly string[]) => ModelSplit | null, down: boolean): TableLayout {
+function layoutAlong(items: ReadonlyMap<string, MapItem>, roots: readonly string[], o: TableOptions, grid: (id: string, kids: readonly string[]) => ModelSplit | null, down: boolean, asGrids: ReadonlySet<string>): TableLayout {
 	const placed = new Map<string, Placed>();
 	const cells = new Map<string, TableCell>();
 	const frames = new Map<string, TableFrame>();
@@ -324,10 +333,15 @@ function layoutAlong(items: ReadonlyMap<string, MapItem>, roots: readonly string
 		else if (split) {
 			// Rows: a group's cards stand together, as they do in the grid.
 			const r = runs(knots(split, kids, leaf));
-			if (!r.groups.length) continue;
-			kidsOf.set(id, r.ids);
-			rowGroups.set(id, r.groups);
-			for (const g of r.groups) for (const k of r.ids.slice(g.from, g.to)) extra.set(k, Math.max(extra.get(k) ?? 0, (g.depth + 1) * step));
+			if (r.groups.length) {
+				kidsOf.set(id, r.ids);
+				rowGroups.set(id, r.groups);
+				for (const g of r.groups) for (const k of r.ids.slice(g.from, g.to)) extra.set(k, Math.max(extra.get(k) ?? 0, (g.depth + 1) * step));
+			}
+		}
+		if (!asGrid && asGrids.has(id)) {
+			const k = knots(split, kids, leaf);
+			trees.set(id, down ? onSide(k) : k);
 		}
 	}
 	const gridH = (id: string) => trees.get(id)!.h + over;
@@ -423,12 +437,16 @@ function layoutAlong(items: ReadonlyMap<string, MapItem>, roots: readonly string
 					cols[m.depth] = Math.max(cols[m.depth] ?? 0, m.abs * nw(id));
 					if (down) heads[m.depth] = Math.max(heads[m.depth] ?? 0, m.abs * heading);
 				}
+			/** Under a card of a grid: the row it would have, now at the grid's end (in its units), and how much smaller it is than its card. */
+			const rows = new Map<string, { r: Rect; q: number }>();
 			for (const id of mine) {
 				const kids = kidsIn(id);
 				if (!kids.length) continue;
-				const c = cells.get(id)!;
-				const me = heights.get(id)!;
-				const f = heights.get(kids[0]!)!.f;
+				const own = rows.get(id);
+				const c = own?.r ?? cells.get(id)!;
+				const q = own?.q ?? 1;
+				const me = { depth: heights.get(id)!.depth, abs: heights.get(id)!.abs / q };
+				const f = heights.get(kids[0]!)!.f * q;
 				const head = down ? heading * f : 0;
 				const x = c.x + c.w + (o.align && down ? heads[me.depth + 1]! / me.abs : head);
 				const w = o.align ? cols[me.depth + 1]! / me.abs : f * Math.max(...kids.map(nw));
@@ -437,6 +455,29 @@ function layoutAlong(items: ReadonlyMap<string, MapItem>, roots: readonly string
 				const all = (kids.reduce((a, k) => a + heights.get(k)!.h, 0) + name + o.gap) * f;
 				const top = c.y + (o.gap * f) / 2 + Math.max(0, (c.h - all) / 2);
 				let y = top + name * f;
+				const tree = trees.get(id);
+				if (tree) {
+					// As a grid: as big as her height allows, and the title it always has.
+					const room = c.h - o.gap * f;
+					const g = o.size === "real" ? 1 : Math.min(1, room / (tree.h + over));
+					const h = o.compact ? Math.min(room, (tree.h + over) * g) : room;
+					const box = { x: c.x + c.w, y: c.y + (c.h - h) / 2, w: (tree.w + before) * g, h };
+					const frame: TableFrame = { ...box, f: g, title: TITLED * g, groups: [], span: { from: c.y, to: c.y + c.h }, grid: true };
+					frames.set(id, frame);
+					spread(
+						tree,
+						{ x: box.x + before * g, y: box.y + over * g, w: box.w - before * g, h: box.h - over * g },
+						(k, r) => putIn(k, id, r, g, me.depth + 1, n),
+						(k, r, d) => frame.groups.push({ ...r, depth: d, of: k.group! }),
+					);
+					for (const k of kids) {
+						const p = placed.get(k)!;
+						const tall = heights.get(k)!.h * f;
+						rows.set(k, { r: { x: (box.x + box.w - p.x) / g, y: (y - p.y) / g, w: 0, h: tall / g }, q: f / g });
+						y += tall;
+					}
+					continue;
+				}
 				const at: number[] = [];
 				for (const k of kids) {
 					at.push(y);

@@ -1,5 +1,6 @@
 import { Notice, setIcon, type EventRef } from "obsidian";
 import { canvasModes, numberIn, textIn } from "../../core/canvas-modes";
+import { inPanel } from "../../core/panel-leaf";
 import { navSpeed, navSpeedHost } from "../nav-speed/layer";
 import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
@@ -11,11 +12,15 @@ import { inkHost } from "../drawing/api";
 import { drawerHost, noteBlocksHost, viewTargets, type ViewSpot } from "../note-blocks/api";
 import { growthOf, makeSiblingRoom } from "../mindmap/room";
 import { recordChild } from "../mindmap/order-store";
-import { childPosition, childrenOf, directionBetween, type Dir, type TNode } from "../mindmap/tree";
+import { childPosition, childrenOf, descendants, directionBetween, type Dir, type TNode } from "../mindmap/tree";
 import { pagesHost } from "../pages/api";
 import { canvasDirection, centerOn, mutate, nodeType, randomId, selectedNodes } from "../shared";
 import { marksHost, type MarkMode } from "../text-highlight/api";
-import { ColumnView, type ColumnOptions, type ColumnTool } from "./columns";
+import { tableMove } from "../infinite-map/table-edit";
+import { DropZones, dropKind } from "./column-drop";
+import { pasteClip } from "./grid-actions";
+import { ColumnView, type ColumnHost, type ColumnOptions, type ColumnTool } from "./columns";
+import { embeddedSpot } from "./toc";
 import { mapModel, shownInMap as shown } from "./map-model";
 import { clampSplits, columnPanesHost, defaultSplits, isPaneLayout, moveSplit, paneCount, paneDividers, paneRects, showPanesMenu, type PaneLayout } from "./panes";
 import { largestRoot, orderedChildren, pathTo, tapDirection, treeParent, treeStep, walkStep } from "./walk";
@@ -141,6 +146,12 @@ export function createCard(ctx: ModuleContext<object>, canvas: CanvasLike, paren
 /** A press that moved less than this is a tap (jump to that card). */
 const TAP_MOVE = 6;
 const ZOOM_STEP = 0.5;
+/** The cards nothing leads to, as they are read on the board. */
+function rootsOf(nodes: Map<string, TNode>, edges: readonly { from: string; to: string }[]): string[] {
+	const led = new Set(edges.map((e) => e.to));
+	return [...nodes.values()].filter((n) => !led.has(n.id)).sort((a, b) => a.y - b.y || a.x - b.x).map((n) => n.id);
+}
+
 /** Board changes are shown in the column view this long after the last one. */
 const REFRESH_MS = 80;
 /** Ink alone is drawn again sooner: the pen's stroke waits for it (no blink after pen-up). */
@@ -160,7 +171,7 @@ const LABELS = { up: "presentation.walk.up", down: "presentation.walk.down", lef
 /** Top to bottom columns: down goes to the children, up to the parent, left and right along the siblings. */
 const DOWNWARD: Record<Dir, Dir> = { up: "left", down: "right", left: "up", right: "down" };
 
-export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void, keepColor: (hex: string) => void) {
+export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: CanvasLike) => boolean, options: () => WalkOptions, flipColumns: () => void, keepColor: (hex: string) => void, setColumnOption: ColumnHost["setOption"]) {
 	const walks = new Map<CanvasLike, Walk>();
 
 	const pageOf = (node: CanvasNodeLike | undefined) => (node && pagesHost.api ? pagesHost.api.pageOf(node) : "");
@@ -233,6 +244,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 	/** The layout of the panes of a note is kept on this device, with each pane's card. */
 	const paneKey = (canvas: CanvasLike) => `opc-columns-panes|${ctx.app.vault.getName()}|${canvas.view?.file?.path ?? ""}`;
 	const storePanes = (canvas: CanvasLike, walk: Walk) => {
+		if (inPanel(canvas)) return;
 		try {
 			if (walk.layout === "1") window.localStorage.removeItem(paneKey(canvas));
 			else window.localStorage.setItem(paneKey(canvas), JSON.stringify({ layout: walk.layout, splits: walk.splits, cards: walk.panes.map((p, i) => (i === walk.active ? walk.current : p.current)) }));
@@ -241,6 +253,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 		}
 	};
 	const loadPanes = (canvas: CanvasLike): { layout: PaneLayout; splits: number[]; cards: string[] } | null => {
+		if (inPanel(canvas)) return null;
 		try {
 			const raw = JSON.parse(window.localStorage.getItem(paneKey(canvas)) ?? "null") as { layout?: unknown; splits?: unknown; cards?: unknown } | null;
 			if (!raw || !isPaneLayout(raw.layout) || raw.layout === "1") return null;
@@ -656,6 +669,58 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 				const { nodes, edges } = model(canvas, pageOf(canvas.nodes.get(current)));
 				return treeParent(nodes, edges, id, visited);
 			},
+			pageOf: (id) => pageOf(canvas.nodes.get(id)),
+			childrenOf: (near) => {
+				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(near)));
+				const rtl = canvasDirection(canvas) === "rtl";
+				return (of) => orderedChildren(nodes, edges, of, rtl, order).map((n) => n.id);
+			},
+			outline: (near, start) => {
+				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(near)));
+				const rtl = canvasDirection(canvas) === "rtl";
+				const seen = new Set<string>();
+				const out: string[] = [];
+				const walkDown = (id: string) => {
+					if (seen.has(id)) return;
+					seen.add(id);
+					const n = canvas.nodes.get(id);
+					// A group is only a name: its cards are asked, not it.
+					if (n && nodeType(n) !== "group") out.push(id);
+					for (const k of orderedChildren(nodes, edges, id, rtl, order)) walkDown(k.id);
+				};
+				if (start) walkDown(start);
+				else for (const r of rootsOf(nodes, edges)) walkDown(r);
+				return out;
+			},
+			branches: (near) => {
+				const { nodes, edges, order } = model(canvas, pageOf(canvas.nodes.get(near)));
+				const rtl = canvasDirection(canvas) === "rtl";
+				return rootsOf(nodes, edges).filter((r) => edges.some((e) => e.from === r)).flatMap((r) => [r, ...orderedChildren(nodes, edges, r, rtl, order).map((n) => n.id)]).slice(0, 40);
+			},
+			below: (id) => {
+				const { edges } = model(canvas, pageOf(canvas.nodes.get(id)));
+				return descendants(edges, id);
+			},
+			move: (ids, target, kind) => {
+				mine();
+				const w = walks.get(canvas);
+				const to = canvas.nodes.get(target);
+				if (!w || !to || w.wasReadonly) return false;
+				const { nodes, edges } = model(canvas, pageOf(to));
+				const mother = kind === "sibling" ? treeParent(nodes, edges, target, w.visited) : null;
+				if (kind === "sibling" && !mother) return false;
+				const moved = pasteClip(ctx, canvas, { canvas, ids, cut: true }, to, kind === "child", mother ? (canvas.nodes.get(mother) ?? null) : null, (placed) => {
+					// Its place in a grid arranged by hand, right after the card it was dropped by.
+					if (mother) tableMove(ctx, canvas, mother, placed.map((n) => n.id), { ref: target, side: "bottom", box: { x: 0, y: 0, w: 1, h: 1 } }, false);
+				});
+				if (!moved.length) return false;
+				const first = moved[0]!.id;
+				w.visited.set(mother ?? target, first);
+				if (w.current === first) drawColumns(canvas, w);
+				else go(canvas, w, first);
+				return true;
+			},
+			setOption: setColumnOption,
 			palette: () => options().palette,
 			keepColor,
 			panesMenu: (at) => {
@@ -761,6 +826,11 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			if (typing?.closest?.("textarea, input, [contenteditable=true]") || allViews(walk).some((v) => v.isEditing())) return;
 			// Keys from the Shortcuts window. The column view's own keys first (they take Tab and Enter).
 			const inColumns = !!walk.columns;
+			if (walk.columns?.studyKey(evt)) {
+				evt.preventDefault();
+				evt.stopPropagation();
+				return;
+			}
 			const action = (inColumns ? ctx.shortcutOf(evt, COLUMN_KEYS) : null) ?? ctx.shortcutOf(evt, WALK_KEYS);
 			// The end key with a tool of the column view on ends the tool (it handles it), not the walk.
 			if (walk.tool && action === "walk.end") return;
@@ -881,13 +951,12 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 
 	// Blocks dragged from a note or the drawer onto a card of the column view: "Add as child" and
 	// "Add as sibling" targets on the card, as on the board (the nearer one is taken).
-	let zonesEl: HTMLElement | null = null;
-	const clearZones = () => {
-		zonesEl?.parentElement?.removeClass("opc-columns-drop");
-		zonesEl?.remove();
-		zonesEl = null;
-	};
+	const zones = new DropZones((k) => ctx.t(k));
+	const clearZones = () => zones.clear();
 	const columnsSpot = (x: number, y: number): ViewSpot | null => {
+		// The children shown as a grid: the grid's own places.
+		const grid = embeddedSpot(x, y);
+		if (grid) return grid;
 		for (const [canvas, walk] of walks) {
 			const hit = walk.columns ? canvas.wrapperEl.doc.elementFromPoint(x, y) : null;
 			const pane = hit ? allViews(walk).find((v) => v.el.contains(hit)) : undefined;
@@ -898,31 +967,12 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 			// Over the column view, never on the board hidden under it: no card there takes nothing.
 			const ok = !!card && !!node && !!place && !walk.wasReadonly && !canvas.readonly && nodeType(node) !== "group";
 			const hasParent = !!node && [...canvas.edges.values()].some((e) => e.to.node === node);
-			let kind: "child" | "sibling" = "child";
-			if (ok && hasParent) {
-				// Children open in the next column (to the right, or below when the columns are vertical).
-				const r = card.getBoundingClientRect();
-				const vertical = options().columns.vertical;
-				// Where the two labels sit (opposite corners of the card): the nearer one wins.
-				const topRight = { x: r.right - Math.min(60, r.width / 4), y: r.top + Math.min(16, r.height / 4) };
-				const bottomLeft = { x: r.left + Math.min(60, r.width / 4), y: r.bottom - Math.min(16, r.height / 4) };
-				const child = vertical ? bottomLeft : topRight;
-				const sibling = vertical ? topRight : bottomLeft;
-				kind = Math.hypot(x - sibling.x, y - sibling.y) < Math.hypot(x - child.x, y - child.y) ? "sibling" : "child";
-			}
+			const vertical = options().columns.vertical;
+			const kind = ok && hasParent ? dropKind(card.getBoundingClientRect(), vertical, x, y) : "child";
 			return {
 				show: () => {
 					if (!ok || !card) return clearZones();
-					if (zonesEl?.parentElement !== card) {
-						clearZones();
-						card.addClass("opc-columns-drop");
-						zonesEl = card.createDiv({ cls: "opc-columns-zones" });
-						zonesEl.toggleClass("is-vertical", options().columns.vertical);
-						zonesEl.createDiv({ cls: "opc-columns-zone is-child", text: ctx.t("noteBlocks.zone.child") });
-						if (hasParent) zonesEl.createDiv({ cls: "opc-columns-zone is-sibling", text: ctx.t("noteBlocks.zone.sibling") });
-					}
-					zonesEl.querySelector(".is-child")?.toggleClass("is-hot", kind === "child");
-					zonesEl.querySelector(".is-sibling")?.toggleClass("is-hot", kind === "sibling");
+					zones.show(card, vertical, hasParent, kind);
 				},
 				hide: clearZones,
 				drop: (items) => {
@@ -948,6 +998,7 @@ export function enableWalk(ctx: ModuleContext<object>, presenting: (canvas: Canv
 					ctx.events.emit("view-blocks-dropped", canvas, "columns", items.length);
 					return true;
 				},
+				...(ok && node ? { at: { id: node.id, kind } } : {}),
 			};
 		}
 		return null;

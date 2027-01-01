@@ -13,6 +13,8 @@
  *   tool on; a palm resting while the pen writes is ignored (the drawing module's palm guard).
  * - Everything is drawn by render.ts on one 2D canvas, only what is on screen.
  */
+import { cardCarryHost } from "../../core/card-carry";
+import { readerWindowsHost, WINDOWS_CONTROL } from "../reader/api";
 import { openColorPop } from "../../ui/color-pop";
 import type { ShownText } from "../auto-resize/api";
 import { betterDefaultsHost } from "../better-defaults/api";
@@ -34,6 +36,7 @@ import { canvasDirection, capturePointer, isOffBoard, OFF_BOARD_CLASSES, mutate,
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { paperHost } from "../paper/api";
 import type { OpcNode, PageInfo, Stroke } from "../../data/schema";
+import { cardSpots, linkArrowsHost, type CardSpots } from "../../core/arrow-ends";
 import { logError, logTrace, noteSpan, timed } from "../../core/log";
 import type { CardLook } from "./render";
 import { lassoHost } from "../lasso/api";
@@ -72,6 +75,8 @@ export interface PaperState {
 	cam: PaperCamera;
 	page?: string;
 	pages?: Record<string, PaperCamera>;
+	/** Each sheet's last view, left with the arrows (`<page>#<number>`). */
+	sheets?: Record<string, PaperCamera>;
 	/** The pen keeps its size on the paper (as at zoom `fixedZ`, in frame `fixedF`) instead of on the screen. */
 	fixedZ?: number;
 	fixedF?: string;
@@ -88,12 +93,18 @@ export function readState(raw: unknown): PaperState | null {
 	const r = raw as Partial<PaperState> & Partial<PaperCamera>;
 	if (okCam(r)) return { cam: camOf(r) };
 	if (!okCam(r.cam)) return null;
-	const pages: Record<string, PaperCamera> = {};
-	if (r.pages && typeof r.pages === "object") for (const [k, v] of Object.entries(r.pages)) if (okCam(v)) pages[k] = camOf(v);
+	const cams = (of: unknown): Record<string, PaperCamera> => {
+		const out: Record<string, PaperCamera> = {};
+		if (of && typeof of === "object") for (const [k, v] of Object.entries(of as Record<string, PaperCamera>)) if (okCam(v)) out[k] = camOf(v);
+		return out;
+	};
+	const pages = cams(r.pages);
+	const sheets = cams(r.sheets);
 	return {
 		cam: camOf(r.cam),
 		...(typeof r.page === "string" && r.page ? { page: r.page } : {}),
 		...(Object.keys(pages).length ? { pages } : {}),
+		...(Object.keys(sheets).length ? { sheets } : {}),
 		...(typeof r.fixedZ === "number" && Number.isFinite(r.fixedZ) && r.fixedZ > 0 ? { fixedZ: r.fixedZ } : {}),
 		...(typeof r.fixedF === "string" && r.fixedF && isFrameId(r.fixedF) ? { fixedF: r.fixedF } : {}),
 		...(r.schema === true ? { schema: true } : {}),
@@ -104,6 +115,8 @@ export function readState(raw: unknown): PaperState | null {
 const FLY_MS = 420;
 /** A finger held this long without moving opens the paper's menu. */
 const LONG_PRESS_MS = 550;
+/** A card held (its menu open) comes along once the finger goes this far (px): less is a hand that is not still. */
+const HELD_MOVE = 14;
 /** A press that moves less than this (px) is a tap. */
 const TAP_SLOP = 8;
 
@@ -332,6 +345,20 @@ export class InfinitePaper {
 	private readonly zoneEl: HTMLElement;
 	private zoneHide = 0;
 	private readonly spotOf = (x: number, y: number): ViewSpot | null => this.spotAt(x, y);
+	/** The card at a point of the screen, for an arrow. */
+	private readonly cardSpot: CardSpots = (canvas, hit, x, y) => {
+		if (canvas !== this.canvas || this.destroyed || !this.el.contains(hit)) return undefined;
+		const id = hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar") ? null : this.anyCardAt(x, y);
+		const card = id ? this.cards.find((c) => c.id === id) : undefined;
+		if (!card) return null;
+		const b = this.screenBox(card);
+		const r = this.el.getBoundingClientRect();
+		return {
+			id: card.id,
+			box: { x: b.x + r.left, y: b.y + r.top, w: b.w, h: b.h },
+			adopt: (items) => this.dropBlocks(items, { target: card.id, pick: "child" }, this.toBoard(x, y), this.toLocal(x, y)),
+		};
+	};
 	/** The frame the lists above were converted to (null: to do). */
 	private localFor: string | null = null;
 	private modelDirty = true;
@@ -374,6 +401,10 @@ export class InfinitePaper {
 	/** The page (Pages) shown and the view last used on each page. */
 	private page = "";
 	private pageCams = new Map<string, PaperCamera>();
+	/** The last view of each sheet, by `<page>#<number>`: the arrows come back to it. */
+	private sheetCams = new Map<string, PaperCamera>();
+	/** Where a flight under way ends. */
+	private flyEnd: PaperCamera | null = null;
 	/** The pen's size is kept on the paper (as drawn at this zoom); null: the same on screen at every zoom. */
 	private fixedZ: number | null = null;
 	private fixedF = "";
@@ -395,6 +426,8 @@ export class InfinitePaper {
 		t: number;
 		moved: boolean;
 		long: boolean;
+		/** A card held, its menu open: the finger going on takes it along. */
+		held?: boolean;
 		timer: number;
 		link?: string | null;
 		lx?: number;
@@ -458,6 +491,7 @@ export class InfinitePaper {
 		this.zoneEl = this.el.createDiv({ cls: "opc-paper-zones" });
 		// Blocks dragged from a note or the drawer land on the paper with its own choices.
 		viewTargets.add(this.spotOf);
+		cardSpots.add(this.cardSpot);
 		this.bar = this.el.createDiv({ cls: "opc-paper-bar", attr: { role: "toolbar" } });
 		this.side = this.el.createDiv({ cls: "opc-paper-bar opc-paper-side", attr: { role: "toolbar", "aria-orientation": "vertical" } });
 		this.offBars = [barButtonsHost.viewBar?.(this.bar, "paper", { foldOnly: true }), barButtonsHost.viewBar?.(this.side, "paper-side", { foldOnly: true, edge: "right" })];
@@ -467,6 +501,7 @@ export class InfinitePaper {
 		if (start?.page && pages && pages.current(canvas) !== start.page && pages.pages(canvas).some((p) => p.id === start.page)) pages.show(canvas, start.page);
 		this.page = pages?.current(canvas) ?? "";
 		for (const [k, v] of Object.entries(start?.pages ?? {})) this.pageCams.set(k, v);
+		for (const [k, v] of Object.entries(start?.sheets ?? {})) this.sheetCams.set(k, v);
 		this.fixedZ = start?.fixedZ ?? null;
 		this.fixedF = start?.fixedF ?? "";
 		// Schema mode stays on when the paper is opened again (16 Dec 17:08).
@@ -1145,7 +1180,7 @@ export class InfinitePaper {
 	state(): PaperState {
 		const pages: Record<string, PaperCamera> = {};
 		for (const [k, v] of this.pageCams) if (k !== this.page) pages[k] = v;
-		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
+		return { cam: this.camera(), ...(this.page ? { page: this.page } : {}), ...(Object.keys(pages).length ? { pages } : {}), ...(this.sheetCams.size ? { sheets: Object.fromEntries(this.sheetCams) } : {}), ...(this.fixedZ ? { fixedZ: this.fixedZ, ...(this.fixedF ? { fixedF: this.fixedF } : {}) } : {}), ...(this.schemaOn ? { schema: true } : {}) };
 	}
 
 	/** The pen's size: kept on the paper (true) or the same on screen at every zoom. */
@@ -1210,6 +1245,7 @@ export class InfinitePaper {
 	/** Glides to `to` (zoom evenly in scale), from any frame to any frame. */
 	flyTo(to: PaperCamera, _x?: number, _y?: number): void {
 		this.stopFly();
+		this.flyEnd = to;
 		// The trip is worked out in the deeper of the two frames (the numbers stay exact where it ends or starts close in).
 		const fa = this.cam.f ?? "";
 		const fb = to.f ?? "";
@@ -1227,6 +1263,7 @@ export class InfinitePaper {
 			const t = Math.min(1, (performance.now() - t0) / FLY_MS);
 			if (t >= 1) {
 				this.fly = 0;
+				this.flyEnd = null;
 				this.setCamera(to);
 				return;
 			}
@@ -1245,6 +1282,7 @@ export class InfinitePaper {
 	private stopFly(): void {
 		if (this.fly) this.el.win.cancelAnimationFrame(this.fly);
 		this.fly = 0;
+		this.flyEnd = null;
 	}
 
 	/** Back to the board's own size (100%) where the view is. */
@@ -1335,6 +1373,10 @@ export class InfinitePaper {
 		item("marks", true, () => {
 		button("bookmark", t("infinitePaper.marks"), () => this.toggleMarks(), !!this.marks);
 		});
+		// The reader's saved windows: a page of a PDF in sight while writing (30 Dec). On the board's own bars their button is by the drawer's.
+		if (readerWindowsHost.available && !real?.side.querySelector(`:scope > .${WINDOWS_CONTROL}`)) item("windows", true, () => button("app-window", t("reader.window.outside"), () => readerWindowsHost.toggle()));
+		// Arrows to a card or a sentence in a panel, beside the panels' button (31 Dec).
+		if (linkArrowsHost.available && !real?.side.querySelector(":scope > .opc-link-arrows-control")) item("arrows", true, () => button("move-up-right", t("linkArrows.button"), () => linkArrowsHost.toggle(), linkArrowsHost.isOn()));
 		item("pick", false, () => {
 		button("pipette", t("infinitePaper.pickSize"), () => {
 			this.picking = !this.picking;
@@ -1363,9 +1405,9 @@ export class InfinitePaper {
 		item("sheets", false, () => {
 		this.sheetLabel = null;
 		if (this.sheets.length) {
-			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.goSheet(this.sheetAt() - 1));
+			button("chevron-up", t("infinitePaper.sheetPrev"), () => this.turnSheet(-1));
 			this.sheetLabel = bar.createSpan({ cls: "opc-paper-sheet-label" });
-			button("chevron-down", t("infinitePaper.sheetNext"), () => this.goSheet(this.sheetAt() + 1));
+			button("chevron-down", t("infinitePaper.sheetNext"), () => this.turnSheet(1));
 		}
 		});
 		item("format", false, () => {
@@ -1813,6 +1855,7 @@ export class InfinitePaper {
 	/** The paper's own items in the board's card menu (`ids` null: the selection's menu). */
 	menuItems(menu: Menu, ids: string[] | null): void {
 		if (this.destroyed || this.otherView()) return;
+		this.heldMenu = menu;
 		const list = ids ?? [...this.sel];
 		const t = this.ctx.t;
 		const one = list.length === 1 ? list[0]! : null;
@@ -1959,6 +2002,25 @@ export class InfinitePaper {
 			}
 		});
 		return best;
+	}
+
+	/** The arrows: the next or previous sheet, where and as near as it was last seen (its top, the first time). */
+	turnSheet(by: 1 | -1): void {
+		// (Pressed again while still on the way: from where that ends.)
+		const now = this.flyEnd ?? this.camera();
+		const at = this.single || !this.flyEnd ? this.sheetAt() : this.nearestSheet(convert(now.f ?? "", now.cx, now.cy, this.cam.f ?? "").y);
+		if (at < 0) return;
+		this.sheetCams.set(`${this.page}#${at}`, camOf(now));
+		const saved = this.sheetCams.get(`${this.page}#${at + by}`);
+		const sheet = this.native.sheets[at + by];
+		const c = saved && convert(saved.f ?? "", saved.cx, saved.cy, "");
+		// (Not where the sheet is any more: the format was changed.)
+		if (!saved || !c || !sheet || c.x < sheet.x - sheet.width || c.x > sheet.x + sheet.width * 2 || c.y < sheet.y - 40 || c.y > sheet.y + sheet.height + 40) return this.goSheet(at + by);
+		this.sheetIdx = at + by;
+		this.stopFly();
+		if (this.single) this.jump(saved);
+		else this.flyTo(saved);
+		this.request();
 	}
 
 	/** Goes to sheet `i` (past the last: a new sheet), at its top. */
@@ -2240,6 +2302,8 @@ export class InfinitePaper {
 	/** A finger held still: the paper's menu at that point. */
 	/** When the last long press opened its menu: the system's own long press (contextmenu) coming after ours opens no second one. */
 	private longAt = 0;
+	/** The menu the last long press on a card opened. */
+	private heldMenu: Menu | null = null;
 
 	private longPress(clientX: number, clientY: number): void {
 		const t = this.ctx.t;
@@ -2269,7 +2333,7 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.inner.new")).setIcon("infinity").onClick(() => this.newPaperCardAt(clientX, clientY)));
 		}
 		if (this.sheets.length) {
-			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.goSheet(this.sheetAt() + 1)));
+			menu.addItem((i) => i.setTitle(t("infinitePaper.sheetNext")).setIcon("chevron-down").onClick(() => this.turnSheet(1)));
 		}
 		menu.showAtPosition({ x: clientX, y: clientY });
 	}
@@ -2801,8 +2865,15 @@ export class InfinitePaper {
 				press.timer = this.el.win.setTimeout(() => {
 					if (this.press !== press || press.moved || this.pointers.size !== 1) return;
 					press.long = true;
+					this.heldMenu = null;
 					// A card held: moved as soon as the finger goes (selected), or the paper's menu.
 					this.longPress(x, y);
+					// A card held comes along when the finger goes on, its menu closed (1 Jan): also one too large to drag at once.
+					const held = this.locked || this.linkAt(x, y) ? null : this.anyCardAt(x, y);
+					if (!held || !this.sel.has(held)) return;
+					press.held = true;
+					press.drag = this.native.cards.filter((c) => this.sel.has(c.id));
+					this.pan = null;
 				}, LONG_PRESS_MS);
 			this.press = press;
 		}
@@ -3645,6 +3716,7 @@ export class InfinitePaper {
 				this.clearDropZone();
 				return this.dropBlocks(items, zone?.pick ? zone : null, at, local);
 			},
+			...(zone?.pick === "child" || zone?.pick === "sibling" ? { at: { id: zone.target, kind: zone.pick } } : {}),
 		};
 	}
 
@@ -6248,11 +6320,14 @@ export class InfinitePaper {
 	private onMove = (e: PointerEvent) => {
 		if (!this.pointers.has(e.pointerId)) return;
 		const press = this.press;
-		if (press && press.id === e.pointerId && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > TAP_SLOP) {
+		if (press && press.id === e.pointerId && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > (press.held ? HELD_MOVE : TAP_SLOP)) {
 			press.moved = true;
+			if (press.held) this.heldMenu?.hide();
 			this.el.win.clearTimeout(press.timer);
 			// The selection's bars step aside while cards are dragged: the drop choices showed under them (10 Dec).
 			if (press.drag?.length || press.ink?.length) this.canvas.wrapperEl.addClass("opc-paper-dragging");
+			if (press.drag?.length)
+				cardCarryHost.begin?.({ canvas: this.canvas, ids: press.drag.map((c) => c.id) }, { el: this.el, pointerId: press.id, away: () => this.clearDropZone() });
 			// A box picked with its cards (lasso, or several selected) moves with them, its bars and signs too (16 Dec).
 			if (press.drag && press.drag.length > 1) {
 				this.localize();
@@ -6684,6 +6759,7 @@ export class InfinitePaper {
 		this.sideGroup?.remove();
 		this.canvas.cardMenuEl?.querySelectorAll(":scope > :is(.opc-card-drawing, .opc-card-lasso)").forEach((el) => el.removeClass("is-active"));
 		viewTargets.delete(this.spotOf);
+		cardSpots.delete(this.cardSpot);
 		// The board stays where the paper was, within its own zoom (it glides there).
 		const p = this.cam.f ? convert(this.cam.f, this.cam.cx, this.cam.cy, "") : { x: this.cam.cx, y: this.cam.cy };
 		const z = Math.min(Math.log2(CORE_MAX), Math.max(Math.log2(CORE_MIN), this.zoomLog10() * Math.log2(10)));

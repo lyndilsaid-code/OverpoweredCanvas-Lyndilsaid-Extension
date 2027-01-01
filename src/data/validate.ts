@@ -175,6 +175,12 @@ const point: Sanitizer<Point> = (raw) => {
 };
 export const points = arrayOf(point, { dropInvalid: false });
 
+/** An object may say nothing and still count (an empty one is "as usual"); elsewhere it is dropped. */
+const orEmpty =
+	<T extends object>(of: Sanitizer<T>): Sanitizer<T> =>
+	(raw) =>
+		of(raw) ?? (isPlainObject(raw) ? ({} as T) : undefined);
+
 const attach = objectOf<Attach>({ node: nonEmptyStr, side: oneOf(EDGE_SIDES) }, { required: ["node"] });
 const arrow = oneOf(ARROW_STYLES);
 
@@ -275,13 +281,14 @@ const SCHEMA_SHAPES: Record<SchemaShape["kind"], Sanitizer<SchemaShape>> = {
 };
 const schemaShape: Sanitizer<SchemaShape> = (raw) => (isPlainObject(raw) && typeof raw.kind === "string" && raw.kind in SCHEMA_SHAPES ? SCHEMA_SHAPES[raw.kind as SchemaShape["kind"]](raw) : undefined);
 
-const gridFlow = oneOf(["right", "both", "down", "sides", "left", "up"] as const);
+const gridFlow = oneOf(["right", "around", "star", "both", "down", "sides", "left", "up"] as const);
 const gridPlaces = recordOf(objectOf<GridPlace>({ x: inRange(-1e7, 1e7), y: inRange(-1e7, 1e7), inside: bool, font: inRange(6, 72), border: inRange(0, 12), scale: inRange(1e-6, 1e3), fit: inRange(1e-4, 100), via: oneOf(["right", "bottom", "left", "top"] as const) }, { required: ["x", "y"] }));
 
 const gridPages: Shape<Omit<GridPagesData, "saved">> = {
 	mode: oneOf(["sheets", "endless"] as const),
 	paper: paperSpec,
-	grids: gridPlaces,
+	// A map none of whose grids has a place on the sheets still keeps the rest (its layout, its views).
+	grids: orEmpty(gridPlaces),
 	split: objectOf<GridSplit>(
 		{ kind: oneOf(["auto", "hand"] as const), count: inRange(0, 1000), size: inRange(1, 100), both: bool, flow: gridFlow, cuts: arrayOf(objectOf<GridCut>({ dir: oneOf(["row", "col"] as const), at: finite, from: finite, to: finite }, { required: ["dir", "at", "from", "to"] })), real: bool },
 		{ required: ["kind"] },
@@ -312,7 +319,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 				id: nonEmptyStr,
 				card: nonEmptyStr,
 				name: str,
-				looks: arrayOf(objectOf<ImapViewLook>({ name: str, shape: oneOf(IMAP_SHAPES), mode: oneOf(["alone", "hide"] as const) })),
+				looks: arrayOf(orEmpty(objectOf<ImapViewLook>({ name: str, shape: oneOf(IMAP_SHAPES), mode: oneOf(["alone", "hide"] as const) }))),
 				look: inRange(0, 19),
 			},
 			{ required: ["id", "card"] },

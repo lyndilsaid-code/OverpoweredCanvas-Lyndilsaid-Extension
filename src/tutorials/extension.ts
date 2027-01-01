@@ -512,6 +512,11 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.box.title", body: "tut.reader.box.body", touch: "tut.reader.box.touch" },
 		{ title: "tut.reader.window.title", body: "tut.reader.window.body", touch: "tut.reader.window.touch" },
 		{ title: "tut.reader.windowBooks.title", body: "tut.reader.windowBooks.body", touch: "tut.reader.windowBooks.touch" },
+		{ title: "tut.reader.windowOutside.title", body: "tut.reader.windowOutside.body", touch: "tut.reader.windowOutside.touch" },
+		{ title: "tut.reader.windowViews.title", body: "tut.reader.windowViews.body", touch: "tut.reader.windowViews.touch" },
+		{ title: "tut.reader.windowFolders.title", body: "tut.reader.windowFolders.body", touch: "tut.reader.windowFolders.touch" },
+		{ title: "tut.reader.linkArrows.title", body: "tut.reader.linkArrows.body", touch: "tut.reader.linkArrows.touch" },
+		{ title: "tut.reader.cardCarry.title", body: "tut.reader.cardCarry.body", touch: "tut.reader.cardCarry.touch" },
 		{ title: "tut.reader.flow.title", body: "tut.reader.flow.body", touch: "tut.reader.flow.touch" },
 		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
@@ -575,6 +580,7 @@ const superMarkdown: TutorialDefinition = {
 		{ title: "tut.smd.convert.title", body: "tut.smd.convert.body", touch: "tut.smd.convert.touch" },
 		{ title: "tut.smd.para.title", body: "tut.smd.para.body", touch: "tut.smd.para.touch" },
 		{ title: "tut.smd.zgrid.title", body: "tut.smd.zgrid.body", touch: "tut.smd.zgrid.touch" },
+		{ title: "tut.smd.itable.title", body: "tut.smd.itable.body", touch: "tut.smd.itable.touch" },
 		{ title: "tut.smd.links.title", body: "tut.smd.links.body", touch: "tut.smd.links.touch" },
 		{ title: "tut.smd.marks.title", body: "tut.smd.marks.body", touch: "tut.smd.marks.touch" },
 		{ title: "tut.smd.showas.title", body: "tut.smd.showas.body", touch: "tut.smd.showas.touch" },
@@ -837,6 +843,24 @@ const indentTable: TutorialDefinition = {
 			},
 		},
 		{ title: "tut.itab.names.title", body: "tut.itab.names.body", touch: "tut.itab.names.touch", target: (rt) => itabButton(rt, '[data-table="names"]') },
+		{
+			title: "tut.itab.family.title",
+			body: "tut.itab.family.body",
+			task: "tut.itab.family.task",
+			touch: "tut.itab.family.touch",
+			// The signs are there in a table of rows.
+			enter: (rt) => {
+				const m = itab(rt);
+				if (m && (m.tableOptions().kids !== "rows" || !m.tableOptions().signs)) m.setTable({ kids: "rows", signs: true });
+			},
+			target: (rt) => itabButton(rt, '[data-table="signs"]'),
+			check: (rt) => !!itab(rt)?.el.querySelector(".opc-imap-kids-dot.is-rows"),
+			demo: async (rt) => {
+				await openItab(rt);
+				const m = itab(rt);
+				if (m && !m.el.querySelector(".opc-imap-kids-dot.is-rows")) m.toggleFamily("it-root");
+			},
+		},
 		{ title: "tut.itab.look.title", body: "tut.itab.look.body", touch: "tut.itab.look.touch", target: (rt) => itabButton(rt, '[data-table="options"]') },
 		{
 			title: "tut.itab.group.title",
@@ -1147,6 +1171,7 @@ const gridPages: TutorialDefinition = {
 	title: "tut.gp.title",
 	summary: "tut.gp.summary",
 	modules: ["presentation", "grid-pages"],
+	restoreSettings: [{ module: "grid-pages", key: "trail" }],
 	board: (t) => ({
 		nodes: [
 			card("gp-root", t("tut.gp.board.root"), 0, 200, 220, 70, { color: "5" }),
@@ -1311,6 +1336,28 @@ const gridPages: TutorialDefinition = {
 				// The steps after this one work on the sheets.
 				gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-sheets")?.click();
 				await rt.wait(500);
+			},
+		},
+		{
+			title: "tut.gp.tree.title",
+			body: "tut.gp.tree.body",
+			task: "tut.gp.tree.task",
+			touch: "tut.gp.tree.touch",
+			target: (rt) => gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-flows") ?? gpEl(rt)?.querySelector<HTMLElement>(".opc-gp-to-map") ?? null,
+			check: (rt) => !!gpEl(rt)?.querySelector(".opc-gp-flow-panel"),
+			demo: async (rt) => {
+				await openGp(rt);
+				const press = async (sel: string) => {
+					gpEl(rt)?.querySelector<HTMLElement>(sel)?.click();
+					await rt.wait(900);
+				};
+				await press(".opc-gp-to-map");
+				if (!gpEl(rt)?.querySelector(".opc-gp-flow-panel")) await press(".opc-gp-flows");
+				await press('[data-choice="trail-way"]');
+				await press('.opc-gp-dot[data-id="gp-a"]');
+				await press('[data-choice="trail-all"]');
+				// The steps after this one work on the sheets.
+				await press(".opc-gp-to-sheets");
 			},
 		},
 		{

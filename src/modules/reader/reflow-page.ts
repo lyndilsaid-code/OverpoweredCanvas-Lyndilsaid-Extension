@@ -1,5 +1,6 @@
 /** A PDF page drawn as flowing text (see reflow.ts): its words, and its figures cut from its picture. */
-import { bodySize, figuresOf, flowBlocks, type Area, type FlowBlock, type FlowItem } from "./reflow";
+import { bodySize, figuresOf, flowBlocks, flowLoss, type Area, type FlowBlock, type FlowItem } from "./reflow";
+import type { FlowTag } from "./reflow-order";
 
 export interface FlowLook {
 	/** Letters' size, px. */
@@ -12,12 +13,26 @@ export interface FlowLook {
 	justify: boolean;
 }
 
+/** The smallest and the largest letters, in px. */
+export const FLOW_SIZES = [10, 100] as const;
 export const FLOW_LOOK: FlowLook = { size: 18, font: "", lineHeight: 1.6, width: 70, justify: false };
 
 /** A figure on the flowing page, and the part of the PDF page it shows. */
 export interface FlowFigure {
 	el: HTMLElement;
 	area: Area;
+}
+
+/** What of the printed page its flowing text may not show (0: nothing). */
+export interface FlowLoss {
+	/** Words left out or said twice. */
+	words: number;
+	/** Letters the PDF does not say which they are. */
+	strange: number;
+	/** Pictures that are not among the figures. */
+	pictures: number;
+	/** Marks drawn nowhere. */
+	marks: number;
 }
 
 export interface PageText {
@@ -28,6 +43,10 @@ export interface PageText {
 	k: number;
 	/** Where pictures were painted on it (its px). */
 	pictures: readonly Area[];
+	/** What the PDF's own tags say of its words, if anything. */
+	tags?: ReadonlyMap<number, FlowTag> | null;
+	/** The PDF's own contents: its titles (`titleKey`) and how deep each is. */
+	titles?: ReadonlyMap<string, number> | null;
 }
 
 interface Paint {
@@ -117,10 +136,24 @@ function fitWords(f: FlowFigure, items: ReadonlyMap<number, FlowItem>, spans: re
  * Builds the page in `el`; answers one element per item of the page (its text in one node, as long
  * as the item's: places count letters in it).
  */
-export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number, body?: number): { spans: HTMLElement[]; figures: FlowFigure[]; blocks: FlowBlock[] } {
+export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number, body?: number): { spans: HTMLElement[]; figures: FlowFigure[]; blocks: FlowBlock[]; loss: FlowLoss } {
 	const spans: HTMLElement[] = [];
 	const { figures: areas, paints, paper } = look(p);
-	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items));
+	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null, p.titles ?? null);
+	// Counted on what is really put on the page; a word that no block took goes at the end of it.
+	const { missing, twice, strange } = flowLoss(p.items, blocks);
+	if (missing.length) blocks.push({ kind: "text", level: 0, bullet: false, area: { x: 0, y: p.page.h, w: p.page.w, h: 0 }, parts: missing.map((i) => ({ i, gap: true, soft: false })) });
+	const wordy = p.items.filter((it) => it.str.trim()).length > 5;
+	const lone = p.pictures.filter((b) => {
+		const [x, y, w, h] = [b.x / p.k, b.y / p.k, b.w / p.k, b.h / p.k];
+		const [r, d] = [Math.min(p.page.w, x + w), Math.min(p.page.h, y + h)];
+		const [iw, ih] = [r - Math.max(0, x), d - Math.max(0, y)];
+		// (Small ones are signs in the text, one as large as the page is its ground.)
+		if (iw < 40 || ih < 40 || (wordy && iw * ih > p.page.w * p.page.h * 0.85)) return false;
+		const seen = areas.reduce((s, a) => s + Math.max(0, Math.min(r, a.x + a.w) - Math.max(x, a.x)) * Math.max(0, Math.min(d, a.y + a.h) - Math.max(y, a.y)), 0);
+		return seen < iw * ih * 0.5;
+	}).length;
+	const loss: FlowLoss = { words: missing.length + twice, strange, pictures: lone, marks: 0 };
 	const byNumber = new Map(p.items.map((it) => [it.i, it]));
 	const figures: FlowFigure[] = [];
 	el.empty();
@@ -162,11 +195,17 @@ export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number
 		}
 		const tag = b.kind === "title" ? "div" : "p";
 		const d = el.createEl(tag, { cls: `opc-flow-${b.kind}${b.bullet ? " is-bullet" : ""}`, attr: b.kind === "title" ? { "data-level": String(b.level), role: "heading", "aria-level": String(b.level) } : {} });
+		d.toggleClass("is-dot", !!b.dot);
+		d.toggleClass("is-caption", !!b.caption);
+		d.toggleClass("is-from", !!b.from);
+		d.toggleClass("is-on", !!b.on);
 		if (b.kind === "text" && b.level) d.style.setProperty("--opc-flow-in", String(b.level));
 		for (const part of b.parts) {
 			if (part.gap) d.createSpan({ cls: "opc-flow-gap", text: " " });
 			const s = word(d, part.i, part.soft);
 			if (b.kind !== "title" && byNumber.get(part.i)!.bold) s.addClass("is-bold");
+			if (byNumber.get(part.i)!.italic) s.addClass("is-italic");
+			if (part.rise) s.addClass(part.rise > 0 ? "is-raised" : "is-lowered");
 			const paint = paints.get(part.i);
 			if (paint?.color) s.style.color = paint.color;
 			if (paint?.back) s.style.background = paint.back;
@@ -179,5 +218,5 @@ export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number
 		s.appendChild(document.createTextNode(""));
 		spans[i] = s;
 	}
-	return { spans, figures, blocks };
+	return { spans, figures, blocks, loss };
 }

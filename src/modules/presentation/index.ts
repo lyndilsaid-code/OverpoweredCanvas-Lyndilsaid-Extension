@@ -1,3 +1,4 @@
+import { COLUMN_WAYS, type ColumnWay } from "./column-grid";
 import { tocPanesHost } from "./panes";
 import { namedGroupsHost } from "./named-groups";
 import { fillHost } from "../node-borders";
@@ -45,6 +46,16 @@ interface PresentationSettings {
 	columnMaxHeight: number;
 	/** Space (px) between where a column is cut and the children's column. */
 	columnCutGap: number;
+	/** Column view: the children of the card in hand in full color. */
+	columnBright: boolean;
+	/** Column view: the sign that shows the children as a grid. */
+	columnGridSign: boolean;
+	/** Column view: how its levels are built (in a line, the last as a grid…). */
+	columnWays: ColumnWay;
+	/** Column view, grids: the cards are the cells. */
+	columnCells: boolean;
+	/** How wide the small grid attached to a card is (hundredths of the card). */
+	columnSmall: number;
 	/** Table of contents: a simple grid, or cells arranged freely into groups. */
 	tocMode: TocMode;
 	/** Table of contents, simple grid: cells in a row. */
@@ -197,7 +208,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 	description: "presentation.desc",
 	group: "interaction",
 	defaultEnabled: true,
-	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, zoomGridClear: true, zoomGridTable: true, zoomGridTapIn: true, zoomGridLoose: false, zoomGridGroupFill: false, zoomGridStrength: 12, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
+	defaultSettings: { slideWidth: 1200, slideHeight: 675, fullscreen: true, walkKeys: "tree", walkTapZones: true, walkHints: true, columnFontSize: 0, columnWidth: 340, columnActualSize: false, columnVertical: false, columnMaxHeight: 0, columnCutGap: 16, columnBright: true, columnGridSign: false, columnWays: "line", columnCells: true, columnSmall: 55, tocMode: "free", tocPerRow: 3, tocCellWidth: 240, tocActualSize: false, zoomGridActual: true, zoomGridLook: "frames", zoomGridPaint: "fill", zoomGridReveal: "zoom", zoomGridTap: false, zoomGridOrder: "rows", zoomGridPer: 4, zoomGridWhen: "card", zoomGridThreshold: 1.5, zoomGridSubSize: "fit", zoomGridLine: 2, zoomGridLineColor: "", zoomGridLineStyle: "solid", zoomGridGroupLine: 3, zoomGridClear: true, zoomGridTable: true, zoomGridTapIn: true, zoomGridLoose: false, zoomGridGroupFill: false, zoomGridStrength: 12, tocLassoMenu: true, tocGroupWidth: 2, tocGroupLine: "solid", tocGroupRadius: 12, tocGroupColors: [], tocLevels: [], tocFrameBg: "", tocFrameBorder: "", tocFrameBorderWidth: 2, tocFrameRadius: 12, tocFramePadding: 0, tocFrameMinWidth: 240, tocSepPresets: [], tocOpenSize: 28, tocRememberView: true, tocCascade: false, tocCascadeDir: "right", tocCascadeAll: false, tocBranchDim: true, tocBranchNumbers: false, layerFade: 300, navMinimized: false },
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
 		const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? Math.round(v) : fallback);
@@ -210,6 +221,11 @@ export const presentationModule = defineModule<PresentationSettings>({
 			columnVertical: typeof s.columnVertical === "boolean" ? s.columnVertical : defaults.columnVertical,
 			columnMaxHeight: s.columnMaxHeight === 0 ? 0 : num(s.columnMaxHeight, 60, 4000, defaults.columnMaxHeight),
 			columnCutGap: num(s.columnCutGap, 0, 400, defaults.columnCutGap),
+			columnBright: typeof s.columnBright === "boolean" ? s.columnBright : defaults.columnBright,
+			columnGridSign: typeof s.columnGridSign === "boolean" ? s.columnGridSign : defaults.columnGridSign,
+			columnWays: COLUMN_WAYS.find((w) => w === s.columnWays) ?? defaults.columnWays,
+			columnCells: typeof s.columnCells === "boolean" ? s.columnCells : defaults.columnCells,
+			columnSmall: num(s.columnSmall, 25, 120, defaults.columnSmall),
 			tocMode: s.tocMode === "simple" ? "simple" : "free",
 			tocPerRow: num(s.tocPerRow, 1, 12, defaults.tocPerRow),
 			tocCellWidth: num(s.tocCellWidth, 120, 1200, defaults.tocCellWidth),
@@ -272,12 +288,12 @@ export const presentationModule = defineModule<PresentationSettings>({
 			keys: ctx.settings.walkKeys,
 			tapZones: ctx.settings.walkTapZones,
 			hints: ctx.settings.walkHints,
-			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap },
+			columns: { fontSize: ctx.settings.columnFontSize, width: ctx.settings.columnWidth, actualSize: ctx.settings.columnActualSize, vertical: ctx.settings.columnVertical, maxHeight: ctx.settings.columnMaxHeight, cutGap: ctx.settings.columnCutGap, bright: ctx.settings.columnBright, gridSign: ctx.settings.columnGridSign, ways: ctx.settings.columnWays, cells: ctx.settings.columnCells, small: ctx.settings.columnSmall },
 			palette: ctx.settings.tocGroupColors,
 		}), () => void ctx.updateSettings({ columnVertical: !ctx.settings.columnVertical }), (hex) => {
 			const palette = ctx.settings.tocGroupColors;
 			if (!palette.includes(hex)) void ctx.updateSettings({ tocGroupColors: [...palette, hex].slice(-24) });
-		});
+		}, (change) => void ctx.updateSettings({ ...(change.bright === undefined ? {} : { columnBright: change.bright }), ...(change.gridSign === undefined ? {} : { columnGridSign: change.gridSign }), ...(change.ways ? { columnWays: change.ways } : {}), ...(change.cells === undefined ? {} : { columnCells: change.cells }), ...(change.small === undefined ? {} : { columnSmall: change.small }) }));
 		// The table of contents and the walk (with the column view) take turns on a board.
 		const tocOptions = (): TocOptions => ({
 			mode: ctx.settings.tocMode,
@@ -337,7 +353,7 @@ export const presentationModule = defineModule<PresentationSettings>({
 			walker.start(canvas, from, inColumns);
 		};
 		ctx.onSettingsChange((next, prev) => {
-			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap) walker.refresh();
+			if (next.columnFontSize !== prev.columnFontSize || next.columnWidth !== prev.columnWidth || next.columnActualSize !== prev.columnActualSize || next.columnVertical !== prev.columnVertical || next.columnMaxHeight !== prev.columnMaxHeight || next.columnCutGap !== prev.columnCutGap || next.columnBright !== prev.columnBright || next.columnGridSign !== prev.columnGridSign || next.columnWays !== prev.columnWays || next.columnCells !== prev.columnCells || next.columnSmall !== prev.columnSmall) walker.refresh();
 			const tocKeys = ["tocMode", "tocPerRow", "tocCellWidth", "tocActualSize", "columnFontSize", "tocGroupWidth", "tocGroupLine", "tocGroupRadius", "tocFrameBg", "tocFrameBorder", "tocFrameBorderWidth", "tocFrameRadius", "tocFramePadding", "tocFrameMinWidth", "tocOpenSize", "tocCascade", "tocCascadeDir", "tocCascadeAll", "tocBranchDim", "tocBranchNumbers", ...ZG_KEYS.map(([k]) => k)] as const;
 			if (tocKeys.some((k) => next[k] !== prev[k]) || next.tocGroupColors.join() !== prev.tocGroupColors.join() || JSON.stringify(next.tocLevels) !== JSON.stringify(prev.tocLevels)) toc.refresh();
 		});
@@ -660,8 +676,9 @@ export const presentationModule = defineModule<PresentationSettings>({
 		// side bar is hidden; its own × closes it.
 		ctx.onCanvas((canvas) => {
 			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
-			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-columns-control" });
-			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("presentation.walk.columns"), "data-tooltip-position": "left" } });
+			// One group for the views made of grids: the columns, the grid, the zoom grid (grid pages add theirs).
+			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-toc-control" });
+			const item = group?.createDiv({ cls: "canvas-control-item opc-columns-control", attr: { "aria-label": ctx.t("presentation.walk.columns"), "data-tooltip-position": "left" } });
 			if (item) {
 				setIcon(item, "columns-3");
 				setTooltip(item, ctx.t("presentation.walk.columns"), { placement: "left" });
@@ -669,16 +686,11 @@ export const presentationModule = defineModule<PresentationSettings>({
 					if (!sessions.has(canvas) && !walker.walking(canvas)) startWalk(canvas, undefined, true);
 				});
 			}
-			return () => group?.remove();
-		});
-		ctx.onCanvas((canvas) => {
-			const controls = canvas.wrapperEl.querySelector(".canvas-controls");
-			const group = controls?.createDiv({ cls: "canvas-control-group mod-raised opc-toc-control" });
-			const item = group?.createDiv({ cls: "canvas-control-item", attr: { "aria-label": ctx.t("presentation.toc.open"), "data-tooltip-position": "left" } });
-			if (item) {
-				setIcon(item, "layout-grid");
-				setTooltip(item, ctx.t("presentation.toc.open"), { placement: "left" });
-				item.addEventListener("click", () => {
+			const gridItem = group?.createDiv({ cls: "canvas-control-item opc-grid-view", attr: { "aria-label": ctx.t("presentation.toc.open"), "data-tooltip-position": "left" } });
+			if (gridItem) {
+				setIcon(gridItem, "layout-grid");
+				setTooltip(gridItem, ctx.t("presentation.toc.open"), { placement: "left" });
+				gridItem.addEventListener("click", () => {
 					if (!sessions.has(canvas)) toc.toggle(canvas);
 				});
 			}
@@ -913,6 +925,22 @@ export const presentationModule = defineModule<PresentationSettings>({
 			.setName(ctx.t("presentation.columnVertical.name"))
 			.setDesc(ctx.t("presentation.columnVertical.desc"))
 			.addToggle((t) => t.setValue(ctx.settings.columnVertical).onChange((v) => ctx.updateSettings({ columnVertical: v })));
+		for (const key of ["columnBright", "columnGridSign", "columnCells"] as const)
+			new Setting(el)
+				.setName(ctx.t(`presentation.${key}.name`))
+				.setDesc(ctx.t(`presentation.${key}.desc`))
+				.addToggle((t) => t.setValue(ctx.settings[key]).onChange((v) => ctx.updateSettings({ [key]: v })));
+		new Setting(el)
+			.setName(ctx.t("presentation.columnWays.name"))
+			.setDesc(ctx.t("presentation.columnWays.desc"))
+			.addDropdown((d) => {
+				for (const w of COLUMN_WAYS) d.addOption(w, ctx.t(`presentation.columns.way.${w}`));
+				d.setValue(ctx.settings.columnWays).onChange((v) => ctx.updateSettings({ columnWays: v as ColumnWay }));
+			});
+		new Setting(el)
+			.setName(ctx.t("presentation.columnSmall.name"))
+			.setDesc(ctx.t("presentation.columnSmall.desc"))
+			.addSlider((s) => s.setLimits(25, 120, 5).setValue(ctx.settings.columnSmall).setDynamicTooltip().onChange((v) => ctx.updateSettings({ columnSmall: v })));
 		new Setting(el).setName(ctx.t("presentation.section.toc")).setHeading();
 		new Setting(el)
 			.setName(ctx.t("presentation.tocMode.name"))
