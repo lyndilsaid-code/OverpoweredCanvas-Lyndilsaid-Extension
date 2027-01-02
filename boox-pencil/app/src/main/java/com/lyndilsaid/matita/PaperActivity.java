@@ -256,7 +256,7 @@ public class PaperActivity extends Activity {
 			return;
 		}
 		String text = files.readLink(uri);
-		if (text != null && files.nameOf(uri).endsWith(".highlights.json")) {
+		if (text != null && (files.nameOf(uri).endsWith(".highlights.json") || files.nameOf(uri).endsWith(".notes.json"))) {
 			call("highlights", files.nameOf(uri), text);
 			return;
 		}

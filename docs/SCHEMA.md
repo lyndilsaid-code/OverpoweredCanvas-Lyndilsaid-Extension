@@ -280,3 +280,12 @@ turns carriers holding several strokes into one carrier per stroke.
 
 Files edited by Advanced Canvas contain its own keys (root `metadata`, edge `fromFloating`, …).
 They are left untouched: we neither read nor convert them, and our writes never remove them.
+
+## Notes between the lines of a book (`<book>.notes.json`)
+
+`{ "version": 1, "notes": [...] }`, beside the book. A note: `id`, `page`, `item` (the PDF text item it
+comes after) and `words` (that item's text, to find it again), `place` (`text`, `side`, `icon`), `cut`
+(right after the words, not under their paragraph), `text` (Markdown), `ink` (`w`, `h` in px and
+`strokes` as in `x-opc`), `at` (ms). Apart from `<book>.highlights.json` on purpose: a version that does
+not know the notes cannot write over them. Code: `src/modules/reader/book-notes.ts`, `note-layer.ts`,
+`note-card.ts`, `note-pad.ts`.

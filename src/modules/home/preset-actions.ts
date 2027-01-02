@@ -7,7 +7,7 @@ import type { ModuleContext } from "../../core/module";
 import { logError } from "../../core/log";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { ConfirmModal } from "../reader/library";
-import { SIDECAR_SUFFIX } from "../reader/highlights";
+import { isSideFile } from "../reader/book-notes";
 import { addNode, allPresets, editNode, expandEntries, newId, type Preset } from "./presets";
 import type { HomeSettings } from "./settings";
 
@@ -15,7 +15,7 @@ type Ctx = ModuleContext<HomeSettings>;
 
 /** Files a person sees (no hidden files, no reader side files). */
 export function visibleFile(f: TFile): boolean {
-	return !f.path.split("/").some((part) => part.startsWith(".")) && !f.path.endsWith(SIDECAR_SUFFIX);
+	return !f.path.split("/").some((part) => part.startsWith(".")) && !isSideFile(f.path);
 }
 
 /** The files a preset opens, in order: a folder entry gives every file inside it (sub-folders too), by name. */

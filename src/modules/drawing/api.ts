@@ -97,6 +97,33 @@ export interface InkApi {
 	/** Picks a tool (as its toolbar button does). */
 	setTool?(canvas: CanvasLike, tool: string): void;
 	tool?(): string;
+	/** The pens of the rack and the one in use, for writing somewhere that is no canvas (a note in a book). */
+	pens?(): { list: readonly PadPen[]; at: number };
+	/** Takes a pen of the rack, at another size if one is given. */
+	usePen?(at: number, size?: number): void;
+	/** Fingers never draw. */
+	penOnly?(): boolean;
+}
+
+/** How a pen writes. */
+export interface PadPen {
+	tool: Stroke["tool"];
+	color: string;
+	size: number;
+	pressure: boolean;
+	smoothing?: number;
+	opacity?: number;
+	dash?: "dash" | "dot";
+}
+
+/** A sheet outside any canvas that the pen is writing on now (a note between the lines of a book). */
+export interface InkPad {
+	/** The part of it in sight, on screen. */
+	box(): { left: number; top: number; right: number; bottom: number } | null;
+	/** The pen in use (null: none, it rubs out). */
+	pen(): PadPen | null;
+	/** Shows strokes it held back (see shownElsewhere). */
+	show(): void;
 }
 
 export const inkHost: {
@@ -115,6 +142,8 @@ export const inkHost: {
 	paintPencil?: (g: CanvasRenderingContext2D, s: Stroke, color: string, scale: number) => boolean;
 	/** A stroke became a shape: what shows elsewhere is no longer what is on the page. */
 	onShape?: () => void;
+	/** The sheet open outside the canvases, if any. */
+	pad?: InkPad | null;
 } = { api: null };
 
 /** See InkSurface.space. */

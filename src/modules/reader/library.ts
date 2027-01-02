@@ -10,7 +10,7 @@ import { pressable } from "../../ui/press";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { libraryHost } from "./api";
 import { EpubBook } from "./epub-book";
-import { SIDECAR_SUFFIX } from "./highlights";
+import { isSideFile } from "./book-notes";
 import type { ReaderSettings } from "./settings";
 
 export const LIBRARY_VIEW = "opc-library";
@@ -232,7 +232,7 @@ export class LibraryView extends ItemView {
 		grid.empty();
 		const t = this.ctx.t;
 		const q = this.query.trim().toLocaleLowerCase();
-		const isBook = (f: unknown): f is TFile => f instanceof TFile && BOOK.test(f.extension) && !f.path.endsWith(SIDECAR_SUFFIX);
+		const isBook = (f: unknown): f is TFile => f instanceof TFile && BOOK.test(f.extension) && !isSideFile(f.path);
 		const books: TFile[] = [];
 		const shelves: TFolder[] = [];
 		if (q) {

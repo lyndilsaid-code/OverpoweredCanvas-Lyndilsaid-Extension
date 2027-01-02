@@ -913,6 +913,13 @@ too). Words can be highlighted and underlined inside, and with the arrows on an 
 one on the page or in another window, and back. Closed windows stay in the **list of windows** by page number, to open again
 or delete. They are saved with the book's highlights; the PDF is never changed.
 
+**Notes between the lines** (PDFs): the **note** button of the reader's bar, then a tap on the words, puts a note of your own
+after them, and the flowing text makes room for it. Write by hand with the drawing bar's pens or with the keyboard (Markdown),
+or both; the sheet grows with the writing. Its menu stands it in the text, beside it or closed in a small sign, under the
+paragraph or right after the words. On the printed page it is a small sign at the same words, which opens it there. The bar
+over a selection has the button too. Notes are kept in `<book>.notes.json` beside the book and follow it when it is renamed or
+moved; the PDF is never changed. Not in the small windows on the page, and not in EPUBs yet.
+
 **Windows from another PDF**: the pin on a window keeps it in every PDF you open, named by its book and page, and the button at
 the top of the list of windows brings one saved in another PDF. What is highlighted or underlined in it is saved in its own
 book. An arrow can join an underline in it to one on the page, either way: both books keep it, and at each end a sign names
@@ -1382,7 +1389,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; cards go from a map to a panel (and back) by dragging them, with the pen, a finger or the mouse; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. Notes between the lines have no key: the note button, then a tap on the words; the tick (or `Esc` while typing) closes a note. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

@@ -749,6 +749,35 @@ await step("a book is taken in, read beside a sheet and marked with the pen", as
 	const marks = await page.evaluate(() => window.appTest.files.read(window.appTest.files.get("Library/Heart.pdf.highlights.json")));
 	return /mitral/.test(marks) ? "" : marks.slice(0, 200);
 });
+await step("a note between the lines of the book: the text makes room, the fast ink goes there and back", async () => {
+	await page.locator(".app-side .opc-reader-flow-button").click();
+	await page.locator(".app-side .opc-pdf-text.is-flow span").first().waitFor();
+	await page.waitForTimeout(400);
+	await page.locator(".app-side .opc-reader-note-button").click();
+	const w = await page.evaluate(() => { const s = [...document.querySelectorAll(".app-side .opc-pdf-text.is-flow span[data-idx]")].filter((x) => /mitral/.test(x.textContent))[1].getClientRects()[0]; return [s.left + 40, s.top + s.height / 2]; });
+	await pen([w, w]);
+	await page.locator(".opc-note-pad.is-writing").waitFor();
+	await page.waitForTimeout(400);
+	const b = await page.locator(".opc-note-pad.is-writing").boundingBox();
+	const said = await page.evaluate(() => window.inkSaid.at(-1));
+	if (!said.on || Math.abs(said.area[0] / 2 - b.x) > 2 || Math.abs(said.area[1] / 2 - b.y) > 2) return `the fast ink is not on the note: ${JSON.stringify([said, b]).slice(0, 300)}`;
+	const dark = () => page.evaluate(() => [...document.querySelectorAll(".opc-note-pad.is-writing canvas")].map((c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 60; return n; }));
+	// The firmware shows the stroke: the page keeps it back, and draws it when that gives way.
+	await page.evaluate(() => (window.firmware = true));
+	await pen([[b.x + 30, b.y + 40], [b.x + 80, b.y + 60], [b.x + 130, b.y + 40]]);
+	await page.waitForTimeout(300);
+	const held = await dark();
+	await page.evaluate(() => (window.firmware = false));
+	await page.locator(".opc-book-note-done").click();
+	await page.waitForTimeout(900);
+	const [shown] = await page.evaluate(() => [...document.querySelectorAll(".opc-note-pad canvas")].slice(0, 1).map((c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 60; return n; }));
+	const kept = await page.evaluate(() => { const f = window.appTest.files.get("Library/Heart.pdf.notes.json"); return f ? JSON.parse(window.appTest.files.read(f)).notes : [window.appTest.files.every().map((x) => x.path), document.querySelectorAll(".opc-book-note").length]; });
+	await page.waitForTimeout(200);
+	const back = await page.evaluate(() => window.inkSaid.at(-1));
+	await page.screenshot({ path: `${shots}/book-note.png` });
+	if (back.area && Math.abs(back.area[1] / 2 - b.y) < 2) return "the fast ink stays on a closed note";
+	return held[0] === 0 && held[1] === 0 && shown > 50 && kept.length === 1 && kept[0].ink.strokes.length === 1 ? "" : JSON.stringify({ held, shown, kept }).slice(0, 400);
+});
 const both = () => page.evaluate(() => [window.appTest.view, window.appTest.side.leaf.view].map((v) => v.canvas.getData().nodes.flatMap((n) => n["x-opc"]?.strokes ?? []).length));
 await step("the same sheet beside itself: what is written in one is in the other, and nothing is lost", async () => {
 	await page.evaluate(() => window.appTest.side.open(window.appTest.view.file));

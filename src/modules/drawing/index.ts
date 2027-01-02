@@ -1400,6 +1400,18 @@ export const drawingModule = defineModule<DrawingSettings>({
 			},
 			setTool: (canvas, tool) => sessions.get(canvas)?.configure({ tool: tool as DrawingSettings["tool"] }),
 			tool: () => ctx.settings.tool,
+			pens: () => ({ list: ctx.settings.pens, at: Math.max(0, Math.min(ctx.settings.pens.length - 1, ctx.settings.penAt)) }),
+			usePen: (at, size) => {
+				const s = ctx.settings;
+				const pen = s.pens[at];
+				if (!pen) return;
+				const next = size ? { ...pen, size: Math.min(MAX_SIZE, Math.max(MIN_SIZE, size)) } : pen;
+				const patch: Partial<DrawingSettings> = { pens: s.pens.map((p, i) => (i === at ? next : p)), penAt: at, tool: next.tool, color: next.color, pressure: next.pressure, opacity: next.opacity ?? null, dash: next.dash ?? "", sizes: { ...s.sizes, [next.tool]: next.size }, ...(next.smoothing !== undefined ? { smoothing: next.smoothing } : {}), ...(next.tool !== "highlighter" ? { penKind: next.tool } : {}) };
+				const session = [...sessions.values()][0];
+				if (session) session.configure(patch);
+				else void ctx.updateSettings(patch);
+			},
+			penOnly: () => ctx.settings.penOnly,
 		};
 
 		ctx.addCanvasKey({ shortcut: "drawing.toggle", handle: (canvas) => (canvas.readonly ? false : (toggle(canvas), true)) });

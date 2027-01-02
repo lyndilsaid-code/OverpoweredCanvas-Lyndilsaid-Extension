@@ -738,24 +738,27 @@ const host = {
 		// One opened or handed over from another app is there to be read.
 		if (!folder && added.length) side.open(added[0]!);
 	},
-	/** The highlights of a book, made in Obsidian. */
+	/** The highlights of a book, or the notes between its lines, made in Obsidian. */
 	highlights(name: string, text: string): void {
-		const book = files.every().find((f) => `${f.name}.highlights.json` === name);
+		const isNotes = name.endsWith(".notes.json");
+		const end = isNotes ? ".notes.json" : ".highlights.json";
+		const book = files.every().find((f) => `${f.name}${end}` === name);
 		let ok = false;
 		try {
-			ok = Array.isArray((JSON.parse(text) as { highlights?: unknown } | null)?.highlights);
+			const made = JSON.parse(text) as { highlights?: unknown; notes?: unknown } | null;
+			ok = Array.isArray(isNotes ? made?.notes : made?.highlights);
 		} catch {
 			// Said below.
 		}
 		if (!book || !ok) return void new Notice(say(ok ? "noBook" : "failOpen"), 0);
 		const put = () => {
 			side.leaveBook(book);
-			const there = files.get(`${book.path}.highlights.json`);
+			const there = files.get(`${book.path}${end}`);
 			if (there) files.write(there, text);
-			else files.put(`${book.path}.highlights.json`, text);
+			else files.put(`${book.path}${end}`, text);
 			side.open(book);
 		};
-		if (files.get(`${book.path}.highlights.json`)) ask(say("highlights"), say("highlightsAsk", { name: book.basename }), [[say("keepTheirs"), put]]);
+		if (files.get(`${book.path}${end}`)) ask(say(isNotes ? "bookNotes" : "highlights"), say(isNotes ? "bookNotesAsk" : "highlightsAsk", { name: book.basename }), [[say("keepTheirs"), put]]);
 		else put();
 	},
 	/** A note chosen in Android's file chooser, or handed over by another app. */

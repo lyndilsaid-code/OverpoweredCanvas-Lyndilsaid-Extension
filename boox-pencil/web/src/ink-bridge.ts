@@ -75,7 +75,9 @@ export interface InkState {
 const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
-const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .opc-sound, .notice, .notice";
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .opc-sound, .opc-book-note-head, .notice";
+/** What the pen writes on: the infinite paper, or a note between the lines of a book. */
+const SHEETS = ".opc-ink-overlay, .opc-note-pad.is-writing";
 /** What may cover much of a sheet, or hold one itself. */
 const PANELS = ".opc-reader-window, .opc-reader-window-tab, .opc-reader-box";
 
@@ -87,9 +89,18 @@ export function showSheet(why: string): void {
 	holding = false;
 	native?.note?.(`foglio ridisegnato: ${why}`);
 	slowScreen.held?.();
+	inkHost.pad?.show();
 }
 
 const native = (window as unknown as { Native?: Partial<NativeInk> }).Native;
+
+/** The pen is over the paper again: the note between the lines waits (the pad takes the ink back itself). */
+function leavePad(e: PointerEvent): void {
+	if (!inkHost.pad || !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) return;
+	showSheet("un altro foglio");
+	inkHost.pad.show();
+	inkHost.pad = null;
+}
 
 export function startInkBridge(canvas: () => CanvasLike | null, settings: () => DrawingSettings | null): void {
 	startTaps((text) => native?.note?.(text));
@@ -105,11 +116,13 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		let told = 0;
 		slowScreen.hold = () => holding;
 		window.addEventListener("pointerdown", (e) => {
-			if (e.pointerType !== "pen" || !(e.target as HTMLElement).closest?.(".opc-ink-overlay")) return;
+			if (e.pointerType !== "pen" || !(e.target as HTMLElement).closest?.(SHEETS)) return;
+			leavePad(e);
 			// The pen's other end, or its button, rubs out: that must be seen.
 			if (e.button === 0 && !(e.buttons & 34) && native.drawing?.()) holding = true;
 			else showSheet("gomma");
 		}, true);
+		window.addEventListener("pointerover", (e) => e.pointerType === "pen" && leavePad(e), true);
 		window.addEventListener("keydown", () => showSheet("tastiera"), true);
 		// Did the sheet change on screen when the pen lifted, although it should not?
 		let press = 0;
@@ -124,6 +137,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		}, true);
 		slowScreen.onMove = () => {
 			if (holding) native.note?.("foglio ridisegnato: si muove");
+			if (holding) inkHost.pad?.show();
 			holding = false;
 			const now = performance.now();
 			if (now - told < 150) return;
@@ -137,10 +151,29 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		};
 	}
 	let last = "";
+	const px = window.devicePixelRatio || 1;
+	const box = (el: Element) => {
+		const r = el.getBoundingClientRect();
+		return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));
+	};
+	/** The pen is on a note between the lines of a book. */
+	const padState = (pad: { left: number; top: number; right: number; bottom: number }, no: (why: string) => InkState): InkState => {
+		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more")) return no("menu o finestra aperta");
+		const pen = inkHost.pad?.pen();
+		if (!pen) return no("gomma su una nota");
+		if (!PENS.includes(pen.tool)) return no(`altro strumento (${pen.tool})`);
+		if (pen.opacity !== undefined || (pen.dash && pen.tool !== "pencil")) return no("penna trasparente o tratteggiata");
+		const width = pen.size * px;
+		if (!(width > 0) || width > WIDEST) return { on: false, why: "tratto troppo largo", wide: true };
+		const out = Array.from(document.querySelectorAll(`${BARS}, ${PANELS}, .opc-reader-bar, .opc-reader-selbar`), box).filter(([l, t, r, b]) => r! > l! && b! > t!);
+		return { on: true, area: [pad.left, pad.top, pad.right, pad.bottom].map((v) => Math.round(v * px)), out, pen: pen.tool, width: Math.round(width * 10) / 10, color: pen.color, even: !pen.pressure };
+	};
 	const state = (): InkState => {
 		const c = canvas();
 		const s = settings();
 		const no = (why: string): InkState => ({ on: false, why });
+		const pad = inkHost.pad?.box();
+		if (pad) return padState(pad, no);
 		if (!c || !s) return { ...no("nessun foglio aperto"), home: true };
 		if (over.size > 0 || document.querySelector(".opc-ink-pop, .opc-ink-more, .opc-paper-ask, .opc-paper-edit, .opc-note-text")) return no("menu o finestra aperta");
 		if (c.readonly || !inkHost.api?.active(c)) return no("penna non attiva");
@@ -149,13 +182,8 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 		if (s.opacity !== null || (s.dash && s.tool !== "pencil")) return no("penna trasparente o tratteggiata");
 		const surface = inkSurfaceOf(c);
 		if (!surface) return no("penna non attiva");
-		const px = window.devicePixelRatio || 1;
 		const width = s.sizes[s.tool as PenTool] * surface.scale() * (surface.penScale?.() ?? 1) * px;
 		if (!(width > 0) || width > WIDEST) return { on: false, why: "tratto troppo largo", wide: true };
-		const box = (el: Element) => {
-			const r = el.getBoundingClientRect();
-			return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * px));
-		};
 		// The sheet, or the window a note is open in.
 		const area = box(surface.host ?? c.wrapperEl);
 		const size = ([l, t, r, b]: number[]) => (r! - l!) * (b! - t!);
@@ -185,7 +213,7 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 	window.setInterval(tell, 120);
 	for (const type of ["pointerup", "click"])
 		window.addEventListener(type, (e) => {
-			const button = type === "click" && !(e.target as HTMLElement).closest?.(".opc-ink-overlay");
+			const button = type === "click" && !(e.target as HTMLElement).closest?.(SHEETS);
 			if (button) showSheet("pulsante");
 			window.setTimeout(tell, 0);
 			// Once what the button does is on the page.

@@ -14,6 +14,7 @@ import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highl
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { readerWindowsHost } from "./api";
 import { mountWindowsButton } from "./board-button";
+import { BookNotes, NOTES_SUFFIX, notesPath } from "./book-notes";
 import { Books } from "./books";
 import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
@@ -43,6 +44,7 @@ export const readerModule = defineModule<ReaderSettings>({
 		const app = ctx.app;
 		const refs = new References(app);
 		const books = new Books(app);
+		const notes = new BookNotes(app);
 		const registry = (app as unknown as { viewRegistry: ViewRegistry }).viewRegistry;
 
 		const readers = () => app.workspace.getLeavesOfType(READER_VIEW).map((l) => l.view).filter((v): v is ReaderView => v instanceof ReaderView);
@@ -106,7 +108,7 @@ export const readerModule = defineModule<ReaderSettings>({
 			})().catch((e) => logError("[overpowered-canvas] reader: open note", e));
 		};
 
-		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, books, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f), openReference }));
+		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, books, notes, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f), openReference }));
 		ctx.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, ctx, openBook));
 
 		// EPUB files open in the reader (unless another plugin reads them already).
@@ -285,6 +287,9 @@ export const readerModule = defineModule<ReaderSettings>({
 				if (isBook(file)) {
 					const side = app.vault.getAbstractFileByPath(sidecarPath(oldPath));
 					if (side instanceof TFile) void app.fileManager.renameFile(side, sidecarPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move highlights", e));
+					const own = app.vault.getAbstractFileByPath(notesPath(oldPath));
+					if (own instanceof TFile) void app.fileManager.renameFile(own, notesPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move notes", e));
+					notes.renamed(oldPath, file.path);
 					// Arrows from other books and windows kept in every PDF follow it too.
 					void books.renamed(oldPath, file).catch((e) => logError("[overpowered-canvas] reader: rename in other books", e));
 					const kept = ctx.settings.windowsKept;
@@ -307,6 +312,8 @@ export const readerModule = defineModule<ReaderSettings>({
 				if (isBook(file)) {
 					const side = app.vault.getAbstractFileByPath(sidecarPath(file.path));
 					if (side instanceof TFile) void app.fileManager.trashFile(side);
+					const own = app.vault.getAbstractFileByPath(notesPath(file.path));
+					if (own instanceof TFile) void app.fileManager.trashFile(own);
 				}
 				refs.forget(file.path);
 				for (const l of libraries()) l.refreshIfUnder(file.path);
@@ -314,12 +321,14 @@ export const readerModule = defineModule<ReaderSettings>({
 		);
 		ctx.registerEvent(
 			app.vault.on("create", (file) => {
-				if (file.path.endsWith(SIDECAR_SUFFIX)) return;
+				if (file.path.endsWith(NOTES_SUFFIX)) notes.modified(file.path);
+				if (file.path.endsWith(SIDECAR_SUFFIX) || file.path.endsWith(NOTES_SUFFIX)) return;
 				for (const l of libraries()) l.refreshIfUnder(file.path);
 			}),
 		);
 		ctx.registerEvent(
 			app.vault.on("modify", (file) => {
+				notes.modified(file.path);
 				if (!(file instanceof TFile) || (file.extension !== "md" && file.extension !== "canvas")) return;
 				refs.forget(file.path);
 				for (const v of readers()) v.refsChangedSoon();

@@ -12,7 +12,7 @@ import { commandRunner } from "../../internals/app";
 import { addSubmenu } from "../../ui/submenu";
 import { TextPromptModal } from "../../ui/text-prompt";
 import { ConfirmModal, LIBRARY_VIEW, ShelfPicker } from "../reader/library";
-import { SIDECAR_SUFFIX } from "../reader/highlights";
+import { isSideFile } from "../reader/book-notes";
 import { FILE_KINDS, FOLDER_COLORS, autoColor, freePath, isInside, kindOf, previewOf, safeName, sortEntries, type Entry } from "./items";
 import { PathPicker, PresetPicker, addToPreset, openPreset, openTabFiles, presetFromTabs, vaultItems, visibleFile } from "./preset-actions";
 import { addNode, allFolders, editNode, findNode, itemsOf, moveNode, newId, removeNode, shift, trail, type Preset, type PresetNode } from "./presets";
@@ -701,7 +701,7 @@ export class HomeView extends ItemView {
 
 	private shown(f: TAbstractFile): boolean {
 		if (f.name.startsWith(".")) return false;
-		return !(f instanceof TFile && f.path.endsWith(SIDECAR_SUFFIX));
+		return !(f instanceof TFile && isSideFile(f.path));
 	}
 
 	private entry(f: TAbstractFile): Item {

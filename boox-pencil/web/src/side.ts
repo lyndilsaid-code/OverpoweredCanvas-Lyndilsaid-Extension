@@ -3,11 +3,11 @@
  * what a split is in Obsidian: the plugin's code opens things there with `getLeaf("split" | "tab")`.
  * On a tall screen it lies under the sheet, on a wide one beside it; it can take the whole screen.
  */
-import { setIcon, SuggestModal, WorkspaceLeaf, type App } from "./obsidian";
+import { Menu, Notice, setIcon, SuggestModal, WorkspaceLeaf, type App } from "./obsidian";
 import { AppFile, files } from "./files";
 
 interface Host {
-	say(key: "close" | "swap" | "whole" | "turn" | "books" | "besideFind" | "beside" | "shareMarks", vars?: Record<string, string>): string;
+	say(key: "close" | "swap" | "whole" | "turn" | "books" | "besideFind" | "beside" | "shareMarks" | "shareNotes" | "shareBook" | "shareNone", vars?: Record<string, string>): string;
 	/** The sheet on screen. */
 	sheet(): AppFile | null;
 	closed(): void;
@@ -126,7 +126,7 @@ export class SidePanel {
 	private draw(): void {
 		const { bar, host } = this;
 		bar.empty();
-		const button = (icon: string, label: string, act: () => void) => {
+		const button = (icon: string, label: string, act: (e: MouseEvent) => void) => {
 			const b = bar.createEl("button", { cls: "clickable-icon app-icon", attr: { "aria-label": label } });
 			setIcon(b.createSpan(), icon);
 			b.addEventListener("click", act);
@@ -134,8 +134,18 @@ export class SidePanel {
 		button("x", host.say("close"), () => this.close());
 		const file = (this.leaf.view as { file?: AppFile | null } | null)?.file;
 		bar.createDiv({ cls: "app-name", text: this.leaf.view?.getDisplayText() ?? "" });
-		const marks = file && isBook(file) ? files.get(`${file.path}.highlights.json`) : null;
-		if (marks) button("share-2", host.say("shareMarks"), () => files.shareText(`${file!.name}.highlights.json`, files.read(marks)));
+		// Its highlights, and the notes between its lines: a file each, as in Obsidian.
+		const kept = (end: string) => (file && isBook(file) ? files.get(`${file.path}${end}`) : null);
+		const share = (end: string) => files.shareText(`${file!.name}${end}`, files.read(kept(end)!));
+		if (file && isBook(file))
+			button("share-2", host.say("shareBook"), (e) => {
+				const [marks, notes] = [".highlights.json", ".notes.json"];
+				if (!kept(marks) && !kept(notes)) return void new Notice(host.say("shareNone"));
+				const menu = new Menu();
+				if (kept(marks)) menu.addItem((i) => i.setTitle(host.say("shareMarks")).setIcon("highlighter").onClick(() => share(marks)));
+				if (kept(notes)) menu.addItem((i) => i.setTitle(host.say("shareNotes")).setIcon("message-square-plus").onClick(() => share(notes)));
+				menu.showAtMouseEvent(e);
+			});
 		button("replace", host.say("swap"), () => this.choose());
 		if (!host.sheet()) return;
 		button(this.under() ? "columns-2" : "rows-2", host.say("turn"), () => {
