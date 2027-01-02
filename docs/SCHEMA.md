@@ -289,3 +289,11 @@ comes after) and `words` (that item's text, to find it again), `place` (`text`, 
 `strokes` as in `x-opc`), `at` (ms). Apart from `<book>.highlights.json` on purpose: a version that does
 not know the notes cannot write over them. Code: `src/modules/reader/book-notes.ts`, `note-layer.ts`,
 `note-card.ts`, `note-pad.ts`.
+
+## Study books (`<name>.study.md`)
+
+A Markdown note (frontmatter `opc-study: 1`) made of pieces. Each piece follows a hidden line
+`%%opc-piece {"id","book","at","color","in"}%%`: `book` is the PDF's path, `at` its anchors there (two when a
+paragraph goes over a page's end), `color` the paragraph's color, `in` its indent. Without `book` the words are the
+owner's. Highlights are never kept here: they are the PDF's own, in `<book>.highlights.json`. Code:
+`src/modules/reader/study.ts`, `study-source.ts`, `study-books.ts`, `study-view.ts`.

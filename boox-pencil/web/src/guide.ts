@@ -16,9 +16,16 @@ export const GUIDE: readonly Part[] = [
 			["workflow", "Mind map by hand", "Rectangles drawn around writing become cards, arrows drawn between them become connectors.", "I rettangoli disegnati attorno alla scrittura diventano carte, le frecce tracciate fra loro diventano connettori."],
 			["message-circle-plus", "Sticky note", "Tap it, then the sheet: a small note opens with paper to write on and a page for typed or dictated text.", "Toccalo, poi tocca il foglio: si apre una nota con carta su cui scrivere e una parte per il testo scritto o dettato."],
 			["mic", "Record sound", "Records while you write. Then lasso some words and choose Listen to hear what was said at that moment.", "Registra mentre scrivi. Poi prendi delle parole con il lazo e scegli Listen per sentire che cosa si diceva in quel momento."],
-			["bookmark", "Bookmarks", "Bookmarks (place and zoom) and the contents of the note.", "I segnalibri (con posizione e zoom) e l'indice della nota."],
 			["text-search", "Search the notes", "Finds words in handwriting and typed text, and tags.", "Cerca le parole nella scrittura a mano e nel testo, e i tag."],
 			["waypoints", "Graph of notes", "The notes and the links between them, flat or in 3D.", "Le note e i collegamenti fra loro, in piano o in 3D."],
+		],
+	},
+	{
+		en: "Buttons on the right of the sheet",
+		it: "Pulsanti a destra del foglio",
+		rows: [
+			["layers", "Layers", "Write on separate layers, hide or lock one.", "Scrivi su livelli separati, nascondine uno o bloccalo."],
+			["bookmark", "Bookmarks", "Bookmarks (place and zoom) and the contents of the note.", "I segnalibri (con posizione e zoom) e l'indice della nota."],
 		],
 	},
 	{

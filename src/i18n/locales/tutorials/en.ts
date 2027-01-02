@@ -1503,7 +1503,7 @@ export const tutorialsEn = {
 	"tut.where.title": "Where the newest tools are",
 	"tut.where.summary": "The tools added last, each with its button: on the paper, with the lasso, in the reader.",
 	"tut.where.paper.title": "On the infinite paper",
-	"tut.where.paper.body": "The bar at the bottom, button by button (hold one to read its name):\n\n- **Mind map by hand**: rectangles and arrows drawn by hand become cards and connectors.\n- **Sticky note**, **Record sound**, **Search the notes**, **Graph of notes**.\n- **Bookmarks**: bookmarks and contents of the note.\n\n**Hold a finger** on an empty spot for the rest: copy a link to this place, paste it, link another note, paste handwriting.",
+	"tut.where.paper.body": "The bar at the bottom, button by button (hold one to read its name):\n\n- **Mind map by hand**: rectangles and arrows drawn by hand become cards and connectors.\n- **Sticky note**, **Record sound**, **Search the notes**, **Graph of notes**.\n- **Bookmarks**, at the side: bookmarks and contents of the note.\n\n**Hold a finger** on an empty spot for the rest: copy a link to this place, paste it, link another note, paste handwriting.",
 	"tut.where.lasso.title": "With the lasso",
 	"tut.where.lasso.body": "Circle some handwriting: the menu beside it has cut, copy, link, send to a page and **Convert** (neat handwriting, typed words, formulas, tables). **More** has the note, the tags and the contents. The **Ruler** is on the pen bar.",
 	"tut.where.reader.title": "In the reader",
