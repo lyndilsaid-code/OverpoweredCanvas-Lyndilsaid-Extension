@@ -1,6 +1,9 @@
 /** The group of the saved windows' button on a board's side bar. */
 export const WINDOWS_CONTROL = "opc-reader-windows-control";
 
+/** Where the page cannot choose files itself (the Boox app): copies books into a shelf, and shows the library again. */
+export const libraryHost: { pick?: (folder: string) => void } = {};
+
 /** What other modules may ask the reader (set while it is enabled). */
 export const readerWindowsHost: {
 	/** The reader is on (views show a button for its saved windows). */

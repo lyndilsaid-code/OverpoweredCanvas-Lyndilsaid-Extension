@@ -14,7 +14,8 @@ import { card, edge, findNode } from "./board";
 import { columns, columnsDown, ensureToc, toc, tocCell, tocDragTo, tocEl, tocEnter, tocStored } from "./catalog";
 import type { TutorialDefinition, TutorialRuntime } from "./types";
 import type { Translate } from "../i18n";
-import { SCHEMA_KEY } from "../data/schema";
+import { inkWordsHost } from "../modules/ink-words/api";
+import { SCHEMA_KEY, type OpcNode } from "../data/schema";
 
 /** The practice canvas's path (its backups are deleted when the tutorial ends). */
 const boardPath = (rt: TutorialRuntime) => rt.canvas.view.file?.path ?? "";
@@ -518,6 +519,7 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.linkArrows.title", body: "tut.reader.linkArrows.body", touch: "tut.reader.linkArrows.touch" },
 		{ title: "tut.reader.cardCarry.title", body: "tut.reader.cardCarry.body", touch: "tut.reader.cardCarry.touch" },
 		{ title: "tut.reader.flow.title", body: "tut.reader.flow.body", touch: "tut.reader.flow.touch" },
+		{ title: "tut.reader.note.title", body: "tut.reader.note.body", touch: "tut.reader.note.touch" },
 		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
 		{ title: "tut.reader.back.title", body: "tut.reader.back.body" },
@@ -958,6 +960,83 @@ const infinitePaper: TutorialDefinition = {
 				const r = p?.el.getBoundingClientRect();
 				if (p && r) p.newLinkedPage(r.left + r.width * 0.3, r.top + r.height * 0.3, rt.t("tut.ipaper.link.title"));
 			},
+		},
+		{
+			title: "tut.ipaper.note.title",
+			body: "tut.ipaper.note.body",
+			task: "tut.ipaper.note.task",
+			touch: "tut.ipaper.note.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as { inkNote?: unknown } | undefined)?.inkNote),
+			demo: (rt) => {
+				const p = paperOf(rt);
+				const r = p?.el.getBoundingClientRect();
+				if (p && r) p.stickyAt(r.left + r.width * 0.6, r.top + r.height * 0.4);
+			},
+		},
+		{
+			title: "tut.ipaper.graph.title",
+			body: "tut.ipaper.graph.body",
+			task: "tut.ipaper.graph.task",
+			touch: "tut.ipaper.graph.touch",
+			check: () => !!document.querySelector(".opc-graph"),
+			demo: (rt) => void rt.command("note-graph:open-note-graph"),
+		},
+		{
+			title: "tut.ipaper.words.title",
+			body: "tut.ipaper.words.body",
+			task: "tut.ipaper.words.task",
+			touch: "tut.ipaper.words.touch",
+			check: () => !!document.querySelector(".opc-words"),
+			demo: (rt) => void rt.command("ink-words:search-notes"),
+		},
+		{
+			title: "tut.ipaper.neat.title",
+			body: "tut.ipaper.neat.body",
+			task: "tut.ipaper.neat.task",
+			touch: "tut.ipaper.neat.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.strokes?.some((s) => s.typed || s.neat)),
+			demo: (rt) => {
+				document.querySelector<HTMLElement>(".opc-words .modal-close-button")?.click();
+				// "noon", written by hand, then typed.
+				const round = (x: number) => Array.from({ length: 13 }, (_, i) => [x + 14 + 14 * Math.cos((i * Math.PI) / 6), 40 + 18 * Math.sin((i * Math.PI) / 6), 0.5]).flat();
+				const arch = (x: number) => [x, 22, 0.5, x, 58, 0.5, x, 32, 0.5, x + 12, 22, 0.5, x + 24, 32, 0.5, x + 24, 58, 0.5];
+				const strokes = [arch(10), round(46), round(86), arch(128)].map((pts, i) => ({ id: `tut-noon-${i}`, tool: "pen" as const, color: "#1e1e1e", size: 3, pts }));
+				rt.canvas.importData({ nodes: [{ id: "tut-noon", type: "text", text: "", x: 0, y: 420, width: 170, height: 80, "x-opc": { v: 1, kind: "ink", strokes } } as never], edges: [] }, false);
+				window.setTimeout(() => inkWordsHost.api?.typeAs(rt.canvas, new Set(strokes.map((s) => s.id)), ["noon"]), 700);
+			},
+		},
+		{
+			title: "tut.ipaper.place.title",
+			body: "tut.ipaper.place.body",
+			task: "tut.ipaper.place.task",
+			touch: "tut.ipaper.place.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.inkNote?.place),
+			demo: (rt) => {
+				const paper = infinitePaperHost.paper?.(rt.canvas);
+				const r = document.querySelector(".opc-infinite-paper")?.getBoundingClientRect();
+				if (!paper || !r) return;
+				paper.copyPlace(r.left + r.width * 0.3, r.top + r.height * 0.35);
+				window.setTimeout(() => paper.pastePlace(r.left + r.width * 0.65, r.top + r.height * 0.6), 900);
+			},
+		},
+		{
+			title: "tut.ipaper.sound.title",
+			body: "tut.ipaper.sound.body",
+			task: "tut.ipaper.sound.task",
+			touch: "tut.ipaper.sound.touch",
+			check: (rt) => (rt.now().nodes ?? []).some((n) => !!(n["x-opc"] as OpcNode | undefined)?.inkNote?.sound),
+			// A sign like the one a recording leaves: the demo never turns the microphone on.
+			demo: (rt) => {
+				rt.canvas.importData({ nodes: [{ id: "tut-sound", type: "text", text: "[[Recording.m4a]]", x: 0, y: 520, width: 200, height: 44, "x-opc": { v: 1, inkNote: { link: true, sound: { len: 65 } } } } as never], edges: [] }, false);
+			},
+		},
+		{
+			title: "tut.ipaper.handmap.title",
+			body: "tut.ipaper.handmap.body",
+			task: "tut.ipaper.handmap.task",
+			touch: "tut.ipaper.handmap.touch",
+			check: (rt) => !!paperOf(rt)?.isHandMap(),
+			demo: (rt) => paperOf(rt)?.setHandMap(true),
 		},
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],

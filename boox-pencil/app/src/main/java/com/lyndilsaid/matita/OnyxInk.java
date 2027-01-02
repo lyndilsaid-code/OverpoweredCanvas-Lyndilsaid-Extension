@@ -1,12 +1,10 @@
 package com.lyndilsaid.matita;
 
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.Log;
@@ -22,6 +20,7 @@ import com.onyx.android.sdk.pen.RawInputCallback;
 import com.onyx.android.sdk.pen.TouchHelper;
 import com.onyx.android.sdk.pen.data.TouchPointList;
 import com.onyx.android.sdk.rx.RxManager;
+import com.onyx.android.sdk.utils.ResManager;
 
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
@@ -40,25 +39,19 @@ final class OnyxInk {
 	}
 
 	private static final String TAG = "Matita";
-	/** The update modes to compare for our own live drawing; null = the tablet's default. */
-	private static final String[] SCREENS = {
-		"HAND_WRITING_REPAINT_MODE", "DU", "ANIMATION_MONO", null,
-		"ANIMATION_X", "HAND_WRITING_REPAINT_MODE", "HAND_WRITING_REPAINT_MODE"
-	};
-	/** From here on: the whole panel in its fastest state while the pen is in use. */
-	private static final int FAST = 4;
-	/** From here on: the pen is read straight from the digitizer, not through Android. */
-	private static final int DIRECT = 5;
-	/** Our stroke is given to the layer where the firmware draws its own ink. */
-	private static final int LAYER = 6;
+	/** How the panel refreshes our own live drawing, for each of Texts.SCREENS. */
+	private static final String[] SCREENS = { "ANIMATION_X", "ANIMATION_X", "HAND_WRITING_REPAINT_MODE" };
+	/** Our page on the buffer the screen already shows (0: DirectPage, 1: FrontPage). The others post it the ordinary way. */
+	private static final int FRONT = 2;
+	/** The whole panel in this mode while the pen is in use; null = only the page's own. */
+	private static final UpdateMode[] WHOLE = { UpdateMode.ANIMATION_X, UpdateMode.ANIMATION_X, null };
 
 	private final View view;
 	private final Listener listener;
 	private TouchHelper helper;
 	private float maxPressure = 4096;
 	private volatile boolean open;
-	private boolean fast;
-	private String layer = "";
+	private UpdateMode fast;
 	private String error = "";
 
 	static boolean isBoox() {
@@ -68,8 +61,7 @@ final class OnyxInk {
 	OnyxInk(Context context, View view, Listener listener) {
 		this.view = view;
 		this.listener = listener;
-		guard("hidden api", () -> HiddenApiBypass.addHiddenApiExemptions(""));
-		guard("rx", () -> RxManager.Builder.initAppContext(context.getApplicationContext()));
+		guard("sdk", () -> startSdk(context));
 		guard("pressure", () -> {
 			float max = EpdController.getMaxTouchPressure();
 			if (max > 1) maxPressure = max;
@@ -81,20 +73,17 @@ final class OnyxInk {
 	}
 
 	static boolean isFast(int screen) {
-		return screen >= FAST;
+		// (-1: no screen was chosen yet.)
+		if (screen < 0) return false;
+		return WHOLE[screen] != null;
 	}
 
 	static boolean isDirect(int screen) {
-		return screen >= DIRECT;
+		return screen == 0;
 	}
 
-	static boolean isLayer(int screen) {
-		return screen >= LAYER;
-	}
-
-	/** What the firmware answered to our own ink; empty before the first try. */
-	String layer() {
-		return layer;
+	static boolean isFront(int screen) {
+		return screen < FRONT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
 	}
 
 	float maxPressure() {
@@ -110,43 +99,38 @@ final class OnyxInk {
 			} else {
 				EpdController.setViewDefaultUpdateMode(view, UpdateMode.valueOf(name));
 			}
+			// The front page is a layer of its own: it may follow the window's mode, not the view's.
+			View window = view.getRootView();
+			if (window != view) {
+				if (isFront(index)) EpdController.setViewDefaultUpdateMode(window, UpdateMode.valueOf(name));
+				else EpdController.resetViewUpdateMode(window);
+			}
 			EpdController.enablePost(view, 1);
+		});
+	}
+
+	/** Buttons and panels are refreshed as everywhere else. */
+	void windowAsUsual() {
+		guard("window", () -> {
+			if (view.getRootView() != view) EpdController.resetViewUpdateMode(view.getRootView());
 		});
 	}
 
 	/**
 	 * The panel's fastest state. It holds for the whole tablet and buttons may stop refreshing, so
-	 * it must end whenever the page is left.
+	 * it must end whenever the page is left. screen: -1 to end it.
 	 */
-	void setFast(boolean on) {
-		if (fast == on) return;
-		fast = on;
+	void setFast(int screen) {
+		UpdateMode mode = screen < 0 ? null : WHOLE[screen];
+		if (fast == mode) return;
+		boolean on = mode != null;
+		fast = mode;
 		guard("scheme " + on, () -> EpdController.setDisplayScheme(on ? EpdController.SCHEME_SCRIBBLE : EpdController.SCHEME_NORMAL));
 		guard("turbo " + on, () -> EpdController.setEpdTurbo(on ? 100 : 0));
-		guard("transient " + on, () -> {
-			if (on) EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X);
+		guard("transient " + mode, () -> {
+			if (on) EpdController.applyTransientUpdate(mode);
 			else EpdController.clearTransientUpdate(true);
 		});
-	}
-
-	/** Lets a post through while the pen is read directly: the panel may ignore it otherwise. */
-	void letThrough() {
-		guard("post", () -> {
-			EpdController.enablePost(view, 0);
-			EpdController.enablePost(view, 1);
-		});
-	}
-
-	/** Puts a piece of our stroke where the firmware draws; false when it does not take it. */
-	boolean drawOnLayer(Bitmap piece, int x, int y) {
-		boolean[] done = new boolean[1];
-		guard("layer", () -> {
-			int[] at = new int[2];
-			view.getLocationOnScreen(at);
-			done[0] = EpdController.drawScreenHandWritingBitmap(piece, new Point(at[0] + x, at[1] + y));
-		});
-		layer = done[0] ? "sì" : "no";
-		return done[0];
 	}
 
 	/**
@@ -263,6 +247,16 @@ final class OnyxInk {
 		@Override
 		public void onRawErasingTouchPointListReceived(TouchPointList list) {}
 	};
+
+	/**
+	 * Before any other call of the SDK. Without ResManager the classes that draw its pencil fail to
+	 * load (seen on a Note Air 2), and once failed they stay so until the app starts again.
+	 */
+	static void startSdk(Context context) {
+		HiddenApiBypass.addHiddenApiExemptions("");
+		ResManager.init(context.getApplicationContext());
+		RxManager.Builder.initAppContext(context.getApplicationContext());
+	}
 
 	private interface Call {
 		void run() throws Throwable;

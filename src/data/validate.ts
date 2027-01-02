@@ -39,10 +39,13 @@ import {
 	type Point,
 	type QuerySpec,
 	type StickyData,
+	type NeatMove,
 	type Stroke,
+	type TypedWords,
 	type TocArrangement,
 	type PaperDivider,
 	type PaperMark,
+	type PaperPlace,
 	type PaperSpec,
 	PAPER_FORMAT_IDS,
 	PAPER_PATTERNS,
@@ -53,6 +56,10 @@ import {
 	IMAP_KIDS_SHOW,
 	CARD_REP_KINDS,
 	type CardRep,
+	type InkNote,
+	type InkSound,
+	type InkTagged,
+	type InkWords,
 	TOC_LINES,
 	type TocBlock,
 	type TocSeparator,
@@ -225,8 +232,14 @@ const stroke: Sanitizer<Stroke> = (raw) => {
 			locked: bool,
 			uniform: bool,
 			grain: inRange(1e-4, 1000),
+			dash: oneOf(["dash", "dot"] as const),
 			pts: flatTuples(3),
 			tilt: flatTuples(2),
+			typed: (v) => {
+				const t = objectOf<TypedWords>({ text: nonEmptyStr, font: nonEmptyStr, bold: bool, math: bool, at: flatTuples(4), was: arrayOf(stroke, { min: 1 }) }, { required: ["text", "font", "at", "was"] })(v);
+				return t && t.at.length === 4 ? t : undefined;
+			},
+			neat: objectOf<NeatMove>({ turn: finite, k: inRange(1e-3, 1000), off: point, len: finite }, { required: ["turn", "k", "off", "len"] }),
 		},
 		{ required: ["id", "tool", "color", "size", "pts"] },
 	)(raw);
@@ -265,7 +278,8 @@ const layerSequence = objectOf<LayerSequence>({ steps: arrayOf(layerStep), revea
 const schemaPt = objectOf<Pt>({ x: finite, y: finite }, { required: ["x", "y"] });
 const schemaPts = (min: number) => arrayOf(schemaPt, { min });
 const schemaLook = { look: nonEmptyStr, color: (raw: unknown) => (typeof raw === "string" && /^#[0-9a-f]{3,8}$/i.test(raw) ? raw : undefined), width: inRange(0.5, 24) };
-const schemaPlace = { f: (raw: unknown) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr };
+const frameId = (raw: unknown) => (isFrameId(raw) && raw !== "" ? raw : undefined);
+const schemaPlace = { f: frameId, page: nonEmptyStr };
 const conseqPreset: Sanitizer<ConseqPreset> = (raw) => {
 	if (!isPlainObject(raw)) return undefined;
 	if (raw.kind === "text") return typeof raw.text === "string" ? { kind: "text", text: raw.text.slice(0, 200) } : undefined;
@@ -308,6 +322,10 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	frameOrder: arrayOf(nonEmptyStr),
 	layers: arrayOf(objectOf<LayerInfo>({ id: nonEmptyStr, name: str, hidden: bool, locked: bool }, { required: ["id", "name"] }), { min: 1 }),
 	activeLayer: nonEmptyStr,
+	inkWords: arrayOf(objectOf<InkWords>({ ids: arrayOf(nonEmptyStr, { min: 1 }), text: str, alt: str, own: bool }, { required: ["ids", "text"] })),
+	inkData: str,
+	inkTags: arrayOf(nonEmptyStr),
+	inkTagged: arrayOf(objectOf<InkTagged>({ tags: arrayOf(nonEmptyStr, { min: 1 }), ids: arrayOf(nonEmptyStr, { min: 1 }) }, { required: ["tags", "ids"] })),
 	mapLayouts: recordOf(oneOf(MAP_LAYOUTS)),
 	imapShape: oneOf(IMAP_SHAPES),
 	imapSectors: oneOf(IMAP_SECTORS),
@@ -342,7 +360,7 @@ export const ROOT_SHAPE: Shape<OpcRoot> = {
 	paperDividers: recordOf(arrayOf(objectOf<PaperDivider>({ x1: inRange(0, 1), y1: inRange(0, 1), x2: inRange(0, 1), y2: inRange(0, 1) }, { required: ["x1", "y1", "x2", "y2"] }))),
 	schema: arrayOf(schemaShape),
 	paperBoxGrow: recordOf(objectOf<{ w: number; h: number }>({ w: inRange(0, 1e9), h: inRange(0, 1e9) }, { required: ["w", "h"] })),
-	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined), page: nonEmptyStr, folder: nonEmptyStr }, { required: ["id", "name", "cx", "cy", "z"] })),
+	paperMarks: arrayOf(objectOf<PaperMark>({ id: nonEmptyStr, name: str, cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr, folder: nonEmptyStr, level: inRange(1, 3) }, { required: ["id", "name", "cx", "cy", "z"] })),
 };
 
 export const NODE_SHAPE: Shape<OpcNode> = {
@@ -383,6 +401,8 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	edgeAt: str,
 	innerOf: str,
 	paperCard: bool,
+	// A sticky note with nothing set yet is an empty record: still a note.
+	inkNote: orEmpty(objectOf<InkNote>({ link: bool, ink: arrayOf(nonEmptyStr), ring: bool, text: str, paper: oneOf(PAPER_PATTERNS), keepZoom: bool, twin: nonEmptyStr, sound: objectOf<InkSound>({ len: inRange(0, 1e6), said: recordOf(finite) }, { required: ["len"] }), place: objectOf<PaperPlace>({ cx: finite, cy: finite, z: inRange(1e-300, 1e300), f: frameId, page: nonEmptyStr }, { required: ["cx", "cy", "z"] }) })),
 	ghostOf: str,
 	motherCopy: bool,
 	cardPattern: oneOf(PAPER_PATTERNS),
@@ -415,6 +435,7 @@ export const NODE_SHAPE: Shape<OpcNode> = {
 	cardFrame: (raw) => (isFrameId(raw) && raw !== "" ? raw : undefined),
 	cardPos: point,
 	cardAt: point,
+	cardSize: (raw) => (Array.isArray(raw) && raw.length === 4 && raw.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0) ? (raw as OpcNode["cardSize"]) : undefined),
 	cardScale: (raw) => {
 		const n = finite(raw);
 		return n !== undefined && n > 0 && n !== 1 ? n : undefined;

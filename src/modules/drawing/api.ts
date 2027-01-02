@@ -2,7 +2,7 @@
  * What other modules may ask the drawing module (set while it is enabled, else null): drawing on
  * cards shown somewhere other than the board (the column view), into the same ink.
  */
-import type { OpcNode, Point } from "../../data/schema";
+import type { OpcNode, Point, Stroke } from "../../data/schema";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import type { Box, Fit, Frame } from "./carriers";
 import type { ViewState } from "../../ui/palm-guard";
@@ -23,6 +23,8 @@ export interface InkSurface {
 	toCanvas(x: number, y: number, press: boolean): InkPoint2 | null;
 	/** Screen pixels per board unit, where the gesture is. */
 	scale(): number;
+	/** Board units in one of the surface's own, when they are not the board's (lengths are said in the board's). */
+	unit?(): number;
 	/** Shows the live preview layer (board coordinates) where the pointer at (x, y) is. */
 	placePreview(svg: SVGSVGElement, layer: SVGGElement, x: number, y: number): void;
 	/** Moves the view by a screen distance (the drag button). */
@@ -63,6 +65,12 @@ export interface InkSurface {
 	space?: InkSpace;
 	/** The private page new ink goes on where the pen is now ("": the board's cards), see pages/api.ts; ink of other places is left alone. */
 	page?(): string;
+	/** Attaches a note to lassoed strokes (their ids; `mid`: their middle on the board). */
+	annotate?(strokes: Set<string>, mid: InkPoint2, link?: boolean): void;
+	/** Plays the recording these strokes were written during, from then; null when there is none. */
+	heard?(strokes: Set<string>): (() => void) | null;
+	/** Makes lassoed strokes a line of the note's contents. */
+	contents?(strokes: Set<string>): void;
 	/** Fingers always move and zoom the view here (as with "pen only"): the pen and mouse draw. */
 	fingersNavigate?: boolean;
 	/** Pens, eraser and lasso only: lines, arrows and recognized shapes would not show there. */
@@ -89,16 +97,53 @@ export interface InkApi {
 	/** Picks a tool (as its toolbar button does). */
 	setTool?(canvas: CanvasLike, tool: string): void;
 	tool?(): string;
+	/** The pens of the rack and the one in use, for writing somewhere that is no canvas (a note in a book). */
+	pens?(): { list: readonly PadPen[]; at: number };
+	/** Takes a pen of the rack, at another size if one is given. */
+	usePen?(at: number, size?: number): void;
+	/** Fingers never draw. */
+	penOnly?(): boolean;
+}
+
+/** How a pen writes. */
+export interface PadPen {
+	tool: Stroke["tool"];
+	color: string;
+	size: number;
+	pressure: boolean;
+	smoothing?: number;
+	opacity?: number;
+	dash?: "dash" | "dot";
+}
+
+/** A sheet outside any canvas that the pen is writing on now (a note between the lines of a book). */
+export interface InkPad {
+	/** The part of it in sight, on screen. */
+	box(): { left: number; top: number; right: number; bottom: number } | null;
+	/** The pen in use (null: none, it rubs out). */
+	pen(): PadPen | null;
+	/** Shows strokes it held back (see shownElsewhere). */
+	show(): void;
 }
 
 export const inkHost: {
 	api: InkApi | null;
 	/** Asked at each move of the pen: something else already shows the stroke under it (a Boox's own ink), so it is not drawn here too. */
 	shownElsewhere?: () => boolean;
+	/** Strokes drawn by the page rather than by what shows them elsewhere: they stay as the page drew them. */
+	drawnHere?: (id: string) => void;
 	/** No ring that follows the pen (a slow screen shows it late, in jumps); the eraser has one while it rubs. */
 	noRing?: boolean;
+	/**
+	 * Draws a saved stroke with the pen that drew it live, when that is not the plugin's (a Boox's
+	 * own). The canvas is set to the stroke's stored units, `scale` pixels each. False: not drawn, the
+	 * plugin's pen draws it.
+	 */
+	paintPencil?: (g: CanvasRenderingContext2D, s: Stroke, color: string, scale: number) => boolean;
 	/** A stroke became a shape: what shows elsewhere is no longer what is on the page. */
 	onShape?: () => void;
+	/** The sheet open outside the canvases, if any. */
+	pad?: InkPad | null;
 } = { api: null };
 
 /** See InkSurface.space. */

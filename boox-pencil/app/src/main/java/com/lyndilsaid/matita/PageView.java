@@ -49,8 +49,16 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	private final List<Stroke> strokes = new ArrayList<>();
 	private Stroke current;
 	private boolean currentLive;
-	/** What the firmware's layer shows of this stroke and the page does not yet. */
-	private Area onLayer = new Area();
+	/** The page on the buffer in view; null = the ordinary way. */
+	private Front front;
+	private int frontWay = -1;
+	/** The last thing written to the front page, for the warm-up. */
+	private long wrote;
+	/** Changed, and not yet on the front page. */
+	private Area owed = new Area();
+	private long owedSince;
+	private boolean owedLast;
+	private final FeedLog log = new FeedLog();
 	private Paper paper = new Paper(0.5f, 1);
 	private boolean mono = true;
 
@@ -59,7 +67,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	private volatile PencilSettings pencil = new PencilSettings();
 	private volatile int mode = OURS;
-	private volatile int screen;
+	private volatile int screen = -1;
 	private int opening;
 	private boolean stylusSeen;
 	private int activePointer = -1;
@@ -114,10 +122,17 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 	}
 
 	void setMode(int mode, int screen) {
-		if (this.mode != mode || this.screen != screen) forgetTimes();
+		if (this.mode != mode || this.screen != screen) {
+			forgetTimes();
+			log.use(mode == OURS && screen < Texts.SCREENS.length ? Texts.SCREENS[screen] : Texts.MODES[mode]);
+		}
 		this.mode = mode;
 		this.screen = screen;
-		if (onyx == null) return;
+		page.post(this::chooseWay);
+		if (onyx == null) {
+			page.post(() -> show(null));
+			return;
+		}
 		pause();
 		onyx.setScreen(mode == OURS ? screen : 0);
 		if (needsPen() && getWidth() > 0) {
@@ -125,8 +140,8 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			showThen(() -> {
 				// Something else came in between: a pause, or another mode.
 				if (turn != opening || !isAttachedToWindow()) return;
-				if (this.mode == OURS) onyx.setFast(OnyxInk.isFast(this.screen));
-				if (this.mode != OURS || OnyxInk.isDirect(this.screen)) onyx.open(liveWidth(), this.mode != OURS);
+				if (this.mode == OURS) onyx.setFast(this.screen);
+				else onyx.open(liveWidth(), true);
 			});
 		} else {
 			page.post(() -> show(null));
@@ -138,11 +153,12 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		opening++;
 		if (onyx == null) return;
 		onyx.close();
-		onyx.setFast(false);
+		onyx.setFast(-1);
+		onyx.windowAsUsual();
 	}
 
 	void resume() {
-		if (onyx != null && needsPen() && !onyx.isOpen()) setMode(mode, screen);
+		if (onyx != null && screen >= 0 && !onyx.isOpen()) setMode(mode, screen);
 	}
 
 	/** The mode asks more of the Boox than showing what we draw. */
@@ -150,10 +166,91 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		return mode != OURS || OnyxInk.isFast(screen);
 	}
 
-	/** Our own stroke, with the pen read directly. */
-	private boolean direct() {
-		return onyx != null && mode == OURS && onyx.isOpen();
+	/** On the page thread: the front page only for our own pencil, and only where it is asked for. */
+	private void chooseWay() {
+		int wanted = mode == OURS && screen >= 0 && OnyxInk.isFront(screen) ? screen : -1;
+		if (wanted == frontWay) return;
+		if (front != null) front.close();
+		front = null;
+		frontWay = wanted;
+		if (wanted < 0) return;
+		try {
+			front = OnyxInk.isDirect(wanted) ? new DirectPage(this, direct, false) : new FrontPage(this, this::noteFront, () -> page.post(this::payOwed));
+		} catch (RuntimeException | LinkageError e) {
+			android.util.Log.w("Matita", "front page", e);
+			frontError = e.getClass().getSimpleName() + " " + e.getMessage();
+		}
 	}
+
+	private final DirectPage.Log direct = new DirectPage.Log() {
+		@Override
+		public void written(long lag, long cost, boolean last) {
+			note(3, cost);
+			log.add(last, lag, cost);
+			if (lag >= STALL_MS) log.stall("tratto in ritardo di " + lag + " ms: " + late + ", scrittura " + cost + " ms");
+		}
+
+		@Override
+		public void steps(long[] micros) {
+			log.steps(micros);
+		}
+
+		@Override
+		public void taken(long lag) {
+			log.taken(lag);
+			if (lag >= STALL_MS) log.stall("schermo in ritardo: preso in carico dopo " + lag + " ms");
+		}
+	};
+
+	/** The pen is near: a speck of the page is written again, so nothing has to wake up when it touches. */
+	@Override
+	public boolean onHoverEvent(MotionEvent e) {
+		if (e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS && e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
+			int x = (int) e.getX();
+			int y = (int) e.getY();
+			page.post(() -> warm(x, y));
+		}
+		return super.onHoverEvent(e);
+	}
+
+	private void warm(int x, int y) {
+		long now = SystemClock.uptimeMillis();
+		if (front == null || engine == null || current != null || now - wrote < 40 || !owed.isEmpty()) return;
+		owed.add(Math.max(0, x - 2), Math.max(0, y - 2), Math.min(engine.width, x + 2), Math.min(engine.height, y + 2));
+		payOwed();
+	}
+
+	volatile String frontError = "";
+
+	private static final long STALL_MS = 80;
+	/** Where the time of the last points went, for the log. */
+	private String late = "";
+
+	private void noteFront(long penTime, long sent, boolean last) {
+		long now = SystemClock.uptimeMillis();
+		note(3, now - sent);
+		log.add(last, now - penTime, now - sent);
+	}
+
+	/** Writes what the front page still misses, as soon as it can take it. */
+	private void payOwed() {
+		if (front == null || ours == null || owed.isEmpty()) return;
+		if (!front.takes()) {
+			// (A free place calls; this is for a surface that is not there yet.)
+			page.removeCallbacks(payLater);
+			if (!getHolder().getSurface().isValid()) return;
+			page.postDelayed(payLater, 60);
+			return;
+		}
+		Rect area = new Rect(owed.left, owed.top, owed.right, owed.bottom);
+		owed = new Area();
+		if (area.intersect(0, 0, engine.width, engine.height)) front.write(ours, area, owedSince, owedLast);
+		wrote = SystemClock.uptimeMillis();
+		owedSince = 0;
+		owedLast = false;
+	}
+
+	private final Runnable payLater = this::payOwed;
 
 	private float liveWidth() {
 		return Math.max(1.5f, pencil.sizeMm * pxPerMm);
@@ -229,6 +326,10 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	void release() {
 		pause();
+		page.post(() -> {
+			if (front != null) front.close();
+			front = null;
+		});
 		thread.quitSafely();
 	}
 
@@ -249,6 +350,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				current = null;
 				redrawAll();
 			}
+			if (front != null) front.surface(true);
 			show(null);
 		});
 		main.post(this::onReady);
@@ -266,6 +368,9 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	@Override
 	public void surfaceDestroyed(SurfaceHolder holder) {
+		page.post(() -> {
+			if (front != null) front.surface(false);
+		});
 		pause();
 	}
 
@@ -318,7 +423,7 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		queue(phase, x, y, Math.min(1, p), tilt, azimuth, time);
 	}
 
-	/** The Boox's own pen reader: modes 2 and 3, and mode 1 when it reads the pen directly. */
+	/** The Boox's own pen reader: modes 2 and 3. */
 	@Override
 	public void onPen(int phase, float x, float y, float pressure, float tilt, float azimuth) {
 		if (phase == 0) strokesFromBoox++;
@@ -338,6 +443,11 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			long queued = SystemClock.uptimeMillis();
 			page.post(() -> drawWaiting(queued));
 		}
+	}
+
+	String log() {
+		Front f = front;
+		return log.text() + (f instanceof DirectPage ? "Pagina diretta: " + ((DirectPage) f).about() + '\n' : "");
 	}
 
 	private void drawWaiting(long queued) {
@@ -375,25 +485,32 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 				}
 			} else {
 				finish(dirty);
-				dirty.add(onLayer);
-				onLayer = new Area();
 				show = true;
 			}
 		}
 		if (dirty.isEmpty()) return;
 		long drawn = SystemClock.uptimeMillis();
+		if (currentLive && front != null) {
+			note(0, (long) batch.get(0)[6]);
+			note(1, start - queued);
+			note(2, drawn - start);
+			if (owedSince == 0) owedSince = queued - (long) batch.get(0)[6];
+			owedLast |= show;
+			late = "consegna della penna " + (long) batch.get(0)[6] + " ms, attesa " + (start - queued) + " ms, disegno " + (drawn - start) + " ms, punti insieme " + batch.size();
+			owed.add(dirty);
+			payOwed();
+			return;
+		}
 		// With the firmware's ink on top, ours waits underneath until the panel shows the page.
-		Rect area = new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom);
-		// On the firmware's layer the page itself is only needed once the pen lifts.
-		boolean layered = !show && currentLive && direct() && OnyxInk.isLayer(screen) && layer(area);
-		if (layered) onLayer.add(dirty);
-		else if (show || currentLive) show(area);
+		if (!show && !currentLive) return;
+		show(new Rect(dirty.left, dirty.top, dirty.right, dirty.bottom));
 		if (currentLive) {
 			long end = SystemClock.uptimeMillis();
-			if (!direct()) note(0, (long) batch.get(0)[6]);
+			note(0, (long) batch.get(0)[6]);
 			note(1, start - queued);
 			note(2, drawn - start);
 			note(3, end - drawn);
+			log.add(show, (long) batch.get(0)[6] + end - queued, end - drawn);
 		}
 	}
 
@@ -449,11 +566,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 		return changed;
 	}
 
-	/** Gives an area to the firmware's own layer; false when this Boox does not take it. */
-	private boolean layer(Rect area) {
-		return onyx.drawOnLayer(Bitmap.createBitmap(ours, area.left, area.top, area.width(), area.height()), area.left, area.top);
-	}
-
 	/** Copies an area of the pencil's page into its picture. */
 	private void paint(int l, int t, int r, int b) {
 		int w = r - l;
@@ -465,6 +577,13 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 
 	/** Puts the page, or an area of it, on the screen. */
 	private void show(Rect area) {
+		if (front != null && ours != null) {
+			// The front page covers the surface below, and holds all of the page.
+			if (area == null) owed.add(0, 0, engine.width, engine.height);
+			else owed.add(area.left, area.top, area.right, area.bottom);
+			payOwed();
+			if (area != null) return;
+		}
 		if (ours == null || !getHolder().getSurface().isValid()) return;
 		Canvas c;
 		try {
@@ -473,7 +592,6 @@ final class PageView extends SurfaceView implements SurfaceHolder.Callback, Onyx
 			return;
 		}
 		if (c == null) return;
-		if (direct()) onyx.letThrough();
 		try {
 			c.drawBitmap(ours, 0, 0, null);
 			c.drawBitmap(charcoal, 0, 0, null);

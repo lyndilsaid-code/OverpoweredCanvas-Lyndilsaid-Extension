@@ -25,7 +25,7 @@ const stub = {
 		b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default ''; export const EditorView={}; export const StateField={define(){return {}}}; export const StateEffect={define(){return {}}}; export const Decoration={mark(){return{}},widget(){return{}},replace(){return{}},none:{}}; export class WidgetType{}; export const ViewPlugin={fromClass(){return{}}}; export const RangeSetBuilder=class{}; export const Prec={}; export const keymap={of(){return{}}}; export const EditorState={}; export const Facet={define(){return{}}}; export const Annotation={define(){return{}}}; export const Transaction={};", loader: "js" }));
 	},
 };
-await esbuild.build({ entryPoints: [join(paper, "entry.ts")], bundle: true, format: "esm", splitting: true, outdir: out, entryNames: "bundle", alias: { obsidian: join(paper, "obsidian.ts") }, plugins: [stub], logLevel: "error", target: "es2022" });
+await esbuild.build({ entryPoints: [join(paper, "entry.ts")], bundle: true, format: "esm", splitting: true, outdir: out, entryNames: "bundle", alias: { obsidian: join(paper, "obsidian.ts") }, plugins: [stub], loader: { ".woff2": "base64" }, logLevel: "error", target: "es2022" });
 // The plugin's own styles (built by `npm run build`).
 await copyFile(join(root, "styles.css"), join(out, "plugin.css")).catch(() => console.warn("styles.css missing: run npm run build first"));
 // The PDF.js worker for the reader's checks.
@@ -61,7 +61,9 @@ const pwPath = (() => {
 const { chromium } = require(pwPath);
 const browser = await chromium.launch();
 const only = process.argv[2];
-const files = (await readdir(join(here, "checks"))).filter((f) => f.endsWith(".mjs") && (!only || f.includes(only))).sort();
+// SHARD=2/3: the second third of the checks, for runs side by side.
+const [part, parts] = (process.env.SHARD ?? "1/1").split("/").map(Number);
+const files = (await readdir(join(here, "checks"))).filter((f) => f.endsWith(".mjs") && (!only || f.includes(only))).sort().filter((_, i) => i % parts === part - 1);
 let failed = 0;
 for (const f of files) {
 	const check = await import(pathToFileURL(join(here, "checks", f)).href);

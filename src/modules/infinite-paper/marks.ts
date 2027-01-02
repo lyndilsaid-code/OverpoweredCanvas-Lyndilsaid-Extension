@@ -3,7 +3,7 @@
  * in the canvas (root `paperMarks`), listed in a panel over the paper, in folders and subfolders.
  * Tap one to fly there; rename, move to a folder, delete, sort.
  */
-import { Modal, Setting, setIcon, type App } from "obsidian";
+import { Menu, Modal, Setting, setIcon, type App } from "obsidian";
 import type { PaperMark } from "../../data/schema";
 
 type T = (key: string, vars?: Record<string, string>) => string;
@@ -77,6 +77,14 @@ export function renameFolder(marks: PaperMark[], from: string, to: string): Pape
 	});
 }
 
+/** Moves a line of the contents up or down past the next line (the bookmarks between them stay). */
+export function shiftLine(list: PaperMark[], id: string, by: 1 | -1): PaperMark[] {
+	const lines = list.filter((m) => m.level);
+	const other = lines[lines.findIndex((m) => m.id === id) + by];
+	const one = lines.find((m) => m.id === id);
+	return one && other ? list.map((m) => (m === one ? other : m === other ? one : m)) : list;
+}
+
 export interface MarksHost {
 	app: App;
 	t: T;
@@ -93,6 +101,8 @@ export class MarksPanel {
 	readonly el: HTMLElement;
 	/** The folder shown: only what is inside it (its marks and subfolders), as in a file browser. */
 	private dir = "";
+	/** Shows the contents, not the bookmarks: kept while the app is open. */
+	static contents = false;
 	/** Folders made here that hold nothing yet (a folder is kept by what is in it). */
 	private made = new Set<string>();
 
@@ -130,7 +140,16 @@ export class MarksPanel {
 			});
 			return b;
 		};
-		const list = this.host.list();
+		const tabs = el.createDiv({ cls: "opc-paper-marks-tabs", attr: { role: "tablist" }, prepend: true });
+		for (const contents of [false, true]) {
+			const b = tabs.createEl("button", { text: t(contents ? "infinitePaper.contents" : "infinitePaper.marks"), attr: { role: "tab", "aria-selected": String(contents === MarksPanel.contents) } });
+			b.addEventListener("click", () => {
+				MarksPanel.contents = contents;
+				this.render();
+			});
+		}
+		if (MarksPanel.contents) return this.contents(head, icon);
+		const list = this.host.list().filter((m) => !m.level);
 		// The folder shown may have gone (renamed, emptied): back to the nearest one still there.
 		const tree = folderTree([...list, ...[...this.made].map((folder) => ({ id: "", name: "", cx: 0, cy: 0, z: 1, folder }))]);
 		while (this.dir && !tree.includes(this.dir)) this.dir = this.dir.includes("/") ? this.dir.slice(0, this.dir.lastIndexOf("/")) : "";
@@ -139,7 +158,7 @@ export class MarksPanel {
 			this.dir = dir.includes("/") ? dir.slice(0, dir.lastIndexOf("/")) : "";
 			this.render();
 		});
-		const title = head.createSpan({ cls: "opc-paper-marks-title", text: dir ? (dir.split("/").pop() ?? dir) : t("infinitePaper.marks") });
+		const title = head.createSpan({ cls: "opc-paper-marks-title", text: dir ? (dir.split("/").pop() ?? dir) : "" });
 		if (dir) title.setAttr("title", dir);
 		if (!this.host.readonly) {
 			icon(head, "plus", t("infinitePaper.marks.add"), () =>
@@ -161,7 +180,7 @@ export class MarksPanel {
 				}),
 			);
 			icon(head, "arrow-down-a-z", t("infinitePaper.marks.sort"), () => {
-				this.host.save([...this.host.list()].sort((a, b) => a.name.localeCompare(b.name)));
+				this.host.save([...list.sort((a, b) => a.name.localeCompare(b.name)), ...this.host.list().filter((m) => m.level)]);
 				this.render();
 			});
 		}
@@ -224,6 +243,54 @@ export class MarksPanel {
 				);
 		}
 		for (const m of marks) row(m);
+	}
+
+	/** The note's contents: its chapters and what is in them, in the order chosen. */
+	private contents(head: HTMLElement, icon: (box: HTMLElement, name: string, label: string, run: () => void) => HTMLElement): void {
+		const { t } = this.host;
+		const lines = this.host.list().filter((m) => m.level);
+		head.createSpan({ cls: "opc-paper-marks-title" });
+		if (!this.host.readonly)
+			icon(head, "plus", t("infinitePaper.contents.add"), () =>
+				this.ask(t("infinitePaper.contents.add"), t("infinitePaper.marks.name"), "", (name) => {
+					if (!name) return;
+					this.host.save([...this.host.list(), { id: this.host.newId(), name, ...this.host.here(), level: lines[lines.length - 1]?.level ?? 1 }]);
+					this.render();
+				}),
+			);
+		icon(head, "x", t("infinitePaper.close"), () => this.onClose());
+		const body = this.el.createDiv({ cls: "opc-paper-marks-list" });
+		if (!lines.length) body.createDiv({ cls: "opc-paper-marks-empty", text: t("infinitePaper.contents.empty") });
+		lines.forEach((m, i) => {
+			const level = m.level!;
+			const r = body.createDiv({ cls: "opc-paper-mark", attr: { "data-level": String(level) } });
+			r.style.setProperty("--opc-depth", String(level - 1));
+			r.createEl("button", { cls: "opc-paper-mark-go", text: m.name || "…" }).addEventListener("click", (e) => {
+				e.preventDefault();
+				this.host.go(m);
+			});
+			if (this.host.readonly) return;
+			const keep = (list: PaperMark[]) => {
+				this.host.save(list);
+				this.render();
+			};
+			const update = (patch: Partial<PaperMark>) => keep(this.host.list().map((x) => (x.id === m.id ? { ...x, ...patch } : x)));
+			if (level > 1) icon(r, "indent-decrease", t("infinitePaper.contents.out"), () => update({ level: level - 1 }));
+			if (level < 3 && i && level <= lines[i - 1]!.level!) icon(r, "indent-increase", t("infinitePaper.contents.in"), () => update({ level: level + 1 }));
+			const more = icon(r, "ellipsis-vertical", t("infinitePaper.contents.more"), () => {
+				const menu = new Menu();
+				const item = (title: string, name: string, run: () => void) => menu.addItem((x) => x.setTitle(title).setIcon(name).onClick(run));
+				item(t("infinitePaper.marks.rename"), "pencil", () => this.ask(t("infinitePaper.marks.rename"), t("infinitePaper.marks.name"), m.name, (name) => name && update({ name })));
+				if (i) item(t("infinitePaper.contents.up"), "arrow-up", () => keep(shiftLine(this.host.list(), m.id, -1)));
+				if (i < lines.length - 1) item(t("infinitePaper.contents.down"), "arrow-down", () => keep(shiftLine(this.host.list(), m.id, 1)));
+				item(t("infinitePaper.marks.update"), "refresh-cw", () =>
+					keep(this.host.list().map((x) => (x.id === m.id ? { id: x.id, name: x.name, level, ...this.host.here() } : x))),
+				);
+				item(t("infinitePaper.marks.delete"), "trash-2", () => keep(this.host.list().filter((x) => x.id !== m.id)));
+				const box = more.getBoundingClientRect();
+				menu.showAtPosition({ x: box.left, y: box.bottom + 4 });
+			});
+		});
 	}
 }
 

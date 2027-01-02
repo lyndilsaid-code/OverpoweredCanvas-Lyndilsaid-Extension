@@ -10,6 +10,7 @@ import { carrierFrame, type Frame } from "../drawing/carriers";
 import type { InkSpace } from "../drawing/api";
 import { GrainSvg } from "../drawing/grain";
 import { strokeD } from "../drawing/render";
+import { typedSvg } from "../drawing/typed";
 import type { Box } from "./layout";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -66,6 +67,12 @@ export class SheetInk {
 				for (const s of strokes) {
 					if (s.grain) {
 						new GrainSvg(el).stroke(s);
+						continue;
+					}
+					if (s.typed) {
+						const words = typedSvg(this.svg.ownerDocument, s);
+						if (s.color.toLowerCase() === "#1e1e1e") words.classList.add("is-default-ink");
+						el.appendChild(words);
 						continue;
 					}
 					const path = this.svg.ownerDocument.createElementNS(SVG, "path");

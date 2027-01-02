@@ -23,10 +23,14 @@ android {
         // Android 9: also the older Boox tablets (Max 3).
         minSdk 28
         targetSdk 34
-        versionCode 6
-        versionName "0.5"
-        ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
+        versionCode 30
+        versionName '0.28'
+        // (The library is only loaded from Android 10 on.)
+        externalNativeBuild { cmake { arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static" } }
+        // (-PemulatorAbi: only for the check that reads handwriting; the emulator cannot run that library's ARM code.)
+        ndk { abiFilters(*(project.hasProperty("emulatorAbi") ? [project.property("emulatorAbi")] : ["arm64-v8a", "armeabi-v7a"])) }
     }
+    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt" } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -61,5 +65,9 @@ dependencies {
     implementation "io.reactivex.rxjava2:rxandroid:2.1.1"
     // The Onyx SDK calls Android methods that are hidden from apps.
     implementation "org.lsposed.hiddenapibypass:hiddenapibypass:6.1"
+    // One buffer that stays on screen: our own pencil without waiting for a free one.
+    implementation "androidx.graphics:graphics-core:1.0.4"
+    // Reads handwriting on the device; each language is downloaded once, when asked for.
+    implementation "com.google.mlkit:digital-ink-recognition:19.0.0"
     testImplementation "junit:junit:4.13.2"
 }

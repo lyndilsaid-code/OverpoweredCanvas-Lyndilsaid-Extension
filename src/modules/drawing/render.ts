@@ -4,6 +4,7 @@ import { strokePath, unpack } from "../../geometry/ink";
 import type { CanvasNodeLike } from "../../internals/types";
 import { carrierFrame } from "./carriers";
 import { GrainSvg } from "./grain";
+import { typedSvg } from "./typed";
 
 const grains = new WeakMap<Element, { svg: GrainSvg; of?: Stroke }>();
 const pathCache = new WeakMap<Stroke, string>();
@@ -11,7 +12,7 @@ const pathCache = new WeakMap<Stroke, string>();
 export function strokeD(s: Stroke): string {
 	let d = pathCache.get(s);
 	if (d === undefined) {
-		d = strokePath(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform);
+		d = strokePath(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform, s.dash);
 		pathCache.set(s, d);
 	}
 	return d;
@@ -50,12 +51,13 @@ export function renderInk(node: CanvasNodeLike, strokes: Stroke[] | undefined, s
 	strokes.forEach((s, i) => {
 		keep.add(s.id);
 		let path = existing.get(s.id);
-		if (path && !!s.grain !== grains.has(path)) {
+		if (path && (!!s.grain !== grains.has(path) || !!s.typed !== path.classList.contains("opc-ink-typed") || (s.typed && !!s.typed.math !== (path.tagName === "g")))) {
 			path.remove();
 			path = undefined;
 		}
 		if (!path) {
-			if (s.grain) {
+			if (s.typed) path = typedSvg(svg.ownerDocument, s);
+			else if (s.grain) {
 				const grain = new GrainSvg(svg);
 				path = grain.el;
 				grains.set(path, { svg: grain });
@@ -73,6 +75,13 @@ export function renderInk(node: CanvasNodeLike, strokes: Stroke[] | undefined, s
 				p.classList.toggle("is-selected", selected.has(s.id));
 				p.classList.toggle("is-locked", !!s.locked);
 			});
+			return;
+		}
+		if (s.typed) {
+			typedSvg(svg.ownerDocument, s, path);
+			path.style.opacity = String(s.opacity ?? 1);
+			path.classList.toggle("is-selected", selected.has(s.id));
+			path.classList.toggle("is-locked", !!s.locked);
 			return;
 		}
 		const d = strokeD(s);

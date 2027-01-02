@@ -46,7 +46,7 @@ public final class MainActivity extends Activity {
 			page.setMode((page.mode() + 1) % Texts.MODES.length, screen);
 			names();
 		});
-		screenButton = button(Texts.SCREENS[0], () -> {
+		screenButton = button(Texts.SCREENS[screen], () -> {
 			screen = (screen + 1) % Texts.SCREENS.length;
 			page.setMode(page.mode(), screen);
 			names();
@@ -246,10 +246,26 @@ public final class MainActivity extends Activity {
 		return Math.round((v + way * s) * 10) / 10f;
 	}
 
+	private void shareLog() {
+		NoteFiles.share(this, "log-matita.txt",
+				info().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				"text/plain");
+	}
+
 	// ---- Info
 
 	private void openInfo() {
 		LinearLayout list = panel();
+		list.addView(button(Texts.SHARE, this::shareLog), new LinearLayout.LayoutParams(-1, px(48)));
+		TextView text = label(info());
+		text.setTextSize(17);
+		text.setLineSpacing(0, 1.3f);
+		text.setTextIsSelectable(true);
+		list.addView(text);
+		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+	}
+
+	private String info() {
 		StringBuilder b = new StringBuilder();
 		b.append(page.device()).append('\n');
 		b.append("App ").append(version()).append(", ").append(Texts.MODES[page.mode()]);
@@ -263,16 +279,12 @@ public final class MainActivity extends Activity {
 		b.append('\n');
 		if (page.isBoox()) {
 			b.append("Tratti letti dal Boox: ").append(page.strokesFromBoox).append('\n');
-			if (!page.onyx().layer().isEmpty()) b.append("Disegno sul livello del Boox: ").append(page.onyx().layer()).append('\n');
 			String error = page.onyx().error();
-			b.append("Errori: ").append(error.isEmpty() ? "nessuno" : "\n" + error);
+			b.append("Errori: ").append(error.isEmpty() ? "nessuno\n" : "\n" + error);
 		}
-		TextView text = label(b.toString());
-		text.setTextSize(17);
-		text.setLineSpacing(0, 1.3f);
-		text.setTextIsSelectable(true);
-		list.addView(text);
-		list.addView(button(Texts.CLOSE, this::closePanel), new LinearLayout.LayoutParams(px(160), px(48)));
+		if (!page.frontError.isEmpty()) b.append("Strada nuova non disponibile: ").append(page.frontError).append('\n');
+		b.append(page.log());
+		return b.toString();
 	}
 
 	private String version() {

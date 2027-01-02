@@ -3,6 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { onTypedFonts } from "../drawing/typed";
 import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
 import { canvasModes } from "../../core/canvas-modes";
 import { lassoHost } from "../lasso/api";
@@ -13,6 +14,7 @@ import { logError } from "../../core/log";
 import type { CanvasLike, CanvasNodeLike } from "../../internals/types";
 import { infinitePaperHost } from "./api";
 import { readBarSettings, type BarPlace } from "./bars";
+import { stopPlaying, stopSound } from "./sound";
 import { InfinitePaper, readState, type PaperState } from "./view";
 
 interface Settings {
@@ -228,7 +230,7 @@ export const infinitePaperModule = defineModule<Settings>({
 			paper?.snapEdgeSigns();
 		}));
 		// A stroke drawn from inside a card: it is that card's own.
-		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (c: CanvasLike, carrier: CanvasNodeLike) => void): EventRef }).on("overpowered-canvas:stroke-added", (c, carrier) => papers.get(c)?.strokeAdded(carrier)));
+		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (c: CanvasLike, carrier: CanvasNodeLike, stroke: string) => void): EventRef }).on("overpowered-canvas:stroke-added", (c, carrier, stroke) => papers.get(c)?.strokeAdded(carrier, stroke)));
 		// The board's full card menu (every module's items) opened from the paper: the paper's own items join it.
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, node: CanvasNodeLike) => void): EventRef }).on("canvas:node-menu", (menu, node) => node.canvas && papers.get(node.canvas)?.menuItems(menu, [node.id])));
 		ctx.registerEvent((ctx.app.workspace as unknown as { on(n: string, cb: (menu: Menu, canvas: CanvasLike) => void): EventRef }).on("canvas:selection-menu", (menu, canvas) => papers.get(canvas)?.menuItems(menu, null)));
@@ -254,6 +256,7 @@ export const infinitePaperModule = defineModule<Settings>({
 
 
 		ctx.register(() => [...papers.keys()].forEach(close));
+		ctx.register(() => (stopSound(), stopPlaying()));
 		// A card's background (squares, lines, dots): on the board and in every view copying its card.
 		ctx.decorateNodes({
 			apply: (node) => {
@@ -279,6 +282,13 @@ export const infinitePaperModule = defineModule<Settings>({
 			names();
 			papers.forEach((p) => p.refresh());
 		};
+		const fonts = () => infinitePaperHost.refreshAll?.();
+		onTypedFonts.add(fonts);
+		ctx.register(() => void onTypedFonts.delete(fonts));
+		infinitePaperHost.openOn = (canvas) => {
+			if (!papers.has(canvas)) open(canvas);
+			return papers.get(canvas) ?? null;
+		};
 		infinitePaperHost.zoomInto = (canvas, id, rect, back) => {
 			const node = canvas.nodes.get(id);
 			if (!node) return false;
@@ -297,6 +307,7 @@ export const infinitePaperModule = defineModule<Settings>({
 		ctx.register(() => {
 			infinitePaperHost.paper = null;
 			delete infinitePaperHost.refreshAll;
+			delete infinitePaperHost.openOn;
 			delete infinitePaperHost.zoomInto;
 			delete infinitePaperHost.pinchOver;
 		});

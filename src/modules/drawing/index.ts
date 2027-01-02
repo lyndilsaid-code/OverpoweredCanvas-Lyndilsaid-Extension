@@ -1,3 +1,8 @@
+import { layersHost } from "../layers/api";
+import { PX_PER_MM } from "../paper/layout";
+import { Ruler } from "./ruler";
+import type { Along } from "./ruler-geometry";
+import { inkWordsHost } from "../ink-words/api";
 import { Menu, Notice } from "obsidian";
 import { isPrivatePage, pagesHost } from "../pages/api";
 import { TextPromptModal } from "../../ui/text-prompt";
@@ -176,6 +181,9 @@ class InkSession {
 	private pinch: { d: number; mx: number; my: number } | null = null;
 	/** The drag button: until it is pressed again or a tool is picked, input moves the view. */
 	private panning = false;
+	/** The ruler on the paper, and the edge of it the stroke being drawn follows. */
+	private ruler: Ruler | null = null;
+	private along: Along | null = null;
 	private lastCarrier: CanvasNodeLike | null = null;
 	/** Where the pen last pressed on the board (a card made from handwriting goes there). */
 	lastPress: { x: number; y: number } | null = null;
@@ -221,10 +229,14 @@ class InkSession {
 			panning: () => this.panning,
 			togglePan: () => {
 				this.panning = !this.panning;
-				this.hover.setAttribute("r", "0");
+				this.noHover();
 				this.toolbar.render();
 				this.updateCursor();
 			},
+			ruling: () => !!this.ruler,
+			toggleRuler: () => this.toggleRuler(),
+			measure: () => this.measure(),
+			resize: (factor) => this.resize(factor),
 			close: () => this.onClose(),
 			colorName: (color) => colorName(ctx.t, color),
 			...(surface.widthOnPaper ? { widthOnPaper: surface.widthOnPaper } : {}),
@@ -234,13 +246,17 @@ class InkSession {
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
+			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), tag: () => inkWordsHost.api?.tag(this.canvas, this.selectedIds()), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
+			...(surface.contents ? { contents: () => surface.contents?.(this.selectedIds()) } : {}),
+			...(surface.heard ? { heard: () => surface.heard?.(this.selectedIds()) ?? null } : {}),
+			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
 		host.addClass("opc-drawing");
 		this.overlay.addEventListener("pointerdown", this.onDown);
 		this.overlay.addEventListener("pointermove", this.onMove);
 		this.overlay.addEventListener("pointerup", this.onUp);
 		this.overlay.addEventListener("pointercancel", this.onUp);
-		this.overlay.addEventListener("pointerleave", () => this.hover.setAttribute("r", "0"));
+		this.overlay.addEventListener("pointerleave", () => this.noHover());
 		host.win.addEventListener("keydown", this.onKey, true);
 		this.updateCursor();
 	}
@@ -250,6 +266,7 @@ class InkSession {
 		this.guard.destroy();
 		window.clearTimeout(this.logTimer);
 		this.surface.host.win.removeEventListener("keydown", this.onKey, true);
+		this.ruler?.destroy();
 		this.overlay.remove();
 		this.preview.remove();
 		this.toolbar.destroy();
@@ -336,6 +353,7 @@ class InkSession {
 			this.drawPreview();
 			return;
 		}
+		this.along = this.ruler?.along(evt.clientX, evt.clientY) ?? null;
 		// Samples closer than about half a screen pixel to the last one replace it (see addPoint).
 		this.current = { ...base, mode: "draw", points: [this.point(evt)], count: new SampleCount(evt), merge: this.ctx.settings.smoothing === 0 ? 0 : MERGE_PX / Math.max(1e-6, this.surface.scale()) };
 		this.armHold(evt);
@@ -401,7 +419,7 @@ class InkSession {
 		if (!cur) this.surface.placePreview(this.preview, this.layer, evt.clientX, evt.clientY);
 		const over = this.surface.toCanvas(evt.clientX, evt.clientY, false);
 		if (over) this.showHover(over, evt);
-		else this.hover.setAttribute("r", "0");
+		else this.noHover();
 		if (!cur || evt.pointerId !== cur.pointerId) return;
 		const p = over ?? this.pos(evt);
 		evt.preventDefault();
@@ -430,6 +448,12 @@ class InkSession {
 			cur.recognized = null;
 			this.armHold(evt);
 		}
+		if (this.along && cur.mode === "draw") {
+			const pts = cur.points;
+			let px = 0;
+			for (let i = 1; i < pts.length; i++) px += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+			this.ruler?.measure(px * this.surface.scale());
+		}
 		this.drawPreview();
 	};
 
@@ -439,6 +463,7 @@ class InkSession {
 		const cur = this.current;
 		if (!cur || evt.pointerId !== cur.pointerId) return;
 		this.current = null;
+		this.ruler?.measure(null);
 		window.clearTimeout(cur.holdTimer);
 		// A drawn stroke's preview stays until the surface shows the committed stroke (no blink).
 		if (cur.mode === "draw" && !cur.recognized) this.holdUntilSettled();
@@ -543,14 +568,80 @@ class InkSession {
 	};
 
 	private point(evt: PointerEvent): InkPoint {
-		const p = this.pos(evt);
+		const p = this.pos(this.along ? this.ledBy(this.along, evt) : evt);
 		const pressure = evt.pointerType === "mouse" ? 0.5 : evt.pressure || 0.5;
 		return { x: p.x, y: p.y, p: pressure, ...tiltOf(evt) };
 	}
 
+	/** The point of the ruler's edge the pen is at; the ruler says how long the line is. */
+	private ledBy(along: Along, evt: PointerEvent): { clientX: number; clientY: number } {
+		const q = along({ x: evt.clientX, y: evt.clientY });
+		return { clientX: q.x, clientY: q.y };
+	}
+
+	private toggleRuler(): void {
+		if (this.ruler) {
+			this.ruler.destroy();
+			this.ruler = null;
+		} else
+			this.ruler = new Ruler({
+				el: this.surface.host,
+				t: this.ctx.t,
+				perUnit: () => this.surface.scale() / (this.surface.unit?.() ?? 1),
+				halfWidth: () => (!this.panning && (PEN_TOOLS as readonly string[]).includes(this.tool) ? (this.size(this.tool) * this.surface.scale()) / 2 : null),
+				press: (evt) => this.onDown(evt),
+				close: () => this.toggleRuler(),
+			});
+		this.toolbar.render();
+	}
+
+	/** Millimeters in one of the surface's units. */
+	private mm(): number {
+		return (this.surface.unit?.() ?? 1) / PX_PER_MM;
+	}
+
+	/** The lassoed strokes' size and the length of their lines (mm). */
+	private measure(): { width: number; height: number; length: number; strokes: number } | null {
+		const all: P[] = [];
+		let length = 0;
+		let strokes = 0;
+		for (const [carrier, ids] of this.selection) {
+			if (!this.canvas.nodes.has(carrier.id)) continue;
+			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) {
+				if (!ids.has(s.id)) continue;
+				const pts = absolutePoints(s, this.frame(carrier));
+				strokes++;
+				for (let i = 0; i < pts.length; i++) {
+					all.push(pts[i]!);
+					if (i) length += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+				}
+			}
+		}
+		if (!all.length) return null;
+		const b = bounds(all, 0);
+		const mm = this.mm();
+		return { width: (b.maxX - b.minX) * mm, height: (b.maxY - b.minY) * mm, length: length * mm, strokes };
+	}
+
+	/** Scales the lassoed strokes, from their top left corner: one undo step. */
+	private resize(factor: number): void {
+		const box = this.selectionBox();
+		if (!box || this.canvas.readonly || !(factor > 0) || Math.abs(factor - 1) < 1e-6) return;
+		this.startTransform("scale", new PointerEvent("pointerdown"), { x: 0, y: 0 }, box);
+		try {
+			this.applyTransform({ x: 0, y: 0 }, factor);
+			if (this.current?.changed) {
+				this.canvas.requestSave();
+				this.canvas.requestPushHistory.run();
+			}
+		} finally {
+			this.current = null;
+		}
+	}
+
 	private armHold(evt: PointerEvent): void {
 		const cur = this.current;
-		if (!cur || !this.ctx.settings.recognize || this.surface.inkOnly) return;
+		if (!cur || this.along || !this.ctx.settings.recognize || this.surface.inkOnly) return;
 		window.clearTimeout(cur.holdTimer);
 		cur.lastHold = { x: evt.clientX, y: evt.clientY };
 		cur.holdTimer = window.setTimeout(() => {
@@ -560,10 +651,14 @@ class InkSession {
 		}, this.ctx.settings.holdMs);
 	}
 
+	private noHover(): void {
+		if (this.hover.getAttribute("r") !== "0") this.hover.setAttribute("r", "0");
+	}
+
 	private showHover(p: P, evt: PointerEvent): void {
 		if (evt.pointerType === "touch" || this.panning) return;
 		if (inkHost.noRing && this.current?.mode !== "erase") {
-			if (this.hover.getAttribute("r") !== "0") this.hover.setAttribute("r", "0");
+			this.noHover();
 			return;
 		}
 		const r = this.tool === "eraser" || eraserInput(evt) ? this.ctx.settings.eraserSize / 2 / this.surface.scale() : this.tool === "select" ? 0 : this.size(this.tool) / 2;
@@ -638,13 +733,14 @@ class InkSession {
 			const pts = cur.points.map((p) => ({ ...p, ...this.toLayer(p) }));
 			this.grain ??= new GrainSvg(this.layer);
 			this.grain.set(grainAreas(pts, this.size(tool) / k, s.smoothing, !s.pressure), s.color, this.grainSize() / k, pts[0]!.x, pts[0]!.y);
+			this.grain.el.style.opacity = String(s.opacity ?? 1);
 			return;
 		}
 		const path = this.layer.createSvg("path", { cls: tool === "highlighter" ? ["opc-ink-live", "is-highlighter"] : "opc-ink-live" });
 		const ls = this.layerScale();
-		path.setAttribute("d", strokePath(cur.points.map((p) => ({ ...p, ...this.toLayer(p) })), tool, this.size(tool) / ls, s.smoothing, !s.pressure));
+		path.setAttribute("d", strokePath(cur.points.map((p) => ({ ...p, ...this.toLayer(p) })), tool, this.size(tool) / ls, s.smoothing, !s.pressure, s.dash || undefined));
 		path.setAttribute("fill", s.color);
-		path.style.opacity = tool === "highlighter" ? "0.35" : tool === "pencil" ? "0.85" : "1";
+		path.style.opacity = String(s.opacity ?? (tool === "highlighter" ? 0.35 : 1));
 	}
 
 	/** One point of the paper is one pixel of the screen at the zoom the stroke is drawn at (board units). */
@@ -691,7 +787,7 @@ class InkSession {
 	private carriersNear(box: { minX: number; minY: number; maxX: number; maxY: number }, margin = 0): CanvasNodeLike[] {
 		const space = this.surface.space;
 		return (space ? space.near(box, margin) : this.canvas.getIntersectingNodes({ minX: box.minX - margin, minY: box.minY - margin, maxX: box.maxX + margin, maxY: box.maxY + margin }))
-			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~") && this.sheetOf(n) === this.sheetHere());
+			.filter((n) => isCarrier(this.ctx, n) && !this.ctx.data.node(n).get().locked && !n.id.includes("~") && !layersHost.api?.blocked(n) && this.sheetOf(n) === this.sheetHere());
 	}
 
 	private commitStroke(points: InkPoint[], recognized: ReturnType<typeof recognize>): void {
@@ -700,7 +796,7 @@ class InkSession {
 		const tool = this.tool as PenTool;
 		if (recognized) return this.commitShape(recognized);
 		if (points.length === 1) points.push({ ...points[0]!, x: points[0]!.x + 0.1 });
-		const style = { tool, color: s.color, size: this.size(tool), smoothing: s.smoothing, uniform: !s.pressure, ...(tool === "pencil" ? { grain: this.grainSize() } : {}) };
+		const style = { tool, color: s.color, size: this.size(tool), smoothing: s.smoothing, uniform: !s.pressure, ...(s.opacity !== null ? { opacity: s.opacity } : {}), ...(s.dash && tool !== "pencil" ? { dash: s.dash } : {}), ...(tool === "pencil" ? { grain: this.grainSize() } : {}) };
 		const box = bounds(points, style.size);
 		// Drawn on a card: the stroke sticks to it, in that card's own ink.
 		const own = this.surface.card?.() ?? null;
@@ -712,9 +808,10 @@ class InkSession {
 			// Ink drawn at another zoom joins only ink of the same scale.
 			const k = this.inkScale();
 			const stored = { ...style, size: style.size / k, ...(style.grain ? { grain: Number((style.grain / k).toPrecision(4)) } : {}) };
-			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k) : [];
+			const near = s.groupStrokes || k !== 1 ? this.carriersNear(box, 60 * Math.min(1, k)).filter((c) => (anchorOf(this.ctx, c) ?? null) === anchor && this.frame(c).s === k && (!layersHost.api || layersHost.api.layerOf(c) === layersHost.api.active(this.canvas))) : [];
 			const carrier = this.lastCarrier && near.includes(this.lastCarrier) ? this.lastCarrier : near.sort((a, b) => b.zIndex - a.zIndex)[0];
 			const id = randomId(8);
+			if (this.ruler) inkHost.drawnHere?.(id);
 			if (!carrier) {
 				const origin = { x: box.minX, y: box.minY, s: k };
 				const fit = refit([makeStroke(id, points, origin, stored)], origin)!;
@@ -792,7 +889,8 @@ class InkSession {
 					continue;
 				}
 				changed = true;
-				if (partial) for (const run of eraseFrom(pts, p, r + (s.size * k) / 2)) next.push(makeStroke(randomId(8), run, origin, s));
+				// Typed words go as a whole. What is left of a neatened stroke has no way back to how it was.
+				if (partial && !s.typed) for (const run of eraseFrom(pts, p, r + (s.size * k) / 2)) next.push(makeStroke(randomId(8), run, origin, { ...s, neat: undefined }));
 			}
 			if (!changed) continue;
 			cur.changed = true;
@@ -879,7 +977,7 @@ class InkSession {
 		this.current = { mode, pointerId: evt.pointerId, points: [], erasing: false, changed: false, holdTimer: 0, lastHold: { x: 0, y: 0 }, recognized: null, origin: p, originals, box };
 	}
 
-	private applyTransform(p: P): void {
+	private applyTransform(p: P, factor?: number): void {
 		const cur = this.current;
 		if (!cur?.origin || !cur.originals || !cur.box) return;
 		const box = cur.box;
@@ -890,6 +988,7 @@ class InkSession {
 			const w = Math.max(1, box.maxX - box.minX);
 			const h = Math.max(1, box.maxY - box.minY);
 			scale = Math.max(0.05, Math.max((box.maxX + dx - box.minX) / w, (box.maxY + dy - box.minY) / h));
+			if (factor) scale = factor;
 			dx = 0;
 			dy = 0;
 		}
@@ -926,6 +1025,34 @@ class InkSession {
 		this.selection.clear();
 		this.renderSelection();
 		this.toolbar.render();
+	}
+
+	/** What the lassoed strokes say, for the search. */
+	private writeDown(): void {
+		inkWordsHost.api?.writeDown(this.canvas, this.selectedIds());
+	}
+
+	private selectedIds(): Set<string> {
+		return new Set([...this.selection.values()].flatMap((of) => [...of]));
+	}
+
+	/** Neat handwriting for the lassoed strokes, which are then let go: typed words are other strokes. */
+	private neat(at: { x: number; y: number }): void {
+		const box = this.selectionBox();
+		const ids = new Set<string>();
+		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
+		if (box) inkWordsHost.api?.neat(this.canvas, ids, at, () => this.clearSelection());
+	}
+
+	/** A note on the lassoed strokes, where the view has notes. */
+	private annotate(link?: boolean): void {
+		const box = this.selectionBox();
+		if (!box || this.canvas.readonly) return;
+		const middle = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+		const ids = new Set<string>();
+		for (const of of this.selection.values()) of.forEach((id) => ids.add(id));
+		this.clearSelection();
+		this.surface.annotate?.(ids, this.surface.space?.toBoard(middle) ?? middle, link);
 	}
 
 	/**
@@ -998,10 +1125,13 @@ export const drawingModule = defineModule<DrawingSettings>({
 	overlapsWith: ["canvas-kit"],
 	sanitizeSettings: (raw, defaults) => {
 		const s = mergeWithDefaults(raw, defaults);
+		const own = (raw as { opacity?: unknown } | undefined)?.opacity;
 		const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
 		const out: DrawingSettings = {
 			...s,
 			pressure: typeof s.pressure === "boolean" ? s.pressure : defaults.pressure,
+			opacity: typeof own === "number" && own > 0 && own <= 1 ? own : null,
+			dash: s.dash === "dash" || s.dash === "dot" ? s.dash : "",
 			pens: sanitizePens((raw as { pens?: unknown } | undefined)?.pens, defaults.pens),
 			penKind: (PEN_KINDS as readonly string[]).includes(s.penKind) ? s.penKind : defaults.penKind,
 			barOrder: strs(s.barOrder) ?? [],
@@ -1270,6 +1400,18 @@ export const drawingModule = defineModule<DrawingSettings>({
 			},
 			setTool: (canvas, tool) => sessions.get(canvas)?.configure({ tool: tool as DrawingSettings["tool"] }),
 			tool: () => ctx.settings.tool,
+			pens: () => ({ list: ctx.settings.pens, at: Math.max(0, Math.min(ctx.settings.pens.length - 1, ctx.settings.penAt)) }),
+			usePen: (at, size) => {
+				const s = ctx.settings;
+				const pen = s.pens[at];
+				if (!pen) return;
+				const next = size ? { ...pen, size: Math.min(MAX_SIZE, Math.max(MIN_SIZE, size)) } : pen;
+				const patch: Partial<DrawingSettings> = { pens: s.pens.map((p, i) => (i === at ? next : p)), penAt: at, tool: next.tool, color: next.color, pressure: next.pressure, opacity: next.opacity ?? null, dash: next.dash ?? "", sizes: { ...s.sizes, [next.tool]: next.size }, ...(next.smoothing !== undefined ? { smoothing: next.smoothing } : {}), ...(next.tool !== "highlighter" ? { penKind: next.tool } : {}) };
+				const session = [...sessions.values()][0];
+				if (session) session.configure(patch);
+				else void ctx.updateSettings(patch);
+			},
+			penOnly: () => ctx.settings.penOnly,
 		};
 
 		ctx.addCanvasKey({ shortcut: "drawing.toggle", handle: (canvas) => (canvas.readonly ? false : (toggle(canvas), true)) });

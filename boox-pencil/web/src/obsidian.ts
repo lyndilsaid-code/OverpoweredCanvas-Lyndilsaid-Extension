@@ -5,7 +5,7 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
 import icons from "app-icons";
-import { AppFile, files } from "./files";
+import { AppFile, AppFolder, FILE_URL, files, SOUNDS } from "./files";
 
 type Fn = (...args: unknown[]) => unknown;
 
@@ -177,9 +177,11 @@ export const getLanguage = () => navigator.language || "en";
 export const requestUrl = () => Promise.reject(new Error("The app has no network access"));
 export const sanitizeHTMLToDom = (html: string): DocumentFragment => DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
 export function arrayBufferToBase64(buffer: ArrayBuffer): string {
-	let out = "";
-	for (const b of new Uint8Array(buffer)) out += String.fromCharCode(b);
-	return btoa(out);
+	// In pieces: a long recording is tens of megabytes.
+	const all = new Uint8Array(buffer);
+	const out: string[] = [];
+	for (let i = 0; i < all.length; i += 24_576) out.push(btoa(String.fromCharCode(...all.subarray(i, i + 24_576))));
+	return out.join("");
 }
 
 // ---- what lies over the page: the pen must not draw through it
@@ -206,8 +208,8 @@ export class Notice {
 		this.noticeEl = this.messageEl = this.containerEl = createDiv({ cls: "notice", text: message as string });
 		let box = document.querySelector<HTMLElement>(".notice-container");
 		if (!box) box = document.body.createDiv({ cls: "notice-container" });
+		// No cover: the fast ink stays on around it (see BARS in ink-bridge).
 		box.appendChild(this.noticeEl);
-		over.add(this.noticeEl);
 		this.noticeEl.addEventListener("click", () => this.hide());
 		if (ms > 0) this.timer = window.setTimeout(() => this.hide(), ms);
 	}
@@ -217,7 +219,7 @@ export class Notice {
 	}
 	hide(): void {
 		window.clearTimeout(this.timer);
-		uncover(this.noticeEl);
+		this.noticeEl.remove();
 	}
 }
 
@@ -296,11 +298,20 @@ export class Menu extends Component {
 	private readonly back = createDiv({ cls: "menu-back" });
 	private hidden: (() => unknown)[] = [];
 	parent: Menu | null = null;
+	/** Something was pressed since it opened. */
+	private pressed = false;
 	constructor() {
 		super();
 		this.back.addEventListener("pointerdown", (e) => {
+			this.pressed = true;
 			if (e.target === this.back) this.hide();
 		});
+		// A menu opened by a long press near the bottom comes up under the finger: lifting it chooses nothing.
+		this.back.addEventListener("click", (e) => {
+			if (this.pressed || e.detail === 0) return;
+			e.stopPropagation();
+			e.preventDefault();
+		}, true);
 		this.back.addEventListener("contextmenu", (e) => e.preventDefault());
 		this.back.appendChild(this.dom);
 	}
@@ -326,6 +337,7 @@ export class Menu extends Component {
 	showAtPosition(at: { x: number; y: number }): this {
 		if (!this.items.length) return this;
 		this.dom.replaceChildren(...this.items.map((i) => i.dom));
+		this.pressed = false;
 		cover(this.back);
 		const { width, height } = this.dom.getBoundingClientRect();
 		this.dom.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - width - 4))}px`;
@@ -436,6 +448,22 @@ export abstract class SuggestModal<T> extends Modal {
 	abstract getSuggestions(query: string): T[] | Promise<T[]>;
 	abstract renderSuggestion(item: T, el: HTMLElement): void;
 	abstract onChooseSuggestion(item: T, evt: MouseEvent | KeyboardEvent): void;
+}
+
+export abstract class FuzzySuggestModal<T> extends SuggestModal<{ item: T; match: unknown }> {
+	abstract getItems(): T[];
+	abstract getItemText(item: T): string;
+	abstract onChooseItem(item: T, evt: MouseEvent | KeyboardEvent): void;
+	getSuggestions(query: string): { item: T; match: unknown }[] {
+		const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+		return this.getItems().filter((i) => words.every((w) => this.getItemText(i).toLowerCase().includes(w))).map((item) => ({ item, match: null }));
+	}
+	renderSuggestion(s: { item: T }, el: HTMLElement): void {
+		el.setText(this.getItemText(s.item));
+	}
+	onChooseSuggestion(s: { item: T }, evt: MouseEvent | KeyboardEvent): void {
+		this.onChooseItem(s.item, evt);
+	}
 }
 
 /** Keys of a view or window. */
@@ -743,6 +771,28 @@ export const MarkdownRenderer = {
 	},
 };
 export const MarkdownPreviewRenderer = { registerPostProcessor() {}, unregisterPostProcessor() {} };
+/** PDF.js comes with the first PDF: most of the time nobody needs it. */
+let pdfJs: Promise<unknown> | null = null;
+export function loadPdfJs(): Promise<unknown> {
+	const script = (src: string) =>
+		new Promise<void>((done, fail) => {
+			const el = document.head.createEl("script");
+			el.onload = () => done();
+			el.onerror = () => fail(new Error(src));
+			el.src = src;
+		});
+	return (pdfJs ??= Promise.all([script("pdf.js"), script("pdf-worker.js")]).then(
+		() => {
+			const w = window as unknown as { pdfjsLib: { GlobalWorkerOptions: { workerSrc: string } }; pdfWorkerText: string };
+			w.pdfjsLib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([w.pdfWorkerText], { type: "text/javascript" }));
+			return w.pdfjsLib;
+		},
+		(e) => {
+			pdfJs = null;
+			throw e;
+		},
+	));
+}
 export function loadMathJax(): Promise<void> {
 	return Promise.resolve();
 }
@@ -751,9 +801,8 @@ export function loadMathJax(): Promise<void> {
 
 export const TFile = AppFile;
 export type TFile = AppFile;
-export class TFolder {
-	path = "";
-}
+export const TFolder = AppFolder;
+export type TFolder = AppFolder;
 export class TAbstractFile {
 	path = "";
 }
@@ -766,11 +815,14 @@ class Vault extends Events {
 	getFileByPath(path: string): AppFile | null {
 		return files.get(path);
 	}
-	getAbstractFileByPath(path: string): AppFile | null {
-		return files.get(path);
+	getAbstractFileByPath(path: string): AppFile | AppFolder | null {
+		return files.get(path) ?? files.folder(path);
 	}
 	getFiles(): AppFile[] {
-		return files.all();
+		return files.every();
+	}
+	readBinary(file: AppFile): Promise<ArrayBuffer> {
+		return files.bytes(file);
 	}
 	getMarkdownFiles(): AppFile[] {
 		return [];
@@ -783,25 +835,37 @@ class Vault extends Events {
 	}
 	modify(file: AppFile, text: string): Promise<void> {
 		files.write(file, text);
+		this.trigger("modify", file);
 		return Promise.resolve();
 	}
 	process(file: AppFile, f: (text: string) => string): Promise<string> {
 		const text = f(files.read(file));
 		files.write(file, text);
+		this.trigger("modify", file);
 		return Promise.resolve(text);
 	}
 	create(path: string, text: string): Promise<AppFile> {
-		return Promise.resolve(files.create(path.replace(/^.*\//, "").replace(/\.canvas$/, ""), text));
+		const file = path.endsWith(".canvas") ? files.create(path.replace(/^.*\//, "").replace(/\.canvas$/, ""), text) : files.put(path, text);
+		this.trigger("create", file);
+		return Promise.resolve(file);
 	}
-	createFolder(): Promise<void> {
+	createFolder(path: string): Promise<void> {
+		if (files.folder(path)) return Promise.reject(new Error("Folder already exists."));
+		files.shelve(path);
 		return Promise.resolve();
 	}
-	createBinary(path: string, data: ArrayBuffer): Promise<void> {
-		files.share(path.replace(/^.*\//, ""), arrayBufferToBase64(data));
+	/** Beside the books it is kept; anything else made here (a page as PDF or picture) goes to another app. */
+	createBinary(path: string, data: ArrayBuffer): Promise<AppFile | void> {
+		if (path.includes("/")) {
+			const file = files.put(path, null, arrayBufferToBase64(data));
+			this.trigger("create", file);
+			return Promise.resolve(file);
+		}
+		files.share(path, arrayBufferToBase64(data));
 		return Promise.resolve();
 	}
-	getResourcePath(): string {
-		return "";
+	getResourcePath(file?: AppFile): string {
+		return file ? FILE_URL + file.id : "";
 	}
 }
 
@@ -835,41 +899,129 @@ export class ItemView extends Component {
 	addAction(): HTMLElement {
 		return createDiv();
 	}
+	navigation = false;
+	onResize(): void {}
+	getState(): Record<string, unknown> {
+		return {};
+	}
+	setState(_state: unknown, _result?: unknown): Promise<void> {
+		return Promise.resolve();
+	}
+	getEphemeralState(): Record<string, unknown> {
+		return {};
+	}
+	setEphemeralState(_state: unknown): Promise<void> {
+		return Promise.resolve();
+	}
 }
 export class FileView extends ItemView {
 	file: AppFile | null = null;
+	allowNoFile = false;
+	onLoadFile(_file: AppFile): Promise<void> {
+		return Promise.resolve();
+	}
+	onUnloadFile(_file: AppFile): Promise<void> {
+		return Promise.resolve();
+	}
+	override getState(): Record<string, unknown> {
+		return { file: this.file?.path ?? null };
+	}
+	override async setState(state: unknown): Promise<void> {
+		const path = (state as { file?: unknown } | null)?.file;
+		const file = typeof path === "string" ? files.get(path) : null;
+		if (!file || file === this.file) return;
+		await this.dropFile();
+		this.file = file;
+		await this.onLoadFile(file);
+	}
+	async dropFile(): Promise<void> {
+		const was = this.file;
+		if (!was) return;
+		await this.onUnloadFile(was);
+		this.file = null;
+	}
+	canAcceptExtension(_ext: string): boolean {
+		return false;
+	}
 }
 export class TextFileView extends FileView {}
 export class MarkdownView extends TextFileView {}
 
-/** Only for the plugin's panels, which the app does not have. */
-export class WorkspaceSplit {}
+/** What holds a leaf outside the tabs (the plugin's floating panels, see core/panel-leaf). */
+export class WorkspaceSplit {
+	readonly containerEl = createDiv({ cls: "workspace-split" });
+	getRoot(): unknown {
+		return this;
+	}
+}
+
+interface ViewState {
+	type: string;
+	state?: unknown;
+	active?: boolean;
+}
 
 export class WorkspaceLeaf {
 	view: ItemView | null = null;
+	/** A floating panel's. */
+	split: WorkspaceSplit | null = null;
 	constructor(
 		readonly app: App,
 		readonly containerEl: HTMLElement,
-	) {}
-	async setViewState(state: { type: string }): Promise<void> {
-		const make = this.app.workspace.views.get(state.type);
-		if (!make) return;
-		this.detach();
-		this.view = make(this);
-		this.containerEl.replaceChildren(this.view.containerEl);
-		this.view.load();
-		await (this.view as unknown as { onOpen(): Promise<void> }).onOpen();
+	) {
+		// The one in use: what is pressed, and what the pen is over (the fast ink must know before it comes down).
+		const use = () => app.workspace.setActiveLeaf(this);
+		containerEl.addEventListener("pointerdown", use, true);
+		containerEl.addEventListener("pointerenter", (e) => e.pointerType === "pen" && use());
 	}
-	getViewState(): { type: string } {
-		return { type: this.view?.getViewType() ?? "empty" };
+	async setViewState(to: ViewState, eph?: unknown): Promise<void> {
+		const { workspace } = this.app;
+		const make = workspace.views.get(to.type);
+		if (!make) return;
+		if (this.view?.getViewType() !== to.type) {
+			await this.empty();
+			this.view = make(this);
+			this.containerEl.replaceChildren(this.view.containerEl);
+			this.view.load();
+			await this.view.onOpen();
+			// The modules take the empty board in first: what they add to a sheet comes in its order.
+			workspace.trigger("layout-change");
+		}
+		if (this === workspace.side) await workspace.revealLeaf(this);
+		if (to.active) workspace.setActiveLeaf(this);
+		await this.view!.setState(to.state ?? {}, { history: false });
+		if (eph) await this.view?.setEphemeralState(eph);
+		workspace.trigger("file-open", (this.view as FileView | null)?.file ?? null);
+		workspace.trigger("layout-change");
+	}
+	openFile(file: AppFile): Promise<void> {
+		if (this === this.app.workspace.main) return this.app.workspace.openLinkText(file.path);
+		const type = this.app.viewRegistry.getTypeByExtension(file.extension);
+		return type ? this.setViewState({ type, state: { file: file.path } }) : Promise.resolve();
+	}
+	getViewState(): ViewState {
+		return { type: this.view?.getViewType() ?? "empty", state: this.view?.getState() ?? {} };
 	}
 	getRoot(): unknown {
-		return this.containerEl.hasClass("app-drawer-body") ? this.app.workspace.leftSplit : null;
+		if (this.split) return this.split.getRoot();
+		const { workspace } = this.app;
+		return this.containerEl.hasClass("app-drawer-body") ? workspace.leftSplit : workspace.rootSplit;
 	}
-	detach(): void {
-		this.view?.unload();
+	onResize(): void {
+		this.view?.onResize();
+	}
+	private async empty(): Promise<void> {
+		const view = this.view;
+		if (!view) return;
+		if (view instanceof FileView) await view.dropFile();
+		await view.onClose();
+		view.unload();
 		this.view = null;
 		this.containerEl.empty();
+	}
+	detach(): void {
+		this.app.workspace.gone(this);
+		void this.empty().then(() => this.app.workspace.trigger("layout-change"));
 	}
 }
 
@@ -877,6 +1029,13 @@ class Workspace extends Events {
 	readonly views = new Map<string, (leaf: WorkspaceLeaf) => ItemView>();
 	/** The tab with the page (set by the app). */
 	main: WorkspaceLeaf | null = null;
+	/** The panel beside it, for a book or another sheet (set by the app). */
+	side: WorkspaceLeaf | null = null;
+	/** Shows the panel (set by the app). */
+	showSide: () => void = () => {};
+	activeLeaf: WorkspaceLeaf | null = null;
+	readonly rootSplit = { getContainer: () => null };
+	private recent: WorkspaceLeaf | null = null;
 	private readonly drawer = createDiv({ cls: "app-drawer" });
 	private readonly left: WorkspaceLeaf;
 	readonly leftSplit: { collapsed: boolean };
@@ -892,6 +1051,11 @@ class Workspace extends Events {
 				return !over.has(drawer);
 			},
 		};
+		this.appOf = app;
+	}
+	private readonly appOf: App;
+	private tabs(): WorkspaceLeaf[] {
+		return [this.main, this.side].filter((l): l is WorkspaceLeaf => !!l?.view);
 	}
 	closeDrawer(): void {
 		uncover(this.drawer);
@@ -900,10 +1064,30 @@ class Workspace extends Events {
 		cb();
 	}
 	getLeavesOfType(type: string): WorkspaceLeaf[] {
-		return [this.main, this.left].filter((l): l is WorkspaceLeaf => l?.view?.getViewType() === type);
+		return [...this.tabs(), this.left].filter((l) => l.view?.getViewType() === type);
 	}
 	iterateAllLeaves(cb: (leaf: WorkspaceLeaf) => void): void {
-		for (const l of [this.main, this.left]) if (l?.view) cb(l);
+		for (const l of [...this.tabs(), this.left]) if (l.view) cb(l);
+	}
+	iterateRootLeaves(cb: (leaf: WorkspaceLeaf) => void): void {
+		for (const l of this.tabs()) cb(l);
+	}
+	setActiveLeaf(leaf: WorkspaceLeaf): void {
+		if (leaf === this.activeLeaf || leaf === this.left) return;
+		this.activeLeaf = leaf;
+		if (!leaf.split) this.recent = leaf;
+		this.trigger("active-leaf-change", leaf);
+	}
+	gone(leaf: WorkspaceLeaf): void {
+		if (this.recent === leaf) this.recent = null;
+		if (this.activeLeaf !== leaf) return;
+		this.activeLeaf = null;
+		if (this.main) this.setActiveLeaf(this.main);
+	}
+	createLeafInParent(split: WorkspaceSplit): WorkspaceLeaf {
+		const leaf = new WorkspaceLeaf(this.appOf, split.containerEl.createDiv({ cls: "workspace-leaf" }));
+		leaf.split = split;
+		return leaf;
 	}
 	getLeftLeaf(): WorkspaceLeaf {
 		return this.left;
@@ -911,25 +1095,33 @@ class Workspace extends Events {
 	getRightLeaf(): WorkspaceLeaf {
 		return this.left;
 	}
-	getLeaf(): WorkspaceLeaf | null {
-		return this.main;
+	/** The page's own tab; a new one or a split is the panel beside it. */
+	getLeaf(another?: unknown): WorkspaceLeaf | null {
+		return another ? this.side : this.main;
 	}
 	getMostRecentLeaf(): WorkspaceLeaf | null {
-		return this.main;
+		return this.recent?.view ? this.recent : this.main;
 	}
 	getActiveFile(): AppFile | null {
-		return (this.main?.view as FileView | null)?.file ?? null;
+		return (this.getMostRecentLeaf()?.view as FileView | null)?.file ?? null;
+	}
+	getActiveViewOfType<T>(type: new (...args: never[]) => T): T | null {
+		const view = (this.activeLeaf ?? this.main)?.view;
+		return view instanceof type ? view : null;
 	}
 	revealLeaf(leaf: WorkspaceLeaf): Promise<void> {
 		if (leaf === this.left && this.leftSplit.collapsed) cover(this.drawer);
+		if (leaf === this.side) this.showSide();
 		return Promise.resolve();
 	}
 	detachLeavesOfType(type: string): void {
-		if (this.left.view?.getViewType() === type) {
-			this.left.detach();
-			this.closeDrawer();
+		for (const l of [this.left, this.side]) {
+			if (l?.view?.getViewType() !== type) continue;
+			l.detach();
+			if (l === this.left) this.closeDrawer();
 		}
 	}
+	requestSaveLayout(): void {}
 	/** Notes other than this page live in Obsidian (set by the app: it says so). */
 	openLink: (target: string) => void = () => {};
 	openLinkText(target: string): Promise<void> {
@@ -948,7 +1140,24 @@ export class App {
 		getFileCache: () => null,
 		resolvedLinks: {},
 	});
-	readonly fileManager = {};
+	readonly fileManager = {
+		renameFile: (item: AppFile | AppFolder, path: string): Promise<void> => {
+			for (const [f, was] of files.move(item, path)) this.vault.trigger("rename", f, was);
+			return Promise.resolve();
+		},
+		getAvailablePathForAttachment: (name: string): Promise<string> => Promise.resolve(files.freePath(`${SOUNDS}/${name}`)),
+		trashFile: (item: AppFile | AppFolder): Promise<void> => {
+			if (item instanceof AppFile) files.remove(item);
+			for (const f of item instanceof AppFile ? [item] : files.removeFolder(item)) this.vault.trigger("delete", f);
+			return Promise.resolve();
+		},
+	};
+	private readonly types = new Map<string, string>([["canvas", "canvas"]]);
+	readonly viewRegistry = {
+		getTypeByExtension: (ext: string) => this.types.get(ext),
+		registerExtensions: (exts: string[], type: string) => exts.forEach((e) => this.types.set(e, type)),
+		unregisterExtensions: (exts: string[]) => exts.forEach((e) => this.types.delete(e)),
+	};
 	readonly scope = new Scope();
 	loadLocalStorage(key: string): unknown {
 		try {
@@ -971,6 +1180,10 @@ export class Plugin extends Component {
 	addCommand<C extends { id: string }>(command: C): C {
 		this.commands.set(command.id, command);
 		return command;
+	}
+	/** By the end of its id ("reader:library"). */
+	runCommand(id: string): void {
+		for (const [key, c] of this.commands) if (key.endsWith(id)) (c as { callback?: () => void }).callback?.();
 	}
 	removeCommand(id: string): void {
 		this.commands.delete(id);

@@ -251,6 +251,14 @@ class LayersView extends ItemView {
 				actions.moveTo(canvas, selectedNodes(canvas), layer.id);
 			});
 
+			const more = row.createDiv({ cls: "clickable-icon opc-layers-more", attr: { "aria-label": ctx.t("layers.more") } });
+			setIcon(more, "more-vertical");
+			more.addEventListener("click", (e) => {
+				e.stopPropagation();
+				const r = more.getBoundingClientRect();
+				actions.rowMenu(canvas, layer.id).showAtPosition({ x: r.left, y: r.bottom + 4 });
+			});
+
 			row.addEventListener("click", () => actions.setActive(canvas, layer.id));
 			// Quick clicks on the eye, lock or "move here" buttons are not a rename.
 			row.addEventListener("dblclick", (e) => {
@@ -855,6 +863,9 @@ export const layersModule = defineModule({
 			layerOf: (node) => state.layerOf(node).id,
 			present,
 			presenting: (canvas) => state.override.has(canvas),
+			active: (canvas) => state.active(canvas).id,
+			depthOf: (node) => state.indexOf(node),
+			blocked,
 		};
 		ctx.register(() => {
 			layersHost.api = null;

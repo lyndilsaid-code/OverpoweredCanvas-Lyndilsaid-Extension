@@ -47,26 +47,45 @@ jobs:
           [ -f ~/.android/debug.keystore ] || { echo "NEW KEY: this build cannot update an installed app"; keytool -genkeypair -keystore ~/.android/debug.keystore -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10950; }
       - run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug --stacktrace
       # The APK as it is, not in a zip: a tablet installs it with one tap (some cannot open the zip).
-      # The file's name becomes the artifact's.
+      # The file's name becomes the artifact's; the version in it keeps old downloads apart.
       - run: |
-          cp app/build/outputs/apk/debug/*.apk foglio-infinito.apk
-          unzip -tq foglio-infinito.apk
-          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs foglio-infinito.apk
-          sha256sum foglio-infinito.apk
+          APK="foglio-infinito-$(grep versionName app/build.gradle | tr -cd '0-9.').apk"
+          cp app/build/outputs/apk/debug/*.apk "$APK"
+          unzip -tq "$APK"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
+          sha256sum "$APK"
       - uses: actions/upload-artifact@v7
         with:
-          path: boox-pencil/foglio-infinito.apk
+          path: boox-pencil/foglio-infinito-*.apk
           archive: false
+      # For the emulator's check of the reader of handwriting only.
+      - run: gradle --no-daemon -PemulatorAbi=x86_64 :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-test-x86
+          path: boox-pencil/app/build/outputs/apk/debug/*.apk
 
   # Draws in the app on an ordinary Android 11 (a small screen) and keeps pictures.
   screen:
     needs: apk
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [test, sheets, own-1, own-2, read, book]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v8
         with:
-          name: foglio-infinito.apk
+          pattern: foglio-infinito-*.apk
+          merge-multiple: true
+          path: apk
+      - if: matrix.part == 'read'
+        run: rm -r apk
+      - if: matrix.part == 'read'
+        uses: actions/download-artifact@v8
+        with:
+          name: reader-test-x86
           path: apk
       - name: Allow KVM
         run: |
@@ -79,9 +98,9 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: bash boox-pencil/check-on-emulator.sh
+          script: bash boox-pencil/check-on-emulator.sh ${{ matrix.part }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: boox-pencil-pictures
+          name: boox-pencil-pictures-${{ matrix.part }}
           path: shots

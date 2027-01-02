@@ -129,4 +129,9 @@ describe("isJsonSafe", () => {
 		const imapViews = [{ id: "v1", card: "a", looks: [{}, { shape: "left" as const }], look: 1 }];
 		expect(applyPatch({}, { imapViews }, ROOT_SHAPE)).toEqual({ imapViews });
 	});
+
+	it("keeps a sticky note with nothing set yet: an empty record is still a note", () => {
+		expect(applyPatch({}, { inkNote: {} }, NODE_SHAPE)).toEqual({ inkNote: {} });
+		expect(readNode({ v: 1, inkNote: {} })?.inkNote).toEqual({});
+	});
 });

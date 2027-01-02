@@ -108,7 +108,9 @@ interface OpcRoot {                       // file root "x-opc"
   loci?: string;                          // 3D view, furnished rooms: which object, furniture and kind of room each card has; 9 letters a card (5: hash of its id, 2: object and color, 1: furniture, 1: room), see space-3d/loci.ts. Written without an undo step
   paperDividers?: Record<string, { x1: number; y1: number; x2: number; y2: number }[]>; // infinite paper: lines dividing a frame or group (box id), ends as fractions of its box
   schema?: SchemaShape[]; // schema mode (src/data/schema-shapes.ts): boxes, bars (arrows, + tags), consequence signs (bar / brace / arrow, preset), dots (bracket: a ⊢—⊣ bar keeping a row together), H marks, connectors card→box or box→box (same: same level, else one level down); each with f (nested frame) and page; look (a preset id, or "auto" = the preset of its level, worked out when drawn), color, width; boxes: fit (automatic mode: the outline follows the cards it holds); H marks: frame "tab" (card = title of box `box`, in a tab on its top border) or "corner" (card = title of the section it sits in, framed in its top-left corner)
-  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string }[]; // f: nested frame of cx/cy/z (see inkFrame)
+  paperMarks?: { id: string; name: string; cx: number; cy: number; z: number; f?: string; page?: string; folder?: string; level?: number }[]; // f: nested frame of cx/cy/z (see inkFrame); level (1 to 3): a line of the contents, not a bookmark
+  inkTags?: string[]; // tags of the whole note, without "#"
+  inkTagged?: { tags: string[]; ids: string[] }[]; // tags of lassoed strokes (their ids; typed words keep the ids of their handwriting)
                                           // Infinite paper bookmarks: a named place + zoom (page = Pages page,
                                           // folder = "a/b" path)
 }
@@ -174,6 +176,7 @@ interface OpcNode {
   cardFrame?: string;                     // a card placed deep in the Infinite paper: its nested frame (as inkFrame); the node box is approximate
   cardPos?: [number, number];             // with cardFrame: its top-left corner IN that frame
   cardAt?: [number, number];              // with cardFrame: the node's corner when cardPos was stored (moved on the board since: moves by as much)
+  cardSize?: [number, number, number, number]; // with cardFrame: exact width and height there, and the (rounded) board size they had
   inkAt?: [number, number];               // with inkFrame: the node's corner when the ink was stored (a node moved on the board moves its ink by as much)
   guide?: { axis: "h" | "v"; angle?: number; width: number };  // only on kind: "guide"; angle 0–180°, clockwise
   layer?: string;                         // layer id; absent or unknown = bottom layer
@@ -202,6 +205,7 @@ interface Stroke {
   id: string; tool: "pen" | "pencil" | "marker" | "highlighter";
   color: string; size: number; opacity?: number; smoothing?: number; locked?: boolean;
   uniform?: boolean; // drawn without pressure sensitivity: one width all along
+  dash?: "dash" | "dot"; // the line in dashes or dots, as long as its width asks; absent: whole
   grain?: number;    // pencil with grain: side of one point of the paper (stored units); absent: plain pencil
   pts: number[];   // flat [x, y, pressure, …] relative to the carrier node
   tilt?: number[]; // flat [tiltX, tiltY, …], one pair per point
@@ -250,6 +254,21 @@ All kinds are `text` nodes, so vanilla Obsidian and other JSON Canvas apps still
 Other Phase 5 fields: `crop` on image file nodes (normalized rectangle; the image file is never
 changed) and `locked` on any node.
 
+**Neat handwriting:** a stroke with `typed` is shown as words in a font: its `pts` are only the corners and the middle
+line of the words' box (so every tool moves and scales it as a stroke), `typed.was` keeps the handwriting and `typed.at` the box it
+belongs to; putting it back fits the handwriting to the box as it is now. A stroke with `neat` was straightened: `neat` is
+the way back to how it was written. Readers that know neither still see strokes.
+With `typed.math`, `typed.text` is a formula in a small part of LaTeX (`src/geometry/math.ts`), drawn to fill the box; a table is
+`\begin{table}…\end{table}` with `&` and `\\` between its cells.
+
+**Links to a place:** the sign of a link is a text card with `inkNote: { link: true, place: { cx, cy, z, f?, page? }, keepZoom?, twin? }`.
+Its text links to the other note (`[[note]]`, or `[[note|name]]` once renamed); with no link in it, the place is in the same canvas.
+`twin` is the id of the card at the other end; `keepZoom` arrives at the zoom of the moment instead of `place.z`.
+
+**Recordings:** the sign of a sound is a text card linking to its file (`[[Recording ….m4a]]`) with
+`inkNote: { link: true, sound: { len, said? } }`: `len` is its length in seconds, `said` gives for each stroke written meanwhile
+(by id) the second it landed.
+
 **Decision on stroke storage:** strokes live on ink carrier nodes, not on the root. Carriers
 take part in z-order, culling, copy/paste, selection and undo like any card. By default every
 stroke gets its own carrier, so strokes select, move and resize on their own (resizing a carrier
@@ -261,3 +280,12 @@ turns carriers holding several strokes into one carrier per stroke.
 
 Files edited by Advanced Canvas contain its own keys (root `metadata`, edge `fromFloating`, …).
 They are left untouched: we neither read nor convert them, and our writes never remove them.
+
+## Notes between the lines of a book (`<book>.notes.json`)
+
+`{ "version": 1, "notes": [...] }`, beside the book. A note: `id`, `page`, `item` (the PDF text item it
+comes after) and `words` (that item's text, to find it again), `place` (`text`, `side`, `icon`), `cut`
+(right after the words, not under their paragraph), `text` (Markdown), `ink` (`w`, `h` in px and
+`strokes` as in `x-opc`), `at` (ms). Apart from `<book>.highlights.json` on purpose: a version that does
+not know the notes cannot write over them. Code: `src/modules/reader/book-notes.ts`, `note-layer.ts`,
+`note-card.ts`, `note-pad.ts`.

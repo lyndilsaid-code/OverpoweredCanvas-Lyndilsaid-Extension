@@ -198,10 +198,56 @@ export interface Stroke {
 	uniform?: boolean;
 	/** Pencil with grain: side of one point of the paper, stored units. Absent: the plain pencil of older drawings. */
 	grain?: number;
+	/** Drawn as dashes or dots, as long and as far apart as the width asks. */
+	dash?: "dash" | "dot";
 	/** Flat [x, y, pressure, x, y, pressure, …] relative to the carrier node, rounded. */
 	pts: number[];
 	/** Optional flat [tiltX, tiltY, …], one pair per point. */
 	tilt?: number[];
+	/** Handwriting shown as typed words: `pts` is then only the box of the words. */
+	typed?: TypedWords;
+	/** Handwriting neatened: how to put this stroke back as it was written. */
+	neat?: NeatMove;
+}
+
+/** Words shown in a font in place of the handwriting they come from, which is kept. */
+export interface TypedWords {
+	text: string;
+	/** A font of the plugin's list (drawing/typed.ts), or a font's own name. */
+	font: string;
+	bold?: boolean;
+	/** `text` is a formula, in a small part of LaTeX (geometry/math.ts). */
+	math?: boolean;
+	/** The words' box when they were made [left, top, right, bottom], stored units: the handwriting follows the box. */
+	at: number[];
+	/** The handwriting, in the units it had then. */
+	was: Stroke[];
+}
+
+/** The written stroke is the one shown turned by `turn` and sized by `k` about its first point, then moved by `off`. */
+export interface NeatMove {
+	turn: number;
+	k: number;
+	off: Point;
+	/** The shown stroke's extent then: `off` grows with it. */
+	len: number;
+}
+
+/** Tags on some handwriting. */
+export interface InkTagged {
+	tags: string[];
+	ids: string[];
+}
+
+/** What some handwriting says, for searching. */
+export interface InkWords {
+	/** Its strokes. */
+	ids: string[];
+	text: string;
+	/** As the second language reads it. */
+	alt?: string;
+	/** Written by the person, not read by a machine. */
+	own?: boolean;
 }
 
 export interface OpcRoot {
@@ -228,6 +274,14 @@ export interface OpcRoot {
 	imapViews?: ImapView[];
 	/** Pages: parts of the board shown one at a time (nodes carry `page`). */
 	pages?: PageInfo[];
+	/** What the handwriting says (ink-words): one entry a line, or lassoed words. */
+	inkWords?: InkWords[];
+	/** Words the person added so this note is found by them, one a line. */
+	inkData?: string;
+	/** Tags of the whole note (no "#"; "a/b" for one inside another). */
+	inkTags?: string[];
+	/** Tags of lassoed strokes. */
+	inkTagged?: InkTagged[];
 	/** Page index cards: text cards that list every page and its subpages as links, kept up to date. */
 	pageIndexCards?: string[];
 	/** Parent card id → its children's ids in outline order (sibling order kept by every layout). */
@@ -280,6 +334,16 @@ export interface OpcRoot {
 	schema?: SchemaShape[];
 }
 
+/** A point of the Infinite paper and the zoom it is seen at. */
+export interface PaperPlace {
+	cx: number;
+	cy: number;
+	z: number;
+	/** The nested frame that cx, cy and z are in; absent: the board. */
+	f?: string;
+	page?: string;
+}
+
 export interface PaperMark {
 	id: string;
 	name: string;
@@ -291,6 +355,8 @@ export interface PaperMark {
 	/** The page (Pages) it is on; absent = the main page. */
 	page?: string;
 	folder?: string;
+	/** A line of the note's contents, and how deep it is (1 = a chapter). Absent: a bookmark. */
+	level?: number;
 }
 
 export const PAPER_PATTERNS = ["grid", "lines", "dots"] as const;
@@ -534,6 +600,36 @@ export type CardFont = (typeof CARD_FONTS)[number];
 /** A font family name that is safe to put in CSS: letters, digits, spaces, dashes, dots. */
 export const FONT_FAMILY = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 
+/** A note on the Infinite paper: on handwriting (`ink`), or set at a point. */
+/** A recording on the paper; the card's text links to its file. */
+export interface InkSound {
+	/** How long it is (s). */
+	len: number;
+	/** The strokes written while it was recorded: id → the second it landed. */
+	said?: Record<string, number>;
+}
+
+export interface InkNote {
+	/** The strokes it is on (their ids, whatever drawing holds them). Absent: a sticky note. */
+	ink?: string[];
+	/** False: no ring round the strokes. */
+	ring?: boolean;
+	/** Its page of plain text (Markdown). */
+	text?: string;
+	/** The ruling of its own paper. */
+	paper?: PaperPattern;
+	/** No note of its own: a link to another note of the vault, the one in the card's text ("[[Name]]"). */
+	link?: boolean;
+	/** With `link`: the place it leads to, in that note, or in this one when the card's text links to none. */
+	place?: PaperPlace;
+	/** With `place`: arrives at the zoom of the moment, not at the one kept. */
+	keepZoom?: boolean;
+	/** With `place`: the card of the link's other end (in its own note). */
+	twin?: string;
+	/** With `link`: a recording, played where it is. */
+	sound?: InkSound;
+}
+
 export interface OpcNode {
 	kind?: NodeKind;
 	shape?: ShapeName;
@@ -593,6 +689,8 @@ export interface OpcNode {
 	innerOf?: string;
 	/** Infinite paper: this card (a page link's card) holds a paper of its own, its page, shown inside it. */
 	paperCard?: boolean;
+	/** Infinite paper: this page link is a note, its page the note's own paper (notes.ts). */
+	inkNote?: InkNote;
 	/** Infinite paper: a copy of a card of another page (id), where a connector went on to this page; hidden in the map of all pages. */
 	ghostOf?: string;
 	/** Infinite paper: with ghostOf, a copy of the mother card (ghostOf) beside her children, outside the hierarchy (it shows which card of a group they belong to). */
@@ -651,6 +749,8 @@ export interface OpcNode {
 	cardFrame?: string;
 	cardPos?: Point;
 	cardAt?: Point;
+	/** Its exact size in `cardFrame`, and the board size it had then (the board rounds: deep down that is 0). */
+	cardSize?: [width: number, height: number, boardWidth: number, boardHeight: number];
 	/**
 	 * A card made deep in the Infinite paper's zoom: board units per unit of its content (text
 	 * size, padding). The card's box is its real size on the board; its content is drawn this much

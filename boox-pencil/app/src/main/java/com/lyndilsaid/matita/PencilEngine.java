@@ -7,9 +7,10 @@ import java.util.Arrays;
  * adds the marks between it and the one before, and no mark is ever changed later. So the stroke
  * under the pen already is the final one.
  *
- * Two sheets of darkness (0..255): the finished strokes and the stroke being drawn. Inside a stroke
- * the darkest mark wins (going slowly does not darken); strokes over each other add up. What is
- * seen comes from comparing the darkness with the paper's tooth.
+ * Two sheets of darkness (0..255): what is finished and the pass being drawn. Inside a pass the
+ * darkest mark wins (going slowly does not darken); passes over each other add up, whether the pen
+ * was lifted in between or only went away and came back. What is seen comes from comparing the
+ * darkness with the paper's tooth.
  */
 public final class PencilEngine {
 	public static final int INK = 0xFF000000;
@@ -20,9 +21,15 @@ public final class PencilEngine {
 	private final float pxPerMm;
 	private final byte[] done;
 	private final byte[] live;
+	/** How far the stroke had come when it last touched each point: it tells a new pass from the same one. */
+	private final float[] touched;
+	private float way;
 	private Paper paper;
 	/** Black points only; otherwise the points have grey edges (for ordinary screens). */
 	private boolean mono = true;
+
+	/** Where the paper's grain begins. */
+	private int anchorX, anchorY;
 
 	private PencilSettings pen;
 	private int points;
@@ -38,6 +45,7 @@ public final class PencilEngine {
 		this.paper = paper;
 		done = new byte[width * height];
 		live = new byte[width * height];
+		touched = new float[width * height];
 	}
 
 	public void setPaper(Paper paper) {
@@ -46,6 +54,23 @@ public final class PencilEngine {
 
 	public void setMono(boolean mono) {
 		this.mono = mono;
+	}
+
+	/** The grain goes with the stroke: the same wherever on the sheet, or on a picture of its own, it is drawn. */
+	public void anchor(int x, int y) {
+		anchorX = x;
+		anchorY = y;
+	}
+
+	/** Takes away all ink of an area, between strokes. */
+	public void clear(Area a) {
+		for (int y = Math.max(0, a.top); y < Math.min(height, a.bottom); y++) {
+			int from = y * width + Math.max(0, a.left);
+			int to = y * width + Math.min(width, a.right);
+			if (to <= from) continue;
+			Arrays.fill(done, from, to, (byte) 0);
+			Arrays.fill(live, from, to, (byte) 0);
+		}
 	}
 
 	public void clear() {
@@ -59,6 +84,7 @@ public final class PencilEngine {
 		pen = settings;
 		points = 0;
 		left = 0;
+		way = 0;
 		strokeArea = new Area();
 	}
 
@@ -71,7 +97,7 @@ public final class PencilEngine {
 			pp = mp = pressure;
 			pt = mt = tilt;
 			pa = ma = azimuth;
-			mark(x, y, pressure, tilt, azimuth, dirty);
+			mark(x, y, pressure, tilt, azimuth, 0, dirty);
 		} else {
 			// Digitizers jump between pressure steps: ease towards the new value.
 			float p = pp + (pressure - pp) * 0.6f;
@@ -130,7 +156,7 @@ public final class PencilEngine {
 				int d = done[row + x] & 0xFF;
 				int s = live[row + x] & 0xFF;
 				if (s != 0) d = over(d, s);
-				out[k++] = d == 0 ? PAPER : color(d, paper.at(x, y));
+				out[k++] = d == 0 ? PAPER : color(d, paper.at(x - anchorX, y - anchorY));
 			}
 		}
 	}
@@ -167,10 +193,11 @@ public final class PencilEngine {
 				float v = 1 - u;
 				float cx = v * v * mx + 2 * v * u * px + u * u * x;
 				float cy = v * v * my + 2 * v * u * py + u * u * y;
-				mark(cx, cy, mp + (p - mp) * u, mt + (t - mt) * u, ma + turn(a - ma) * u, dirty);
+				mark(cx, cy, mp + (p - mp) * u, mt + (t - mt) * u, ma + turn(a - ma) * u, way + at, dirty);
 				at += step;
 			}
 			left = len - (at - step);
+			way += len;
 		}
 		mx = x;
 		my = y;
@@ -200,7 +227,7 @@ public final class PencilEngine {
 	}
 
 	/** One touch of the tip: an ellipse, long towards the pencil's body when it lies on its side. */
-	private void mark(float x, float y, float pressure, float tilt, float azimuth, Area dirty) {
+	private void mark(float x, float y, float pressure, float tilt, float azimuth, float at, Area dirty) {
 		float side = side(tilt);
 		float minor = tip(pressure, tilt) / 2;
 		float major = minor * (1 + side * pen.tilt * 9);
@@ -220,6 +247,8 @@ public final class PencilEngine {
 		// From here to the edge the mark fades; never less than a pixel, or thin lines get steps.
 		float fade = Math.max(1 / minor, 0.15f + 0.7f * Math.max(pen.softness, side));
 		fade = Math.min(1, fade);
+		// Away for more than the tip's width and a half: the pen comes back over its own line.
+		float away = at - Math.max(4, minor * 3);
 		for (int yy = t; yy < b; yy++) {
 			int row = yy * width;
 			float dy = yy + 0.5f - cy;
@@ -232,7 +261,12 @@ public final class PencilEngine {
 				float edge = (1 - (float) Math.sqrt(q)) / fade;
 				int d = (int) (edge >= 1 ? dark : dark * edge * (2 - edge));
 				int i = row + xx;
-				if (d > (live[i] & 0xFF)) live[i] = (byte) d;
+				int s = live[i] & 0xFF;
+				if (s != 0 && touched[i] < away) {
+					done[i] = (byte) over(done[i] & 0xFF, s);
+					live[i] = (byte) d;
+				} else if (d > s) live[i] = (byte) d;
+				touched[i] = at;
 			}
 		}
 		dirty.add(l, t, r, b);

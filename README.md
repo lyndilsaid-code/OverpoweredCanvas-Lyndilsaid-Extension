@@ -511,7 +511,9 @@ past the pen's range). **Width when you zoom**, in the pen's own panel on the dr
 or **Fixed on the paper** (zoom in and the line looks thicker; the pipette then sets that kept size). **Bookmarks**
 (bookmark button): a panel of named places and zooms kept in the canvas, in folders and subfolders that open like a file
 browser (a folder shows only what is in it, the arrow goes back, new bookmarks go into the open folder); tap to fly there,
-rename, move to a folder, move to the view of now, delete, sort. The zoom buttons step by a set amount
+rename, move to a folder, move to the view of now, delete, sort. Its second tab, **Contents**, lists the chapters of the
+note on three levels, each with its place and zoom: **+** adds the view of now, and with the lasso **Add to the contents** makes
+a chapter of a title written by hand; the arrows beside a line move it a level in or out. The zoom buttons step by a set amount
 (×1.6, ×2, ×4 or ×10, setting **Zoom button step**), so in and back out lands on the same zoom. The pen keeps its
 width on screen at every zoom, and ink drawn deep is stored at the size it was drawn (`inkScale`, `inkOffset`
 on the ink card), so it stays exact at any depth and shows on the board where it belongs. Cards made, moved or resized deep in the zoom are kept
@@ -549,6 +551,64 @@ and starts the new page with an editable copy of the card (text and look) and th
 tap and opens the new page, whose first card leads back (Pages module); a tap on a link card follows it, **Pages index**
 lists every page with its subpages, and a held finger can also put an **index card** there. The pin button makes a
 canvas always open straight in the paper, or the setting **Open every canvas in the Infinite paper** does it for all.
+
+**Notes on handwriting and sticky notes** (Lyndilsaid Extension, in the Infinite paper) — circle one or more
+handwritten words with the lasso and press **Add a note to this handwriting**: a thin ring stays around them (it
+can be turned off) with a small cloud on its corner. **Sticky note** in the bar, then a tap, puts a cloud anywhere;
+drag it to move it. A tap on a cloud opens the note in a window over the page: an infinite paper of its own, with the
+same pens and zoom and a choice of squares, lines or dots, and a **text** section (type, dictate or paste; bold, italic, headings,
+lists). The window can be made larger by its corner or fill the page; its arrow closes it and you are back at the same
+place and zoom. Hold a cloud (or right-click it) for the ring, the name and **Delete the note**.
+
+**Links between notes and their graph** (Lyndilsaid Extension) — in the Infinite paper hold a finger and choose **Link to another
+note here**, or circle handwriting with the lasso and press **Link this handwriting to another note**: choose the note (or type the
+name of a new one) and a sign stays there; a tap on it goes to that note. **Graph of notes** (command, and a button of the paper's
+bar) draws every note and canvas of the vault, flat or in three dimensions: full lines are links, dashed ones join a note to another whose title it says,
+even with no link. Tap a note for its connections and **Open**; show only what is around the current note, or find one by name.
+
+**Links to a place** (Lyndilsaid Extension) — in the Infinite paper hold a finger and choose **Copy a link to this place**, then hold it
+anywhere else, in the same note or in another one, and choose **Paste the link here**. Both ends get a sign, and each leads to the
+other's exact point and zoom, however deep (**one way only** leaves the far end alone). Handwriting circled with the lasso can carry the link: its bar shows a pin once a place is copied.
+Hold a sign to rename it, delete it, or **Arrive at the zoom I am at** instead of the one kept. Links to another note count in the graph of notes; those inside one note do not.
+
+**Sound while you write** (Lyndilsaid Extension, in the Infinite paper) — the **microphone** on the bar (or hold a finger, **Record sound
+here**) records while you go on writing; the sound is kept with the attachments and a small microphone on the paper plays it, with a bar to
+move in it and a faster speed. Lasso some handwriting written meanwhile and press **Hear what was said while writing this**: it plays from that
+moment. Hold the sign to delete it with its sound. On a tablet the app must stay in front while it records.
+
+**Layers in the Infinite paper** (Lyndilsaid Extension) — the board's layers hold there too: handwriting goes on the active layer, a hidden
+layer is not shown, and the pen, the eraser and the lasso leave a locked one alone. The three dots on a layer's row open its menu for a finger.
+
+**Words in handwriting** (Lyndilsaid Extension) — **Search the notes** (command, and a button of the paper's bar) looks in titles,
+cards, sticky notes, notes and in what the handwriting says, and flies to what it finds. The Boox app reads handwriting on the
+tablet itself, two languages at a time (each is downloaded once, then no internet is needed): when a sheet is closed, while nobody uses
+the tablet, at a chosen hour (with the app open) or all notes at once. Obsidian has no reader of handwriting: there the words the app read are
+found, and on any device you can circle handwriting and press **Write what this says**. **Words of this note** shows every line read, to
+correct it, and keeps more words that should lead to the note. The graph of notes uses these words too.
+**Tags**: circled handwriting takes tags of its own (**Tags of this handwriting**), and so does the whole note (**Tags of this
+note**, command and a button of the search). The search lists every tag to tap, the #tags written in cards and notes included;
+`#tag` shows every place that has it, and words after it are looked for only in the notes with that tag.
+
+**Neat handwriting** (Lyndilsaid Extension) — circle handwriting with the lasso and press **Neat handwriting** (or run
+**Neat handwriting: everything on this page**). **Straighten and align, in my hand** levels the lines, evens out the words
+and lines up their starts, keeping your own letters. **Turn into typed words** shows them in a font, each word where you wrote it:
+three hand-like fonts come with the plugin, and any font of the device can be named. Both are reversible at any time with **Back
+to my handwriting**, also after moving or resizing them. **Align the lines** sets them to the start, the center or the end, or at the same
+distance. **By itself as I write** does it a moment after you stop. In the Boox app, two taps of a finger on handwriting read it and turn
+its lines into typed words; on typed words (and in Obsidian, which cannot read handwriting and asks what the lines say) they open the same menu.
+
+**Formulas and tables from handwriting** (Lyndilsaid Extension) — in the same menu, **Turn into a formula** reads what you circled
+as a formula (fractions, roots, powers and indices, sums and integrals with their limits, accents, matrices) and shows it typeset in
+your font and color; two taps of a finger do it when the handwriting looks like a formula. **Turn into a table** makes a table with lines
+from words, numbers or formulas written in rows and columns, with or without lines drawn between them. Everything is read on the device,
+in Obsidian too, without internet. **Correct the formula** edits it as in LaTeX with a preview; **Back to my handwriting** undoes it.
+
+**Mind maps drawn by hand** (Lyndilsaid Extension, in the Infinite paper) — with **Mind map by hand** on in the paper's bar, a
+rectangle drawn round handwriting makes it a real card with the writing inside, still editable; an empty rectangle is an empty card
+to write in. A line or an arrow from one card to another becomes a connector (the card it reaches is the child), and an arrow with its head
+that ends on empty paper makes a new connected card there. Rectangles and arrows may be drawn in more than one stroke, at any zoom.
+The cards stay where you drew them and are those of any mind map: move them, fold them, lay them out when you want. Undo gives the drawn
+strokes back; with the button off, rectangles and arrows are plain drawings.
 
 **Schema mode** (Lyndilsaid Extension, in the Infinite paper) — give the cards a hierarchy by where they sit. The
 **Schema mode** button of the paper's bar opens the **schema bar** at the top of the paper. Drag a card onto another
@@ -853,6 +913,13 @@ too). Words can be highlighted and underlined inside, and with the arrows on an 
 one on the page or in another window, and back. Closed windows stay in the **list of windows** by page number, to open again
 or delete. They are saved with the book's highlights; the PDF is never changed.
 
+**Notes between the lines** (PDFs): the **note** button of the reader's bar, then a tap on the words, puts a note of your own
+after them, and the flowing text makes room for it. Write by hand with the drawing bar's pens or with the keyboard (Markdown),
+or both; the sheet grows with the writing. Its menu stands it in the text, beside it or closed in a small sign, under the
+paragraph or right after the words. On the printed page it is a small sign at the same words, which opens it there. The bar
+over a selection has the button too. Notes are kept in `<book>.notes.json` beside the book and follow it when it is renamed or
+moved; the PDF is never changed. Not in the small windows on the page, and not in EPUBs yet.
+
 **Windows from another PDF**: the pin on a window keeps it in every PDF you open, named by its book and page, and the button at
 the top of the list of windows brings one saved in another PDF. What is highlighted or underlined in it is saved in its own
 book. An arrow can join an underline in it to one on the page, either way: both books keep it, and at each end a sign names
@@ -1017,13 +1084,18 @@ Scribble on; a pinch right after writing still zooms), palm navigation and a dra
 move / scale / delete / lock strokes, recent colors, smoothing (at 0 a stroke goes through every position the pen sent, written fast too, without the steps of the screen's pixels, so tiny writing keeps its size and shape and stays clean when zoomed into), a size slider with an exact
 number box, and shape recognition (hold at the end of a stroke). The bottom bar stays in reach while you draw, and each undo takes back one stroke or one move. Every stroke is its own
 drawing; resize a drawing's card and its strokes scale with it. Marks drawn on a card stick to it: they move, copy and delete with the card (in the infinite map and the columns also when most of the stroke runs past the card's edge). A card written on keeps its lines of text as they are, so words stay under their marks when borders or styles change; if they had already moved, **Text under the handwriting** in the card's menu makes its lines longer or shorter until they fit.
-The drawing bar starts with **your pens** side by side (up to 10): one tap picks one up, a second tap on the pen in
+The drawing bar starts with **your pens** side by side (up to 16): one tap picks one up, a second tap on the pen in
 use (or holding any pen) opens **its own panel** with all that belongs to it, in parts: pen type (pen, fountain pen,
-ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing) and, on the Infinite paper, the width
+ballpoint, pencil, marker, highlighter), color, size, stroke (pressure, smoothing, opacity), line (solid, dashed, dotted) and, on the Infinite paper, the width
 when you zoom. What you change stays with that pen; **+** adds a copy of the pen in use. After the pens come the eraser
 (tap it again for whole/partial and its size), the lasso and **Lines and arrows**; panels close when you tap
 elsewhere. **More options** has the rest in three parts (strokes on the page, hand and fingers, this bar) and **Customize
 the bar**, which picks the buttons it shows (also every pen type, the colors and the size slider) and their order.
+The **ruler** button lays a ruler, a set square (30, 60 and 90 degrees) or a circle on the paper: a pen pressed by its edge
+draws along it, with the line's length shown. One finger moves it, two turn it (stopping at every 15 degrees) and make it
+longer; its own buttons do the same with the pen or the mouse. Its marks are centimeters at 100% and follow the zoom.
+**Measure and resize**, with strokes picked by the lasso, tells their width, height and the length of their lines, and gives
+them an exact size.
 Drawings picked with cards (the board's lasso, the selection box): **Strokes: color and thickness** in the selection's toolbar
 recolors their strokes or makes them thinner or thicker (×0.5 … ×2), in one undo step.
 Strokes picked with the lasso can be put into a card (**Put into a card**: a new card made
@@ -1231,6 +1303,9 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | ------------------------------------- | --------------------------------------------------------- |
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
+| (none: tap) | Infinite paper: the **microphone** on the bar records, a second tap stops; tap its sign to listen; lasso handwriting, then **Hear what was said while writing this** |
+| (none: tap) | Layers panel: the **three dots** on a layer open its menu, as a right-click does |
+| (none: press / tap) | Drawing: **Ruler** on the bar, then press the pen by its edge to draw along it; one finger moves it, two turn and stretch it, its buttons do the same |
 | Hold a tool (finger, pen or mouse)    | Every bar and menu: what the tool does, without running it |
 | H                                     | Highlight words in cards on/off (Esc leaves it)           |
 | ← / →, Page Up / Page Down            | Text pages as A4 sheets: previous / next sheet            |
@@ -1314,7 +1389,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; cards go from a map to a panel (and back) by dragging them, with the pen, a finger or the mouse; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. Notes between the lines have no key: the note button, then a tap on the words; the tick (or `Esc` while typing) closes a note. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of

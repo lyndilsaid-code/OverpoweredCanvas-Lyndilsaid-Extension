@@ -23,6 +23,12 @@ public class PencilEngineTest {
 		return out;
 	}
 
+	private static Area whole() {
+		Area a = new Area();
+		a.add(0, 0, W, H);
+		return a;
+	}
+
 	private static Stroke scribble(long seed, PencilSettings s) {
 		Random r = new Random(seed);
 		Stroke k = new Stroke(s, false);
@@ -104,6 +110,77 @@ public class PencilEngineTest {
 		assertTrue(light > 0 && light * 1.5 < middle && middle * 1.3 < heavy);
 		s.pressureDark = 0;
 		assertTrue(blackness(0.2f, s) == blackness(1, s));
+	}
+
+	/** Black points between x 150 and 250 of a line drawn `passes` times, without lifting the pen or with. */
+	private static int passes(int passes, boolean lift, float step) {
+		PencilEngine e = engine();
+		Stroke k = new Stroke(new PencilSettings(), false);
+		for (int n = 0; n < passes; n++) {
+			if (lift && n > 0) {
+				e.draw(k);
+				k = new Stroke(new PencilSettings(), false);
+			}
+			for (float x = 0; x <= 300; x += step) k.add(50 + (n % 2 == 0 ? x : 300 - x), 200, 0.4f, 0, 0);
+		}
+		e.draw(k);
+		int n = 0;
+		int[] out = page(e);
+		for (int y = 0; y < H; y++) for (int x = 150; x < 250; x++) if (out[y * W + x] == PencilEngine.INK) n++;
+		return n;
+	}
+
+	/** Going back over a line darkens it as much as lifting the pen and drawing it again. */
+	@Test
+	public void goingBackOverTheLineDarkensIt() {
+		int one = passes(1, false, 6);
+		int two = passes(2, false, 6);
+		int three = passes(3, false, 6);
+		assertTrue(one * 1.2 < two && two < three);
+		assertTrue(Math.abs(two - passes(2, true, 6)) <= two * 0.03);
+	}
+
+	/** Only coming back darkens: not going slowly, nor a hand that trembles on the spot. */
+	@Test
+	public void goingSlowlyDoesNotDarken() {
+		int fast = passes(1, false, 10);
+		assertTrue(Math.abs(fast - passes(1, false, 0.5f)) <= fast * 0.03);
+		PencilEngine e = engine();
+		Stroke k = new Stroke(new PencilSettings(), false);
+		k.add(200, 200, 0.4f, 0, 0);
+		e.draw(k);
+		int still = 0;
+		for (int c : page(e)) if (c == PencilEngine.INK) still++;
+		for (int i = 0; i < 200; i++) k.add(200 + (i % 2) * 0.6f, 200, 0.4f, 0, 0);
+		PencilEngine t = engine();
+		t.draw(k);
+		int trembling = 0;
+		for (int c : page(t)) if (c == PencilEngine.INK) trembling++;
+		assertTrue(still + " " + trembling, trembling <= still * 1.3 + 4);
+	}
+
+	/** The page's picture of a stroke, made elsewhere and smaller, has the very points drawn live. */
+	@Test
+	public void theSameStrokeElsewhereHasTheSameGrain() {
+		Stroke s = scribble(3, new PencilSettings());
+		PencilEngine live = engine();
+		int ox = Math.round(s.get(0, 0));
+		int oy = Math.round(s.get(0, 1));
+		live.anchor(ox, oy);
+		live.draw(s);
+		int[] a = page(live);
+		Stroke moved = new Stroke(new PencilSettings(), false);
+		for (int i = 0; i < s.size(); i++) moved.add(s.get(i, 0) + 128, s.get(i, 1) + 64, s.get(i, 2), s.get(i, 3), s.get(i, 4));
+		PencilEngine other = new PencilEngine(W + 256, H + 128, 9, new Paper(0.5f, 1));
+		other.anchor(ox + 128, oy + 64);
+		other.draw(moved);
+		int[] b = new int[W * H];
+		other.render(128, 64, 128 + W, 64 + H, b);
+		int different = 0;
+		for (int i = 0; i < a.length; i++) if (a[i] != b[i]) different++;
+		assertTrue("" + different, different <= 20);
+		live.clear(whole());
+		for (int c : page(live)) assertTrue(c == PencilEngine.PAPER);
 	}
 
 	@Test

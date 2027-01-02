@@ -92,6 +92,9 @@ body.opc-mod-grid-pages .opc-gp-ink {
 body.theme-dark.opc-mod-grid-pages .opc-gp-ink .is-default-ink {
 	fill: #e8e8e8;
 }
+body.theme-dark.opc-mod-grid-pages .opc-gp-ink .opc-ink-typed.is-default-ink polyline {
+	stroke: #e8e8e8;
+}
 body.opc-mod-grid-pages .canvas-node.opc-page-hidden {
 	display: none;
 }

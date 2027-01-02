@@ -15,7 +15,9 @@ import type { Stroke } from "../../data/schema";
 import { stepAlpha, strokeGrain } from "../../geometry/grain";
 import { strokeOutline, unpack } from "../../geometry/ink";
 import { inkColor } from "../../geometry/ink-color";
+import { inkHost } from "../drawing/api";
 import { fillGrain } from "../drawing/grain";
+import { paintTyped, typedBox } from "../drawing/typed";
 import type { Frame } from "../drawing/carriers";
 import { convertAxis } from "../../geometry/frames";
 
@@ -39,6 +41,9 @@ export interface PaperCarrier {
 	/** The carrier card's box on the board (it holds all its strokes). */
 	box: { x: number; y: number; width: number; height: number };
 	zIndex: number;
+	/** As for a card (below). */
+	layer?: number;
+	fixed?: boolean;
 	/**
 	 * Ink stored in a frame above the camera's: its frame there, and the camera's frame. A stroke
 	 * placed point by point is converted from there point by point, so its edge stays exact at any
@@ -61,6 +66,9 @@ export interface PaperCard {
 	label: string;
 	group: boolean;
 	zIndex: number;
+	/** Its layer (0: the bottom one), when the canvas has more; `fixed`: that layer is locked. */
+	layer?: number;
+	fixed?: boolean;
 	/** A link to another page (Pages): marked, and a tap follows it. */
 	link?: boolean;
 	/** A text card's whole text (as read: marks and link targets taken out), wrapped to the card. */
@@ -215,7 +223,13 @@ const geoms = new WeakMap<Stroke, Geom>();
 export function strokeGeom(s: Stroke): Geom {
 	let g = geoms.get(s);
 	if (g) return g;
-	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform);
+	if (s.typed) {
+		const b = typedBox(s);
+		g = { outline: new Float64Array(0), minX: b.x0, minY: b.y0, maxX: b.x1, maxY: b.y1, path: null };
+		geoms.set(s, g);
+		return g;
+	}
+	const outline = strokeOutline(unpack(s.pts, s.tilt), s.tool, s.size, s.smoothing, s.uniform, s.dash);
 	const flat = new Float64Array(outline.length * 2);
 	let minX = Infinity;
 	let minY = Infinity;
@@ -294,6 +308,8 @@ export interface DrawPart {
 	skip?: ReadonlySet<string>;
 	/** Ink shows around the sheets too (the paper without limits around them). */
 	free?: boolean;
+	/** Without sheets: a ruling all over the paper, its step kept readable at every zoom. */
+	ground?: SheetPattern;
 }
 
 export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr: number, cam: PaperCamera, cards: PaperCard[], carriers: PaperCarrier[], theme: PaperTheme, sheets: PaperSheet[] = [], pattern?: SheetPattern, ruling: Ruling = {}, edges: PaperEdge[] = [], only: DrawPart = {}): DrawStats {
@@ -355,6 +371,15 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					g.globalAlpha = 1;
 				}
 			});
+		} else if (only.ground) {
+			// Five times finer or coarser as the zoom goes on, so there are always lines to write on.
+			const unit = (ruling.gap ?? 5) * MM;
+			const k = 5 ** Math.ceil(Math.log(15 / (unit * z)) / Math.log(5));
+			const stepX = unit * k;
+			const stepY = only.ground === "lines" ? stepX * 1.5 : stepX;
+			const x = (Math.floor((cam.cx - w / 2 / z) / stepX) - 1) * stepX;
+			const y = (Math.floor((cam.cy - h / 2 / z) / stepY) - 1) * stepY;
+			drawRuling(g, only.ground, { ...ruling, color: ruling.color ?? (theme.dark ? "#4a4a4a" : "#c0c0c0"), gap: (ruling.gap ?? 5) * k }, { x, y, width: w / z + 3 * stepX, height: h / z + 3 * stepY }, 0, 0, w, h, sx, sy, z, theme);
 		}
 
 		// Cards first (ink lies over them, as on the board). Shapes are cut to just around the view:
@@ -521,6 +546,13 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 					continue;
 				}
 				stats.strokes++;
+				if (s.typed) {
+					// Placed by its own corner: the numbers stay small however deep the zoom is.
+					g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * x0, dpr * y0);
+					g.translate(-geo.minX, -geo.minY);
+					paintTyped(g, s);
+					continue;
+				}
 				if (size > PRECISE_PX || Math.abs(ox) > PRECISE_PX || Math.abs(oy) > PRECISE_PX) {
 					stats.precise++;
 					g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -537,14 +569,15 @@ export function drawPaper(g: CanvasRenderingContext2D, w: number, h: number, dpr
 				}
 				if (s.grain) {
 					g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
-					fillGrain(g, s, theme.dark, dpr * sk);
+					if (!inkHost.paintPencil?.(g, s, inkColor(s.color, theme.dark), dpr * sk)) fillGrain(g, s, theme.dark, dpr * sk);
 					continue;
 				}
+				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
+				if (inkHost.paintPencil?.(g, s, inkColor(s.color, theme.dark), dpr * sk)) continue;
 				if (!geo.path) {
 					geo.path = new Path2D();
 					tracePath(geo.path, geo.outline, same);
 				}
-				g.setTransform(dpr * sk, 0, 0, dpr * sk, dpr * ox, dpr * oy);
 				g.fill(geo.path, "nonzero");
 			}
 			if (c.clip) g.restore();

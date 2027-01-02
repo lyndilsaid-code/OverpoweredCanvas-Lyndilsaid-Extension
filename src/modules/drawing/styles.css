@@ -35,7 +35,7 @@ body.opc-mod-drawing .canvas-node > svg.opc-ink {
 	overflow: visible;
 	pointer-events: none;
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text) {
 	pointer-events: visiblePainted;
 	cursor: pointer;
 }
@@ -45,16 +45,19 @@ body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-highlighter {
 body.theme-dark.opc-mod-drawing .canvas-node > svg.opc-ink path.is-highlighter {
 	mix-blend-mode: screen;
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-selected {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text).is-selected {
 	filter: drop-shadow(0 0 1.5px var(--color-accent)) drop-shadow(0 0 1.5px var(--color-accent));
 }
-body.opc-mod-drawing .canvas-node > svg.opc-ink path.is-locked {
+body.opc-mod-drawing .canvas-node > svg.opc-ink :is(path, text).is-locked {
 	cursor: not-allowed;
 }
 
 /* The default near-black ink reads as near-white in dark themes, like ink on a dark board. */
-body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview) path[fill="#1e1e1e"] {
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) :is(path, text, g)[fill="#1e1e1e"] {
 	fill: #e8e8e8;
+}
+body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-columns-ink) .opc-ink-typed [stroke="#1e1e1e"] {
+	stroke: #e8e8e8;
 }
 body.theme-dark.opc-mod-drawing svg.opc-ink-preview [stroke="#1e1e1e"] {
 	stroke: #e8e8e8;
@@ -513,4 +516,85 @@ body.theme-dark.opc-mod-drawing :is(svg.opc-ink, svg.opc-ink-preview, svg.opc-co
 /* A card written on keeps its lines of text as wide as they were then (ink-text.ts). */
 body.opc-mod-drawing .canvas-node[data-opc-ink-text] .markdown-embed-content > .markdown-preview-view > .markdown-preview-sizer {
 	width: var(--opc-ink-text);
+}
+.opc-ink-typed {
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+/* The ruler on the paper: over the ink, under the bars. */
+body.opc-mod-drawing .opc-ruler {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 0;
+	height: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-normal);
+	pointer-events: none;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+body.opc-mod-drawing .opc-ruler-body {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 1px;
+	height: 1px;
+	overflow: visible;
+}
+body.opc-mod-drawing .opc-ruler-shape {
+	fill: color-mix(in srgb, var(--background-primary) 82%, transparent);
+	stroke: currentColor;
+	stroke-width: 1.5;
+	pointer-events: all;
+	touch-action: none;
+	cursor: move;
+}
+body.opc-mod-drawing .opc-ruler-marks {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1;
+	pointer-events: none;
+}
+body.opc-mod-drawing .opc-ruler-number {
+	fill: currentColor;
+	font-size: 10px;
+	text-anchor: middle;
+	pointer-events: none;
+}
+body.opc-mod-drawing .opc-ruler-tools {
+	position: relative;
+	display: flex;
+	flex: none;
+}
+body.opc-mod-drawing .opc-ruler-tools > button {
+	width: 32px;
+	height: 30px;
+	padding: 0;
+	pointer-events: auto;
+	box-shadow: none;
+	background: none;
+}
+body.opc-mod-drawing .opc-ruler-readout {
+	position: relative;
+	flex: none;
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	line-height: 1.1;
+}
+body.opc-mod-drawing .opc-ruler[data-kind="ruler"] {
+	flex-direction: row;
+	gap: var(--size-4-2);
+}
+body.opc-mod-drawing .opc-ruler-readout.is-measure {
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-drawing .opc-ink-measure input[type="number"] {
+	width: 7em;
 }

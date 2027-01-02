@@ -741,7 +741,9 @@ export class BoardView extends FileView {
 	readonly canvas: Board;
 	/** The file did not take the note (told to the user by the app). */
 	onSaveFailed: () => void = () => {};
-	private readonly later = debounce(() => this.save(), 800, true);
+	/** A sheet was opened in it, in a panel. */
+	onLoaded: () => void = () => {};
+	private readonly later = debounce(() => this.save(), 1500, true);
 	private broken = false;
 	constructor(leaf: WorkspaceLeaf) {
 		super(leaf);
@@ -766,6 +768,8 @@ export class BoardView extends FileView {
 	/** Opens a note; throws when it is not one, and then nothing of it is ever written. */
 	openFile(file: AppFile): void {
 		this.save();
+		// Open in another panel, with strokes not written yet.
+		for (const b of BoardView.open) if (b !== this && b.file === file) void b.save();
 		const text = files.read(file);
 		this.broken = true;
 		this.file = file;
@@ -773,6 +777,39 @@ export class BoardView extends FileView {
 		this.broken = false;
 		this.saved = this.getViewData();
 	}
+	override onLoadFile(file: AppFile): Promise<void> {
+		this.openFile(file);
+		this.onLoaded();
+		return Promise.resolve();
+	}
+	override onUnloadFile(): Promise<void> {
+		this.leave();
+		return Promise.resolve();
+	}
+	override onResize(): void {
+		this.canvas.onResize();
+	}
+	override onload(): void {
+		BoardView.open.add(this);
+		// Another one is written in now: nothing of this one waits.
+		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => leaf !== this.leaf && void this.save()));
+		// The same sheet can be open beside itself: what is drawn in one shows in the other.
+		this.registerEvent(
+			this.app.vault.on("modify", (file, from) => {
+				if (file !== this.file || from === this || this.broken) return;
+				const text = files.read(this.file!);
+				if (text === this.saved) return;
+				this.later.cancel();
+				this.setViewData(text, false);
+				this.saved = this.getViewData();
+			}),
+		);
+	}
+	override onunload(): void {
+		BoardView.open.delete(this);
+	}
+	/** Every one on screen. */
+	static readonly open = new Set<BoardView>();
 	private saved = "";
 	requestSave(): void {
 		this.later();
@@ -785,6 +822,7 @@ export class BoardView extends FileView {
 		try {
 			files.write(this.file, text);
 			this.saved = text;
+			this.app.vault.trigger("modify", this.file, this);
 		} catch {
 			this.onSaveFailed();
 		}

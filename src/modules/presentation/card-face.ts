@@ -7,6 +7,7 @@ import { nodeText } from "../canvas-markdown/structure";
 import { borderCss, colorAt, darkFill, withFillOpacity } from "../node-borders";
 import { GrainSvg } from "../drawing/grain";
 import { strokeD } from "../drawing/render";
+import { typedSvg } from "../drawing/typed";
 import { carrierFrame } from "../drawing/carriers";
 import { familyCss } from "../text-align/fonts";
 import { clampRect, isFull } from "../image-crop/crop";
@@ -318,6 +319,10 @@ export class CardFaces {
 			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) {
 				if (s.grain) {
 					new GrainSvg(g).stroke(s);
+					continue;
+				}
+				if (s.typed) {
+					g.appendChild(typedSvg(g.ownerDocument, s));
 					continue;
 				}
 				const path = g.createSvg("path");

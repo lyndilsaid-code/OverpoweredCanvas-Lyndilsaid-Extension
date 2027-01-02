@@ -3,13 +3,14 @@ package com.lyndilsaid.matita;
 /** All the texts on screen, in one place (this test app is only in Italian). */
 final class Texts {
 	static final String[] MODES = { "Modo 1: nostra", "Modo 2: Boox", "Modo 3: mista" };
-	static final String[] SCREENS = { "Schermo A", "Schermo B", "Schermo C", "Schermo D", "Schermo E", "Schermo F", "Schermo G" };
+	static final String[] SCREENS = { "Diretta", "Nuovo", "Vecchio" };
 	static final String PENCIL = "Matita";
 	static final String UNDO = "Annulla";
 	static final String REDRAW = "Ridisegna";
 	static final String CLEAR = "Pulisci";
 	static final String INFO = "Info";
 	static final String CLOSE = "Chiudi";
+	static final String SHARE = "Condividi il log";
 	static final String RESET = "Valori iniziali";
 	static final String POINTS_ON = "Puntini neri";
 	static final String POINTS_OFF = "Sfumature di grigio";

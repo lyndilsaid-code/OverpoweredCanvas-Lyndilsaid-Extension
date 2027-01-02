@@ -17,6 +17,7 @@ import type { ModuleContext } from "../../core/module";
 import { grainShades } from "./grain";
 import { strokeD } from "./render";
 import { carrierFrame } from "./carriers";
+import { typedMarkup } from "./typed";
 import { unpack } from "../../geometry/ink";
 import { TUTORIAL_KEY } from "../../tutorials/runner";
 
@@ -181,6 +182,7 @@ export function drawingSvg(drawings: { id: string; x: number; y: number; width: 
 		.map((d) => {
 			const paths = d.strokes
 				.map((s) => {
+					if (s.typed) return typedMarkup(s);
 					if (s.grain) return grainShades(s);
 					const opacity = s.opacity ?? (s.tool === "highlighter" ? 0.35 : s.tool === "pencil" ? 0.85 : 1);
 					return `<path d="${esc(strokeD(s))}" fill="${esc(s.color)}"${opacity < 1 ? ` fill-opacity="${opacity}"` : ""}/>`;

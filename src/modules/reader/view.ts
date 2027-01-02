@@ -23,6 +23,8 @@ import { SIDECAR_SUFFIX, type Highlight, type HighlightStore, type Reference, ty
 import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, selectionUnion, selectionsOverlap, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
 import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
+import type { BookNotes } from "./book-notes";
+import { NoteLayer } from "./note-layer";
 import type { Books } from "./books";
 import { LeafSurface, openInTab, type SavedView } from "./leaf-surface";
 import { PageWindows, sanitizeWindows, type PageWindow } from "./page-windows";
@@ -38,7 +40,7 @@ import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
 export const READER_VIEW = "opc-reader";
 
 /** What a press on the book does: read (select, hold to drag), a window on a part of the page, an area or a picture, the lasso, the highlighter, arrows. */
-type Mode = "read" | "window" | "area" | "lasso" | "mark" | "under" | "arrow";
+type Mode = "read" | "window" | "area" | "lasso" | "mark" | "under" | "arrow" | "note";
 
 /** What Undo takes back: a highlight (or the color it had), arrows (with the mother each child had), or all as it was in some books. */
 type Made = { store: HighlightStore; id: string; color?: string } | { store: HighlightStore; arrows: { id: string; parent: string | null }[] } | { back: { store: HighlightStore; list: Highlight[] }[]; nest?: { store: HighlightStore; id: string } };
@@ -79,6 +81,7 @@ export interface ReaderHost {
 	ctx: ModuleContext<ReaderSettings>;
 	refs: References;
 	books: Books;
+	notes: BookNotes;
 	/** A place in a book, in its own tab. */
 	openPlace(book: TFile, subpath: string): void;
 	openLibrary(leaf: WorkspaceLeaf, folder?: string): void;
@@ -299,6 +302,8 @@ export class ReaderView extends FileView {
 			return;
 		}
 		if (this.surface !== surface) return;
+		if (surface instanceof PdfSurface) await this.openNotes(file, surface);
+		if (this.surface !== surface) return;
 		this.attachPointer(surface);
 		this.attachDropTarget(surface, this.cleanups);
 		const pos = this.loadPosition();
@@ -321,6 +326,15 @@ export class ReaderView extends FileView {
 		this.cleanups.push(() => document.removeEventListener("selectionchange", onSel));
 	}
 
+	/** The notes between its lines. */
+	private notes: NoteLayer | null = null;
+	private async openNotes(file: TFile, surface: PdfSurface): Promise<void> {
+		const store = await this.host.notes.use(file);
+		// Closed meanwhile.
+		if (this.surface !== surface) return this.host.notes.leave(store);
+		this.notes = new NoteLayer({ app: this.app, view: this, t: this.ctx.t, dark: () => surface.isDark() }, store, surface);
+	}
+
 	private offBar: (() => void) | undefined;
 
 	override async onUnloadFile(_file: TFile): Promise<void> {
@@ -337,6 +351,8 @@ export class ReaderView extends FileView {
 		window.clearTimeout(this.selTimer);
 		window.clearTimeout(this.posTimer);
 		window.clearTimeout(this.refsTimer);
+		if (this.notes) this.host.notes.leave((this.notes.destroy(), this.notes.store));
+		this.notes = null;
 		this.surface?.destroy();
 		this.surface = null;
 		window.clearTimeout(this.sweepTimer);
@@ -448,6 +464,8 @@ export class ReaderView extends FileView {
 				});
 			}
 		}
+		// Notes between the lines: a tap on the words opens one after them (2 Jan).
+		if (s instanceof PdfSurface) this.button(bar, "message-square-plus", this.t("reader.note"), () => this.setMode(this.mode === "note" ? "read" : "note"), this.mode === "note").addClass("opc-reader-note-button");
 		const undo = this.button(bar, "undo-2", this.t("reader.undoHighlight"), () => this.undoHighlight());
 		undo.addClass("opc-reader-undo");
 		undo.toggleClass("is-disabled", !this.made.length);
@@ -681,6 +699,7 @@ export class ReaderView extends FileView {
 		if (next.pdfDark !== prev.pdfDark && this.surface instanceof PdfSurface) {
 			for (const s of this.surfaces()) if (s instanceof PdfSurface) s.setDark(next.pdfDark);
 			this.renderBar();
+			this.notes?.redraw();
 		}
 	}
 
@@ -1352,6 +1371,16 @@ export class ReaderView extends FileView {
 			bar.hide();
 		});
 		hold(copy);
+		if (s === this.surface && s instanceof PdfSurface && this.notes) {
+			const n = this.button(bar, "message-square-plus", this.t("reader.note.here"), () => {
+				const spot = s.noteSpotOfSelection();
+				document.getSelection()?.removeAllRanges();
+				bar.hide();
+				this.notes?.add(spot);
+			});
+			n.addClass("opc-reader-note-here");
+			hold(n);
+		}
 		if (drawerHost.available) {
 			const d = this.button(bar, "archive", this.t("reader.toDrawer"), () => {
 				const now = s.selection() ?? place;
@@ -1581,7 +1610,7 @@ export class ReaderView extends FileView {
 		// A finger with a tool on scrolls (attachPinch); only the pen and the mouse draw.
 		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") {
 			// (A tap opens a window there.)
-			if (this.mode === "window" && !this.press) this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, windowTap: true };
+			if ((this.mode === "window" || this.mode === "note") && !this.press) this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, windowTap: true };
 			return;
 		}
 		this.endPress();
@@ -1602,6 +1631,11 @@ export class ReaderView extends FileView {
 			const start = this.caretIn(e.clientX, e.clientY);
 			logTrace("reader: highlighter down", e.pointerType, `${Math.round(e.clientX)},${Math.round(e.clientY)}`, s instanceof PdfSurface ? s.describe(start) : start ? "text" : "none");
 			this.press = { ...base, key: null, mark: { start, on: key } };
+			return;
+		}
+		if (this.mode === "note") {
+			e.preventDefault();
+			this.press = { ...base, key: null, windowTap: true };
 			return;
 		}
 		if (this.mode === "area" || this.mode === "window") {
@@ -1728,6 +1762,11 @@ export class ReaderView extends FileView {
 			const r = p.area?.getBoundingClientRect();
 			this.endPress();
 			const { clientX: x, clientY: y } = e;
+			if (this.mode === "note") {
+				const spot = this.act === this.surface && this.surface instanceof PdfSurface ? this.surface.noteSpot(x, y) : null;
+				if (spot) this.setMode("read");
+				return this.notes?.add(spot);
+			}
 			if (r && r.width > 20 && r.height > 20) this.openWindow(r);
 			else this.openWindow({ left: x - 170, right: x + 170, top: y - 90, bottom: y + 90 });
 			return;

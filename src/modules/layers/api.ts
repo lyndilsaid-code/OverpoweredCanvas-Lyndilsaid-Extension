@@ -16,6 +16,12 @@ export interface LayersApi {
 	 * (0: at once). Null puts the saved visibility back.
 	 */
 	present(canvas: CanvasLike, hidden: ReadonlyMap<string, boolean> | null, fadeMs: number): void;
+	/** The id of the layer new items go to. */
+	active(canvas: CanvasLike): string;
+	/** How high a card's layer is: 0 is the bottom one. */
+	depthOf(node: CanvasNodeLike): number;
+	/** Its layer is locked or hidden: it can't be picked, moved or changed. */
+	blocked(node: CanvasNodeLike): boolean;
 	/** True while `present` overrides the visibility of this canvas. */
 	presenting(canvas: CanvasLike): boolean;
 }

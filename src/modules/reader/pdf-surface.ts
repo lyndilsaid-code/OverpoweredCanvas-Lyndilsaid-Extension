@@ -7,6 +7,7 @@ import { logTrace } from "../../core/log";
  */
 import { loadPdfJs, type App, type TFile } from "obsidian";
 import { pickNearSpan, snapToWords, textRects } from "./text-rects";
+import { itemOf, type BookNote } from "./book-notes";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { bodySize, titleKey, type FlowItem } from "./reflow";
@@ -69,6 +70,8 @@ interface PageView {
 	task: { cancel(): void } | null;
 	/** Highlights drawn on it: key and box in page px. */
 	boxes: { key: string; x: number; y: number; w: number; h: number }[];
+	/** Notes between the lines that are on it now. */
+	notes: HTMLElement[];
 	/** Flowing: what of the printed page its text may not show. */
 	loss?: FlowLoss;
 	/** As flowing text: its figures, and how tall it was when last drawn. */
@@ -264,7 +267,7 @@ export class PdfSurface implements Surface {
 			const textEl = el.createDiv({ cls: "opc-pdf-text" });
 			textEl.addEventListener("pointerdown", () => textEl.addClass("is-selecting"));
 			const hlEl = el.createDiv({ cls: "opc-reader-hl-layer" });
-			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, turn: 0, old: null, task: null, boxes: [], figures: [], tall: 0 });
+			this.pages.push({ n, el, textEl, hlEl, canvas: null, pictures: null, viewport: null, items: null, spans: [], drawn: false, drawing: null, turn: 0, old: null, task: null, boxes: [], notes: [], figures: [], tall: 0 });
 		}
 		this.near = this.win ? this.pages.slice(Math.max(0, at - 2), at + 1) : this.pages;
 		this.observer = new IntersectionObserver((entries) => {
@@ -599,6 +602,8 @@ export class PdfSurface implements Surface {
 		this.forget(p.old);
 		p.old = null;
 		p.drawn = true;
+		this.putNotes(p);
+		p.tall = p.el.offsetHeight;
 		if (this.anchoring) this.holdWord();
 		else if (above) this.el.scrollTop += p.tall - before;
 		this.drawHighlights(p);
@@ -609,6 +614,128 @@ export class PdfSurface implements Surface {
 			this.drawHighlights(p);
 		}
 		this.keepFew(p);
+	}
+
+	// ---------- notes between the lines (2 Jan) ----------
+
+	/** Gives the notes of a page, each with its element, in the order of the text. */
+	noteSource: ((page: number) => { note: BookNote; el: HTMLElement; open: boolean }[]) | null = null;
+	private noteSizes: ResizeObserver | null = null;
+	private grown = new Set<PageView>();
+	private growFrame = 0;
+
+	/** The notes of these pages (all those drawn) put where they belong, and the marks round them drawn again. */
+	showNotes(only?: number): void {
+		for (const p of this.pages) {
+			if (!p.drawn || (only && p.n !== only)) continue;
+			this.putNotes(p);
+			this.noteGrew(p);
+		}
+	}
+
+	private putNotes(p: PageView): void {
+		const list = this.noteSource?.(p.n) ?? [];
+		const now = new Set(list.map((n) => n.el));
+		for (const el of p.notes) if (!now.has(el)) el.remove();
+		p.notes = list.map((n) => n.el);
+		if (!list.length) return;
+		this.noteSizes ??= new ResizeObserver((seen) => {
+			for (const s of seen) {
+				const q = this.pages.find((x) => x.notes.includes(s.target as HTMLElement));
+				if (q) this.noteGrew(q);
+			}
+		});
+		const words = (p.items ?? []).map((it) => it.str ?? "");
+		const last = new Map<Element, Element>();
+		for (const { note, el, open } of list) {
+			this.noteSizes.observe(el);
+			const i = itemOf(words, note);
+			el.toggleClass("is-printed", !this.flow);
+			if (!this.flow) {
+				const b = i >= 0 && p.viewport ? this.itemBox(p, i) : { x: 0, y: 0, w: 0, h: 20 };
+				const k = p.el.offsetWidth / Math.max(1, p.viewport?.width ?? p.el.offsetWidth);
+				const x = Math.max(2, Math.min(p.el.offsetWidth - 28, (b.x + b.w) * k + 4));
+				el.style.left = `${open ? 8 : x}px`;
+				el.style.top = `${Math.max(0, open ? (b.y + b.h) * k + 4 : (b.y + b.h / 2) * k - 12)}px`;
+				if (el.parentElement !== p.el) p.el.appendChild(el);
+				continue;
+			}
+			el.style.left = el.style.top = "";
+			const span = i >= 0 ? p.spans[i] : undefined;
+			const block = span?.closest(".opc-flow-text, .opc-flow-title, .opc-flow-figure, .opc-flow-edge") ?? null;
+			if (!span || !block) {
+				if (el.parentElement !== p.textEl) p.textEl.appendChild(el);
+				continue;
+			}
+			// Beside: before the words, so that they go round it.
+			const cut = !!note.cut && !block.hasClass("opc-flow-figure");
+			if (note.place === "side" && !cut) {
+				if (block.previousElementSibling !== el) block.before(el);
+				continue;
+			}
+			const ref = cut ? span : block;
+			const after = last.get(ref) ?? ref;
+			if (after.nextElementSibling !== el || after.nextSibling !== el) after.after(el);
+			last.set(ref, el);
+		}
+	}
+
+	/** A note made the page longer or shorter: once a frame, its height and marks are put right. */
+	private noteGrew(p: PageView): void {
+		this.grown.add(p);
+		this.growFrame ||= window.requestAnimationFrame(() => {
+			this.growFrame = 0;
+			if (this.destroyed) return;
+			for (const q of this.grown) {
+				if (!q.drawn) continue;
+				if (this.flow) {
+					const was = q.tall;
+					q.tall = q.el.offsetHeight;
+					if (q.el.offsetTop + was <= this.el.scrollTop + 1) this.el.scrollTop += q.tall - was;
+				}
+				this.drawHighlights(q);
+			}
+			this.grown.clear();
+		});
+	}
+
+	/** Where a note put at a screen point goes: after the words there. */
+	noteSpot(x: number, y: number): { page: number; item: number; words: string } | null {
+		const at = this.placeOf(this.caretNear(x, y));
+		if (at) return this.noteAfter(at.n, at.i);
+		// A page without words (a scan): under the page.
+		const p = this.pages.find((q) => {
+			const r = q.el.getBoundingClientRect();
+			return q.drawn && !q.spans.length && y >= r.top && y <= r.bottom;
+		});
+		return p ? { page: p.n, item: 0, words: "" } : null;
+	}
+
+	/** After the last word selected. */
+	noteSpotOfSelection(): { page: number; item: number; words: string } | null {
+		const sel = document.getSelection();
+		if (!sel?.rangeCount) return null;
+		const { endContainer: node, endOffset: offset } = sel.getRangeAt(0);
+		const at = this.placeOf({ node, offset });
+		return at ? this.noteAfter(at.n, at.c === 0 ? Math.max(0, at.i - 1) : at.i) : null;
+	}
+
+	/** After an item of a page. */
+	noteAfter(page: number, item: number): { page: number; item: number; words: string } {
+		return { page, item, words: this.pages[page - 1]?.items?.[item]?.str ?? "" };
+	}
+
+	/** Brings a note into sight, even on a page not drawn yet. */
+	async goToNote(page: number, el: HTMLElement, near = false): Promise<void> {
+		const p = this.pages[page - 1];
+		if (!p) return;
+		if (!el.isConnected) {
+			this.goToPage(page);
+			await this.draw(p);
+		}
+		// (Once its sheet has its height.)
+		if (near) for (let i = 0; i < 2; i++) await new Promise((r) => window.requestAnimationFrame(r));
+		el.scrollIntoView({ block: near ? "nearest" : "center" });
 	}
 
 	/** Says on the page what it may not show, with the way to the printed one (at the same word). */
@@ -783,6 +910,11 @@ export class PdfSurface implements Surface {
 		this.relayout();
 	}
 
+	/** Is the paper dark (notes written on it show the same colors)? */
+	isDark(): boolean {
+		return this.dark || (this.flow !== null && document.body.hasClass("theme-dark"));
+	}
+
 	/** Dark pages on or off (pages are drawn again). */
 	setDark(dark: boolean): void {
 		if (dark === this.dark) return;
@@ -809,6 +941,8 @@ export class PdfSurface implements Surface {
 		this.forget(p.pictures);
 		p.canvas = null;
 		p.pictures = null;
+		for (const el of p.notes) el.remove();
+		p.notes = [];
 		p.textEl.empty();
 		p.hlEl.empty();
 		p.textEl.removeClass("is-flow");
@@ -890,6 +1024,7 @@ export class PdfSurface implements Surface {
 			p.items = content.items.filter((i) => typeof i.str === "string");
 			this.buildText(p, content.styles);
 			p.drawn = true;
+			this.putNotes(p);
 			this.drawHighlights(p);
 			this.keepFew(p);
 		})()
@@ -1504,6 +1639,8 @@ export class PdfSurface implements Surface {
 		this.cleanups = [];
 		this.observer?.disconnect();
 		this.resizeObs.disconnect();
+		this.noteSizes?.disconnect();
+		if (this.growFrame) window.cancelAnimationFrame(this.growFrame);
 		for (const p of this.pages) this.release(p);
 		if (!this.win) void this.doc?.destroy();
 		this.el.remove();

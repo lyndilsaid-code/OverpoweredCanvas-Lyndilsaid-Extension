@@ -171,6 +171,7 @@ body.opc-mod-drawing .opc-ink-pop {
 
 /* the list of sheets, the sheet */
 .app-root,
+.app-work,
 .app-sheet,
 .app-leaf,
 .workspace-leaf-content,
@@ -211,6 +212,24 @@ body.opc-mod-drawing .opc-ink-pop {
 	align-items: center;
 	border-top: 1.5px solid #000;
 }
+.app-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+.app-tag {
+	min-height: 40px;
+	padding: 4px 14px;
+}
+.app-tag[aria-pressed="true"] {
+	background: #000;
+	color: #fff;
+}
+.app-folder-icon {
+	display: inline-flex;
+	padding-inline-end: 10px;
+}
 .app-item-main {
 	flex: 1;
 	min-width: 0;
@@ -240,13 +259,73 @@ body.opc-mod-drawing .opc-ink-pop {
 	border: 1.5px solid #000;
 	border-radius: var(--radius-m);
 }
+.app-work,
 .app-sheet,
-body.is-sheet .app-home {
+.app-side,
+.app-side-grip,
+body:is(.is-sheet, .is-side) .app-home {
 	display: none;
+}
+body:is(.is-sheet, .is-side) .app-work {
+	display: flex;
+	position: relative;
+}
+body.is-side-under .app-work {
+	flex-direction: column;
+}
+body.is-side .app-side {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 var(--side);
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+body.is-side-whole .app-side {
+	flex: 1;
+}
+body.is-side-whole .app-sheet {
+	display: none !important;
+}
+body.is-side:not(.is-side-whole) .app-side-grip {
+	display: block;
+	flex: 0 0 14px;
+	background: #fff;
+	border-inline: 1.5px solid #000;
+	cursor: col-resize;
+	touch-action: none;
+}
+body.is-side-under:not(.is-side-whole) .app-side-grip {
+	border-inline: 0;
+	border-block: 1.5px solid #000;
+	cursor: row-resize;
+}
+.app-side-line {
+	position: absolute;
+	z-index: 60;
+	inset: 0 auto;
+	border-inline-start: 4px solid #000;
+}
+body.is-side-under .app-side-line {
+	inset: auto 0;
+	border-inline-start: 0;
+	border-block-start: 4px solid #000;
+}
+.workspace-split,
+.workspace-leaf {
+	height: 100%;
+}
+.app-choice {
+	display: flex;
+	align-items: center;
+	gap: 10px;
 }
 body.is-sheet .app-sheet {
 	display: flex;
 	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
 }
 .app-bar {
 	display: flex;
@@ -512,6 +591,10 @@ input[type="color"] {
 	align-items: center;
 	gap: 8px;
 }
+.app-hint {
+	margin: 6px 0 14px;
+	font-size: 14px;
+}
 .app-report {
 	margin: 14px 0 0;
 	font-size: 13px;
@@ -519,7 +602,87 @@ input[type="color"] {
 	user-select: text;
 }
 
+/* Seen at once, before what the button does. */
+button.is-pressed,
+.is-pressed {
+	background: #000 !important;
+	color: #fff !important;
+}
+.opc-ink-swatch.is-pressed {
+	outline: 4px solid #000;
+}
+
 /* No pointer trailing the pen on a screen that shows it late. */
 .is-boox * {
 	cursor: none !important;
+}
+
+/* A narrow sheet beside a panel: its bar is scrolled, its buttons stay large enough to hit. */
+.canvas-card-menu {
+	max-width: calc(100% - 8px);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.canvas-card-menu > * {
+	flex-shrink: 0;
+}
+
+/* The bookmarks and the contents: beside the column of buttons, not under it. */
+body.opc-mod-infinite-paper .opc-paper-marks {
+	right: 64px;
+}
+
+/* Cards, as Obsidian's own style gives them there: a box with a border (black and thin for e-ink). */
+.canvas-node-container {
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	border: 1.5px solid #000;
+	border-radius: 8px;
+	background: #fff;
+}
+
+/* The open sheets, as tabs. */
+.app-tabs {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	display: flex;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.app-tab {
+	flex: 0 1 auto;
+	min-width: 72px;
+	max-width: 260px;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	border-inline-end: 1px solid #000;
+}
+.app-tab:only-child {
+	border: 0;
+	max-width: none;
+}
+.app-tab.is-here {
+	flex-shrink: 0;
+	box-shadow: inset 0 -4px 0 #000;
+}
+.app-tab:only-child.is-here {
+	box-shadow: none;
+}
+.app-tab .app-tab-name {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	padding: 0 12px;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	font-size: inherit;
+	text-align: start;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

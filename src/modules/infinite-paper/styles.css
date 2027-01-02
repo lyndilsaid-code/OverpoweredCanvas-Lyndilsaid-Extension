@@ -169,6 +169,26 @@ body.opc-mod-infinite-paper .opc-paper-marks {
 	box-shadow: var(--shadow-s);
 	overflow: hidden;
 }
+body.opc-mod-infinite-paper .opc-paper-marks-tabs {
+	display: flex;
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-infinite-paper .opc-paper-marks-tabs button {
+	flex: 1;
+	min-height: 40px;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
+}
+body.opc-mod-infinite-paper .opc-paper-marks-tabs button[aria-selected="true"] {
+	color: var(--text-normal);
+	font-weight: var(--font-semibold);
+	box-shadow: inset 0 -2px 0 var(--text-normal);
+}
+body.opc-mod-infinite-paper .opc-paper-mark[data-level="1"] .opc-paper-mark-go {
+	font-weight: var(--font-semibold);
+}
 body.opc-mod-infinite-paper .opc-paper-marks-head {
 	display: flex;
 	align-items: center;
@@ -199,6 +219,8 @@ body.opc-mod-infinite-paper .opc-paper-mark-folder {
 	padding-left: calc(var(--opc-depth, 0) * 14px);
 }
 body.opc-mod-infinite-paper .opc-paper-mark-go {
+	display: flex;
+	align-items: center;
 	flex: 1;
 	min-height: 36px;
 	justify-content: flex-start;
@@ -862,4 +884,193 @@ body.opc-mod-infinite-paper .opc-schema-guide {
 	background: var(--interactive-accent);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--interactive-accent) 30%, transparent);
 	pointer-events: none;
+}
+
+/* ---------- notes: the clouds, and the window a note opens in (notes.ts) ---------- */
+body.opc-mod-infinite-paper .opc-note-cloud {
+	min-width: 0;
+	min-height: 0;
+	position: absolute;
+	left: 0;
+	top: 0;
+	/* Over the pen's layer (1), under the bars. */
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	color: var(--interactive-accent);
+	touch-action: none;
+	cursor: pointer;
+}
+body.opc-mod-infinite-paper .opc-note-cloud svg {
+	width: 78%;
+	height: 78%;
+	fill: var(--background-primary);
+}
+/* It has text too. */
+body.opc-mod-infinite-paper .opc-note-cloud.has-text svg {
+	fill: color-mix(in srgb, var(--interactive-accent) 30%, var(--background-primary));
+}
+/* Easier to touch than it is big. */
+body.opc-mod-infinite-paper .opc-note-cloud::after {
+	content: "";
+	position: absolute;
+	inset: -7px;
+}
+body.opc-mod-infinite-paper :is(.opc-note-behind, .opc-note-head, .opc-note-text, .opc-note-grip) {
+	position: absolute;
+	z-index: calc(var(--layer-popover, 30) - 1);
+}
+body.opc-mod-infinite-paper .opc-note-behind {
+	inset: 0;
+	z-index: calc(var(--layer-popover, 30) - 2);
+	overflow: hidden;
+	background-color: var(--background-primary);
+}
+body.opc-mod-infinite-paper .opc-note-picture {
+	position: absolute;
+	pointer-events: none;
+	opacity: 0.45;
+}
+body.opc-mod-infinite-paper .opc-note-picture > canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
+body.opc-mod-infinite-paper .opc-paper.is-note:not(.canvas-wrapper) {
+	border: 1px solid var(--background-modifier-border);
+	border-top: 0;
+}
+body.opc-mod-infinite-paper .opc-note-head {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding: 0 var(--size-4-2);
+	border: 1px solid var(--background-modifier-border);
+	background-color: var(--background-secondary);
+}
+body.opc-mod-infinite-paper .opc-note-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: var(--font-semibold);
+}
+body.opc-mod-infinite-paper .opc-note-head .opc-paper-button.is-active {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+body.opc-mod-infinite-paper .opc-note-grip {
+	width: 30px;
+	min-width: 0;
+	height: 30px;
+	min-height: 0;
+	padding: 4px;
+	align-items: center;
+	justify-content: center;
+	display: flex;
+	background: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: none;
+	touch-action: none;
+	cursor: nwse-resize;
+}
+body.opc-mod-infinite-paper .opc-note-grip.is-hidden {
+	display: none;
+}
+body.opc-mod-infinite-paper .opc-note-text {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--background-modifier-border);
+	border-top: 0;
+	background-color: var(--background-primary);
+}
+body.opc-mod-infinite-paper .opc-note-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--size-2-1);
+	padding: var(--size-2-2) var(--size-4-2);
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+body.opc-mod-infinite-paper .opc-note-area {
+	flex: 1;
+	width: 100%;
+	padding: var(--size-4-4);
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	resize: none;
+	background: none;
+	font-size: var(--font-text-size);
+	line-height: var(--line-height-normal);
+}
+body.opc-mod-infinite-paper .opc-note-shown {
+	flex: 1;
+	overflow: auto;
+	padding: var(--size-4-4);
+	user-select: text;
+	-webkit-user-select: text;
+}
+body.opc-mod-infinite-paper .canvas-wrapper.opc-note-writing > :is(.canvas-controls, .canvas-card-menu) {
+	display: none;
+}
+/* The window's own bar tells where you are. */
+body.opc-mod-infinite-paper .canvas-wrapper.opc-note-open .opc-pages-bar {
+	display: none;
+}
+/* A cloud that leads to another note, with the note's name beside it. */
+body.opc-mod-infinite-paper .opc-note-name {
+	position: absolute;
+	inset-inline-start: calc(100% + 4px);
+	max-width: 220px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui-medium);
+	color: var(--text-normal);
+	text-decoration: underline;
+}
+.opc-note-choice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+/* A recording, or the one that plays: on the window, over whatever note is open. */
+.opc-sound {
+	position: fixed;
+	left: 50%;
+	bottom: calc(84px + env(safe-area-inset-bottom));
+	transform: translateX(-50%);
+	z-index: var(--layer-popover, 30);
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+	max-width: 94vw;
+	padding: var(--size-2-2) var(--size-4-3);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+}
+.opc-sound .opc-paper-button {
+	min-width: 40px;
+	height: 40px;
+}
+.opc-sound-on {
+	display: flex;
+	color: var(--text-error);
+}
+.opc-sound-time {
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.opc-sound-bar {
+	width: min(320px, 36vw);
 }

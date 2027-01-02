@@ -8,8 +8,9 @@ import { FuzzySuggestModal, ItemView, Menu, Modal, Notice, Setting, TFile, TFold
 import type { ModuleContext } from "../../core/module";
 import { pressable } from "../../ui/press";
 import { TextPromptModal } from "../../ui/text-prompt";
+import { libraryHost } from "./api";
 import { EpubBook } from "./epub-book";
-import { SIDECAR_SUFFIX } from "./highlights";
+import { isSideFile } from "./book-notes";
 import type { ReaderSettings } from "./settings";
 
 export const LIBRARY_VIEW = "opc-library";
@@ -231,7 +232,7 @@ export class LibraryView extends ItemView {
 		grid.empty();
 		const t = this.ctx.t;
 		const q = this.query.trim().toLocaleLowerCase();
-		const isBook = (f: unknown): f is TFile => f instanceof TFile && BOOK.test(f.extension) && !f.path.endsWith(SIDECAR_SUFFIX);
+		const isBook = (f: unknown): f is TFile => f instanceof TFile && BOOK.test(f.extension) && !isSideFile(f.path);
 		const books: TFile[] = [];
 		const shelves: TFolder[] = [];
 		if (q) {
@@ -321,6 +322,7 @@ export class LibraryView extends ItemView {
 
 	/** Books picked on the device are copied into the shelf shown. */
 	private importBooks(folder: TFolder): void {
+		if (libraryHost.pick) return libraryHost.pick(folder.path);
 		// On a tablet the picker needs the field in the page (a field outside it never hears back).
 		document.body.querySelectorAll(".opc-library-file").forEach((el) => el.remove());
 		const input = document.body.createEl("input", { cls: "opc-library-file", attr: { type: "file", multiple: "", accept: ".pdf,.epub,application/pdf,application/epub+zip" } });

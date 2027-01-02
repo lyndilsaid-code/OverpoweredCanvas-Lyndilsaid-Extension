@@ -3,7 +3,7 @@
  * stand-in for Obsidian in src/. One plain script: Android opens it from a file, where modules do
  * not load. `node build.mjs [folder]`
  */
-import { copyFile, mkdir, readdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +46,9 @@ const icons = {
 				const name = f.replace(/\.svg$/, "");
 				if (words.has(name)) set[name] = (await readFile(join(dir, f), "utf8")).replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s+/g, " ").trim();
 			}
+			// Names Obsidian still knows, from before the set renamed them.
+			for (const [old, now] of [["more-vertical", "ellipsis-vertical"], ["more-horizontal", "ellipsis"], ["alert-circle", "circle-alert"], ["check-circle", "circle-check"], ["file-edit", "file-pen"]])
+				if (words.has(old) && !set[old]) set[old] = (await readFile(join(dir, `${now}.svg`), "utf8")).replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "").replace(/\s+/g, " ").trim();
 			return { contents: `export default ${JSON.stringify(set)}`, loader: "js" };
 		});
 	},
@@ -58,7 +61,14 @@ const words = {
 		b.onLoad({ filter: /i18n[\\/]locales[\\/]tutorials[\\/]en\.ts$/ }, () => ({ contents: "export const tutorialsEn = {};", loader: "js" }));
 	},
 };
-const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning", target: "chrome80" };
+const common = { bundle: true, minify: true, charset: "utf8", logLevel: "warning", target: "chrome80", loader: { ".woff2": "base64", ".bin": "base64" } };
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.ts")], outfile: join(out, "app.js"), format: "iife", alias: { obsidian: join(here, "src/obsidian.ts") }, plugins: [nothing, icons, words], nodePaths: [join(here, "node_modules"), join(here, "../../node_modules")] });
 await esbuild.build({ ...common, entryPoints: [join(here, "src/app.css")], outfile: join(out, "app.css") });
+const pdf = join(here, "node_modules/pdfjs-dist/legacy/build");
+// Its "legacy" files still hold syntax an old WebView (83, Android 11 as sold) cannot read.
+const older = async (file) => (await esbuild.transform(await readFile(join(pdf, file), "utf8"), { minify: true, charset: "utf8", target: "chrome80", legalComments: "inline" })).code;
+const [lib, worker] = await Promise.all(["pdf.min.js", "pdf.worker.min.js"].map(older));
+await writeFile(join(out, "pdf.js"), lib);
+// A page opened from a file starts a worker only from its text.
+await writeFile(join(out, "pdf-worker.js"), `window.pdfWorkerText = ${JSON.stringify(worker)};`);
 await copyFile(join(here, "src/index.html"), join(out, "index.html"));
