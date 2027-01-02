@@ -831,7 +831,7 @@ await step("a note between the lines of the book: the text makes room, the fast 
 	const kept = await page.evaluate(() => { const f = window.appTest.files.get("Library/Heart.pdf.notes.json"); return f ? JSON.parse(window.appTest.files.read(f)).notes : [window.appTest.files.every().map((x) => x.path), document.querySelectorAll(".opc-book-note").length]; });
 	await page.waitForTimeout(200);
 	const back = await page.evaluate(() => window.inkSaid.at(-1));
-	await page.screenshot({ path: `${shots}/book-note.png` });
+	if (shots) await page.screenshot({ path: `${shots}/book-note.png` });
 	if (back.area && Math.abs(back.area[1] / 2 - b.y) < 2) return "the fast ink stays on a closed note";
 	return held[0] === 0 && held[1] === 0 && shown > 50 && kept.length === 1 && kept[0].ink.strokes.length === 1 ? "" : JSON.stringify({ held, shown, kept }).slice(0, 400);
 });
