@@ -2,7 +2,11 @@
 export const WINDOWS_CONTROL = "opc-reader-windows-control";
 
 /** Where the page cannot choose files itself (the Boox app): copies books into a shelf, and shows the library again. */
-export const libraryHost: { pick?: (folder: string) => void } = {};
+export const libraryHost: {
+	pick?: (folder: string) => void;
+	/** Hands a text to another app: there is no place for a plain note there. */
+	share?: (name: string, text: string) => void;
+} = {};
 
 /** What other modules may ask the reader (set while it is enabled). */
 export const readerWindowsHost: {

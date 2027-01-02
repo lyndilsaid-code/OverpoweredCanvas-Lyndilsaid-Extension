@@ -132,17 +132,23 @@ function fitWords(f: FlowFigure, items: ReadonlyMap<number, FlowItem>, spans: re
 	});
 }
 
+/** The page's titles, paragraphs and figures. */
+export function pageBlocks(p: PageText, body?: number) {
+	const { figures: areas, paints, paper } = look(p);
+	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null, p.titles ?? null);
+	// Counted on what is really put on the page; a word that no block took goes at the end of it.
+	const { missing, twice, strange } = flowLoss(p.items, blocks);
+	if (missing.length) blocks.push({ kind: "text", level: 0, bullet: false, area: { x: 0, y: p.page.h, w: p.page.w, h: 0 }, parts: missing.map((i) => ({ i, gap: true, soft: false })) });
+	return { areas, paints, paper, blocks, missing, twice, strange };
+}
+
 /**
  * Builds the page in `el`; answers one element per item of the page (its text in one node, as long
  * as the item's: places count letters in it).
  */
 export function buildFlow(el: HTMLElement, p: PageText, total: number, n: number, body?: number): { spans: HTMLElement[]; figures: FlowFigure[]; blocks: FlowBlock[]; loss: FlowLoss } {
 	const spans: HTMLElement[] = [];
-	const { figures: areas, paints, paper } = look(p);
-	const blocks = flowBlocks(p.items, areas, p.page, body ?? bodySize(p.items), p.tags ?? null, p.titles ?? null);
-	// Counted on what is really put on the page; a word that no block took goes at the end of it.
-	const { missing, twice, strange } = flowLoss(p.items, blocks);
-	if (missing.length) blocks.push({ kind: "text", level: 0, bullet: false, area: { x: 0, y: p.page.h, w: p.page.w, h: 0 }, parts: missing.map((i) => ({ i, gap: true, soft: false })) });
+	const { areas, paints, paper, blocks, missing, twice, strange } = pageBlocks(p, body);
 	const wordy = p.items.filter((it) => it.str.trim()).length > 5;
 	const lone = p.pictures.filter((b) => {
 		const [x, y, w, h] = [b.x / p.k, b.y / p.k, b.w / p.k, b.h / p.k];

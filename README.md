@@ -569,7 +569,17 @@ even with no link. Tap a note for its connections and **Open**; show only what i
 **Links to a place** (Lyndilsaid Extension) — in the Infinite paper hold a finger and choose **Copy a link to this place**, then hold it
 anywhere else, in the same note or in another one, and choose **Paste the link here**. Both ends get a sign, and each leads to the
 other's exact point and zoom, however deep (**one way only** leaves the far end alone). Handwriting circled with the lasso can carry the link: its bar shows a pin once a place is copied.
-Hold a sign to rename it, delete it, or **Arrive at the zoom I am at** instead of the one kept. Links to another note count in the graph of notes; those inside one note do not.
+Hold a sign to rename it, delete it, or **Arrive at the zoom I am at** instead of the one kept. Move a sign (by dragging or with the lasso)
+and its place moves with it: links arrive where the sign is now. Links to another note count in the graph of notes; those inside one note do not.
+
+**What the lasso holds** (Lyndilsaid Extension) — circle handwriting and a small menu with names opens beside it: **Cut**, **Copy**,
+**Duplicate**, **Delete**, **Convert** (neat handwriting, typed words, formulas, tables), **Copy link** (to that part), **To a page**, and under
+**More** the note, its words, tags, contents, size, card and lock. To paste, tap an empty spot with the lasso on, or hold a finger on the
+infinite paper: on another page or in another note too.
+
+**Notes from the Boox** (Lyndilsaid Extension) — **Bring in a Boox note…** (command, or a folder's menu) reads a `.note` file exported
+by the Boox's own notes app: each page becomes a sheet of the infinite paper, each stroke stays a stroke with its pen, color and pressure, and links between
+its pages still work. The file is not changed; typed text, pictures and ready-made shapes are left out, and it says how many.
 
 **Sound while you write** (Lyndilsaid Extension, in the Infinite paper) — the **microphone** on the bar (or hold a finger, **Record sound
 here**) records while you go on writing; the sound is kept with the attachments and a small microphone on the paper plays it, with a bar to
@@ -919,6 +929,13 @@ or both; the sheet grows with the writing. Its menu stands it in the text, besid
 paragraph or right after the words. On the printed page it is a small sign at the same words, which opens it there. The bar
 over a selection has the button too. Notes are kept in `<book>.notes.json` beside the book and follow it when it is renamed or
 moved; the PDF is never changed. Not in the small windows on the page, and not in EPUBs yet.
+
+**Study books** (Lyndilsaid Extension, in the reader) — the **notebook** button makes one source for a topic out of pieces of several PDFs and your own
+words. **Study book from this PDF…** copies the pages you choose (titles, lists, figures, sentences cut by a page's end put together); select words in
+a PDF and the same button adds them. In the study book a tap on a paragraph moves, cuts, deletes, edits or colors it or opens it in its PDF; **Add
+from a PDF** shows any PDF beside it, whose paragraphs are picked with a tap. A highlight is one, kept with the PDF and seen in both. The PDFs are never
+changed, and the book is a Markdown note (`.study.md`). The library's **Study books** button lists them all, from every shelf. **This PDF to
+Markdown…**, and **Markdown** in a study book, write a clean note with figures as pictures and links to the pages it comes from.
 
 **Windows from another PDF**: the pin on a window keeps it in every PDF you open, named by its book and page, and the button at
 the top of the list of windows brings one saved in another PDF. What is highlighted or underlined in it is saved in its own
@@ -1304,6 +1321,8 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | P                                     | Drawing mode on/off (Esc leaves it)                       |
 | L                                     | Lasso on/off (Esc leaves it)                              |
 | (none: tap) | Infinite paper: the **microphone** on the bar records, a second tap stops; tap its sign to listen; lasso handwriting, then **Hear what was said while writing this** |
+| (none: tap) | Drawing: circle with the lasso for its menu; then tap an empty spot and **Paste** |
+| (none: tap) | Reader: the **notebook** button for study books and PDF to Markdown; in a study book tap a paragraph for its buttons |
 | (none: tap) | Layers panel: the **three dots** on a layer open its menu, as a right-click does |
 | (none: press / tap) | Drawing: **Ruler** on the bar, then press the pen by its edge to draw along it; one finger moves it, two turn and stretch it, its buttons do the same |
 | Hold a tool (finger, pen or mouse)    | Every bar and menu: what the tool does, without running it |

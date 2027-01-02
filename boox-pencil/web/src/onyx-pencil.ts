@@ -66,6 +66,19 @@ const keyOf = (s: Stroke): string => {
 	return `${s.grain && way ? "own|" : ""}${s.id}|${n}|${s.size}|${s.grain}|${(s.pts[n - 3]! - s.pts[0]!).toFixed(1)}|${(s.pts[n - 2]! - s.pts[1]!).toFixed(1)}`;
 };
 
+/** Our own pencil's points, one bit each: a wide stroke sent as a byte each kept the page busy for half a second. */
+function paintBits(c: HTMLCanvasElement, raw: string): void {
+	const g = c.getContext("2d")!;
+	const data = g.createImageData(c.width, c.height);
+	const px = new Uint32Array(data.data.buffer);
+	for (let i = 0, k = 0; i < raw.length; i++, k += 8) {
+		const byte = raw.charCodeAt(i);
+		if (!byte) continue;
+		for (let b = 0; b < 8; b++) if (byte & (1 << b)) px[k + b] = 0xff000000;
+	}
+	g.putImageData(data, 0, 0);
+}
+
 function paint(c: HTMLCanvasElement, black: Uint8Array | null, color: string): void {
 	const g = c.getContext("2d")!;
 	if (black) {
@@ -86,13 +99,14 @@ function picture(native: Partial<NativeInk>, s: Stroke, color: string, k: number
 	const said = native.pencil!(JSON.stringify({ pen: s.tool, pts, tilt: s.tilt, width: Math.round(s.size * k * 10) / 10 }));
 	const cut = said.indexOf(";");
 	if (cut < 0) return null;
-	const [left, top, w, h] = said.slice(0, cut).split(",").map(Number) as [number, number, number, number];
+	const [left, top, w, h, bits] = said.slice(0, cut).split(",").map(Number) as [number, number, number, number, number?];
 	const raw = atob(said.slice(cut + 1));
-	if (!(w > 0 && h > 0) || raw.length !== w * h) return null;
+	if (!(w > 0 && h > 0) || raw.length !== (bits ? (w * h + 7) >> 3 : w * h)) return null;
 	const c = document.createElement("canvas");
 	c.width = w;
 	c.height = h;
-	paint(c, Uint8Array.from(raw, (v) => v.charCodeAt(0)), color);
+	if (bits) paintBits(c, raw);
+	paint(c, bits ? null : Uint8Array.from(raw, (v) => v.charCodeAt(0)), color);
 	return { c, color, x: left - pts[0]!, y: top - pts[1]!, k };
 }
 

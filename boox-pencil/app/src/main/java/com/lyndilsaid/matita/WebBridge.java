@@ -23,7 +23,7 @@ final class WebBridge {
 
 	@JavascriptInterface
 	public String version() {
-		return "0.27";
+		return "0.29";
 	}
 
 	/** Reading handwriting: the answers come through `window.appHost.inkRead`. */
@@ -152,6 +152,11 @@ final class WebBridge {
 	}
 
 	/** The pencil test, where our own grain is tried under the pen. */
+	@JavascriptInterface
+	public void rested() {
+		activity.runOnUiThread(ink::rested);
+	}
+
 	@JavascriptInterface
 	public void openTest() {
 		activity.runOnUiThread(() -> activity.startActivity(new android.content.Intent(activity, MainActivity.class)));

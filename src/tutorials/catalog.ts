@@ -708,6 +708,7 @@ const drawing: TutorialDefinition = {
 				rt.command("drawing:embed-ink-new");
 			},
 		},
+		{ title: "tut.drawing.lasso.title", body: "tut.drawing.lasso.body", touch: "tut.drawing.lasso.touch" },
 		{
 			title: "tut.drawing.s5.title",
 			body: "tut.drawing.s5.body",

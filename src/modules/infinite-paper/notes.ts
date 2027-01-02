@@ -48,9 +48,9 @@ export interface NotesHost {
 	/** Board units per screen pixel where the view is, for a new note's size. */
 	unit(): number;
 	/** Goes to a place of this canvas; `keep`: at the zoom of now. */
-	goPlace(place: PaperPlace, keep: boolean): void;
+	goPlace(place: PaperPlace, keep: boolean, twin?: string): void;
 	/** Goes to a place of another note: opens it there. */
-	goElsewhere(link: string, place: PaperPlace, keep: boolean): void;
+	goElsewhere(link: string, place: PaperPlace, keep: boolean, twin?: string): void;
 	/** The canvas of a note that is open somewhere. */
 	canvasOf(path: string): CanvasLike | null;
 }
@@ -563,10 +563,10 @@ export class PaperNotes {
 		if (node && note?.sound) return void playSound(this.host.app, this.t, this.host.el.win, this.soundFile(node), note);
 		if (note?.link) {
 			const to = this.target(node);
-			const { place, keepZoom } = this.noteOf(node)!;
+			const { place, keepZoom, twin } = this.noteOf(node)!;
 			if (to && place) {
-				if (to.link) this.host.goElsewhere(to.link, place, !!keepZoom);
-				else this.host.goPlace(place, !!keepZoom);
+				if (to.link) this.host.goElsewhere(to.link, place, !!keepZoom, twin);
+				else this.host.goPlace(place, !!keepZoom, twin);
 			} else if (to) void this.host.app.workspace.openLinkText(to.link, this.host.canvas.view.file?.path ?? "", "tab");
 			return;
 		}

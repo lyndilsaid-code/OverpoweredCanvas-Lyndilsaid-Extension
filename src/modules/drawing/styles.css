@@ -148,6 +148,49 @@ body.opc-mod-drawing .opc-ink-selection.opc-ink-handle {
 	stroke-dasharray: none;
 }
 
+/* The menu beside what the lasso holds */
+body.opc-mod-drawing .opc-lasso-menu {
+	position: absolute;
+	z-index: 4;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 2px;
+	width: max-content;
+	max-width: min(560px, calc(100% - 16px));
+	padding: var(--size-2-2);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-l);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-drawing .opc-lasso-menu.is-away {
+	visibility: hidden;
+}
+body.opc-mod-drawing .opc-lasso-item {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	width: 74px;
+	height: auto;
+	min-height: 50px;
+	padding: 5px 2px;
+	white-space: normal;
+	background: none;
+	border: none;
+	box-shadow: none;
+}
+body.opc-mod-drawing .opc-lasso-icon {
+	display: flex;
+}
+body.opc-mod-drawing .opc-lasso-name {
+	font-size: 11px;
+	line-height: 1.15;
+	text-align: center;
+}
+
 /* Toolbar */
 body.opc-mod-drawing .opc-ink-toolbar {
 	position: absolute;

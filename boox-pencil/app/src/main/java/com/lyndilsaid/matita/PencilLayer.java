@@ -44,9 +44,13 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 	/** A finished stroke as it was drawn: its black points in a box. */
 	private static final class Done {
 		float x0, y0, x1, y1;
-		int left, top, width, height;
-		int[] black;
+		StrokeMask.Cut ink;
 	}
+
+	/** The line is drawn this much ahead of the pen (ms), about what the screen needs to show it. */
+	private static final float AHEAD_MS = 12;
+	/** Never further than this, in pixels. */
+	private static final float AHEAD_MOST = 40;
 
 	private final HandlerThread thread = new HandlerThread("pencil", Process.THREAD_PRIORITY_URGENT_DISPLAY);
 	private final Handler page;
@@ -56,6 +60,18 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 
 	// Only on the pencil's thread.
 	private PencilEngine engine;
+	/** Draws only what lies ahead of the pen. */
+	private PencilEngine scout;
+	private StrokeMask stroke;
+	/** Points shown ahead of the pen and not reached yet, as y * width + x. */
+	private int[] guess = new int[0];
+	private int guesses;
+	private long guessedAll, guessedRight;
+	/** All the ink the layer holds. */
+	private Area inked = new Area();
+	/** The last points: when (ms), where, pressure. */
+	private final float[][] trail = new float[3][];
+	private long strokeAt;
 	private Bitmap map;
 	private int[] pixels = new int[0];
 	private int[] was = new int[0];
@@ -191,6 +207,10 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 			}
 			if (engine == null || engine.width != w || engine.height != h) {
 				engine = new PencilEngine(w, h, pxPerMm, paper);
+				scout = new PencilEngine(w, h, pxPerMm, paper);
+				stroke = new StrokeMask(w, h);
+				guesses = 0;
+				inked = new Area();
 				map = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
 				drawing = false;
 			}
@@ -273,7 +293,14 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 				if (q[0] == 1 && Math.hypot(q[1] - lastX, q[2] - lastY) < 0.4) continue;
 				lastX = q[1];
 				lastY = q[2];
+				trail[0] = trail[1];
+				trail[1] = trail[2];
+				trail[2] = new float[] { start - strokeAt - q[6], q[1], q[2], q[3] };
 				paint(engine.add(q[1], q[2], even ? 0.5f : q[3], q[4], q[5]), dirty);
+			}
+			if (drawing) {
+				unguess(dirty);
+				ahead(batch.get(batch.size() - 1), dirty);
 			}
 			if (!dirty.isEmpty()) {
 				long since = queued - (long) batch.get(0)[6];
@@ -292,6 +319,9 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 	private void begin(float[] q) {
 		drawing = true;
 		strokeArea = new Area();
+		stroke.clear();
+		strokeAt = SystemClock.uptimeMillis();
+		trail[0] = trail[1] = trail[2] = null;
 		firstX = lastX = q[1];
 		firstY = lastY = q[2];
 		engine.anchor(Math.round(firstX), Math.round(firstY));
@@ -301,17 +331,15 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 	private void finish(Area dirty) {
 		drawing = false;
 		paint(engine.end(), dirty);
-		if (!strokeArea.isEmpty()) {
+		unguess(dirty);
+		StrokeMask.Cut ink = stroke.take();
+		if (ink != null) {
 			Done d = new Done();
 			d.x0 = firstX;
 			d.y0 = firstY;
 			d.x1 = lastX;
 			d.y1 = lastY;
-			d.left = Math.max(0, strokeArea.left);
-			d.top = Math.max(0, strokeArea.top);
-			d.width = Math.min(engine.width, strokeArea.right) - d.left;
-			d.height = Math.min(engine.height, strokeArea.bottom) - d.top;
-			d.black = black(engine, d.left, d.top, d.width, d.height);
+			d.ink = ink;
 			synchronized (lock) {
 				done.addLast(d);
 				if (done.size() > KEPT) done.removeFirst();
@@ -320,11 +348,63 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 		engine.clear(strokeArea);
 	}
 
-	private static int[] black(PencilEngine e, int l, int t, int w, int h) {
-		int[] px = new int[w * h];
-		e.render(l, t, l + w, t + h, px);
-		for (int i = 0; i < px.length; i++) px[i] = px[i] == PencilEngine.INK ? 255 : 0;
-		return px;
+	/**
+	 * The screen shows a piece some ms after the pen made it, and a fast pen is far by then. So the
+	 * line goes on a little in the same direction; the next points confirm it, or take it away. Not
+	 * when the pen turns, slows down or is about to lift.
+	 */
+	private void ahead(float[] q, Area dirty) {
+		float[] a = trail[0], b = trail[1], c = trail[2];
+		if (a == null) return;
+		float[] to = Ahead.point(a, b, c, AHEAD_MS, AHEAD_MOST);
+		if (to == null) return;
+		float press = even ? 0.5f : c[3];
+		scout.anchor(Math.round(firstX), Math.round(firstY));
+		scout.begin(pencil);
+		Area at = new Area();
+		at.add(scout.add((b[1] + c[1]) / 2, (b[2] + c[2]) / 2, press, q[4], q[5]));
+		at.add(scout.add(c[1], c[2], press, q[4], q[5]));
+		at.add(scout.add(to[0], to[1], press, q[4], q[5]));
+		at.add(scout.end());
+		if (at.isEmpty()) return;
+		int w = at.right - at.left, h = at.bottom - at.top;
+		room(w * h);
+		scout.render(at.left, at.top, at.right, at.bottom, pixels);
+		scout.clear(at);
+		map.getPixels(was, 0, w, at.left, at.top, w, h);
+		if (guess.length < w * h) guess = new int[w * h];
+		for (int y = 0, i = 0; y < h; y++) {
+			for (int x = 0; x < w; x++, i++) {
+				if (pixels[i] != PencilEngine.INK || was[i] != 0 || barred(at.left + x, at.top + y)) continue;
+				was[i] = color;
+				guess[guesses++] = (at.top + y) * engine.width + at.left + x;
+				dirty.add(at.left + x, at.top + y, at.left + x + 1, at.top + y + 1);
+			}
+		}
+		if (guesses == 0) return;
+		guessedAll += guesses;
+		inked.add(at);
+		map.setPixels(was, 0, w, at.left, at.top, w, h);
+	}
+
+	/** Takes back what was shown ahead and the pen did not draw. */
+	private void unguess(Area dirty) {
+		for (int i = 0; i < guesses; i++) {
+			int x = guess[i] % engine.width, y = guess[i] / engine.width;
+			if (stroke.has(x, y)) {
+				guessedRight++;
+				continue;
+			}
+			map.setPixel(x, y, Color.TRANSPARENT);
+			dirty.add(x, y, x + 1, y + 1);
+		}
+		guesses = 0;
+	}
+
+	private void room(int n) {
+		if (pixels.length >= n) return;
+		pixels = new int[n];
+		was = new int[n];
 	}
 
 	/** Adds the stroke's black points of this area to the layer; dirty grows by what really changed. */
@@ -333,16 +413,15 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 		strokeArea.add(a);
 		int w = a.right - a.left;
 		int h = a.bottom - a.top;
-		if (pixels.length < w * h) {
-			pixels = new int[w * h];
-			was = new int[w * h];
-		}
+		room(w * h);
 		engine.render(a.left, a.top, a.right, a.bottom, pixels);
 		map.getPixels(was, 0, w, a.left, a.top, w, h);
 		int l = w, t = h, r = -1, b = -1;
 		for (int y = 0, i = 0; y < h; y++) {
 			for (int x = 0; x < w; x++, i++) {
-				if (pixels[i] != PencilEngine.INK || was[i] == color || barred(a.left + x, a.top + y)) continue;
+				if (pixels[i] != PencilEngine.INK) continue;
+				stroke.set(a.left + x, a.top + y);
+				if (was[i] == color || barred(a.left + x, a.top + y)) continue;
 				was[i] = color;
 				if (x < l) l = x;
 				if (x > r) r = x;
@@ -353,6 +432,7 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 		if (r < 0) return;
 		map.setPixels(was, 0, w, a.left, a.top, w, h);
 		dirty.add(a.left + l, a.top + t, a.left + r + 1, a.top + b + 1);
+		inked.add(a);
 	}
 
 	private boolean barred(int x, int y) {
@@ -391,18 +471,23 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 		});
 	}
 
-	/** The page shows these strokes now. A stroke under the pen stays. */
+	/**
+	 * The page shows these strokes now. A stroke under the pen stays. Only the part with ink is sent
+	 * again: the whole layer made the panel show the whole sheet once more, which was seen as a refresh.
+	 */
 	void clear() {
 		page.post(() -> {
-			if (map == null) return;
+			if (map == null || inked.isEmpty()) return;
+			Area old = inked;
+			inked = new Area();
+			guesses = 0;
 			map.eraseColor(Color.TRANSPARENT);
-			Area dirty = new Area();
 			if (drawing) {
 				Area a = strokeArea;
 				strokeArea = new Area();
-				paint(a, dirty);
+				paint(a, new Area());
 			}
-			owed.add(0, 0, engine.width, engine.height);
+			owed.add(old);
 			pay();
 		});
 	}
@@ -422,7 +507,7 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 			Done d = find(ax, ay, bx, by);
 			if (d != null) {
 				live++;
-				return PencilDraw.cut(d.black.clone(), d.width, d.height, d.left, d.top);
+				return said(d.ink, 0, 0);
 			}
 			again++;
 			String s = fresh(o, pts, n);
@@ -486,13 +571,25 @@ final class PencilLayer extends SurfaceView implements SurfaceHolder.Callback {
 			e.add(px - left, py - top, s[i][2], s[i][3], s[i][4]);
 		}
 		e.end();
-		return PencilDraw.cut(black(e, 0, 0, w, h), w, h, left, top);
+		int[] row = new int[w];
+		StrokeMask ink = new StrokeMask(w, h);
+		for (int y = 0; y < h; y++) {
+			e.render(0, y, w, y + 1, row);
+			for (int x = 0; x < w; x++) if (row[x] == PencilEngine.INK) ink.set(x, y);
+		}
+		return said(ink.take(), left, top);
+	}
+
+	/** For the page (onyx-pencil.ts): box;points, one bit each (the 1 after the box says so). */
+	private static String said(StrokeMask.Cut c, int left, int top) {
+		if (c == null) return "";
+		return (left + c.left) + "," + (top + c.top) + "," + c.width + "," + c.height + ",1;" + android.util.Base64.encodeToString(c.bits, android.util.Base64.NO_WRAP);
 	}
 
 	String report() {
 		Front f = front;
 		return "Modo: " + (way == NONE ? "matita del Boox" : NAMES[way]) + "\nTratti mostrati dal foglio identici a quelli dal vivo: " + live + ", ridisegnati dai punti salvati: " + again
-				+ "\nTempo per ridisegnarne uno: " + times + (f instanceof DirectPage ? "\nPagina diretta: " + ((DirectPage) f).about() : "") + (error.isEmpty() ? "" : "\nErrore: " + error) + log.text();
+				+ "\nPunti disegnati in anticipo: " + guessedAll + (guessedAll == 0 ? "" : ", giusti " + guessedRight * 100 / guessedAll + "%") + "\nTempo per ridisegnarne uno: " + times + (f instanceof DirectPage ? "\nPagina diretta: " + ((DirectPage) f).about() : "") + (error.isEmpty() ? "" : "\nErrore: " + error) + log.text();
 	}
 
 	void release() {

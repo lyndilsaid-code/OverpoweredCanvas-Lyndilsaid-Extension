@@ -1074,3 +1074,13 @@ body.opc-mod-infinite-paper .opc-note-name {
 .opc-sound-bar {
 	width: min(320px, 36vw);
 }
+
+/* The field behind "Bring in a Boox note": out of sight, in the page. */
+.opc-boox-file {
+	position: fixed;
+	left: -9999px;
+	top: 0;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+}

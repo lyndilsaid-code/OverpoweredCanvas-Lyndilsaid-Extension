@@ -382,7 +382,7 @@ final class PaperInk {
 		b.append("\n\nTEMPI\nRisposta del Boox alla penna: ").append(answer);
 		b.append("\nRitardo delle posizioni della penna: ").append(late);
 		b.append("\nArresti mentre la penna si muove: ").append(halts);
-		b.append("\n\nCOMANDI ALLO SCHERMO\nModo: ").append(panel == PANEL_CALM ? "tranquillo" : "turbo").append("\nModo del Boox per questa app: ").append(boxMode()).append("\nRefresh completi: ").append(askedFull).append(", pulizie: ").append(askedClean).append(", entrate e uscite dal turbo: ").append(askedFast).append(", foglio rimostrato dopo uno spostamento: ").append(askedPage);
+		b.append("\n\nCOMANDI ALLO SCHERMO\nModo: ").append(panel == PANEL_CALM ? "tranquillo" : "turbo").append("\nModo del Boox per questa app: ").append(boxMode()).append("\nRefresh completi: ").append(askedFull).append(", pulizie: ").append(askedClean).append(", entrate e uscite dal turbo: ").append(askedFast).append(", foglio rimostrato dopo uno spostamento: ").append(askedPage).append(", fermo senza rimostrarlo: ").append(rests);
 		b.append("\n\nSCHERMO\nInchiostro veloce acceso: ").append(opened).append(" volte (di cui per una barra comparsa o sparita: ").append(shownForBars).append(")\nPagina mostrata dopo un pulsante: ").append(shown).append("\nPagina mostrata per un tratto non preso: ").append(shownForMissed).append("\nPagina mostrata perché il foglio si muoveva: ").append(shownForMove).append("\nPassaggi a schermo rapido e ritorno: ").append(quick).append("\nInchiostro ripreso senza riaprirlo: ").append(resumed).append(", schermo lasciato ai pulsanti: ").append(yields).append("\nPulizia da sola: ").append(cleaning == CLEAN_NEVER ? "mai" : cleaning == CLEAN_IDLE ? "quando non tocchi lo schermo" : "dopo ogni spostamento").append("\nPulizie dello schermo: leggere ").append(tidied).append(", complete ").append(tidiedFull);
 		b.append("\n\nPOSSIBILI CAUSE");
 		int causes = b.length();
@@ -479,7 +479,7 @@ final class PaperInk {
 			deafen();
 			return;
 		}
-		if (layer != null) layer.away();
+		// (The pencil's layer stays, empty: taking it away and bringing it back showed the whole sheet again at each change of pen.)
 		// The firmware needs the panel in its ordinary state.
 		setFast(false);
 		String pen = state.optString("pen") + "|" + state.optString("color") + "|" + state.optDouble("width", 3);
@@ -670,6 +670,28 @@ final class PaperInk {
 		log.add("schermo: impostazione " + (next == PANEL_CALM ? "tranquillo" : "turbo"));
 	}
 
+	/**
+	 * The sheet came to rest and is about to be drawn sharp (the page says so first). That one picture
+	 * is shown in the pen's own mode, greys included; before, the whole sheet was shown once more
+	 * later, which was seen as a refresh after every move.
+	 */
+	void rested() {
+		if (!moving || asleep) return;
+		if (cleaning == CLEAN_MOVES || panel != PANEL_CALM) return;
+		main.removeCallbacks(stopped);
+		moving = false;
+		movedCalm = false;
+		rests++;
+		strokes.moved(SystemClock.uptimeMillis());
+		stain();
+		quietScreen();
+		tidyUntil = SystemClock.uptimeMillis() + SETTLE_MS;
+		main.removeCallbacks(tidyOver);
+		main.postDelayed(tidyOver, SETTLE_MS);
+	}
+
+	private int rests;
+
 	private final Runnable stopped = this::stopped;
 
 	private void stopped() {
@@ -754,10 +776,15 @@ final class PaperInk {
 				helper.closeRawDrawing();
 				session = false;
 			}
+			// A button just had the page shown, and nothing was written since: once is enough.
+			if (shownAt > penDownAt && SystemClock.uptimeMillis() - shownAt < 1500) return;
 			over.invalidate();
 			page.invalidate();
 		});
 	}
+
+	/** When the whole page was last shown again after a button. */
+	private long shownAt;
 
 	/**
 	 * The pen or a finger is on a bar: the firmware lets the panel go now, not after the button did its
@@ -826,6 +853,7 @@ final class PaperInk {
 			if (!on || live) return;
 			guard("show", () -> helper.setRawDrawingEnabled(false));
 			page.invalidate();
+			shownAt = SystemClock.uptimeMillis();
 			main.removeCallbacks(again);
 			main.postDelayed(again, SHOW_MS);
 		});

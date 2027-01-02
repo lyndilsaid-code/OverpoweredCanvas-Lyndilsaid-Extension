@@ -18,6 +18,9 @@ import { BookNotes, NOTES_SUFFIX, notesPath } from "./book-notes";
 import { Books } from "./books";
 import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
+import { isStudy } from "./study";
+import { StudyBooks } from "./study-books";
+import { STUDY_VIEW, StudyView } from "./study-view";
 import { READER_DEFAULTS, sanitizeReader, type ReaderSettings } from "./settings";
 import { READER_VIEW, ReaderView } from "./view";
 
@@ -45,12 +48,14 @@ export const readerModule = defineModule<ReaderSettings>({
 		const refs = new References(app);
 		const books = new Books(app);
 		const notes = new BookNotes(app);
+		const study = new StudyBooks(ctx);
 		const registry = (app as unknown as { viewRegistry: ViewRegistry }).viewRegistry;
 
 		const readers = () => app.workspace.getLeavesOfType(READER_VIEW).map((l) => l.view).filter((v): v is ReaderView => v instanceof ReaderView);
 		const libraries = () => app.workspace.getLeavesOfType(LIBRARY_VIEW).map((l) => l.view).filter((v): v is LibraryView => v instanceof LibraryView);
 
 		const openBook = (file: TFile, leaf: WorkspaceLeaf | null, newTab: boolean) => {
+			if (isStudy(file.path)) return study.open(file, leaf, newTab);
 			const target = newTab || !leaf ? app.workspace.getLeaf("tab") : leaf;
 			void target.setViewState({ type: READER_VIEW, state: { file: file.path }, active: true });
 		};
@@ -108,8 +113,9 @@ export const readerModule = defineModule<ReaderSettings>({
 			})().catch((e) => logError("[overpowered-canvas] reader: open note", e));
 		};
 
-		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, books, notes, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f), openReference }));
-		ctx.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, ctx, openBook));
+		ctx.registerView(READER_VIEW, (leaf) => new ReaderView(leaf, { ctx, refs, books, notes, study, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f), openReference }));
+		ctx.registerView(LIBRARY_VIEW, (leaf) => new LibraryView(leaf, ctx, openBook, study));
+		ctx.registerView(STUDY_VIEW, (leaf) => new StudyView(leaf, { ctx, books, study, openPlace: (book, sub) => openPlace(book, sub, false), openLibrary: (l, f) => openLibrary(l, f) }));
 
 		// EPUB files open in the reader (unless another plugin reads them already).
 		let ownEpub = false;
@@ -148,6 +154,7 @@ export const readerModule = defineModule<ReaderSettings>({
 		ctx.onSettingsChange((next, prev) => {
 			if (next.pdfDefault !== prev.pdfDefault) applyPdf(next.pdfDefault);
 			for (const v of readers()) v.settingsChanged(next, prev);
+			for (const v of study.views) v.settingsChanged();
 			if (next.folder !== prev.folder) for (const l of libraries()) void l.render();
 		});
 
@@ -252,6 +259,18 @@ export const readerModule = defineModule<ReaderSettings>({
 
 		ctx.addRibbonIcon("library", ctx.t("reader.library"), () => openLibrary());
 		ctx.addCommand({ id: "library", name: ctx.t("reader.openLibrary"), icon: "library", callback: () => openLibrary() });
+		ctx.addCommand({ id: "study-new", name: ctx.t("reader.study.new"), icon: "notebook-tabs", callback: () => study.createEmpty(ctx.settings.folder) });
+		ctx.addCommand({
+			id: "study-open",
+			name: ctx.t("reader.study.openAs"),
+			icon: "notebook-tabs",
+			checkCallback: (checking) => {
+				const file = app.workspace.getActiveFile();
+				if (!file || !isStudy(file.path) || app.workspace.getActiveViewOfType(StudyView)) return false;
+				if (!checking) study.open(file, null, true);
+				return true;
+			},
+		});
 		ctx.addCommand({
 			id: "remove-unused",
 			name: ctx.t("reader.removeUnused"),
@@ -276,7 +295,12 @@ export const readerModule = defineModule<ReaderSettings>({
 		});
 		ctx.registerEvent(
 			app.workspace.on("file-menu", (menu, file) => {
+				if (file instanceof TFile && isStudy(file.path)) menu.addItem((i) => i.setTitle(ctx.t("reader.study.openAs")).setIcon("notebook-tabs").onClick(() => study.open(file, null, true)));
 				if (!isBook(file)) return;
+				if (file.extension.toLowerCase() === "pdf") {
+					menu.addItem((i) => i.setTitle(ctx.t("reader.study.fromThis")).setIcon("book-copy").onClick(() => study.readDialog(file, 1, "study")));
+					menu.addItem((i) => i.setTitle(ctx.t("reader.study.toMarkdown")).setIcon("file-output").onClick(() => study.readDialog(file, 1, "markdown")));
+				}
 				menu.addItem((i) => i.setTitle(ctx.t("reader.openInReader")).setIcon("book-open").onClick(() => openBook(file, null, true)));
 			}),
 		);
@@ -290,6 +314,7 @@ export const readerModule = defineModule<ReaderSettings>({
 					const own = app.vault.getAbstractFileByPath(notesPath(oldPath));
 					if (own instanceof TFile) void app.fileManager.renameFile(own, notesPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move notes", e));
 					notes.renamed(oldPath, file.path);
+					void study.renamed(oldPath, file.path).catch((e) => logError("[overpowered-canvas] reader: rename in study books", e));
 					// Arrows from other books and windows kept in every PDF follow it too.
 					void books.renamed(oldPath, file).catch((e) => logError("[overpowered-canvas] reader: rename in other books", e));
 					const kept = ctx.settings.windowsKept;

@@ -7,6 +7,7 @@
  *   highlight too, and a tap on a highlight leads back to those notes (both ways, as PDF++).
  */
 import { TFile, normalizePath, type App } from "obsidian";
+import { isStudy } from "./study";
 import { findPlaceLinks, type Anchor } from "./links";
 import { wouldLoop } from "./arrows";
 import { sanitizeWindows, type PageWindow } from "./page-windows";
@@ -334,6 +335,8 @@ export class References {
 		const out = new Map<Anchor, Reference[]>();
 		const name = book.basename;
 		const files = this.app.vault.getFiles().filter((f) => {
+			// (The pieces of a study book are no notes on the book.)
+			if (isStudy(f.path)) return false;
 			if (f.extension === "md") return !!this.app.metadataCache.resolvedLinks[f.path]?.[book.path];
 			return f.extension === "canvas";
 		});

@@ -190,7 +190,7 @@ public class PaperActivity extends Activity {
 
 	void pickBooks(String folder) {
 		shelf = folder;
-		start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "application/epub+zip", "application/octet-stream" }).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), BOOKS);
+		start(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "application/epub+zip", "application/octet-stream", "text/markdown", "text/plain" }).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), BOOKS);
 	}
 
 	/** Copies them in, which takes a while for large ones, and tells the page. */

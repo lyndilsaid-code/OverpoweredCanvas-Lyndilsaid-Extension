@@ -31,6 +31,17 @@ export const copiedPlace: { now: CopiedPlace | null } = { now: null };
 /** The camera for a place. `keep`: the zoom stays as it is now (`zoom`: what it is in the place's frame). */
 export const arrive = (place: PaperPlace, keep: boolean, zoom: number): PaperPlace => (keep && zoom > 0 && Number.isFinite(zoom) ? { ...place, z: zoom } : place);
 
+/**
+ * The place a sign marks: its own middle, wherever it was moved (or scaled) since, on its page of now
+ * and at the zoom kept. `card`: where it stands, in its frame; `scale`: how large one frame's unit is
+ * in another.
+ */
+export function placeOfSign(place: PaperPlace, card: { x: number; y: number; w: number; h: number; f?: string }, page: string, scale: (from: string, to: string) => number): PaperPlace {
+	const f = card.f ?? "";
+	const z = f === (place.f ?? "") ? place.z : place.z * scale(f, place.f ?? "");
+	return { ...(f ? { f } : {}), cx: card.x + card.h * 0.32, cy: card.y + card.h / 2, z, ...(page ? { page } : {}) };
+}
+
 /** The card of a link's sign. `text`: the link to the other note, or the name of a place of this one. */
 export function signNode(id: string, spot: SignSpot, text: string, note: InkNote, beside = 0): Record<string, unknown> {
 	const { cardPos, cardAt, cardSize, ...page } = spot.extra;

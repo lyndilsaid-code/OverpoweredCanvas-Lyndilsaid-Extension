@@ -34,18 +34,23 @@ import { countTags } from "../../../src/modules/ink-words/tags";
 import { cleanFolder, NameModal } from "../../../src/modules/infinite-paper/marks";
 import { inkRead, makeReader, type NativeReader } from "./ink-reader";
 import { libraryHost } from "../../../src/modules/reader/api";
+import { STUDY_VIEW } from "../../../src/modules/reader/study-view";
 import { readerModule } from "../../../src/modules/reader";
 import { renameLinks } from "../../../src/modules/note-graph/logic";
 import { pagesModule } from "../../../src/modules/pages";
+import { showFirstPage } from "../../../src/modules/infinite-paper/boox-import";
+import { booxCanvas, readBooxNotes } from "../../../src/modules/infinite-paper/boox-note";
+import { randomId } from "../../../src/modules/shared";
 import { paperModule } from "../../../src/modules/paper";
 import { sanitizeSettings } from "../../../src/settings/settings";
 import { BoardView } from "./board";
-import { type AppFile, files, native, SOUNDS } from "./files";
+import { type AppFile, FILE_URL, files, native, SOUNDS } from "./files";
 import { showSheet, startInkBridge, watchSurfaces, type NativeInk } from "./ink-bridge";
 import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, arrayBufferToBase64, Menu, Modal, Notice, over, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { SidePanel } from "./side";
+import { openGuide } from "./guide";
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
@@ -373,10 +378,12 @@ function drawHome(): void {
 	const row = homeEl.createDiv({ cls: "app-actions" });
 	button(row, "file-plus-2", say("new"), () => openSheet(newSheet(homeDir)), say("new")).addClass("mod-cta");
 	button(row, "folder-open", say("open"), () => native.pick(), say("open"));
+	button(row, "notebook-pen", say("boox"), () => native.pickBooks("note"), say("boox"));
 	button(row, "text-search", say("search"), () => inkWordsHost.api?.search(), say("search"));
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
 	button(row, "library", say("books"), () => side.openLibrary(), say("books"));
 	button(row, "folder-plus", say("newFolder"), newFolder, say("newFolder"));
+	button(row, "circle-help", say("guide"), () => openGuide(app), say("guide"));
 	const every = files.all();
 	const folders = sheetFolders();
 	if (homeDir && !folders.includes(homeDir)) homeDir = "";
@@ -725,14 +732,35 @@ function speedCheck(fast: Partial<NativeInk>): void {
 	m.open();
 }
 
+/** One of the Boox's own notes becomes a sheet of ours; the file brought in is not kept. */
+async function takeBooxNote(id: string, name: string): Promise<void> {
+	const wait = new Notice(say("booxReading"), 0);
+	try {
+		const r = await fetch(FILE_URL + id);
+		const notes = await readBooxNotes(new Uint8Array(await r.arrayBuffer()));
+		const made = notes.map((n) => files.create(n.title, booxCanvas(n, randomId, (i) => say("booxPage", { n: String(i) })), homeDir));
+		const left = notes.reduce((sum, n) => sum + n.skipped, 0);
+		if (left) new Notice(say("booxLeft", { n: String(left) }), 12000);
+		if (openSheet(made[0]!)) showFirstPage(() => view.canvas as unknown as CanvasLike, Math.max(0, notes[0]!.pages.findIndex((p) => p.strokes.length)));
+	} catch (e) {
+		console.warn("boox note", e);
+		new Notice(say("booxFail", { name }), 0);
+	} finally {
+		wait.hide();
+		native.remove(id);
+	}
+}
+
 /** What the Android side calls back. */
 const host = {
 	inkRead,
 	/** Books were copied from the tablet into a shelf ("" when one could not be). */
 	books(folder: string, list: string): void {
-		const made = JSON.parse(list) as { id: string; name: string }[];
-		const good = made.filter((b) => b.id);
-		if (good.length < made.length) new Notice(say("failBook"), 0);
+		const all = JSON.parse(list) as { id: string; name: string }[];
+		if (all.some((b) => !b.id)) new Notice(say("failBook"), 0);
+		for (const b of all) if (b.id.endsWith(".note")) void takeBooxNote(b.id, b.name);
+		const good = all.filter((b) => b.id && !b.id.endsWith(".note"));
+		if (folder === "note") folder = "";
 		const added = good.map((b) => files.adopt(b.id, files.freePath(`${folder || "Library"}/${b.name.replace(/[\\/:*?"<>|#^[\]]/g, "-")}`)));
 		for (const f of added) app.vault.trigger("create", f);
 		// One opened or handed over from another app is there to be read.
@@ -831,7 +859,10 @@ async function start(): Promise<void> {
 		board.onLoaded = () => takePen(board);
 		return board;
 	});
+	// (The only Markdown notes here are the study books.)
+	app.viewRegistry.registerExtensions(["md"], STUDY_VIEW);
 	libraryHost.pick = (folder) => native.pickBooks(folder);
+	libraryHost.share = (name, text) => files.shareText(name, text);
 	app.workspace.openLink = (name) => {
 		const file = files.get(name);
 		if (file) goTo(file);
