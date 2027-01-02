@@ -11,6 +11,8 @@ import { TextPromptModal } from "../../ui/text-prompt";
 import { libraryHost } from "./api";
 import { EpubBook } from "./epub-book";
 import { isSideFile } from "./book-notes";
+import { isStudy, studyName, STUDY_SUFFIX } from "./study";
+import type { StudyBooks } from "./study-books";
 import type { ReaderSettings } from "./settings";
 
 export const LIBRARY_VIEW = "opc-library";
@@ -121,12 +123,15 @@ export class ConfirmModal extends Modal {
 export class LibraryView extends ItemView {
 	private folder = "";
 	private query = "";
+	/** Only the study books, from every shelf. */
+	private onlyStudy = false;
 	private observer: IntersectionObserver | null = null;
 
 	constructor(
 		leaf: WorkspaceLeaf,
 		private readonly ctx: ModuleContext<ReaderSettings>,
 		private readonly openBook: (file: TFile, leaf: WorkspaceLeaf, newTab: boolean) => void,
+		private readonly study: StudyBooks,
 	) {
 		super(leaf);
 		this.navigation = true;
@@ -222,6 +227,15 @@ export class LibraryView extends ItemView {
 			setIcon(b, icon);
 			b.addEventListener("click", run);
 		};
+		const only = actions.createEl("button", { cls: "opc-study-named opc-library-study" });
+		setIcon(only.createSpan(), "notebook-tabs");
+		only.createSpan({ text: t("reader.study.list") });
+		only.toggleClass("is-active", this.onlyStudy);
+		only.addEventListener("click", () => {
+			this.onlyStudy = !this.onlyStudy;
+			void this.render();
+		});
+		button("notebook-pen", t("reader.study.new"), () => this.study.createEmpty(folder.path, this.leaf));
 		button("folder-plus", t("reader.newShelf"), () => this.newShelf(folder));
 		button("import", t("reader.import"), () => this.importBooks(folder));
 		const grid = el.createDiv({ cls: "opc-library-grid" });
@@ -232,10 +246,10 @@ export class LibraryView extends ItemView {
 		grid.empty();
 		const t = this.ctx.t;
 		const q = this.query.trim().toLocaleLowerCase();
-		const isBook = (f: unknown): f is TFile => f instanceof TFile && BOOK.test(f.extension) && !isSideFile(f.path);
+		const isBook = (f: unknown): f is TFile => f instanceof TFile && (isStudy(f.path) || (!this.onlyStudy && BOOK.test(f.extension))) && !isSideFile(f.path);
 		const books: TFile[] = [];
 		const shelves: TFolder[] = [];
-		if (q) {
+		if (q || this.onlyStudy) {
 			const walk = (f: TFolder) => {
 				for (const c of f.children) {
 					if (c instanceof TFolder) walk(c);
@@ -252,7 +266,7 @@ export class LibraryView extends ItemView {
 		const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true });
 		shelves.sort(byName);
 		books.sort(byName);
-		if (!shelves.length && !books.length) grid.createDiv({ cls: "opc-library-empty", text: t(q ? "reader.libraryNoMatch" : "reader.libraryEmpty") });
+		if (!shelves.length && !books.length) grid.createDiv({ cls: "opc-library-empty", text: t(this.onlyStudy ? "reader.study.none" : q ? "reader.libraryNoMatch" : "reader.libraryEmpty") });
 		const count = (f: TFolder): number => f.children.reduce((n, c) => n + (c instanceof TFolder ? count(c) : isBook(c) ? 1 : 0), 0);
 		for (const shelf of shelves) {
 			const tile = grid.createDiv({ cls: "opc-library-tile is-shelf" });
@@ -268,7 +282,7 @@ export class LibraryView extends ItemView {
 				const el = e.target as HTMLElement;
 				this.observer?.unobserve(el);
 				const file = this.app.vault.getAbstractFileByPath(el.dataset.path ?? "");
-				if (file instanceof TFile)
+				if (file instanceof TFile && !isStudy(file.path))
 					void makeCover(this.app, file).then((url) => {
 						if (!url) return;
 						el.empty();
@@ -279,9 +293,12 @@ export class LibraryView extends ItemView {
 		for (const book of books) {
 			const tile = grid.createDiv({ cls: "opc-library-tile is-book" });
 			const cover = tile.createDiv({ cls: "opc-library-cover", attr: { "data-path": book.path } });
-			cover.createDiv({ cls: "opc-library-kind", text: book.extension.toUpperCase() });
-			tile.createDiv({ cls: "opc-library-name", text: book.basename });
-			if (q) tile.createDiv({ cls: "opc-library-meta", text: book.parent?.path ?? "" });
+			const own = isStudy(book.path);
+			if (own) setIcon(cover, "notebook-tabs");
+			cover.toggleClass("is-study", own);
+			cover.createDiv({ cls: "opc-library-kind", text: own ? t("reader.study") : book.extension.toUpperCase() });
+			tile.createDiv({ cls: "opc-library-name", text: own ? studyName(book.path) : book.basename });
+			if (q || this.onlyStudy) tile.createDiv({ cls: "opc-library-meta", text: book.parent?.path ?? "" });
 			this.observer.observe(cover);
 			this.press(tile, (e) => this.openBook(book, this.leaf, !!(e && (e.ctrlKey || e.metaKey))), (x, y) => this.bookMenu(book, x, y));
 		}
@@ -382,8 +399,8 @@ export class LibraryView extends ItemView {
 				.setTitle(t("reader.rename"))
 				.setIcon("pencil")
 				.onClick(() =>
-					new TextPromptModal(this.app, t, { title: t("reader.rename"), value: book.basename }, (name) => {
-						const path = normalizePath(`${book.parent?.path ?? ""}/${name.replace(/[\\/:*?"<>|#^[\]]/g, "-")}.${book.extension}`);
+					new TextPromptModal(this.app, t, { title: t("reader.rename"), value: isStudy(book.path) ? studyName(book.path) : book.basename }, (name) => {
+						const path = normalizePath(`${book.parent?.path ?? ""}/${name.replace(/[\\/:*?"<>|#^[\]]/g, "-")}${isStudy(book.path) ? STUDY_SUFFIX : `.${book.extension}`}`);
 						void this.app.fileManager.renameFile(book, path).then(() => this.render());
 					}).open(),
 				),
@@ -393,7 +410,7 @@ export class LibraryView extends ItemView {
 				.setTitle(t("reader.deleteBook"))
 				.setIcon("trash-2")
 				.onClick(() =>
-					new ConfirmModal(this.app, t("reader.deleteBookConfirm", { name: book.basename }), { ok: t("reader.deleteBook"), cancel: t("common.cancel") }, () => {
+					new ConfirmModal(this.app, t(isStudy(book.path) ? "reader.study.deleteConfirm" : "reader.deleteBookConfirm", { name: isStudy(book.path) ? studyName(book.path) : book.basename }), { ok: t("reader.deleteBook"), cancel: t("common.cancel") }, () => {
 						void this.app.fileManager.trashFile(book).then(() => this.render());
 					}).open(),
 				),

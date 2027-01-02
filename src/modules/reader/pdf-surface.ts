@@ -5,50 +5,15 @@ import { logTrace } from "../../core/log";
  * highlights. Places are counted as PDF++ counts them (text items of the page and offsets in them;
  * areas in PDF units), so links work both ways with PDF++.
  */
-import { loadPdfJs, type App, type TFile } from "obsidian";
+import type { App, TFile } from "obsidian";
 import { pickNearSpan, snapToWords, textRects } from "./text-rects";
 import { itemOf, type BookNote } from "./book-notes";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
-import { bodySize, titleKey, type FlowItem } from "./reflow";
-import { tagsOf, type FlowTag, type MarkedItem, type TagNode } from "./reflow-order";
+import { bodySize } from "./reflow";
+import { flowItems, mul, openPdf, readTags, readTitles, watchPictures, type PdfDoc, type PdfPage, type PdfViewport, type TextItem } from "./pdf-page";
 import { buildFlow, type FlowFigure, type FlowLook, type FlowLoss } from "./reflow-page";
 import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
-
-interface PdfViewport {
-	width: number;
-	height: number;
-	scale: number;
-	transform: number[];
-	convertToViewportPoint(x: number, y: number): [number, number];
-	convertToPdfPoint(x: number, y: number): [number, number];
-}
-interface TextItem {
-	str?: string;
-	transform: number[];
-	width: number;
-	height: number;
-	fontName: string;
-	hasEOL?: boolean;
-}
-interface PdfPage {
-	getViewport(opts: { scale: number }): PdfViewport;
-	render(opts: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): { promise: Promise<void>; cancel(): void };
-	commonObjs?: { has(id: string): boolean; get(id: string): { name?: string; bold?: boolean; black?: boolean; italic?: boolean } | null };
-	getStructTree?(): Promise<TagNode | null>;
-	getTextContent(opts?: { includeMarkedContent?: boolean }): Promise<{ items: TextItem[]; styles: Record<string, { fontFamily?: string; ascent?: number; descent?: number; vertical?: boolean }> }>;
-}
-interface OutlineNode {
-	title: string;
-	items?: OutlineNode[];
-}
-/** An open PDF (a window on a page shares the one of its book). */
-export interface PdfDoc {
-	numPages: number;
-	getOutline?(): Promise<OutlineNode[] | null>;
-	getPage(n: number): Promise<PdfPage>;
-	destroy(): Promise<void>;
-}
 
 interface PageView {
 	n: number;
@@ -88,11 +53,6 @@ interface Held {
 	dy: number;
 }
 
-const BOLD = /bold|black|heavy|demi|grass|[-,_ ](bd|hv|blk|b|bi)(it|ital|italic)?(mt|cn)?$|^([A-Z]{6}\+)?(CMBX|CMSSBX|SFBX|SFSX)/i;
-const ITALIC = /Ital|ITAL|italic|[Oo]bliq|OBLIQ|[Ss]lant|[Kk]ursiv|[-,](It|IT|BI|BoldIt|Ita)\b|^([A-Z]{6}\+)?(CM(TI|BXTI|SL)\d|SFTI)/;
-
-const mul = (a: number[], b: number[]) => [a[0]! * b[0]! + a[2]! * b[1]!, a[1]! * b[0]! + a[3]! * b[1]!, a[0]! * b[2]! + a[2]! * b[3]!, a[1]! * b[2]! + a[3]! * b[3]!, a[0]! * b[4]! + a[2]! * b[5]! + a[4]!, a[1]! * b[4]! + a[3]! * b[5]! + a[5]!];
-
 /** Most pages kept drawn at once (an iPad has little memory for canvases). */
 const KEEP_DRAWN = 10;
 /**
@@ -103,29 +63,6 @@ const KEEP_DRAWN = 10;
 const MAX_PAGE_PX = 12e6;
 const DRAWN_BUDGET_PX = 40e6;
 const GAP = 12;
-
-/** Where PDF.js paints pictures on a page's canvas (its px), told as it draws. */
-function watchPictures(ctx: CanvasRenderingContext2D): Box[] {
-	const boxes: Box[] = [];
-	const paint = ctx.drawImage;
-	ctx.drawImage = function (this: CanvasRenderingContext2D, ...a: unknown[]) {
-		try {
-			const m = this.getTransform();
-			const img = a[0] as { width: number; height: number };
-			const [dx, dy, dw, dh] = (a.length >= 9 ? a.slice(5, 9) : a.length >= 5 ? a.slice(1, 5) : [a[1], a[2], img.width, img.height]) as number[];
-			const pts = [[dx!, dy!], [dx! + dw!, dy!], [dx!, dy! + dh!], [dx! + dw!, dy! + dh!]].map(([x, y]) => [m.a * x! + m.c * y! + m.e, m.b * x! + m.d * y! + m.f] as const);
-			const xs = pts.map((q) => q[0]);
-			const ys = pts.map((q) => q[1]);
-			const x = Math.floor(Math.min(...xs));
-			const y = Math.floor(Math.min(...ys));
-			boxes.push({ x, y, w: Math.ceil(Math.max(...xs)) - x, h: Math.ceil(Math.max(...ys)) - y });
-		} catch {
-			// A picture not found is taken for a part of the page.
-		}
-		return (paint as (...args: unknown[]) => void).apply(this, a);
-	} as typeof ctx.drawImage;
-	return boxes;
-}
 
 /** A place of the PDF: a point of a page, in PDF units. */
 export interface PagePoint {
@@ -149,11 +86,6 @@ export interface WindowOptions {
 	jump(anchor: Anchor): void;
 }
 
-/** The PDF of a file, opened. */
-export async function openPdf(app: App, file: TFile): Promise<PdfDoc> {
-	const pdfjs = (await loadPdfJs()) as { getDocument(src: { data: Uint8Array }): { promise: Promise<PdfDoc> } };
-	return pdfjs.getDocument({ data: new Uint8Array(await app.vault.readBinary(file)) }).promise;
-}
 
 export class PdfSurface implements Surface {
 	readonly el: HTMLElement;
@@ -566,25 +498,8 @@ export class PdfSurface implements Surface {
 		const content = await page.getTextContent();
 		if (gone()) return this.forget(canvas);
 		p.items = content.items.filter((i) => typeof i.str === "string");
-		const fonts = new Map<string, { bold: boolean; italic: boolean }>();
-		const fontOf = (font: string): { bold: boolean; italic: boolean } => {
-			let b = fonts.get(font);
-			if (!b) {
-				const f = page.commonObjs?.has(font) ? page.commonObjs.get(font) : null;
-				const name = f?.name ?? "";
-				b = { bold: !!f && (!!f.bold || !!f.black || BOLD.test(name)), italic: !!f && (!!f.italic || ITALIC.test(name)) };
-				fonts.set(font, b);
-			}
-			return b;
-		};
-		const items = p.items.map((it, i): FlowItem => {
-			const t = mul(one.transform, it.transform);
-			const turned = Math.abs(Math.atan2(t[1]!, t[0]!)) > 0.2;
-			// (Letters slanted by the page itself, without a slanted font, are italics too.)
-			const slant = !turned && Math.abs(t[2]!) > Math.abs(t[3]!) * 0.12;
-			return { i, str: it.str ?? "", italic: slant || fontOf(it.fontName).italic, x: t[4]!, y: t[5]!, w: it.width, size: Math.hypot(t[2]!, t[3]!) || it.height || 10, bold: fontOf(it.fontName).bold, turned };
-		});
-		const [tags, titles] = await Promise.all([this.readTags(page, items), this.readTitles()]);
+		const items = flowItems(page, p.items, one);
+		const [tags, titles] = await Promise.all([readTags(page, items), this.readTitles()]);
 		if (gone()) return this.forget(canvas);
 		const letters = items.reduce((n, it) => n + it.str.trim().length, 0);
 		if (!this.flowBody && letters > 500) this.flowBody = bodySize(items);
@@ -767,31 +682,7 @@ export class PdfSurface implements Surface {
 
 	/** The titles in the PDF's own contents, read once (null: it has none). */
 	private readTitles(): Promise<Map<string, number> | null> {
-		return (this.titles ??= (async () => {
-			const out = new Map<string, number>();
-			const walk = (list: readonly OutlineNode[], level: number): void => {
-				for (const n of list) {
-					const key = titleKey(n.title ?? "");
-					if (key.length > 3 && !out.has(key)) out.set(key, level);
-					if (n.items?.length) walk(n.items, level + 1);
-				}
-			};
-			const top = (await this.doc?.getOutline?.()) ?? [];
-			// (One entry over all the others is the book itself.)
-			walk(top.length === 1 && top[0]!.items?.length ? top[0]!.items : top, 1);
-			return out.size ? out : null;
-		})().catch(() => null));
-	}
-
-	/** The PDF's own tags for a page's words (null: it has none, or this PDF.js does not read them). */
-	private async readTags(page: PdfPage, items: readonly FlowItem[]): Promise<Map<number, FlowTag> | null> {
-		try {
-			const tree = await page.getStructTree?.();
-			if (!tree?.children?.length) return null;
-			return tagsOf(items, (await page.getTextContent({ includeMarkedContent: true })).items as MarkedItem[], tree);
-		} catch {
-			return null;
-		}
+		return (this.titles ??= readTitles(this.doc));
 	}
 
 	/** Where an area of the PDF page is in the view of it now, in the page's px (flowing: round its words). */

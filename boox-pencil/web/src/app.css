@@ -686,3 +686,21 @@ body.opc-mod-infinite-paper .opc-paper-marks {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+.app-guide {
+	width: min(720px, 94vw);
+}
+.app-guide-row {
+	display: flex;
+	gap: 14px;
+	padding: 10px 0;
+	border-top: 1px solid #000;
+}
+.app-guide-icon {
+	flex: none;
+	width: 28px;
+}
+.app-guide-icon svg {
+	width: 26px;
+	height: 26px;
+}

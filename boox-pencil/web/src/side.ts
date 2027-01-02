@@ -5,9 +5,10 @@
  */
 import { Menu, Notice, setIcon, SuggestModal, WorkspaceLeaf, type App } from "./obsidian";
 import { AppFile, files } from "./files";
+import { isStudy, studyName } from "../../../src/modules/reader/study";
 
 interface Host {
-	say(key: "close" | "swap" | "whole" | "turn" | "books" | "besideFind" | "beside" | "shareMarks" | "shareNotes" | "shareBook" | "shareNone", vars?: Record<string, string>): string;
+	say(key: "close" | "swap" | "whole" | "turn" | "books" | "besideFind" | "beside" | "shareMarks" | "shareNotes" | "shareBook" | "shareNone" | "shareStudy", vars?: Record<string, string>): string;
 	/** The sheet on screen. */
 	sheet(): AppFile | null;
 	closed(): void;
@@ -20,6 +21,7 @@ interface Shape {
 	part: number;
 }
 const SHAPE = "side";
+const isOwnBook = (f: AppFile) => isStudy(f.path);
 const isBook = (f: AppFile) => /^(pdf|epub)$/i.test(f.extension);
 
 class Picker extends SuggestModal<AppFile | "library"> {
@@ -34,13 +36,13 @@ class Picker extends SuggestModal<AppFile | "library"> {
 	}
 	getSuggestions(query: string): (AppFile | "library")[] {
 		const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-		const found = files.every().filter((f) => (f.extension === "canvas" || isBook(f)) && words.every((w) => f.basename.toLowerCase().includes(w)));
+		const found = files.every().filter((f) => (f.extension === "canvas" || isBook(f) || isOwnBook(f)) && words.every((w) => f.basename.toLowerCase().includes(w)));
 		return [...(words.length ? [] : ["library" as const]), ...found];
 	}
 	renderSuggestion(what: AppFile | "library", el: HTMLElement): void {
 		el.addClass("app-choice");
-		setIcon(el.createSpan(), what === "library" ? "library" : isBook(what) ? "book-open" : "layout-dashboard");
-		el.createSpan({ text: what === "library" ? this.host.say("books") : what.basename });
+		setIcon(el.createSpan(), what === "library" ? "library" : isOwnBook(what) ? "notebook-tabs" : isBook(what) ? "book-open" : "layout-dashboard");
+		el.createSpan({ text: what === "library" ? this.host.say("books") : isOwnBook(what) ? studyName(what.path) : what.basename });
 	}
 	onChooseSuggestion(what: AppFile | "library"): void {
 		this.done(what);
@@ -146,6 +148,7 @@ export class SidePanel {
 				if (kept(notes)) menu.addItem((i) => i.setTitle(host.say("shareNotes")).setIcon("message-square-plus").onClick(() => share(notes)));
 				menu.showAtMouseEvent(e);
 			});
+		if (file && isOwnBook(file)) button("share-2", host.say("shareStudy"), () => files.shareText(file.name, files.read(file)));
 		button("replace", host.say("swap"), () => this.choose());
 		if (!host.sheet()) return;
 		button(this.under() ? "columns-2" : "rows-2", host.say("turn"), () => {

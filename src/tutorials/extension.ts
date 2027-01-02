@@ -520,6 +520,8 @@ const reader: TutorialDefinition = {
 		{ title: "tut.reader.cardCarry.title", body: "tut.reader.cardCarry.body", touch: "tut.reader.cardCarry.touch" },
 		{ title: "tut.reader.flow.title", body: "tut.reader.flow.body", touch: "tut.reader.flow.touch" },
 		{ title: "tut.reader.note.title", body: "tut.reader.note.body", touch: "tut.reader.note.touch" },
+		{ title: "tut.reader.study.title", body: "tut.reader.study.body", touch: "tut.reader.study.touch" },
+		{ title: "tut.reader.studyEdit.title", body: "tut.reader.studyEdit.body", touch: "tut.reader.studyEdit.touch" },
 		{ title: "tut.reader.full.title", body: "tut.reader.full.body", touch: "tut.reader.full.touch" },
 		{ title: "tut.reader.drag.title", body: "tut.reader.drag.body", touch: "tut.reader.drag.touch" },
 		{ title: "tut.reader.back.title", body: "tut.reader.back.body" },
@@ -1038,6 +1040,7 @@ const infinitePaper: TutorialDefinition = {
 			check: (rt) => !!paperOf(rt)?.isHandMap(),
 			demo: (rt) => paperOf(rt)?.setHandMap(true),
 		},
+		{ title: "tut.ipaper.boox.title", body: "tut.ipaper.boox.body", touch: "tut.ipaper.boox.touch" },
 		{ title: "tut.ipaper.end.title", body: "tut.ipaper.end.body" },
 	],
 };
@@ -1717,4 +1720,19 @@ const space3d: TutorialDefinition = {
 	],
 };
 
-export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, indentTable, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, space3d, home];
+/** The newest tools and their buttons (2 Jan: he could not find them). Kept up to date with each round. */
+const where: TutorialDefinition = {
+	id: "where",
+	icon: "map-pinned",
+	title: "tut.where.title",
+	summary: "tut.where.summary",
+	modules: ["infinite-paper", "drawing", "reader"],
+	board: () => ({ nodes: [], edges: [] }),
+	steps: [
+		{ title: "tut.where.paper.title", body: "tut.where.paper.body" },
+		{ title: "tut.where.lasso.title", body: "tut.where.lasso.body" },
+		{ title: "tut.where.reader.title", body: "tut.where.reader.body" },
+	],
+};
+
+export const EXTENSION_TUTORIALS: readonly TutorialDefinition[] = [where, backups, toc, namedGroups, gridTools, columns, columnsDown, newCards, drawer, reader, infiniteMap, indentTable, infinitePaper, schemaMode, headingStyles, superMarkdown, flash, gridPages, space3d, home];

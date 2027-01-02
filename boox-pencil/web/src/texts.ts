@@ -13,6 +13,7 @@ const en = {
 	tags: "Tags",
 	open: "Open from Obsidian",
 	boox: "Bring in a Boox note",
+	guide: "Where things are",
 	booxReading: "Reading the note…",
 	booxLeft: "{n} things of the note (typed text, pictures, ready-made shapes) could not be brought in.",
 	booxFail: "“{name}” cannot be read as a Boox note. In the Boox's notes app export it as a .note file.",
@@ -59,6 +60,7 @@ const en = {
 	whole: "Whole screen",
 	turn: "Beside or under the sheet",
 	shareBook: "Share what you added to this book",
+	shareStudy: "Share this study book",
 	shareNone: "Nothing to share yet: this book has no highlights and no notes between the lines.",
 	shareMarks: "Share the highlights…",
 	shareNotes: "Share the notes between the lines…",
@@ -112,6 +114,7 @@ const it: typeof en = {
 	tags: "Tag",
 	open: "Apri da Obsidian",
 	boox: "Importa una nota del Boox",
+	guide: "Guida: dove sono i pulsanti",
 	booxReading: "Leggo la nota…",
 	booxLeft: "{n} elementi della nota (testo battuto, immagini, forme pronte) non si sono potuti importare.",
 	booxFail: "“{name}” non si legge come nota del Boox. Nell'app Note del Boox esportala come file .note.",
@@ -158,6 +161,7 @@ const it: typeof en = {
 	whole: "Tutto schermo",
 	turn: "Accanto o sotto al foglio",
 	shareBook: "Condividi ciò che hai aggiunto al libro",
+	shareStudy: "Condividi questo libro di studio",
 	shareNone: "Non c'è ancora niente da condividere: il libro non ha evidenziazioni né note fra le righe.",
 	shareMarks: "Condividi le evidenziazioni…",
 	shareNotes: "Condividi le note fra le righe…",
@@ -197,5 +201,6 @@ const it: typeof en = {
 	pencilText: "Con la nostra la texture è già quella finale sotto la penna. Diretta e Nuovo disegnano lo stesso tratto: cambia solo la strada verso lo schermo.",
 	elsewhere: "“{name}” è un'altra nota di Obsidian: aprila dall'elenco dei fogli.",
 };
-const table = navigator.language.toLowerCase().startsWith("it") ? it : en;
+export const italian = navigator.language.toLowerCase().startsWith("it");
+const table = italian ? it : en;
 export const say = (key: keyof typeof en, values: Record<string, string> = {}): string => table[key].replace(/\{(\w+)\}/g, (_m, k: string) => values[k] ?? "");

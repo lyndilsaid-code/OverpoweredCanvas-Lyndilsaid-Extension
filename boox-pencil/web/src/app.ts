@@ -34,6 +34,7 @@ import { countTags } from "../../../src/modules/ink-words/tags";
 import { cleanFolder, NameModal } from "../../../src/modules/infinite-paper/marks";
 import { inkRead, makeReader, type NativeReader } from "./ink-reader";
 import { libraryHost } from "../../../src/modules/reader/api";
+import { STUDY_VIEW } from "../../../src/modules/reader/study-view";
 import { readerModule } from "../../../src/modules/reader";
 import { renameLinks } from "../../../src/modules/note-graph/logic";
 import { pagesModule } from "../../../src/modules/pages";
@@ -49,6 +50,7 @@ import { setPencilLook } from "./onyx-pencil";
 import { slowScreen } from "../../../src/modules/infinite-paper/api";
 import { App, arrayBufferToBase64, Menu, Modal, Notice, over, Plugin, setIcon, WorkspaceLeaf } from "./obsidian";
 import { SidePanel } from "./side";
+import { openGuide } from "./guide";
 import { say } from "./texts";
 
 const SETTINGS = "settings.json";
@@ -381,6 +383,7 @@ function drawHome(): void {
 	button(row, "waypoints", say("graph"), () => noteGraphHost.api?.open(), say("graph"));
 	button(row, "library", say("books"), () => side.openLibrary(), say("books"));
 	button(row, "folder-plus", say("newFolder"), newFolder, say("newFolder"));
+	button(row, "circle-help", say("guide"), () => openGuide(app), say("guide"));
 	const every = files.all();
 	const folders = sheetFolders();
 	if (homeDir && !folders.includes(homeDir)) homeDir = "";
@@ -856,7 +859,10 @@ async function start(): Promise<void> {
 		board.onLoaded = () => takePen(board);
 		return board;
 	});
+	// (The only Markdown notes here are the study books.)
+	app.viewRegistry.registerExtensions(["md"], STUDY_VIEW);
 	libraryHost.pick = (folder) => native.pickBooks(folder);
+	libraryHost.share = (name, text) => files.shareText(name, text);
 	app.workspace.openLink = (name) => {
 		const file = files.get(name);
 		if (file) goTo(file);

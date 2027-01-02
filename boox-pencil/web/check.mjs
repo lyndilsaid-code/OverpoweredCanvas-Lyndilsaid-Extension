@@ -75,7 +75,7 @@ await page.addInitScript(() => {
 });
 // A book, as the Android side hands out the app's own files.
 const printer = await (await browser.newContext()).newPage();
-await printer.setContent(`<h1>Cardiology</h1>${"<p>The mitral valve closes at the first heart sound.</p>".repeat(50)}`);
+await printer.setContent(`<h1>Cardiology</h1>${"<p>The mitral valve closes at the first heart sound.</p>".repeat(25)}<h2 style="break-before:page">Signs</h2>${Array.from({ length: 9 }, (_, k) => `<p>Sign ${k} is heard over the heart while the person breathes out and it grows for as long as the valve stays open, which is a <b>clear sign</b> of its kind and of nothing else in the chest.</p>`).join("")}<ul><li>first point</li><li>second point</li></ul><svg width="200" height="120"><rect width="200" height="120" fill="#c33"/></svg>`);
 const book = await printer.pdf({ format: "A4" });
 await printer.close();
 await page.route("https://app.files/**", async (r) => r.fulfill({ body: r.request().url().endsWith(".bin") ? Buffer.from(await page.evaluate((id) => window.Native.read(id), r.request().url().split("/").pop()), "base64") : book, headers: { "access-control-allow-origin": "*" } }));
@@ -116,6 +116,15 @@ const press = async (label) => {
 };
 
 await step("home shows", async () => ((await page.locator(".app-home h1").textContent()) === "I miei fogli" ? "" : "no title"));
+await step("the home page tells where every button is", async () => {
+	await page.getByText("Guida: dove sono i pulsanti").click();
+	const rows = await page.locator(".app-guide-row").count();
+	const bare = await page.locator(".app-guide-icon:not(:has(svg *))").count();
+	if (shots) await page.screenshot({ path: join(shots, "guide.png") });
+	await page.keyboard.press("Escape");
+	if (await page.locator(".app-guide").count()) await page.locator(".modal-close-button").first().click();
+	return rows > 15 && !bare && !(await page.locator(".app-guide").count()) ? "" : `${rows} rows, ${bare} without a picture`;
+});
 await step("new sheet opens in the paper", async () => {
 	await page.getByText("Nuovo foglio").click();
 	await page.waitForTimeout(500);
@@ -827,6 +836,65 @@ await step("a note between the lines of the book: the text makes room, the fast 
 	return held[0] === 0 && held[1] === 0 && shown > 50 && kept.length === 1 && kept[0].ink.strokes.length === 1 ? "" : JSON.stringify({ held, shown, kept }).slice(0, 400);
 });
 const both = () => page.evaluate(() => [window.appTest.view, window.appTest.side.leaf.view].map((v) => v.canvas.getData().nodes.flatMap((n) => n["x-opc"]?.strokes ?? []).length));
+await step("a study book from the PDF: read, marked in the PDF too, put in order, more added, written out", async () => {
+	const side = page.locator(".app-side");
+	const data = () => page.evaluate(() => { const f = window.appTest.files.every().find((x) => x.path.endsWith(".study.md")); return f ? window.appTest.files.read(f) : ""; });
+	await side.locator(".opc-reader-study-button").click();
+	await page.locator(".menu-item", { hasText: "Study book from this PDF" }).click();
+	await page.locator(".opc-study-pages").fill("2");
+	await page.locator(".modal button", { hasText: "Apply" }).click();
+	await side.locator(".opc-study-words").nth(3).waitFor();
+	const n = await side.locator(".opc-study-piece").count();
+	if (n < 10 || !(await side.locator(".opc-study-piece h1, .opc-study-piece h2").count())) return `pieces: ${n}`;
+	// Words of the third paragraph, with the highlighter.
+	await side.locator(".opc-study-marker").click();
+	const w = await side.locator(".opc-study-piece").nth(2).boundingBox();
+	await pen([[w.x + 40, w.y + w.height / 2], [w.x + 90, w.y + w.height / 2], [w.x + 160, w.y + w.height / 2]]);
+	await side.locator(".opc-study-piece").nth(2).locator(".opc-study-mark").first().waitFor({ timeout: 4000 });
+	const marked = await side.locator(".opc-study-mark").count();
+	const words = await side.locator(".opc-study-mark").first().innerText();
+	if (marked !== 1 || !/^breathes/.test(words)) return `marks shown: ${marked} ${words}`;
+	await side.locator(".opc-study-marker").click();
+	// The second one goes, one's own words come, a page is added from the PDF beside it.
+	await side.locator(".opc-study-piece").nth(1).click();
+	if (shots) await page.screenshot({ path: join(shots, "study-actions.png") });
+	await side.locator(".opc-study-actions .is-trash-2").click();
+	if ((await side.locator(".opc-study-piece").count()) !== n - 1) return "not deleted";
+	await side.locator(".opc-study-own").click();
+	await side.locator(".opc-study-area").fill("My **own** words");
+	await side.locator(".opc-study-area-tools button").first().click();
+	await side.locator(".opc-study-piece.is-own strong").waitFor();
+	await side.locator(".opc-study-add").click();
+	await page.locator(".suggestion-item", { hasText: "Heart" }).click();
+	await side.locator(".opc-study-side-head .opc-study-page").fill("2");
+	await side.locator(".opc-study-side-head .opc-study-page").press("Tab");
+	await side.locator(".opc-study-choice.is-there").nth(3).waitFor();
+	await side.locator(".opc-study-choice").nth(1).click();
+	await side.locator(".opc-study-choice").nth(2).click();
+	if (shots) await page.screenshot({ path: join(shots, "study.png") });
+	await side.locator(".opc-study-take").click();
+	await page.waitForTimeout(700);
+	const text = await data();
+	const many = text.split("%%opc-piece").length - 1;
+	if (many !== n + 2 || !text.includes("My **own** words")) return `in the file: ${many} of ${n + 2}`;
+	await page.evaluate(() => { window.shared = []; });
+	await side.locator(".opc-study-markdown").click();
+	await page.waitForTimeout(300);
+	// The library has it, and its own list.
+	await side.locator('.opc-study-bar [aria-label="Library"]').click();
+	await side.locator(".opc-library-study").click();
+	const tiles = await side.locator(".opc-library-tile").allInnerTexts();
+	if (shots) await page.screenshot({ path: join(shots, "study-list.png") });
+	if (tiles.length !== 1 || !/study/i.test(tiles[0])) return JSON.stringify(tiles);
+	await side.locator(".opc-library-tile").click();
+	await side.locator(".opc-study-words").first().waitFor();
+	await side.locator('.opc-study-bar [aria-label="Library"]').click();
+	await side.locator(".opc-library-study").waitFor();
+	if (await side.locator(".opc-library-study.is-active").count()) await side.locator(".opc-library-study").click();
+	await side.locator(".opc-library-name").getByText("Heart", { exact: true }).click();
+	await side.locator(".opc-pdf-pages").waitFor();
+	return "";
+});
 await step("the same sheet beside itself: what is written in one is in the other, and nothing is lost", async () => {
 	await page.evaluate(() => window.appTest.side.open(window.appTest.view.file));
 	await page.waitForTimeout(700);

@@ -22,7 +22,9 @@ import { EpubSurface, type EpubLook } from "./epub-surface";
 import { SIDECAR_SUFFIX, type Highlight, type HighlightStore, type Reference, type References } from "./highlights";
 import { anchorPage, anchorRect, anchorSelection, findPlaceLinks, placeLink, selectionUnion, selectionsOverlap, splitSubpath, type Anchor } from "./links";
 import { ConfirmModal } from "./library";
-import { openPdf, PdfSurface, type PdfDoc } from "./pdf-surface";
+import { openPdf, type PdfDoc } from "./pdf-page";
+import { PdfSurface } from "./pdf-surface";
+import type { StudyBooks } from "./study-books";
 import type { BookNotes } from "./book-notes";
 import { NoteLayer } from "./note-layer";
 import type { Books } from "./books";
@@ -82,6 +84,7 @@ export interface ReaderHost {
 	refs: References;
 	books: Books;
 	notes: BookNotes;
+	study: StudyBooks;
 	/** A place in a book, in its own tab. */
 	openPlace(book: TFile, subpath: string): void;
 	openLibrary(leaf: WorkspaceLeaf, folder?: string): void;
@@ -409,6 +412,12 @@ export class ReaderView extends FileView {
 		const s = this.surface;
 		this.button(bar, "library", this.t("reader.library"), () => this.host.openLibrary(this.leaf, this.file?.parent?.path));
 		this.button(bar, "list", this.t(s instanceof EpubSurface ? "reader.contents" : "reader.goToPage"), (b) => this.contents(b));
+		// One's own books made of pieces of these (2 Jan).
+		const study = this.button(bar, "notebook-tabs", this.t("reader.study.menu"), (b) => {
+			const r = b.getBoundingClientRect();
+			if (this.file) this.host.study.menu(this.file, this.surface instanceof PdfSurface ? this.surface.currentPageNumber() : 1, { x: r.left, y: r.bottom + 4 }, this.leaf);
+		});
+		study.addClass("opc-reader-study-button");
 		bar.createDiv({ cls: "opc-reader-title", text: this.file?.basename ?? "" });
 		this.statusEl = bar.createDiv({ cls: "opc-reader-status" });
 		if (s instanceof PdfSurface) {
@@ -1380,6 +1389,17 @@ export class ReaderView extends FileView {
 			});
 			n.addClass("opc-reader-note-here");
 			hold(n);
+		}
+		if (s === this.surface && s instanceof PdfSurface) {
+			const b = this.button(bar, "notebook-tabs", this.t("reader.study.addTo"), () => {
+				const now = s.selection() ?? place;
+				const r = b.getBoundingClientRect();
+				document.getSelection()?.removeAllRanges();
+				bar.hide();
+				if (this.file) this.host.study.addPlace(this.file, now.anchor, { x: r.left, y: r.bottom });
+			});
+			b.addClass("opc-reader-study-here");
+			hold(b);
 		}
 		if (drawerHost.available) {
 			const d = this.button(bar, "archive", this.t("reader.toDrawer"), () => {
@@ -2612,6 +2632,7 @@ export class ReaderView extends FileView {
 		}
 		if (e.refs.length) menu.addSeparator();
 		menu.addItem((it) => it.setTitle(this.t("reader.copyLink")).setIcon("link").onClick(() => void navigator.clipboard.writeText(this.linkOf(e)).then(() => new Notice(this.t("reader.copied")))));
+		if (e.book.file.extension.toLowerCase() === "pdf") menu.addItem((it) => it.setTitle(this.t("reader.study.addTo")).setIcon("notebook-tabs").onClick(() => this.host.study.addPlace(e.book.file, e.anchor, { x, y })));
 		if (drawerHost.available) menu.addItem((it) => it.setTitle(this.t("reader.toDrawer")).setIcon("archive").onClick(() => this.blocksOf([e]).texts.forEach((text) => drawerHost.add(text))));
 		// Arrows: where its mother is, and taking the arrow away (pen or not).
 		const store = e.book.store;
