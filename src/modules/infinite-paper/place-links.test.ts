@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readNode } from "../../data/validate";
 import { readCanvas } from "../note-graph/logic";
-import { arrive, renamed, signName, signNode, withSign } from "./place-links";
+import { arrive, placeOfSign, renamed, signName, signNode, withSign } from "./place-links";
 
 const place = { cx: 10, cy: 20, z: 3, f: "1,0", page: "p" };
 const spot = { x: 100, y: 50, width: 200, height: 44, extra: { page: "p" } };
@@ -11,6 +11,12 @@ describe("links to a place", () => {
 		expect(arrive(place, false, 9).z).toBe(3);
 		expect(arrive(place, true, 9)).toEqual({ ...place, z: 9 });
 		expect(arrive(place, true, Number.NaN).z).toBe(3);
+	});
+	it("go where the sign of the other end was moved, at the zoom kept", () => {
+		const same = () => 1;
+		expect(placeOfSign({ cx: 0, cy: 0, z: 3, page: "p" }, { x: 500, y: 300, w: 200, h: 50 }, "", same)).toEqual({ cx: 516, cy: 325, z: 3 });
+		// Moved into a deeper frame, whose unit is a tenth: as large on screen as before.
+		expect(placeOfSign({ cx: 0, cy: 0, z: 30 }, { x: 0, y: 0, w: 20, h: 10, f: "1,0" }, "q", () => 0.1)).toEqual({ f: "1,0", cx: 3.2, cy: 5, z: 3, page: "q" });
 	});
 	it("write their sign into a closed note, and leave a broken one alone", () => {
 		const node = signNode("s", spot, "[[Altra]]", { link: true, place, keepZoom: true, twin: "t" });

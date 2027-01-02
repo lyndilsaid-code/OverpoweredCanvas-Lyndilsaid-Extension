@@ -12,6 +12,7 @@ import { Modal, setIcon, setTooltip, type App } from "obsidian";
 import type { I18nKey, Translate } from "../../i18n";
 import { strokePath } from "../../geometry/ink";
 import { joinTopLane, LANE_RANK } from "../../ui/top-lane";
+import type { LassoItem } from "./lasso-menu";
 
 export type InkTool = "select" | "pen" | "fountain" | "ballpoint" | "pencil" | "marker" | "highlighter" | "eraser" | "line" | "arrow";
 export const PEN_TOOLS = ["pen", "fountain", "ballpoint", "pencil", "marker", "highlighter"] as const;
@@ -180,7 +181,6 @@ export interface ToolbarHost {
 	/** Saves the change; `render: false` keeps the toolbar as it is (a slider being dragged). */
 	update(patch: Partial<DrawingSettings>, render?: boolean): void;
 	lockSelection(): void;
-	hasSelection(): boolean;
 	/** The drag button is on: the pen, a finger or the mouse drags the view. */
 	panning(): boolean;
 	togglePan(): void;
@@ -202,6 +202,8 @@ export interface ToolbarHost {
 	embed?(at: { x: number; y: number }): void;
 	/** The lasso's strokes to another page (a link stays): the choice of page, by the button at `at`. */
 	toPage?(at: { x: number; y: number }): void;
+	/** Keeps a link to where the lasso's strokes are. */
+	copyPlace?(): void;
 	/** A note on the lasso's strokes. */
 	annotate?(link?: boolean): void;
 	/** Plays what was said while the lasso's strokes were written, if anything was recorded. */
@@ -346,7 +348,7 @@ export class InkToolbar {
 			const before = this.el.childElementCount;
 			if (id === "more") {
 				// Actions on the lasso's strokes, before the last buttons.
-				this.selectionButtons(button);
+				if (this.host.handwrite) button("text-cursor-input", t("drawing.handwrite.button"), () => this.host.handwrite?.());
 				sep(id);
 				button("sliders-horizontal", t("drawing.more"), () => this.toggleMore());
 				button("x", t("drawing.exit"), () => this.host.close(), false, "mod-close");
@@ -433,34 +435,30 @@ export class InkToolbar {
 		this.host.update({ ...more, penAt: i, tool: pen.tool, color: pen.color, pressure: pen.pressure, opacity: pen.opacity ?? null, dash: pen.dash ?? "", sizes: { ...s.sizes, [pen.tool]: pen.size }, ...(pen.smoothing !== undefined ? { smoothing: pen.smoothing } : {}), ...(pen.tool !== "highlighter" ? { penKind: pen.tool } : {}) });
 	}
 
-	/** Lock, put into a card, move to another page, handwriting: shown when they apply. */
-	private selectionButtons(button: (icon: string, label: string, onClick: (b: HTMLElement) => void) => HTMLElement): void {
+	/** What can be done with the lassoed strokes, for the menu beside them (LassoMenu). */
+	selectionItems(): LassoItem[] {
 		const { t } = this.host;
-		if (this.host.hasSelection()) button("move-diagonal", t("drawing.measure"), (b) => this.openPop("measure", b, (p) => this.measurePanel(p)));
-		if (this.host.hasSelection()) button("lock", t("drawing.lockSelection"), () => this.host.lockSelection());
-		if (this.host.hasSelection() && this.host.embed)
-			button("square-plus", t("drawing.embedCard.button"), (b) => {
-				const r = b.getBoundingClientRect();
-				this.host.embed?.({ x: r.left, y: r.bottom + 4 });
-			}).addClass("opc-ink-embed");
-		const heard = this.host.hasSelection() ? this.host.heard?.() : null;
-		if (heard) button("volume-2", t("infinitePaper.sound.heard"), heard);
-		if (this.host.hasSelection() && this.host.annotate) button("message-circle-plus", t("infinitePaper.note.add"), () => this.host.annotate?.());
-		if (this.host.hasSelection() && this.host.annotate) button("file-symlink", t("infinitePaper.noteLink.add"), () => this.host.annotate?.(true));
-		if (this.host.hasSelection() && this.host.writeDown) button("captions", t("inkWords.write"), () => this.host.writeDown?.());
-		if (this.host.hasSelection() && this.host.tag) button("tag", t("inkWords.tags.ink"), () => this.host.tag?.());
-		if (this.host.hasSelection() && this.host.contents) button("list-tree", t("infinitePaper.contents.fromInk"), () => this.host.contents?.());
-		if (this.host.hasSelection() && this.host.neat)
-			button("sparkles", t("inkWords.neat"), (b) => {
-				const r = b.getBoundingClientRect();
-				this.host.neat?.({ x: r.left, y: r.bottom + 4 });
-			});
-		if (this.host.hasSelection() && this.host.toPage)
-			button("file-output", t("drawing.toPage.button"), (b) => {
-				const r = b.getBoundingClientRect();
-				this.host.toPage?.({ x: r.left, y: r.bottom + 4 });
-			});
-		if (this.host.handwrite) button("text-cursor-input", t("drawing.handwrite.button"), () => this.host.handwrite?.());
+		const h = this.host;
+		const at = (b: HTMLElement) => {
+			const r = b.getBoundingClientRect();
+			return { x: r.left, y: r.bottom + 4 };
+		};
+		const items: LassoItem[] = [];
+		const add = (id: string, icon: string, name: I18nKey, label: string, run: (b: HTMLElement) => void, more = false, cls?: string) => items.push({ id, icon, name: t(name), label, run, more, ...(cls ? { cls } : {}) });
+		if (h.neat) add("convert", "sparkles", "drawing.sel.convert", t("inkWords.neat"), (b) => h.neat?.(at(b)));
+		if (h.copyPlace) add("link", "map-pin", "drawing.sel.link", t("drawing.sel.link.full"), () => h.copyPlace?.());
+		if (h.toPage) add("page", "file-output", "drawing.sel.page", t("drawing.toPage.button"), (b) => h.toPage?.(at(b)));
+		if (h.annotate) add("note", "message-circle-plus", "drawing.sel.note", t("infinitePaper.note.add"), () => h.annotate?.());
+		if (h.annotate) add("noteLink", "file-symlink", "drawing.sel.noteLink", t("infinitePaper.noteLink.add"), () => h.annotate?.(true), true);
+		const heard = h.heard?.();
+		if (heard) add("heard", "volume-2", "drawing.sel.hear", t("infinitePaper.sound.heard"), heard);
+		if (h.writeDown) add("write", "captions", "drawing.sel.write", t("inkWords.write"), () => h.writeDown?.(), true);
+		if (h.tag) add("tag", "tag", "drawing.sel.tag", t("inkWords.tags.ink"), () => h.tag?.(), true);
+		if (h.contents) add("contents", "list-tree", "drawing.sel.contents", t("infinitePaper.contents.fromInk"), () => h.contents?.(), true);
+		if (h.embed) add("card", "square-plus", "drawing.sel.card", t("drawing.embedCard.button"), (b) => h.embed?.(at(b)), false, "opc-ink-embed");
+		add("measure", "move-diagonal", "drawing.sel.measure", t("drawing.measure"), () => this.openPop("measure", this.el.querySelector<HTMLElement>(".opc-ink-button.is-active") ?? this.el, (p) => this.measurePanel(p)), true);
+		add("lock", "lock", "drawing.sel.lock", t("drawing.lockSelection"), () => h.lockSelection(), true);
+		return items;
 	}
 
 	/** The colors: the palette and the recent ones, and one of your own. */

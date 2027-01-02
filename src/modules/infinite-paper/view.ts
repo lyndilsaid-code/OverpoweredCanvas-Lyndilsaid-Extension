@@ -29,7 +29,7 @@ import { infinitePaperHost, slowScreen } from "./api";
 import { HandMap } from "./hand-map-tool";
 import { recordingNow } from "./sound";
 import { PaperNotes } from "./notes";
-import { arrive, copiedPlace, type SignSpot } from "./place-links";
+import { arrive, copiedPlace, placeOfSign, type SignSpot } from "./place-links";
 import { noteGraphHost } from "../note-graph/api";
 import { inkWordsHost } from "../ink-words/api";
 import type { ModuleContext } from "../../core/module";
@@ -68,6 +68,7 @@ import { childPosition, directionBetween, siblingSlot } from "../mindmap/tree";
 
 type TBox = { id: string; x: number; y: number; width: number; height: number };
 import { openSelectionMenu } from "../lasso";
+import { inkToPage } from "../drawing/to-page";
 import { recordChild, recordHandMove } from "../mindmap/order-store";
 import { noteBlocksHost, viewTargets, type DropItem, type ViewSpot } from "../note-blocks/api";
 import { canvasFont, drawBadges, drawPaper, edgeSamples, inkBucket, MIN_ZOOM, strokeGeom, type DrawStats, type Ruling, type PaperCamera, type PaperBadge, type PaperCard, type PaperCarrier, type PaperEdge, type PaperSheet, type PaperTheme } from "./render";
@@ -285,6 +286,15 @@ function edgePoint(sh: SheetBox, side: Side, along: number): { x: number; y: num
 	return { x: sh.x + along * sh.width, y: sh.y + sh.height };
 }
 
+/** A link's place, where the sign of its other end stands now. */
+function signPlace(canvas: CanvasLike, ctx: { data: { node(n: CanvasNodeLike): { get(): OpcNode } } }, place: PaperPlace, twin: string | undefined): PaperPlace {
+	const sign = twin ? canvas.nodes.get(twin) : undefined;
+	if (!sign) return place;
+	const extra = ctx.data.node(sign).get();
+	const page = pagesHost.api?.pageOf(sign) ?? extra.page ?? "";
+	return placeOfSign(place, InfinitePaper.cardPlace(sign, extra), page, (from, to) => scaleBetween(from, to));
+}
+
 export class InfinitePaper {
 	readonly el: HTMLElement;
 	private readonly board: HTMLCanvasElement;
@@ -358,7 +368,7 @@ export class InfinitePaper {
 	/** The card at a point of the screen, for an arrow. */
 	private readonly cardSpot: CardSpots = (canvas, hit, x, y) => {
 		if (canvas !== this.canvas || this.destroyed || !this.el.contains(hit)) return undefined;
-		const id = hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar") ? null : this.anyCardAt(x, y);
+		const id = hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar") ? null : this.anyCardAt(x, y);
 		const card = id ? this.cards.find((c) => c.id === id) : undefined;
 		if (!card) return null;
 		const b = this.screenBox(card);
@@ -1089,7 +1099,10 @@ export class InfinitePaper {
 				this.sharpAt = this.el.win.setTimeout(() => {
 					this.sharpAt = 0;
 					this.zooming = false;
-					this.request();
+					slowScreen.onRest?.();
+					// The screen gets ready for it first.
+					if (slowScreen.onRest) this.el.win.setTimeout(() => this.request(), 30);
+					else this.request();
 				}, 160);
 			}
 			this.lastCam = cam;
@@ -1680,7 +1693,7 @@ export class InfinitePaper {
 	};
 
 	private onPaperPress = (e: PointerEvent) => {
-		if (!this.barArm || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if (!this.barArm || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar")) return;
 		this.barArm = null;
 	};
 
@@ -2188,6 +2201,18 @@ export class InfinitePaper {
 	}
 
 	/** Goes to sheet `i` (past the last: a new sheet), at its top. */
+	/** A whole sheet in view, at once. False: there is none (yet). */
+	showSheet(i: number): boolean {
+		if (this.modelDirty) this.build();
+		const sheet = this.sheets[i];
+		const r = this.el.getBoundingClientRect();
+		if (!sheet || !r.width) return false;
+		this.sheetIdx = i;
+		this.setCamera({ ...this.frameOnly(), cx: sheet.x + sheet.width / 2, cy: sheet.y + sheet.height / 2, z: Math.min(r.width / sheet.width, r.height / sheet.height) * 0.96 });
+		this.updateSheetLabel();
+		return true;
+	}
+
 	goSheet(i: number): void {
 		if (!this.sheets.length || i < 0) return;
 		if (i >= this.sheets.length) {
@@ -2500,6 +2525,16 @@ export class InfinitePaper {
 			menu.addItem((i) => i.setTitle(t("infinitePaper.noteLink.here")).setIcon("file-symlink").onClick(() => this.stickyAt(clientX, clientY, true)));
 		}
 		if (!this.locked && !recordingNow()) menu.addItem((i) => i.setTitle(t("infinitePaper.sound.here")).setIcon("mic").onClick(() => this.recordAt(clientX, clientY)));
+		if (!this.locked && inkHost.api?.copied?.())
+			menu.addItem((i) =>
+				i
+					.setTitle(t("drawing.sel.paste.full"))
+					.setIcon("clipboard-paste")
+					.onClick(() => {
+						if (!this.inking) this.toggleInk();
+						inkHost.api?.paste?.(this.canvas, clientX, clientY);
+					}),
+			);
 		menu.addItem((i) => i.setTitle(t("infinitePaper.place.copy")).setIcon("map-pin").onClick(() => this.copyPlace(clientX, clientY)));
 		const copied = copiedPlace.now;
 		if (copied && !this.locked) {
@@ -2897,7 +2932,7 @@ export class InfinitePaper {
 	private onPick = (e: PointerEvent) => {
 		if (e.pointerType === "pen") penUsed = true;
 		const finger = e.pointerType === "touch" && penUsed;
-		if (this.linking && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar")) {
+		if (this.linking && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar")) {
 			e.preventDefault();
 			e.stopImmediatePropagation();
 			this.linking = false;
@@ -2905,7 +2940,7 @@ export class InfinitePaper {
 			this.newLinkedPage(e.clientX, e.clientY);
 			return;
 		}
-		if (this.placingNote && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-note-cloud")) {
+		if (this.placingNote && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-note-cloud")) {
 			e.preventDefault();
 			e.stopImmediatePropagation();
 			this.placingNote = false;
@@ -2922,9 +2957,9 @@ export class InfinitePaper {
 			win.addEventListener("pointercancel", up, true);
 			return;
 		}
-		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar") && this.schema.press(e)) return;
+		if (this.schema.pen && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar") && this.schema.press(e)) return;
 		// Automatic schema mode: a palette symbol waiting for a tap goes there; a press on a symbol (or a handle of the selected one) edits it.
-		if (this.schemaOn && !finger && !this.schema.pen && !this.locked && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar, .opc-schema-sel")) {
+		if (this.schemaOn && !finger && !this.schema.pen && !this.locked && !(e.target as HTMLElement).closest(".opc-paper-bar, .opc-paper-ask, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-zones, .opc-schema-bar, .opc-schema-sel")) {
 			if (this.schemaArmed) {
 				e.preventDefault();
 				e.stopImmediatePropagation();
@@ -2939,7 +2974,7 @@ export class InfinitePaper {
 			}
 			if (this.schema.editPress(e, !!this.anyCardAt(e.clientX, e.clientY))) return;
 		}
-		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if (!this.picking || (e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		e.stopImmediatePropagation();
 		this.picking = false;
@@ -2965,7 +3000,7 @@ export class InfinitePaper {
 	};
 
 	private onDown = (e: PointerEvent) => {
-		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit")) return;
+		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit")) return;
 		// Typing in a card: a press elsewhere ends it (the text is kept).
 		if (this.editor) this.finishEdit();
 		if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 1) return;
@@ -3077,7 +3112,7 @@ export class InfinitePaper {
 	private inkTapped = 0;
 	private onInkTap = (e: PointerEvent) => {
 		const was = this.inkTap;
-		if (e.pointerType !== "touch" || this.locked || (this.inking && !penUsed) || (e.target as HTMLElement).closest("button, a, .opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit, .opc-note-cloud")) return void (this.inkTap = null);
+		if (e.pointerType !== "touch" || this.locked || (this.inking && !penUsed) || (e.target as HTMLElement).closest("button, a, .opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar, .opc-paper-edit, .opc-note-cloud")) return void (this.inkTap = null);
 		const near = was && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24;
 		if (e.type === "pointerdown") {
 			const again = near && was.n === 1 && performance.now() - was.t < 400;
@@ -3887,7 +3922,7 @@ export class InfinitePaper {
 		if (this.zoneHide) this.el.win.cancelAnimationFrame(this.zoneHide);
 		this.zoneHide = 0;
 		const hit = this.el.doc.elementFromPoint(clientX, clientY);
-		if (!hit || !this.el.contains(hit) || hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar, .opc-paper-sel-bar")) return null;
+		if (!hit || !this.el.contains(hit) || hit.closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar, .opc-paper-sel-bar")) return null;
 		const place = noteBlocksHost.place;
 		const hide = () => {
 			if (this.zoneHide) return;
@@ -5885,6 +5920,25 @@ export class InfinitePaper {
 			const listen = this.notes.heard(ids);
 			if (listen) button("volume-2", t("infinitePaper.sound.heard"), listen);
 		}
+		if (ink.length) {
+			const middle = () => {
+				const box = this.inkSelBox();
+				const r = this.el.getBoundingClientRect();
+				return box ? { x: box.x + box.w / 2 + r.left, y: box.y + box.h / 2 + r.top } : null;
+			};
+			button("map-pin", t("drawing.sel.link.full"), () => {
+				const at = middle();
+				if (at) this.copyPlace(at.x, at.y);
+			});
+			if (pagesHost.api && !this.locked)
+				button("file-output", t("drawing.toPage.button"), () => {
+					const at = middle();
+					if (!at) return;
+					const r = bar.getBoundingClientRect();
+					const picked = new Map(this.carriers.filter((c) => this.selInk.has(c.id)).map((c) => [c.id, new Set(c.strokes.map((s) => s.id))]));
+					inkToPage(this.ctx, this.canvas, picked, this.toBoard(at.x, at.y), { x: r.left, y: r.bottom + 4 }, () => this.select([]));
+				});
+		}
 		const copied = copiedPlace.now;
 		if (ink.length && copied)
 			button("map-pin", t("infinitePaper.place.paste", { name: copied.name }), () => {
@@ -6298,18 +6352,19 @@ export class InfinitePaper {
 				return was;
 			},
 			unit: () => 1 / InfinitePaper.zoomIn(this.cam, ""),
-			goPlace: (place, keep) => this.goPlace(place, keep),
-			goElsewhere: (link, place, keep) => void this.goElsewhere(link, place, keep),
+			goPlace: (place, keep, twin) => this.goPlace(place, keep, twin),
+			goElsewhere: (link, place, keep, twin) => void this.goElsewhere(link, place, keep, twin),
 			canvasOf: (path) => this.ctx.canvases().find((c) => c.view.file?.path === path) ?? null,
 		};
 	}
 
-	/** Flies to a place a link leads to. */
-	goPlace(place: PaperPlace, keep: boolean): void {
-		this.goMark(arrive(place, keep, InfinitePaper.zoomIn(this.cam, place.f ?? "")));
+	/** Flies to a place a link leads to. `twin`: the sign at that end, which may have been moved since: the place goes with it. */
+	goPlace(place: PaperPlace, keep: boolean, twin?: string): void {
+		const to = signPlace(this.canvas, this.ctx, place, twin);
+		this.goMark(arrive(to, keep, InfinitePaper.zoomIn(this.cam, to.f ?? "")));
 	}
 
-	private async goElsewhere(link: string, place: PaperPlace, keep: boolean): Promise<void> {
+	private async goElsewhere(link: string, place: PaperPlace, keep: boolean, twin?: string): Promise<void> {
 		const from = this.canvas.view.file?.path ?? "";
 		const file = this.app.metadataCache.getFirstLinkpathDest(link, from);
 		const zoom = InfinitePaper.zoomIn(this.cam, place.f ?? "");
@@ -6324,7 +6379,7 @@ export class InfinitePaper {
 			let paper = infinitePaperHost.paper?.(canvas);
 			if (!paper && i > 8) paper = infinitePaperHost.openOn?.(canvas) ?? null;
 			if (!paper) continue;
-			paper.goMark(arrive(place, keep, zoom));
+			paper.goMark(arrive(signPlace(canvas, ctx, place, twin), keep, zoom));
 			return;
 		}
 	}
@@ -6949,7 +7004,7 @@ export class InfinitePaper {
 	};
 
 	private onWheel = (e: WheelEvent) => {
-		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-drawing-toolbar")) return;
+		if ((e.target as HTMLElement).closest(".opc-paper-bar, .opc-ink-toolbar, .opc-lasso-menu, .opc-drawing-toolbar")) return;
 		e.preventDefault();
 		this.stopFly();
 		const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
@@ -7091,6 +7146,7 @@ export class InfinitePaper {
 			pan: (dx, dy) => this.panBy(dx, dy),
 			zoom: (factor, x, y) => this.zoomAt(factor, x, y),
 			...(pagesHost.api ? { annotate: (ids: Set<string>, mid: { x: number; y: number }, link?: boolean) => void (link ? this.notes.linkTo(mid, ids) : this.notes.annotate(ids, mid)) } : {}),
+			copyPlace: (x, y) => this.copyPlace(x, y),
 			heard: (ids) => this.notes.heard(ids),
 			contents: (ids) => void this.contentsFrom(ids),
 			// Inside a card: what is drawn is that card's own (it moves with it).

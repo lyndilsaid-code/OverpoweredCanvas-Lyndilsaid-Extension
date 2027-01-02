@@ -33,7 +33,7 @@ final class NoteFiles {
 	/** No note is near this; a film chosen by mistake is. */
 	private static final int LARGEST = 64 << 20;
 	/** Names in the app's folder: sheets, settings and highlights, books, and pictures taken from them. */
-	private static final String KEPT = "[a-z0-9]+\\.(canvas|json|pdf|epub|bin)";
+	private static final String KEPT = "[a-z0-9]+\\.(canvas|json|pdf|epub|bin|note)";
 	private final ContentResolver resolver;
 	private final File folder;
 
@@ -138,10 +138,11 @@ final class NoteFiles {
 		}
 	}
 
-	/** "pdf" or "epub", from its name or its type; null for anything else. */
+	/** "pdf" or "epub", from its name or its type, "note" for one of the Boox's own notes; null for anything else. */
 	String bookKind(Uri uri) {
 		String name = nameOf(uri).toLowerCase(java.util.Locale.ROOT);
 		String type = String.valueOf(resolver.getType(uri));
+		if (name.endsWith(".note")) return "note";
 		if (name.endsWith(".pdf") || type.equals("application/pdf")) return "pdf";
 		if (name.endsWith(".epub") || type.equals("application/epub+zip")) return "epub";
 		return null;

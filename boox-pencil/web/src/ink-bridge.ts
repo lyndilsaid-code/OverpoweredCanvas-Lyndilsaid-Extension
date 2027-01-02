@@ -41,6 +41,8 @@ export interface NativeInk {
 	pencil(stroke: string): string;
 	/** The view moves: the screen must show it, and fast. */
 	moved(): void;
+	/** It came to rest, and the sheet is about to be drawn sharp. */
+	rested?(): void;
 	/** One full refresh of the screen. */
 	clean(): void;
 	/** Touches on the sheet: 0 = fingers always, 1 = not while the pen is in use, 2 = only the pen. */
@@ -75,7 +77,7 @@ export interface InkState {
 const PENS: readonly string[] = ["pen", "fountain", "ballpoint", "pencil", "marker"];
 /** Wider than this on screen the fast ink is slow or wrong: the page alone draws. */
 const WIDEST = 90;
-const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .opc-sound, .opc-book-note-head, .notice";
+const BARS = ".app-bar, .opc-ink-toolbar, .opc-ink-pop, .opc-ink-more, .opc-lasso-menu, .canvas-card-menu, .canvas-control-group, .opc-paper-bar, .opc-paper-side, .opc-pages-bar, .opc-note-head, .opc-note-cloud, .opc-note-grip, .opc-sound, .opc-book-note-head, .notice";
 /** What the pen writes on: the infinite paper, or a note between the lines of a book. */
 const SHEETS = ".opc-ink-overlay, .opc-note-pad.is-writing";
 /** What may cover much of a sheet, or hold one itself. */
@@ -143,6 +145,10 @@ export function startInkBridge(canvas: () => CanvasLike | null, settings: () => 
 			if (now - told < 150) return;
 			told = now;
 			native.moved?.();
+		};
+		slowScreen.onRest = () => {
+			told = 0;
+			native.rested?.();
 		};
 		startOnyxPencil(native);
 		inkHost.onShape = () => {

@@ -67,6 +67,8 @@ export interface InkSurface {
 	page?(): string;
 	/** Attaches a note to lassoed strokes (their ids; `mid`: their middle on the board). */
 	annotate?(strokes: Set<string>, mid: InkPoint2, link?: boolean): void;
+	/** Keeps a link to a point of the screen's paper, to paste it somewhere else. */
+	copyPlace?(x: number, y: number): void;
 	/** Plays the recording these strokes were written during, from then; null when there is none. */
 	heard?(strokes: Set<string>): (() => void) | null;
 	/** Makes lassoed strokes a line of the note's contents. */
@@ -103,6 +105,10 @@ export interface InkApi {
 	usePen?(at: number, size?: number): void;
 	/** Fingers never draw. */
 	penOnly?(): boolean;
+	/** Handwriting was copied with the lasso. */
+	copied?(): boolean;
+	/** Pastes it at a point of the screen (drawing is on). */
+	paste?(canvas: CanvasLike, x: number, y: number): void;
 }
 
 /** How a pen writes. */

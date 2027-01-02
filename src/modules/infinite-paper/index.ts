@@ -3,6 +3,7 @@
  * far deeper than the board's. Phase 1: the camera, the renderer and the pen. Off by default while
  * it is being built; see view.ts.
  */
+import { registerBooxImport } from "./boox-import";
 import { onTypedFonts } from "../drawing/typed";
 import { DEFAULT_PRESETS, upgradePresets, type SchemaPreset } from "../schema/auto";
 import { canvasModes } from "../../core/canvas-modes";
@@ -323,6 +324,8 @@ export const infinitePaperModule = defineModule<Settings>({
 				return true;
 			},
 		});
+
+		registerBooxImport(ctx as unknown as ModuleContext<never>);
 
 		// A button in the canvas's side bar (touch). Registered last: it runs at once for open canvases.
 		ctx.onCanvas((canvas) => {

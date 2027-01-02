@@ -20,6 +20,9 @@ import { anchorOf, enableAnchors, stickyTargets } from "./anchors";
 import { cardUnder } from "./stick";
 import { absolutePoints, CARRIER_TEXT, carrierFrame, makeStroke, refit, scaleStrokes, shiftStroke, type Fit, type Frame } from "./carriers";
 import { renderInk } from "./render";
+import { clipOf, inkClip, pasteScale, type InkClip } from "./ink-clip";
+import { inkToPage } from "./to-page";
+import { LassoMenu, type LassoItem } from "./lasso-menu";
 import { DRAWING_DEFAULTS, INK_DEFAULT, InkToolbar, MAX_SIZE, MIN_SIZE, PALETTE, PEN_KINDS, PEN_TOOLS, sanitizePens, upgradeBar, type DrawingSettings, type InkTool, type PenTool } from "./toolbar";
 import { logError, logTrace } from "../../core/log";
 import { grainAreas } from "../../geometry/grain";
@@ -190,6 +193,9 @@ class InkSession {
 	/** Lasso selection: carrier → stroke ids. */
 	readonly selection = new Map<CanvasNodeLike, Set<string>>();
 	private pickedOn = "";
+	private readonly menu: LassoMenu;
+	/** The lasso tapped the empty paper here (on screen): what was copied can be pasted. */
+	private tapped: { x: number; y: number } | null = null;
 
 	constructor(
 		private readonly ctx: Ctx,
@@ -224,7 +230,6 @@ class InkSession {
 					this.updateCursor();
 				});
 			},
-			hasSelection: () => this.selection.size > 0,
 			lockSelection: () => this.lockSelection(),
 			panning: () => this.panning,
 			togglePan: () => {
@@ -245,12 +250,14 @@ class InkSession {
 			// put into a new card, which the other views would not show).
 			...(surface.inkOnly ? {} : { handwrite: () => this.onHandwrite() }),
 			...(surface.inkOnly || !onEmbed ? {} : { embed: (at: { x: number; y: number }) => onEmbed(at) }),
+			...(surface.copyPlace ? { copyPlace: () => this.copyPlace() } : {}),
 			...(pagesHost.api && !surface.page ? { toPage: (at: { x: number; y: number }) => this.toPage(at) } : {}),
 			...(inkWordsHost.api ? { writeDown: () => this.writeDown(), tag: () => inkWordsHost.api?.tag(this.canvas, this.selectedIds()), neat: (at: { x: number; y: number }) => this.neat(at) } : {}),
 			...(surface.contents ? { contents: () => surface.contents?.(this.selectedIds()) } : {}),
 			...(surface.heard ? { heard: () => surface.heard?.(this.selectedIds()) ?? null } : {}),
 			...(surface.annotate ? { annotate: (link?: boolean) => this.annotate(link) } : {}),
 		});
+		this.menu = new LassoMenu(host, { title: ctx.t("drawing.sel.title"), more: ctx.t("drawing.sel.more") }, () => this.menuBox());
 		host.addClass("opc-drawing");
 		this.overlay.addEventListener("pointerdown", this.onDown);
 		this.overlay.addEventListener("pointermove", this.onMove);
@@ -267,6 +274,7 @@ class InkSession {
 		window.clearTimeout(this.logTimer);
 		this.surface.host.win.removeEventListener("keydown", this.onKey, true);
 		this.ruler?.destroy();
+		this.menu.hide();
 		this.overlay.remove();
 		this.preview.remove();
 		this.toolbar.destroy();
@@ -345,6 +353,8 @@ class InkSession {
 			if (box && Math.abs(p.x - box.maxX) < handle && Math.abs(p.y - box.maxY) < handle) return this.startTransform("scale", evt, p, box);
 			if (box && p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY) return this.startTransform("move", evt, p, box);
 			this.clearSelection();
+			this.menu.hide();
+			this.tapped = null;
 			this.current = { ...base, mode: "lasso", points: [{ ...p, p: 0.5 }] };
 			return;
 		}
@@ -474,7 +484,12 @@ class InkSession {
 				if (cur.count && cur.pointerType === "pen") this.logStroke(cur.points, cur.count);
 			}
 			else if (cur.mode === "line") this.commitLine(cur.points, !!cur.straight);
-			else if (cur.mode === "lasso") this.finishLasso(cur.points);
+			else if (cur.mode === "lasso") {
+				this.finishLasso(cur.points);
+				const size = bounds(cur.points);
+				// A tap, not a loop: the place to paste at.
+				if (!this.selection.size && inkClip.now && Math.max(size.maxX - size.minX, size.maxY - size.minY) * this.surface.scale() < 12) this.tapped = { x: evt.clientX, y: evt.clientY };
+			}
 			else if ((cur.mode === "erase" || cur.mode === "move" || cur.mode === "scale") && cur.changed) {
 				// One undo step for the whole gesture, at once: waiting for the core's delay, passes made
 				// quickly one after the other became a single step.
@@ -945,7 +960,126 @@ class InkSession {
 		return pts.length ? bounds(pts, 6) : null;
 	}
 
+	/** Where the lassoed strokes are on screen, for their menu. Not while they are dragged. */
+	private menuBox(): { left: number; top: number; right: number; bottom: number } | null {
+		if (this.current) return null;
+		const at = this.tapped;
+		if (at && !this.selection.size) return { left: at.x, right: at.x, top: at.y, bottom: at.y };
+		const r = this.layer.querySelector(".opc-ink-selection:not(.opc-ink-handle)")?.getBoundingClientRect();
+		return r ?? null;
+	}
+
+	private showMenu(): void {
+		const t = this.ctx.t;
+		const paste: LassoItem = { id: "paste", icon: "clipboard-paste", name: t("drawing.sel.paste"), label: t("drawing.sel.paste.full"), run: () => this.pasteHere() };
+		if (!this.selection.size) return this.menu.show(this.tapped && inkClip.now && !this.canvas.readonly && this.tool === "select" ? [paste] : []);
+		const own = (id: string, icon: string, name: I18nKey, run: () => void, label = name): LassoItem => ({ id, icon, name: t(name), label: t(label), run });
+		this.menu.show([
+			own("cut", "scissors", "drawing.sel.cut", () => this.cut(), "drawing.sel.cut.full"),
+			own("copy", "copy", "drawing.sel.copy", () => this.copy() && void new Notice(t("drawing.sel.copied")), "drawing.sel.copy.full"),
+			...(inkClip.now ? [paste] : []),
+			own("double", "copy-plus", "drawing.sel.double", () => this.double(), "drawing.sel.double.full"),
+			own("delete", "trash-2", "drawing.sel.delete", () => this.deleteSelection(), "drawing.sel.delete.full"),
+			...this.toolbar.selectionItems(),
+		]);
+	}
+
+	/** Keeps the lassoed strokes, to paste them here or in another note. */
+	private copy(): boolean {
+		const strokes: { points: InkPoint[]; style: Stroke; size: number; grain?: number }[] = [];
+		for (const [carrier, ids] of this.selection) {
+			if (!this.canvas.nodes.has(carrier.id)) continue;
+			const origin = this.frame(carrier);
+			const k = origin.s ?? 1;
+			for (const s of this.ctx.data.node(carrier).get().strokes ?? []) if (ids.has(s.id)) strokes.push({ points: absolutePoints(s, origin), style: s, size: s.size * k, ...(s.grain ? { grain: s.grain * k } : {}) });
+		}
+		const clip = clipOf(strokes, this.surface.unit?.() ?? 1, this.surface.scale());
+		if (clip) inkClip.now = clip;
+		this.renderSelection();
+		return !!clip;
+	}
+
+	private cut(): void {
+		if (this.canvas.readonly || !this.copy()) return;
+		this.deleteSelection();
+		new Notice(this.ctx.t("drawing.sel.copied"));
+	}
+
+	/** A copy of the lassoed strokes beside them; what was copied before stays copied. */
+	private double(): void {
+		const before = inkClip.now;
+		const box = this.selectionBox();
+		if (!box || !this.copy()) return;
+		const clip = inkClip.now;
+		inkClip.now = before;
+		const off = 24 / this.surface.scale();
+		if (clip) this.paste(clip, { x: (box.minX + box.maxX) / 2 + off, y: (box.minY + box.maxY) / 2 + off });
+	}
+
+	private pasteHere(): void {
+		if (!inkClip.now) return;
+		const at = this.tapped;
+		if (at) return this.pasteAt(at.x, at.y);
+		const r = this.surface.host.getBoundingClientRect();
+		this.pasteAt(r.left + r.width / 2, r.top + r.height / 2);
+	}
+
+	/** Pastes the strokes copied, with their middle at this point of the screen; the lasso holds them. */
+	pasteAt(x: number, y: number): void {
+		const at = this.surface.toCanvas(x, y, true);
+		if (at && inkClip.now) this.paste(inkClip.now, at);
+	}
+
+	private paste(clip: InkClip, at: { x: number; y: number }): void {
+		if (this.canvas.readonly) return;
+		const f = pasteScale(clip, this.surface.unit?.() ?? 1, this.surface.scale(), this.surface.host.getBoundingClientRect());
+		const k = this.inkScale();
+		const page = this.sheetHere();
+		const card = this.surface.space?.deep() ? null : (this.surface.card?.() ?? null);
+		const made = new Map<string, Set<string>>();
+		const nodes: Record<string, unknown>[] = [];
+		// Each stroke its own drawing, as written; or all in one where strokes join the drawing nearby.
+		const groups = this.ctx.settings.groupStrokes ? [clip.strokes] : clip.strokes.map((s) => [s]);
+		for (const group of groups) {
+			const pts = group.map((s) => s.points.map((p) => ({ ...p, x: at.x + p.x * f, y: at.y + p.y * f })));
+			const box = bounds(pts.flat());
+			const origin = { x: box.minX, y: box.minY, s: k };
+			const strokes = group.map((s, i) => makeStroke(randomId(8), pts[i]!, origin, { ...s.style, size: (s.size * f) / k, ...(s.grain ? { grain: Number(((s.grain * f) / k).toPrecision(4)) } : {}) }));
+			const fit = refit(strokes, origin);
+			if (!fit) continue;
+			const { box: b, extra: ex } = this.place(fit);
+			const id = randomId();
+			made.set(id, new Set(strokes.map((s) => s.id)));
+			nodes.push({ id, type: "text", text: CARRIER_TEXT, ...b, "x-opc": { kind: "ink", strokes: fit.strokes, ...(ex.inkScale ? { inkScale: ex.inkScale, inkOffset: ex.inkOffset } : {}), ...(ex.inkFrame ? { inkFrame: ex.inkFrame, inkAt: ex.inkAt } : {}), ...(card && this.canvas.nodes.has(card) ? { anchor: card, innerOf: card } : {}), ...(page ? { page } : {}) } });
+		}
+		if (!nodes.length) return;
+		mutate(this.ctx, this.canvas, () => this.canvas.importData({ nodes: nodes as never[], edges: [] }, false));
+		this.clearSelection();
+		this.tapped = null;
+		if (this.tool !== "select") this.configure({ tool: "select" });
+		this.pickedOn = page;
+		for (const [id, ids] of made) {
+			const carrier = this.canvas.nodes.get(id);
+			if (carrier) this.selection.set(carrier, ids);
+		}
+		for (const c of this.selection.keys()) this.rerender(c);
+		this.toolbar.render();
+		this.renderSelection();
+		void this.surface.settled?.();
+	}
+
+	/** A link to where these strokes are, seen as now. */
+	private copyPlace(): void {
+		const r = this.menuBox();
+		if (r) this.surface.copyPlace?.((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+	}
+
 	private renderSelection(): void {
+		this.drawSelection();
+		this.showMenu();
+	}
+
+	private drawSelection(): void {
 		this.layer.querySelectorAll(".opc-ink-selection").forEach((el) => el.remove());
 		const box = this.selectionBox();
 		if (!box) return;
@@ -1070,26 +1204,7 @@ class InkSession {
 		const mid = this.surface.space?.toBoard(middle) ?? middle;
 		const selection = new Map<string, Set<string>>();
 		for (const [carrier, ids] of this.selection) selection.set(carrier.id, new Set(ids));
-		const run = (target: string | { title: string }) => {
-			const done = pages.moveInk(this.canvas, selection, target, mid);
-			this.clearSelection();
-			if (done) new Notice(t("drawing.toPage.done", { page: pages.title(this.canvas, done.page) || t("drawing.toPage.main") }));
-		};
-		const menu = new Menu();
-		menu.addItem((i) =>
-			i
-				.setTitle(t("drawing.toPage.new"))
-				.setIcon("file-plus-2")
-				.onClick(() => {
-					const initial = t("drawing.toPage.default", { n: String(pages.pages(this.canvas).length + 1) });
-					new TextPromptModal(this.ctx.app, t, { title: t("drawing.toPage.new"), value: initial }, (title) => run({ title })).open();
-				}),
-		);
-		const here = pages.current(this.canvas);
-		const list = [{ id: "" }, ...pages.pages(this.canvas)].filter((p) => p.id !== here);
-		if (list.length) menu.addSeparator();
-		for (const p of list) menu.addItem((i) => i.setTitle(pages.title(this.canvas, p.id) || t("drawing.toPage.main")).setIcon("file-output").onClick(() => run(p.id)));
-		menu.showAtPosition(at);
+		inkToPage(this.ctx, this.canvas, selection, mid, at, () => this.clearSelection());
 	}
 
 	private lockSelection(): void {
@@ -1412,6 +1527,8 @@ export const drawingModule = defineModule<DrawingSettings>({
 				else void ctx.updateSettings(patch);
 			},
 			penOnly: () => ctx.settings.penOnly,
+			copied: () => !!inkClip.now,
+			paste: (canvas, x, y) => sessions.get(canvas)?.pasteAt(x, y),
 		};
 
 		ctx.addCanvasKey({ shortcut: "drawing.toggle", handle: (canvas) => (canvas.readonly ? false : (toggle(canvas), true)) });

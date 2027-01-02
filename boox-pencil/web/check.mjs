@@ -108,7 +108,12 @@ const pen = async (points) => {
 };
 const data = () => page.evaluate(() => window.appTest.view.canvas.getData());
 const strokes = (d) => d.nodes.flatMap((n) => n["x-opc"]?.strokes ?? []).length;
-const press = (label) => page.locator(`[aria-label="${label}"]:visible`).first().click();
+const press = async (label) => {
+	const button = page.locator(`[aria-label="${label}"]:visible`).first();
+	// What the lasso holds can have more to do than its menu shows at first.
+	if (!(await button.count()) && (await page.locator('.opc-lasso-menu [aria-label="More"]:visible').count())) await page.locator('.opc-lasso-menu [aria-label="More"]').click();
+	await button.click();
+};
 
 await step("home shows", async () => ((await page.locator(".app-home h1").textContent()) === "I miei fogli" ? "" : "no title"));
 await step("new sheet opens in the paper", async () => {
@@ -450,6 +455,49 @@ await step("with the pen in use a held finger copies and pastes a link to a plac
 	return paired && came ? "" : JSON.stringify({ n: two.length, came, at, ends });
 });
 
+await step("what the lasso holds has its menu beside it: copy, paste, cut, a link, another page", async () => {
+	await page.evaluate(() => { const p = window.paperOf(); p.setCamera({ cx: 90000, cy: 90000, z: 1 }); if (!p.isInking()) p.toggleInk(); window.appTest.tool("ballpoint"); });
+	await page.waitForTimeout(700);
+	const r = await page.locator(".opc-paper").boundingBox();
+	const [x, y] = [r.x + 200, r.y + 260];
+	const near = async () => (await data()).nodes.filter((n) => n.x > 80000 && n["x-opc"]?.strokes).flatMap((n) => n["x-opc"].strokes).length;
+	const sent = async () => (await data()).nodes.filter((n) => n["x-opc"]?.strokes && n["x-opc"]?.page).length;
+	await pen([[x, y], [x + 40, y + 20], [x + 90, y]]);
+	await pen([[x, y + 30], [x + 40, y + 50], [x + 90, y + 30]]);
+	await page.evaluate(() => window.appTest.tool("select"));
+	await page.waitForTimeout(150);
+	const round = () => pen([[x - 30, y - 30], [x + 130, y - 30], [x + 130, y + 80], [x - 30, y + 80], [x - 30, y - 29]]);
+	await round();
+	await page.waitForTimeout(250);
+	const menu = await page.locator(".opc-lasso-menu").boundingBox();
+	const names = await page.locator(".opc-lasso-name").allTextContents();
+	if (shots) await page.screenshot({ path: join(shots, "lasso-menu.png") });
+	const counts = [await near()];
+	await press("Copy this handwriting");
+	// A tap of the lasso elsewhere offers to paste there.
+	await pen([[x + 300, y + 250], [x + 300, y + 250]]);
+	await page.waitForTimeout(200);
+	const offered = await page.locator(".opc-lasso-name").allTextContents();
+	await press("Paste the handwriting");
+	await page.waitForTimeout(400);
+	counts.push(await near());
+	await press("Cut this handwriting");
+	await page.waitForTimeout(300);
+	counts.push(await near());
+	await round();
+	await page.waitForTimeout(200);
+	await press("Copy a link to this part");
+	const kept = await page.evaluate(() => window.paperOf().camera());
+	const pages = await sent();
+	await press("Move to another page");
+	await page.locator(".menu-item", { hasText: "New page" }).click();
+	await page.locator(".modal input, .app-modal input").first().press("Enter");
+	await page.waitForTimeout(600);
+	const sum = { beside: menu && menu.y > y + 40 && menu.y < y + 200, names: ["Cut", "Copy", "Convert", "Copy link", "To a page", "More"].every((n) => names.includes(n)), offered, counts, kept: Math.round(kept.z * 100) / 100, moved: (await sent()) - pages };
+	await page.evaluate(() => document.querySelectorAll(".notice").forEach((n) => n.remove()));
+	await page.evaluate(() => window.appTest.tool("ballpoint"));
+	return JSON.stringify(sum) === JSON.stringify({ beside: true, names: true, offered: ["Paste"], counts: [2, 4, 2], kept: 1, moved: 2 }) ? "" : JSON.stringify({ ...sum, menu, all: names });
+});
 await step("two taps of a finger turn handwriting into typed words, and the menu puts it back", async () => {
 	const all = async () => (await data()).nodes.flatMap((n) => n["x-opc"]?.strokes ?? []);
 	const before = (await all()).length;
@@ -902,7 +950,7 @@ await step("a ruler on the paper: the pen draws along its edge, the lasso measur
 	// The lasso round it: its size, and another one.
 	await page.locator('.opc-ink-toolbar [aria-label^="Lasso select"]').first().click();
 	await pen([[r.x + 30, r.y - 60], [r.x + 290, r.y - 60], [r.x + 290, r.y + 40], [r.x + 30, r.y + 40], [r.x + 30, r.y - 58]]);
-	await page.locator('.opc-ink-toolbar [aria-label="Measure and resize"]').click();
+	await press("Measure and resize");
 	const width = page.locator(".opc-ink-measure input").first();
 	const was = Number(await width.inputValue());
 	if (shots) await page.screenshot({ path: join(shots, "measure.png") });

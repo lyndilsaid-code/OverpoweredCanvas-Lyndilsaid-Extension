@@ -23,8 +23,8 @@ android {
         // Android 9: also the older Boox tablets (Max 3).
         minSdk 28
         targetSdk 34
-        versionCode 30
-        versionName '0.28'
+        versionCode 31
+        versionName '0.29'
         // (The library is only loaded from Android 10 on.)
         externalNativeBuild { cmake { arguments "-DANDROID_PLATFORM=android-29", "-DANDROID_STL=c++_static" } }
         // (-PemulatorAbi: only for the check that reads handwriting; the emulator cannot run that library's ARM code.)

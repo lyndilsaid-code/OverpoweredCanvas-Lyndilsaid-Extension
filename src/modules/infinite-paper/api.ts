@@ -23,7 +23,7 @@ export const infinitePaperHost: {
 } = { paper: null };
 
 /** For screens that are slow to show a change (e-ink): how the paper is drawn while it moves. */
-export const slowScreen: { movingDpr: number; frameMs: number; frames: number; total: number; longest: number; painted: number; moving: boolean; sharpPan?: boolean; onMove?: () => void; hold?: () => boolean; held?: () => void } = {
+export const slowScreen: { movingDpr: number; frameMs: number; frames: number; total: number; longest: number; painted: number; moving: boolean; sharpPan?: boolean; onMove?: () => void; onRest?: () => void; hold?: () => boolean; held?: () => void } = {
 	/** Pixels per CSS pixel while it moves (0: as sharp as at rest); sharp again once it stops. */
 	movingDpr: 0,
 	/** At least this long between two frames (ms). */
@@ -40,6 +40,8 @@ export const slowScreen: { movingDpr: number; frameMs: number; frames: number; t
 	moving: false,
 	/** Called at each frame in which the view moved. */
 	onMove: undefined,
+	/** Called once it rests, a moment before it is drawn sharp. */
+	onRest: undefined,
 	/**
 	 * True: something else shows the new strokes (a Boox's own ink), so the paper is not drawn for
 	 * them, which the screen would show as a refresh at every stroke. A view that moves always is.
