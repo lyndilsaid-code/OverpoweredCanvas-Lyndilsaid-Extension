@@ -1,6 +1,8 @@
 /** What is read of a PDF's pages with Obsidian's own PDF.js: shared by the reader and the study books. */
 import { loadPdfJs, type App, type TFile } from "obsidian";
 import type { Box } from "./arrows";
+import { bookWords, type WordStore } from "./ocr-store";
+import { wordItems } from "./ocr-words";
 import { titleKey, type FlowItem } from "./reflow";
 import { tagsOf, type FlowTag, type MarkedItem, type TagNode } from "./reflow-order";
 
@@ -19,6 +21,8 @@ export interface TextItem {
 	height: number;
 	fontName: string;
 	hasEOL?: boolean;
+	/** Read from a picture and corrected since: how many letters it had. */
+	was?: number;
 }
 export interface PdfPage {
 	getViewport(opts: { scale: number }): PdfViewport;
@@ -71,7 +75,27 @@ export function watchPictures(ctx: CanvasRenderingContext2D): Box[] {
 /** The PDF of a file, opened. */
 export async function openPdf(app: App, file: TFile): Promise<PdfDoc> {
 	const pdfjs = (await loadPdfJs()) as { getDocument(src: { data: Uint8Array }): { promise: Promise<PdfDoc> } };
-	return pdfjs.getDocument({ data: new Uint8Array(await app.vault.readBinary(file)) }).promise;
+	const [doc, store] = await Promise.all([pdfjs.getDocument({ data: new Uint8Array(await app.vault.readBinary(file)) }).promise, bookWords(app, file)]);
+	return withWords(doc, store);
+}
+
+/** The words read from the pictures of its pages come after the page's own, wherever the page is read. */
+function withWords(doc: PdfDoc, store: WordStore): PdfDoc {
+	const get = doc.getPage.bind(doc);
+	const done = new WeakSet<PdfPage>();
+	doc.getPage = async (n) => {
+		const page = await get(n);
+		if (done.has(page)) return page;
+		done.add(page);
+		const text = page.getTextContent.bind(page);
+		page.getTextContent = async (opts) => {
+			const content = await text(opts);
+			const words = opts?.includeMarkedContent ? [] : store.on(n);
+			return words.length ? { ...content, items: [...content.items, ...wordItems(words, page.getViewport({ scale: 1 }))] } : content;
+		};
+		return page;
+	};
+	return doc;
 }
 
 /** The page's words with where they are, and how they are written (known once the page was drawn). */

@@ -11,6 +11,8 @@ import { itemOf, type BookNote } from "./book-notes";
 import { anchorPage, anchorRect, anchorRelay, anchorSelection, type Anchor } from "./links";
 import { arrowColor, highlightFill, type SelectionPlace, type ShownHighlight, type Surface } from "./surface";
 import { bodySize } from "./reflow";
+import { bookWords } from "./ocr-store";
+import { OCR_FONT } from "./ocr-words";
 import { flowItems, mul, openPdf, readTags, readTitles, watchPictures, type PdfDoc, type PdfPage, type PdfViewport, type TextItem } from "./pdf-page";
 import { buildFlow, type FlowFigure, type FlowLook, type FlowLoss } from "./reflow-page";
 import { arrowNear, makeArrowSvg, renderArrows, SQUARE, unionBox, type ArrowHit, type Box, type ShownArrow, type ShownSquare } from "./arrows";
@@ -190,6 +192,15 @@ export class PdfSurface implements Surface {
 		const at = this.win ? Math.min(this.doc.numPages, Math.max(1, this.win.page)) : 1;
 		const first = await this.doc.getPage(at);
 		if (this.destroyed) return;
+		// Words read from its pictures (from any view of the book): the page is drawn again with them.
+		const words = await bookWords(this.app, this.file);
+		if (this.destroyed) return;
+		this.cleanups.push(words.onChange((n) => {
+			const p = this.pages[n - 1];
+			if (!p || (!p.drawn && !p.drawing)) return;
+			this.release(p, true);
+			void this.draw(p);
+		}));
 		const vp = first.getViewport({ scale: 1 });
 		this.base = { width: vp.width, height: vp.height };
 		for (let n = 1; n <= this.doc.numPages; n++) {
@@ -510,6 +521,7 @@ export class PdfSurface implements Surface {
 		const built = buildFlow(p.textEl, { items, page: { w: one.width, h: one.height }, canvas, k, pictures, tags, titles }, items.length, p.n, letters < 300 && this.flowBody ? this.flowBody : undefined);
 		this.forget(canvas);
 		p.spans = built.spans;
+		p.items.forEach((it, i) => it.fontName === OCR_FONT && it.str && p.spans[i]?.addClass("is-read"));
 		p.figures = built.figures;
 		p.loss = built.loss;
 		p.el.style.minHeight = "";
@@ -937,6 +949,49 @@ export class PdfSurface implements Surface {
 		for (const p of drawn.slice(0, drawn.length - keep)) this.release(p);
 	}
 
+	/** The page as it is now wanted is drawn. */
+	async settled(n: number): Promise<void> {
+		const p = this.pages[n - 1];
+		if (p) await this.draw(p);
+	}
+
+	/** The words of a place that were read from a picture (null: some are the PDF's own), by their number among those. */
+	readWordsOf(anchor: Anchor): { page: number; words: { i: number; text: string }[] } | null {
+		const page = anchorPage(anchor);
+		const sel = anchorSelection(anchor);
+		const items = page ? this.pages[page - 1]?.items : null;
+		if (!page || !sel || !items) return null;
+		const first = items.findIndex((it) => it.fontName === OCR_FONT);
+		if (first < 0 || sel[0] < first) return null;
+		const words = items.slice(sel[0], sel[2] + 1).map((it, k) => ({ i: sel[0] + k - first, text: (it.str ?? "").trim() })).filter((w) => w.text);
+		return words.length ? { page, words } : null;
+	}
+
+	/** The words read from pictures show themselves for a moment. */
+	flashRead(): void {
+		this.el.addClass("is-read-new");
+		window.setTimeout(() => this.el.removeClass("is-read-new"), 2500);
+	}
+
+	/** The figure of flowing text at a screen point, as a place. */
+	figureAt(x: number, y: number): Anchor | null {
+		for (const p of this.pages) for (const f of p.figures) {
+			const r = f.el.getBoundingClientRect();
+			if (x < r.left || x > r.right || y < r.top || y > r.bottom || !p.viewport) continue;
+			const [[a, b], [c, d]] = [p.viewport.convertToPdfPoint(f.area.x, f.area.y), p.viewport.convertToPdfPoint(f.area.x + f.area.w, f.area.y + f.area.h)];
+			return `page=${p.n}&rect=${[Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)].map(Math.round).join(",")}`;
+		}
+		return null;
+	}
+
+	/** The page at a screen point. */
+	pageAt(x: number, y: number): number | null {
+		return this.pages.find((p) => {
+			const r = p.el.getBoundingClientRect();
+			return p.drawn && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+		})?.n ?? null;
+	}
+
 	/** One span per text item, where PDF.js puts the text, stretched to the item's width (selection follows the words). */
 	private buildText(p: PageView, styles: Record<string, { fontFamily?: string; ascent?: number; descent?: number; vertical?: boolean }>): void {
 		const vp = p.viewport!;
@@ -946,6 +1001,7 @@ export class PdfSurface implements Surface {
 		for (const [i, item] of (p.items ?? []).entries()) {
 			const span = p.textEl.createSpan({ attr: { "data-idx": String(i) } });
 			span.appendChild(document.createTextNode(item.str ?? ""));
+			if (item.fontName === OCR_FONT && item.str) span.addClass("is-read");
 			p.spans.push(span);
 			if (!item.str) continue;
 			const tx = mul(vp.transform, item.transform);
@@ -1241,8 +1297,15 @@ export class PdfSurface implements Surface {
 		return out;
 	}
 
+	/** A letter of an item: past the end of a word since corrected, its end now. */
+	private letterOf(p: PageView, i: number, at: number): number {
+		const it = p.items?.[i];
+		return it?.was !== undefined && at >= it.was ? (it.str ?? "").trimEnd().length : at;
+	}
+
 	private rangeOf(p: PageView, sel: [number, number, number, number]): Range | null {
-		const [a, b, c, d] = sel;
+		const [a, , c] = sel;
+		const [b, d] = [this.letterOf(p, a, sel[1]), this.letterOf(p, c, sel[3])];
 		const start = p.spans[a]?.firstChild;
 		const end = p.spans[Math.min(c, p.spans.length - 1)]?.firstChild;
 		if (!start || !end) return null;
@@ -1359,7 +1422,7 @@ export class PdfSurface implements Surface {
 		const parts: string[] = [];
 		for (let i = sel[0]; i <= Math.min(sel[2], p.items.length - 1); i++) {
 			const str = p.items[i]?.str ?? "";
-			parts.push(str.slice(i === sel[0] ? sel[1] : 0, i === sel[2] ? sel[3] : str.length) + (p.items[i]?.hasEOL && i !== sel[2] ? "\n" : ""));
+			parts.push(str.slice(i === sel[0] ? this.letterOf(p, i, sel[1]) : 0, i === sel[2] ? this.letterOf(p, i, sel[3]) : str.length) + (p.items[i]?.hasEOL && i !== sel[2] ? "\n" : ""));
 		}
 		return parts.join("").trim();
 	}

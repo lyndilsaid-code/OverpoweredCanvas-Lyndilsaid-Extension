@@ -23,6 +23,8 @@ export interface Highlight {
 	at: number;
 	/** Its mother (an arrow drawn from it to this one): the hierarchy of the arrows. */
 	parent?: string;
+	/** When that arrow was drawn. */
+	linkedAt?: number;
 	/** Drawn as a thick underline instead of a fill (the underliner, 19 Dec). */
 	style?: "underline";
 	/** An underline's thickness, px (the setting when it was drawn). */
@@ -256,8 +258,13 @@ export class HighlightStore {
 		const h = this.get(child);
 		if (!h) return false;
 		if (mother && wouldLoop((id) => this.parentOf(id), child, mother)) return false;
-		if (mother) h.parent = mother;
-		else delete h.parent;
+		if (mother) {
+			if (h.parent !== mother) h.linkedAt = Date.now();
+			h.parent = mother;
+		} else {
+			delete h.parent;
+			delete h.linkedAt;
+		}
 		void this.save();
 		return true;
 	}

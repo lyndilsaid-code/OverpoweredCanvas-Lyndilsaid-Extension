@@ -21,7 +21,7 @@ const out = await mkdtemp(join(tmpdir(), "opc-harness-"));
 const stub = {
 	name: "stub",
 	setup(b) {
-		b.onResolve({ filter: /^(elk-worker-source|emoji-data.*|@codemirror\/.*|@lezer\/.*|electron)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
+		b.onResolve({ filter: /^(elk-worker-source|ocr-worker-source|emoji-data.*|@codemirror\/.*|@lezer\/.*|electron)$/ }, (a) => ({ path: a.path, namespace: "stub" }));
 		b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export default ''; export const EditorView={}; export const StateField={define(){return {}}}; export const StateEffect={define(){return {}}}; export const Decoration={mark(){return{}},widget(){return{}},replace(){return{}},none:{}}; export class WidgetType{}; export const ViewPlugin={fromClass(){return{}}}; export const RangeSetBuilder=class{}; export const Prec={}; export const keymap={of(){return{}}}; export const EditorState={}; export const Facet={define(){return{}}}; export const Annotation={define(){return{}}}; export const Transaction={};", loader: "js" }));
 	},
 };

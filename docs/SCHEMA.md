@@ -281,6 +281,13 @@ turns carriers holding several strokes into one carrier per stroke.
 Files edited by Advanced Canvas contain its own keys (root `metadata`, edge `fromFloating`, …).
 They are left untouched: we neither read nor convert them, and our writes never remove them.
 
+## Words read from the pictures of a book (`<book>.words.json`)
+
+`{ "version": 1, "by": "<engine, languages>", "pages": { "<page>": [ { "text", "rect": [x1, y1, x2, y2], "line", "was"? } ] } }`.
+Boxes are in PDF units; words of one line of one cell share `line`. A page's list follows the page's own text items, and places
+(`page=N&selection=…`) count both: **words are only ever added at the end**; one taken out stays with an empty `text`. `was` is how
+many letters a corrected word had, so that places made before still cover all of it. A page read with nothing found is `[]`.
+
 ## Notes between the lines of a book (`<book>.notes.json`)
 
 `{ "version": 1, "notes": [...] }`, beside the book. A note: `id`, `page`, `item` (the PDF text item it

@@ -32,6 +32,10 @@ export interface ReaderSettings {
 	/** PDFs as flowing text instead of their printed pages, and its look. */
 	flowOn: boolean;
 	flow: FlowLook;
+	/** The words read from pictures have a light ground. */
+	ocrShown: boolean;
+	/** The children of an arrow leave the book in the order their arrows were drawn (else as they stand in the book). */
+	arrowOrder: boolean;
 	/** PDF zoom (1 = page width). */
 	pdfZoom: number;
 	/** The highlights panel is open. */
@@ -83,6 +87,8 @@ export const READER_DEFAULTS: ReaderSettings = {
 	look: { fontSize: 100, font: "", lineHeight: 1.6, width: 40, theme: "auto", justify: false, paged: false, margin: 0 },
 	flowOn: false,
 	flow: FLOW_LOOK,
+	ocrShown: false,
+	arrowOrder: false,
 	pdfZoom: 1,
 	panel: false,
 	pdfDark: false,
@@ -133,6 +139,8 @@ export function sanitizeReader(raw: unknown, d: ReaderSettings): ReaderSettings 
 			paged: typeof look.paged === "boolean" ? look.paged : d.look.paged,
 			margin: num(look.margin, 0, 35, d.look.margin),
 		},
+		ocrShown: s.ocrShown === true,
+		arrowOrder: s.arrowOrder === true,
 		flowOn: typeof s.flowOn === "boolean" ? s.flowOn : d.flowOn,
 		flow: {
 			size: Math.round(num(flow.size, ...FLOW_SIZES, d.flow.size)),

@@ -26,6 +26,8 @@ import { openPdf, type PdfDoc } from "./pdf-page";
 import { PdfSurface } from "./pdf-surface";
 import type { StudyBooks } from "./study-books";
 import type { BookNotes } from "./book-notes";
+import { ReadWords } from "./ocr-layer";
+import { engineOf } from "./ocr-read";
 import { NoteLayer } from "./note-layer";
 import type { Books } from "./books";
 import { LeafSurface, openInTab, type SavedView } from "./leaf-surface";
@@ -42,7 +44,7 @@ import { AUTO_COLORS, UNDER_COLORS, pickAutoColor } from "./auto-color";
 export const READER_VIEW = "opc-reader";
 
 /** What a press on the book does: read (select, hold to drag), a window on a part of the page, an area or a picture, the lasso, the highlighter, arrows. */
-type Mode = "read" | "window" | "area" | "lasso" | "mark" | "under" | "arrow" | "note";
+type Mode = "read" | "window" | "area" | "scan" | "lasso" | "mark" | "under" | "arrow" | "note";
 
 /** What Undo takes back: a highlight (or the color it had), arrows (with the mother each child had), or all as it was in some books. */
 type Made = { store: HighlightStore; id: string; color?: string } | { store: HighlightStore; arrows: { id: string; parent: string | null }[] } | { back: { store: HighlightStore; list: Highlight[] }[]; nest?: { store: HighlightStore; id: string } };
@@ -305,7 +307,25 @@ export class ReaderView extends FileView {
 			return;
 		}
 		if (this.surface !== surface) return;
-		if (surface instanceof PdfSurface) await this.openNotes(file, surface);
+		if (surface instanceof PdfSurface) {
+			await this.openNotes(file, surface);
+			this.contentEl.toggleClass("is-read-shown", this.ctx.settings.ocrShown);
+			this.reading = new ReadWords({
+				app: this.app,
+				t: this.ctx.t,
+				el: this.contentEl,
+				draw: () => {
+					this.setMode("scan");
+					new Notice(this.t("reader.ocr.draw"), 6000);
+				},
+				shown: () => this.ctx.settings.ocrShown,
+				show: (on) => {
+					this.contentEl.toggleClass("is-read-shown", on);
+					void this.ctx.updateSettings({ ocrShown: on });
+				},
+				corrected: (q, page) => this.wordsCorrected(q, page),
+			}, file, surface);
+		}
 		if (this.surface !== surface) return;
 		this.attachPointer(surface);
 		this.attachDropTarget(surface, this.cleanups);
@@ -327,6 +347,19 @@ export class ReaderView extends FileView {
 		};
 		document.addEventListener("selectionchange", onSel);
 		this.cleanups.push(() => document.removeEventListener("selectionchange", onSel));
+	}
+
+	/** Reads the words of its pictures. */
+	private reading: ReadWords | null = null;
+	/** Highlights on words just corrected say the new ones. */
+	private wordsCorrected(s: PdfSurface, page: number): void {
+		const store = this.main?.store;
+		for (const h of store?.all() ?? []) {
+			if (h.kind || anchorPage(h.anchor) !== page || !s.readWordsOf(h.anchor)) continue;
+			const text = s.textOf(h.anchor);
+			if (text && text !== h.text) store!.reanchor(h.id, h.anchor, text);
+		}
+		this.redrawHighlights();
 	}
 
 	/** The notes between its lines. */
@@ -354,6 +387,8 @@ export class ReaderView extends FileView {
 		window.clearTimeout(this.selTimer);
 		window.clearTimeout(this.posTimer);
 		window.clearTimeout(this.refsTimer);
+		this.reading?.stop();
+		this.reading = null;
 		if (this.notes) this.host.notes.leave((this.notes.destroy(), this.notes.store));
 		this.notes = null;
 		this.surface?.destroy();
@@ -475,6 +510,13 @@ export class ReaderView extends FileView {
 		}
 		// Notes between the lines: a tap on the words opens one after them (2 Jan).
 		if (s instanceof PdfSurface) this.button(bar, "message-square-plus", this.t("reader.note"), () => this.setMode(this.mode === "note" ? "read" : "note"), this.mode === "note").addClass("opc-reader-note-button");
+		// The words inside pictures, tables and scanned pages (2 Jan).
+		if (s instanceof PdfSurface && engineOf(this.app).available)
+			this.button(bar, "scan-text", this.t("reader.ocr"), (b) => {
+				if (this.mode === "scan") return this.setMode("read");
+				const r = b.getBoundingClientRect();
+				this.reading?.menu({ x: r.left, y: r.bottom + 4 });
+			}, this.mode === "scan").addClass("opc-reader-ocr-button");
 		const undo = this.button(bar, "undo-2", this.t("reader.undoHighlight"), () => this.undoHighlight());
 		undo.addClass("opc-reader-undo");
 		undo.toggleClass("is-disabled", !this.made.length);
@@ -486,6 +528,10 @@ export class ReaderView extends FileView {
 				this.arrowErase = !this.arrowErase;
 				this.renderBar();
 			}, this.arrowErase).addClass("opc-reader-arrows-eraser");
+		if (this.mode === "arrow") {
+			const { arrowOrder } = this.ctx.settings;
+			this.button(bar, "list-ordered", this.t("reader.arrowOrder"), () => void this.ctx.updateSettings({ arrowOrder: !arrowOrder }).then(() => (this.renderBar(), new Notice(this.t(arrowOrder ? "reader.arrowOrder.off" : "reader.arrowOrder.on")))), arrowOrder).addClass("opc-reader-arrows-order");
+		}
 		// The arrow box: arrows kept at hand, for mothers and children on distant pages (29 Dec).
 		this.button(bar, "square-arrow-up-right", this.t("reader.box"), () => this.changeBox({ open: !this.ctx.settings.box.open }), this.ctx.settings.box.open).addClass("opc-reader-box-button");
 		if (s instanceof PdfSurface) {
@@ -553,7 +599,7 @@ export class ReaderView extends FileView {
 
 	private setMode(mode: Mode): void {
 		this.mode = mode;
-		this.contentEl.toggleClass("is-area", mode === "area" || mode === "window");
+		this.contentEl.toggleClass("is-area", mode === "area" || mode === "window" || mode === "scan");
 		this.contentEl.toggleClass("is-lasso", mode === "lasso");
 		this.contentEl.toggleClass("is-mark", mode === "mark" || mode === "under");
 		this.contentEl.toggleClass("is-arrow", mode === "arrow");
@@ -1170,10 +1216,12 @@ export class ReaderView extends FileView {
 				if (file instanceof TFileClass) all.set(h.id, { key: h.id, book: { ...b, file }, anchor: h.anchor, color: h.color, own: h, refs: [] });
 			}
 		const s = this.surface;
+		// (As the arrows were drawn, when asked: those from before this was kept come first.)
+		const drawn = this.ctx.settings.arrowOrder;
 		const order = (h: Highlight) => (h.book ? Infinity : (s?.order(h.anchor) ?? 0));
 		const kids = (id: string) => {
 			const k = this.holder(id)?.store.kidsOf(id) ?? [];
-			return [...k].sort((a, b) => (order(a) === order(b) ? 0 : order(a) - order(b))).map((h) => h.id).filter((x) => all.has(x));
+			return [...k].sort((a, b) => (drawn && a.linkedAt !== b.linkedAt ? (a.linkedAt ?? 0) - (b.linkedAt ?? 0) : order(a) === order(b) ? 0 : order(a) - order(b))).map((h) => h.id).filter((x) => all.has(x));
 		};
 		// A child carried with its mother goes once, under her.
 		const keys = new Set(list.map((e) => e.key));
@@ -1389,6 +1437,16 @@ export class ReaderView extends FileView {
 			});
 			n.addClass("opc-reader-note-here");
 			hold(n);
+		}
+		if (s === this.surface && s instanceof PdfSurface && s.readWordsOf(place.anchor)) {
+			const b = this.button(bar, "spell-check", this.t("reader.ocr.correct"), () => {
+				const now = s.selection() ?? place;
+				document.getSelection()?.removeAllRanges();
+				bar.hide();
+				this.reading?.correct(now.anchor);
+			});
+			b.addClass("opc-reader-ocr-correct");
+			hold(b);
 		}
 		if (s === this.surface && s instanceof PdfSurface) {
 			const b = this.button(bar, "notebook-tabs", this.t("reader.study.addTo"), () => {
@@ -1630,7 +1688,7 @@ export class ReaderView extends FileView {
 		// A finger with a tool on scrolls (attachPinch); only the pen and the mouse draw.
 		if (this.mode !== "read" && e.pointerType === "touch" && this.ctx.settings.fingers === "scroll") {
 			// (A tap opens a window there.)
-			if ((this.mode === "window" || this.mode === "note") && !this.press) this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, windowTap: true };
+			if ((this.mode === "window" || this.mode === "note" || this.mode === "scan") && !this.press) this.press = { id: e.pointerId, type: e.pointerType, x: e.clientX, y: e.clientY, key: null, moved: false, timer: 0, dragged: false, windowTap: true };
 			return;
 		}
 		this.endPress();
@@ -1658,10 +1716,10 @@ export class ReaderView extends FileView {
 			this.press = { ...base, key: null, windowTap: true };
 			return;
 		}
-		if (this.mode === "area" || this.mode === "window") {
+		if (this.mode === "area" || this.mode === "window" || this.mode === "scan") {
 			e.preventDefault();
 			const area = this.contentEl.createDiv({ cls: "opc-reader-area" });
-			this.press = { ...base, key: null, area, windowTap: this.mode === "window" };
+			this.press = { ...base, key: null, area, windowTap: this.mode === "window" || this.mode === "scan" };
 			this.placeArea(e.clientX, e.clientY);
 			return;
 		}
@@ -1786,6 +1844,17 @@ export class ReaderView extends FileView {
 				const spot = this.act === this.surface && this.surface instanceof PdfSurface ? this.surface.noteSpot(x, y) : null;
 				if (spot) this.setMode("read");
 				return this.notes?.add(spot);
+			}
+			if (this.mode === "scan") {
+				const s = this.act;
+				if (!(s instanceof PdfSurface) || s !== this.surface) return;
+				this.setMode("read");
+				// A part drawn round; a tap reads the figure there, or else the page.
+				const place = r && r.width > 8 && r.height > 8 ? s.areaAnchor(r) : s.figureAt(x, y);
+				const n = s.pageAt(x, y);
+				if (place) void this.reading?.part(place);
+				else if (n) void this.reading?.page(n);
+				return;
 			}
 			if (r && r.width > 20 && r.height > 20) this.openWindow(r);
 			else this.openWindow({ left: x - 170, right: x + 170, top: y - 90, bottom: y + 90 });
@@ -2633,6 +2702,10 @@ export class ReaderView extends FileView {
 		if (e.refs.length) menu.addSeparator();
 		menu.addItem((it) => it.setTitle(this.t("reader.copyLink")).setIcon("link").onClick(() => void navigator.clipboard.writeText(this.linkOf(e)).then(() => new Notice(this.t("reader.copied")))));
 		if (e.book.file.extension.toLowerCase() === "pdf") menu.addItem((it) => it.setTitle(this.t("reader.study.addTo")).setIcon("notebook-tabs").onClick(() => this.host.study.addPlace(e.book.file, e.anchor, { x, y })));
+		if (this.surface instanceof PdfSurface && e.book === this.main) {
+			if (this.surface.readWordsOf(e.anchor)) menu.addItem((it) => it.setTitle(this.t("reader.ocr.correct")).setIcon("spell-check").onClick(() => this.reading?.correct(e.anchor)));
+			else if (anchorRect(e.anchor) && engineOf(this.app).available) menu.addItem((it) => it.setTitle(this.t("reader.ocr.inArea")).setIcon("scan-text").onClick(() => void this.reading?.part(e.anchor)));
+		}
 		if (drawerHost.available) menu.addItem((it) => it.setTitle(this.t("reader.toDrawer")).setIcon("archive").onClick(() => this.blocksOf([e]).texts.forEach((text) => drawerHost.add(text))));
 		// Arrows: where its mother is, and taking the arrow away (pen or not).
 		const store = e.book.store;
