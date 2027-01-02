@@ -17,7 +17,7 @@ await mkdir(out, { recursive: true });
 const nothing = {
 	name: "nothing",
 	setup(b) {
-		b.onResolve({ filter: /^(elk-worker-source|emoji-data.*|@codemirror\/.*|@lezer\/.*|electron)$/ }, (a) => ({ path: a.path, namespace: "nothing" }));
+		b.onResolve({ filter: /^(elk-worker-source|ocr-worker-source|emoji-data.*|@codemirror\/.*|@lezer\/.*|electron)$/ }, (a) => ({ path: a.path, namespace: "nothing" }));
 		b.onLoad({ filter: /.*/, namespace: "nothing" }, () => ({
 			contents:
 				"export default ''; const f=()=>({}); export const EditorView={theme:f,updateListener:{of:f}},StateField={define:f},StateEffect={define:f},Decoration={mark:f,widget:f,replace:f,line:f,none:{}},ViewPlugin={fromClass:f},Prec={highest:f,high:f},keymap={of:f},EditorState={},Facet={define:f},Annotation={define:f},Transaction={}; export class WidgetType{}; export class RangeSetBuilder{}; export const syntaxTree=f, EditorSelection={};",

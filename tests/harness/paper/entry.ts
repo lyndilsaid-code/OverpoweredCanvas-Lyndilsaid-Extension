@@ -187,6 +187,8 @@ superMdHost.mount = async (parent: HTMLElement, text: string, _path: string, wri
 import { ReaderView } from "../../../src/modules/reader/view";
 import { READER_DEFAULTS } from "../../../src/modules/reader/settings";
 import { Books } from "../../../src/modules/reader/books";
+import { ocrHost } from "../../../src/modules/reader/ocr-read";
+(window as any).ocrHost = ocrHost;
 // `others`: more books in the vault, by path: { b64, saved }.
 (window as any).openReader = async (b64: string, settings: any = {}, saved: any = null, others: Record<string, { b64: string; saved?: any }> = {}) => {
 	const wrapper = document.getElementById("wrap")!;

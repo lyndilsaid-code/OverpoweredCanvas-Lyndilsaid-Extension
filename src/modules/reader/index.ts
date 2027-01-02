@@ -14,7 +14,10 @@ import { References, SIDECAR_SUFFIX, sidecarPath, type Reference } from "./highl
 import { LIBRARY_VIEW, LibraryView } from "./library";
 import { readerWindowsHost } from "./api";
 import { mountWindowsButton } from "./board-button";
-import { BookNotes, NOTES_SUFFIX, notesPath } from "./book-notes";
+import { BookNotes, NOTES_SUFFIX, isSideFile, notesPath } from "./book-notes";
+import { engineOf } from "./ocr-read";
+import { wordFiles } from "./ocr-store";
+import { wordsPath } from "./ocr-words";
 import { Books } from "./books";
 import { OutsideWindows } from "./outside";
 import { splitSubpath } from "./links";
@@ -313,6 +316,9 @@ export const readerModule = defineModule<ReaderSettings>({
 					if (side instanceof TFile) void app.fileManager.renameFile(side, sidecarPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move highlights", e));
 					const own = app.vault.getAbstractFileByPath(notesPath(oldPath));
 					if (own instanceof TFile) void app.fileManager.renameFile(own, notesPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move notes", e));
+					const read = app.vault.getAbstractFileByPath(wordsPath(oldPath));
+					if (read instanceof TFile) void app.fileManager.renameFile(read, wordsPath(file.path)).catch((e) => logError("[overpowered-canvas] reader: move words", e));
+					wordFiles.renamed(app, oldPath, file.path);
 					notes.renamed(oldPath, file.path);
 					void study.renamed(oldPath, file.path).catch((e) => logError("[overpowered-canvas] reader: rename in study books", e));
 					// Arrows from other books and windows kept in every PDF follow it too.
@@ -339,6 +345,9 @@ export const readerModule = defineModule<ReaderSettings>({
 					if (side instanceof TFile) void app.fileManager.trashFile(side);
 					const own = app.vault.getAbstractFileByPath(notesPath(file.path));
 					if (own instanceof TFile) void app.fileManager.trashFile(own);
+					const read = app.vault.getAbstractFileByPath(wordsPath(file.path));
+					if (read instanceof TFile) void app.fileManager.trashFile(read);
+					wordFiles.deleted(app, file.path);
 				}
 				refs.forget(file.path);
 				for (const l of libraries()) l.refreshIfUnder(file.path);
@@ -347,13 +356,15 @@ export const readerModule = defineModule<ReaderSettings>({
 		ctx.registerEvent(
 			app.vault.on("create", (file) => {
 				if (file.path.endsWith(NOTES_SUFFIX)) notes.modified(file.path);
-				if (file.path.endsWith(SIDECAR_SUFFIX) || file.path.endsWith(NOTES_SUFFIX)) return;
+				wordFiles.modified(app, file.path);
+				if (isSideFile(file.path)) return;
 				for (const l of libraries()) l.refreshIfUnder(file.path);
 			}),
 		);
 		ctx.registerEvent(
 			app.vault.on("modify", (file) => {
 				notes.modified(file.path);
+				wordFiles.modified(app, file.path);
 				if (!(file instanceof TFile) || (file.extension !== "md" && file.extension !== "canvas")) return;
 				refs.forget(file.path);
 				for (const v of readers()) v.refsChangedSoon();

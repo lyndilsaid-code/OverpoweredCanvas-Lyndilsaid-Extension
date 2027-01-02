@@ -7,10 +7,11 @@
 import { TFile, normalizePath, type App } from "obsidian";
 import type { Stroke } from "../../data/schema";
 import { SIDECAR_SUFFIX } from "./highlights";
+import { WORDS_SUFFIX } from "./ocr-words";
 
 export const NOTES_SUFFIX = ".notes.json";
 /** What the reader keeps beside a book: not shown among the files. */
-export const isSideFile = (path: string): boolean => path.endsWith(SIDECAR_SUFFIX) || path.endsWith(NOTES_SUFFIX);
+export const isSideFile = (path: string): boolean => path.endsWith(SIDECAR_SUFFIX) || path.endsWith(NOTES_SUFFIX) || path.endsWith(WORDS_SUFFIX);
 export const notesPath = (book: string): string => `${book}${NOTES_SUFFIX}`;
 
 /** In the text (it makes room), beside it (the text goes round it), or only a small sign. */

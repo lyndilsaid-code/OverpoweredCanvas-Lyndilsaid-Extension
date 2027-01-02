@@ -80,6 +80,8 @@ export function tagsOf(items: readonly FlowItem[], marked: readonly MarkedItem[]
 	for (const it of items) {
 		const s = bare(it.str);
 		if (!s) continue;
+		// (Words read from pictures come after all the page's own.)
+		if (at >= all.length) break;
 		if (all.slice(at, at + s.length) !== s) return null;
 		while (run < letters.length - 1 && at >= used + letters[run]!.n) used += letters[run++]!.n;
 		const tag = letters[run]!.tag;

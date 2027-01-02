@@ -930,6 +930,13 @@ paragraph or right after the words. On the printed page it is a small sign at th
 over a selection has the button too. Notes are kept in `<book>.notes.json` beside the book and follow it when it is renamed or
 moved; the PDF is never changed. Not in the small windows on the page, and not in EPUBs yet.
 
+**Words inside pictures, tables and scanned pages** (PDFs): the **read words** button of the reader's bar finds the printed
+words in a table or a figure you draw round, on the page, or on every page of a scanned book that has none. They are then words
+like the others: underlined, highlighted, quoted, joined with arrows, shown in the text that fits the screen and used in study
+books. One read wrong is corrected from its selection or its highlight, and marks and links on it stay. The reading is done on the
+device: what it needs (7 MB) is fetched at the first use only, then it works offline. The words are kept in
+`<book>.words.json` beside the book; the PDF is not changed. It reads print in Latin letters, not handwriting.
+
 **Study books** (Lyndilsaid Extension, in the reader) — the **notebook** button makes one source for a topic out of pieces of several PDFs and your own
 words. **Study book from this PDF…** copies the pages you choose (titles, lists, figures, sentences cut by a page's end put together); select words in
 a PDF and the same button adds them. In the study book a tap on a paragraph moves, cuts, deletes, edits or colors it or opens it in its PDF; **Add
@@ -1322,6 +1329,7 @@ still clickable ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)).
 | L                                     | Lasso on/off (Esc leaves it)                              |
 | (none: tap) | Infinite paper: the **microphone** on the bar records, a second tap stops; tap its sign to listen; lasso handwriting, then **Hear what was said while writing this** |
 | (none: tap) | Drawing: circle with the lasso for its menu; then tap an empty spot and **Paste** |
+| (none: tap / draw) | Reader (PDF): the **read words** button reads a picture, a table, a page or a scanned book; select a word read wrong to correct it. With the arrows on, the **numbered list** keeps the children in the order of their arrows |
 | (none: tap) | Reader: the **notebook** button for study books and PDF to Markdown; in a study book tap a paragraph for its buttons |
 | (none: tap) | Layers panel: the **three dots** on a layer open its menu, as a right-click does |
 | (none: press / tap) | Drawing: **Ruler** on the bar, then press the pen by its edge to draw along it; one finger moves it, two turn and stretch it, its buttons do the same |
@@ -1408,7 +1416,7 @@ wheel with a mouse); the page bar's slider jumps through the pages, and the curv
 (or the last arrows). Arrows between highlights have no key: the arrows button, then the pen (the mouse on a computer)
 from a highlight to another; one finger scrolls; the eraser button next to it, or a tap on an arrow, removes them;
 with a finger, hold a highlight or a drawer entry and let it go on another highlight; cards go from a map to a panel (and back) by dragging them, with the pen, a finger or the mouse; small squares
-are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. Notes between the lines have no key: the note button, then a tap on the words; the tick (or `Esc` while typing) closes a note. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
+are made and continued with the pen too, and a tap (pen or finger) or a hold shows their words. Notes between the lines have no key: the note button, then a tap on the words; the tick (or `Esc` while typing) closes a note. Words inside pictures and scans have no key either: the read words button, then draw round the part or tap it. The arrow box is a button of the bar: the pen and the mouse drag an arrow out at once, a finger after a hold or across the list. A window on the page is drawn with the pen or the mouse, or opened with a tap of a finger; its list is the button beside it. A PDF's flowing text has a button too, and a pinch makes its letters larger or smaller. The underliner is a button
 of the bar, like the highlighter. A
 new grid frame has no key either: drag a cell onto a **New frame** box with a finger, the pen or
 the mouse. A background has no key: the paint bucket above a selected card, or the lasso menu of
@@ -1485,5 +1493,6 @@ Obsidian canvas internals the plugin relies on) · [SCHEMA](docs/SCHEMA.md) · [
 
 Bundled, unmodified: [elkjs](https://github.com/kieler/elkjs) (EPL-2.0),
 [monkey-around](https://github.com/pjeby/monkey-around) (ISC) and
-[perfect-freehand](https://github.com/steveruizok/perfect-freehand) (MIT). See
+[perfect-freehand](https://github.com/steveruizok/perfect-freehand) (MIT) and the script of
+[tesseract.js-core](https://github.com/naptha/tesseract.js-core) (Apache-2.0; its engine and language data are fetched once). See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

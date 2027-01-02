@@ -1862,3 +1862,30 @@ body.opc-mod-reader .opc-library-cover.is-study svg {
 	border-radius: 4px;
 	color: #1e1e1e;
 }
+
+/* Words read from pictures (2 Jan): a light ground when asked, and for a moment when new. */
+body.opc-mod-reader .opc-reader.is-read-shown .opc-pdf-text span.is-read,
+body.opc-mod-reader .opc-reader-scroll.is-read-new .opc-pdf-text span.is-read {
+	background: hsla(var(--interactive-accent-hsl), 0.22);
+	border-radius: 2px;
+}
+body.opc-mod-reader .opc-reader-ocr-sign {
+	position: absolute;
+	z-index: 30;
+	left: 50%;
+	bottom: 64px;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	max-width: 90%;
+	padding: 8px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 10px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	box-shadow: var(--shadow-s);
+}
+body.opc-mod-reader .opc-reader-ocr-sign button {
+	min-height: 32px;
+}
